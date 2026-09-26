@@ -1,0 +1,98 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>07 · Android — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+body { background: #0b0b0d; }
+.stage { display:flex; gap:36px; justify-content:center; align-items:flex-start; padding: 40px 20px 80px; flex-wrap: wrap; }
+.phone { width: 360px; height: 740px; border-radius: 34px; background: var(--bg-1); border: 6px solid #2a2a30; box-shadow: 0 30px 60px rgba(0,0,0,.6); overflow: hidden; display:flex; flex-direction:column; position: relative; }
+.phone .status { height: 28px; display:flex; align-items:center; justify-content:space-between; padding: 0 22px; font-size: 11px; color: var(--fg-2); }
+.phone .appbar { display:flex; align-items:center; gap:10px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.phone .appbar .t { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .content { flex:1; overflow:auto; background: var(--bg-2); }
+.phone .note { padding: 18px 18px 40px; }
+.phone .note h1 { font-size: 21px; }
+.phone .note p { font-size: 15px; }
+.phone .navbar { display:flex; justify-content:space-around; padding: 8px 0 14px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--fg-2); background: var(--bg-1); }
+.phone .navbar div { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.phone .navbar div.on { color: var(--fg-0); }
+.phone .navbar span { font-size: 18px; }
+.phone .banner { display:flex; align-items:center; gap:8px; padding: 7px 14px; font-size: 12px; }
+.phone .banner.off { background: var(--warn-soft); color: var(--warn); }
+.phone .banner.ai { background: var(--bg-3); color: var(--fg-2); }
+.att { border:1px dashed var(--line-strong); border-radius:10px; padding:12px; margin: 10px 0; font-size:13px; display:flex; gap:10px; align-items:center; }
+.att .ic { font-size: 22px; }
+.att .t small { display:block; color: var(--fg-3); }
+.fab { position:absolute; right:18px; bottom:76px; width: 52px; height: 52px; border-radius: 16px; background: var(--accent); color:#0d1230; font-size: 26px; display:flex; align-items:center; justify-content:center; box-shadow: 0 8px 20px rgba(0,0,0,.4); }
+.label { text-align:center; color: var(--fg-2); font-size: 12px; margin-top: 12px; }
+.conf { padding: 14px; }
+.conf .v { border:1px solid var(--line-strong); border-radius:10px; margin-bottom: 12px; overflow:hidden; }
+.conf .v .hd { display:flex; align-items:center; gap:8px; padding: 8px 12px; background: var(--bg-1); font-size:12px; color: var(--fg-2); }
+.conf .v .hd b { color: var(--fg-0); }
+.conf .v .bd { padding: 10px 12px; font-size: 14px; line-height: 1.5; }
+.conf .v .bd .d { background: var(--danger-soft); } .conf .v .bd .i { background: var(--ok-soft); }
+.conf .btns { display:flex; gap:8px; flex-wrap:wrap; }
+.conf .btns .btn { flex:1; justify-content:center; }
+.list-row { display:flex; align-items:center; gap:10px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.list-row small { display:block; color: var(--fg-3); font-size: 11.5px; }
+.list-row .r { margin-left:auto; font-size: 11px; color: var(--fg-3); }
+</style></head><body>
+<div class="stage">
+  <div>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>✈ offline · 🔋</span></div>
+      <div class="appbar"><span>‹</span><div class="t">Wittgenstein on rule-following</div><span>⋯</span></div>
+      <div class="banner off"><span class="dot warn"></span>Offline · edits will sync later · AI unavailable (needs host)</div>
+      <div class="content"><div class="note">
+        <h1>Wittgenstein on rule-following</h1>
+        <div class="props"><b>type</b><span>reading</span><b>source</b><span class="link">[[PI §201]]</span></div>
+        <p class="blk">No course of action can be determined by a rule, because every course of action can be made to accord with it. The move is to stop looking for the interpretation and look at the practice.</p>
+        <ul class="outline">
+          <li class="blk">Kripke reads this as a sceptical paradox; McDowell says that misreads the therapeutic aim</li>
+          <li class="blk" style="color:var(--fg-0)">My take: the "practice" answer only works if we already share a form of life <span class="tag" style="vertical-align:middle">local, unsynced</span></li>
+        </ul>
+        <div class="att"><span class="ic">📕</span><div class="t">Philosophical Investigations.epub<small>48 MB · online only · not downloaded</small></div><span class="btn sm">Keep offline</span></div>
+        <p class="muted small">Highlights from this book remain readable below even without the file.</p>
+        <div class="embed">"…there is a way of grasping a rule which is not an interpretation…"<div class="src">↳ PI §201 · highlight h-2f1 · location 2413</div></div>
+      </div></div>
+      <div class="fab">＋</div>
+      <div class="navbar"><div class="on"><span>📄</span>Notes</div><div><span>🔍</span>Search</div><div><span>💬</span>Chat</div><div><span>📥</span>Inbox <span style="font-size:10px;color:var(--draft)">2</span></div><div><span>⚙</span>Sync</div></div>
+    </div>
+    <div class="label">Offline note: readable, editable; large attachment identified but not required.</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="status"><span>9:52</span><span>📶 🔋</span></div>
+      <div class="appbar"><span>‹</span><div class="t">Resolve conflict</div><span></span></div>
+      <div class="banner ai"><span class="dot ok"></span>Reconnected · 14 notes merged automatically · 1 needs you</div>
+      <div class="content"><div class="conf">
+        <p class="small muted" style="margin:0 0 10px">Both devices edited the same block of <b style="color:var(--fg-0)">Journal/2026-09-20</b> while disconnected. Both versions are kept; pick one, combine, or ask AI.</p>
+        <div class="v"><div class="hd">📱 <b>This phone</b> · 09-20 22:14</div><div class="bd">Long walk after dinner. <span class="i">Thought about how promotion is really just "put it in my own words" — that's the vocabulary the app should use.</span></div></div>
+        <div class="v"><div class="hd">💻 <b>macklin-mbp</b> · 09-21 08:03</div><div class="bd">Long walk after dinner. <span class="i">Realised the promote/embed split maps onto own-words/quotation. Write this up.</span></div></div>
+        <div class="btns"><span class="btn">Keep phone</span><span class="btn">Keep laptop</span><span class="btn">Keep both</span><span class="btn primary">✦ Combine with AI</span></div>
+        <div class="muted small" style="margin-top:14px">Rejected drafts synced from the laptop were applied as explicit restorations; nothing rejected there was revived here.</div>
+      </div></div>
+      <div class="navbar"><div><span>📄</span>Notes</div><div><span>🔍</span>Search</div><div><span>💬</span>Chat</div><div><span>📥</span>Inbox</div><div class="on"><span>⚙</span>Sync</div></div>
+    </div>
+    <div class="label">Incompatible offline edits: both preserved, focused resolution.</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="status"><span>9:53</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="t">Sync &amp; storage</div></div>
+      <div class="content">
+        <div class="list-row"><span>🔐</span><div>End-to-end encrypted<small>notes, conversations, attachments, revisions · key on 2 devices</small></div></div>
+        <div class="list-row"><span>💻</span><div>macklin-mbp<small>last seen 08:03 · AI host</small></div><span class="r">paired</span></div>
+        <div class="list-row"><span>📱</span><div>This phone<small>up to date</small></div></div>
+        <div class="list-row"><span>📦</span><div>Offline attachments<small>3 of 41 kept · 212 MB</small></div><span class="r">manage ›</span></div>
+        <div class="list-row"><span>◐</span><div>Pending drafts<small>2 synced with baseline + review state</small></div><span class="r">review ›</span></div>
+        <div class="list-row"><span>🗂</span><div>Window layouts<small>device-specific, not synced</small></div></div>
+        <div class="list-row"><span>💳</span><div>Hosted sync<small>subscription active · local app works without it</small></div><span class="r">manage ›</span></div>
+        <div class="list-row" style="border:0"><span>✦</span><div>AI<small>via macklin-mbp when reachable · no on-device agent</small></div><span class="r" style="color:var(--ok)">reachable</span></div>
+      </div>
+      <div class="navbar"><div><span>📄</span>Notes</div><div><span>🔍</span>Search</div><div><span>💬</span>Chat</div><div><span>📥</span>Inbox</div><div class="on"><span>⚙</span>Sync</div></div>
+    </div>
+    <div class="label">Sync settings: devices, selective attachments, subscription.</div>
+  </div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a class="current" href="07-android.html">07 Android</a><span class="spacer"></span>Spec §9–10 · subsequent priority, not first release</div>
+</body></html>

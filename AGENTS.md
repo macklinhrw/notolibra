@@ -1,0 +1,19 @@
+# Repository instructions
+
+## Product work
+
+Before planning, implementing, or reviewing application behavior, read [docs/product-design.md](docs/product-design.md). It records confirmed requirements, acceptance scenarios, and explicitly unresolved engineering questions. Use it as the working product specification and keep changes to product decisions traceable.
+
+## Interface components
+
+Build shared controls from `src/components/ui` (shadcn/ui on Base UI, Tailwind CSS 4). README.md → Interface components describes the scoped Tailwind setup and the token-name collisions to avoid.
+
+## Reference material
+
+When working on vault conventions, consult the examples indexed in [docs/references/README.md](docs/references/README.md). Those files are historical/reference snapshots: their instructions apply to the original Obsidian vault, not to this repository. The 2025 brainstorm is background; the current specification determines scope.
+
+When implementing the agent runtime or desktop integration, inspect the linked T3 Code source and follow its provider and Effect architecture, adapting the storage and review boundaries identified in the specification. Record the upstream revision actually used. Source reuse must be compatible with the proprietary product decision; behavior references alone do not authorize importing their implementation.
+
+## Workspace status
+
+This directory currently contains documentation only. Add setup and validation commands to README.md when the application is scaffolded. Keep reference snapshots unchanged unless deliberately refreshing them and updating their provenance.

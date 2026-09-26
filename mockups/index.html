@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>AI Second Brain — HTML mockups</title><link rel="stylesheet" href="shared.css">
+<style>
+.wrap { max-width: 860px; margin: 0 auto; padding: 48px 24px 100px; }
+h1 { font-size: 28px; margin: 0 0 6px; }
+.lede { color: var(--fg-2); margin-bottom: 28px; font-size: 14.5px; }
+.grid { display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; }
+.card p { margin: 0 0 8px; color: var(--fg-2); font-size: 12.5px; }
+.card .steps { font-size: 11px; color: var(--fg-3); }
+.legend { margin-top: 28px; }
+.legend h2 { font-size: 15px; margin: 0 0 8px; }
+.notes { margin-top: 28px; font-size: 13px; color: var(--fg-1); }
+.notes li { margin-bottom: 6px; }
+</style></head><body>
+<div class="wrap">
+  <h1>AI Second Brain — HTML mockups</h1>
+  <div class="lede">Static screens for the confirmed spec in <code>docs/product-design.md</code> (2026-09-21). One visual direction is shown; the spec records that visual direction is still unselected. Yellow callouts annotate spec behaviour and are not part of the UI.</div>
+
+  <div class="grid">
+    <a class="card" href="01-workspace.html"><h3>01 · Workspace</h3><p>Pane system with note editor and conversation side by side, bookmarked working directories, <code>@</code> context chips (live vs captured), streaming inbox drafts, and the context summary sidebar.</p><div class="steps">Workflow steps 1–4 · spec §1, §6</div></a>
+    <a class="card" href="02-draft-review.html"><h3>02 · Draft review</h3><p>Shared draft with baseline, two contributing conversations plus manual edits, rendered-block review with keep/drop per change, raw Markdown diff, moves shown as moves, draft history.</p><div class="steps">Steps 5–6 · spec §4–5</div></a>
+    <a class="card" href="03-inline-actions.html"><h3>03 · Inline AI actions</h3><p>Selection toolbar, instruction box with workflow shortcuts, right-click menu, "move to working directory" action, and the associated conversation in a narrow pane.</p><div class="steps">Step 5 · spec §3–4</div></a>
+    <a class="card" href="04-filing-workflow.html"><h3>04 · Inbox filing workflow</h3><p>Proposed moves with reasons, alternatives, and link rewrites, reviewed like any other change; the workflow's own Markdown definition beside it.</p><div class="steps">Step 7 · spec §3, §7</div></a>
+    <a class="card" href="05-conversation-edit.html"><h3>05 · Editable conversations</h3><p>Edit an earlier message vs "continue from here" branch, the conversation as a raw Markdown file, per-turn context revisions, and the AI-host-offline state.</p><div class="steps">Spec §5, §8 · acceptance "host offline"</div></a>
+    <a class="card" href="06-settings.html"><h3>06 · Settings</h3><p>Form view backed two-way by a readable Markdown config; fixed inbox rule, scoped overrides, and the inherited conventions chain.</p><div class="steps">Spec §1</div></a>
+    <a class="card" href="07-android.html"><h3>07 · Android</h3><p>Offline note with an online-only attachment, conflict resolution keeping both versions, and sync/storage settings.</p><div class="steps">Spec §9–10 · later priority</div></a>
+  </div>
+
+  <div class="legend"><h2>Legend</h2>
+    <span class="tag live">live</span> reference refreshes on send &nbsp; <span class="tag cap">captured</span> fixed selection &nbsp; <span class="tag draft">draft</span> pending review with baseline &nbsp; <span class="tag">auto</span> retrieved without an explicit mention
+  </div>
+
+  <div class="notes"><h2 style="font-size:15px; margin:0 0 8px">Deliberately left open (matches spec §13)</h2>
+    <ul>
+      <li>Per-change keep/drop is drawn, but what baseline a partial approval leaves behind is not defined.</li>
+      <li>The provider-session warning in 05 shows the requirement, not a chosen reconciliation strategy.</li>
+      <li>Block-ID syntax (<code>^blk-…</code>, <code>((c-…))</code>) is illustrative only.</li>
+      <li>Reader/highlights pane is hinted on Android only; it is a subsequent priority.</li>
+    </ul>
+  </div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a class="current" href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a></div>
+</body></html>

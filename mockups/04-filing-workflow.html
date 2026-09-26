@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>04 · Inbox filing workflow — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.workarea { padding: 6px; display: flex; min-height: 0; }
+.move { display:grid; grid-template-columns: 22px 1fr; gap: 6px 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.move .ck { width:16px; height:16px; border-radius:4px; border:1px solid var(--line-strong); background:var(--bg-4); margin-top:2px; }
+.move .ck.on { background:var(--accent); border-color:var(--accent); position:relative; }
+.move .ck.on::after { content:"✓"; position:absolute; inset:0; color:#0d1230; font-size:11px; font-weight:700; text-align:center; line-height:16px; }
+.move .path { display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:11.5px; }
+.move .path .from { color:var(--fg-2); text-decoration:line-through; }
+.move .path .to { color:var(--fg-0); }
+.move .path .arr { color:var(--warn); }
+.move .why { color:var(--fg-2); font-size:12px; }
+.move .why b { color:var(--fg-1); font-weight:500; }
+.move .links { font-size:11.5px; color:var(--fg-2); display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.move .alt { display:flex; gap:6px; align-items:center; font-size:11.5px; color:var(--fg-3); }
+.move .alt span.o { padding:1px 7px; border:1px dashed var(--line-strong); border-radius:5px; color:var(--fg-2); }
+.move.skip { opacity:.6; }
+.wfcard { border:1px solid var(--line-strong); border-radius:10px; padding:10px 12px; background:var(--bg-1); font-size:12.5px; margin:8px 0; }
+.wfcard .hd { display:flex; align-items:center; gap:8px; font-weight:600; }
+.wfcard .hd .src { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--fg-3); font-weight:400; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div><span class="icon-btn">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span class="mono">00-09 Meta / 01 Inbox</span></div>
+    <div class="right"><span class="ghost-hint">⌘K</span><span class="icon-btn">⊞</span><span class="icon-btn active">☰</span></div></div>
+
+  <div class="body with-summary">
+    <aside class="sidebar">
+      <h4>Workflows <span class="plus">＋</span></h4>
+      <div class="list">
+        <div class="sel">⚡ File inbox <span class="badge">default</span></div>
+        <div>⚡ Ingest source</div>
+        <div>⚡ Lint area</div>
+        <div>⚡ Weekly journal roll-up <span class="badge">mine</span></div>
+      </div>
+      <h4>01 Inbox · 4 notes</h4>
+      <div class="tree">
+        <div class="file">Block identity vs file identity</div>
+        <div class="file">Conversation as source material</div>
+        <div class="file">Shared drafts, one review state</div>
+        <div class="file">Ideas from walk 09-19</div>
+      </div>
+      <p class="small muted" style="padding:0 8px">Drafts were approved at 11:20. Filing is a separate, explicitly triggered step.</p>
+    </aside>
+
+    <main class="workarea"><div class="split h" style="flex:1">
+      <div class="pane focus" style="flex:1.4; position:relative">
+        <div class="tabs"><div class="tab active">⚡ File inbox · run 11:24 <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span><span class="icon-btn">⋯</span></div></div>
+        <div class="draft-bar" style="background:var(--warn-soft); border-color:rgba(227,178,91,.3)"><span class="title" style="color:var(--warn)">⇄ Proposed moves</span><span class="meta">4 notes · 3 moves · 1 unsure · 6 link updates</span><div class="right"><span class="btn sm ghost">Raw diff</span><span class="btn sm danger">Reject all</span><span class="btn sm ok">Apply 3 selected</span></div></div>
+        <div class="callout bottom" style="right:16px; top:78px; max-width:240px"><b>Moves reviewed like edits</b>Workflow output uses the normal draft/review experience. Block identity survives the move; backlinks are rewritten as part of the same proposal.</div>
+
+        <div class="pane-body">
+          <div class="move">
+            <span class="ck on"></span>
+            <div>
+              <div class="path"><span class="from">01 Inbox/</span><span class="arr">→</span><span class="to">20-29 Projects/21 Active Projects/21.03 Second Brain/</span><b>Block identity vs file identity.md</b></div>
+              <div class="why"><b>Why:</b> cites [[Product design]] and [[Reference — Logseq blocks]] in the same folder; <code>21.03</code> conventions say design notes for this project live beside the spec. Type stays <code>evergreen</code>.</div>
+              <div class="links">Link updates: <span class="chip">Product design.md · 1</span><span class="chip">Conversations/2026-09-21 Promotion….md · 1</span></div>
+              <div class="alt">Alternatives: <span class="o">22 Research/AI</span><span class="o">80-89 Notes/Slipbox</span></div>
+            </div>
+          </div>
+          <div class="move">
+            <span class="ck on"></span>
+            <div>
+              <div class="path"><span class="from">01 Inbox/</span><span class="arr">→</span><span class="to">20-29 Projects/21 Active Projects/21.03 Second Brain/</span><b>Shared drafts, one review state.md</b></div>
+              <div class="why"><b>Why:</b> same project; links to [[Product design]] §5. Would also set <code>type: evergreen</code> per <code>20-29 Projects/AGENTS.md</code>.</div>
+              <div class="links">Link updates: <span class="chip">Product design.md · 1</span><span class="chip">Block identity vs file identity.md · 1</span></div>
+            </div>
+          </div>
+          <div class="move">
+            <span class="ck on"></span>
+            <div>
+              <div class="path"><span class="from">01 Inbox/</span><span class="arr">→</span><span class="to">80-89 Notes/Slipbox/</span><b>Conversation as source material.md</b></div>
+              <div class="why"><b>Why:</b> general principle, not project-specific; nearest existing note is [[Zettelkasten vs outliner]]. Slipbox conventions want a "See also" section — proposed, shown in diff.</div>
+              <div class="links">Link updates: <span class="chip">Zettelkasten vs outliner.md · +See also</span><span class="chip">Slipbox/index.md · +entry</span></div>
+              <div class="alt">Alternatives: <span class="o">21.03 Second Brain</span></div>
+            </div>
+          </div>
+          <div class="move skip">
+            <span class="ck"></span>
+            <div>
+              <div class="path"><span class="to">01 Inbox/</span><b>Ideas from walk 09-19.md</b> <span class="tag" style="vertical-align:middle">unsure — leave</span></div>
+              <div class="why"><b>Why:</b> mixes a journal anecdote with two project ideas. Personal conventions say journal capture is verbatim into the daily note; suggest splitting first. <a href="#">Split with AI</a> · <a href="#">Open note</a></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="gutter"></div>
+
+      <div class="pane" style="flex:1">
+        <div class="tabs"><div class="tab active">📄 Workflows/File inbox.md <span class="x">×</span></div></div>
+        <div class="pane-toolbar"><span class="path">00-09 Meta/Workflows/File inbox.md</span><div class="right"><span class="muted small">shipped default · editable</span></div></div>
+        <div class="pane-body"><div class="note" style="padding:22px 28px">
+          <h1 style="font-size:20px">File inbox</h1>
+          <div class="props"><b>run-from</b><span>button, command, conversation</span><b>scope</b><span>01 Inbox</span><b>requires-review</b><span>always</span><b>may-move</b><span>true</span><b>may-edit-links</b><span>true</span><b>may-delete</b><span>false</span></div>
+          <p style="font-size:14px">For each note in the inbox, read the note, its links, and the <code>AGENTS.md</code> chain for every candidate area. Propose one destination with a one-line reason and up to two alternatives. If a note mixes categories, do not guess: mark it unsure and suggest a split.</p>
+          <p style="font-size:14px">Rewrite wikilinks that would break. Add the note to the area index when the area keeps one. Never change the note's body except for properties the destination requires.</p>
+          <p style="font-size:14px">Never move journal entries out of <code>10-19 Personal</code>. Never file into <code>Raw/</code> folders.</p>
+          <div class="wfcard"><div class="hd">Installed, not authorized <span class="src">spec §7</span></div><div class="muted">Installing or discovering a workflow does not let it run. Running it is always an explicit action, and its edits always go through review.</div></div>
+        </div></div>
+      </div>
+    </div></main>
+
+    <aside class="summary">
+      <section><h5>This run</h5>
+        <div class="item"><span class="ic">⚡</span><div class="t">File inbox<small>00-09 Meta/Workflows/File inbox.md</small></div><span class="act">edit</span></div>
+        <div class="item"><span class="ic">📁</span><div class="t">Scope<small>00-09 Meta/01 Inbox · 4 notes</small></div></div>
+        <div class="item"><span class="ic">💬</span><div class="t">Recorded as conversation<small>Conversations/2026-09-21 File inbox run.md</small></div><span class="act">open</span></div>
+      </section>
+      <section><h5>Conventions consulted</h5>
+        <div class="item"><span class="ic">≡</span><div class="t">Root schema<small>00-09 Meta/AGENTS.md</small></div></div>
+        <div class="item"><span class="ic">≡</span><div class="t">Projects area<small>20-29 Projects/AGENTS.md</small></div></div>
+        <div class="item"><span class="ic">≡</span><div class="t">Personal area<small>10-19 Personal/AGENTS.md</small></div></div>
+        <div class="item"><span class="ic">≡</span><div class="t">Slipbox notes<small>80-89 Notes/Slipbox/README.md</small></div></div>
+      </section>
+      <section><h5>Tool activity</h5>
+        <div class="item"><span class="ic">🔍</span><div class="t muted">12 searches · 9 reads · 0 writes yet</div></div>
+        <div class="item"><span class="ic">✋</span><div class="t muted">Writes wait for your approval (workflow: requires-review always)</div></div>
+      </section>
+    </aside>
+  </div>
+  <div class="statusbar"><span><span class="dot ok"></span>Codex host connected</span><span><span class="dot warn"></span>1 workflow proposal awaiting review</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a class="current" href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Workflow step 7 · spec §3, §7</div>
+</body></html>

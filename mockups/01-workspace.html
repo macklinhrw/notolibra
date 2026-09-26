@@ -1,0 +1,182 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>01 · Workspace — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.body.with-summary { grid-template-columns: 240px 1fr 300px; }
+.workarea { padding: 6px; display: flex; min-height: 0; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar">
+    <div class="traffic"><i></i><i></i><i></i></div>
+    <span class="icon-btn" title="Toggle sidebar">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span class="mono">20-29 Projects / 21 Active Projects / 21.03 Second Brain</span></div>
+    <div class="right">
+      <span class="ghost-hint">⌘K Search or jump</span>
+      <span class="icon-btn" title="Pane layout">⊞</span>
+      <span class="icon-btn active" title="Toggle summary">☰</span>
+    </div>
+  </div>
+
+  <div class="body with-summary">
+    <aside class="sidebar">
+      <h4>Bookmarked directories</h4>
+      <div class="list">
+        <div><span class="pin">★</span> 01 Inbox <span class="badge draft">3 drafts</span></div>
+        <div class="sel"><span class="pin">★</span> 21.03 Second Brain</div>
+        <div><span class="pin">★</span> 10-19 Personal / Journal</div>
+        <div><span class="pin">★</span> 22 Research / AI</div>
+      </div>
+      <h4>Vault <span class="plus">＋</span></h4>
+      <div class="tree">
+        <div class="dir open">00-09 Meta</div>
+        <div class="d1 dir open">01 Inbox <span class="badge draft">3</span></div>
+        <div class="d2 file">Block identity vs file identity <span class="badge draft">draft</span></div>
+        <div class="d2 file">Conversation as source material <span class="badge draft">draft</span></div>
+        <div class="d2 file">Shared drafts, one review state <span class="badge draft">draft</span></div>
+        <div class="d2 file">Ideas from walk 09-19</div>
+        <div class="d1 file">AGENTS.md</div>
+        <div class="d1 dir">Conversations</div>
+        <div class="dir">10-19 Personal</div>
+        <div class="dir open">20-29 Projects</div>
+        <div class="d1 file">AGENTS.md</div>
+        <div class="d1 dir open">21 Active Projects</div>
+        <div class="d2 dir">21.01 Reading Notes</div>
+        <div class="d2 dir open">21.03 Second Brain</div>
+        <div class="d3 file sel">Product design</div>
+        <div class="d3 file">Pane system notes</div>
+        <div class="d3 file">Reference — Logseq blocks</div>
+        <div class="d1 dir">22 Research</div>
+        <div class="dir">40-49 Art</div>
+        <div class="dir">70-79 References</div>
+        <div class="dir">80-89 Notes</div>
+        <div class="dir">90-99 Health</div>
+      </div>
+      <h4>Conversations</h4>
+      <div class="list">
+        <div class="sel">Promotion vs live references <span class="badge">now</span></div>
+        <div>Grill pane-system design</div>
+        <div>Journal capture 09-20</div>
+      </div>
+    </aside>
+
+    <main class="workarea">
+      <div class="split h" style="flex:1">
+        <!-- Left: note editor -->
+        <div class="pane" style="flex:1.05">
+          <div class="tabs">
+            <div class="tab active">📄 Product design <span class="x">×</span></div>
+            <div class="tab">📄 Pane system notes <span class="x">×</span></div>
+            <div class="tab-actions"><span class="icon-btn" title="Split right">⫿</span><span class="icon-btn" title="Maximize">⤢</span><span class="icon-btn">⋯</span></div>
+          </div>
+          <div class="pane-toolbar">
+            <span class="path">20-29 Projects/21 Active Projects/21.03 Second Brain/Product design.md</span>
+            <div class="right"><span class="muted small">Saved · edited by you 2 min ago</span><span class="btn sm ghost">Backlinks 4</span><span class="btn sm ghost">History</span></div>
+          </div>
+          <div class="pane-body"><div class="note">
+            <h1>Product design</h1>
+            <div class="props"><b>type</b><span>evergreen</span><b>area</b><span>21.03 Second Brain</span><b>updated</b><span>2026-09-21</span></div>
+            <p class="blk">The human editor and the AI share one vault. Anything the AI relies on for the long term lives in a note, not in a hidden memory store. See <span class="link">[[Markdown authority]]</span> for the reasoning.</p>
+            <h2 class="blk">Conversations develop thoughts, notes hold them</h2>
+            <p class="blk">A conversation is a workbench. When something in it is worth keeping, I <em>promote</em> it into an independent note. That note links back to the source blocks but is not rewritten if the conversation changes later.</p>
+            <ul class="outline">
+              <li class="blk">Promotion copies text and adds a source link <span class="ref">((c-9f21e))</span>
+                <ul><li class="blk">Live references and embeds stay available as an explicit alternative</li></ul></li>
+              <li class="blk">Every new note lands in <span class="link">[[01 Inbox]]</span>, no matter where I'm focused</li>
+              <li class="blk">Filing is a separate, reviewable workflow — see <span class="link">[[Inbox filing workflow]]</span></li>
+            </ul>
+            <div class="embed">A note's home supplies its editing conventions; the active directory supplies task context.<div class="src">↳ 20-29 Projects/AGENTS.md § Conventions</div></div>
+            <h2 class="blk">Open questions</h2>
+            <p class="blk">How do partial approvals set the next baseline? Tracked in <span class="link unresolved">[[Draft baseline semantics]]</span>.</p>
+            <div class="backlinks"><h3>Linked mentions · 4</h3>
+              <div class="bl"><b>Pane system notes</b> — "…builds on the split model in [[Product design]] §Panes"</div>
+              <div class="bl"><b>Conversations/2026-09-21 Promotion vs live references</b> — "…as described in [[Product design]]"</div>
+              <div class="bl"><b>01 Inbox/Shared drafts, one review state</b> — "[[Product design]] says rejection restores the baseline"</div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="gutter"></div>
+
+        <!-- Right: conversation -->
+        <div class="pane focus" style="flex:1; position:relative">
+          <div class="tabs">
+            <div class="tab active">💬 Promotion vs live references <span class="x">×</span></div>
+            <div class="tab">💬 Grill pane-system design <span class="x">×</span></div>
+            <div class="tab-actions"><span class="icon-btn">⤢</span><span class="icon-btn">⋯</span></div>
+          </div>
+          <div class="pane-toolbar">
+            <span class="wd"><span class="lbl">working in</span> 21.03 Second Brain <span class="caret">▾</span></span>
+            <span class="tag">local first</span>
+            <div class="right"><span class="muted small">Codex · gpt-5.3-codex · high</span><span class="btn sm ghost">Open as Markdown</span></div>
+          </div>
+          <div class="callout left" style="left:230px; top:44px"><b>Per-conversation working directory</b>Changing it here keeps history and only affects this conversation. Other panes never redirect it.</div>
+
+          <div class="pane-body convo">
+            <div class="msgs">
+              <div class="msg user"><p>I keep confusing "promote to note" with "embed the block". Read <span class="chip"><span class="k">note</span>Product design</span> and <span class="chip"><span class="k">note</span>Reference — Logseq blocks<span class="scope">§ Embeds</span></span> and help me pin down the difference.</p><div class="meta">10:42 · <span class="rev">Product design @ r41</span> · <span class="rev">Logseq blocks @ r7</span></div></div>
+
+              <div class="msg ai">
+                <div class="tool"><div class="hd">🔍 Searched vault <span class="st">3 sources · 21.03 first, then vault-wide</span></div>
+                  <div class="rows"><div class="row"><span class="f">21.03 Second Brain/Product design.md</span><span class="n">2 blocks</span></div><div class="row"><span class="f">21.03 Second Brain/Reference — Logseq blocks.md</span><span class="n">§ Embeds</span></div><div class="row"><span class="f">80-89 Notes/Slipbox/Zettelkasten vs outliner.md</span><span class="n">1 block · outside working dir</span></div></div></div>
+                <p><strong>Promotion</strong> creates new, independently editable text that cites its origin. <strong>Embedding</strong> shows the origin itself, live, wherever you put it. The test: if you would be upset that editing the conversation changed the note, you want promotion.</p>
+                <p>Your slipbox note makes the same distinction as "own words" vs "quotation", which might be the cleaner vocabulary.</p>
+                <div class="meta">10:42 · 3 sources · <a href="#">show context</a></div>
+              </div>
+
+              <div class="msg user"><p>Good. Make notes from this — split it into linked notes, follow the inbox conventions.</p><div class="meta">10:47</div></div>
+
+              <div class="msg ai">
+                <div class="tool"><div class="hd">📖 Read conventions <span class="st">00-09 Meta/AGENTS.md · 20-29 Projects/AGENTS.md</span></div></div>
+                <div class="tool"><div class="hd">✎ Writing inbox drafts <span class="st run">streaming…</span></div>
+                  <div class="rows">
+                    <div class="row"><span class="f">01 Inbox/Block identity vs file identity.md</span><span class="n">done · 14 blocks</span></div>
+                    <div class="row"><span class="f">01 Inbox/Conversation as source material.md</span><span class="n">done · 9 blocks</span></div>
+                    <div class="row"><span class="f">01 Inbox/Shared drafts, one review state.md</span><span class="n">writing…</span></div>
+                  </div></div>
+                <p>Three inbox drafts, each linking back to the blocks above and to <span class="link">[[Product design]]</span>. Review them in the inbox when I'm done<span class="blk streaming"></span></p>
+              </div>
+            </div>
+
+            <div class="composer">
+              <div class="ctx">
+                <span class="chip live"><span class="k">note</span>Product design <span class="scope">live</span><span class="x">×</span></span>
+                <span class="chip captured"><span class="k">note</span>Reference — Logseq blocks <span class="scope">§ Embeds · captured</span><span class="x">×</span></span>
+              </div>
+              <div class="ta muted">Ask, or type @ to attach a note, reader, or terminal…</div>
+              <div class="foot"><span class="btn sm ghost">＋</span><span class="btn sm ghost">⚡ Workflows ▾</span><span class="btn sm ghost">Approve edits: ask ▾</span><span class="send">↑</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <aside class="summary">
+      <section><h5>Context for next turn</h5>
+        <div class="item"><span class="ic">📁</span><div class="t">Working directory<small>20-29 Projects/21 Active Projects/21.03 Second Brain</small></div><span class="tag">focus</span></div>
+        <div class="item"><span class="ic">📄</span><div class="t">Product design<small>r41 · refreshes on send</small></div><span class="tag live">live</span></div>
+        <div class="item"><span class="ic">📄</span><div class="t">Reference — Logseq blocks § Embeds<small>r7 · fixed selection</small></div><span class="tag cap">captured</span></div>
+      </section>
+      <section><h5>Instructions in effect</h5>
+        <div class="item"><span class="ic">≡</span><div class="t">Vault schema<small>00-09 Meta/AGENTS.md</small></div><span class="act">view</span></div>
+        <div class="item"><span class="ic">≡</span><div class="t">Projects area conventions<small>20-29 Projects/AGENTS.md · overrides root</small></div><span class="act">view</span></div>
+        <div class="item"><span class="ic">≡</span><div class="t">Inbox rule (fixed)<small>new notes → 01 Inbox</small></div><span class="act muted">locked</span></div>
+      </section>
+      <section><h5>Sources this turn <span class="plus">＋</span></h5>
+        <div class="item"><span class="ic">🔍</span><div class="t">Zettelkasten vs outliner<small>80-89 Notes/Slipbox · auto-retrieved</small></div><span class="act pinned">★ pinned</span></div>
+        <div class="item"><span class="ic">🔍</span><div class="t">Reference — Logseq blocks<small>21.03 · auto-retrieved</small></div><span class="act">pin</span></div>
+      </section>
+      <section><h5>Outputs</h5>
+        <div class="item"><span class="ic">✎</span><div class="t">Block identity vs file identity<small>01 Inbox · draft</small></div><span class="tag draft">draft</span></div>
+        <div class="item"><span class="ic">✎</span><div class="t">Conversation as source material<small>01 Inbox · draft</small></div><span class="tag draft">draft</span></div>
+        <div class="item"><span class="ic">✎</span><div class="t">Shared drafts, one review state<small>01 Inbox · streaming</small></div><span class="tag draft">writing</span></div>
+        <div style="margin-top:8px"><a href="02-draft-review.html" class="btn sm">Review 3 drafts →</a></div>
+      </section>
+      <section><h5>Turn history</h5>
+        <div class="item"><span class="ic">10:47</span><div class="t muted">make notes from this · Product design @ r41</div></div>
+        <div class="item"><span class="ic">10:42</span><div class="t muted">compare promote vs embed · Product design @ r41, Logseq @ r7</div></div>
+      </section>
+    </aside>
+  </div>
+
+  <div class="statusbar"><span><span class="dot ok"></span>Codex host connected</span><span><span class="dot ok"></span>Sync up to date · 2 devices</span><span><span class="dot draft"></span>3 pending drafts</span><span style="margin-left:auto">Index: 4,812 notes · rebuilt 09:58</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a class="current" href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Workflow steps 1–4</div>
+</body></html>

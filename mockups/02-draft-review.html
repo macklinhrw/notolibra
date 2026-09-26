@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>02 · Draft review — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.workarea { padding: 6px; display: flex; min-height: 0; }
+.review-head { display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--line); font-size:12px; }
+.seg { flex:none; display:inline-flex; border:1px solid var(--line-strong); border-radius:6px; overflow:hidden; }
+.seg span { padding:3px 10px; color:var(--fg-2); white-space:nowrap; }
+.review-head { white-space:nowrap; overflow:hidden; }
+.seg span.on { background:var(--bg-4); color:var(--fg-0); }
+.rawdiff { font-family:var(--mono); font-size:12px; line-height:1.6; padding:14px 18px; white-space:pre; color:var(--fg-1); }
+.rawdiff .a { background:var(--ok-soft); color:var(--ok); display:block; }
+.rawdiff .r { background:var(--danger-soft); color:var(--danger); display:block; }
+.rawdiff .h { color:var(--fg-3); display:block; }
+.note .blk { padding-right: 90px; }
+.timeline { padding: 12px 14px; font-size: 12px; }
+.timeline .ev { display:flex; gap:10px; padding:6px 0; border-left:2px solid var(--line-strong); margin-left:6px; padding-left:12px; position:relative; color:var(--fg-1); }
+.timeline .ev::before { content:""; position:absolute; left:-6px; top:11px; width:8px; height:8px; border-radius:50%; background:var(--fg-3); }
+.timeline .ev.base::before { background:var(--fg-0); }
+.timeline .ev.ai::before { background:var(--accent); }
+.timeline .ev.human::before { background:var(--ok); }
+.timeline .ev .who { color:var(--fg-3); width:64px; flex:none; font-family:var(--mono); font-size:11px; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div><span class="icon-btn">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span class="mono">00-09 Meta / 01 Inbox</span></div>
+    <div class="right"><span class="ghost-hint">⌘K</span><span class="icon-btn">⊞</span><span class="icon-btn active">☰</span></div></div>
+
+  <div class="body with-summary">
+    <aside class="sidebar">
+      <h4>Pending drafts</h4>
+      <div class="list">
+        <div class="sel">Shared drafts, one review state <span class="badge draft">2 convos</span></div>
+        <div>Block identity vs file identity <span class="badge draft">draft</span></div>
+        <div>Conversation as source material <span class="badge draft">draft</span></div>
+      </div>
+      <h4>Review scope</h4>
+      <div class="list">
+        <div class="sel">This note</div>
+        <div>Whole proposal (3 notes)</div>
+      </div>
+      <h4>Bookmarked directories</h4>
+      <div class="list"><div class="sel"><span class="pin">★</span> 01 Inbox</div><div><span class="pin">★</span> 21.03 Second Brain</div><div><span class="pin">★</span> Journal</div></div>
+    </aside>
+
+    <main class="workarea"><div class="split h" style="flex:1">
+      <div class="pane focus" style="flex:1.3; position:relative">
+        <div class="tabs"><div class="tab active">📄 Shared drafts, one review state <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span><span class="icon-btn">⋯</span></div></div>
+        <div class="draft-bar">
+          <span class="title">◐ Draft</span>
+          <span class="meta">Started 10:47 from baseline <span class="mono">r0 (new note)</span> · contributed by <span class="avatars"><i style="background:#7c9cff">P</i><i style="background:#c69bff">G</i></span> Promotion vs live references, Grill pane-system design · and you</span>
+          <div class="right"><span class="btn sm ghost">History</span><span class="btn sm danger">Reject note</span><span class="btn sm ok">Approve note</span></div>
+        </div>
+        <div class="callout bottom" style="right:14px; top:80px; max-width:250px"><b>One draft, one review state</b>Both conversations and your manual edits landed in the same working file. Reject restores r0 for <em>this note only</em> and removes every change, including yours.</div>
+        <div class="review-head">
+          <span class="seg"><span class="on">Rendered blocks</span><span>Raw Markdown diff</span></span>
+          <span class="seg"><span class="on">All changes 6</span><span>Unreviewed 4</span></span>
+          <span class="muted" style="overflow:hidden;text-overflow:ellipsis">Moves shown as moves; block identity retained</span>
+          <div style="margin-left:auto" class="muted">4 pending · 1 kept · 1 discarded</div>
+        </div>
+        <div class="pane-body"><div class="note">
+          <h1 class="blk changed"><span class="ins">Shared drafts, one review state</span><span class="change-actions"><span class="mini ok">Keep</span><span class="mini no">Drop</span></span></h1>
+          <div class="props"><b>type</b><span class="ins">inbox</span><b>source</b><span class="ins">((c-9f21e)) · ((c-a40b2))</span><b>created</b><span class="ins">2026-09-21</span></div>
+
+          <p class="blk changed"><span class="ins">The draft <em>is</em> the working file. AI changes stream into it and my own edits go into the same file, so a second pane always shows the current state instead of a proposal beside an unchanged original.</span><span class="change-actions"><span class="mini">Kept ✓</span></span></p>
+
+          <p class="blk changed"><span class="del">Human edits are protected from AI overwrite.</span> <span class="ins">All changes inside the draft belong to the draft, whoever made them. There is no authorship rule that preserves manual edits on rejection.</span><span class="change-actions"><span class="mini ok">Keep</span><span class="mini no">Drop</span></span></p>
+
+          <h2 class="blk">Two conversations, one note</h2>
+          <ul class="outline">
+            <li class="blk changed"><span class="ins">Overlapping writes are sequenced, not merged optimistically</span> <span class="tag" style="vertical-align:middle">via Grill pane-system design</span><span class="change-actions"><span class="mini ok">Keep</span><span class="mini no">Drop</span></span></li>
+            <li class="blk changed moved">Rejection is scoped to this note; it never rewinds another note or a conversation <span class="tag" style="vertical-align:middle">moved from § Open questions</span><span class="change-actions"><span class="mini ok">Keep</span><span class="mini no">Drop</span></span></li>
+            <li class="blk">Version history gives finer recovery inside the draft window <span class="tag" style="vertical-align:middle">manual edit · you 10:58</span></li>
+          </ul>
+
+          <h2 class="blk">Open questions</h2>
+          <p class="blk changed"><span class="del">Rejection is scoped to this note; it never rewinds another note or a conversation.</span><span class="change-actions"><span class="mini">Discarded</span></span></p>
+          <p class="blk">What baseline does a partial approval leave behind? Links to <span class="link unresolved">[[Draft baseline semantics]]</span>. Source: <span class="ref">((c-9f21e))</span></p>
+        </div></div>
+      </div>
+
+      <div class="gutter"></div>
+
+      <div class="split v" style="flex:1">
+        <div class="pane" style="flex:1.2">
+          <div class="tabs"><div class="tab active">⌥ Raw diff · same note <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span></div></div>
+          <div class="pane-body"><div class="rawdiff"><span class="h">--- baseline r0 (note did not exist)</span><span class="h">+++ draft · 01 Inbox/Shared drafts, one review state.md</span><span class="a">+---</span><span class="a">+type: inbox</span><span class="a">+source: ["((c-9f21e))", "((c-a40b2))"]</span><span class="a">+---</span><span class="a">+# Shared drafts, one review state</span><span class="a">+</span><span class="a">+The draft *is* the working file. AI changes stream into it and my own</span><span class="a">+edits go into the same file, so a second pane always shows the current</span><span class="a">+state instead of a proposal beside an unchanged original. ^blk-3e1a</span><span class="r">-Human edits are protected from AI overwrite. ^blk-77c0</span><span class="a">+All changes inside the draft belong to the draft, whoever made them. ^blk-77c0</span><span class="h">@@ moved ^blk-91d4 from L22 → L14 (identity retained)</span><span class="a">+- Rejection is scoped to this note; it never rewinds another note ^blk-91d4</span><span class="a">+- Version history gives finer recovery inside the draft window ^blk-c02f</span></div></div>
+        </div>
+        <div class="gutter"></div>
+        <div class="pane" style="flex:1">
+          <div class="tabs"><div class="tab active">🕘 Draft history <span class="x">×</span></div></div>
+          <div class="pane-body timeline">
+            <div class="ev base"><span class="who">10:47</span><div>Baseline captured: <b>r0</b> — note did not exist. Rejecting will remove the file and record the removal in history.</div></div>
+            <div class="ev ai"><span class="who">10:47</span><div><b>Promotion vs live references</b> created note, 9 blocks</div></div>
+            <div class="ev ai"><span class="who">10:52</span><div><b>Grill pane-system design</b> appended "sequenced writes" bullet — queued behind the write above</div></div>
+            <div class="ev human"><span class="who">10:58</span><div><b>You</b> added "Version history…" bullet, fixed a typo</div></div>
+            <div class="ev ai"><span class="who">11:03</span><div><b>Promotion vs live references</b> rewrote ^blk-77c0, moved ^blk-91d4 up</div></div>
+            <div class="ev"><span class="who">now</span><div class="muted">Draft survives restart and syncs with baseline + review state.</div></div>
+          </div>
+        </div>
+      </div>
+    </div></main>
+
+    <aside class="summary">
+      <section><h5>Proposal · 3 notes</h5>
+        <div class="item"><span class="ic">✎</span><div class="t">Shared drafts, one review state<small>4 pending changes</small></div><span class="tag draft">reviewing</span></div>
+        <div class="item"><span class="ic">✎</span><div class="t">Block identity vs file identity<small>14 blocks · new</small></div><span class="tag draft">pending</span></div>
+        <div class="item"><span class="ic">✎</span><div class="t">Conversation as source material<small>9 blocks · new</small></div><span class="tag draft">pending</span></div>
+        <div style="display:flex; gap:6px; margin-top:10px"><span class="btn sm ok">Approve all 3</span><span class="btn sm danger">Reject all 3</span></div>
+        <p class="muted small" style="margin:8px 0 0">Partial approval baseline semantics are still an open engineering question — the mockup shows per-change keep/drop but does not define the resulting baseline.</p>
+      </section>
+      <section><h5>Contributing conversations</h5>
+        <div class="item"><span class="ic" style="color:#7c9cff">●</span><div class="t">Promotion vs live references<small>2 writes · last 11:03</small></div><span class="act">open</span></div>
+        <div class="item"><span class="ic" style="color:#c69bff">●</span><div class="t">Grill pane-system design<small>1 write · 10:52</small></div><span class="act">open</span></div>
+      </section>
+      <section><h5>Sources cited</h5>
+        <div class="item"><span class="ic">💬</span><div class="t">((c-9f21e)) — "Promotion copies text…"<small>Conversations/2026-09-21 Promotion vs live references.md</small></div></div>
+        <div class="item"><span class="ic">💬</span><div class="t">((c-a40b2)) — "sequence overlapping writes"<small>Conversations/2026-09-20 Grill pane-system design.md</small></div></div>
+      </section>
+    </aside>
+  </div>
+  <div class="statusbar"><span><span class="dot ok"></span>Codex host connected</span><span><span class="dot draft"></span>3 pending drafts</span><span><span class="dot ok"></span>Sync up to date</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a class="current" href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Workflow steps 5–6 · spec §4–5</div>
+</body></html>

@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>05 · Editable conversations — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.workarea { padding: 6px; display: flex; min-height: 0; }
+.msg.editing { outline: 1px solid var(--accent); outline-offset: 6px; border-radius: 10px; }
+.msg .edit-actions { display:flex; gap:6px; margin-top:8px; }
+.msg.user .pill { position:absolute; }
+.branch { display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--fg-2); padding: 4px 0; }
+.branch .b { padding:1px 8px; border-radius:10px; border:1px solid var(--line-strong); }
+.branch .b.on { background:var(--accent-soft); color:var(--fg-0); border-color:rgba(124,156,255,.5); }
+.mdview { font-family:var(--mono); font-size:12px; line-height:1.6; padding:16px 18px; white-space:pre-wrap; color:var(--fg-1); }
+.mdview .fm { color:var(--fg-3); }
+.mdview .role { color:var(--accent); }
+.mdview .id { color:var(--fg-3); }
+.mdview .edited { background:var(--ok-soft); }
+.offline { border:1px solid rgba(239,118,118,.4); background:var(--danger-soft); border-radius:8px; padding:8px 12px; font-size:12.5px; margin:0 18px 8px; display:flex; gap:10px; align-items:center; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div><span class="icon-btn">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span class="mono">00-09 Meta / Conversations</span></div>
+    <div class="right"><span class="ghost-hint">⌘K</span><span class="icon-btn">⊞</span><span class="icon-btn active">☰</span></div></div>
+
+  <div class="body with-summary">
+    <aside class="sidebar">
+      <h4>Conversations</h4>
+      <div class="list">
+        <div class="sel">Promotion vs live references</div>
+        <div class="d1" style="padding-left:22px; color:var(--fg-2)">↳ branch: "own words vs quotation"</div>
+        <div>Grill pane-system design</div>
+        <div>Inline: Block identity…</div>
+        <div>File inbox run 11:24</div>
+        <div>Journal capture 09-20</div>
+      </div>
+      <h4>Stored as Markdown</h4>
+      <div class="tree">
+        <div class="dir open">Conversations</div>
+        <div class="d1 file sel">2026-09-21 Promotion vs live references.md</div>
+        <div class="d1 file">2026-09-21 Promotion vs live references ~ branch-1.md</div>
+        <div class="d1 file">2026-09-20 Grill pane-system design.md</div>
+      </div>
+    </aside>
+
+    <main class="workarea"><div class="split h" style="flex:1">
+      <div class="pane focus" style="flex:1.3; position:relative">
+        <div class="tabs"><div class="tab active">💬 Promotion vs live references <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span><span class="icon-btn">⋯</span></div></div>
+        <div class="pane-toolbar"><span class="wd"><span class="lbl">working in</span> 21.03 Second Brain ▾</span>
+          <div class="branch" style="margin-left:10px">Branch: <span class="b on">main</span><span class="b">own words vs quotation</span></div>
+          <div class="right"><span class="btn sm ghost">Open as Markdown</span></div></div>
+
+        <div class="pane-body convo">
+          <div class="msgs">
+            <div class="msg user"><p>I keep confusing "promote to note" with "embed the block"…</p><div class="meta">10:42</div></div>
+            <div class="msg ai"><p><strong>Promotion</strong> creates new, independently editable text that cites its origin. <strong>Embedding</strong> shows the origin itself, live…</p><div class="meta">10:42 · 3 sources</div></div>
+
+            <div class="msg user editing" style="position:relative">
+              <p>Good. Make notes from this — split it into linked notes, follow the inbox conventions. <span class="ins">Use "own words" vs "quotation" as the vocabulary, not promote/embed.</span></p>
+              <div class="edit-actions"><span class="btn sm primary">Save edit</span><span class="btn sm">Save &amp; continue from here</span><span class="btn sm ghost">Cancel</span></div>
+              <div class="meta">10:47 · editing · rev 2 of this message</div>
+            </div>
+            <div class="callout top" style="left:300px; top:440px; max-width:300px"><b>Edit ≠ rerun</b><em>Save edit</em> changes the record and keeps every later message. <em>Continue from here</em> starts a branch and keeps the original continuation too. Later AI turns see the edited text, not stale provider history.</div>
+
+            <div class="msg ai"><div class="tool"><div class="hd">✎ Wrote 3 inbox drafts <span class="st">done</span></div></div><p>Three inbox drafts, each linking back…</p><div class="meta">10:48 · <span class="tag">context: message above, rev 1</span></div></div>
+            <div class="msg user"><p>Rename the second one to "Conversations as quotations".</p><div class="meta">11:05</div></div>
+            <div class="msg ai"><div class="tool"><div class="hd">✎ Renamed in draft <span class="st">done</span></div></div><p>Done — the draft title and its two inbound links are updated.</p><div class="meta">11:05</div></div>
+          </div>
+
+          <div class="offline"><span class="dot off"></span><div><b>AI host unreachable.</b> Your desktop host (macklin-mbp) hasn't responded since 11:31. Notes, history, and this record stay editable; the next turn will send once the host is back.</div><span class="btn sm" style="margin-left:auto">Retry</span></div>
+          <div class="composer disabled"><div class="ctx"><span class="chip live"><span class="k">note</span>Product design<span class="scope">live</span></span></div><div class="ta muted">Queued until the host reconnects…</div><div class="foot"><span class="btn sm ghost">＋</span><span class="send" style="opacity:.4">↑</span></div></div>
+        </div>
+      </div>
+
+      <div class="gutter"></div>
+
+      <div class="pane" style="flex:1; position:relative">
+        <div class="tabs"><div class="tab active">📄 2026-09-21 Promotion vs live references.md <span class="x">×</span></div></div>
+        <div class="pane-toolbar"><span class="path">00-09 Meta/Conversations/2026-09-21 Promotion vs live references.md</span><div class="right"><span class="muted small">auto-saved · editable</span></div></div>
+        <div class="callout left" style="left:20px; top:70px; max-width:230px"><b>Same file, raw view</b>The conversation is authoritative Markdown. Edits here are edits to the record, and feed the next turn's context.</div>
+        <div class="pane-body"><div class="mdview"><span class="fm">---
+type: conversation
+working-directory: 20-29 Projects/21 Active Projects/21.03 Second Brain
+provider: codex
+branch: main
+---</span>
+
+<span class="role">## user</span> <span class="id">^c-8b02 · 10:42</span>
+I keep confusing "promote to note" with "embed the block". Read [[Product design]]@r41 and [[Reference — Logseq blocks#Embeds]]@r7 …
+
+<span class="role">## assistant</span> <span class="id">^c-9f21e · 10:42 · sources: 3</span>
+**Promotion** creates new, independently editable text that cites its origin. **Embedding** shows the origin itself, live …
+
+<span class="role">## user</span> <span class="id">^c-a1c7 · 10:47 · rev 2 (rev 1 in history)</span>
+Good. Make notes from this — split it into linked notes, follow the inbox conventions. <span class="edited">Use "own words" vs "quotation" as the vocabulary, not promote/embed.</span>
+
+<span class="role">## assistant</span> <span class="id">^c-b330 · 10:48 · context: ^c-a1c7@rev1</span>
+Three inbox drafts, each linking back …
+- wrote: [[01 Inbox/Block identity vs file identity]]
+- wrote: [[01 Inbox/Conversation as source material]]
+- wrote: [[01 Inbox/Shared drafts, one review state]]
+</div></div>
+      </div>
+    </div></main>
+
+    <aside class="summary">
+      <section><h5>Context per turn</h5>
+        <div class="item"><span class="ic">11:05</span><div class="t">rename request<small>Product design @ r41 · draft "Conversation as source…" @ d3</small></div></div>
+        <div class="item"><span class="ic">10:47</span><div class="t">make notes<small>msg ^c-a1c7 @ rev 1 · Product design @ r41</small></div><span class="tag">stale</span></div>
+        <div class="item"><span class="ic">10:42</span><div class="t">compare<small>Product design @ r41 · Logseq @ r7</small></div></div>
+        <p class="muted small" style="margin:6px 0 0">The 10:48 turn used rev 1 of the edited message. Nothing is silently rewritten; a rerun would be a new turn or branch.</p>
+      </section>
+      <section><h5>Provider session</h5>
+        <div class="item"><span class="ic">⚠</span><div class="t">Native Codex session diverged from the record<small>record edited after last turn</small></div></div>
+        <div class="item"><span class="ic">→</span><div class="t muted">Next turn rebuilds context from Markdown rather than resuming the stale session. (Reconciliation strategy is an open engineering question.)</div></div>
+      </section>
+      <section><h5>Branches</h5>
+        <div class="item"><span class="ic">⑂</span><div class="t">own words vs quotation<small>from ^c-a1c7 rev 2 · 2 turns</small></div><span class="act">open</span></div>
+      </section>
+    </aside>
+  </div>
+  <div class="statusbar"><span><span class="dot off"></span>Codex host unreachable · notes still editable</span><span><span class="dot ok"></span>Sync up to date</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a class="current" href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Spec §5 editable conversations · acceptance "AI host offline"</div>
+</body></html>

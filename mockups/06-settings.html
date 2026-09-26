@@ -1,0 +1,137 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>06 · Settings — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.workarea { padding: 6px; display: flex; min-height: 0; }
+.settings { max-width: 760px; margin: 0 auto; padding: 24px 32px 80px; }
+.settings h1 { font-size: 22px; margin: 0 0 4px; }
+.settings .sub { color: var(--fg-2); margin-bottom: 20px; }
+.group { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 18px; overflow: hidden; }
+.group .gh { display:flex; align-items:center; gap:10px; padding: 10px 14px; background: var(--bg-1); border-bottom: 1px solid var(--line); font-weight: 600; }
+.group .gh .src { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--fg-3); font-weight:400; }
+.row2 { display:grid; grid-template-columns: 1fr 260px; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); align-items:center; }
+.row2:last-child { border-bottom: 0; }
+.row2 .lbl { font-weight:500; }
+.row2 .desc { color: var(--fg-2); font-size: 12px; margin-top: 2px; }
+.row2 .ctl { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
+.inp { background: var(--bg-4); border:1px solid var(--line-strong); border-radius:6px; padding:4px 9px; font-size:12.5px; color:var(--fg-0); min-width: 200px; font-family: var(--mono); }
+.sw { width: 34px; height: 20px; border-radius: 10px; background: var(--bg-4); position: relative; border:1px solid var(--line-strong); }
+.sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--fg-2); }
+.sw.on { background: var(--accent); border-color: var(--accent); }
+.sw.on::after { left: 16px; background: #fff; }
+.scope-tag { font-size:10.5px; padding:0 6px; border-radius:4px; }
+.scope-tag.root { background: var(--bg-4); color: var(--fg-2); }
+.scope-tag.area { background: var(--accent-soft); color: var(--accent); }
+.scope-tag.fixed { background: var(--danger-soft); color: var(--danger); }
+.prose { padding: 12px 14px; font-size: 13.5px; line-height: 1.6; color: var(--fg-1); }
+.prose p { margin: 0 0 8px; }
+.mdcfg { font-family:var(--mono); font-size:12px; line-height:1.6; padding:16px 18px; white-space:pre; color:var(--fg-1); }
+.mdcfg .k { color: var(--accent); } .mdcfg .c { color: var(--fg-3); } .mdcfg .h { color: var(--fg-0); font-weight:600; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div><span class="icon-btn">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span>Settings</span></div>
+    <div class="right"><span class="ghost-hint">⌘,</span><span class="icon-btn">⊞</span><span class="icon-btn">☰</span></div></div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <h4>Settings</h4>
+      <div class="list">
+        <div class="sel">Vault &amp; locations</div><div>Conventions &amp; instructions</div><div>AI host &amp; provider</div><div>Approvals</div><div>Editor</div><div>Panes &amp; keyboard</div><div>Sync &amp; devices</div><div>Attachments</div><div>Workflows</div>
+      </div>
+      <h4>Scope</h4>
+      <div class="list">
+        <div class="sel">Vault root <span class="badge">defaults</span></div>
+        <div style="padding-left:22px">20-29 Projects <span class="badge">2 overrides</span></div>
+        <div style="padding-left:22px">10-19 Personal <span class="badge">1 override</span></div>
+        <div style="padding-left:22px">40-49 Art</div>
+      </div>
+      <p class="small muted" style="padding:0 8px">Every setting is stored in readable Markdown in <code>00-09 Meta/</code>. Edit either side.</p>
+    </aside>
+
+    <main class="workarea"><div class="split h" style="flex:1">
+      <div class="pane focus" style="flex:1.3; position:relative">
+        <div class="tabs"><div class="tab active">⚙ Settings · Vault &amp; locations <span class="x">×</span></div></div>
+        <div class="pane-body"><div class="settings">
+          <h1>Vault &amp; locations</h1>
+          <div class="sub">Where things go. Structured properties for the precise bits, prose for the interpretive ones.</div>
+
+          <div class="group">
+            <div class="gh">Locations <span class="src">00-09 Meta/brain.config.md</span></div>
+            <div class="row2"><div><div class="lbl">Vault</div><div class="desc">An ordinary folder. External editors keep working; changes feed the index.</div></div><div class="ctl"><span class="inp">~/Brain</span><span class="btn sm">Change</span></div></div>
+            <div class="row2"><div><div class="lbl">Inbox <span class="scope-tag fixed">fixed behaviour</span></div><div class="desc">Every new content note starts here, regardless of working directory. Only the location is configurable, not the rule.</div></div><div class="ctl"><span class="inp">00-09 Meta/01 Inbox</span></div></div>
+            <div class="row2"><div><div class="lbl">Conversations</div><div class="desc">Saved automatically as Markdown.</div></div><div class="ctl"><span class="inp">00-09 Meta/Conversations</span></div></div>
+            <div class="row2"><div><div class="lbl">Workflows</div><div class="desc">Each workflow is a Markdown note.</div></div><div class="ctl"><span class="inp">00-09 Meta/Workflows</span></div></div>
+            <div class="row2"><div><div class="lbl">Attachments</div><div class="desc">Books, images, PDFs. Notes annotate them; they are never converted.</div></div><div class="ctl"><span class="inp">00-09 Meta/Attachments</span></div></div>
+          </div>
+
+          <div class="group">
+            <div class="gh">Working directories <span class="src">brain.config.md · bookmarks</span></div>
+            <div class="row2"><div><div class="lbl">Bookmarks</div><div class="desc">Quick return points. Order is the picker order.</div></div><div class="ctl" style="flex-direction:column; align-items:flex-end; gap:4px"><span class="inp">00-09 Meta/01 Inbox</span><span class="inp">…/21.03 Second Brain</span><span class="inp">10-19 Personal/Journal</span><span class="inp">22 Research/AI</span><span class="btn sm ghost">+ add</span></div></div>
+            <div class="row2"><div><div class="lbl">Default search scope</div><div class="desc">Local first, widen to vault. An explicit restriction can pin AI to the folder.</div></div><div class="ctl"><span class="inp">local-first</span></div></div>
+            <div class="row2"><div><div class="lbl">Restrict AI to working directory <span class="scope-tag area">overridden in 10-19 Personal</span></div><div class="desc">Off at root; Personal turns it on so journal work never reads project notes.</div></div><div class="ctl"><span class="sw"></span></div></div>
+          </div>
+
+          <div class="group">
+            <div class="gh">Review &amp; drafts <span class="src">brain.config.md</span></div>
+            <div class="row2"><div><div class="lbl">Default review view</div></div><div class="ctl"><span class="inp">rendered blocks ▾</span></div></div>
+            <div class="row2"><div><div class="lbl">AI edits require approval</div><div class="desc">Always creates a draft with a baseline. Tool-level approvals follow what the Codex host exposes.</div></div><div class="ctl"><span class="sw on"></span></div></div>
+            <div class="row2"><div><div class="lbl">Keep draft history for</div></div><div class="ctl"><span class="inp">90 days</span></div></div>
+          </div>
+
+          <div class="group">
+            <div class="gh">Conventions in effect here <span class="src">inherited chain</span></div>
+            <div class="prose">
+              <p><span class="scope-tag root">root</span> <b>00-09 Meta/AGENTS.md</b> — three-layer architecture, Johnny Decimal areas, logging rules.</p>
+              <p><span class="scope-tag area">area</span> <b>20-29 Projects/AGENTS.md</b> — research lives in 22, not 50-59; project design notes sit beside their spec.</p>
+              <p class="muted small">Narrower files override wider ones. These are prose and are shown, not parsed. <a href="#">Open the chain in a pane</a></p>
+            </div>
+          </div>
+        </div></div>
+      </div>
+
+      <div class="gutter"></div>
+
+      <div class="pane" style="flex:1; position:relative">
+        <div class="tabs"><div class="tab active">📄 brain.config.md <span class="x">×</span></div></div>
+        <div class="pane-toolbar"><span class="path">00-09 Meta/brain.config.md</span><div class="right"><span class="muted small">two-way with the form</span></div></div>
+        <div class="callout left" style="left:20px; top:70px; max-width:220px"><b>Readable config</b>Properties hold precise settings; the prose below holds interpretive conventions the AI reads as instructions.</div>
+        <div class="pane-body"><div class="mdcfg"><span class="c">---</span>
+<span class="k">vault</span>: ~/Brain
+<span class="k">inbox</span>: 00-09 Meta/01 Inbox        <span class="c"># location only; rule is fixed</span>
+<span class="k">conversations</span>: 00-09 Meta/Conversations
+<span class="k">workflows</span>: 00-09 Meta/Workflows
+<span class="k">attachments</span>: 00-09 Meta/Attachments
+<span class="k">bookmarks</span>:
+  - 00-09 Meta/01 Inbox
+  - 20-29 Projects/21 Active Projects/21.03 Second Brain
+  - 10-19 Personal/Journal
+  - 22 Research/AI
+<span class="k">search</span>: local-first
+<span class="k">restrict-to-working-directory</span>: false
+<span class="k">review</span>:
+  <span class="k">default-view</span>: rendered
+  <span class="k">require-approval</span>: true
+  <span class="k">history-days</span>: 90
+<span class="k">ai</span>:
+  <span class="k">provider</span>: codex
+  <span class="k">host</span>: macklin-mbp.local:7890
+<span class="c">---</span>
+
+<span class="h"># Conventions</span>
+
+Treat the working directory as focus, not a wall. Search it first,
+then the rest of the vault, and always show what you used.
+
+New notes go to the inbox. Never file on creation.
+
+<span class="h">## Overrides</span>
+
+Area `AGENTS.md` files narrow these rules. See
+[[20-29 Projects/AGENTS.md]] and [[10-19 Personal/AGENTS.md]].
+</div></div>
+      </div>
+    </div></main>
+  </div>
+  <div class="statusbar"><span><span class="dot ok"></span>Codex host connected</span><span><span class="dot ok"></span>Sync up to date</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a class="current" href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Spec §1 settings · §3 locations</div>
+</body></html>

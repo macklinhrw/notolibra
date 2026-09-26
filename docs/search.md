@@ -1,0 +1,33 @@
+# Page and block search — 0.2.38
+
+Confirmed September 22, 2026. Cmd/Ctrl+K opens a quick-search popup; the sidebar Search tab remains a dockable pane with independent query/folder state. Page names and aliases rank ahead of text blocks. Exact names, prefixes, term matches, and fuzzy subsequences rank in that order. Block terms can occur in any order. Matches show highlighted excerpts and open at their source offset. Arrow/Page keys select; Enter opens; modified clicks retain existing background/kept-tab behavior. Empty search offers recent pages. Creating a page is explicit and uses the configured inbox.
+
+Behavior reference: [Logseq's official introduction to block references](https://discuss.logseq.com/t/the-basics-of-logseq-block-references/8458), inspected September 22, 2026, describes Cmd/Ctrl+K page-and-block search. This is a behavior adaptation, not an import of Logseq implementation or a claim of full query-language parity.
+
+## Search controls
+
+Both views use a collapsed-by-default **Refine** disclosure beside the result count. Its badge shows the number of active filters, and collapsing it does not reset the search. Expand it for All / Pages / Blocks, Match case, Whole words, and Exact phrase. Filters combine and update without retyping. Default behavior still uses case-insensitive terms in any order with fuzzy page-name fallback. Whole words treats Unicode letters, marks, numbers, and underscore as word characters; punctuation separates words. Exact phrase requires contiguous text in the given order, including spaces. Both strict modes disable fuzzy page fallback. Queries remain literal: regex punctuation is escaped. Highlights and source offsets use the same matching rules, including when an earlier partial/case-mismatched occurrence must be skipped.
+
+Docked filters are saved in pane state. Popup filters survive reopening during the vault session and reset when switching vaults. Blocks-only hides recent pages and page creation. Pages-only skips block traversal. Indexed candidate case folding admits Unicode equivalents; final verification uses original text for precise boundaries and offsets. Filter changes are included in response identity so stale searches cannot replace new settings.
+
+## Diagnosis and implementation
+
+The previous query called `scanVault`, reading and parsing every note under the same semaphore used by file operations, then imposed a renderer typing delay of 180 ms. This made unrelated note reads/saves compete with searches.
+
+`src/search/index.ts` owns a rebuildable in-memory index populated during the existing initial vault read. Revision checks skip unchanged Markdown; updates remove obsolete postings. An inverted trigram index narrows substring candidates before verifying all terms, including Unicode text. Short terms fall back to in-memory block inspection. Page titles and aliases have a separate ranked lookup. Queries perform no filesystem work and do not acquire the file-operation semaphore. They carry the expected vault identity across validated IPC boundaries.
+
+Save/create/rename and filesystem watcher events update the index. Catalog refresh reconciles removals. The shared search hook overlays unsaved/conflicting documents and excludes their disk versions. Out-of-date responses cannot replace a newer query. The popup and docked pane use the same engine and virtual result view (at most 18 mounted rows). Initially return up to 100 pages and 100 blocks, with explicit load-more batches up to 5,000 of each kind; counts describe all matches.
+
+## Validation
+
+The baseline fixture with 1,001 notes took 234–342 ms per actual renderer-to-host search, before the 180 ms typing delay. The indexed implementation took 6–12 ms on that fixture. A 10,001-note fixture took 14–21 ms. Adding 8,140 bytes of repeated prose per note produced 6–16 ms for rare/common/multiword/one-letter searches. The packaged 0.2.35 app repeated the larger-content fixture at 12–18 ms per query and 42 ms from input to painted results (including automation overhead and two animation frames). The package passed the search interaction suite; all 138 unit tests and the explorer/navigation desktop suites passed. These are local synthetic measurements after vault loading, not startup timing or a guarantee for every corpus. The repeated prose fixture exercises larger content volume, not maximum vocabulary diversity.
+
+Run `npm run test:search` for isolated Electron checks: fuzzy names, aliases, exact block jumps, draft replacement, keyboard/background opens, independent popup/docked state, external create/edit/delete, explicit inbox creation, bounded scrolling, scope/vault checks, and narrow layout. `npm run test:search-speed` measures real search IPC and fails above 100 ms per fixture query; use `SEARCH_NOTES=10000 SEARCH_PARAGRAPH_REPEATS=110` for the larger-content case. Pure index tests cover ranking, offsets, Japanese, revisions, directory boundaries, exclusions, removal, and result limits. Existing explorer checks cover scoped search and sidebar persistence.
+
+Version 0.2.38 passed all 145 unit tests and the Electron search interaction suite, including combined filters, accurate filtered offsets, persistent independent settings, and collapsing Refine without changing results. The packaged 10,001-note fixture (8,140 extra bytes per note) measured 4–14 ms per indexed query; combined case/word/phrase block filtering took 9 ms, pages-only 4 ms, and input-to-painted results 44 ms. These measurements have the same synthetic-fixture limits described above.
+
+## Deliberate limits
+
+The index rebuilds at vault opening; persistence and background-worker indexing remain future optimization. Initial vault scans/catalog refreshes still read files. Search covers Markdown note names, aliases, and body blocks, including code; it excludes valid frontmatter from body results and does not index attachment contents. Blocks use parsed Markdown ranges, not permanent block identities. Default page matching supports fuzzy subsequences; body matching requires literal terms. Matching controls can narrow those defaults. Advanced operators, regex, and full Logseq query syntax are outside this increment. Very large common-result sets still require counting/sorting candidates in memory; this is separate from bounded IPC and DOM rendering.
+
+Version 0.2.42 moves the unsaved-draft overlay into a DOM-independent worker and skips draft indexing for inactive/empty search. The worker retains its index, processes one request at a time, and replaces queued work with the latest request; stale results cannot overwrite the current query. Renderer typing no longer waits for full draft block parsing. See [input performance](input-performance.md).

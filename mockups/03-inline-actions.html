@@ -1,0 +1,108 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>03 · Inline AI actions — AI Second Brain mockup</title><link rel="stylesheet" href="shared.css">
+<style>
+.workarea { padding: 6px; display: flex; min-height: 0; }
+.instr { position:absolute; z-index:41; background:var(--bg-3); border:1px solid var(--line-strong); border-radius:10px; box-shadow:0 12px 34px rgba(0,0,0,.55); width:360px; padding:8px; font-size:12.5px; }
+.instr .ta { padding:6px 8px; color:var(--fg-2); min-height:40px; }
+.instr .shortcuts { display:flex; flex-wrap:wrap; gap:5px; padding:4px 4px 6px; }
+.instr .shortcuts span { padding:2px 8px; border-radius:12px; background:var(--bg-4); font-size:11.5px; color:var(--fg-1); }
+.instr .foot { display:flex; gap:6px; align-items:center; border-top:1px solid var(--line-strong); padding-top:6px; color:var(--fg-3); font-size:11px; }
+.narrow .msgs { padding: 12px; }
+.narrow .msg.user { max-width: 100%; }
+</style></head><body>
+<div class="app">
+  <div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div><span class="icon-btn">▤</span>
+    <div class="crumb"><span>Brain</span><span class="sep">›</span><span class="mono">00-09 Meta / 01 Inbox</span></div>
+    <div class="right"><span class="ghost-hint">⌘K</span><span class="icon-btn">⊞</span><span class="icon-btn">☰</span></div></div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <h4>Bookmarked directories</h4>
+      <div class="list"><div class="sel"><span class="pin">★</span> 01 Inbox <span class="badge draft">3</span></div><div><span class="pin">★</span> 21.03 Second Brain</div><div><span class="pin">★</span> Journal</div></div>
+      <h4>01 Inbox</h4>
+      <div class="tree">
+        <div class="file sel">Block identity vs file identity <span class="badge draft">draft</span></div>
+        <div class="file">Conversation as source material <span class="badge draft">draft</span></div>
+        <div class="file">Shared drafts, one review state <span class="badge draft">draft</span></div>
+        <div class="file">Ideas from walk 09-19</div>
+      </div>
+      <h4>Keyboard</h4>
+      <div class="list small muted" style="line-height:1.8; padding:0 8px">
+        <div><kbd>⌘J</kbd> Ask AI about selection</div><div><kbd>⌘⇧E</kbd> Extract to inbox note</div><div><kbd>⌘.</kbd> Workflows</div><div><kbd>⌥←/→</kbd> Focus pane</div><div><kbd>⌘\</kbd> Split</div>
+      </div>
+    </aside>
+
+    <main class="workarea"><div class="split h" style="flex:1">
+      <div class="pane focus" style="flex:1.6; position:relative">
+        <div class="tabs"><div class="tab active">📄 Block identity vs file identity <span class="x">×</span></div><div class="tab">📄 Product design <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span><span class="icon-btn">⋯</span></div></div>
+        <div class="draft-bar"><span class="title">◐ Draft</span><span class="meta">baseline r0 · Promotion vs live references · you</span><div class="right"><span class="btn sm">Move to 21.03 Second Brain ▾</span><span class="btn sm danger">Reject</span><span class="btn sm ok">Approve</span></div></div>
+        <div class="callout bottom" style="right:150px; top:78px; max-width:230px"><b>Creation ≠ filing</b>New notes always start in the inbox. This button moves it into the conversation's current working directory; the filing workflow is the AI-assisted alternative.</div>
+
+        <div class="pane-body"><div class="note" style="position:relative">
+          <h1>Block identity vs file identity</h1>
+          <div class="props"><b>type</b><span>inbox</span><b>source</b><span class="ref">((c-9f21e))</span></div>
+          <p class="blk">A file has a path. A block has an identity that survives being moved between files, re-indented, or reordered. Obsidian mostly thinks in files; Logseq mostly thinks in blocks. This app needs both without pretending they are the same thing.</p>
+
+          <!-- selection + toolbar -->
+          <p class="blk" style="position:relative"><span class="selection">Existing Markdown must stay usable. That rules out rewriting every file to add block IDs on open; IDs should be added lazily, only when something actually references a block, and the syntax should be one that other editors ignore gracefully.</span>
+            <span class="sel-toolbar" style="left:0; top:-44px">
+              <span class="tb"><b>B</b></span><span class="tb"><i>I</i></span><span class="tb">[[ ]]</span><span class="tb">((·))</span>
+              <span class="div"></span>
+              <span class="tb ai">✦ Ask AI <kbd>⌘J</kbd></span><span class="tb">Rewrite</span><span class="tb">Expand</span><span class="tb">Extract ↗</span><span class="tb">⋯</span>
+            </span>
+          </p>
+          <div class="instr" style="left:40px; top:270px">
+            <div class="ta">Instruction for the selection… e.g. "tighten this and cite the Logseq tutorial"</div>
+            <div class="shortcuts"><span>Tighten</span><span>Make an outline</span><span>Question this</span><span>Find related notes</span><span>Extract to inbox note</span><span class="muted">+ custom workflow</span></div>
+            <div class="foot"><span>Records to</span><span class="chip" style="padding:0 6px"><span class="k">convo</span>Inline: Block identity…</span><span style="margin-left:auto">⏎ run · esc</span></div>
+          </div>
+          <div class="callout left" style="left:420px; top:300px; max-width:230px"><b>Selection preserved</b>Toolbar keeps the selection, shows frequent actions, and reveals more behind ⋯. Same draft/review behaviour as a conversation request.</div>
+
+          <div style="height:120px"></div>
+          <h2 class="blk">Consequences</h2>
+          <ul class="outline">
+            <li class="blk">Moves must be recorded as moves, so review can show "moved" rather than delete + insert</li>
+            <li class="blk">External editors will strip nothing they don't understand, but may reorder; the index must re-attach identity by content when IDs are missing</li>
+            <li class="blk">Conversation blocks need identity too, so promotion links back to <span class="ref">((c-9f21e))</span>-style refs</li>
+          </ul>
+
+          <!-- context menu -->
+          <div class="menu" style="left:300px; top:440px; min-width:250px">
+            <div class="mi"><span class="ic">✦</span> Ask AI about selection <span class="k">⌘J</span></div>
+            <div class="mi"><span class="ic">↗</span> Extract to new inbox note <span class="k">⌘⇧E</span></div>
+            <div class="mi"><span class="ic">⚡</span> Workflows <span class="sub">›</span></div>
+            <div class="sep"></div>
+            <div class="mi"><span class="ic">((</span> Copy block reference</div>
+            <div class="mi"><span class="ic">⧉</span> Copy block embed</div>
+            <div class="mi"><span class="ic">💬</span> Attach to conversation <span class="sub">›</span></div>
+            <div class="sep"></div>
+            <div class="mi"><span class="ic">⇥</span> Indent / outdent <span class="k">⇥ ⇧⇥</span></div>
+            <div class="mi"><span class="ic">↕</span> Move block <span class="k">⌥↑↓</span></div>
+            <div class="sep"></div>
+            <div class="mi"><span class="ic">✂</span> Cut <span class="k">⌘X</span></div><div class="mi"><span class="ic">⧉</span> Copy <span class="k">⌘C</span></div>
+          </div>
+          <div class="callout left" style="left:560px; top:450px; max-width:210px"><b>Right-click = same actions</b>Context menu offers the same AI entry points and workflow shortcuts.</div>
+        </div></div>
+      </div>
+
+      <div class="gutter"></div>
+
+      <div class="pane narrow" style="flex:.7; position:relative">
+        <div class="tabs"><div class="tab active">💬 Inline: Block identity… <span class="x">×</span></div><div class="tab-actions"><span class="icon-btn">⤢</span></div></div>
+        <div class="pane-toolbar"><span class="wd" style="max-width:100%; overflow:hidden"><span class="lbl">in</span> 01 Inbox ▾</span></div>
+        <div class="callout right" style="right:12px; top:330px; max-width:200px"><b>Actions become conversation</b>Selection-based requests are recorded here so you can follow up. Narrow pane: chips wrap, toolbar collapses.</div>
+        <div class="pane-body convo">
+          <div class="msgs">
+            <div class="msg user"><p><span class="chip captured"><span class="k">sel</span>Block identity… ¶2<span class="scope">captured</span></span></p><p>Tighten</p><div class="meta">11:12 · r3</div></div>
+            <div class="msg ai"><div class="tool"><div class="hd">✎ Edited 1 block <span class="st">in draft</span></div></div><p>Cut it to two sentences; kept the "lazy IDs" point and the "other editors ignore it" constraint. Want a citation to the Logseq tutorial too?</p><div class="meta">11:12</div></div>
+            <div class="msg user"><p>yes, and link the reference note</p><div class="meta">11:13</div></div>
+            <div class="msg ai"><div class="tool"><div class="hd">✎ Editing… <span class="st run">streaming</span></div></div></div>
+          </div>
+          <div class="composer"><div class="ta muted">Follow up…</div><div class="foot"><span class="btn sm ghost">＋</span><span class="send">↑</span></div></div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+  <div class="statusbar"><span><span class="dot ok"></span>Codex host connected</span><span><span class="dot draft"></span>3 pending drafts</span></div>
+</div>
+<div class="mock-bar"><strong>MOCKUP</strong><a href="index.html">Index</a><a href="01-workspace.html">01 Workspace</a><a href="02-draft-review.html">02 Draft review</a><a class="current" href="03-inline-actions.html">03 Inline actions</a><a href="04-filing-workflow.html">04 Filing</a><a href="05-conversation-edit.html">05 Conversation edits</a><a href="06-settings.html">06 Settings</a><a href="07-android.html">07 Android</a><span class="spacer"></span>Workflow step 5 · spec §3–4</div>
+</body></html>
