@@ -954,6 +954,13 @@ fn configure(cx: &mut App) {
     crate::settings_dialog::open_at(crate::settings_dialog::Category::Ribbon, cx);
 }
 
+impl PaneWorkspace {
+    /// Runs a ribbon action as its button does (verification runs).
+    pub fn ribbon_action_for_test(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        run_action(self, id, window, cx);
+    }
+}
+
 /// What an action does (the rest of `App.tsx`'s `render`).
 fn run_action(ws: &mut PaneWorkspace, id: &str, window: &mut Window, cx: &mut Context<PaneWorkspace>) {
     let tool = |kind: &str, mode: Option<&str>| {
@@ -1003,6 +1010,7 @@ fn run_action(ws: &mut PaneWorkspace, id: &str, window: &mut Window, cx: &mut Co
         "timer" => Some(tool("timer", None)),
         "feeds" => Some(tool("feeds", None)),
         "piano" => Some(tool("piano", None)),
+        "chat" => Some(tool("chat", None)),
         _ => None,
     };
     if let Some((kind, state)) = open {

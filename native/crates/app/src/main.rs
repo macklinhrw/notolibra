@@ -35,6 +35,8 @@ mod browser_pane;
 // Browser history, bookmarks and importing from other browsers (`browser_data`).
 mod browsing;
 mod capture;
+// The Chat applet (`chat::ChatPane`; docs/native-chat.md).
+mod chat;
 // The Code applet (`code::CodePane`) and the Terminal applet.
 mod code;
 mod dark_mode;
@@ -182,6 +184,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_CODE_TEST").is_some() {
                 // The Code applet's (code files in several languages).
                 code::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_CHAT_TEST").is_some() {
+                // The Chat applet's (a scratch vault, a scratch chat store, the fake Codex).
+                chat::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_TERMINAL_TEST").is_some() {
                 // The Terminal applet's: shells start in this folder.
                 terminal::check::scratch_vault()
@@ -314,6 +319,7 @@ fn main() -> anyhow::Result<()> {
         drawing::init(cx);
         code::init(cx);
         terminal::init(cx);
+        chat::init(cx);
         // The menus again, now that every key is bound: AppKit takes each
         // item's shortcut from the keymap as the menus are installed (View →
         // Zen Mode's ⌃⌘Z).
@@ -484,6 +490,15 @@ fn main() -> anyhow::Result<()> {
             // The Code applet: see code::check.
             cx.spawn(async move |cx| {
                 code::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_CHAT_TEST").is_some()
+        {
+            // The Chat applet: see chat::check.
+            cx.spawn(async move |cx| {
+                chat::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

@@ -5352,6 +5352,9 @@ dependencies = [
  "block2 0.6.2",
  "browser_data",
  "canvas_core",
+ "chat_model",
+ "chat_runtime",
+ "chat_store",
  "chrono",
  "code_highlight",
  "code_lsp",
@@ -5396,6 +5399,7 @@ dependencies = [
  "unicode-segmentation",
  "ureq",
  "url",
+ "uuid",
  "vault_index",
  "vault_ops",
 ]

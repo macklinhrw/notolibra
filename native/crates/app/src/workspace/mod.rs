@@ -27,6 +27,7 @@ mod code_host;
 mod drag;
 mod epub_host;
 mod feeds_host;
+mod chat_host;
 mod launcher_host;
 mod lifecycle;
 mod menus;
@@ -151,6 +152,8 @@ pub enum PaneContent {
     Feeds(Entity<crate::feeds::FeedsPane>),
     /// The Piano applet (`crate::piano`, `feeds_host`).
     Piano(Entity<crate::piano::PianoPane>),
+    /// The Chat applet (`crate::chat`, `chat_host`).
+    Chat(Entity<crate::chat::ChatPane>),
     /// A note whose file is missing; it keeps its pane and can be retried.
     Missing,
     /// A kind this version can't show; its descriptor is kept as it was.
@@ -614,6 +617,11 @@ impl PaneWorkspace {
                 subscriptions.extend(piano);
                 content
             }
+            "chat" => {
+                let (content, chat) = self.mount_chat(id, window, cx);
+                subscriptions.extend(chat);
+                content
+            }
             kind if crate::tools::is_tool(kind) => {
                 let (content, tool) = self.mount_tool(id, window, cx);
                 subscriptions.extend(tool);
@@ -1071,6 +1079,7 @@ impl PaneWorkspace {
             Some(PaneContent::Tool(tool)) => tool.clone().focus(window, cx),
             Some(PaneContent::Organize(view)) => view.focus(window, cx),
             Some(PaneContent::Feeds(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
+            Some(PaneContent::Chat(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Piano(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             _ => window.focus(&self.focus_handle, cx),
         }

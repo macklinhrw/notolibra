@@ -299,6 +299,24 @@ impl PaneWorkspace {
                 }
                 self.add(pane, group.as_deref(), None, false, window, cx)
             }
+            // A conversation sits beside the documents it discusses
+            // (Electron's docking: right of the active group, 36% clamped to 360–520).
+            "chat" => {
+                self.maximized = None;
+                let origin = self.document_group(from).or_else(|| self.active_group());
+                let id = self.add(pane, origin.as_deref(), origin.as_ref().map(|_| Edge::Right), false, window, cx);
+                if origin.is_some()
+                    && let Some(group) = self.layout.group_of(&id).map(|g| g.id.clone())
+                {
+                    let target = (self.layout.grid.width * 0.36).clamp(360., 520.);
+                    let width = geometry::group_bounds(&self.layout).get(&group).map_or(target, |b| b.width);
+                    // Grown into the group to its right, so the documents keep their half.
+                    if (width - target).abs() > 1. {
+                        self.resize_edge(&group, Edge::Right, target - width, window, cx);
+                    }
+                }
+                id
+            }
             "outline" | "calendar" => {
                 let right = self.layout.groups().iter().find(|g| g.views.iter().any(|v| self.layout.panels.get(v).is_some_and(|p| p.kind == "outline" || p.kind == "calendar"))).map(|g| g.id.clone());
                 if let Some(right) = right {

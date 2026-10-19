@@ -594,6 +594,7 @@ pub(super) fn icon_name(kind: &str) -> &'static str {
         "code" => "code-xml",
         "terminal" => "square-terminal",
         "feeds" => "rss",
+        "chat" => "messages-square",
         "piano" => "piano",
         _ => "panel-top",
     }
@@ -1196,6 +1197,7 @@ impl PaneWorkspace {
             Some(PaneContent::Tool(tool)) => container.child(tool.view().cached(style())).into_any_element(),
             Some(PaneContent::Organize(view)) => container.child(view.view().cached(style())).into_any_element(),
             Some(PaneContent::Feeds(view)) => container.child(view.clone().cached(style())).into_any_element(),
+            Some(PaneContent::Chat(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Piano(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Missing) => {
                 let path = self.pane(&id).and_then(|p| p.resource.clone()).unwrap_or_default();

@@ -426,6 +426,7 @@ fn clone_content(content: &PaneContent) -> PaneContent {
         PaneContent::Tool(tool) => PaneContent::Tool(tool.clone()),
         PaneContent::Organize(view) => PaneContent::Organize(view.clone()),
         PaneContent::Feeds(view) => PaneContent::Feeds(view.clone()),
+        PaneContent::Chat(view) => PaneContent::Chat(view.clone()),
         PaneContent::Piano(view) => PaneContent::Piano(view.clone()),
         PaneContent::Missing => PaneContent::Missing,
         PaneContent::Unavailable => PaneContent::Unavailable,

@@ -39,6 +39,10 @@ live_preview = { path = "../live_preview" }
 editor_core = { path = "../editor_core" }
 code_highlight = { path = "../code_highlight" }
 note_model = { path = "../note_model" }
+chat_model = { path = "../chat_model" }
+chat_store = { path = "../chat_store" }
+chat_runtime = { path = "../chat_runtime" }
+uuid = { version = "1", features = ["v4"] }
 # Tasks, Pomodoro, Timer and their notifications (`crate::organize`).
 organize = { path = "../organize" }
 vault_ops = { path = "../vault_ops" }

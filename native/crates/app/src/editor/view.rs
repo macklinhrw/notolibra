@@ -231,6 +231,20 @@ const PAD_RIGHT: f32 = 16.;
 /// `.live-editor` padding plus `.cm-content` padding.
 const COLUMN_INSET: f32 = 8. + 2.;
 
+/// A compact editor inside another view (the chat composer, D10 in
+/// docs/native-chat.md): its own padding and type size, the full width,
+/// no title. Everything else (typing, IME, undo, pairing, lists, `[[`
+/// completion, live preview) is the note editor's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Compact {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub font_size: f32,
+    pub line_height: f32,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DragUnit {
     Char,
@@ -257,6 +271,8 @@ pub struct NoteEditor {
     metrics: Metrics,
     /// `--note-measure` (px), or `None` for the pane's width.
     measure: Option<f32>,
+    /// Set for an editor inside another view (`Compact`).
+    compact: Option<Compact>,
     /// `mathRendering`, `mathCompletion` and `mathEditPreview`, which add
     /// or leave out whole extensions in `MarkdownEditor`.
     math_switches: note_model::settings::MathSwitches,
@@ -415,6 +431,7 @@ impl NoteEditor {
             theme,
             metrics: Metrics::default(),
             measure: Some(700.),
+            compact: None,
             math_switches: Default::default(),
             parsed_version: None,
             decorated: None,
@@ -526,6 +543,13 @@ impl NoteEditor {
             self.metrics.code_line_height = px(24.);
         }
         self.measure = settings.measure();
+        if let Some(compact) = self.compact {
+            self.metrics.font_size = px(compact.font_size);
+            self.metrics.line_height = px(compact.line_height);
+            self.metrics.code_font_size = px(compact.font_size * 0.9);
+            self.metrics.code_line_height = px(compact.line_height);
+            self.measure = None;
+        }
         // The editor settings: pairing and the math aids.
         self.math_switches = settings.math;
         self.model.configure(settings.auto_pair, &settings.math);
@@ -1023,8 +1047,33 @@ impl NoteEditor {
     fn column(&self) -> (f32, f32, f32) {
         match self.mode {
             ViewMode::Source => (900., 36., 24.),
-            _ => (self.measure.unwrap_or(f32::INFINITY), COLUMN_INSET, PAD_TOP),
+            _ => (self.measure.unwrap_or(f32::INFINITY), if self.compact.is_some() { 0. } else { COLUMN_INSET }, self.pad().0),
         }
+    }
+
+    /// The page's padding: top, right, bottom, left.
+    fn pad(&self) -> (f32, f32, f32, f32) {
+        match self.compact {
+            Some(c) => (c.top, c.right, c.bottom, c.left),
+            None => (PAD_TOP, PAD_RIGHT, PAD_BOTTOM, PAD_LEFT),
+        }
+    }
+
+    /// Makes this a compact editor inside another view (`Compact`).
+    pub fn set_compact(&mut self, compact: Compact, cx: &mut Context<Self>) {
+        self.compact = Some(compact);
+        self.apply_settings(cx);
+        self.forget_layout(cx);
+    }
+
+    /// A completion, slash or mention menu is open, so Enter belongs to it.
+    pub fn menu_open(&self) -> bool {
+        self.completion.is_some() || self.slash.is_some() || self.mention.is_some()
+    }
+
+    /// Enter as the note editor does it (a new line, a list continued).
+    pub fn newline(&mut self, cx: &mut Context<Self>) {
+        self.exec(EditorCommand::Enter, cx);
     }
 
     pub fn set_title(&mut self, title: Option<gpui::SharedString>, cx: &mut Context<Self>) {
@@ -1321,7 +1370,8 @@ impl NoteEditor {
     pub fn content_height(&self) -> Pixels {
         // Room for the search panel, so the last lines can scroll above it.
         let panel = if self.search_panel.is_some() { px(72.) } else { px(0.) };
-        self.total_height + self.header_height() + px(PAD_TOP + PAD_BOTTOM) + panel + self.footer_height()
+        let (top, _, bottom, _) = self.pad();
+        self.total_height + self.header_height() + px(top + bottom) + panel + self.footer_height()
     }
 
     // ----- Derived state ---------------------------------------------------
@@ -3128,7 +3178,7 @@ impl NoteEditor {
             return;
         };
         let margin = self.metrics.line_height;
-        let top = caret.y + px(PAD_TOP) + self.header_height();
+        let top = caret.y + px(self.pad().0) + self.header_height();
         let viewport = self.bounds.size.height;
         if top - margin < self.scroll_y {
             self.scroll_y = (top - margin).max(px(0.));
@@ -3285,7 +3335,7 @@ impl ViewHooks for Hooks<'_> {
 
 /// Line ranges without their newlines; a trailing newline makes a final
 /// empty line, as in CodeMirror.
-fn split_lines(text: &str) -> Vec<Range<u32>> {
+pub(crate) fn split_lines(text: &str) -> Vec<Range<u32>> {
     let mut lines = Vec::new();
     let mut start = 0u32;
     for (index, byte) in text.bytes().enumerate() {
@@ -3789,9 +3839,10 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> Prepainted {
         let (column_max, inset, _) = self.editor.read(cx).column();
-        let available = bounds.size.width - px(PAD_LEFT + PAD_RIGHT);
+        let (_, pad_right, _, pad_left) = self.editor.read(cx).pad();
+        let available = bounds.size.width - px(pad_left + pad_right);
         let column = available.min(px(column_max)).max(px(120.));
-        let text_left = bounds.left() + px(PAD_LEFT) + (available - column).max(px(0.)) / 2. + px(inset);
+        let text_left = bounds.left() + px(pad_left) + (available - column).max(px(0.)) / 2. + px(inset);
         let text_width = column - px(inset * 2.);
         let editor = self.editor.clone();
         let mut header = {
@@ -4137,7 +4188,10 @@ impl Element for EditorElement {
             window.set_cursor_style(style, &prepainted.hitbox);
         }
         let theme = self.editor.read(cx).theme.clone();
-        window.paint_quad(fill(bounds, theme.surface));
+        // A compact editor sits on its host's background.
+        if self.editor.read(cx).compact.is_none() {
+            window.paint_quad(fill(bounds, theme.surface));
+        }
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             for Crumb { bounds, text: line, color, icon, .. } in &prepainted.crumbs {
                 let mut x = bounds.left() + px(6.);
@@ -4349,7 +4403,7 @@ fn paint_chevron(bounds: Bounds<Pixels>, collapsed: bool, theme: &Theme, window:
 }
 
 /// Line backgrounds: code blocks, quote bars and indent guides.
-fn paint_line_chrome(
+pub(crate) fn paint_line_chrome(
     origin: Point<Pixels>,
     layout: &LineLayout,
     text_width: Pixels,
@@ -4477,7 +4531,7 @@ fn paint_selected_text(origin: Point<Pixels>, layout: &LineLayout, selection: &[
 }
 
 /// Text, backdrops and widgets.
-pub(super) fn paint_line_content(
+pub(crate) fn paint_line_content(
     origin: Point<Pixels>,
     layout: &LineLayout,
     theme: &Theme,

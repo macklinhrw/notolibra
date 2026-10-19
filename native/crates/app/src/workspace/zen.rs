@@ -345,6 +345,7 @@ impl PaneWorkspace {
                 Some(PaneContent::Tool(tool)) => Some(tool.view()),
                 Some(PaneContent::Organize(view)) => Some(view.view()),
                 Some(PaneContent::Feeds(view)) => Some(view.clone().into()),
+                Some(PaneContent::Chat(view)) => Some(view.clone().into()),
                 Some(PaneContent::Piano(view)) => Some(view.clone().into()),
                 Some(PaneContent::Missing | PaneContent::Unavailable) | None => None,
             };

@@ -109,6 +109,7 @@ impl PaneDescriptor {
             "timer" => "Timer".into(),
             "feeds" => "Feeds".into(),
             "piano" => "Piano".into(),
+            "chat" => "Chat".into(),
             "terminal" => self.state.get("label").and_then(Value::as_str).unwrap_or("Terminal").to_owned(),
             other => other.to_owned(),
         }
