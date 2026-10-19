@@ -162,6 +162,8 @@ pub enum PaneContent {
 pub struct TabTitle {
     pub title: SharedString,
     pub dirty: bool,
+    /// A web page's favicon, drawn in place of the globe.
+    pub favicon: Option<std::sync::Arc<gpui_kit::Image>>,
 }
 
 /// What the workspace tells its host.
@@ -405,6 +407,7 @@ impl PaneWorkspace {
         self.titles.get(id).cloned().unwrap_or_else(|| TabTitle {
             title: self.pane(id).map(|pane| pane.title()).unwrap_or_default().into(),
             dirty: false,
+            favicon: None,
         })
     }
 
@@ -642,7 +645,7 @@ impl PaneWorkspace {
     fn refresh_title(&mut self, id: &str, cx: &mut Context<Self>) {
         log::trace!("workspace: refresh title {id}");
         let Some(pane) = self.layout.panels.get(id) else { return };
-        let mut title = TabTitle { title: pane.title().into(), dirty: false };
+        let mut title = TabTitle { title: pane.title().into(), dirty: false, favicon: None };
         let mut resource = None;
         match self.contents.get(id) {
             Some(PaneContent::Note(note)) => {
@@ -650,7 +653,7 @@ impl PaneWorkspace {
                 let text = note.title(cx);
                 // `NotePane::title` marks unsaved edits with a trailing dot.
                 match text.strip_suffix(" •") {
-                    Some(name) => title = TabTitle { title: name.to_owned().into(), dirty: true },
+                    Some(name) => title = TabTitle { title: name.to_owned().into(), dirty: true, favicon: None },
                     None => title.title = text,
                 }
                 // A link followed inside the pane opens there: the pane's
@@ -660,7 +663,12 @@ impl PaneWorkspace {
             Some(PaneContent::Browser(browser)) => {
                 let browser = browser.read(cx);
                 title.title = browser.title.clone();
-                let url = browser.page_state().lock().unwrap().url.clone();
+                let (url, icon_url, icon) = {
+                    let state = browser.page_state();
+                    let state = state.lock().unwrap();
+                    (state.url.clone(), state.favicon_url.clone(), state.favicon.clone())
+                };
+                title.favicon = icon.map(|png| crate::browsing::page_icon(&icon_url, &png));
                 if !url.is_empty() {
                     resource = Some(url);
                 }

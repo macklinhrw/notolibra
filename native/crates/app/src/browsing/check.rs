@@ -72,7 +72,8 @@ fn serve(pages: PathBuf) -> std::io::Result<u16> {
                 let mut writer = &stream;
                 match (!path.contains("..")).then(|| std::fs::read(pages.join(&path))).and_then(Result::ok) {
                     Some(body) => {
-                        let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let kind = if path.ends_with(".png") { "image/png" } else { "text/html; charset=utf-8" };
+                        let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                         let _ = writer.write_all(&body);
                     }
                     None => {
@@ -98,6 +99,8 @@ pub fn scratch_vault() -> PathBuf {
     for (name, title) in [("a.html", "Page A"), ("b.html", "Page B"), ("c.html", "Page C")] {
         let _ = std::fs::write(pages.join(name), format!("<!doctype html><title>{title}</title><h1>{title}</h1><p>A page for the browsing check.</p>"));
     }
+    let _ = std::fs::write(pages.join("icon.html"), "<!doctype html><title>Icon page</title><link rel=icon href=icon.png><h1>Icon page</h1>");
+    let _ = std::fs::write(pages.join("icon.png"), crate::engine_ui_check::ICON_PNG);
     match serve(pages) {
         Ok(port) => {
             let _ = PORT.set(port);
@@ -271,6 +274,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(500, cx).await;
     visits(&run, &mut check, cx).await;
     suggestions(&run, &mut check, cx).await;
+    tab_icon(&run, &mut check, cx).await;
     star(&run, &mut check, cx).await;
     history_view(&run, &mut check, cx).await;
     import(&run, &mut check, cx).await;
@@ -327,6 +331,23 @@ async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.loaded(&fragment, cx).await;
     let place = store.place(&fragment).ok().flatten();
     check.ok("a reload is recorded but not counted", transitions(&fragment) == [Transition::Link, Transition::Reload] && place.as_ref().is_some_and(|p| p.visit_count == 1), format!("{:?} {place:?}", transitions(&fragment)));
+}
+
+/// A web page's tab shows the page's favicon in place of the globe.
+async fn tab_icon(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let page = page_url("icon.html");
+    let script = format!("location.href = {}", serde_json::to_string(&page).unwrap_or_default());
+    if let Some(browser) = run.browser(cx) {
+        cx.update(|cx| browser.read(cx).run_script(&script));
+    }
+    run.loaded(&page, cx).await;
+    let shown = run
+        .until(5000, cx, |run, cx| {
+            run.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.title(id).title.as_ref() == "Icon page" && ws.title(id).favicon.is_some()))
+        })
+        .await;
+    check.ok("a web page's tab shows its favicon", shown, "");
+    run.shot("tab-favicon");
 }
 
 async fn suggestions(run: &Run, check: &mut Check, cx: &mut AsyncApp) {

@@ -1063,6 +1063,38 @@ impl PaneWorkspace {
             .when(unloaded, |this| this.opacity(0.5))
             .child(title.title.clone());
         let dot = div().flex_none().size(px(6.)).rounded_full().bg(pal.muted);
+        // A web page's favicon: the page's own, else (unloaded, or before it
+        // loads) the one history keeps for its address; the globe otherwise.
+        let favicon = (kind == "browser")
+            .then(|| title.favicon.clone().or_else(|| descriptor.as_ref().and_then(|p| p.resource.as_deref()).and_then(crate::browsing::stored_page_icon)))
+            .flatten();
+        // `PaneTab`'s tooltip: the title, then the path or address when it
+        // isn't the title, and the preview hint; only when the tab hides or
+        // truncates its title, or has a path or preview to add.
+        let path = descriptor.as_ref().and_then(|p| p.resource.clone()).filter(|resource| resource.as_str() != title.title.as_ref());
+        let truncated = || {
+            // The label's room: the padding, icon, gaps, unsaved dot and close button.
+            let room = width - 12. - 8. - icons::PANE - 7. - 7. - 22. - if title.dirty { 6. + 7. } else { 0. };
+            label_width(&title.title, active, cx) > room
+        };
+        let tip = (icon_only || path.is_some() || preview || truncated()).then(|| {
+            let (heading, muted) = (title.title.clone(), pal.muted);
+            move |window: &mut Window, cx: &mut App| {
+                let (heading, path) = (heading.clone(), path.clone());
+                gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+                    let line = |text: String| div().max_w(px(360.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).text_color(muted).child(text);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .py(px(2.))
+                        .child(div().max_w(px(360.)).child(heading.clone()))
+                        .when_some(path.clone(), |this, path| this.child(line(path)))
+                        .when(preview, |this| this.child(line("Preview — double-click to keep open".into())))
+                })
+                .build(window, cx)
+            }
+        });
         let workspace = cx.entity().downgrade();
         let (group_id, pane_id) = (group.to_owned(), pane.to_owned());
         let tab = div()
@@ -1076,7 +1108,10 @@ impl PaneWorkspace {
             .when(icon_only, |this| this.justify_center())
             .when(active, |this| this.bg(pal.tab_active))
             .when(!active, |this| this.hover(|s| s.bg(pal.tab_hover).text_color(pal.tab_hover_text)))
-            .child(div().flex().flex_none().when(unloaded, |this| this.opacity(0.5)).child(icons::icon(icon_name(&kind), icons::PANE, icon_color)))
+            .child(div().flex().flex_none().when(unloaded, |this| this.opacity(0.5)).child(match favicon {
+                Some(favicon) => img(favicon).size(px(icons::PANE)).flex_none().into_any_element(),
+                None => icons::icon(icon_name(&kind), icons::PANE, icon_color).into_any_element(),
+            }))
             .when(!icon_only, |this| this.child(label))
             .when(title.dirty && !icon_only, |this| this.child(dot))
             .child(close)
@@ -1090,7 +1125,8 @@ impl PaneWorkspace {
                     cx.stop_propagation();
                     this.close(&pane, window, cx);
                 }
-            }));
+            }))
+            .when_some(tip, |this, tip| this.tooltip(tip));
         use gpui_kit::component::menu::ContextMenuExt as _;
         div()
             .absolute()
@@ -1439,4 +1475,17 @@ impl PaneWorkspace {
             }));
         div().child(button.context_menu(move |menu, window, cx| menus::toggle_targets(workspace.clone(), slot, menu, window, cx))).into_any_element()
     }
+}
+
+/// A tab label's width at 12 px, to tell whether the tab truncates it. The
+/// advances' sum, without kerning: close enough to decide on a tooltip.
+fn label_width(text: &str, semibold: bool, cx: &App) -> f32 {
+    use gpui_kit::component::ActiveTheme as _;
+    let mut label = font(cx.theme().font_family.clone());
+    if semibold {
+        label.weight = FontWeight::SEMIBOLD;
+    }
+    let system = cx.text_system();
+    let id = system.resolve_font(&label);
+    text.chars().map(|c| system.advance(id, px(12.), c).map_or(0., |size| f32::from(size.width))).sum()
 }

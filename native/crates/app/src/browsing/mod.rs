@@ -226,6 +226,35 @@ pub fn icon_image(id: i64) -> Option<std::sync::Arc<gpui_kit::Image>> {
     })
 }
 
+/// A page's favicon as the engine sent it (PNG), cached by its address so
+/// every tab showing it shares one image.
+pub fn page_icon(icon_url: &str, png: &std::sync::Arc<Vec<u8>>) -> std::sync::Arc<gpui_kit::Image> {
+    thread_local! {
+        static ICONS: std::cell::RefCell<HashMap<String, std::sync::Arc<gpui_kit::Image>>> = Default::default();
+    }
+    ICONS.with(|icons| {
+        let mut icons = icons.borrow_mut();
+        if let Some(icon) = icons.get(icon_url)
+            && icon.bytes() == png.as_slice()
+        {
+            return icon.clone();
+        }
+        let icon = std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.to_vec()));
+        icons.insert(icon_url.to_owned(), icon.clone());
+        icon
+    })
+}
+
+/// The favicon history keeps for a page address (an unloaded or not yet
+/// loaded tab's), looked up once per address.
+pub fn stored_page_icon(url: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    thread_local! {
+        static PLACES: std::cell::RefCell<HashMap<String, Option<i64>>> = Default::default();
+    }
+    let id = PLACES.with(|places| *places.borrow_mut().entry(url.to_owned()).or_insert_with(|| store().place(url).ok().flatten().and_then(|entry| entry.icon)))?;
+    icon_image(id)
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` attribute would replace the standard one.

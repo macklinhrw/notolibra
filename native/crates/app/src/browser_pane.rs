@@ -84,6 +84,8 @@ pub struct BrowserPane {
     dark_open: bool,
     /// Shown in the pane's tab.
     pub title: SharedString,
+    /// The favicon the tab shows: the page's icon address, when it changes.
+    tab_icon_url: String,
     /// A `<select>` list or context menu the page asked for, drawn by gpui.
     page_menu: Option<PageMenu>,
     /// The page request a gpui dialog shows (permission, sign-in, certificate).
@@ -215,6 +217,7 @@ impl BrowserPane {
             dark_panel,
             dark_open: false,
             title: "New tab".into(),
+            tab_icon_url: String::new(),
             page_menu: None,
             shown_request: None,
             ime_marked: None,
@@ -275,7 +278,12 @@ impl BrowserPane {
             } else {
                 state.title.clone()
             };
-            if *self.title != *title {
+            // The tab's favicon follows the page's icon, as its title does.
+            let icon_changed = state.favicon.is_some() && state.favicon_url != self.tab_icon_url;
+            if icon_changed {
+                self.tab_icon_url = state.favicon_url.clone();
+            }
+            if *self.title != *title || icon_changed {
                 self.title = title.into();
                 cx.emit(BrowserPaneEvent::TitleChanged);
             }
