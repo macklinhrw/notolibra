@@ -367,3 +367,100 @@ fn the_provider_is_fixed_after_the_first_message() {
     let settings = &h.record("t").meta.settings;
     assert_eq!((settings.mode, settings.model.as_deref(), settings.effort.as_deref()), (RuntimeMode::FullAccess, Some("gpt"), Some("high")));
 }
+
+fn claude(h: &mut Harness, id: &str) {
+    h.command(Command::Create { id: id.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+}
+
+fn starts(effects: &[Effect]) -> Vec<(EffectId, SessionSpec)> {
+    effects.iter().filter_map(|e| match e {
+        Effect::StartSession { id, spec, .. } => Some((*id, spec.clone())),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn a_claude_chat_prestarts_and_its_first_send_uses_that_session() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    h.command(Command::Prestart { thread: "c".into() });
+    let effects = h.drain();
+    let started = starts(&effects);
+    assert_eq!(started.len(), 1);
+    assert_eq!((started[0].1.provider, started[0].1.resume.as_deref()), (ProviderId::Claude, None));
+    h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "s-1".into(), resumed: false, model: None })));
+    // Focusing again changes nothing; nothing is stored before the first message.
+    h.command(Command::Prestart { thread: "c".into() });
+    assert!(starts(&h.drain()).is_empty());
+    assert!(h.stored.is_empty());
+    h.command(Command::Send { thread: "c".into(), client_id: "u1".into(), text: "Hi".into(), context: Vec::new(), workspace: None });
+    let effects = h.drain();
+    assert!(starts(&effects).is_empty(), "the prestarted session takes the turn");
+    let input = effects.iter().find_map(|e| match e {
+        Effect::Provider { call: ProviderCall::SendTurn(input), .. } => Some(input.clone()),
+        _ => None,
+    }).unwrap();
+    assert_eq!(input.model.as_deref(), Some("claude-opus-5-5[1m]"));
+    // Codex chats don't prestart.
+    h.start("x");
+    h.command(Command::Prestart { thread: "x".into() });
+    assert!(starts(&h.drain()).is_empty());
+}
+
+#[test]
+fn claude_switches_model_and_mode_live_and_restarts_for_launch_flags() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    let turn = h.send("c", "u1", "Hi");
+    h.complete(turn, EffectResult::Turn(Ok("t1".into())));
+    h.ingest("c", vec![RuntimeEvent::TurnCompleted { turn: "t1".into(), state: TurnState::Completed, error: None, anchor: Some("e1".into()) }]);
+    assert_eq!(h.record("c").turns[0].anchor.as_deref(), Some("e1"));
+    let calls = |effects: Vec<Effect>| -> Vec<ProviderCall> { effects.into_iter().filter_map(|e| match e { Effect::Provider { call, .. } => Some(call), _ => None }).collect() };
+    h.command(Command::Configure { thread: "c".into(), patch: SettingsPatch { model: Some(Some("claude-sonnet-5-5".into())), mode: Some(RuntimeMode::FullAccess), ..Default::default() } });
+    assert_eq!(calls(h.drain()), [ProviderCall::SetMode(RuntimeMode::FullAccess), ProviderCall::SetModel(Some("claude-sonnet-5-5".into()))]);
+    h.command(Command::Configure { thread: "c".into(), patch: SettingsPatch { context_window: Some(Some(ContextWindow::M1)), ..Default::default() } });
+    assert_eq!(calls(h.drain()), [ProviderCall::SetModel(Some("claude-sonnet-5-5[1m]".into()))]);
+    // Effort is a launch flag: the idle session restarts at once, resuming its history.
+    let generation = h.engine.session("c").unwrap();
+    h.command(Command::Configure { thread: "c".into(), patch: SettingsPatch { effort: Some(Some("high".into())), ..Default::default() } });
+    let effects = h.drain();
+    assert!(effects.iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
+    let started = starts(&effects);
+    assert_eq!(started.len(), 1);
+    assert_eq!((started[0].1.resume.as_deref(), started[0].1.settings.effort.as_deref()), (Some("pt-c"), Some("high")));
+    h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt-c".into(), resumed: true, model: None })));
+    assert!(!h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice));
+    // Switching the provider of an empty chat retires its prestarted session.
+    claude(&mut h, "d");
+    h.command(Command::Prestart { thread: "d".into() });
+    h.drain();
+    h.command(Command::Configure { thread: "d".into(), patch: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } });
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { .. })));
+    assert!(h.engine.session("d").is_none());
+}
+
+#[test]
+fn a_prestart_that_fails_or_restarts_never_claims_lost_history() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    h.command(Command::Prestart { thread: "c".into() });
+    let started = starts(&h.drain());
+    h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "s-1".into(), resumed: false, model: None })));
+    // Retired before any message; the next start is fresh, without a notice.
+    h.command(Command::Configure { thread: "c".into(), patch: SettingsPatch { fast: Some(Some(true)), ..Default::default() } });
+    let started = starts(&h.drain());
+    assert_eq!(started[0].1.resume, None);
+    h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "s-2".into(), resumed: false, model: None })));
+    assert!(h.record("c").activities.is_empty());
+    // A failed prestart shows its error but writes no note.
+    claude(&mut h, "e");
+    h.command(Command::Prestart { thread: "e".into() });
+    let started = starts(&h.drain());
+    h.complete(started[0].0, EffectResult::Started(Err("Claude Code isn’t installed.".into())));
+    assert_eq!(h.record("e").meta.error.as_deref(), Some("Claude Code isn’t installed."));
+    assert!(!h.drain().iter().any(|e| matches!(e, Effect::WriteNote { .. })));
+    // A warning from the driver is a notice in the chat.
+    h.send("c", "u1", "Hi");
+    h.ingest("c", vec![RuntimeEvent::Warning { message: "Rewind needs a newer Claude Code.".into() }]);
+    assert!(h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice && a.title == "Rewind needs a newer Claude Code."));
+}

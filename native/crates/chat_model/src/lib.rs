@@ -7,6 +7,8 @@
 //!   Electron rules (`src/shared/chat-*.ts`), tested with their expected
 //!   strings.
 //! - [`events`]: what provider drivers report, provider-neutral.
+//! - [`models`]: Claude's model catalog and every model's traits (effort,
+//!   thinking, context window, fast mode).
 //! - [`journal`]: the store's change records, applied here so the store and
 //!   the engine agree on their meaning.
 //! - [`engine`]: `ChatEngine`, the synchronous state machine that decides
@@ -20,6 +22,7 @@ pub mod events;
 pub mod instructions;
 pub mod journal;
 pub mod lifecycle;
+pub mod models;
 pub mod note;
 pub mod types;
 

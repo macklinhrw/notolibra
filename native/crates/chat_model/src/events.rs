@@ -100,6 +100,7 @@ pub enum RuntimeEvent {
     RequestOpened(PendingRequest),
     RequestResolved { request: String, decision: ApprovalDecision },
     Error { message: String, will_retry: bool },
+    /// Shown in the chat as a notice (a feature that degrades, a CLI outside the tested range).
     Warning { message: String },
     /// Context use after the latest response.
     Usage { used: i64, max: Option<i64>, total: Option<i64> },
@@ -150,6 +151,9 @@ pub enum ProviderCall {
     Compact,
     /// Claude changes permissions live; Codex reads them with each turn.
     SetMode(RuntimeMode),
+    /// Claude switches model live (the id it is called with, `[1m]`
+    /// included; `None`: its default). Codex reads it with each turn.
+    SetModel(Option<String>),
 }
 
 /// What a finished effect reports back.

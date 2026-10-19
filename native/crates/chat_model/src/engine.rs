@@ -77,6 +77,10 @@ pub enum Command {
     /// `client_id` becomes the message id: sending it again does nothing.
     Send { thread: ThreadId, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String> },
     Interrupt { thread: ThreadId },
+    /// Starts a Claude chat's session before its first Send (D3: its 245 ms
+    /// start is hidden behind the composer's focus or the provider's choice).
+    /// Codex starts in 20 ms and waits for Send.
+    Prestart { thread: ThreadId },
     Respond { thread: ThreadId, request: String, decision: ApprovalDecision, answers: Option<QuestionAnswers> },
     Configure { thread: ThreadId, patch: SettingsPatch },
     Rename { thread: ThreadId, title: String },
@@ -152,6 +156,7 @@ pub struct ChatEngine {
     next_effect: EffectId,
     next_generation: u64,
     counter: u64,
+    last_now: Millis,
     out: Outcome,
 }
 
@@ -167,6 +172,7 @@ impl ChatEngine {
             next_effect: 1,
             next_generation: 1,
             counter: 0,
+            last_now: 0,
             out: Outcome::default(),
         }
     }
@@ -193,6 +199,15 @@ impl ChatEngine {
         self.sessions.get(id).map(|s| s.generation)
     }
 
+    /// The clock, strictly increasing: items ingested in one batch keep
+    /// their order when the timeline sorts them by time (a thought before
+    /// the reply that streamed after it in the same millisecond).
+    fn now(&mut self) -> Millis {
+        let now = self.clock.now().max(self.last_now + 1);
+        self.last_now = now;
+        now
+    }
+
     fn take(&mut self) -> Outcome {
         std::mem::take(&mut self.out)
     }
@@ -206,7 +221,7 @@ impl ChatEngine {
 
     fn unique(&mut self, prefix: &str) -> String {
         self.counter += 1;
-        format!("{prefix}:{}-{}", self.clock.now(), self.counter)
+        format!("{prefix}:{}-{}", self.now(), self.counter)
     }
 
     fn changed(&mut self, change: ThreadChange) {
@@ -235,7 +250,7 @@ impl ChatEngine {
 
     /// Bumps the version and `updatedAt`; returns the meta entry for the journal.
     fn touch(&mut self, thread: &str) -> Option<JournalEntry> {
-        let now = self.clock.now();
+        let now = self.now();
         let state = self.threads.get_mut(thread)?;
         state.version += 1;
         state.record.meta.updated_at = now;
@@ -257,6 +272,11 @@ impl ChatEngine {
             Command::Insert(record) => return self.insert(*record),
             Command::Send { thread, client_id, text, context, workspace } => return self.send(&thread, client_id, text, context, workspace),
             Command::Interrupt { thread } => return self.interrupt(&thread),
+            Command::Prestart { thread } => {
+                if self.threads.get(&thread).is_some_and(|t| t.record.provider() == ProviderId::Claude && !t.record.meta.status.busy()) {
+                    self.ensure_session(&thread);
+                }
+            }
             Command::Respond { thread, request, decision, answers } => return self.respond(&thread, request, decision, answers),
             Command::Configure { thread, patch } => return self.configure(&thread, patch),
             Command::Rename { thread, title } => {
@@ -269,7 +289,7 @@ impl ChatEngine {
                 }
             }
             Command::Organize { thread, action } => {
-                let now = self.clock.now();
+                let now = self.now();
                 if let Some(state) = self.threads.get_mut(&thread) {
                     state.record.meta.lifecycle = lifecycle::organize(&state.record.meta.lifecycle, state.activity(), action, now);
                     self.meta_changed(&thread, true);
@@ -294,7 +314,7 @@ impl ChatEngine {
     }
 
     fn create(&mut self, id: ThreadId, patch: SettingsPatch) -> Outcome {
-        let now = self.clock.now();
+        let now = self.now();
         let settings = patch_settings(&ChatSettings { mode: patch.mode.unwrap_or_default(), ..Default::default() }, &patch);
         let meta = ThreadMeta {
             id: id.clone(),
@@ -341,7 +361,7 @@ impl ChatEngine {
     }
 
     fn send(&mut self, thread: &str, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>) -> Outcome {
-        let now = self.clock.now();
+        let now = self.now();
         let Some(state) = self.threads.get_mut(thread) else { return Outcome::fail("This chat no longer exists.") };
         if state.record.messages.iter().any(|m| m.id == client_id) {
             return self.take();
@@ -382,7 +402,7 @@ impl ChatEngine {
         let input = TurnInput {
             text: instructions::turn_text(&text, &context, workspace.as_deref(), false),
             mode: settings.mode,
-            model: settings.model.clone(),
+            model: turn_model(&settings),
             effort: settings.effort.clone(),
             images: Vec::new(),
         };
@@ -403,7 +423,7 @@ impl ChatEngine {
     /// The chat's session, started if needed; retires the least recently
     /// used idle sessions beyond the cap.
     fn ensure_session(&mut self, thread: &str) -> u64 {
-        let now = self.clock.now();
+        let now = self.now();
         let state = &self.threads[thread];
         let key = Self::session_key(&state.record.meta.settings);
         if let Some(book) = self.sessions.get_mut(thread) {
@@ -427,11 +447,14 @@ impl ChatEngine {
         let state = &self.threads[thread];
         let meta = &state.record.meta;
         let fork = meta.start.as_ref().and_then(|s| s.fork.clone());
+        // A session that never ran a turn has no history to resume (a prestarted
+        // Claude session saves nothing until its first message).
+        let history = !state.record.turns.is_empty();
         let spec = SessionSpec {
             provider: meta.settings.provider(),
             cwd: self.config.vault.clone(),
             settings: meta.settings.clone(),
-            resume: if fork.is_some() { None } else { meta.provider_thread_id.clone() },
+            resume: if fork.is_some() || !history { None } else { meta.provider_thread_id.clone() },
             resume_at: meta.start.as_ref().and_then(|s| s.resume_at.clone()),
             fork,
             instructions: instructions::developer_instructions(&self.config.vault, self.config.tools),
@@ -489,18 +512,35 @@ impl ChatEngine {
         {
             return Outcome::fail(format!("This chat uses {}. Start a new chat to use {}.", current.name(), provider.name()));
         }
+        let before = state.record.meta.settings.clone();
         state.record.meta.settings = patch_settings(&state.record.meta.settings, &patch);
+        let after = state.record.meta.settings.clone();
+        let busy = state.record.meta.status.busy();
         if patch.provider.is_some_and(|p| p != current) {
             state.record.meta.provider_thread_id = None;
+            // A prestarted session belongs to the other provider.
+            self.retire(thread);
+            self.meta_changed(thread, true);
+            return self.take();
         }
         self.meta_changed(thread, true);
-        // Switching to Full access mid-reply must stop the asking now (Claude; Codex reads it per turn).
-        if let (Some(mode), Some(book)) = (patch.mode, self.sessions.get(thread))
-            && current == ProviderId::Claude
-        {
-            let generation = book.generation;
+        let Some(generation) = self.sessions.get(thread).map(|b| b.generation).filter(|_| current == ProviderId::Claude) else { return self.take() };
+        // Effort, fast mode and thinking are launch flags: an idle session
+        // restarts with them now (resuming its history), so the next Send
+        // doesn't wait; a busy one restarts at the next Send.
+        if Self::session_key(&after) != Self::session_key(&before) && !busy {
+            self.ensure_session(thread);
+            return self.take();
+        }
+        // Model and permissions change live. Switching to Full access
+        // mid-reply must stop the asking now (Codex reads both per turn).
+        if let Some(mode) = patch.mode.filter(|m| *m != before.mode) {
             let id = self.effect_id(Pending::Other);
             self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SetMode(mode), id });
+        }
+        if turn_model(&after) != turn_model(&before) {
+            let id = self.effect_id(Pending::Other);
+            self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SetModel(turn_model(&after)), id });
         }
         self.take()
     }
@@ -549,7 +589,7 @@ impl ChatEngine {
                     Ok(info) => {
                         let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
                         let meta = &state.record.meta;
-                        let lost = meta.provider_thread_id.is_some() && meta.start.as_ref().and_then(|s| s.fork.as_ref()).is_none() && !info.resumed;
+                        let lost = meta.provider_thread_id.is_some() && !state.record.turns.is_empty() && meta.start.as_ref().and_then(|s| s.fork.as_ref()).is_none() && !info.resumed;
                         state.record.meta.provider_thread_id = Some(info.provider_thread_id);
                         let name = state.record.provider().name();
                         if lost {
@@ -566,7 +606,7 @@ impl ChatEngine {
             }
             (Pending::Send { thread, message }, EffectResult::Turn(result)) => match result {
                 Ok(turn) => {
-                    let now = self.clock.now();
+                    let now = self.now();
                     let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
                     // turn/started (or even turn/completed) may already have arrived.
                     let finished = state.record.turns.iter().any(|t| t.id == turn && t.state != TurnState::Running);
@@ -633,7 +673,7 @@ impl ChatEngine {
     }
 
     fn event(&mut self, thread: &str, event: RuntimeEvent) {
-        let now = self.clock.now();
+        let now = self.now();
         match event {
             RuntimeEvent::TurnStarted { turn } => {
                 let state = self.threads.get_mut(thread).unwrap();
@@ -691,7 +731,10 @@ impl ChatEngine {
                     self.upsert_activity(thread, id, None, ActivityKind::Error, ActivityStatus::Failed, message, |_| {});
                 }
             }
-            RuntimeEvent::Warning { .. } => {}
+            RuntimeEvent::Warning { message } => {
+                let id = self.unique("notice");
+                self.upsert_activity(thread, id, None, ActivityKind::Notice, ActivityStatus::Completed, message, |_| {});
+            }
             RuntimeEvent::Usage { used, max, total } => {
                 let state = self.threads.get(thread).unwrap();
                 // A compaction Codex just finished learns what it left from the next reading.
@@ -721,7 +764,7 @@ impl ChatEngine {
     }
 
     fn upsert_activity(&mut self, thread: &str, id: String, turn: Option<String>, kind: ActivityKind, status: ActivityStatus, title: String, extra: impl FnOnce(&mut ChatActivity)) {
-        let now = self.clock.now();
+        let now = self.now();
         let state = self.threads.get_mut(thread).unwrap();
         let index = state.record.activities.iter().position(|a| a.id == id);
         let mut activity = match index {
@@ -773,7 +816,7 @@ impl ChatEngine {
     }
 
     fn item(&mut self, thread: &str, turn: &str, item: RuntimeItem, phase: Phase) {
-        let now = self.clock.now();
+        let now = self.now();
         let turn_id = Some(turn.to_owned()).filter(|t| !t.is_empty());
         let Some(kind) = item.kind else {
             let id = format!("assistant:{}", item.id);
@@ -844,7 +887,7 @@ impl ChatEngine {
     }
 
     fn delta(&mut self, thread: &str, turn: &str, item: &str, stream: DeltaStream, text: &str) {
-        let now = self.clock.now();
+        let now = self.now();
         match stream {
             DeltaStream::AssistantText => {
                 let id = format!("assistant:{item}");
@@ -894,7 +937,7 @@ impl ChatEngine {
     }
 
     fn turn_completed(&mut self, thread: &str, turn: &str, outcome: TurnState, error: Option<String>, anchor: Option<String>) {
-        let now = self.clock.now();
+        let now = self.now();
         let state = self.threads.get_mut(thread).unwrap();
         let agent = state.record.provider().name();
         let others = state.record.turns.iter().any(|t| t.state == TurnState::Running && t.id != turn);
@@ -946,7 +989,7 @@ impl ChatEngine {
     }
 
     fn fail_thread(&mut self, thread: &str, message: &str) {
-        let now = self.clock.now();
+        let now = self.now();
         let error_id = self.unique("error");
         let Some(state) = self.threads.get_mut(thread) else { return };
         state.record.meta.status = ThreadStatus::Error;
@@ -990,16 +1033,29 @@ impl ChatEngine {
         };
         state.record.activities.push(Arc::new(error.clone()));
         entries.push(JournalEntry::Activity { activity: error });
+        let conversation = !state.record.messages.is_empty();
         entries.push(self.touch(thread).unwrap());
         self.journal(thread, entries, true);
         self.changed(ThreadChange::Meta(thread.to_owned()));
         self.changed(ThreadChange::Timeline(thread.to_owned()));
-        self.write_note(thread);
+        // A prestarted session that failed before any message has nothing to note.
+        if conversation {
+            self.write_note(thread);
+        }
     }
 
     /// Summaries of loaded chats, for merging into the stored list.
     pub fn summaries(&self) -> Vec<ThreadSummary> {
         self.threads.values().filter(|t| !t.record.messages.is_empty()).map(ThreadState::summary).collect()
+    }
+}
+
+/// The model a turn asks for: Codex's own id; for Claude, with `[1m]` for
+/// the 1M window (`turnModel`).
+fn turn_model(settings: &ChatSettings) -> Option<String> {
+    match settings.provider() {
+        ProviderId::Codex => settings.model.clone(),
+        ProviderId::Claude => crate::models::claude_api_model(settings, &[]),
     }
 }
 

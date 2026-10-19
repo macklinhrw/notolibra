@@ -11,6 +11,7 @@
 //!   every 250 ms (at once, with an fsync, at item and turn ends); snapshots,
 //!   notes, the list index and deletes run there too.
 
+use crate::claude::ClaudeSession;
 use crate::codex::CodexSession;
 use crate::process::{self, Launch};
 use chat_model::*;
@@ -28,7 +29,7 @@ enum Item {
     Events { thread: ThreadId, generation: u64, events: Vec<RuntimeEvent> },
     Completed { id: EffectId, result: EffectResult },
     Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
-    Status(ProviderStatus),
+    Status(ProviderId, ProviderStatus),
 }
 
 /// What sessions and threads hand back to the UI thread.
@@ -93,6 +94,42 @@ struct SessionHandle {
     tx: Sender<Message>,
 }
 
+/// A started session of either provider.
+enum Live {
+    Codex(CodexSession),
+    Claude(ClaudeSession),
+}
+
+impl Live {
+    fn start(provider: ProviderId, launch: &Launch, spec: &SessionSpec, sink: crate::codex::Sink) -> Result<Live, String> {
+        match provider {
+            ProviderId::Codex => CodexSession::start(launch, spec, sink).map(Live::Codex),
+            ProviderId::Claude => ClaudeSession::start(launch, spec, sink).map(Live::Claude),
+        }
+    }
+
+    fn info(&self) -> &SessionInfo {
+        match self {
+            Live::Codex(session) => &session.info,
+            Live::Claude(session) => &session.info,
+        }
+    }
+
+    fn call(&self, call: ProviderCall) -> EffectResult {
+        match self {
+            Live::Codex(session) => session.call(call),
+            Live::Claude(session) => session.call(call),
+        }
+    }
+
+    fn shutdown(self, grace: Duration) {
+        match self {
+            Live::Codex(session) => session.shutdown(grace),
+            Live::Claude(session) => session.shutdown(grace),
+        }
+    }
+}
+
 fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
     let name = format!("chat-session-{generation}");
@@ -100,14 +137,10 @@ fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: Ef
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
         let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
-        let started = match (spec.provider, launch) {
-            (ProviderId::Claude, _) => Err("Claude Code chats arrive in the next milestone (M2). Start a Codex chat for now.".to_owned()),
-            (_, Err(message)) => Err(message),
-            (_, Ok(launch)) => CodexSession::start(&launch, &spec, sink),
-        };
+        let started = launch.and_then(|launch| Live::start(spec.provider, &launch, &spec, sink));
         let session = match started {
             Ok(session) => {
-                inbox.push(Item::Completed { id: start, result: EffectResult::Started(Ok(session.info.clone())) });
+                inbox.push(Item::Completed { id: start, result: EffectResult::Started(Ok(session.info().clone())) });
                 session
             }
             Err(message) => {
@@ -135,6 +168,13 @@ fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: Ef
         session.shutdown(Duration::from_secs(2));
     });
     SessionHandle { generation, tx }
+}
+
+fn resolve(provider: ProviderId) -> Result<Launch, String> {
+    match provider {
+        ProviderId::Codex => process::resolve_codex(),
+        ProviderId::Claude => process::resolve_claude(),
+    }
 }
 
 // ---- persistence ----
@@ -261,6 +301,7 @@ pub struct ChatService {
     index_written: Instant,
     loading: std::collections::HashSet<ThreadId>,
     pub codex: ProviderStatus,
+    pub claude: ProviderStatus,
 }
 
 impl ChatService {
@@ -285,6 +326,7 @@ impl ChatService {
             index_written: Instant::now(),
             loading: Default::default(),
             codex: ProviderStatus::checking(),
+            claude: ProviderStatus::checking(),
         })
     }
 
@@ -334,17 +376,30 @@ impl ChatService {
         self.loading.contains(id)
     }
 
-    /// Checks Codex (installed, version, account, models) in the background.
+    /// A provider's status (installed, version, account, models).
+    pub fn status(&self, provider: ProviderId) -> &ProviderStatus {
+        match provider {
+            ProviderId::Codex => &self.codex,
+            ProviderId::Claude => &self.claude,
+        }
+    }
+
+    /// Checks Codex and Claude Code (installed, version, account, models)
+    /// in the background, each with a short-lived process that only
+    /// initializes.
     pub fn probe(&self) {
-        let inbox = self.inbox.clone();
-        let cwd = self.vault.clone();
-        let _ = std::thread::Builder::new().name("chat-probe".into()).spawn(move || {
-            let status = match process::resolve_codex() {
-                Ok(launch) => crate::codex::probe(&launch, &cwd),
-                Err(message) => ProviderStatus { state: ProviderState::Missing, version: None, account: None, message: Some(message), models: Vec::new() },
-            };
-            inbox.push(Item::Status(status));
-        });
+        for provider in ProviderId::ALL {
+            let inbox = self.inbox.clone();
+            let cwd = self.vault.clone();
+            let _ = std::thread::Builder::new().name(format!("chat-probe-{}", provider.key())).spawn(move || {
+                let status = match (provider, resolve(provider)) {
+                    (_, Err(message)) => ProviderStatus { state: ProviderState::Missing, version: None, account: None, message: Some(message), models: Vec::new() },
+                    (ProviderId::Codex, Ok(launch)) => crate::codex::probe(&launch, &cwd),
+                    (ProviderId::Claude, Ok(launch)) => crate::claude::probe(&launch, &cwd),
+                };
+                inbox.push(Item::Status(provider, status));
+            });
+        }
     }
 
     pub fn command(&mut self, command: Command) -> Update {
@@ -374,8 +429,11 @@ impl ChatService {
                         }
                     }
                 }
-                Item::Status(status) => {
-                    self.codex = status;
+                Item::Status(provider, status) => {
+                    match provider {
+                        ProviderId::Codex => self.codex = status,
+                        ProviderId::Claude => self.claude = status,
+                    }
                     update.status = true;
                     continue;
                 }
@@ -397,10 +455,7 @@ impl ChatService {
         for effect in outcome.effects {
             match effect {
                 Effect::StartSession { thread, generation, spec, id } => {
-                    let launch = match spec.provider {
-                        ProviderId::Codex => process::resolve_codex(),
-                        ProviderId::Claude => Err(String::new()),
-                    };
+                    let launch = resolve(spec.provider);
                     let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone());
                     if let Some(old) = self.sessions.insert(thread, handle) {
                         let _ = old.tx.send(Message::Shutdown);
