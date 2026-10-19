@@ -1,0 +1,26 @@
+[package]
+name = "browser_data"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The browser's own data, without gpui: history, bookmarks, address-bar
+# suggestions, and importing from other browsers (docs/browser-data.md).
+
+[dependencies]
+# SQLite with its own copy of the library, so every platform reads the same
+# format (MIT; SQLite is public domain). Re-exported as `browser_data::rusqlite`
+# so importers outside this crate use the same version.
+rusqlite = { version = "0.40", features = ["bundled"] }
+# Firefox's mozLz4 session files are LZ4 blocks (MIT).
+lz4_flex = { version = "0.14", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log.workspace = true
+# Note properties (frontmatter), for bookmark notes.
+note_model = { path = "../note_model" }
+# Random GUIDs for history and bookmark entries (MIT/Apache-2.0).
+getrandom = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
