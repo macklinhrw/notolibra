@@ -425,6 +425,10 @@ pub fn launch_args(spec: &SessionSpec, start: &Start, skip: &[String]) -> Vec<St
     if let Some(thinking) = spec.settings.thinking {
         settings.insert("alwaysThinkingEnabled".into(), json!(thinking));
     }
+    // Settings → Chat's size; without it Claude compacts at its own default.
+    if let Some(tokens) = spec.auto_compact {
+        settings.insert("autoCompactWindow".into(), json!(tokens));
+    }
     if !settings.is_empty() {
         flag("--settings", Some(Value::Object(settings).to_string()));
     }
@@ -552,6 +556,11 @@ struct State {
     compacting: Option<String>,
     /// The first message's `session_id` was compared with the one asked for.
     checked: bool,
+    /// A steer went out: if the reply ends before taking it, Claude answers
+    /// it as a turn of its own, which gets an id as it starts.
+    follow_up: bool,
+    /// Slash commands and skills the CLI knows, for `$name` dispatch.
+    commands: Vec<String>,
 }
 
 pub struct ClaudeSession {
@@ -592,6 +601,8 @@ fn launch(launch: &Launch, spec: &SessionSpec, start: &Start, skip: &[String], s
         last_usage: None,
         compacting: None,
         checked: false,
+        follow_up: false,
+        commands: Vec::new(),
     }));
     let process = spawned.process.clone();
     let reason_process = spawned.process.clone();
@@ -671,6 +682,7 @@ impl ClaudeSession {
             return Err(exit_reason(&process));
         }
         let version = text(&initialized, "claude_code_version");
+        state.lock().unwrap().commands = list(&initialized, "commands").iter().filter_map(|c| text(c, "name")).collect();
         for notice in notices {
             sink(RuntimeEvent::Warning { message: notice });
         }
@@ -699,6 +711,7 @@ impl ClaudeSession {
             state.active_turn = Some(turn.clone());
             state.last_usage = None;
             state.interrupted = false;
+            state.follow_up = false;
         }
         (self.sink)(RuntimeEvent::TurnStarted { turn: turn.clone() });
         let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "uuid": turn, "message": { "role": "user", "content": content } });
@@ -731,9 +744,31 @@ impl ClaudeSession {
                     return EffectResult::Turn(Err(exit_reason(&self.process)));
                 }
                 let mut content: Vec<Value> = input.images.iter().filter_map(|path| image_block(path)).collect();
-                content.push(json!({ "type": "text", "text": input.text }));
+                // A `$skill` becomes Claude's `/skill …`, which must start the last text block.
+                let commands = self.state.lock().unwrap().commands.clone();
+                let (leading, command) = chat_model::skills::dispatch_skill(&input.text, &|name| commands.iter().any(|c| c == name));
+                if !leading.trim().is_empty() || command.is_none() {
+                    content.push(json!({ "type": "text", "text": leading }));
+                }
+                if let Some(command) = command {
+                    content.push(json!({ "type": "text", "text": command }));
+                }
                 EffectResult::Turn(Ok(self.send_message(content)))
             }
+            ProviderCall::Steer(input) => {
+                // Claude takes the words at its next tool call, or answers them
+                // straight after the reply as a turn of their own.
+                if self.state.lock().unwrap().active_turn.is_none() {
+                    return EffectResult::Steered(Ok(false));
+                }
+                let mut content: Vec<Value> = input.images.iter().filter_map(|path| image_block(path)).collect();
+                content.push(json!({ "type": "text", "text": input.text }));
+                self.state.lock().unwrap().follow_up = true;
+                let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "priority": "next", "uuid": new_id(), "message": { "role": "user", "content": content } });
+                EffectResult::Steered(self.channel.send(&message).map(|_| true))
+            }
+            // Claude rewinds by resuming at an entry: the engine restarts it.
+            ProviderCall::Revert { .. } => EffectResult::Done(Ok(())),
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
@@ -898,6 +933,24 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                 drop(state);
                 sink(RuntimeEvent::Warning { message: "Claude could not restore this conversation’s history, so it started a fresh session. Earlier messages remain here for you.".into() });
             }
+        }
+    }
+    // A steer the reply finished before taking runs as its own turn: it gets an id as it starts.
+    if matches!(kind, "stream_event" | "assistant") {
+        let started = {
+            let mut state = state.lock().unwrap();
+            if state.active_turn.is_none() && state.follow_up {
+                let turn = new_id();
+                state.active_turn = Some(turn.clone());
+                state.follow_up = false;
+                state.last_usage = None;
+                Some(turn)
+            } else {
+                None
+            }
+        };
+        if let Some(turn) = started {
+            sink(RuntimeEvent::TurnStarted { turn });
         }
     }
     let subtype = message.get("subtype").and_then(Value::as_str);
@@ -1113,6 +1166,19 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             if text(&message, "terminal_reason").as_deref() == Some("rapid_refill_breaker") {
                 errors.insert(0, "Claude stopped: the context filled up again right after compacting. Start a new chat, or attach less.".into());
             }
+            // The meter from Claude's own count (`get_context_usage`, answered
+            // locally); the usage above shows until it answers.
+            let reply = channel.request_async(json!({ "subtype": "get_context_usage", "detail": "summary" }));
+            let usage_sink = sink.clone();
+            let _ = std::thread::Builder::new().name("claude-context".into()).spawn(move || {
+                if let Ok(Ok(usage)) = reply.recv_timeout(REQUEST_LIMIT)
+                    && let Some(used) = usage.get("totalTokens").and_then(Value::as_i64).filter(|u| *u > 0)
+                {
+                    // `maxTokens` is the auto-compact size when one is set; `rawMaxTokens` the window.
+                    let max = usage.get("rawMaxTokens").or_else(|| usage.get("maxTokens")).and_then(Value::as_i64).filter(|m| *m > 0);
+                    usage_sink(RuntimeEvent::Usage { used, max, total: None });
+                }
+            });
             let success = subtype == Some("success") && message.get("is_error") != Some(&Value::Bool(true));
             if success {
                 finish_turn(state, sink, TurnState::Completed, None);
@@ -1226,24 +1292,109 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
 /// Status for the chat: installed, signed in, version and models, from a
 /// short-lived process that only initializes (T3 ClaudeProvider's probe):
 /// no message is sent and no session is saved.
-pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
-    let failed = |state, message: String| ProviderStatus { state, version: None, account: None, message: Some(message), models: Vec::new() };
+/// A short-lived process that only initializes, then asks `requests`
+/// (read-only control requests: no message is sent and no session saved).
+fn probe_process(launch: &Launch, cwd: &Path, requests: &[Value]) -> Result<(Value, Vec<Result<Value, String>>), (ProviderState, String)> {
     let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--settings", r#"{"disableAllHooks":true}"#];
-    let spawned = match process::spawn(launch, &args, cwd, &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")], process::claude_stderr) {
-        Ok(spawned) => spawned,
-        Err(message) => return failed(ProviderState::Missing, message),
-    };
+    let spawned = process::spawn(launch, &args, cwd, &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")], process::claude_stderr).map_err(|m| (ProviderState::Missing, m))?;
     let process = spawned.process.clone();
     let reason_process = spawned.process.clone();
     let channel = Channel::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, move || exit_reason(&reason_process));
     let result = channel.request(json!({ "subtype": "initialize" }), START_LIMIT);
+    let answers = if result.is_ok() { requests.iter().map(|r| channel.request(r.clone(), REQUEST_LIMIT)).collect() } else { Vec::new() };
     channel.close();
     process.stop(Duration::from_millis(500));
-    let initialized = match result {
-        Ok(value) => value,
-        Err(message) => return failed(ProviderState::Error, message),
+    result.map(|initialized| (initialized, answers)).map_err(|m| (ProviderState::Error, m))
+}
+
+pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
+    match probe_process(launch, cwd, &[json!({ "subtype": "reload_skills" })]) {
+        Ok((initialized, answers)) => {
+            let mut status = status_of(&initialized);
+            status.skills = match answers.first() {
+                Some(Ok(reloaded)) => skills_of(reloaded),
+                // An older CLI: its non-built-in commands are its skills.
+                _ => list(&initialized, "commands")
+                    .iter()
+                    .filter(|c| c.get("builtin") != Some(&Value::Bool(true)))
+                    .filter_map(|c| Some(ChatSkill { name: text(c, "name")?, description: text(c, "description"), ..Default::default() }))
+                    .collect(),
+            };
+            status
+        }
+        Err((state, message)) => ProviderStatus::failed(state, Some(message)),
+    }
+}
+
+/// Skills from `reload_skills` (`{skills: [{name, description}]}`), sorted.
+pub fn skills_of(reloaded: &Value) -> Vec<ChatSkill> {
+    let mut skills: Vec<ChatSkill> = list(reloaded, "skills")
+        .iter()
+        .filter(|s| s.get("userInvocable") != Some(&Value::Bool(false)) && s.get("user-invocable") != Some(&Value::Bool(false)))
+        .filter_map(|s| Some(ChatSkill { name: text(s, "name")?, description: text(s, "description"), path: text(s, "path"), scope: text(s, "source").or_else(|| text(s, "scope")), ..Default::default() }))
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    skills
+}
+
+/// /usage: the plan's windows from `get_usage` (`claudeUsage`).
+pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, String> {
+    let (_, answers) = probe_process(launch, cwd, &[json!({ "subtype": "get_usage" })]).map_err(|(_, m)| m)?;
+    let usage = answers.into_iter().next().unwrap_or_else(|| Err("Claude Code did not answer.".into()))?;
+    limits_of(&usage, now).ok_or_else(|| "Claude Code reports no plan limits for this account (API keys and cloud providers have none).".into())
+}
+
+pub fn limits_of(usage: &Value, now: Millis) -> Option<UsageLimits> {
+    let rates = usage.get("rate_limits").filter(|r| r.is_object())?;
+    let windows: Vec<UsageWindow> = [("five_hour", 300), ("seven_day", 7 * 24 * 60)]
+        .iter()
+        .filter_map(|(key, minutes)| {
+            let window = rates.get(key)?;
+            Some(UsageWindow {
+                used_percent: window.get("utilization")?.as_f64()?,
+                minutes: Some(*minutes),
+                resets_at: text(window, "resets_at").and_then(|at| chrono_millis(&at)),
+            })
+        })
+        .collect();
+    Some(UsageLimits {
+        plan: text(usage, "subscription_type").map(|p| p.trim_start_matches("claude ").trim_start_matches("Claude ").to_owned()),
+        reached: windows.iter().any(|w| w.used_percent >= 100.),
+        windows,
+        reset_credits: None,
+        checked_at: now,
+    })
+}
+
+/// An RFC 3339 time as Unix milliseconds (`2026-10-19T20:00:00Z`, with an
+/// optional fraction and offset).
+fn chrono_millis(at: &str) -> Option<Millis> {
+    let (date, time) = at.split_once('T')?;
+    let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let (clock, offset) = match time.find(['Z', '+', '-']) {
+        Some(i) => (&time[..i], &time[i..]),
+        None => (time, "Z"),
     };
-    status_of(&initialized)
+    let mut c = clock.split(':');
+    let (h, min) = (c.next()?.parse::<i64>().ok()?, c.next()?.parse::<i64>().ok()?);
+    let sec: f64 = c.next().unwrap_or("0").parse().ok()?;
+    let offset_minutes = if offset == "Z" || offset.is_empty() {
+        0
+    } else {
+        let sign = if offset.starts_with('-') { -1 } else { 1 };
+        let mut o = offset[1..].split(':');
+        sign * (o.next()?.parse::<i64>().ok()? * 60 + o.next().unwrap_or("0").parse::<i64>().ok()?)
+    };
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400 + h * 3600 + min * 60 - offset_minutes * 60) as f64 * 1000. + sec * 1000.) as Millis)
 }
 
 /// A provider status from an `initialize` answer.
@@ -1257,6 +1408,7 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
     let signed_out = first_party && email.is_none() && key.is_none() && token.is_none();
     let name = email.or_else(|| key.map(|_| "API key".to_owned())).or_else(|| (!first_party).then(|| text(&account, "apiProvider")).flatten()).or(token);
     ProviderStatus {
+        skills: Vec::new(),
         state: if signed_out { ProviderState::Unauthenticated } else { ProviderState::Ready },
         message: if signed_out { Some("Claude Code is not signed in. Run `claude` in a terminal and sign in, then check again.".into()) } else { version.as_deref().and_then(version_notice) },
         version,
@@ -1270,7 +1422,7 @@ mod tests {
     use super::*;
 
     fn spec(settings: ChatSettings) -> SessionSpec {
-        SessionSpec { provider: ProviderId::Claude, cwd: "/vault".into(), settings, resume: None, fork: None, resume_at: None, instructions: "Be brief.".into() }
+        SessionSpec { provider: ProviderId::Claude, cwd: "/vault".into(), settings, resume: None, fork: None, resume_at: None, instructions: "Be brief.".into(), auto_compact: Some(200_000) }
     }
 
     #[test]
@@ -1287,11 +1439,21 @@ mod tests {
             assert!(joined.contains(expected), "{expected}\nin {joined}");
         }
         let value = |flag: &str| serde_json::from_str::<Value>(&args[args.iter().position(|a| a == flag).unwrap() + 1]).unwrap();
-        assert_eq!(value("--settings"), json!({ "fastMode": true, "alwaysThinkingEnabled": false }));
+        assert_eq!(value("--settings"), json!({ "fastMode": true, "alwaysThinkingEnabled": false, "autoCompactWindow": 200_000 }));
         assert_eq!(value("--mcp-config"), json!({ "mcpServers": { "second-brain": { "type": "sdk", "name": "second-brain" } } }));
         let fork = launch_args(&spec(ChatSettings::default()), &Start::Fork { from: "s1".into(), at: Some("e3".into()), session: "s2".into() }, &["--resume-session-at".into()]).join(" ");
         assert!(fork.ends_with("--resume s1 --fork-session --session-id s2"), "{fork}");
         assert!(!fork.contains("--model"), "the CLI's default model");
+    }
+
+    #[test]
+    fn reads_skills_and_plan_limits() {
+        let skills = skills_of(&json!({ "skills": [{ "name": "dataviz", "description": "Charts" }, { "name": "brain" }, { "name": "hidden", "userInvocable": false }] }));
+        assert_eq!(skills.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["brain", "dataviz"]);
+        let limits = limits_of(&json!({ "subscription_type": "max", "rate_limits": { "five_hour": { "utilization": 12, "resets_at": "2026-10-19T21:00:00Z" }, "seven_day": { "utilization": 100 } } }), 0).unwrap();
+        assert_eq!((limits.plan.as_deref(), limits.windows.len(), limits.reached), (Some("max"), 2, true));
+        assert_eq!(limits.windows[0].resets_at, Some(1_792_443_600_000));
+        assert!(limits_of(&json!({ "rate_limits": null }), 0).is_none());
     }
 
     #[test]

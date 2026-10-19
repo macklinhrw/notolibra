@@ -30,6 +30,15 @@ enum Item {
     Completed { id: EffectId, result: EffectResult },
     Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
     Status(ProviderId, ProviderStatus),
+    Limits(ProviderId, Result<UsageLimits, String>),
+}
+
+/// /usage: the account's rate-limit windows, as they arrive.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LimitsState {
+    Loading(ProviderId),
+    Ready(ProviderId, UsageLimits),
+    Failed(ProviderId, String),
 }
 
 /// What sessions and threads hand back to the UI thread.
@@ -183,6 +192,7 @@ enum Job {
     Append { thread: ThreadId, entries: Vec<JournalEntry>, sync: bool },
     Snapshot(Box<ThreadRecord>),
     Note { id: EffectId, record: Box<ThreadRecord> },
+    CutNote { record: Box<ThreadRecord>, keep: usize },
     Index(Vec<ThreadSummary>),
     Delete(ThreadId),
     Load(ThreadId),
@@ -251,6 +261,11 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
                 }
                 inbox.push(Item::Completed { id, result: EffectResult::Note(result) });
             }
+            Job::CutNote { record, keep } => {
+                if let Err(error) = chat_store::notes::cut_note(vault, &record, keep) {
+                    log::warn!("chat: could not shorten the conversation note: {error}");
+                }
+            }
             Job::Index(list) => {
                 let _ = store.save_index(&list);
             }
@@ -285,6 +300,8 @@ pub struct Update {
     pub loaded: Vec<(ThreadId, f64)>,
     /// A provider status arrived.
     pub status: bool,
+    /// /usage's limits arrived.
+    pub limits: bool,
 }
 
 pub struct ChatService {
@@ -302,6 +319,10 @@ pub struct ChatService {
     loading: std::collections::HashSet<ThreadId>,
     pub codex: ProviderStatus,
     pub claude: ProviderStatus,
+    /// When each provider was last checked (skills are read again on demand).
+    checked: HashMap<ProviderId, Instant>,
+    /// /usage's answer, for the banner.
+    pub limits: Option<LimitsState>,
 }
 
 impl ChatService {
@@ -327,6 +348,8 @@ impl ChatService {
             loading: Default::default(),
             codex: ProviderStatus::checking(),
             claude: ProviderStatus::checking(),
+            checked: HashMap::new(),
+            limits: None,
         })
     }
 
@@ -387,22 +410,59 @@ impl ChatService {
     /// Checks Codex and Claude Code (installed, version, account, models)
     /// in the background, each with a short-lived process that only
     /// initializes.
-    pub fn probe(&self) {
+    pub fn probe(&mut self) {
         for provider in ProviderId::ALL {
-            let inbox = self.inbox.clone();
-            let cwd = self.vault.clone();
-            let _ = std::thread::Builder::new().name(format!("chat-probe-{}", provider.key())).spawn(move || {
-                let status = match (provider, resolve(provider)) {
-                    (_, Err(message)) => ProviderStatus { state: ProviderState::Missing, version: None, account: None, message: Some(message), models: Vec::new() },
-                    (ProviderId::Codex, Ok(launch)) => crate::codex::probe(&launch, &cwd),
-                    (ProviderId::Claude, Ok(launch)) => crate::claude::probe(&launch, &cwd),
-                };
-                inbox.push(Item::Status(provider, status));
-            });
+            self.probe_provider(provider);
         }
     }
 
+    /// Checks one provider again: status, models and skills.
+    pub fn probe_provider(&mut self, provider: ProviderId) {
+        self.checked.insert(provider, Instant::now());
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let _ = std::thread::Builder::new().name(format!("chat-probe-{}", provider.key())).spawn(move || {
+            let status = match (provider, resolve(provider)) {
+                (_, Err(message)) => ProviderStatus::failed(ProviderState::Missing, Some(message)),
+                (ProviderId::Codex, Ok(launch)) => crate::codex::probe(&launch, &cwd),
+                (ProviderId::Claude, Ok(launch)) => crate::claude::probe(&launch, &cwd),
+            };
+            inbox.push(Item::Status(provider, status));
+        });
+    }
+
+    /// Reads a provider's skills again when the `/` or `$` menu opens, at
+    /// most every 30 s (skills added on disk show up without a restart).
+    pub fn refresh_skills(&mut self, provider: ProviderId) {
+        if self.checked.get(&provider).is_none_or(|at| at.elapsed() > Duration::from_secs(30)) {
+            self.probe_provider(provider);
+        }
+    }
+
+    /// /usage: asks the provider for the account's rate-limit windows.
+    pub fn ask_limits(&mut self, provider: ProviderId) {
+        self.limits = Some(LimitsState::Loading(provider));
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let now = SystemClock.now();
+        let _ = std::thread::Builder::new().name("chat-limits".into()).spawn(move || {
+            let result = resolve(provider).and_then(|launch| match provider {
+                ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
+                ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
+            });
+            inbox.push(Item::Limits(provider, result));
+        });
+    }
+
+    pub fn dismiss_limits(&mut self) {
+        self.limits = None;
+    }
+
     pub fn command(&mut self, command: Command) -> Update {
+        // Claude's auto-compact size is a launch flag: read before a session can start.
+        if matches!(command, Command::Send { .. } | Command::Prestart { .. } | Command::Compact { .. } | Command::Configure { .. } | Command::Queue { .. } | Command::Rewind { .. }) {
+            self.engine.set_auto_compact(NoteSettings::read(&self.vault).auto_compact);
+        }
         let outcome = self.engine.command(command);
         let mut update = Update::default();
         self.apply(outcome, &mut update);
@@ -435,6 +495,17 @@ impl ChatService {
                         ProviderId::Claude => self.claude = status,
                     }
                     update.status = true;
+                    continue;
+                }
+                Item::Limits(provider, result) => {
+                    // A banner dismissed meanwhile stays dismissed.
+                    if self.limits.is_some() {
+                        self.limits = Some(match result {
+                            Ok(limits) => LimitsState::Ready(provider, limits),
+                            Err(message) => LimitsState::Failed(provider, message),
+                        });
+                        update.limits = true;
+                    }
                     continue;
                 }
             };
@@ -498,6 +569,11 @@ impl ChatService {
                         self.apply(outcome, update);
                     }
                 },
+                Effect::CutNote { thread, keep } => {
+                    if let Some(record) = self.engine.snapshot(&thread) {
+                        let _ = self.persist.send(Job::CutNote { record: Box::new(record), keep });
+                    }
+                }
                 Effect::Delete { thread } => {
                     self.stored.remove(&thread);
                     self.list.retain(|s| s.id != thread);

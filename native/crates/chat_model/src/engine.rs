@@ -38,11 +38,14 @@ pub struct EngineConfig {
     pub max_idle_sessions: usize,
     /// The app tools are offered (M3).
     pub tools: bool,
+    /// Claude compacts by itself at this many tokens (`chatAutoCompact`,
+    /// Settings → Chat); `None`: its own default.
+    pub auto_compact: Option<i64>,
 }
 
 impl EngineConfig {
     pub fn new(vault: impl Into<String>) -> Self {
-        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: false }
+        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: false, auto_compact: None }
     }
 }
 
@@ -56,6 +59,9 @@ pub struct ThreadState {
     pub compacting: bool,
     /// Bumped on every change, for views.
     pub version: u64,
+    /// The queue goes back to the composer instead of sending (after a
+    /// restart, a Stop or a failed reply); the view takes it with `Unqueue`.
+    pub held: bool,
 }
 
 impl ThreadState {
@@ -89,6 +95,21 @@ pub enum Command {
     Delete { thread: ThreadId },
     /// Leaves memory (its session is retired); the stored chat stays.
     Unload { thread: ThreadId },
+    /// A follow-up for after the reply under way (or a compaction); sent at
+    /// once when nothing runs.
+    Queue { thread: ThreadId, item: QueuedMessage },
+    /// Takes a queued message back (to edit it, or a held queue to the composer).
+    Unqueue { thread: ThreadId, id: String },
+    /// Sends a message into the running reply (`item.id` becomes the message id).
+    Steer { thread: ThreadId, item: QueuedMessage },
+    /// Steers with a queued message.
+    SteerQueued { thread: ThreadId, id: String },
+    /// "Edit from here": the chat goes back to before this user message,
+    /// in the record, the agent's history and the conversation note.
+    Rewind { thread: ThreadId, message: String },
+    /// "Fork from here": a new chat `id` with the conversation through this
+    /// message's turn, the agent's history forked with it.
+    Fork { thread: ThreadId, message: String, id: ThreadId },
 }
 
 /// What views need to redraw.
@@ -100,6 +121,8 @@ pub enum ThreadChange {
     /// Only this message's text grew.
     Delta { thread: ThreadId, message: String },
     Requests(ThreadId),
+    /// The queue of follow-ups changed.
+    Queue(ThreadId),
     Removed(ThreadId),
 }
 
@@ -112,6 +135,8 @@ pub enum Effect {
     Journal { thread: ThreadId, entries: Vec<JournalEntry>, sync: bool },
     /// Appends what's finished to the chat's note (the record is read from the engine).
     WriteNote { thread: ThreadId, id: EffectId },
+    /// Cuts the conversation note before your `keep`th message (a rewind).
+    CutNote { thread: ThreadId, keep: usize },
     /// The chat's files go (its note stays).
     Delete { thread: ThreadId },
 }
@@ -143,6 +168,8 @@ enum Pending {
     Compact { thread: ThreadId },
     Other,
     Note { thread: ThreadId },
+    Steer { thread: ThreadId, item: QueuedMessage, turn: String },
+    Rewind { thread: ThreadId, message: String },
 }
 
 pub struct ChatEngine {
@@ -210,6 +237,17 @@ impl ChatEngine {
 
     fn take(&mut self) -> Outcome {
         std::mem::take(&mut self.out)
+    }
+
+    /// Puts an inner command's outcome back into the one being built.
+    fn absorb(&mut self, outcome: Outcome) {
+        for change in outcome.changes {
+            self.changed(change);
+        }
+        self.out.effects.extend(outcome.effects);
+        if outcome.error.is_some() {
+            self.out.error = outcome.error;
+        }
     }
 
     fn effect_id(&mut self, pending: Pending) -> EffectId {
@@ -309,6 +347,44 @@ impl ChatEngine {
                     self.threads.remove(&thread);
                 }
             }
+            Command::Queue { thread, item } => {
+                if let Some(state) = self.threads.get_mut(&thread)
+                    && !state.record.meta.queued.iter().any(|q| q.id == item.id)
+                {
+                    state.record.meta.queued.push(item);
+                    self.meta_changed(&thread, true);
+                    self.changed(ThreadChange::Queue(thread.clone()));
+                    self.drain(&thread);
+                }
+            }
+            Command::Unqueue { thread, id } => {
+                if let Some(state) = self.threads.get_mut(&thread) {
+                    let before = state.record.meta.queued.len();
+                    state.record.meta.queued.retain(|q| q.id != id);
+                    if state.record.meta.queued.is_empty() {
+                        state.held = false;
+                    }
+                    if state.record.meta.queued.len() != before {
+                        self.meta_changed(&thread, true);
+                        self.changed(ThreadChange::Queue(thread));
+                    }
+                }
+            }
+            Command::Steer { thread, item } => return self.steer(&thread, item),
+            Command::SteerQueued { thread, id } => {
+                let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
+                let Some(at) = state.record.meta.queued.iter().position(|q| q.id == id) else { return self.take() };
+                if state.record.running_turn().is_some_and(|t| t.kind == Some(TurnKind::Compaction)) {
+                    return Outcome::fail(COMPACTING);
+                }
+                let item = state.record.meta.queued.remove(at);
+                self.meta_changed(&thread, true);
+                self.changed(ThreadChange::Queue(thread.clone()));
+                let outcome = self.steer(&thread, item);
+                self.absorb(outcome);
+            }
+            Command::Rewind { thread, message } => return self.rewind(&thread, &message),
+            Command::Fork { thread, message, id } => return self.fork(&thread, &message, id),
         }
         self.take()
     }
@@ -331,11 +407,12 @@ impl ChatEngine {
             start: None,
             forked_from: None,
             links_migrated: true,
+            queued: Vec::new(),
             lifecycle: Lifecycle::default(),
             extra: Default::default(),
         };
         let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1 });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false });
         self.changed(ThreadChange::Meta(id));
         self.take()
     }
@@ -347,7 +424,9 @@ impl ChatEngine {
         }
         let recovered = recover(&mut record);
         let needs_note = record.meta.note.is_none() && !record.messages.is_empty();
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1 });
+        // A queue saved before the app closed comes back to the composer; it never sends by itself.
+        let held = !record.meta.queued.is_empty();
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held });
         if let Some(mut entries) = recovered {
             entries.push(JournalEntry::Meta { meta: self.threads[&id].record.meta.clone() });
             self.journal(&id, entries, true);
@@ -420,12 +499,24 @@ impl ChatEngine {
         }
     }
 
+    /// The session key with this engine's Claude auto-compact size, a launch flag too.
+    fn key_of(&self, settings: &ChatSettings) -> String {
+        match settings.provider() {
+            ProviderId::Codex => Self::session_key(settings),
+            ProviderId::Claude => format!("{}:{:?}", Self::session_key(settings), self.config.auto_compact),
+        }
+    }
+
+    pub fn set_auto_compact(&mut self, tokens: Option<i64>) {
+        self.config.auto_compact = tokens;
+    }
+
     /// The chat's session, started if needed; retires the least recently
     /// used idle sessions beyond the cap.
     fn ensure_session(&mut self, thread: &str) -> u64 {
         let now = self.now();
         let state = &self.threads[thread];
-        let key = Self::session_key(&state.record.meta.settings);
+        let key = self.key_of(&state.record.meta.settings);
         if let Some(book) = self.sessions.get_mut(thread) {
             if book.key == key {
                 book.used = now;
@@ -458,6 +549,7 @@ impl ChatEngine {
             resume_at: meta.start.as_ref().and_then(|s| s.resume_at.clone()),
             fork,
             instructions: instructions::developer_instructions(&self.config.vault, self.config.tools),
+            auto_compact: self.config.auto_compact.filter(|_| meta.settings.provider() == ProviderId::Claude),
         };
         let generation = self.next_generation;
         self.next_generation += 1;
@@ -474,6 +566,12 @@ impl ChatEngine {
     }
 
     fn interrupt(&mut self, thread: &str) -> Outcome {
+        let Some(state) = self.threads.get_mut(thread) else { return self.take() };
+        // Stop means stop: queued follow-ups go back to the composer.
+        if !state.record.meta.queued.is_empty() {
+            state.held = true;
+            self.changed(ThreadChange::Queue(thread.to_owned()));
+        }
         let Some(state) = self.threads.get_mut(thread) else { return self.take() };
         match self.sessions.get(thread) {
             None => {
@@ -528,7 +626,7 @@ impl ChatEngine {
         // Effort, fast mode and thinking are launch flags: an idle session
         // restarts with them now (resuming its history), so the next Send
         // doesn't wait; a busy one restarts at the next Send.
-        if Self::session_key(&after) != Self::session_key(&before) && !busy {
+        if self.key_of(&after) != self.key_of(&before) && !busy {
             self.ensure_session(thread);
             return self.take();
         }
@@ -547,17 +645,210 @@ impl ChatEngine {
 
     fn compact(&mut self, thread: &str) -> Outcome {
         let Some(state) = self.threads.get_mut(thread) else { return self.take() };
-        let agent = state.record.provider().name();
-        if state.record.meta.status.busy() {
-            return Outcome::fail(format!("{agent} is still replying. Stop it or wait before compacting."));
-        }
         if state.record.meta.provider_thread_id.is_none() || state.record.messages.is_empty() {
             return Outcome::fail("Start a conversation before compacting this chat.");
+        }
+        // While a reply runs, the compaction waits its turn behind it (T3 queues /compact too).
+        if state.record.meta.status.busy() {
+            if !state.record.meta.queued.iter().any(|q| q.compact) {
+                let id = self.unique("compact");
+                let state = self.threads.get_mut(thread).unwrap();
+                state.record.meta.queued.push(QueuedMessage { id, text: String::new(), context: Vec::new(), workspace: None, compact: true });
+                self.meta_changed(thread, true);
+                self.changed(ThreadChange::Queue(thread.to_owned()));
+            }
+            return self.take();
         }
         state.compacting = true;
         let generation = self.ensure_session(thread);
         let id = self.effect_id(Pending::Compact { thread: thread.to_owned() });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Compact, id });
+        self.take()
+    }
+
+    /// Sends the first queued follow-up (or compaction) when the chat is free.
+    fn drain(&mut self, thread: &str) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        if state.record.meta.status.busy() || state.held || state.record.meta.queued.is_empty() {
+            return;
+        }
+        let item = state.record.meta.queued.remove(0);
+        self.meta_changed(thread, true);
+        self.changed(ThreadChange::Queue(thread.to_owned()));
+        let outcome = if item.compact { self.compact(thread) } else { self.send(thread, item.id, item.text, item.context, item.workspace) };
+        self.absorb(outcome);
+    }
+
+    /// `steer`: the message joins the reply under way; a chat that isn't
+    /// replying sends it as a new message instead.
+    fn steer(&mut self, thread: &str, item: QueuedMessage) -> Outcome {
+        let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
+        let Some(turn) = state.record.running_turn().cloned().filter(|_| state.record.meta.status.busy()) else {
+            let outcome = self.send(thread, item.id, item.text, item.context, item.workspace);
+            return outcome;
+        };
+        // A compaction runs as a turn of its own; the message waits for it (T3 refuses this steer too).
+        if turn.kind == Some(TurnKind::Compaction) {
+            return Outcome::fail(COMPACTING);
+        }
+        let Some(generation) = self.sessions.get(thread).map(|b| b.generation) else { return Outcome::fail("This reply is no longer running.") };
+        let settings = state.record.meta.settings.clone();
+        let input = TurnInput {
+            text: instructions::turn_text(&item.text, &item.context, item.workspace.as_deref(), false),
+            mode: settings.mode,
+            model: turn_model(&settings),
+            effort: settings.effort.clone(),
+            images: Vec::new(),
+        };
+        let id = self.effect_id(Pending::Steer { thread: thread.to_owned(), item, turn: turn.id });
+        self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Steer(input), id });
+        self.take()
+    }
+
+    /// `rewind`: Codex drops the turns from its history first
+    /// (`thread/revert`), then the record is cut; Claude restarts at the
+    /// anchor of the turn before; a fork that hasn't replied forks earlier.
+    fn rewind(&mut self, thread: &str, message_id: &str) -> Outcome {
+        let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
+        let record = &state.record;
+        let provider = record.provider();
+        let name = provider.name();
+        if record.meta.status.busy() {
+            return Outcome::fail(format!("{name} is still replying. Stop it or wait before rewinding."));
+        }
+        let Some(message) = record.messages.iter().find(|m| m.id == message_id && m.role == Role::User).cloned() else {
+            return Outcome::fail("That message is no longer in this chat.");
+        };
+        if message.steer == Some(true) {
+            return Outcome::fail("Rewind to the message that started this reply instead.");
+        }
+        let kept = turns_before(&record.turns, message.turn_id.as_deref());
+        let mut start = record.meta.start.clone();
+        if let (Some(_), Some(fork)) = (&message.turn_id, record.meta.start.as_ref().and_then(|s| s.fork.clone())) {
+            // A fork that hasn't replied yet just forks from an earlier point.
+            let last = kept.last();
+            if provider == ProviderId::Claude && last.is_some_and(|l| l.anchor.is_none()) {
+                return Outcome::fail("Claude can’t rewind this fork to here. Start a new chat instead.");
+            }
+            start = last.map(|l| SessionStart { resume_at: None, fork: Some(ForkStart { turn_id: l.id.clone(), anchor: l.anchor.clone(), ..fork }) });
+            self.retire(thread);
+        } else if let (Some(turn), Some(_)) = (&message.turn_id, &record.meta.provider_thread_id) {
+            match provider {
+                ProviderId::Codex => {
+                    // Codex forgets the turns first; its files stay as they are.
+                    let generation = self.ensure_session(thread);
+                    let id = self.effect_id(Pending::Rewind { thread: thread.to_owned(), message: message.id.clone() });
+                    self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Revert { before_turn: turn.clone() }, id });
+                    return self.take();
+                }
+                ProviderId::Claude => {
+                    // Claude resumes at the last entry of the turn before; with none kept, it starts afresh.
+                    let anchor = kept.iter().rev().find_map(|t| t.anchor.clone());
+                    if !kept.is_empty() && (anchor.is_none() || kept.last().and_then(|t| t.anchor.clone()) != anchor) {
+                        return Outcome::fail("This chat’s earlier replies are from before rewinding was possible, so Claude can’t rewind to here. Fork it or start a new chat instead.");
+                    }
+                    self.retire(thread);
+                    start = anchor.map(|a| SessionStart { resume_at: Some(a), fork: None });
+                }
+            }
+        }
+        self.cut(thread, &message, start);
+        self.take()
+    }
+
+    /// Cuts the chat back to before `message`, in the record and its note.
+    fn cut(&mut self, thread: &str, message: &ChatMessage, start: Option<SessionStart>) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        let record = &mut state.record;
+        let kept_turns = turns_before(&record.turns, message.turn_id.as_deref());
+        let removed_turns: Vec<String> = record.turns.iter().filter(|t| !kept_turns.iter().any(|k| k.id == t.id)).map(|t| t.id.clone()).collect();
+        let removed = |created: Millis, turn: Option<&String>| created >= message.created_at || turn.is_some_and(|t| removed_turns.contains(t));
+        let users_before = record.messages.iter().filter(|m| m.role == Role::User && m.created_at < message.created_at).count();
+        record.messages.retain(|m| !removed(m.created_at, m.turn_id.as_ref()));
+        record.activities.retain(|a| !removed(a.created_at, a.turn_id.as_ref()));
+        record.turns = kept_turns;
+        // Claude chats with nothing kept start a new session, as does a fork rewound to its start; Codex keeps its (now empty) thread.
+        let fresh = (record.provider() == ProviderId::Claude || record.meta.start.as_ref().is_some_and(|s| s.fork.is_some())) && record.turns.is_empty();
+        if fresh {
+            record.meta.provider_thread_id = None;
+            record.meta.usage = None;
+            record.meta.start = None;
+        } else {
+            record.meta.start = start;
+        }
+        record.meta.status = ThreadStatus::Idle;
+        record.meta.error = None;
+        state.approvals.clear();
+        // The conversation note loses the same messages: cut at that message's heading.
+        let mut cut_note = None;
+        if let Some(note) = record.meta.note.as_mut()
+            && message.created_at <= note.through
+        {
+            note.through = record.messages.iter().map(|m| m.created_at).chain(record.activities.iter().map(|a| a.created_at)).max().unwrap_or(0);
+            cut_note = Some(users_before);
+        }
+        let history = JournalEntry::History {
+            messages: record.messages.iter().map(|m| (**m).clone()).collect(),
+            activities: record.activities.iter().map(|a| (**a).clone()).collect(),
+            turns: record.turns.clone(),
+        };
+        let meta = self.touch(thread).unwrap();
+        self.journal(thread, vec![history, meta], true);
+        if let Some(keep) = cut_note {
+            self.out.effects.push(Effect::CutNote { thread: thread.to_owned(), keep });
+        }
+        self.changed(ThreadChange::Meta(thread.to_owned()));
+        self.changed(ThreadChange::Timeline(thread.to_owned()));
+        self.changed(ThreadChange::Requests(thread.to_owned()));
+    }
+
+    /// `fork`: a new chat with this one's conversation through a message's
+    /// turn; its agent history is forked when its first session starts.
+    fn fork(&mut self, thread: &str, message_id: &str, id: ThreadId) -> Outcome {
+        let now = self.now();
+        let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
+        let source = &state.record;
+        let turn = source.messages.iter().find(|m| m.id == message_id).and_then(|m| m.turn_id.as_ref()).and_then(|t| source.turns.iter().position(|turn| &turn.id == t));
+        let Some(index) = turn else { return Outcome::fail("That reply is no longer in this chat.") };
+        let turn = source.turns[index].clone();
+        if turn.state == TurnState::Running {
+            return Outcome::fail("Wait for this reply to finish before forking from it.");
+        }
+        if source.provider() == ProviderId::Claude && source.meta.provider_thread_id.is_some() && turn.anchor.is_none() {
+            return Outcome::fail("This reply is from before forking was possible, so Claude can’t fork from here.");
+        }
+        let turns: Vec<ChatTurn> = source.turns[..=index].to_vec();
+        let end = source.messages.iter().filter(|m| m.turn_id.as_deref() == Some(turn.id.as_str())).map(|m| m.created_at).fold(turn.completed_at.unwrap_or(0), i64::max);
+        let within = |turn: Option<&String>, created: Millis| match turn {
+            Some(t) => turns.iter().any(|k| &k.id == t),
+            None => created <= end,
+        };
+        let mut meta = source.meta.clone();
+        meta.id = id.clone();
+        meta.title = format!("{} (fork)", source.meta.title).chars().take(120).collect();
+        meta.created_at = now;
+        meta.updated_at = now;
+        meta.status = ThreadStatus::Idle;
+        meta.error = None;
+        meta.note = None;
+        meta.queued = Vec::new();
+        meta.lifecycle = Lifecycle::default();
+        meta.forked_from = Some(ForkedFrom { id: source.meta.id.clone(), title: source.meta.title.clone() });
+        meta.start = source.meta.provider_thread_id.clone().map(|from| SessionStart { resume_at: None, fork: Some(ForkStart { provider_thread_id: from, turn_id: turn.id.clone(), anchor: turn.anchor.clone() }) });
+        meta.provider_thread_id = None;
+        let record = ThreadRecord {
+            meta,
+            messages: source.messages.iter().filter(|m| within(m.turn_id.as_ref(), m.created_at)).cloned().collect(),
+            activities: source.activities.iter().filter(|a| within(a.turn_id.as_ref(), a.created_at)).cloned().collect(),
+            turns,
+        };
+        let entries = vec![JournalEntry::Meta { meta: record.meta.clone() }];
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false });
+        // Its first journal line stores it whole; its note is written now, from the conversation it starts with.
+        self.journal(&id, entries, true);
+        self.write_note(&id);
+        self.changed(ThreadChange::Meta(id.clone()));
+        self.changed(ThreadChange::Timeline(id));
         self.take()
     }
 
@@ -629,6 +920,52 @@ impl ChatEngine {
                     self.changed(ThreadChange::Timeline(thread));
                 }
                 Err(error) => self.fail_thread(&thread, &error),
+            },
+            (Pending::Steer { thread, item, turn }, EffectResult::Steered(result)) => match result {
+                Ok(true) => {
+                    // Shown where it was sent, inside the reply it steers.
+                    let now = self.now();
+                    let message = ChatMessage {
+                        id: item.id,
+                        role: Role::User,
+                        text: item.text,
+                        created_at: now,
+                        turn_id: Some(turn),
+                        streaming: None,
+                        steer: Some(true),
+                        context: Some(item.context),
+                        workspace: item.workspace,
+                        images: None,
+                    };
+                    if self.threads.contains_key(&thread) {
+                        self.set_message(&thread, message, true);
+                    }
+                }
+                // The reply ended first: the message goes out as the next one.
+                other => {
+                    if let Err(error) = other {
+                        self.out.error = Some(error);
+                    }
+                    if let Some(state) = self.threads.get_mut(&thread) {
+                        state.record.meta.queued.insert(0, item);
+                        self.meta_changed(&thread, true);
+                        self.changed(ThreadChange::Queue(thread.clone()));
+                        self.drain(&thread);
+                    }
+                }
+            },
+            (Pending::Rewind { thread, message }, EffectResult::Done(result)) => match result {
+                Ok(()) => {
+                    let found = self.threads.get(&thread).and_then(|t| t.record.messages.iter().find(|m| m.id == message).map(|m| (**m).clone()));
+                    let start = self.threads.get(&thread).and_then(|t| t.record.meta.start.clone());
+                    if let Some(message) = found {
+                        self.cut(&thread, &message, start);
+                    }
+                }
+                Err(error) => {
+                    let name = self.threads.get(&thread).map(|t| t.record.provider().name()).unwrap_or("The agent");
+                    self.out.error = Some(format!("{name} couldn’t rewind its history: {error}"));
+                }
             },
             (Pending::Respond { thread }, EffectResult::Responded(false)) => {
                 let _ = thread;
@@ -980,12 +1317,19 @@ impl ChatEngine {
                 entries.push(JournalEntry::Activity { activity: (**a).clone() });
             }
         }
+        // A stopped or failed reply hands the queue back to the composer.
+        if outcome != TurnState::Completed && !state.record.meta.queued.is_empty() {
+            state.held = true;
+        }
         entries.push(self.touch(thread).unwrap());
         self.journal(thread, entries, true);
         self.changed(ThreadChange::Meta(thread.to_owned()));
         self.changed(ThreadChange::Timeline(thread.to_owned()));
         self.changed(ThreadChange::Requests(thread.to_owned()));
+        self.changed(ThreadChange::Queue(thread.to_owned()));
         self.write_note(thread);
+        // Queued follow-ups go out when the reply ends (T3 queued follow-up).
+        self.drain(thread);
     }
 
     fn fail_thread(&mut self, thread: &str, message: &str) {
@@ -994,6 +1338,11 @@ impl ChatEngine {
         let Some(state) = self.threads.get_mut(thread) else { return };
         state.record.meta.status = ThreadStatus::Error;
         state.record.meta.error = Some(message.to_owned());
+        if !state.record.meta.queued.is_empty() {
+            state.held = true;
+            self.out.changes.push(ThreadChange::Queue(thread.to_owned()));
+        }
+        let Some(state) = self.threads.get_mut(thread) else { return };
         let mut entries = Vec::new();
         for t in &mut state.record.turns {
             if t.state == TurnState::Running {
@@ -1047,6 +1396,17 @@ impl ChatEngine {
     /// Summaries of loaded chats, for merging into the stored list.
     pub fn summaries(&self) -> Vec<ThreadSummary> {
         self.threads.values().filter(|t| !t.record.messages.is_empty()).map(ThreadState::summary).collect()
+    }
+}
+
+const COMPACTING: &str = "Wait for the context compaction to finish; your message will send after it.";
+
+/// `turnsBefore`: the turns a rewind keeps, those before `turn` (all of them
+/// for a message that never started one).
+fn turns_before(turns: &[ChatTurn], turn: Option<&str>) -> Vec<ChatTurn> {
+    match turn.and_then(|id| turns.iter().position(|t| t.id == id)) {
+        Some(index) => turns[..index].to_vec(),
+        None => turns.to_vec(),
     }
 }
 

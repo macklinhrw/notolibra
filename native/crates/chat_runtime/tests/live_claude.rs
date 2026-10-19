@@ -1,8 +1,9 @@
 //! The installed Claude Code, initialize only (D12's live smoke test): it
 //! starts with every launch flag the driver uses, hidden ones included,
 //! answers `initialize`, connects to our in-channel MCP server
-//! (`mcp_status`: connected), answers `get_context_usage` and
-//! `set_permission_mode`, and exits when its input closes. No message is
+//! (`mcp_status`: connected), answers `get_context_usage`,
+//! `set_permission_mode`, `reload_skills` and `get_usage`, and exits when
+//! its input closes. No message is
 //! ever sent, so no model is called and no session is saved; the CLI runs
 //! with a temporary `CLAUDE_CONFIG_DIR`, so `~/.claude` is never written.
 //!
@@ -48,6 +49,8 @@ fn installed_claude_initializes_without_a_prompt() {
         fork: None,
         resume_at: Some(uuid::Uuid::new_v4().to_string()),
         instructions: instructions::developer_instructions(&vault.to_string_lossy(), false),
+        // Settings → Chat's size, through `--settings {"autoCompactWindow": …}`.
+        auto_compact: Some(200_000),
     };
     let started = Instant::now();
     let session = ClaudeSession::start(&launch, &spec, sink).expect("claude initializes");
@@ -82,6 +85,14 @@ fn installed_claude_initializes_without_a_prompt() {
     assert!(usage["maxTokens"].as_i64().is_some_and(|m| m > 0));
     let mode = session.control(json!({ "subtype": "set_permission_mode", "mode": "acceptEdits" })).expect("set_permission_mode");
     assert_eq!(mode["mode"], "acceptEdits");
+    // Skills and /usage: both read-only, answered without a model call.
+    let reloaded = session.control(json!({ "subtype": "reload_skills" })).expect("reload_skills");
+    let skills = chat_runtime::claude::skills_of(&reloaded);
+    println!("reload_skills: {} skills ({:?}…)", skills.len(), skills.iter().take(4).map(|s| &s.name).collect::<Vec<_>>());
+    assert!(reloaded.get("skills").is_some_and(|s| s.is_array()));
+    let usage = session.control(json!({ "subtype": "get_usage" })).expect("get_usage");
+    println!("get_usage: rate limits {}, {:?}", usage["rate_limits_available"], chat_runtime::claude::limits_of(&usage, 0).map(|l| l.windows.len()));
+    assert!(usage.get("rate_limits_available").is_some());
     let closing = Instant::now();
     session.shutdown(Duration::from_secs(2));
     println!("exited {:.0} ms after its input closed", closing.elapsed().as_secs_f64() * 1000.);

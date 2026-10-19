@@ -17,4 +17,4 @@ pub mod process;
 pub mod service;
 pub mod transport;
 
-pub use service::{ChatService, Update, Waker};
+pub use service::{ChatService, LimitsState, Update, Waker};

@@ -509,6 +509,20 @@ impl CodexSession {
                     Err(error) => EffectResult::Turn(Err(error.message)),
                 }
             }
+            ProviderCall::Steer(input) => {
+                let Some(turn) = self.state.lock().unwrap().active_turn.clone() else { return EffectResult::Steered(Ok(false)) };
+                let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
+                items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
+                match self.connection.request("turn/steer", json!({ "threadId": self.thread_id(), "expectedTurnId": turn, "input": items }), REQUEST_LIMIT) {
+                    Ok(_) => EffectResult::Steered(Ok(true)),
+                    // The turn ended before the message reached it: it goes out as the next one.
+                    Err(error) if error.message.to_lowercase().contains("turn") => EffectResult::Steered(Ok(false)),
+                    Err(error) => EffectResult::Steered(Err(error.message)),
+                }
+            }
+            ProviderCall::Revert { before_turn } => {
+                EffectResult::Done(self.connection.request("thread/revert", json!({ "threadId": self.thread_id(), "beforeTurnId": before_turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message))
+            }
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
@@ -726,7 +740,7 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
 
 /// A short-lived connection for status and the model catalog (`probeCodex`).
 pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
-    let failed = |state, message: String| ProviderStatus { state, version: None, account: None, message: Some(message), models: Vec::new() };
+    let failed = |state, message: String| ProviderStatus::failed(state, Some(message));
     let spawned = match process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr) {
         Ok(spawned) => spawned,
         Err(message) => return failed(ProviderState::Missing, message),
@@ -760,6 +774,8 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
                 break;
             }
         }
+        // Skills are a convenience: a Codex without `skills/list` still chats.
+        let skills = connection.request("skills/list", json!({ "cwds": [cwd] }), REQUEST_LIMIT).map(|r| skills_of(&r, &cwd.to_string_lossy())).unwrap_or_default();
         let signed_in = account.get("account").filter(|a| a.is_object());
         let requires_auth = signed_in.is_none() && account.get("requiresOpenaiAuth") == Some(&Value::Bool(true));
         let account_name = signed_in.and_then(|a| text(a, "email").or_else(|| (text(a, "type").as_deref() == Some("apiKey")).then(|| "API key".to_owned())).or_else(|| text(a, "type")));
@@ -769,6 +785,7 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
             account: account_name,
             message: requires_auth.then(|| "Codex is not signed in. Run `codex login` in a terminal, then check again.".to_owned()),
             models,
+            skills,
         })
     })();
     connection.close();
@@ -776,9 +793,83 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
     result.unwrap_or_else(|message| failed(ProviderState::Error, message))
 }
 
+/// `probeSkills`: the skills Codex would use in `cwd`, enabled ones only and
+/// one per name (T3's dedupeProviderSkillsByName), sorted.
+pub fn skills_of(response: &Value, cwd: &str) -> Vec<ChatSkill> {
+    let entries = list(response, "data");
+    let matching: Vec<&Value> = match entries.iter().find(|e| text(e, "cwd").as_deref() == Some(cwd)) {
+        Some(entry) => vec![entry],
+        None => entries.iter().collect(),
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut skills = Vec::new();
+    for raw in matching.into_iter().flat_map(|e| list(e, "skills")) {
+        let (Some(name), Some(path)) = (text(raw, "name"), text(raw, "path")) else { continue };
+        if raw.get("enabled") == Some(&Value::Bool(false)) || seen.contains(&name.to_lowercase()) {
+            continue;
+        }
+        seen.push(name.to_lowercase());
+        let face = raw.get("interface").cloned().unwrap_or(Value::Null);
+        skills.push(ChatSkill {
+            display_name: text(&face, "displayName"),
+            description: text(&face, "shortDescription").or_else(|| text(raw, "shortDescription")).or_else(|| text(raw, "description")),
+            scope: text(raw, "scope"),
+            path: Some(path),
+            name,
+        });
+    }
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
+}
+
+/// `probeLimits`: the account's rate-limit windows (`account/rateLimits/read`), for /usage.
+pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, String> {
+    let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
+    let process = spawned.process.clone();
+    let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
+    let result = initialize(&connection).and_then(|_| connection.request("account/rateLimits/read", Value::Null, REQUEST_LIMIT).map_err(|e| e.message));
+    connection.close();
+    process.stop(Duration::from_millis(500));
+    Ok(limits_of(&result?, now))
+}
+
+pub fn limits_of(response: &Value, now: Millis) -> UsageLimits {
+    let limits = response.get("rateLimits").cloned().unwrap_or(Value::Null);
+    let windows = ["primary", "secondary"]
+        .iter()
+        .filter_map(|key| {
+            let window = limits.get(key)?;
+            Some(UsageWindow {
+                used_percent: window.get("usedPercent")?.as_f64()?,
+                minutes: window.get("windowDurationMins").and_then(Value::as_i64),
+                resets_at: window.get("resetsAt").and_then(Value::as_i64).map(|s| s * 1000),
+            })
+        })
+        .collect();
+    UsageLimits {
+        plan: text(&limits, "planType"),
+        windows,
+        reached: limits.get("rateLimitReachedType").is_some_and(|v| !v.is_null()) || limits.get("spendControlReached") == Some(&Value::Bool(true)),
+        reset_credits: response.get("rateLimitResetCredits").and_then(|c| c.get("availableCount")).and_then(Value::as_i64).filter(|c| *c > 0),
+        checked_at: now,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_skills_and_limits() {
+        let skills = skills_of(&json!({ "data": [{ "cwd": "/v", "skills": [
+            { "name": "brain", "path": "/s/brain/SKILL.md", "scope": "user", "enabled": true, "interface": { "displayName": "Brain", "shortDescription": "Vault notes" } },
+            { "name": "Brain", "path": "/other/SKILL.md" },
+            { "name": "off", "path": "/s/off/SKILL.md", "enabled": false }] }] }), "/v");
+        assert_eq!(skills.len(), 1);
+        assert_eq!((skills[0].display_name.as_deref(), skills[0].description.as_deref()), (Some("Brain"), Some("Vault notes")));
+        let limits = limits_of(&json!({ "rateLimits": { "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": 1000 }, "secondary": { "usedPercent": 42 }, "planType": "plus" } }), 5);
+        assert_eq!((limits.windows.len(), limits.windows[0].resets_at, limits.plan.as_deref(), limits.reached), (2, Some(1_000_000), Some("plus"), false));
+    }
 
     #[test]
     fn maps_permissions_as_electron_does() {
