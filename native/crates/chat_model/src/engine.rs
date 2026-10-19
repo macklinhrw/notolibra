@@ -705,11 +705,11 @@ impl ChatEngine {
         let Some(generation) = self.sessions.get(thread).map(|b| b.generation) else { return Outcome::fail("This reply is no longer running.") };
         let settings = state.record.meta.settings.clone();
         let input = TurnInput {
-            text: instructions::turn_text(&item.text, &item.context, item.workspace.as_deref(), false),
+            text: instructions::turn_text(&item.text, &item.context, item.workspace.as_deref(), !item.images.is_empty()),
             mode: settings.mode,
             model: turn_model(&settings),
             effort: settings.effort.clone(),
-            images: Vec::new(),
+            images: item.images.iter().map(|image| image.file.clone()).collect(),
         };
         let id = self.effect_id(Pending::Steer { thread: thread.to_owned(), item, turn: turn.id });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Steer(input), id });
@@ -946,7 +946,7 @@ impl ChatEngine {
                         steer: Some(true),
                         context: Some(item.context),
                         workspace: item.workspace,
-                        images: None,
+                        images: (!item.images.is_empty()).then_some(item.images),
                     };
                     if self.threads.contains_key(&thread) {
                         self.set_message(&thread, message, true);

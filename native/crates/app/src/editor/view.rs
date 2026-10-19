@@ -668,7 +668,8 @@ impl NoteEditor {
     fn sync_slash(&mut self, doc_changed: bool) {
         use note_model::slash::{CommandKind, Trigger, matching_commands, trigger};
         let sel = self.model.main_selection();
-        if !self.was_focused || self.mode != ViewMode::Live || !sel.is_empty() || self.completion.is_some() {
+        // A compact editor's host (the chat's composer) has its own `/` menu.
+        if !self.was_focused || self.mode != ViewMode::Live || !sel.is_empty() || self.completion.is_some() || self.compact.is_some() {
             self.slash = None;
             return;
         }

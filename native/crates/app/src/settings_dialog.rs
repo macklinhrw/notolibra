@@ -47,6 +47,7 @@ pub enum Category {
     Notifications,
     Tasks,
     Pomodoro,
+    Chat,
     Appearance,
     Files,
     /// Dark mode for web pages (`dark_mode`): app-wide, not the vault's.
@@ -57,10 +58,9 @@ pub enum Category {
 }
 
 impl Category {
-    /// The Electron dialog's order, without the category that has no
-    /// native rows yet (Chat).
+    /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 14] = [Category::General, Category::Ribbon, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 15] = [Category::General, Category::Ribbon, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -73,6 +73,7 @@ impl Category {
             Category::Notifications => "Notifications",
             Category::Tasks => "Tasks",
             Category::Pomodoro => "Pomodoro",
+            Category::Chat => "Chat",
             Category::Appearance => "Appearance",
             Category::Files => "Files & links",
             Category::WebPages => "Web pages",
@@ -92,6 +93,7 @@ impl Category {
             Category::Notifications => "Due tasks and reminders from your notes.",
             Category::Tasks => "The completion log, and syncing tasks with Macklin Life.",
             Category::Pomodoro => "Focus sessions, breaks and the focus log.",
+            Category::Chat => "When Claude compacts a long conversation.",
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
             Category::WebPages => "Dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
@@ -111,6 +113,7 @@ impl Category {
             Category::Notifications => "bell",
             Category::Tasks => "list-todo",
             Category::Pomodoro => "timer",
+            Category::Chat => "message-square",
             Category::Appearance => "palette",
             Category::Files => "folder",
             Category::WebPages => "moon",
@@ -210,6 +213,36 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
         title: "Settings storage",
         description: "Preferences are saved for this vault in .second-brain/settings.md. Other properties and prose in that file are preserved.".into(),
         control: Control::Value("Local Markdown".into()),
+    });
+    // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
+    rows.push(Row {
+        id: "chatAutoCompact",
+        category: Chat,
+        title: "Claude compacts at",
+        description: "Claude summarizes a long conversation by itself once it holds this much, to keep room for the next reply. Claude’s default waits until its window is nearly full; a lower size keeps replies faster and cheaper.".into(),
+        control: Control::Select {
+            key: "chatAutoCompact",
+            options: vec![
+                ("0", "Claude’s default"),
+                ("100000", "100k tokens"),
+                ("150000", "150k tokens"),
+                ("200000", "200k tokens"),
+                ("300000", "300k tokens"),
+                ("500000", "500k tokens"),
+                ("750000", "750k tokens"),
+                ("1000000", "1M tokens"),
+            ],
+            current: match settings.chat_auto_compact {
+                100_000 => "100000",
+                150_000 => "150000",
+                200_000 => "200000",
+                300_000 => "300000",
+                500_000 => "500000",
+                750_000 => "750000",
+                1_000_000 => "1000000",
+                _ => "0",
+            },
+        },
     });
     // `unloadTabsAfter` (`crate::workspace::lifecycle`).
     rows.push(Row {

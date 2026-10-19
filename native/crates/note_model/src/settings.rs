@@ -167,6 +167,9 @@ pub struct Settings {
     /// tab stays loaded after it was last seen; 0 never unloads
     /// (`unloadTabsAfter`, one of [`UNLOAD_CHOICES`]).
     pub unload_tabs_after: u32,
+    /// Settings → Chat, "Claude compacts at" (`chatAutoCompact`): 0 is
+    /// Claude's default, else one of [`AUTO_COMPACT_CHOICES`] tokens.
+    pub chat_auto_compact: u32,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -233,6 +236,7 @@ impl Default for Settings {
             pomodoro_profile: "classic".into(),
             pomodoro_long_break_every: 4.,
             unload_tabs_after: 30,
+            chat_auto_compact: 0,
             pomodoro_pause_between: false,
             pomodoro_log: true,
             pomodoro_widget: true,
@@ -386,6 +390,9 @@ fn scalar(node: Option<&Node>) -> Option<&Value> {
 /// `unloadChoices`: Never, 15 and 30 minutes, 1 and 4 hours.
 pub const UNLOAD_CHOICES: [u32; 5] = [0, 15, 30, 60, 240];
 
+/// `chatAutoCompact`'s choices, as the Electron dialog offers them.
+pub const AUTO_COMPACT_CHOICES: [u32; 8] = [0, 100_000, 150_000, 200_000, 300_000, 500_000, 750_000, 1_000_000];
+
 fn number(key: &str, node: Option<&Node>, min: f64, max: f64, step: f64) -> Result<f32, String> {
     let message = || format!("{key} must be between {min} and {max}, in steps of {step}.");
     match scalar(node) {
@@ -532,6 +539,12 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                 settings.unload_tabs_after = match scalar(node) {
                     Some(Value::Num(value)) if UNLOAD_CHOICES.iter().any(|choice| *choice as f64 == *value) => *value as u32,
                     _ => return Err("unloadTabsAfter must be 0, 15, 30, 60 or 240 minutes.".into()),
+                }
+            }
+            "chatAutoCompact" => {
+                settings.chat_auto_compact = match scalar(node) {
+                    Some(Value::Num(value)) if *value == 0. || (*value >= 100_000. && *value <= 1_000_000. && value.fract() == 0.) => *value as u32,
+                    _ => return Err("chatAutoCompact must be 0, or between 100,000 and 1,000,000 tokens.".into()),
                 }
             }
             "pomodoroProfiles" => settings.pomodoro_profiles = organize::profiles(node)?,
@@ -773,6 +786,13 @@ mod tests {
         // CRLF files and quoted strings.
         let crlf = read_settings("---\r\ntheme: \"gruvbox\"\r\nfontSize: 12\r\n---\r\nbody\r\n").unwrap();
         assert_eq!((crlf.theme, crlf.font_size), (ThemeId::Gruvbox, 12.));
+    }
+
+    #[test]
+    fn reads_chat_auto_compact() {
+        assert_eq!(Settings::default().chat_auto_compact, 0);
+        assert_eq!(read_settings("---\nchatAutoCompact: 200000\n---\n").unwrap().chat_auto_compact, 200_000);
+        assert_eq!(read_settings("---\nchatAutoCompact: 5000\n---\n").unwrap_err(), "chatAutoCompact must be 0, or between 100,000 and 1,000,000 tokens.");
     }
 
     #[test]

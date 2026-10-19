@@ -541,7 +541,7 @@ impl ChatService {
                 }
                 Effect::Provider { thread, generation, mut call, id } => {
                     // Images go to the provider as files in the chat's image folder.
-                    if let ProviderCall::SendTurn(input) = &mut call {
+                    if let ProviderCall::SendTurn(input) | ProviderCall::Steer(input) = &mut call {
                         let folder = self.store.images_dir(&thread);
                         for image in &mut input.images {
                             *image = folder.join(&*image).to_string_lossy().into_owned();

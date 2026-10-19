@@ -38,17 +38,32 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     wait(&mut service, "the skill's reply", |s| idle_with(s, CHAT, 1));
     assert_eq!(replies(&service, CHAT).last().map(String::as_str), Some("Ran skill brain with “the garden”."));
 
-    // Follow-ups queue behind a reply; one steers it, the other goes out after it.
+    // Images reach Claude as base64 image blocks, from the chat's image folder.
+    let folder = service.store().images_dir(CHAT);
+    std::fs::create_dir_all(&folder).unwrap();
+    let png = b"\x89PNG\r\n\x1a\nfake image bytes".to_vec();
+    std::fs::write(folder.join("i1.png"), &png).unwrap();
+    std::fs::write(folder.join("i2.png"), &png).unwrap();
+    let image = |id: &str| ChatImage { id: id.into(), name: format!("{id}.png"), mime: "image/png".into(), size: png.len() as i64, file: format!("{id}.png") };
+    command(&mut service, Command::SendImages { thread: CHAT.into(), client_id: "u1i".into(), text: "Look at this".into(), context: Vec::new(), workspace: None, images: vec![image("i1")] });
+    wait(&mut service, "the image reply", |s| idle_with(s, CHAT, 2));
+    let sent = log_of(&log).into_iter().filter(|e| e["type"] == "message").last().unwrap();
+    assert_eq!(sent["images"], serde_json::json!([{ "media_type": "image/png", "type": "base64", "bytes": png.len().div_ceil(3) * 4 }]), "{sent}");
+
+    // Follow-ups queue behind a reply; one steers it (with an image), the other goes out after it.
     send_to(&mut service, CHAT, "u2", "SLOW");
     wait(&mut service, "streaming", |s| replies(s, CHAT).last().is_some_and(|r| r.contains(". . . .")));
     command(&mut service, Command::Queue { thread: CHAT.into(), item: queued("q1", "Queued later") });
-    command(&mut service, Command::Queue { thread: CHAT.into(), item: queued("q2", "Make it short") });
+    let mut steer = queued("q2", "Make it short");
+    steer.images = vec![image("i2")];
+    command(&mut service, Command::Queue { thread: CHAT.into(), item: steer });
     command(&mut service, Command::SteerQueued { thread: CHAT.into(), id: "q2".into() });
     wait(&mut service, "the steered reply", |s| replies(s, CHAT).iter().any(|r| r == "Steered by “Make it short”."));
     let steered = record(&service, CHAT).messages.iter().find(|m| m.id == "q2").cloned().unwrap();
     assert_eq!(steered.steer, Some(true), "shown inside the reply it steered");
-    assert!(log_of(&log).iter().any(|e| e["type"] == "steer" && e["text"].as_str().is_some_and(|t| t.starts_with("Make it short"))));
-    wait(&mut service, "the queued follow-up", |s| idle_with(s, CHAT, 4) && replies(s, CHAT).last().is_some_and(|r| r.starts_with("Claude received “Queued later”")));
+    assert_eq!(steered.images.as_ref().map(Vec::len), Some(1), "with its image");
+    assert!(log_of(&log).iter().any(|e| e["type"] == "steer" && e["text"].as_str().is_some_and(|t| t.starts_with("Make it short")) && e["images"] == 1));
+    wait(&mut service, "the queued follow-up", |s| idle_with(s, CHAT, 5) && replies(s, CHAT).last().is_some_and(|r| r.starts_with("Claude received “Queued later”")));
     assert!(record(&service, CHAT).meta.queued.is_empty());
 
     // Stop hands the queue back to the composer.

@@ -281,7 +281,8 @@ impl Fake {
             Value::Array(blocks) => blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
             _ => String::new(),
         };
-        let images = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "image").count()).unwrap_or(0);
+        // Images as Claude takes them: base64 blocks, logged by type and size.
+        let images: Vec<Value> = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "image").map(|b| json!({ "media_type": b["source"]["media_type"], "type": b["source"]["type"], "bytes": b["source"]["data"].as_str().map(str::len) })).collect()).unwrap_or_default();
         log(json!({ "type": "message", "text": text.chars().take(400).collect::<String>(), "uuid": message["uuid"], "priority": message["priority"], "images": images, "model": self.model() }));
         // Keywords count in the user's own words, not in attached context.
         let prompt = text.split("\n\n<vault_context").next().unwrap_or("").to_owned();
@@ -604,7 +605,8 @@ fn main() {
                 let steer = message["priority"] == "next" && fake.state.lock().unwrap().running;
                 if steer {
                     let text = message["message"]["content"].as_array().map(|b| b.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-                    log(json!({ "type": "steer", "text": text.chars().take(200).collect::<String>(), "uuid": message["uuid"] }));
+                    let images = message["message"]["content"].as_array().map(|b| b.iter().filter(|b| b["type"] == "image" && b["source"]["type"] == "base64").count()).unwrap_or(0);
+                    log(json!({ "type": "steer", "text": text.chars().take(200).collect::<String>(), "uuid": message["uuid"], "images": images }));
                     fake.state.lock().unwrap().steered = Some(text);
                 } else {
                     let _ = turns.send(message);
