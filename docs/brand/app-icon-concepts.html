@@ -1,0 +1,222 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body{margin:0;font-family:var(--font-sans, -apple-system, system-ui, sans-serif);color:var(--foreground,#eee)}
+  h2{font-size:15px;font-weight:600;margin:4px 0 12px;color:var(--foreground)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;margin-bottom:26px}
+  .card{display:flex;flex-direction:column;gap:8px}
+  .big{width:100%;aspect-ratio:1;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
+  .smalls{display:flex;align-items:flex-end;gap:10px}
+  .smalls svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
+  .name{font-size:13px;font-weight:600}
+  .desc{font-size:12px;line-height:1.45;color:var(--muted-foreground,#aaa)}
+  .num{color:var(--muted-foreground);font-weight:500;margin-right:4px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  <filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="70"/></filter>
+  <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="14"/></filter>
+  <filter id="glow2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="26"/></filter>
+  <filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#05060c" flood-opacity=".55"/></filter>
+  <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe5ff"/><stop offset="1" stop-color="#9aafff"/></linearGradient>
+  <linearGradient id="spectrum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dcfff"/><stop offset=".5" stop-color="#9aafff"/><stop offset="1" stop-color="#b9a3f0"/></linearGradient>
+  <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b4bc9"/><stop offset="1" stop-color="#6b4fb8"/></linearGradient>
+  <!-- the shared monogram: N whose right stem is also the L -->
+  <path id="nl" d="M296 724 V360 L566 724 V270 M566 724 H748" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 1 Bound notebook -->
+  <linearGradient id="b1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3050"/><stop offset="1" stop-color="#11131f"/></linearGradient>
+  <linearGradient id="c1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#343b62"/><stop offset="1" stop-color="#1c2038"/></linearGradient>
+  <clipPath id="cover1"><rect x="262" y="206" width="480" height="606" rx="38"/></clipPath>
+  <symbol id="i1" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b1)"/>
+    <g filter="url(#shadow)">
+      <rect x="276" y="220" width="480" height="606" rx="34" fill="#e9e5d8"/>
+      <rect x="262" y="206" width="480" height="606" rx="38" fill="url(#c1)"/>
+    </g>
+    <g clip-path="url(#cover1)">
+      <rect x="262" y="206" width="58" height="606" fill="#14172a"/>
+      <rect x="320" y="206" width="5" height="606" fill="#4a527e" opacity=".6"/>
+      <rect x="676" y="206" width="22" height="606" fill="#9aafff"/>
+      <rect x="676" y="206" width="5" height="606" fill="#c9d3ff"/>
+    </g>
+    <g transform="translate(492 515) scale(.56) translate(-522 -509)">
+      <use href="#nl" stroke="#0a0c18" stroke-width="80" transform="translate(0 10)" opacity=".7"/>
+      <use href="#nl" stroke="url(#accent)" stroke-width="80"/>
+    </g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".5"/>
+  </g></symbol>
+
+  <!-- 2 Open notebook, shared stem on the spine -->
+  <linearGradient id="b2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3f6e"/><stop offset="1" stop-color="#171a30"/></linearGradient>
+  <linearGradient id="pl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f6f3ea"/><stop offset=".8" stop-color="#ece7da"/><stop offset="1" stop-color="#d3ccb9"/></linearGradient>
+  <linearGradient id="pr" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#f6f3ea"/><stop offset=".8" stop-color="#ece7da"/><stop offset="1" stop-color="#d3ccb9"/></linearGradient>
+  <symbol id="i2" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b2)"/>
+    <g filter="url(#shadow)">
+      <path d="M512 330 C420 290 290 284 176 312 L176 800 C290 776 420 780 512 820 C604 780 734 776 848 800 L848 312 C734 284 604 290 512 330Z" fill="#9aafff"/>
+      <path d="M512 300 C420 260 300 255 196 282 L196 770 C300 744 420 748 512 790Z" fill="url(#pl)"/>
+      <path d="M512 300 C604 260 724 255 828 282 L828 770 C724 744 604 748 512 790Z" fill="url(#pr)"/>
+    </g>
+    <g stroke="#cdd5f3" stroke-width="5">
+      <path d="M236 400 H470 M236 460 H470 M236 520 H470 M236 580 H470 M236 640 H470 M236 700 H470"/>
+      <path d="M554 400 H788 M554 460 H788 M554 520 H788 M554 580 H788 M554 640 H788 M554 700 H788"/>
+    </g>
+    <path d="M512 300 V790" stroke="#bfb7a2" stroke-width="5"/>
+    <path d="M300 690 V380 L512 690 V318 M512 690 H730" fill="none" stroke="url(#ink)" stroke-width="66" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".45"/>
+  </g></symbol>
+
+  <!-- 3 Ribbon bookmark L -->
+  <linearGradient id="b3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232847"/><stop offset="1" stop-color="#0f1120"/></linearGradient>
+  <linearGradient id="c3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bfb2ea"/><stop offset="1" stop-color="#8676c2"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3cb7c"/><stop offset="1" stop-color="#d99b3f"/></linearGradient>
+  <symbol id="i3" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b3)"/>
+    <g filter="url(#shadow)">
+      <rect x="256" y="210" width="530" height="620" rx="40" fill="#efe9da"/>
+      <rect x="240" y="196" width="530" height="620" rx="42" fill="url(#c3)"/>
+    </g>
+    <rect x="240" y="196" width="530" height="620" rx="42" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="4"/>
+    <path d="M330 690 V372 L518 690 V372" fill="none" stroke="#fbf7ee" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M616 196 V690 H806" fill="none" stroke="#3b2d62" stroke-opacity=".35" stroke-width="64" stroke-linejoin="miter" transform="translate(6 12)"/>
+    <path d="M616 196 V690 H806" fill="none" stroke="url(#gold)" stroke-width="64" stroke-linejoin="miter"/>
+    <path d="M804 658 H878 L846 690 L878 722 H804Z" fill="#d99b3f"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".5"/>
+  </g></symbol>
+
+  <!-- 4 Stacked pages -->
+  <linearGradient id="b4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a3b4ff"/><stop offset="1" stop-color="#6c58cf"/></linearGradient>
+  <pattern id="dots" width="38" height="38" patternUnits="userSpaceOnUse"><circle cx="19" cy="19" r="3.6" fill="#c9c3b2"/></pattern>
+  <symbol id="i4" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b4)"/>
+    <g filter="url(#shadow)">
+      <rect x="277" y="232" width="470" height="570" rx="36" fill="#272f47" transform="rotate(-13 512 517)"/>
+      <rect x="277" y="232" width="470" height="570" rx="36" fill="#cdd3f7" transform="rotate(-5 512 517)"/>
+      <g transform="rotate(4 512 517)">
+        <rect x="277" y="232" width="470" height="570" rx="36" fill="#fbf9f3"/>
+        <rect x="277" y="232" width="470" height="570" rx="36" fill="url(#dots)"/>
+        <g transform="translate(512 517) scale(.6) translate(-522 -509)"><use href="#nl" stroke="#1f2440" stroke-width="78"/></g>
+      </g>
+    </g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".6"/>
+  </g></symbol>
+
+  <!-- 5 Libra horizon -->
+  <linearGradient id="b5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0e22"/><stop offset=".66" stop-color="#3a2a63"/><stop offset=".666" stop-color="#0e0d1c"/><stop offset="1" stop-color="#08080f"/></linearGradient>
+  <radialGradient id="sun" cx=".5" cy=".9" r=".75"><stop offset="0" stop-color="#ffe7b8"/><stop offset=".45" stop-color="#f3a27c"/><stop offset="1" stop-color="#b265a8"/></radialGradient>
+  <radialGradient id="haze" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f3a27c" stop-opacity=".55"/><stop offset="1" stop-color="#b265a8" stop-opacity="0"/></radialGradient>
+  <clipPath id="sky"><rect x="0" y="0" width="1024" height="648"/></clipPath>
+  <symbol id="i5" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b5)"/>
+    <g clip-path="url(#sky)">
+      <circle cx="512" cy="648" r="390" fill="url(#haze)"/>
+      <circle cx="512" cy="648" r="262" fill="url(#sun)"/>
+    </g>
+    <ellipse cx="512" cy="700" rx="230" ry="26" fill="#f3a27c" opacity=".22"/>
+    <ellipse cx="512" cy="760" rx="150" ry="14" fill="#f3a27c" opacity=".12"/>
+    <path d="M330 590 V330 L566 590 V262 M566 590 H730" fill="none" stroke="#120f26" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M150 648 H874" stroke="#f6eefc" stroke-width="16" stroke-linecap="round"/>
+    <path d="M236 724 H788" stroke="#f6eefc" stroke-opacity=".55" stroke-width="10" stroke-linecap="round"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".35"/>
+  </g></symbol>
+
+  <!-- 6 Constellation -->
+  <radialGradient id="b6" cx=".5" cy=".4" r=".75"><stop offset="0" stop-color="#252b63"/><stop offset="1" stop-color="#080916"/></radialGradient>
+  <symbol id="i6" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b6)"/>
+    <g fill="#dfe5ff">
+      <circle cx="190" cy="210" r="3"/><circle cx="250" cy="430" r="2.5"/><circle cx="420" cy="180" r="3"/><circle cx="830" cy="190" r="2.5"/><circle cx="880" cy="420" r="3"/>
+      <circle cx="170" cy="780" r="2.5"/><circle cx="460" cy="860" r="3"/><circle cx="860" cy="850" r="2.5"/><circle cx="700" cy="160" r="2"/><circle cx="150" cy="560" r="2"/>
+      <circle cx="560" cy="250" r="2"/><circle cx="460" cy="470" r="2"/><circle cx="800" cy="560" r="2"/><circle cx="640" cy="800" r="2"/><circle cx="300" cy="880" r="2"/>
+    </g>
+    <g stroke="#9aafff" stroke-width="5" stroke-opacity=".28" fill="none">
+      <path d="M566 270 L770 210 M748 724 L830 600 L770 210 M296 360 L210 250 M296 724 L200 800 M566 724 L630 830"/>
+    </g>
+    <g fill="#9aafff" opacity=".7"><circle cx="770" cy="210" r="10"/><circle cx="830" cy="600" r="9"/><circle cx="210" cy="250" r="9"/><circle cx="200" cy="800" r="10"/><circle cx="630" cy="830" r="8"/></g>
+    <use href="#nl" stroke="#9aafff" stroke-width="30" opacity=".55" filter="url(#glow)"/>
+    <use href="#nl" stroke="#dfe5ff" stroke-width="10"/>
+    <g fill="#9aafff" filter="url(#glow)"><circle cx="296" cy="724" r="40"/><circle cx="296" cy="360" r="40"/><circle cx="566" cy="724" r="40"/><circle cx="566" cy="270" r="40"/><circle cx="748" cy="724" r="40"/></g>
+    <g fill="#f4f6ff"><circle cx="296" cy="724" r="24"/><circle cx="296" cy="360" r="24"/><circle cx="566" cy="724" r="28"/><circle cx="566" cy="270" r="24"/><circle cx="748" cy="724" r="24"/></g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".3"/>
+  </g></symbol>
+
+  <!-- 7 Orbits -->
+  <linearGradient id="b7" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c2042"/><stop offset="1" stop-color="#090a14"/></linearGradient>
+  <symbol id="i7" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b7)"/>
+    <circle cx="512" cy="512" r="300" fill="#9aafff" opacity=".12" filter="url(#soft)"/>
+    <g transform="translate(512 512) rotate(-24)">
+      <ellipse rx="350" ry="118" fill="none" stroke="#9aafff" stroke-opacity=".55" stroke-width="7"/>
+      <circle cx="-322" cy="-46" r="22" fill="#7dcfff"/>
+      <circle cx="250" cy="83" r="15" fill="#e3b25b"/>
+    </g>
+    <g transform="translate(512 512) rotate(32)">
+      <ellipse rx="320" ry="160" fill="none" stroke="#a899cf" stroke-opacity=".45" stroke-width="6"/>
+      <circle cx="160" cy="-138" r="18" fill="#77d49e"/>
+    </g>
+    <use href="#nl" stroke="#090a14" stroke-width="124"/>
+    <use href="#nl" stroke="url(#accent)" stroke-width="76"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".35"/>
+  </g></symbol>
+
+  <!-- 8 Aurora -->
+  <symbol id="i8" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="#0b0c16"/>
+    <g filter="url(#soft)">
+      <circle cx="320" cy="300" r="230" fill="#9aafff"/>
+      <circle cx="730" cy="360" r="210" fill="#a899cf"/>
+      <circle cx="400" cy="780" r="220" fill="#7dcfff" opacity=".75"/>
+      <circle cx="780" cy="790" r="190" fill="#77d49e" opacity=".55"/>
+    </g>
+    <rect x="100" y="100" width="824" height="824" fill="#0b0c16" opacity=".18"/>
+    <g filter="url(#shadow)"><use href="#nl" stroke="#ffffff" stroke-width="80"/></g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".6"/>
+  </g></symbol>
+
+  <!-- 9 Dot grid glow -->
+  <linearGradient id="b9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171a2e"/><stop offset="1" stop-color="#0a0b11"/></linearGradient>
+  <pattern id="dots9" width="52" height="52" patternUnits="userSpaceOnUse" x="6" y="6"><circle cx="26" cy="26" r="4" fill="#9aafff"/></pattern>
+  <radialGradient id="fade" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <mask id="m9"><rect x="0" y="0" width="1024" height="1024" fill="url(#fade)"/></mask>
+  <symbol id="i9" viewBox="0 0 1024 1024"><g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#b9)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#dots9)" mask="url(#m9)" opacity=".7"/>
+    <use href="#nl" stroke="url(#spectrum)" stroke-width="96" opacity=".7" filter="url(#glow2)"/>
+    <use href="#nl" stroke="url(#spectrum)" stroke-width="76"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity=".35"/>
+  </g></symbol>
+</defs></svg>
+
+<h2>With a notebook</h2>
+<div class="grid" id="g1"></div>
+<h2>Graphic backgrounds</h2>
+<div class="grid" id="g2"></div>
+
+<script>
+const concepts = [
+  ["g1","i1","Bound notebook","A closed notebook with an elastic band in the app's accent blue, and the monogram pressed into the cover."],
+  ["g1","i2","Open notebook","The N sits on the left page and the L on the right. Their shared stroke runs down the spine."],
+  ["g1","i3","Ribbon L","A lavender cover with a cream N. The gold bookmark ribbon forms the L and ends in a swallowtail."],
+  ["g1","i4","Stack of pages","Three tilted sheets on dot-grid paper, a nod to layers of notes. This is the brightest option."],
+  ["g2","i5","Libra horizon","The ♎ sign is a sun over a horizon, matching the libra in Notolibra. The letters stand in silhouette."],
+  ["g2","i6","Constellation","The letters are traced as linked stars, echoing the vault graph, with faint links running off to other notes."],
+  ["g2","i7","Orbits","Notes circle the monogram on orbits, in the theme's cyan, gold and green. It reads as the operating system for notes."],
+  ["g2","i8","Aurora","The plainest mark: a white monogram over soft colour fields in the theme's accents."],
+  ["g2","i9","Dot grid","A glowing gradient monogram over dot-grid note paper that fades out from the centre."],
+];
+let n = 0;
+for (const [grid, id, name, desc] of concepts) {
+  n++;
+  const el = document.createElement("div");
+  el.className = "card";
+  const icon = s => `<svg width="${s}" height="${s}" viewBox="0 0 1024 1024"><use href="#${id}"/></svg>`;
+  el.innerHTML = `<svg class="big" viewBox="0 0 1024 1024"><use href="#${id}"/></svg>
+    <div class="smalls">${icon(96)}${icon(64)}${icon(32)}${icon(16)}</div>
+    <div class="name"><span class="num">${n}</span>${name}</div><div class="desc">${desc}</div>`;
+  document.getElementById(grid).appendChild(el);
+}
+</script>
+</body></html>

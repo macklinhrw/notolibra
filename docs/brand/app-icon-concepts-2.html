@@ -1,0 +1,127 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body{margin:0;font-family:var(--font-sans,-apple-system,system-ui,sans-serif);color:var(--foreground,#eee)}
+  h2{font-size:15px;font-weight:600;margin:4px 0 12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;margin-bottom:26px}
+  .card{display:flex;flex-direction:column;gap:8px}
+  .big{width:100%;aspect-ratio:1;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
+  .smalls{display:flex;align-items:flex-end;gap:10px}
+  .smalls svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
+  .name{font-size:13px;font-weight:600}
+  .desc{font-size:12px;line-height:1.45;color:var(--muted-foreground,#aaa)}
+  .num{color:var(--muted-foreground);font-weight:500;margin-right:4px}
+  .marks{display:flex;gap:18px;align-items:center;margin-bottom:26px;flex-wrap:wrap}
+  .marks svg{width:150px;height:150px}
+  .marks .note{font-size:12px;line-height:1.45;color:var(--muted-foreground);max-width:260px}
+</style></head><body>
+<svg id="lib" width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+<h2>The split mark</h2>
+<div class="marks" id="marks"></div>
+<h2>Backgrounds, after 8 and 9</h2>
+<div class="grid" id="grid"></div>
+<script>
+// Seeded random, so every render draws the same icon.
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const N = "M267 682 V342 L477 682 V342";
+const L = "M605 342 V682 H757";
+const mark = (attrs) => `<path d="${N}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${attrs}/><path d="${L}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${attrs}/>`;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function mixHex(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const x=p(a),y=p(b);return"#"+x.map((v,i)=>Math.round(lerp(v,y[i],t)).toString(16).padStart(2,"0")).join("")}
+function ramp(stops,t){t=Math.max(0,Math.min(1,t));const n=stops.length-1;const i=Math.min(n-1,Math.floor(t*n));return mixHex(stops[i],stops[i+1],t*n-i)}
+const SPEC=["#7dcfff","#9aafff","#b9a3f0"];
+const shared = `
+  <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="spec" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dcfff"/><stop offset=".5" stop-color="#9aafff"/><stop offset="1" stop-color="#b9a3f0"/></linearGradient>
+  <filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#04050a" flood-opacity=".6"/></filter>
+  <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="24"/></filter>
+  <filter id="soft" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feGaussianBlur stdDeviation="70"/></filter>`;
+const tile = (body, sheen=.35) => `<g clip-path="url(#sq)">${body}<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hl)" opacity="${sheen}"/></g>`;
+const whiteMark = mark(`stroke="#fff" stroke-width="72" filter="url(#shadow)"`);
+const glowMark = (halo) => (halo?mark(`stroke="${halo}" stroke-width="128"`):"") + mark(`stroke="url(#spec)" stroke-width="100" opacity=".7" filter="url(#glow)"`) + mark(`stroke="url(#spec)" stroke-width="72"`);
+
+const concepts = [];
+
+// 1 Marbled ink
+{ let bands=""; const cols=["#141629","#9aafff","#1c1f3c","#232650","#b9a3f0","#161830","#1d2042","#7dcfff","#14162a","#202446","#e3b25b","#181a33","#262a55"];
+  let y=-200, i=0; const r=rng(7); while(y<1250){const h=(i%cols.length==1||i%cols.length==4||i%cols.length==7||i%cols.length==10)?6+r()*14:40+r()*80; bands+=`<rect x="-300" y="${y}" width="1600" height="${h}" fill="${cols[i%cols.length]}"/>`; y+=h; i++;}
+  concepts.push(["Marbled ink","Paper marbling (suminagashi): dark ink with thin veins of the theme's colours, and the plain white mark from 8 on top.",
+  `<filter id="marble" filterUnits="userSpaceOnUse" x="-300" y="-300" width="1624" height="1624"><feTurbulence type="fractalNoise" baseFrequency="0.0035 0.009" numOctaves="3" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="300" xChannelSelector="R" yChannelSelector="G"/></filter>`,
+  tile(`<rect x="100" y="100" width="824" height="824" fill="#141629"/><g filter="url(#marble)" transform="rotate(-18 512 512)">${bands}</g><rect x="100" y="100" width="824" height="824" fill="#0b0c16" opacity=".15"/>${mark(`stroke="#0f1122" stroke-width="116" opacity=".85"`)}${whiteMark}`,.4)]); }
+
+// 2 Topographic
+{ let lines=""; const cx=600, cy=430;
+  for(let i=0;i<22;i++){ const r0=30+i*34; let d=""; for(let k=0;k<=120;k++){const a=k/120*Math.PI*2; const r=r0*(1+.16*Math.sin(3*a+.9+i*.17)+.09*Math.sin(5*a+2.1-i*.11)+.05*Math.sin(8*a+i*.3)); d+=(k?"L":"M")+(cx+r*Math.cos(a)).toFixed(1)+" "+(cy+r*Math.sin(a)*.86).toFixed(1);}
+    lines+=`<path d="${d}Z" fill="none" stroke="${ramp(SPEC,i/21)}" stroke-width="${i%5==0?6:3.5}" opacity="${i%5==0?.75:.42}"/>`; }
+  concepts.push(["Contours","Topographic contour lines, a map of an idea's terrain, behind the glowing mark from 9. The mark's dark outline cuts the lines where they pass behind it.",
+  ``, tile(`<rect x="100" y="100" width="824" height="824" fill="#0b0d18"/>${lines}${glowMark("#0b0d18")}`)]); }
+
+// 3 Halftone
+{ let dots=""; const s=27;
+  for(let y=100+s/2;y<924;y+=s) for(let x=100+s/2;x<924;x+=s){ const d=Math.hypot(x-150,y-900)/1000; const w=.5+.5*Math.sin((x+y)*.012); const r=Math.max(0,11*(1-d)*(.55+.45*w)); if(r>.8) dots+=`<circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${ramp(["#7dcfff","#9aafff","#b9a3f0","#e3b25b"],(x-100)/824*.7+(924-y)/824*.3)}"/>`; }
+  concepts.push(["Halftone","9's dot grid as a halftone: the dots swell from one corner in waves of colour, like a print, with a white mark on top.",
+  ``, tile(`<rect x="100" y="100" width="824" height="824" fill="#0c0d17"/>${dots}${mark(`stroke="#0c0d17" stroke-width="130"`)}${whiteMark}`)]); }
+
+// 4 Glass letters
+{ const blobs=`<circle cx="300" cy="300" r="240" fill="#9aafff"/><circle cx="760" cy="330" r="220" fill="#b9a3f0"/><circle cx="380" cy="800" r="240" fill="#7dcfff"/><circle cx="800" cy="800" r="200" fill="#77d49e" opacity=".8"/><circle cx="560" cy="560" r="150" fill="#e3b25b" opacity=".55"/>`;
+  concepts.push(["Glass letters","8's colour fields seen through letters of frosted glass: inside the strokes the colours are brighter and blurrier, with a thin bright rim.",
+  `<filter id="frost" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feGaussianBlur stdDeviation="34"/><feComponentTransfer><feFuncR type="linear" slope="1.35" intercept=".08"/><feFuncG type="linear" slope="1.35" intercept=".08"/><feFuncB type="linear" slope="1.35" intercept=".08"/></feComponentTransfer></filter>
+   <mask id="glassm" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">${mark(`stroke="#fff" stroke-width="86"`)}</mask>
+   <linearGradient id="spec2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>`,
+  tile(`<rect x="100" y="100" width="824" height="824" fill="#0b0c16"/><g filter="url(#soft)">${blobs}</g><rect x="100" y="100" width="824" height="824" fill="#0b0c16" opacity=".42"/>
+    <g filter="url(#shadow)">${mark(`stroke="#fff" stroke-opacity=".55" stroke-width="96"`)}</g>
+    <g mask="url(#glassm)"><rect x="100" y="100" width="824" height="824" fill="#1a1c2c"/><g filter="url(#frost)">${blobs}</g></g>
+    ${mark(`stroke="url(#spec2)" stroke-width="86"`)}`,.4)]); }
+
+// 5 Flow field
+{ const r=rng(3); let lines="";
+  const ang=(x,y)=>Math.sin(x*.0062+1.3)*Math.cos(y*.0051)*2.6+Math.sin((x+y)*.003)*.8;
+  for(let i=0;i<340;i++){ let x=60+r()*920, y=60+r()*920; let d=`M${x.toFixed(1)} ${y.toFixed(1)}`; for(let k=0;k<40;k++){const a=ang(x,y); x+=Math.cos(a)*7; y+=Math.sin(a)*7; d+=`L${x.toFixed(1)} ${y.toFixed(1)}`;}
+    lines+=`<path d="${d}" fill="none" stroke="${ramp(SPEC,(x+y)/2048+ (r()-.5)*.2)}" stroke-width="${(1.5+r()*2.5).toFixed(1)}" stroke-linecap="round" opacity="${(.25+r()*.45).toFixed(2)}"/>`; }
+  concepts.push(["Flow field","Hundreds of strokes drift along one current, like thoughts settling into a direction, behind the glowing mark.",
+  ``, tile(`<rect x="100" y="100" width="824" height="824" fill="#0a0b14"/>${lines}${glowMark("#0a0b14")}`)]); }
+
+// 6 Moiré
+{ let a="",b=""; for(let i=1;i<40;i++){a+=`<circle cx="360" cy="380" r="${i*21}"/>`; b+=`<circle cx="680" cy="640" r="${i*21}"/>`;}
+  concepts.push(["Interference","Two sets of rings overlap into moiré bands, two ideas meeting and making a third. It's quiet at small sizes and busy up close.",
+  ``, tile(`<rect x="100" y="100" width="824" height="824" fill="#0b0c16"/><g fill="none" stroke="#9aafff" stroke-width="6" opacity=".38">${a}</g><g fill="none" stroke="#b9a3f0" stroke-width="6" opacity=".38">${b}</g>${mark(`stroke="#0b0c16" stroke-width="128"`)}${whiteMark}`)]); }
+
+// 7 Low-poly facets
+{ const r=rng(21); const n=7, pts=[]; for(let j=0;j<=n;j++){pts.push([]); for(let i=0;i<=n;i++){const ed=i==0||j==0||i==n||j==n; pts[j].push([100+i*824/n+(ed?0:(r()-.5)*90), 100+j*824/n+(ed?0:(r()-.5)*90)]);}}
+  let tris=""; const tri=(p,q,s)=>{const cx=(p[0]+q[0]+s[0])/3, cy=(p[1]+q[1]+s[1])/3; const t=((cx-100)/824*.55+(cy-100)/824*.45); let c=ramp(["#283066","#5a5fb8","#9aafff","#b9a3f0","#d9c9ff"],t*.95+(r()-.5)*.12); c=mixHex(c,"#0b0c16",.25+r()*.25);
+    tris+=`<path d="M${p}L${q}L${s}Z" fill="${c}" stroke="${c}" stroke-width="1.5"/>`;};
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=pts[j][i],b=pts[j][i+1],c=pts[j+1][i],d=pts[j+1][i+1]; if((i+j)%2){tri(a,b,d);tri(a,d,c)}else{tri(a,b,c);tri(b,d,c)}}
+  concepts.push(["Facets","A cut-crystal surface: triangles shaded along one light direction, from deep indigo to lavender, with a white mark.",
+  ``, tile(`${tris}${whiteMark}`,.3)]); }
+
+// 8 Silk ribbon
+{ let lines=""; for(let i=0;i<46;i++){const t=i/45; lines+=`<path d="M60 ${lerp(700,900,t)} C ${lerp(340,440,t)} ${lerp(1000,700,t)}, ${lerp(600,700,t)} ${lerp(520,860,t)}, 980 ${lerp(560,760,t)}" fill="none" stroke="${ramp(["#7dcfff","#9aafff","#b9a3f0","#e3b25b"],t)}" stroke-width="2.6" opacity="${(.35+.4*Math.sin(t*Math.PI)).toFixed(2)}"/>`;}
+  concepts.push(["Silk ribbon","A twisting ribbon of fine threads flows under the glowing mark, a wave the letters stand on.",
+  ``, tile(`<rect x="100" y="100" width="824" height="824" fill="#0b0c16"/>${lines}${glowMark("#0b0c16")}`)]); }
+
+// 9 Grain light leak
+{ concepts.push(["Light leak","8's colour fields as a warm light leak from one corner, with film grain and a soft beam. It's moodier and more photographic.",
+  `<filter id="grain" filterUnits="userSpaceOnUse" x="100" y="100" width="824" height="824"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer></filter>
+   <linearGradient id="beam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`,
+  tile(`<rect x="100" y="100" width="824" height="824" fill="#0d0b16"/><g filter="url(#soft)"><circle cx="900" cy="120" r="300" fill="#f3a27c"/><circle cx="700" cy="160" r="220" fill="#e3b25b" opacity=".8"/><circle cx="300" cy="860" r="280" fill="#6b4fb8"/><circle cx="880" cy="700" r="160" fill="#b265a8" opacity=".7"/></g>
+    <path d="M620 100 L924 100 L924 260 L330 924 L120 924Z" fill="url(#beam)"/>
+    <rect x="100" y="100" width="824" height="824" filter="url(#grain)" opacity=".22" style="mix-blend-mode:overlay"/>${whiteMark}`,.3)]); }
+
+// Build the symbols.
+let defs = shared, i = 0;
+for (const c of concepts) { i++; defs += c[2] + `<symbol id="c${i}" viewBox="0 0 1024 1024">${c[3]}</symbol>`; }
+defs += `<symbol id="m1" viewBox="0 0 1024 1024">${tile(`<rect x="100" y="100" width="824" height="824" fill="#0f1019"/>${mark('stroke="#fff" stroke-width="72"')}`,.2)}</symbol>`;
+defs += `<symbol id="m2" viewBox="0 0 1024 1024">${tile(`<rect x="100" y="100" width="824" height="824" fill="#f4f1ea"/>${mark('stroke="#171a2b" stroke-width="72"')}`,.0)}</symbol>`;
+document.getElementById("defs").innerHTML = defs;
+
+const icon = (id,s) => `<svg width="${s}" height="${s}" viewBox="0 0 1024 1024"><use href="#${id}"/></svg>`;
+document.getElementById("marks").innerHTML = icon("m1",150)+icon("m2",150)+
+  `<div class="note">N and L as separate letters with even strokes and round ends, the L a little narrower. They sit at one height so they read as a pair.</div>`;
+i = 0;
+for (const [name, desc] of concepts) { i++;
+  const el=document.createElement("div"); el.className="card";
+  el.innerHTML=`<svg class="big" viewBox="0 0 1024 1024"><use href="#c${i}"/></svg><div class="smalls">${icon("c"+i,96)}${icon("c"+i,64)}${icon("c"+i,32)}${icon("c"+i,16)}</div><div class="name"><span class="num">${i}</span>${name}</div><div class="desc">${desc}</div>`;
+  document.getElementById("grid").appendChild(el); }
+</script>
+</body></html>

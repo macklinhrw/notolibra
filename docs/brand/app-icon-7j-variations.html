@@ -1,0 +1,83 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body{margin:0;font-family:var(--font-sans,-apple-system,system-ui,sans-serif);color:var(--foreground,#eee)}
+  h2{font-size:15px;font-weight:600;margin:4px 0 4px}
+  .sub{font-size:12px;color:var(--muted-foreground,#aaa);margin:0 0 12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px;margin-bottom:28px}
+  .card{display:flex;flex-direction:column;gap:8px}
+  .big{width:100%;aspect-ratio:1;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
+  .smalls{display:flex;align-items:flex-end;gap:10px}
+  .smalls svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
+  .name{font-size:13px;font-weight:600}
+  .desc{font-size:12px;line-height:1.45;color:var(--muted-foreground,#aaa)}
+  .num{color:var(--muted-foreground);font-weight:500;margin-right:4px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+<div id="out"></div>
+<script>
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const lerp=(a,b,t)=>a+(b-a)*t;
+function mixHex(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const x=p(a),y=p(b);return"#"+x.map((v,i)=>Math.round(lerp(v,y[i],t)).toString(16).padStart(2,"0")).join("")}
+function ramp(stops,t){t=Math.max(0,Math.min(1,t));const n=stops.length-1;const i=Math.min(n-1,Math.floor(t*n));return mixHex(stops[i],stops[i+1],t*n-i)}
+const N="M267 682 V342 L477 682 V342", L="M605 342 V682 H757";
+const mark=(a)=>`<path d="${N}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${a}/><path d="${L}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${a}/>`;
+const INDIGO=["#283066","#5a5fb8","#9aafff","#b9a3f0","#d9c9ff"];
+const BRIGHT=["#9aafff","#b9a3f0","#d9c9ff","#f1ecff","#ffffff"];
+const diag=(cx,cy)=>(cx-100)/824*.55+(cy-100)/824*.45;
+function facets(o){
+  const r=rng(o.seed??21), n=o.n??7, pts=[];
+  for(let j=0;j<=n;j++){pts.push([]);for(let i=0;i<=n;i++){const e=i==0||j==0||i==n||j==n;pts[j].push([100+i*824/n+(e?0:(r()-.5)*90*7/n),100+j*824/n+(e?0:(r()-.5)*90*7/n)]);}}
+  let out="";const f=p=>p[0].toFixed(1)+" "+p[1].toFixed(1);
+  const tri=(p,q,s)=>{const cx=(p[0]+q[0]+s[0])/3,cy=(p[1]+q[1]+s[1])/3;
+    let c=ramp(o.stops??INDIGO,(o.light??diag)(cx,cy)*(o.span??.95)+(r()-.5)*(o.jitter??.2));
+    c=mixHex(c,o.shade??"#0b0c16",(o.darkMin??.18)+r()*(o.darkRange??.36));
+    out+=`<path d="M${f(p)}L${f(q)}L${f(s)}Z" fill="${c}" stroke="${o.edges??c}" stroke-width="${o.edges?3:1.5}" stroke-opacity="${o.edges?.55:1}"/>`;};
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=pts[j][i],b=pts[j][i+1],c=pts[j+1][i],d=pts[j+1][i+1];if((i+j)%2){tri(a,b,d);tri(a,d,c)}else{tri(a,b,c);tri(b,d,c)}}
+  return out;}
+const shared=`<clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+<linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="specular" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse"><stop offset=".3" stop-color="#fff" stop-opacity=".55"/><stop offset=".52" stop-color="#fff" stop-opacity=".08"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="22"/></filter>
+<filter id="frost" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="18"/><feComponentTransfer><feFuncR type="linear" slope="1.25" intercept=".2"/><feFuncG type="linear" slope="1.25" intercept=".2"/><feFuncB type="linear" slope="1.25" intercept=".24"/></feComponentTransfer></filter>
+<filter id="frostSoft" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="26"/><feComponentTransfer><feFuncR type="linear" slope="1.1" intercept=".06"/><feFuncG type="linear" slope="1.1" intercept=".06"/><feFuncB type="linear" slope="1.1" intercept=".08"/></feComponentTransfer></filter>
+<mask id="letters" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">${mark('stroke="#fff" stroke-width="72"')}</mask>
+<mask id="lettersIn" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">${mark('stroke="#fff" stroke-width="64"')}</mask>
+<mask id="plateCut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect x="180" y="250" width="664" height="524" rx="96" fill="#fff"/>${mark('stroke="#000" stroke-width="72"')}</mask>
+<mask id="band" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect x="100" y="540" width="824" height="400" fill="#fff"/></mask>`;
+const tile=(body,sheen=.3)=>`<g clip-path="url(#sq)">${body}<rect x="100" y="100" width="824" height="824" fill="url(#hl)" opacity="${sheen}"/></g>`;
+const shadow=(o=.7)=>`<g transform="translate(0 12)" opacity="${o}">${mark('stroke="#04050a" stroke-width="80" filter="url(#glow)"')}</g>`;
+// 7j: dark facets, letters cut from a brighter crystal. `bg` darkens the background, `fg` the letters.
+const j7=(bg,fg,o={})=>tile(facets({darkMin:bg,darkRange:.2,...(o.back||{})})+shadow(o.shadow??.7)+`<g mask="url(#letters)">${facets({stops:o.letterStops||BRIGHT,darkMin:fg,darkRange:.08,jitter:.3,...(o.front||{})})}</g>`+(o.after||""));
+// Frosted letters: the facets behind, blurred and brightened inside the strokes, with a rim and a highlight.
+const frosted=(bg,o={})=>{const back=facets({darkMin:bg,darkRange:.2,...(o.back||{})});
+  return tile(back+shadow(.6)+mark(`stroke="#fff" stroke-opacity="${o.rim??.6}" stroke-width="72"`)+`<g mask="url(#lettersIn)"><rect x="100" y="100" width="824" height="824" fill="${o.tint||"#2a2f5c"}"/><g filter="url(#${o.filter||"frost"})">${back}</g><rect x="100" y="100" width="824" height="824" fill="#fff" opacity="${o.white??.22}"/>${o.tintOver?`<rect x="100" y="100" width="824" height="824" fill="${o.tintOver}" opacity="${o.tintOpacity??.18}"/>`:""}</g>`+mark('stroke="url(#specular)" stroke-width="64"'));};
+const S=[
+ ["Contrast","The same 7j at four levels: how dark the background facets get against the bright letters.",[
+  ["Soft","Background facets only lightly darkened. Calm, closest to the original 7.", j7(.35,.05)],
+  ["7j as shown","The version you picked.", j7(.55,0)],
+  ["Strong","Deeper background with the letters at full brightness. Still reads at 16 px.", j7(.68,0,{front:{stops:["#b9c6ff","#d9d0ff","#f1ecff","#ffffff","#ffffff"]}})],
+  ["Maximum","Near-black facets and almost-white letters. The crystal only shows up close.", j7(.8,0,{front:{stops:["#d9e0ff","#f1ecff","#ffffff","#ffffff","#ffffff"],jitter:.2}})],
+ ]],
+ ["Frosted glass","Glass in place of the bright crystal: the facets behind show through, blurred and lit.",[
+  ["Frosted letters","The letters are panes of frosted glass, with the facets behind blurred, lifted and finished with a thin rim and a top highlight.", frosted(.6)],
+  ["Frosted, tinted lavender","The same glass with a lavender tint, so the letters keep the app's accent.", frosted(.6,{tintOver:"#b9a3f0",tintOpacity:.3,white:.18})],
+  ["Frosted, bright","Thicker frost, brighter and whiter, like sandblasted glass. It has the most contrast of the glass versions.", frosted(.62,{white:.42,rim:.85})],
+  ["Clear letters in a frosted plate","A frosted pane covers the middle, and the letters are cut out of it, so the sharp dark facets show through.", tile(facets({darkMin:.35,darkRange:.2})+`<g mask="url(#plateCut)"><g filter="url(#frost)">${facets({darkMin:.35,darkRange:.2})}</g><rect x="100" y="100" width="824" height="824" fill="#fff" opacity=".22"/></g><rect x="180" y="250" width="664" height="524" rx="96" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="4"/>`+mark('stroke="#0b0c16" stroke-opacity=".35" stroke-width="72" transform="translate(0 4)" mask="url(#letters)"'))],
+  ["Frosted lower half","A frosted band covers the lower half, macOS style. The 7j letters cross from clear crystal into the glass.", tile(facets({darkMin:.55,darkRange:.2})+shadow(.6)+`<g mask="url(#letters)">${facets({stops:BRIGHT,darkMin:0,darkRange:.08,jitter:.3})}</g><g mask="url(#band)"><g filter="url(#frostSoft)">${facets({darkMin:.55,darkRange:.2})+`<g mask="url(#letters)">${facets({stops:BRIGHT,darkMin:0,darkRange:.08,jitter:.3})}</g>`}</g><rect x="100" y="100" width="824" height="824" fill="#fff" opacity=".05"/></g><path d="M100 540 H924" stroke="#fff" stroke-opacity=".45" stroke-width="3"/>`)],
+  ["Crystal letters, frosted halo","7j's letters with a frosted glow behind them, as if light passed through glass behind the crystal.", tile(facets({darkMin:.55,darkRange:.2})+`<g opacity=".55">${mark('stroke="#d9c9ff" stroke-width="150" filter="url(#glow)"')}</g>`+shadow(.5)+`<g mask="url(#letters)">${facets({stops:BRIGHT,darkMin:0,darkRange:.08,jitter:.3})}</g>`)],
+ ]],
+ ["Other twists on 7j","",[
+  ["Crystal edges in the letters","7j with the cut lines picked out in white inside the letters, like engraved glass.", j7(.6,0,{front:{edges:"#ffffff"}})],
+  ["Gem inlay","The letters get a rim and a highlight, so they look set into the surface like stones.", tile(facets({darkMin:.6,darkRange:.2})+shadow(.5)+mark('stroke="#05060c" stroke-opacity=".75" stroke-width="88"')+`<g mask="url(#letters)">${facets({stops:BRIGHT,darkMin:0,darkRange:.08,jitter:.3})}</g>`+mark('stroke="url(#specular)" stroke-width="60"'))],
+  ["Ice letters on indigo","The letters cut from cool cyan crystal on the dark indigo field.", j7(.6,0,{front:{stops:["#7dcfff","#a6dcff","#c9f0ff","#effaff","#ffffff"]}})],
+ ]],
+];
+let defs=shared, k=0, html="";
+const icon=(id,s)=>`<svg width="${s}" height="${s}" viewBox="0 0 1024 1024"><use href="#${id}"/></svg>`;
+for(const [title,sub,items] of S){ html+=`<h2>${title}</h2>${sub?`<p class="sub">${sub}</p>`:'<p class="sub"></p>'}<div class="grid">`;
+  for(const [name,desc,body] of items){ k++; defs+=`<symbol id="v${k}" viewBox="0 0 1024 1024">${body}</symbol>`;
+    html+=`<div class="card"><svg class="big" viewBox="0 0 1024 1024"><use href="#v${k}"/></svg><div class="smalls">${icon("v"+k,96)}${icon("v"+k,64)}${icon("v"+k,32)}${icon("v"+k,16)}</div><div class="name"><span class="num">${k}</span>${name}</div><div class="desc">${desc}</div></div>`; }
+  html+=`</div>`; }
+document.getElementById("defs").innerHTML=defs; document.getElementById("out").innerHTML=html;
+</script></body></html>
