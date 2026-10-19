@@ -1,0 +1,131 @@
+[workspace]
+resolver = "2"
+members = ["crates/app", "crates/bundle", "crates/markdown", "crates/editor_core", "crates/live_preview", "crates/code_highlight", "crates/note_model", "crates/organize", "crates/math", "crates/vault_ops", "crates/pane_layout", "crates/epub", "crates/epub_engine", "crates/code_model", "crates/code_syntax", "crates/code_lsp", "crates/terminal_core", "crates/engine_sys", "crates/browser_data", "crates/vault_index", "crates/canvas_core", "crates/drawing", "crates/image_cache", "crates/library", "crates/artboard", "crates/feeds", "crates/piano"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+# gpui-kit 0.7.3 pins the gpui-pre 0.3.9 snapshot; the gpui-fast feature selects GPUI Fast,
+# whose window composition puts native views (the browser's pages) below GPUI overlays.
+gpui-kit = { version = "=0.7.3", features = ["gpui-fast", "tree-sitter-markdown"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+
+[profile.dev]
+# Keep debug builds usable for UI work.
+opt-level = 1
+# No debug info. On macOS, debug builds keep each build's object files for
+# the debugger, and stale ones are never removed: target/ reached 135 GB in
+# two days (October 18, 2026). With debug info off, nothing is left behind
+# (3.4 GB after a full build), a full build takes 5 min instead of 6.3, and a
+# rebuild 2 s. `split-debuginfo = "packed"` also stops the pile-up but adds
+# about 27 s of dsymutil to every rebuild. Panics still name functions; for
+# file and line in a debugger session, build with
+# CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+debug = false
+
+[profile.dev.package."*"]
+opt-level = 2
+# Dependencies build without debug assertions, as in release. GPUI Fast 0.1.9
+# asserts, in debug builds only, that a reused view's prepaint records keep
+# their length ("a reused prepaint range changed length", retained.rs:743);
+# it fires intermittently when the editor opens a deferred popup beside the
+# browser pane, where release takes the assertion's fallback. (gpui's
+# inspector exists only with debug assertions, so they're off for every
+# dependency together.) See README.md, Known issues.
+debug-assertions = false
+
+# The editor's hot paths (parse, decorate, lay out on every keystroke) run
+# optimized even in development builds, so measurements reflect real typing.
+[profile.dev.package.markdown]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.live_preview]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.editor_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.math]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+# The Code applet's highlighting and the terminal's snapshots run on every
+# frame or keystroke, so they build optimized too.
+[profile.dev.package.code_syntax]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.code_model]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.terminal_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.notolibra-native]
+opt-level = 2
+
+# The vault graph's force layout ticks 120 times a second on its thread.
+[profile.dev.package.note_model]
+opt-level = 3
+
+# Drawing canvases rasterize tiles and lay out text on every edit.
+[profile.dev.package.canvas_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.drawing]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+# The vault index reads, analyses and decodes every note at startup.
+[profile.dev.package.vault_index]
+opt-level = 3
+
+# Image decoding, resampling and palettes run on every board and library open.
+[profile.dev.package.image_cache]
+opt-level = 3
+
+# Artboard hit tests, snapping and layout; the library's queries over 10,000 items.
+[profile.dev.package.artboard]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.library]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[patch.crates-io]
+# Fixes drags that start on GPUI content and cross a native view; see vendor/README.md.
+gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
+# Images drawn onto any parallelogram (rotated, mirrored, cropped, nearest-neighbour); see vendor/README.md.
+gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
+# Ends a native view's pointer capture once its buttons are up; see vendor/README.md.
+gpui-fast = { path = "vendor/gpui-fast" }
+# Menus at the Electron app's metrics (12.5 px text, 14 px icons) and `Button::icon_size`; see vendor/README.md.
+gpui-component = { path = "vendor/gpui-component" }
+# Automatic hyphenation for the EPUB reader (a hook for soft hyphens, and breaks after them only when the hyphen fits); see vendor/README.md.
+blitz-dom = { path = "vendor/blitz-dom" }
+parley = { path = "vendor/parley" }

@@ -1,0 +1,127 @@
+//! The browser's history and bookmarks in the workspace (`crate::browsing`):
+//! the History and Web bookmarks panes (`history`, `web-bookmarks`, opened
+//! among the documents like Recent notes), opening addresses from them,
+//! and the browsing actions (⇧⌘H, ⇧⌘O, ⌘D, Import from another browser,
+//! Clear recent history).
+//!
+//! **Imported tabs** become workspaces, one per chosen Zen space
+//! (`spaces::import_zen_spaces`; docs/browser-data.md). Until October 18,
+//! 2026, before the native app had workspaces, each space opened here as a
+//! tab group.
+
+use super::{PaneContent, PaneWorkspace};
+use crate::browsing::{self, BrowsingEvent};
+use crate::tools::{ToolEvent, ToolView};
+use browser_data::Transition;
+use gpui_kit::*;
+use pane_layout::layout::PaneDescriptor;
+use serde_json::{Map, Value};
+
+impl PaneWorkspace {
+    /// The History or Web bookmarks pane's view.
+    pub(super) fn mount_browsing(&mut self, id: &str, kind: &str, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<(ToolView, Vec<Subscription>)> {
+        let pane_id = id.to_owned();
+        let tool_pane = id.to_owned();
+        let mut subscriptions = Vec::new();
+        let on_browsing = move |this: &mut PaneWorkspace, event: &BrowsingEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.browsing_event(&pane_id, event, window, cx);
+        let on_tool = move |this: &mut PaneWorkspace, event: &ToolEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.tool_event(&tool_pane, event, window, cx);
+        let view = match kind {
+            "history" => {
+                let view = cx.new(|cx| browsing::history_view::HistoryView::new(state, window, cx));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                ToolView::History(view)
+            }
+            "web-bookmarks" => {
+                let view = cx.new(|cx| browsing::bookmarks_view::BookmarksView::new(state, window, cx));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                ToolView::WebBookmarks(view)
+            }
+            _ => return None,
+        };
+        Some((view, subscriptions))
+    }
+
+    fn browsing_event(&mut self, pane: &str, event: &BrowsingEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            BrowsingEvent::Open { url, transition, new_tab } => self.open_web(url, *transition, *new_tab, Some(pane), window, cx),
+            BrowsingEvent::OpenNote(path) => {
+                let path = self.vault.join(path);
+                self.open_file(&path, true, window, cx);
+            }
+        }
+    }
+
+    /// Opens an address from History, Web bookmarks or the menus: in the
+    /// most recently viewed browser pane, or (`new_tab`) a new tab beside
+    /// it. The visit is recorded as `transition`.
+    pub fn open_web(&mut self, url: &str, transition: Transition, new_tab: bool, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        browsing::announce(url, transition);
+        if !new_tab {
+            self.open_url(url, from, window, cx);
+            return;
+        }
+        let browser_group = self
+            .ordered_panes()
+            .into_iter()
+            .filter(|id| self.layout.panels[id].kind == "browser")
+            .max_by_key(|id| self.recency.rank(id))
+            .and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone()));
+        let group = browser_group.or_else(|| self.document_group(from)).or_else(|| self.active_group());
+        if let Some(group) = &group {
+            self.show_group(group, cx);
+        }
+        self.add(PaneDescriptor::browser(url), group.as_deref(), None, false, window, cx);
+        self.persist();
+    }
+
+    /// The most recently viewed browser pane's view.
+    pub fn recent_browser(&self) -> Option<Entity<crate::browser_pane::BrowserPane>> {
+        self.ordered_panes()
+            .into_iter()
+            .filter(|id| self.layout.panels[id].kind == "browser")
+            .max_by_key(|id| self.recency.rank(id))
+            .and_then(|id| match self.contents.get(&id) {
+                Some(PaneContent::Browser(browser)) => Some(browser.clone()),
+                _ => None,
+            })
+    }
+
+    /// ⇧⌘H.
+    fn on_show_history(&mut self, _: &browsing::ShowHistory, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tool("history", Map::new(), None, window, cx);
+    }
+
+    /// ⇧⌘O.
+    fn on_show_bookmarks(&mut self, _: &browsing::ShowBookmarks, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tool("web-bookmarks", Map::new(), None, window, cx);
+    }
+
+    /// ⌘D outside a browser pane (the Bookmarks menu): the most recent page.
+    fn on_bookmark_page(&mut self, _: &browsing::BookmarkPage, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(browser) = self.recent_browser() {
+            browser.update(cx, |browser, cx| browser.star(window, cx));
+        }
+    }
+
+    fn on_import(&mut self, _: &browsing::ImportBrowserData, window: &mut Window, cx: &mut Context<Self>) {
+        browsing::import_dialog::open(cx.entity().downgrade(), window, cx);
+    }
+
+    fn on_clear_history(&mut self, _: &browsing::ClearHistory, window: &mut Window, cx: &mut Context<Self>) {
+        browsing::history_view::open_clear_dialog(window, cx);
+    }
+
+    /// The browsing actions on the workspace's root element.
+    pub(super) fn browsing_actions(root: Stateful<Div>, vault: &std::path::Path, cx: &mut Context<Self>) -> Stateful<Div> {
+        browsing::set_workspace(cx.entity().downgrade());
+        // The vault's bookmark notes (a no-op unless the vault changed).
+        browsing::notes::open_vault(vault, cx);
+        root.on_action(cx.listener(Self::on_show_history))
+            .on_action(cx.listener(Self::on_show_bookmarks))
+            .on_action(cx.listener(Self::on_bookmark_page))
+            .on_action(cx.listener(Self::on_import))
+            .on_action(cx.listener(Self::on_clear_history))
+    }
+}

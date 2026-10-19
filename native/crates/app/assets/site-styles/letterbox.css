@@ -1,0 +1,43 @@
+/* Notolibra site styles: video letterboxing in the theme's colour.
+ *
+ * Injected by `site_styles` at document start into every frame whose host
+ * is a listed site or one of its subdomains, while Settings → Web pages →
+ * "Theme-coloured video letterboxing" is on. A line `/* @site host … *\/`
+ * starts a site's rules (hosts separated by spaces); the rules up to the
+ * next such line are that site's CSS. `var(--notolibra-surface)` is the
+ * app theme's note surface, the colour the browser pane fills with, and
+ * follows theme changes live.
+ *
+ * Only backgrounds change: the areas a player leaves around a 16:9 video
+ * (its containers, and the <video> element's own box beyond the picture),
+ * never the picture itself. Selectors were read from the live pages on
+ * October 18, 2026 (`NOTOLIBRA_SITE_STYLES_TEST=probe`).
+ */
+
+/* @site twitch.tv */
+.video-player,
+.video-player__container,
+.video-player__inactive,
+.video-ref,
+[data-a-target="video-player"],
+[data-a-player-state],
+.persistent-player,
+.channel-root__player,
+.video-player video {
+  background-color: var(--notolibra-surface) !important;
+}
+
+/* @site youtube.com youtube-nocookie.com */
+ytd-player,
+#player-container,
+#player-container-inner,
+#player-container-outer,
+#player-theater-container,
+#player-full-bleed-container,
+#full-bleed-container,
+#movie_player,
+.html5-video-player,
+.html5-video-container,
+.html5-video-player video {
+  background-color: var(--notolibra-surface) !important;
+}

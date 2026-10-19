@@ -1,0 +1,478 @@
+//! The view's document model: a thin adapter over `editor_core`'s
+//! `EditorState` (CodeMirror's state, history and the Electron editor's
+//! Markdown commands, ported). Offsets are UTF-8 bytes.
+
+use editor_core::{
+    ChangeSpec, EditorState,
+    math::{self, MathEdit, MathKey, MathSettings},
+    snippet::{ActiveSnippet, move_field},
+    commands::{self, group_at, line_range_at},
+    input::{self, CompositionPhase, EditorCommand},
+    selection::EditorSelection,
+    state::{Config, Transaction},
+    view::{CommandContext, ViewHooks},
+};
+use std::ops::Range;
+
+/// A selection range by byte offsets; `anchor` stays put while `head` moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sel {
+    pub anchor: u32,
+    pub head: u32,
+}
+
+impl Sel {
+    pub fn caret(pos: u32) -> Self {
+        Sel { anchor: pos, head: pos }
+    }
+
+    pub fn from(&self) -> u32 {
+        self.anchor.min(self.head)
+    }
+
+    pub fn to(&self) -> u32 {
+        self.anchor.max(self.head)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.anchor == self.head
+    }
+
+    pub fn range(&self) -> Range<u32> {
+        self.from()..self.to()
+    }
+}
+
+pub struct Model {
+    state: EditorState,
+    /// Increments on every document change (also across `replacing`).
+    version: u64,
+    /// The last copy that was line-wise (copied with empty selections),
+    /// so pasting it back with cursors inserts whole lines.
+    linewise_copy: Option<String>,
+    /// What each applied transaction did, for state that follows the
+    /// document (folds): changes as `(from, to, inserted_len)` in the old
+    /// document, and the new selection heads when it set a selection.
+    applied: Vec<(Vec<(usize, usize, usize)>, Option<Vec<usize>>)>,
+    /// The math typing aids' settings (`src/math/typing.ts`).
+    math: MathSettings,
+    /// A snippet being filled in (its tab stops), from the math aids.
+    snippet: Option<ActiveSnippet>,
+    /// The focused bullet's or section's range (`focusBoundary`): typing and
+    /// deleting outside it are refused, and selections stay inside it.
+    focus_scope: Option<(usize, usize)>,
+}
+
+impl Model {
+    pub fn new(text: String) -> Self {
+        Model {
+            state: EditorState::new(&text, Config::default()),
+            version: 0,
+            linewise_copy: None,
+            applied: Vec::new(),
+            math: MathSettings::default(),
+            snippet: None,
+            focus_scope: None,
+        }
+    }
+
+    /// A model whose version continues from `previous`, so views that cache
+    /// by version see the new text as a change; it keeps `previous`'s
+    /// settings.
+    pub fn replacing(text: String, previous: &Model) -> Self {
+        let mut model = Model::new(text);
+        model.version = previous.version + 1;
+        model.state.reconfigure(previous.state.config().clone());
+        model.math = previous.math.clone();
+        model
+    }
+
+    /// Takes the editor settings (`autoPair` and the math switches), as
+    /// `MarkdownEditor` rebuilds its extensions when they change.
+    pub fn configure(&mut self, auto_pair: bool, math: &note_model::settings::MathSwitches) {
+        if self.state.config().auto_pair != auto_pair {
+            self.state.reconfigure(Config { auto_pair, ..self.state.config().clone() });
+        }
+        let settings = MathSettings {
+            snippets: math.snippets,
+            auto_expand: math.auto_expand,
+            pairs: math.pairs,
+            auto_fraction: math.auto_fraction,
+            auto_subscript: math.auto_subscript,
+            matrix_shortcuts: math.matrix_shortcuts,
+            tab_out: math.tab_out,
+            selection_shortcuts: math.selection_shortcuts,
+            entries: std::mem::take(&mut self.math.entries),
+        };
+        self.math = settings;
+    }
+
+    /// Drains what transactions applied since the last call.
+    pub fn take_applied(&mut self) -> Vec<(Vec<(usize, usize, usize)>, Option<Vec<usize>>)> {
+        std::mem::take(&mut self.applied)
+    }
+
+    /// The changes of the last transaction not yet taken, without draining.
+    pub fn last_changes(&self) -> Option<&[(usize, usize, usize)]> {
+        self.applied.last().map(|(changes, _)| changes.as_slice())
+    }
+
+    pub fn text(&self) -> &str {
+        self.state.text()
+    }
+
+    /// The syntax tree, parsed once per document version.
+    pub fn tree(&self) -> &markdown::Tree {
+        self.state.tree()
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    pub fn state(&self) -> &EditorState {
+        &self.state
+    }
+
+    pub fn selections(&self) -> Vec<Sel> {
+        self.state
+            .selection()
+            .ranges()
+            .iter()
+            .map(|r| Sel {
+                anchor: r.anchor() as u32,
+                head: r.head() as u32,
+            })
+            .collect()
+    }
+
+    pub fn main_selection(&self) -> Sel {
+        let main = self.state.selection().main();
+        Sel {
+            anchor: main.anchor() as u32,
+            head: main.head() as u32,
+        }
+    }
+
+    /// Applies a math edit, keeping the snippet it starts (if any).
+    fn apply_math(&mut self, edit: MathEdit) -> bool {
+        let changed = self.apply(edit.tr);
+        if let Some(snippet) = edit.snippet {
+            self.snippet = snippet;
+        }
+        changed
+    }
+
+    /// Accepts a math `\command` completion option.
+    pub fn accept_math_completion(&mut self, completion: &math::MathCompletion, index: usize) -> bool {
+        match math::accept_completion(&self.state, completion, index) {
+            Some(edit) => self.apply_math(edit),
+            None => false,
+        }
+    }
+
+    /// The math completion for the caret, if `\name` precedes it in math.
+    pub fn math_completion(&self) -> Option<math::MathCompletion> {
+        let main = self.state.selection().main();
+        if !main.is_empty() || self.state.selection().ranges().len() != 1 {
+            return None;
+        }
+        math::math_completion(&self.state, main.head())
+    }
+
+    /// The active snippet's field ranges, for drawing (`.cm-snippetField`).
+    pub fn snippet_fields(&self) -> Vec<Range<u32>> {
+        self.snippet
+            .as_ref()
+            .map(|s| s.ranges.iter().map(|r| r.from as u32..r.to as u32).collect())
+            .unwrap_or_default()
+    }
+
+    /// Sets the bullet focus range the edits are kept inside (`None` for
+    /// the full note).
+    pub fn set_focus_scope(&mut self, scope: Option<(usize, usize)>) {
+        self.focus_scope = scope;
+    }
+
+    /// `focusBoundary`: refuses typing and deleting outside the focus, and
+    /// keeps an explicit selection inside its range (mapped through the
+    /// transaction's changes).
+    fn bound_to_focus(&self, tr: Transaction) -> Option<Transaction> {
+        let Some((from, to)) = self.focus_scope.filter(|_| tr.filter) else { return Some(tr) };
+        if tr.doc_changed() && (tr.is_user_event("input") || tr.is_user_event("delete")) {
+            let mut outside = false;
+            tr.changes.iter_changes(
+                |_, from_a, to_a, _, _, _| {
+                    if from_a < from || to_a > to {
+                        outside = true;
+                    }
+                },
+                false,
+            );
+            if outside {
+                return None;
+            }
+        }
+        if tr.selection.is_none() {
+            return Some(tr);
+        }
+        let (lo, hi) = (tr.changes.desc().map_pos(from, -1), tr.changes.desc().map_pos(to, 1));
+        let clamp = |pos: usize| pos.clamp(lo, hi.max(lo));
+        let selection = tr.new_selection(self.state.selection());
+        let ranges = selection.ranges().iter().map(|r| EditorSelection::range(clamp(r.anchor()), clamp(r.head()))).collect();
+        let main = selection.main_index();
+        Some(tr.with_selection(EditorSelection::create(ranges, main)))
+    }
+
+    /// Applies a transaction; returns whether the document changed.
+    fn apply(&mut self, tr: Transaction) -> bool {
+        let Some(tr) = self.bound_to_focus(tr) else { return false };
+        let applied = self.state.apply(tr);
+        if applied.doc_changed()
+            && let Some((from, to)) = self.focus_scope
+        {
+            self.focus_scope = Some((applied.changes.desc().map_pos(from, -1), applied.changes.desc().map_pos(to, 1)));
+        }
+        if let Some(snippet) = self.snippet.take() {
+            self.snippet = snippet.update(&applied, self.state.selection());
+        }
+        let changed = applied.doc_changed();
+        let mut changes = Vec::new();
+        if changed {
+            applied.changes.iter_changes(
+                |_, from_a, to_a, from_b, to_b, _| changes.push((from_a, to_a, to_b - from_b)),
+                false,
+            );
+        }
+        let heads = applied.selection.as_ref().map(|selection| {
+            selection.ranges().iter().map(|range| range.head()).collect()
+        });
+        if changed || heads.is_some() {
+            self.applied.push((changes, heads));
+        }
+        if changed {
+            self.version += 1;
+        }
+        changed
+    }
+
+    /// Sets the selection from a pointer or programmatic move.
+    pub fn set_selection(&mut self, sel: Sel) {
+        let len = self.text().len();
+        let anchor = (sel.anchor as usize).min(len);
+        let head = (sel.head as usize).min(len);
+        let tr = self
+            .state
+            .select(EditorSelection::single(anchor, head))
+            .user_event("select.pointer");
+        self.apply(tr);
+    }
+
+    /// Runs a command closure; `Some(document changed)` when it applied.
+    pub fn run_selection_with(&mut self, command: impl FnOnce(&EditorState) -> Option<Transaction>) -> Option<bool> {
+        let tr = command(&self.state)?;
+        Some(self.apply(tr))
+    }
+
+    /// Runs a selection command (`selectNextOccurrence` and the like).
+    /// Returns whether it applied.
+    pub fn run_selection(&mut self, command: fn(&EditorState) -> Option<Transaction>) -> bool {
+        match command(&self.state) {
+            Some(tr) => {
+                self.apply(tr);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Adds a range and makes it the main one (Mod-click,
+    /// `clickAddsSelectionRange`); overlapping ranges merge.
+    pub fn add_selection(&mut self, sel: Sel) {
+        let len = self.text().len();
+        let range = EditorSelection::range((sel.anchor as usize).min(len), (sel.head as usize).min(len));
+        let selection = self.state.selection().add_range(range, true);
+        let tr = self.state.select(selection).user_event("select.pointer");
+        self.apply(tr);
+    }
+
+    /// Replaces only the main range (dragging a range Mod-click added).
+    pub fn set_main_selection(&mut self, sel: Sel) {
+        let len = self.text().len();
+        let range = EditorSelection::range((sel.anchor as usize).min(len), (sel.head as usize).min(len));
+        let current = self.state.selection();
+        let selection = current.replace_range(range, current.main_index());
+        let tr = self.state.select(selection).user_event("select.pointer");
+        self.apply(tr);
+    }
+
+    /// Typed text (not IME composition): the math aids, then pairing and
+    /// list repair apply.
+    pub fn insert(&mut self, text: &str) -> bool {
+        if let Some(edit) = math::input(&self.state, &self.math, text) {
+            return self.apply_math(edit);
+        }
+        match input::insert_text(&self.state, text) {
+            Some(tr) => self.apply(tr),
+            None => false,
+        }
+    }
+
+    /// Typed text replacing a range the platform names.
+    pub fn insert_in_range(&mut self, range: Range<u32>, text: &str) -> bool {
+        let main = self.state.selection().main();
+        if (range.start as usize, range.end as usize) == (main.from, main.to)
+            && let Some(edit) = math::input(&self.state, &self.math, text)
+        {
+            return self.apply_math(edit);
+        }
+        match input::insert_text_in_range(&self.state, range.start as usize, range.end as usize, text) {
+            Some(tr) => self.apply(tr),
+            None => false,
+        }
+    }
+
+    /// An IME composition change (one undo step for the whole composition).
+    pub fn compose(
+        &mut self,
+        range: Range<u32>,
+        text: &str,
+        selected: Option<(usize, usize)>,
+        start: bool,
+    ) -> bool {
+        let phase = if start {
+            CompositionPhase::Start
+        } else {
+            CompositionPhase::Update
+        };
+        match input::compose(
+            &self.state,
+            range.start as usize,
+            range.end as usize,
+            text,
+            selected,
+            phase,
+        ) {
+            Some(tr) => self.apply(tr),
+            None => false,
+        }
+    }
+
+    /// Replaces the document with `text` outside the undo history (an
+    /// external edit, or another view's draft): small separate changes
+    /// where the texts differ (`shared-draft.ts`), so local undo maps across
+    /// them and a caret between them stays.
+    pub fn apply_external(&mut self, text: &str) -> bool {
+        match editor_core::diff::draft_update(&self.state, text) {
+            Some(tr) => self.apply(tr),
+            None => false,
+        }
+    }
+
+    /// Replaces a range directly (widgets: toggling a checkbox).
+    pub fn replace(&mut self, range: Range<u32>, text: &str) -> bool {
+        let tr = self
+            .state
+            .update([ChangeSpec::replace(range.start as usize, range.end as usize, text)])
+            .user_event("input");
+        self.apply(tr)
+    }
+
+    /// Insert template (App.tsx's `insertTemplate`): `text` in place of the
+    /// main selection with the caret `caret` bytes into it, as one input
+    /// transaction; `header` also replaces the text's first `header.0` bytes
+    /// with `header.1` (source mode's merged properties). Returns `None` when
+    /// the selection starts inside that header.
+    pub fn insert_template(&mut self, text: &str, caret: usize, header: Option<(usize, &str)>) -> Option<bool> {
+        let main = self.state.selection().main();
+        let (from, to) = (main.from, main.to);
+        let mut specs = Vec::new();
+        let mut at = from + caret;
+        if let Some((end, header)) = header {
+            if from < end {
+                return None;
+            }
+            specs.push(ChangeSpec::replace(0, end, header));
+            at = from - end + header.len() + caret;
+        }
+        specs.push(ChangeSpec::replace(from, to, text));
+        let tr = self.state.update(specs).with_cursor(at).user_event("input");
+        Some(self.apply(tr))
+    }
+
+    /// Runs a key command. Returns `(handled, document changed)`.
+    pub fn command(&mut self, command: EditorCommand, view: &dyn ViewHooks) -> (bool, bool) {
+        // The math keymap and snippet fields come first (`Prec.highest`).
+        let field = |forward: bool, model: &Model| {
+            let snippet = model.snippet.as_ref()?;
+            if forward && !snippet.has_next() || !forward && !snippet.has_prev() {
+                return None;
+            }
+            move_field(&model.state, snippet, forward)
+        };
+        match command {
+            EditorCommand::Tab | EditorCommand::ShiftTab => {
+                if let Some((tr, next)) = field(command == EditorCommand::Tab, self) {
+                    let changed = self.apply(tr);
+                    self.snippet = next;
+                    return (true, changed);
+                }
+            }
+            EditorCommand::SimplifySelection if self.snippet.is_some() => {
+                self.snippet = None;
+                return (true, false);
+            }
+            _ => {}
+        }
+        let key = match command {
+            EditorCommand::Tab => Some(MathKey::Tab),
+            EditorCommand::Backspace => Some(MathKey::Backspace),
+            EditorCommand::Enter => Some(MathKey::Enter),
+            EditorCommand::ShiftEnter => Some(MathKey::Row),
+            _ => None,
+        };
+        if let Some(edit) = key.and_then(|key| math::key(&self.state, &self.math, key)) {
+            return (true, self.apply_math(edit));
+        }
+        let ctx = CommandContext::with_view(view);
+        match input::run_command(&self.state, command, &ctx) {
+            Some(tr) => (true, self.apply(tr)),
+            None => (false, false),
+        }
+    }
+
+    pub fn copy(&mut self) -> Option<String> {
+        let copied = commands::copied(&self.state);
+        if copied.text.is_empty() {
+            return None;
+        }
+        self.linewise_copy = copied.linewise.then(|| copied.text.clone());
+        Some(copied.text)
+    }
+
+    pub fn cut(&mut self) -> Option<String> {
+        let (copied, tr) = commands::cut(&self.state)?;
+        self.linewise_copy = copied.linewise.then(|| copied.text.clone());
+        self.apply(tr);
+        Some(copied.text)
+    }
+
+    pub fn paste(&mut self, text: &str) -> bool {
+        match input::paste(&self.state, text, self.linewise_copy.as_deref()) {
+            Some(tr) => self.apply(tr),
+            None => false,
+        }
+    }
+
+    /// The word (or punctuation group) at `pos`, for double click.
+    pub fn word_at(&self, pos: u32) -> Range<u32> {
+        let range = group_at(&self.state, pos as usize, 1);
+        range.from as u32..range.to as u32
+    }
+
+    /// The line at `pos` with its newline, for triple click.
+    pub fn line_at(&self, pos: u32) -> Range<u32> {
+        let range = line_range_at(&self.state, pos as usize);
+        range.from as u32..range.to as u32
+    }
+}

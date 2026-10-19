@@ -1,0 +1,3 @@
+[env]
+# Where cef-dll-sys downloads and keeps the CEF binary distribution (gitignored).
+CEF_PATH = { value = ".cef", relative = true }

@@ -1,0 +1,663 @@
+//! Block widgets that replace whole lines in live preview: GFM tables
+//! (src/editor/table-preview.tsx, TableEditor) and Obsidian callouts
+//! (src/editor/callout-preview.tsx, Callout.tsx). A block sits on its first
+//! line, the rest of its lines are hidden, and its range is atomic for the
+//! caret. Clicking a callout reveals its source, as in the Electron editor;
+//! clicking a table cell reveals the table's Markdown with the caret at that
+//! cell (the Electron editor edits cells in place; that comes later).
+//!
+//! Geometry follows the CSS: `.lp-table` (12px above, 18px below, `.note-table`
+//! cells 8px 12px with 1px borders, at least 44px tall and 100px wide, the
+//! header semibold on the code background, text at .95em) and `.callout`
+//! (1em margins, 12px 16px padding, a 10% tint of the type's colour, an 18px
+//! icon, the title semibold in that colour, the body 12px below).
+
+use super::layout::{self, LineDecorations, LineLayout, Metrics};
+use super::theme::Theme;
+use gpui_kit::gpui;
+use gpui::{Bounds, Hsla, Pixels, Point, Rgba, Window, point, px, size};
+use note_model::table::TableAlignment;
+use std::rc::Rc;
+
+/// What a block shows, built from the document each time decorations are.
+#[derive(Debug)]
+pub struct BlockSpec {
+    pub from: u32,
+    pub to: u32,
+    pub kind: BlockKind,
+    /// A hash of everything that affects the block's layout.
+    pub key: u64,
+}
+
+#[derive(Debug)]
+pub enum BlockKind {
+    Table(TableSpec),
+    Callout(CalloutSpec),
+    /// A `$$` block (`MathWidget` with `block: true`): the formula, the
+    /// surrounding text size, and where a click puts the caret (after the
+    /// opening delimiter).
+    Math { layout: std::sync::Arc<super::math::MathLayout>, text_size: Pixels, caret: u32 },
+}
+
+/// The cell being edited in place: its text and selection.
+#[derive(Debug)]
+pub struct ActiveCell {
+    pub row: usize,
+    pub column: usize,
+    pub value: String,
+}
+
+#[derive(Debug)]
+pub struct TableSpec {
+    pub active: Option<ActiveCell>,
+    /// Rows of cells: the cell's display text and its live-preview
+    /// decorations; row 0 is the header.
+    pub rows: Vec<Vec<(String, LineDecorations)>>,
+    pub align: Vec<TableAlignment>,
+    /// Each cell's source position, for clicks (`cell_source_position`).
+    pub cell_sources: Vec<Vec<u32>>,
+}
+
+#[derive(Debug)]
+pub struct CalloutSpec {
+    /// `--callout-rgb`.
+    pub rgb: (u8, u8, u8),
+    /// The Lucide icon (`icons/<name>.svg`).
+    pub icon: &'static str,
+    pub title: String,
+    /// The title's inline Markdown (bold, links), as `callouts.ts` keeps the
+    /// title's phrasing content; drawn bold in the callout's colour.
+    pub title_decorations: LineDecorations,
+    /// Where a click on the title row puts the caret: the callout's first
+    /// line after its `>` (`edit` in `callout-preview.tsx`).
+    pub title_from: u32,
+    /// Foldable callouts show a chevron; `-` starts collapsed.
+    pub foldable: bool,
+    pub collapsed: bool,
+    /// Body lines without quote markers, with their decorations and source
+    /// line starts (for clicks).
+    pub body: Vec<(String, LineDecorations, u32)>,
+}
+
+/// What a click on part of a block does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Reveal the source with the caret here (callouts).
+    Source(u32),
+    /// Edit this table cell in place.
+    Cell { row: usize, column: usize },
+    /// The table tools (`.table-tools`).
+    AddRow,
+    AddColumn,
+    TableSource,
+}
+
+/// The active cell's geometry (block-relative), for its caret.
+#[derive(Clone, Debug)]
+pub struct EditingCell {
+    pub cell: Bounds<Pixels>,
+    pub text_origin: Point<Pixels>,
+    pub layout: Rc<LineLayout>,
+}
+
+/// Something to paint, relative to the block's top-left.
+#[derive(Clone, Debug)]
+pub enum Item {
+    Rect {
+        bounds: Bounds<Pixels>,
+        color: Hsla,
+        radius: Pixels,
+    },
+    /// The active cell's outline (`outline: 2px solid; outline-offset: -2px`).
+    Outline {
+        bounds: Bounds<Pixels>,
+        color: Hsla,
+    },
+    Line {
+        origin: Point<Pixels>,
+        layout: Rc<LineLayout>,
+    },
+    Icon {
+        bounds: Bounds<Pixels>,
+        path: &'static str,
+        color: Hsla,
+    },
+    /// A formula, painted with its baseline-left at `origin`.
+    Math {
+        origin: Point<Pixels>,
+        layout: std::sync::Arc<super::math::MathLayout>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct BlockLayout {
+    pub height: Pixels,
+    pub items: Vec<Item>,
+    /// Click targets (block-relative).
+    pub targets: Vec<(Bounds<Pixels>, Target)>,
+    pub editing: Option<EditingCell>,
+    /// Rendered links in table cells (block-relative) and their targets: a
+    /// click follows them rather than editing the cell, as `TableEditor`'s
+    /// mousedown leaves `a` alone.
+    pub links: Vec<(Bounds<Pixels>, String)>,
+}
+
+impl BlockLayout {
+    /// The link under `point` (block-relative), if any.
+    pub fn link_at(&self, point: Point<Pixels>) -> Option<&str> {
+        self.links.iter().find(|(bounds, _)| bounds.contains(&point)).map(|(_, target)| target.as_str())
+    }
+
+    /// What a click at `point` (block-relative) does.
+    pub fn target_at(&self, point: Point<Pixels>) -> Option<Target> {
+        self.targets
+            .iter()
+            .find(|(bounds, _)| bounds.contains(&point))
+            .map(|(_, target)| *target)
+    }
+}
+
+fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
+    Hsla::from(Rgba {
+        r: r as f32 / 255.,
+        g: g as f32 / 255.,
+        b: b as f32 / 255.,
+        a,
+    })
+}
+
+/// The type's colour and icon (`callouts.css`, `Callout.tsx`).
+pub fn callout_look(style: &str, kind: &str) -> ((u8, u8, u8), &'static str) {
+    let rgb = match style {
+        "abstract" | "tip" => (83, 223, 221),
+        "success" => (68, 207, 110),
+        "question" | "warning" => (233, 151, 63),
+        "failure" | "danger" | "bug" => (251, 70, 76),
+        "example" => (168, 130, 255),
+        "quote" => (158, 158, 158),
+        _ => (2, 122, 255),
+    };
+    let icon = match kind {
+        "abstract" => "icons/clipboard-list.svg",
+        "info" => "icons/info.svg",
+        "todo" => "icons/circle-check.svg",
+        "tip" => "icons/flame.svg",
+        "success" => "icons/check.svg",
+        "question" => "icons/circle-question-mark.svg",
+        "warning" => "icons/triangle-alert.svg",
+        "failure" => "icons/x.svg",
+        "danger" => "icons/zap.svg",
+        "bug" => "icons/bug.svg",
+        "example" => "icons/list.svg",
+        "quote" => "icons/quote.svg",
+        _ => "icons/pencil.svg",
+    };
+    (rgb, icon)
+}
+
+/// Lays out a block `width` wide.
+pub fn layout_block(
+    spec: &BlockSpec,
+    width: Pixels,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> BlockLayout {
+    match &spec.kind {
+        BlockKind::Table(table) => layout_table(table, width, theme, metrics, window),
+        BlockKind::Callout(callout) => layout_callout(callout, width, theme, metrics, window),
+        BlockKind::Math { layout, text_size, caret } => {
+            // `.note-math.math-display` with `.katex-display`, centred.
+            let height = layout.block_height(*text_size);
+            let origin = layout.block_origin(point(px(0.), px(0.)), width, *text_size);
+            BlockLayout {
+                height,
+                items: vec![Item::Math { origin, layout: layout.clone() }],
+                targets: vec![(Bounds::new(point(px(0.), px(0.)), size(width, height)), Target::Source(*caret))],
+                editing: None,
+                links: Vec::new(),
+            }
+        }
+    }
+}
+
+/// A table cell's padding above and below its text.
+const CELL_PAD_Y: f32 = 6.;
+
+fn layout_table(
+    table: &TableSpec,
+    width: Pixels,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> BlockLayout {
+    let cell_metrics = Metrics {
+        font_size: metrics.font_size * 0.95,
+        line_height: metrics.font_size * 0.95 * 1.5,
+        ..metrics
+    };
+    let columns = table.align.len().max(table.rows.iter().map(Vec::len).max().unwrap_or(0));
+    if columns == 0 {
+        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new() };
+    }
+    // Natural column widths: the widest cell on one line, plus padding;
+    // and minimum widths: the longest word, so short columns don't wrap
+    // while a long one can give up room.
+    // Columns are at least 48px, not the Electron table's 100px
+    // (`min-width`), so short columns ("#", "LC") leave room for long ones.
+    let wide = px(100_000.);
+    let mut natural = vec![px(48.); columns];
+    let mut minimum = vec![px(48.); columns];
+    for (row_index, row) in table.rows.iter().enumerate() {
+        for (column, (text, decorations)) in row.iter().enumerate() {
+            // Measure as drawn: the header is semibold.
+            let mut decorations = decorations.clone();
+            decorations.strong = row_index == 0;
+            let line = layout::layout_line(text, &decorations, wide, theme, cell_metrics, window);
+            let content = line.rows[0]
+                .fragments
+                .last()
+                .map(|f| f.x + f.width)
+                .unwrap_or(px(0.));
+            natural[column] = natural[column].max(content + px(24.) + px(1.));
+            // The rendered text's longest word (rendered links show their
+            // labels, so this reads the laid-out fragments' text).
+            let rendered: String = line.rows.iter().flat_map(|r| r.fragments.iter()).filter_map(|f| match &f.kind {
+                layout::FragmentKind::Text(shaped) => Some(shaped.text.to_string()),
+                _ => None,
+            }).collect::<Vec<_>>().join(" ");
+            if let Some(word) = rendered.split_whitespace().max_by_key(|w| w.chars().count()) {
+                let plain = LineDecorations { strong: row_index == 0, ..Default::default() };
+                let word = layout::layout_line(word, &plain, wide, theme, cell_metrics, window);
+                let width = word.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
+                minimum[column] = minimum[column].max(width + px(24.) + px(1.));
+            }
+        }
+    }
+    for column in 0..columns {
+        minimum[column] = minimum[column].min(natural[column]);
+    }
+    let total: Pixels = natural.iter().copied().fold(px(0.), |a, b| a + b);
+    let available = width.max(px(240.));
+    let least: Pixels = minimum.iter().copied().fold(px(0.), |a, b| a + b);
+    let widths: Vec<Pixels> = if total > available && least < available {
+        // Columns whose line fits in an even share of what's left keep it
+        // whole, so short columns ("Thu Oct 8") never wrap; then, as a
+        // browser shares an auto-layout table, the long columns keep their
+        // longest word and split the rest by how much more they'd like.
+        let mut widths = vec![None; columns];
+        let mut left = available;
+        loop {
+            let open: Vec<usize> = (0..columns).filter(|&c| widths[c].is_none()).collect();
+            if open.is_empty() {
+                break;
+            }
+            let share = left / open.len() as f32;
+            let fitting: Vec<usize> = open.iter().copied().filter(|&c| natural[c] <= share).collect();
+            if fitting.is_empty() {
+                let floor: Pixels = open.iter().map(|&c| minimum[c]).fold(px(0.), |a, b| a + b);
+                let wanted: Pixels = open.iter().map(|&c| natural[c] - minimum[c]).fold(px(0.), |a, b| a + b);
+                let extra = (left - floor).max(px(0.));
+                for &c in &open {
+                    let more = if wanted > px(0.) { extra * ((natural[c] - minimum[c]) / wanted) } else { extra / open.len() as f32 };
+                    widths[c] = Some(minimum[c] + more);
+                }
+                break;
+            }
+            for c in fitting {
+                widths[c] = Some(natural[c]);
+                left -= natural[c];
+            }
+        }
+        widths.into_iter().map(|w| w.unwrap_or(px(48.))).collect()
+    } else if total > available {
+        // Even the longest words don't fit: shrink every column, wrapping
+        // inside words (`overflow-wrap: anywhere`).
+        natural.iter().map(|w| (*w * (available / total)).max(px(60.))).collect()
+    } else {
+        let minimum = px(240.);
+        if total < minimum {
+            natural.iter().map(|w| *w * (minimum / total)).collect()
+        } else {
+            natural
+        }
+    };
+    let mut items = Vec::new();
+    let mut targets = Vec::new();
+    let mut active_cell = None;
+    let mut links = Vec::new();
+    let top = px(12.);
+    let mut y = top;
+    let table_width: Pixels = widths.iter().copied().fold(px(0.), |a, b| a + b);
+    for (row_index, row) in table.rows.iter().enumerate() {
+        // Lay out the row's cells to find its height.
+        let mut cells = Vec::with_capacity(columns);
+        // Rows fit their text with 6px above and below (denser than the
+        // Electron table's 44px minimum and 8px, at Macklin's request).
+        let mut row_height = px(0.);
+        for column in 0..columns {
+            let active = table
+                .active
+                .as_ref()
+                .filter(|a| a.row == row_index && a.column == column);
+            let (text, decorations) = match active {
+                // The active cell shows its text as typed, like the textarea.
+                Some(active) => (active.value.as_str(), LineDecorations::default()),
+                None => row
+                    .get(column)
+                    .map(|(t, d)| (t.as_str(), d.clone()))
+                    .unwrap_or(("", LineDecorations::default())),
+            };
+            let mut decorations = decorations;
+            decorations.strong = row_index == 0;
+            let line = Rc::new(layout::layout_line(
+                text,
+                &decorations,
+                // A pixel of slack, so a cell sized to its text doesn't wrap
+                // on rounding.
+                (widths[column] - px(24.) + px(1.)).max(px(20.)),
+                theme,
+                cell_metrics,
+                window,
+            ));
+            // The cell being edited keeps the row at its rendered height;
+            // its text shows in a box over the row (below).
+            let measured = if active.is_some() {
+                let (text, decorations) = row.get(column).map(|(t, d)| (t.as_str(), d.clone())).unwrap_or(("", LineDecorations::default()));
+                let decorations = LineDecorations { strong: row_index == 0, ..decorations };
+                layout::layout_line(text, &decorations, (widths[column] - px(24.) + px(1.)).max(px(20.)), theme, cell_metrics, window).height
+            } else {
+                line.height
+            };
+            row_height = row_height.max(measured + px(CELL_PAD_Y * 2.) + px(1.));
+            cells.push((line, decorations));
+        }
+        let mut x = px(0.);
+        for (column, (line, decorations)) in cells.into_iter().enumerate() {
+            let cell = Bounds::new(point(x, y), size(widths[column], row_height));
+            if row_index == 0 {
+                items.push(Item::Rect { bounds: cell, color: theme.code_background, radius: px(0.) });
+            }
+            let content_width = line.rows.iter().map(|r| r.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.))).fold(px(0.), |a, b| a.max(b));
+            let inner = widths[column] - px(24.);
+            let offset = match table.align.get(column) {
+                Some(TableAlignment::Center) => ((inner - content_width) / 2.).max(px(0.)),
+                Some(TableAlignment::Right) => (inner - content_width).max(px(0.)),
+                _ => px(0.),
+            };
+            let text_origin = point(x + px(12.) + offset, y + px(CELL_PAD_Y));
+            let is_active = table
+                .active
+                .as_ref()
+                .is_some_and(|a| a.row == row_index && a.column == column);
+            if is_active {
+                // A spreadsheet's editor: the typed text on one line, its box
+                // reaching right over the next cells up to the note's width,
+                // wrapping only beyond that; the row keeps its height.
+                let typed = table.active.as_ref().map(|a| a.value.as_str()).unwrap_or("");
+                let plain = LineDecorations { strong: row_index == 0, ..Default::default() };
+                let one_line = layout::layout_line(typed, &plain, wide, theme, cell_metrics, window);
+                let typed_width = one_line.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
+                let room = (width - x - px(24.)).max(widths[column] - px(24.));
+                let inner = typed_width.max(widths[column] - px(24.)).min(room) + px(1.);
+                let line = Rc::new(layout::layout_line(typed, &plain, inner, theme, cell_metrics, window));
+                let height = (line.height + px(CELL_PAD_Y * 2.)).max(row_height);
+                let editor = Bounds::new(point(x, y), size(inner + px(24.), height));
+                let background = if row_index == 0 { theme.code_background } else { theme.surface };
+                active_cell = Some((editor, point(x + px(12.), y + px(CELL_PAD_Y)), line, background));
+                x += widths[column];
+                targets.push((cell, Target::Cell { row: row_index, column }));
+                continue;
+            } else {
+                link_areas(&line, &decorations, text_origin, &mut links);
+            }
+            items.push(Item::Line {
+                origin: text_origin,
+                layout: line,
+            });
+            targets.push((cell, Target::Cell { row: row_index, column }));
+            x += widths[column];
+        }
+        y += row_height;
+    }
+    // The grid: 1px borders around every cell (`border-collapse`).
+    let bottom = y;
+    let mut x = px(0.);
+    for width in widths.iter().chain(std::iter::once(&px(0.))) {
+        items.push(Item::Rect {
+            bounds: Bounds::new(point(x, top), size(px(1.), bottom - top + px(1.))),
+            color: theme.border,
+            radius: px(0.),
+        });
+        x += *width;
+    }
+    let mut row_y = top;
+    items.push(Item::Rect {
+        bounds: Bounds::new(point(px(0.), row_y), size(table_width + px(1.), px(1.))),
+        color: theme.border,
+        radius: px(0.),
+    });
+    for (index, _) in table.rows.iter().enumerate() {
+        let next = targets
+            .iter()
+            .filter(|(b, t)| b.top() == row_y && matches!(t, Target::Cell { .. }))
+            .map(|(b, _)| b.size.height)
+            .next()
+            .unwrap_or(px(44.));
+        row_y += next;
+        let _ = index;
+        items.push(Item::Rect {
+            bounds: Bounds::new(point(px(0.), row_y), size(table_width + px(1.), px(1.))),
+            color: theme.border,
+            radius: px(0.),
+        });
+    }
+    // The cell being edited, over the grid and the cells it reaches across.
+    let editing = active_cell.map(|(cell, text_origin, layout, background)| {
+        items.push(Item::Rect { bounds: cell, color: background, radius: px(0.) });
+        items.push(Item::Line { origin: text_origin, layout: layout.clone() });
+        items.push(Item::Outline { bounds: cell, color: theme.link });
+        EditingCell { cell, text_origin, layout }
+    });
+    // The tools under the grid (`.table-tools`: 12px, muted, 28px buttons
+    // with 14px icons): Add row, Add column, Edit table source.
+    let tools_top = bottom + px(1.) + px(3.);
+    let tool_metrics = Metrics {
+        font_size: px(12.),
+        line_height: px(18.),
+        ..metrics
+    };
+    let mut tool_x = px(0.);
+    for (icon, label, target) in [
+        ("icons/plus.svg", "Add row", Target::AddRow),
+        ("icons/columns-3.svg", "Add column", Target::AddColumn),
+        ("icons/code-xml.svg", "", Target::TableSource),
+    ] {
+        let text = Rc::new(layout::layout_line(
+            label,
+            &LineDecorations { color: Some(theme.muted), ..Default::default() },
+            px(400.),
+            theme,
+            tool_metrics,
+            window,
+        ));
+        let text_width = text.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
+        let width = px(7.) + px(14.) + if label.is_empty() { px(0.) } else { px(6.) + text_width } + px(7.);
+        let button = Bounds::new(point(tool_x, tools_top), size(width, px(28.)));
+        items.push(Item::Icon {
+            bounds: Bounds::new(point(tool_x + px(7.), tools_top + px(7.)), size(px(crate::icons::NAV), px(crate::icons::NAV))),
+            path: icon,
+            color: theme.muted,
+        });
+        if !label.is_empty() {
+            items.push(Item::Line {
+                origin: point(tool_x + px(27.), tools_top + px(5.)),
+                layout: text,
+            });
+        }
+        targets.push((button, target));
+        tool_x += width + px(4.);
+    }
+    BlockLayout {
+        height: tools_top + px(28.) + px(18.),
+        items,
+        targets,
+        editing,
+        links,
+    }
+}
+
+/// A laid-out line's rendered links, where a click follows them, at the
+/// line's block-relative `origin`.
+fn link_areas(line: &LineLayout, decorations: &LineDecorations, origin: Point<Pixels>, links: &mut Vec<(Bounds<Pixels>, String)>) {
+    for row in &line.rows {
+        for fragment in &row.fragments {
+            let layout::SourceMap::Atomic { from, .. } = fragment.source else { continue };
+            let target = decorations.replacements.iter().find(|r| r.from == from).and_then(|r| match &r.widget {
+                Some(live_preview::Widget::Link { target, .. }) => Some(target.clone()),
+                _ => None,
+            });
+            if let Some(target) = target {
+                let at = point(origin.x + fragment.x, origin.y + row.y);
+                links.push((Bounds::new(at, size(fragment.width, row.height)), target));
+            }
+        }
+    }
+}
+
+fn layout_callout(
+    callout: &CalloutSpec,
+    width: Pixels,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> BlockLayout {
+    let (r, g, b) = callout.rgb;
+    let color = rgba(r, g, b, 1.);
+    let margin = metrics.font_size;
+    let panel_x = px(0.);
+    let panel_width = width;
+    let inner_x = panel_x + px(16.);
+    let inner_width = (panel_width - px(32.)).max(px(40.));
+    let mut items = Vec::new();
+    let mut targets = Vec::new();
+    let panel_top = margin;
+    let mut y = panel_top + px(12.);
+    // Title: icon, text, fold chevron.
+    items.push(Item::Icon {
+        bounds: Bounds::new(point(inner_x, y + px(3.)), size(px(crate::icons::CALLOUT), px(crate::icons::CALLOUT))),
+        path: callout.icon,
+        color,
+    });
+    let title = Rc::new(layout::layout_line(
+        &callout.title,
+        &LineDecorations {
+            strong: true,
+            color: Some(color),
+            ..callout.title_decorations.clone()
+        },
+        inner_width - px(26.) - if callout.foldable { px(26.) } else { px(0.) },
+        theme,
+        metrics,
+        window,
+    ));
+    let title_width = title.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
+    // Links in the title and body are followed, as `MarkdownView`'s are.
+    let mut links = Vec::new();
+    link_areas(&title, &callout.title_decorations, point(inner_x + px(26.), y), &mut links);
+    items.push(Item::Line {
+        origin: point(inner_x + px(26.), y),
+        layout: title.clone(),
+    });
+    if callout.foldable {
+        items.push(Item::Icon {
+            bounds: Bounds::new(
+                point(inner_x + px(26.) + title_width + px(8.), y + px(3.)),
+                size(px(crate::icons::CALLOUT), px(crate::icons::CALLOUT)),
+            ),
+            path: if callout.collapsed { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" },
+            color,
+        });
+    }
+    let title_start = callout.title_from;
+    y += title.height;
+    if !callout.collapsed && !callout.body.is_empty() {
+        y += px(12.);
+        for (text, decorations, source) in &callout.body {
+            let line = Rc::new(layout::layout_line(text, decorations, inner_width, theme, metrics, window));
+            targets.push((
+                Bounds::new(point(panel_x, y), size(panel_width, line.height)),
+                Target::Source(*source),
+            ));
+            link_areas(&line, decorations, point(inner_x, y), &mut links);
+            items.push(Item::Line { origin: point(inner_x, y), layout: line.clone() });
+            y += line.height;
+        }
+    }
+    y += px(12.);
+    let panel = Bounds::new(point(panel_x, panel_top), size(panel_width, y - panel_top));
+    items.insert(0, Item::Rect { bounds: panel, color: rgba(r, g, b, 0.1), radius: px(4.) });
+    // The title row reveals at the callout's start.
+    targets.insert(
+        0,
+        (
+            Bounds::new(point(panel_x, panel_top), size(panel_width, px(12.) + title.height)),
+            Target::Source(title_start),
+        ),
+    );
+    BlockLayout {
+        height: y + margin,
+        items,
+        targets,
+        editing: None,
+        links,
+    }
+}
+
+/// Paints a block at `origin` (window coordinates).
+pub fn paint_block(
+    origin: Point<Pixels>,
+    block: &BlockLayout,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    for item in &block.items {
+        match item {
+            Item::Rect { bounds, color, radius } => {
+                window.paint_quad(gpui::quad(
+                    Bounds::new(origin + bounds.origin, bounds.size),
+                    *radius,
+                    *color,
+                    px(0.),
+                    gpui::transparent_black(),
+                    Default::default(),
+                ));
+            }
+            Item::Outline { bounds, color } => {
+                window.paint_quad(gpui::quad(
+                    Bounds::new(origin + bounds.origin, bounds.size),
+                    px(0.),
+                    gpui::transparent_black(),
+                    px(2.),
+                    *color,
+                    Default::default(),
+                ));
+            }
+            Item::Line { origin: at, layout } => {
+                super::view::paint_line_content(origin + *at, layout, theme, window, cx);
+            }
+            Item::Math { origin: at, layout } => super::math::paint(layout, origin + *at, window),
+            Item::Icon { bounds, path, color } => {
+                let _ = window.paint_svg(
+                    Bounds::new(origin + bounds.origin, bounds.size),
+                    (*path).into(),
+                    None,
+                    gpui::TransformationMatrix::unit(),
+                    *color,
+                    cx,
+                );
+            }
+        }
+    }
+}

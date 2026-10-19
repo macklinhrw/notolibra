@@ -1,0 +1,102 @@
+[package]
+name = "notolibra-native"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "notolibra-native"
+path = "src/main.rs"
+
+
+[features]
+# Pictures drawn from gpui's scene (`Window::render_to_image`) rather than
+# read from the window server, for off-screen checks while the display
+# sleeps (the window server then returns blank images). Build these into
+# their own target folder: `CARGO_TARGET_DIR=<dir> cargo build --features scene-capture`.
+scene-capture = ["gpui-kit/test-support"]
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+raw-window-handle = "0.6"
+futures = "0.3"
+gpui-kit.workspace = true
+# NotolibraEngine's C API, loaded at run time (`browser_engine`, `engine_notolibra`).
+engine_sys = { path = "../engine_sys" }
+# Brave's engine (MPL-2.0). `single-thread` is off so the engine can be shared
+# with the browser engine's IO thread (its request filter).
+adblock = { version = "0.13.3", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "resource-assembler"] }
+# QuickJS (MIT), only to read uBlock Origin's scriptlet modules into adblock-rust resources.
+rquickjs = { version = "0.14", features = ["loader"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+ureq = "3.4"
+markdown = { path = "../markdown" }
+live_preview = { path = "../live_preview" }
+editor_core = { path = "../editor_core" }
+code_highlight = { path = "../code_highlight" }
+note_model = { path = "../note_model" }
+# Tasks, Pomodoro, Timer and their notifications (`crate::organize`).
+organize = { path = "../organize" }
+vault_ops = { path = "../vault_ops" }
+# The vault's one index: catalog, analyses, links, watcher, cache (`crate::index`).
+vault_index = { path = "../vault_index" }
+# History, bookmarks and importing from other browsers, without gpui (`crate::browsing`).
+browser_data = { path = "../browser_data" }
+# The pane workspace's model: layouts, planning and the decoder (`crate::workspace`).
+pane_layout = { path = "../pane_layout" }
+# The EPUB reader: its pure parts and its Blitz layout engine (`crate::epub`).
+epub = { path = "../epub" }
+epub_engine = { path = "../epub_engine" }
+math = { path = "../math" }
+# The Code applet: languages and editing rules, tree-sitter highlighting,
+# language servers (`crate::code`); the Terminal applet's shells (`crate::terminal`).
+code_model = { path = "../code_model" }
+code_syntax = { path = "../code_syntax" }
+code_lsp = { path = "../code_lsp" }
+terminal_core = { path = "../terminal_core" }
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+# Dates for the Properties date field and its calendar (MIT/Apache; already
+# a dependency of gpui-component).
+chrono = "0.4"
+unicode-linebreak = "0.1.5"
+unicode-segmentation = "1.13"
+# `kill(pid, 0)`, to find test profiles of exited runs (MIT/Apache-2.0).
+libc = "0.2"
+# Random block ids (`newBlockId`: `sb-` and a UUID's hex; MIT/Apache-2.0).
+getrandom = "0.3"
+# Drawing embeds name cached previews by the file's SHA-256 (MIT/Apache-2.0).
+sha2 = "0.10"
+# Frames for gpui images drawn from PDF pages, AVIF and posters (MIT/Apache-2.0;
+# already gpui's decoder).
+image = { version = "0.25", default-features = false }
+# Decoding, mip levels, tiles and thumbnails for every pane with pictures (`crate::images`).
+image_cache = { path = "../image_cache" }
+# The Artboard applet's model, gestures and format (`crate::artboard`).
+artboard = { path = "../artboard" }
+# The Library applet's model, queries, layouts, palettes, files and Eagle import (`crate::library`).
+library = { path = "../library" }
+# The canvas foundation (JSON, rasters) and the Drawing applet's paint, which
+# artboard notes and ink are drawn with (`crate::artboard::rasters`).
+canvas_core = { path = "../canvas_core" }
+drawing = { path = "../drawing" }
+# The Feeds applet's parsing, articles and feed service (`crate::feeds`).
+feeds = { path = "../feeds" }
+# The Piano applet's model and CoreMIDI input (`crate::piano`).
+piano = { path = "../piano" }
+# Feed addresses and the Discover screen's patterns (MIT/Apache-2.0; already in the tree).
+url = "2"
+regex = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue"] }
+objc2-app-kit = { workspace = true, features = ["NSView", "NSResponder", "NSApplication", "NSWindow"] }
+# Video frames for gpui's `paint_surface` (Zlib/Apache-2.0/MIT; already gpui's).
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+# Blocks for UserNotifications' completion handlers (MIT; already objc2's).
+block2 = "0.6"

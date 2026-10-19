@@ -1,0 +1,740 @@
+//! Notolibra native prototype: a GPUI (Rust) window with a Markdown note pane
+//! and a browser pane (our own Chromium, NotolibraEngine) side by side.
+//!
+//! Environment:
+//! - `NOTOLIBRA_VAULT`: folder of Markdown notes (default: the vault opened
+//!   last, remembered by `vaults`, else the bundled demo vault).
+//! - `NOTOLIBRA_SUPPORT_DIR`: where the last vault is remembered and layouts
+//!   are saved (default: the app's support folder; the temporary profile
+//!   in verification runs).
+//! - `NOTOLIBRA_URL`: the browser's first page.
+//! - `NOTOLIBRA_BACKGROUND=1`: verification run. No Dock icon, no focus, the
+//!   window is placed off-screen behind other windows, and Chromium keeps
+//!   rendering while hidden.
+//! - `NOTOLIBRA_CAPTURE=<file.png>`: after the page loads, raise a page alert
+//!   (drawn by GPUI over the page), save a picture of the window and quit.
+//! - With `NOTOLIBRA_CAPTURE`, `NOTOLIBRA_RESIZE_TEST=1` or `NOTOLIBRA_RESIZE_ANIMATE=1`
+//!   save pictures at several window sizes or mid-resize instead.
+//! - With `NOTOLIBRA_CAPTURE`, `NOTOLIBRA_MATH_TEST=<file>` paints each TeX
+//!   formula in the file (one per line, `D:` for display) off-screen instead.
+
+mod app_theme;
+// Creating and finding applet notes (artboards, libraries).
+mod applet_notes;
+// The clipboard behind a seam test runs replace (`app_clipboard::use_test_clipboard`).
+mod app_clipboard;
+// The Artboard applet (docs/artboard.md), hosted by note panes.
+mod artboard;
+mod appearance;
+mod ad_block;
+mod block_index;
+mod block_picker;
+// The browser pane's engine interface (NotolibraEngine: `engine_notolibra`).
+mod browser_engine;
+mod browser_pane;
+// Browser history, bookmarks and importing from other browsers (`browser_data`).
+mod browsing;
+mod capture;
+// The Code applet (`code::CodePane`) and the Terminal applet.
+mod code;
+mod dark_mode;
+mod dark_mode_check;
+mod dark_mode_popover;
+mod dark_reader;
+mod drawing;
+mod editor;
+mod engine_notolibra;
+mod edges_check;
+mod flash_check;
+mod web_pdf_check;
+mod site_styles;
+mod site_styles_check;
+mod player_check;
+mod engine_ui_check;
+#[cfg(target_os = "macos")]
+mod hover_check;
+mod epub;
+mod explorer;
+mod feeds;
+// The Vault graph applet (`graph::GraphPane`).
+mod graph;
+mod icons;
+// Pictures on the GPU for the Artboard and Library (decoded levels, atlas residency).
+mod images;
+mod index;
+#[cfg(target_os = "macos")]
+mod index_check;
+mod kind_notes;
+mod launcher;
+// The Library applet (docs/library.md), hosted by note panes.
+mod library;
+mod mentions;
+// Artboards and libraries shown in note panes in place of the editor.
+mod note_applet;
+mod note_pane;
+mod organize;
+mod osr;
+mod pdf;
+mod piano;
+mod properties;
+mod reference_index;
+mod settings_dialog;
+mod terminal;
+mod tools;
+mod ubo_resources;
+mod vaults;
+// `NOTOLIBRA_WINDOW_TEST`: resizing and zooming the window, main-thread stalls.
+#[cfg(target_os = "macos")]
+mod window_check;
+mod workspace;
+// `NOTOLIBRA_ZEN_TEST`: Zen mode (`workspace::zen`).
+#[cfg(target_os = "macos")]
+mod zen_check;
+
+use gpui_kit::*;
+use std::path::PathBuf;
+
+fn main() -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    window_check::watch_main_thread();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .format(|buf, record| {
+            use std::io::Write as _;
+            // gpui's `log_err` records carry no target (its crates live
+            // outside a `crates/` folder), so say where they came from.
+            if record.target().is_empty() {
+                let (file, line) = (record.file().unwrap_or("?"), record.line().unwrap_or(0));
+                writeln!(buf, "[{} {:<5}] {} ({file}:{line})", buf.timestamp(), record.level(), record.args())
+            } else {
+                writeln!(buf, "[{} {:<5} {}] {}", buf.timestamp(), record.level(), record.target(), record.args())
+            }
+        })
+        .init();
+    let capture_path = std::env::var_os("NOTOLIBRA_CAPTURE").map(PathBuf::from);
+    // Every verification run is hidden: off screen, unfocused, no Dock icon.
+    let background = std::env::var_os("NOTOLIBRA_BACKGROUND").is_some() || capture_path.is_some();
+    let host_options = browser_engine::HostOptions { background };
+
+    // Verification runs get their own profile, so they can run beside a copy in use.
+    // One per process, so parallel runs don't collide; stale ones are removed.
+    let cache_root = if capture_path.is_some() {
+        remove_stale_test_dirs();
+        std::env::temp_dir().join(format!("notolibra-native-test-profile-{}", std::process::id()))
+    } else {
+        dirs_cache_root()
+    };
+    // The app's support folder: the remembered vault (`vaults`) and the
+    // layouts. Verification runs keep both in their profile, or in
+    // `NOTOLIBRA_SUPPORT_DIR`, never in the real one.
+    let support_dir = std::env::var_os("NOTOLIBRA_SUPPORT_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        if capture_path.is_some() { cache_root.clone() } else { cache_root.parent().unwrap_or(&cache_root).to_owned() }
+    });
+    vaults::set_support_dir(support_dir.clone());
+    let vault_test = capture_path.as_ref().and_then(|_| std::env::var("NOTOLIBRA_VAULT_TEST").ok());
+    // Why the remembered vault didn't open, to show once the window is up.
+    let mut launch_message = None;
+    let vault = std::env::var_os("NOTOLIBRA_VAULT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            // Editor verification runs get an empty vault of their own, so no
+            // note opens over the test text and nothing real is ever saved.
+            if std::env::var_os("NOTOLIBRA_EDITOR_TEST").is_some() {
+                let dir = std::env::temp_dir().join(format!("notolibra-editor-test-{}", std::process::id()));
+                let _ = std::fs::create_dir_all(&dir);
+                // The note under test, so the pane opens exactly that text.
+                let file = std::env::var("NOTOLIBRA_EDITOR_FILE").ok().map(PathBuf::from);
+                let text = file
+                    .as_ref()
+                    .and_then(|file| std::fs::read_to_string(file).ok())
+                    .unwrap_or_else(|| capture::EDITOR_TEST_NOTE.to_owned());
+                let name = file
+                    .as_ref()
+                    .and_then(|file| file.file_name())
+                    .map(|name| name.to_os_string())
+                    .unwrap_or_else(|| "Test note.md".into());
+                let _ = std::fs::write(dir.join(name), text);
+                // The test note links here, so `[[w` has a match.
+                if file.is_none() {
+                    let _ = std::fs::write(dir.join("Wiki link.md"), "A linked note.\n");
+                }
+                dir
+            } else if std::env::var_os("NOTOLIBRA_EXPLORER_TEST").is_some() {
+                // The explorer check works on a scratch copy of its fixture.
+                explorer::test::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_PANES_TEST").is_some() {
+                // So does the pane workspace's.
+                workspace::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_LAUNCHER_TEST").is_some() {
+                // And the launcher's (templates and creation settings).
+                workspace::launcher_check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_TOOLS_TEST").is_some() {
+                // And the navigation tools' (a generated vault; `tools::check`).
+                tools::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_INDEX_TEST").is_some() {
+                // The vault index's (links and live updates; `index_check`).
+                index_check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_EPUB_TEST").is_some() {
+                // And the reader's (a generated book, a books folder).
+                epub::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_PDF_TEST").is_some() {
+                // And the PDF pane's (the Electron fixture, a linked copy).
+                pdf::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_CODE_TEST").is_some() {
+                // The Code applet's (code files in several languages).
+                code::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_TERMINAL_TEST").is_some() {
+                // The Terminal applet's: shells start in this folder.
+                terminal::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_GRAPH_TEST").is_some() {
+                // The Vault graph's (its fixture, or a generated vault; `graph::check`).
+                graph::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_DRAWING_TEST").is_some() {
+                // The Drawing applet's (its fixture and generated drawings; `drawing::check`).
+                drawing::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_FEEDS_TEST").is_some() {
+                // The Feeds applet's (an empty vault; feeds from a local server).
+                feeds::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some() {
+                // The Piano applet's (an empty vault; a virtual MIDI keyboard).
+                piano::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_ORGANIZE_TEST").is_some() {
+                // The Organize applets' (task notes dated around today).
+                organize::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_BROWSING_TEST").is_some() {
+                // History, bookmarks and importing (local pages, a synthetic Zen profile).
+                browsing::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_ARTBOARD_TEST").is_some() {
+                // The Artboard's (procedural images; `artboard::check`).
+                artboard::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_LIBRARY_TEST").is_some() {
+                // The Library's (procedural images, a synthetic Eagle library; `library::check`).
+                library::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_RIBBON_TEST").is_some() {
+                // The ribbon's (a flow-map settings file, a due task).
+                workspace::ribbon::check::scratch_vault()
+            } else if let Some(step) = &vault_test {
+                // The vault check's first vault, or (`restore`) the one its
+                // last run remembered in `NOTOLIBRA_SUPPORT_DIR`.
+                if step == "restore" {
+                    let (vault, message) = vaults::at_launch(&support_dir, default_vault);
+                    launch_message = message;
+                    vault
+                } else {
+                    workspace::vault_check::scratch_vaults().0
+                }
+            } else if capture_path.is_some() {
+                // Any other verification run works on a scratch copy of the
+                // demo vault, never the folder it was started from or the
+                // demo vault itself.
+                capture_scratch_vault()
+            } else {
+                let (vault, message) = vaults::at_launch(&support_dir, default_vault);
+                launch_message = message;
+                vault
+            }
+        });
+    let url = std::env::var("NOTOLIBRA_URL").unwrap_or_else(|_| {
+        if capture_path.is_some() && std::env::var_os("NOTOLIBRA_DARK_TEST").is_some() {
+            // The dark-mode check's first page: a light page from a file.
+            dark_mode_check::first_page()
+        } else if capture_path.is_some() && std::env::var_os("NOTOLIBRA_FLASH_TEST").is_some() {
+            // The flash check's first page, from its own server.
+            flash_check::first_page()
+        } else {
+            "https://en.wikipedia.org/wiki/Zettelkasten".to_string()
+        }
+    });
+    // Filter lists are shared by every run; site exceptions belong to the profile.
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    // The ad-block check adds a rule for its test page.
+    let test_rules = (capture_path.is_some()
+        && std::env::var_os("NOTOLIBRA_ADBLOCK_TEST").is_some())
+    .then(|| capture::ADBLOCK_TEST_FILTERS.to_owned());
+    ad_block::start(
+        home.join("Library/Caches/Notolibra Native Prototype/filter-lists"),
+        &support_dir,
+        test_rules,
+    );
+    // Dark mode for web pages: app-wide settings beside `vault.json`.
+    dark_mode::start(&support_dir);
+
+    // The whole Lucide icon set (about 1 MB), not just gpui-kit's defaults:
+    // the browser toolbar's shield icons aren't among those.
+    // (`icons::Assets` draws them at the Electron app's stroke width.)
+    // The window check's restored session: written, then the next run opens it.
+    #[cfg(target_os = "macos")]
+    if std::env::var("NOTOLIBRA_WINDOW_TEST").as_deref() == Ok("session")
+        && let Some(dir) = std::env::var_os("NOTOLIBRA_LAYOUT_DIR")
+    {
+        let file = window_check::write_session(&vault, std::path::Path::new(&dir))?;
+        log::info!("window: session written to {}", file.display());
+        return Ok(());
+    }
+    // Vault indexes opened before the browser engine has started wait for
+    // it (`vault_index::hold`).
+    vault_index::hold();
+    let app = gpui_kit::application().with_assets(icons::Assets);
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        // The vault's theme and note typography (`.second-brain/settings.md`).
+        appearance::register_actions(cx);
+        appearance::init(&vault, cx);
+        // Pages take the theme's colours, and follow its changes.
+        dark_mode::sync_colors(cx);
+        cx.observe_global::<appearance::Appearance>(|cx| dark_mode::sync_colors(cx)).detach();
+        note_pane::init(cx);
+        artboard::chrome::init(cx);
+        library::init(cx);
+        explorer::init(cx);
+        pdf::init(cx);
+        workspace::init(cx);
+        // New tabs' Applets launcher and note creation's shared state.
+        launcher::init(cx);
+        // Search, the ⌘K palette, Bookmarks, Recent, Activity, Outline, Calendar.
+        tools::init(cx);
+        graph::init(cx);
+        // History, bookmarks and imports: `<support>/browser-data.sqlite`.
+        browsing::init(&support_dir, cx);
+        // Tasks, Schedule, Pomodoro and Timer: their state and scheduler for the vault.
+        organize::init(cx);
+        feeds::store::init(cx);
+        editor::init(cx);
+        drawing::init(cx);
+        code::init(cx);
+        terminal::init(cx);
+        // The menus again, now that every key is bound: AppKit takes each
+        // item's shortcut from the keymap as the menus are installed (View →
+        // Zen Mode's ⌃⌘Z).
+        appearance::install_menus(cx);
+        if background {
+            cx.set_activation_policy(ActivationPolicy::Accessory);
+        }
+        // The browser engine's work runs on gpui's main thread (`browser_engine`).
+        // Its profile is `<support>/engine` (a verification run's: inside its
+        // temporary profile).
+        let engine_root = if capture_path.is_some() { cache_root.join("engine") } else { cache_root.clone() };
+        // Without the engine (no NotolibraEngine.framework) the app still
+        // runs; browser panes stay empty.
+        if let Err(error) = browser_engine::initialize(host_options, &engine_root, cx) {
+            log::error!("browser engine: {error:#}");
+        }
+        vault_index::release();
+        // Code files save, and language servers stop, when the app quits.
+        cx.on_app_quit(|cx| {
+            let _ = code::service::flush_all(cx);
+            code::service::dispose(cx);
+            // Visits waiting to be written.
+            browsing::flush();
+            async {}
+        })
+        .detach();
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1400.), px(860.)),
+                cx,
+            ))),
+            focus: !background,
+            // The tab rows share the titlebar, as the Electron app's
+            // `titleBarStyle: 'hiddenInset'` window does (`workspace`'s ribbon
+            // and header insets make room for the controls).
+            titlebar: Some(TitlebarOptions {
+                title: Some("Notolibra (native prototype)".into()),
+                appears_transparent: std::env::var_os("NOTOLIBRA_OPAQUE_TITLEBAR").is_none(),
+                traffic_light_position: Some(point(px(workspace::TRAFFIC_LIGHTS.0), px(workspace::TRAFFIC_LIGHTS.1))),
+            }),
+            // Tabs in the titlebar take their own presses; only its empty
+            // space moves the window (`workspace::render::titlebar_press`).
+            app_owns_titlebar_drag: std::env::var_os("NOTOLIBRA_OPAQUE_TITLEBAR").is_none(),
+            // An inactive window draws at most 30 frames a second; the pane
+            // checks' hidden window is never active, and they measure every
+            // frame of their motion (`workspace::check`).
+            inactive_frame_interval: if std::env::var_os("NOTOLIBRA_PANES_TEST").is_some() || std::env::var_os("NOTOLIBRA_GRAPH_TEST").is_some() || std::env::var_os("NOTOLIBRA_DRAWING_TEST").is_some()
+                || std::env::var_os("NOTOLIBRA_ARTBOARD_TEST").is_some()
+                || std::env::var_os("NOTOLIBRA_LIBRARY_TEST").is_some()
+            {
+                None
+            } else {
+                WindowOptions::default().inactive_frame_interval
+            },
+            ..Default::default()
+        };
+        // Tabs, groups and splits (`workspace`). Each vault's layout is saved
+        // under the profile: verification runs keep theirs in the temporary
+        // one (or `NOTOLIBRA_LAYOUT_DIR`), never beside a real layout.
+        let layout_dir = std::env::var_os("NOTOLIBRA_LAYOUT_DIR").map(PathBuf::from).unwrap_or_else(|| support_dir.join("workspaces"));
+        let (window, workspace) = gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| workspace::PaneWorkspace::new(vault.clone(), &layout_dir, &url, window, cx))
+        })
+        .expect("open the main window");
+        if let Some(message) = launch_message.take() {
+            workspace.update(cx, |workspace, cx| workspace.show_status(message, cx));
+        }
+        // File → Open Vault… and Settings' Change… button. Deferred: the
+        // action can arrive while the window is being updated.
+        let vault_workspace = workspace.downgrade();
+        cx.on_action(move |_: &appearance::OpenVault, cx| {
+            let workspace = vault_workspace.clone();
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    if let Some(workspace) = workspace.upgrade() {
+                        workspace.update(cx, |workspace, cx| workspace.choose_vault(window, cx));
+                    }
+                });
+            });
+        });
+        // ⌃⌥Q, ⌃⌥E and ⌃1–⌃9 when the window's dispatch doesn't reach the
+        // workspace (focus on a view it no longer draws; `workspace::spaces`).
+        workspace::install_workspace_keys(workspace.downgrade(), window.into(), cx);
+        // View → Zen Mode when the window's own dispatch doesn't reach the
+        // workspace (focus outside it, or no key window).
+        let zen_workspace = workspace.downgrade();
+        cx.on_action(move |_: &workspace::ToggleZenMode, cx| {
+            let workspace = zen_workspace.clone();
+            cx.defer(move |cx| {
+                if let Some(workspace) = workspace.upgrade() {
+                    workspace.update(cx, |workspace, cx| workspace.set_zen_mode(!workspace.zen_mode(), cx));
+                }
+            });
+        });
+        if background {
+            let _ = window.update(cx, |_, window, _| capture::move_offscreen(window));
+        }
+        if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_MATH_TEST").is_some()
+        {
+            // Math rendering check: see capture::math_test.
+            let workspace_window = window.into();
+            cx.spawn(async move |cx| {
+                capture::math_test(workspace_window, path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_EXPLORER_TEST").is_some()
+        {
+            // File explorer check: see explorer::test.
+            let (notes, files) = (workspace.read(cx).first_note().expect("a note pane"), workspace.read(cx).first_files().expect("a Files pane"));
+            let panes = workspace.clone();
+            cx.spawn(async move |cx| {
+                explorer::test::run(notes, files, panes, window.into(), &path, cx).await;
+                let _ = std::fs::remove_dir_all(explorer::test::scratch_dir());
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_EDITOR_TEST").is_some()
+        {
+            let notes = workspace.read(cx).first_note().expect("a note pane");
+            let browser = workspace.read(cx).first_browser();
+            cx.spawn(async move |cx| {
+                if std::env::var_os("NOTOLIBRA_PROPERTIES_TEST").is_some() {
+                    capture::properties_test(notes, window, &path, cx).await;
+                } else if std::env::var_os("NOTOLIBRA_SETTINGS_TEST").is_some() {
+                    capture::settings_test(notes, browser, window, &path, cx).await;
+                } else if std::env::var_os("NOTOLIBRA_THEME_TEST").is_some() {
+                    capture::theme_test(notes, window, &path, cx).await;
+                } else if std::env::var_os("NOTOLIBRA_MENTIONS_TEST").is_some() {
+                    capture::mentions_test(notes, window, &path, cx).await;
+                } else if std::env::var_os("NOTOLIBRA_EDITOR_LATENCY").is_some() {
+                    capture::editor_latency(notes, window, &path, cx).await;
+                } else {
+                    let editor = cx.update(|cx| notes.read(cx).editor());
+                    capture::editor_test(editor, window, &path, cx).await;
+                }
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && vault_test.is_some()
+        {
+            // Vault switching checks: see workspace::vault_check.
+            cx.spawn(async move |cx| {
+                workspace::vault_check::run(workspace, window, &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_PDF_TEST").is_some()
+        {
+            // The PDF pane: see pdf::check.
+            cx.spawn(async move |cx| {
+                pdf::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_CODE_TEST").is_some()
+        {
+            // The Code applet: see code::check.
+            cx.spawn(async move |cx| {
+                code::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_TERMINAL_TEST").is_some()
+        {
+            // The Terminal applet: see terminal::check.
+            cx.spawn(async move |cx| {
+                terminal::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_DRAWING_TEST").is_some()
+        {
+            // The Drawing applet: see drawing::check.
+            cx.spawn(async move |cx| {
+                drawing::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_GRAPH_TEST").is_some()
+        {
+            // The Vault graph: see graph::check.
+            cx.spawn(async move |cx| {
+                graph::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_FEEDS_TEST").is_some()
+        {
+            // The Feeds applet: see feeds::check.
+            cx.spawn(async move |cx| {
+                feeds::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some()
+        {
+            // The Piano applet: see piano::check.
+            cx.spawn(async move |cx| {
+                piano::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_ORGANIZE_TEST").is_some()
+        {
+            // The Organize applets: see organize::check.
+            cx.spawn(async move |cx| {
+                organize::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_BROWSING_TEST").is_some()
+        {
+            // History, bookmarks and importing: see browsing::check.
+            cx.spawn(async move |cx| {
+                browsing::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_RIBBON_TEST").is_some()
+        {
+            // The ribbon and Settings → Ribbon: see workspace::ribbon::check.
+            cx.spawn(async move |cx| {
+                workspace::ribbon::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_LAUNCHER_TEST").is_some()
+        {
+            // The launcher and note creation: see workspace::launcher_check.
+            cx.spawn(async move |cx| {
+                workspace::launcher_check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_INDEX_TEST").is_some()
+        {
+            // The vault index: see index_check.
+            cx.spawn(async move |cx| {
+                index_check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_TOOLS_TEST").is_some()
+        {
+            // The navigation tools: see tools::check.
+            cx.spawn(async move |cx| {
+                tools::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_EPUB_TEST").is_some()
+        {
+            // The EPUB reader: see epub::check.
+            cx.spawn(async move |cx| {
+                epub::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_PANES_TEST").is_some()
+        {
+            // Pane workspace checks: see workspace::check.
+            cx.spawn(async move |cx| {
+                workspace::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && cfg!(target_os = "macos")
+            && std::env::var_os("NOTOLIBRA_ZEN_TEST").is_some()
+        {
+            // Zen mode: see zen_check.
+            #[cfg(target_os = "macos")]
+            cx.spawn(async move |cx| {
+                zen_check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+            #[cfg(not(target_os = "macos"))]
+            let _ = path;
+        } else if let Some(path) = capture_path.clone()
+            && cfg!(target_os = "macos")
+            && std::env::var_os("NOTOLIBRA_ARTBOARD_TEST").is_some()
+        {
+            // The Artboard: see artboard::check.
+            #[cfg(target_os = "macos")]
+            cx.spawn(async move |cx| {
+                artboard::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+            #[cfg(not(target_os = "macos"))]
+            let _ = path;
+        } else if let Some(path) = capture_path.clone()
+            && cfg!(target_os = "macos")
+            && std::env::var_os("NOTOLIBRA_LIBRARY_TEST").is_some()
+        {
+            // The Library: see library::check.
+            #[cfg(target_os = "macos")]
+            cx.spawn(async move |cx| {
+                library::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+            #[cfg(not(target_os = "macos"))]
+            let _ = path;
+        } else if let Some(path) = capture_path.clone()
+            && cfg!(target_os = "macos")
+            && std::env::var_os("NOTOLIBRA_IMAGES_TEST").is_some()
+        {
+            // The image painter: see images::check.
+            #[cfg(target_os = "macos")]
+            cx.spawn(async move |cx| {
+                images::check::run(&path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+            #[cfg(not(target_os = "macos"))]
+            let _ = path;
+        } else if capture_path.is_some()
+            && cfg!(target_os = "macos")
+            && std::env::var_os("NOTOLIBRA_WINDOW_TEST").is_some()
+        {
+            // Resizing and zooming the window: see window_check.
+            #[cfg(target_os = "macos")]
+            cx.spawn(async move |cx| {
+                window_check::run(workspace, window.into(), cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone() {
+            let browser = workspace.read(cx).first_browser().expect("a browser pane");
+            cx.spawn(async move |cx| {
+                capture::after_page_load(browser, window, path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        }
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+    });
+    Ok(())
+}
+
+/// A scratch copy of the demo vault for a verification run (its notes, not
+/// its subfolders' attachments beyond the first level), under the temporary
+/// folder; empty apart from a welcome note when there's no demo vault.
+fn capture_scratch_vault() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("notolibra-capture-vault-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let demo = default_vault();
+    let mut copied = false;
+    if demo.ends_with("demo-vault")
+        && let Ok(entries) = std::fs::read_dir(&demo)
+    {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) && std::fs::copy(entry.path(), dir.join(entry.file_name())).is_ok() {
+                copied = true;
+            }
+        }
+    }
+    if !copied {
+        let _ = std::fs::write(dir.join("Welcome.md"), "# Welcome\n");
+    }
+    dir
+}
+
+fn default_vault() -> PathBuf {
+    // The demo vault next to the workspace (native/demo-vault), found from the executable or cwd.
+    let candidates = [
+        std::env::current_dir()
+            .ok()
+            .map(|dir| dir.join("demo-vault")),
+        std::env::current_exe().ok().and_then(|exe| {
+            exe.ancestors()
+                .find(|dir| dir.join("demo-vault").is_dir())
+                .map(|dir| dir.join("demo-vault"))
+        }),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|dir| dir.is_dir())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Removes test profiles and vaults left by verification runs that have
+/// exited (`notolibra-native-test-profile-<pid>`, `notolibra-editor-test-<pid>`,
+/// `notolibra-explorer-test-<pid>`).
+fn remove_stale_test_dirs() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let pid = ["notolibra-native-test-profile-", "notolibra-editor-test-", "notolibra-explorer-test-", "notolibra-panes-test-", "notolibra-vault-test-", "notolibra-dark-test-", "notolibra-launcher-test-", "notolibra-epub-test-", "notolibra-pdf-test-", "notolibra-tools-test-", "notolibra-code-test-", "notolibra-terminal-test-", "notolibra-graph-test-", "notolibra-capture-vault-", "notolibra-browsing-test-", "notolibra-import-home-", "notolibra-web-pdf-"]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix))
+            .and_then(|pid| pid.parse::<i32>().ok());
+        // SAFETY: signal 0 only checks that the process exists.
+        if let Some(pid) = pid
+            && unsafe { libc::kill(pid, 0) } != 0
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn dirs_cache_root() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    // The browser engine's profile. (CEF's, until October 18, 2026, was
+    // `…/cef` beside it; it is left as it was.)
+    home.join("Library/Application Support/Notolibra Native Prototype/engine")
+}

@@ -1,0 +1,638 @@
+//! `NOTOLIBRA_ENGINE_UI_TEST=1`: the browser engine's interface surfaces,
+//! raised by local test pages and answered through gpui, in a hidden window
+//! (docs/research/browser-engine/plan.md, Phase 1's `NOTOLIBRA_ENGINE_UI_TEST`).
+//!
+//! Run it with `NOTOLIBRA_DOWNLOAD_DIR` a scratch folder and
+//! `NOTOLIBRA_TEST_FILE_CHOOSER` a scratch file to "choose".
+//! Clicks and keys are real AppKit events posted to the window, so dialogs
+//! and menus are answered through gpui's own input handling. Logs
+//! `engine-ui: PASS`/`FAIL` lines and a summary; pictures go beside the
+//! `NOTOLIBRA_CAPTURE` path.
+
+use crate::browser_pane::BrowserPane;
+use crate::capture::mac;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::*;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+struct Check {
+    passed: Vec<String>,
+    failed: Vec<String>,
+}
+
+impl Check {
+    fn expect(&mut self, name: &str, ok: bool, detail: impl std::fmt::Display) {
+        if ok {
+            log::info!("engine-ui: PASS {name}: {detail}");
+            self.passed.push(name.to_owned());
+        } else {
+            log::error!("engine-ui: FAIL {name}: {detail}");
+            self.failed.push(name.to_owned());
+        }
+    }
+}
+
+/// A 1x1 red PNG, the favicon page's icon.
+const ICON_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
+    0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
+    0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
+    0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+const DOWNLOAD_BODY: &str = "notolibra download check\n";
+
+fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
+    let html = |body: &str| format!("<!doctype html><meta charset=utf-8><style>body{{margin:0;font:18px sans-serif}}</style>{body}");
+    match path {
+        "/link" => ("200 OK", html("<title>link</title><a id=a href=/target style='position:absolute;left:40px;top:40px;width:240px;height:80px;display:block;background:#ddf'>a link</a>"), vec![]),
+        "/select" => ("200 OK", html("<title>select</title><select id=s style='position:absolute;left:40px;top:40px;width:200px;height:36px;font-size:18px' onchange=\"document.title='select:'+this.value\"><option>alpha<option>beta<optgroup label=more><option>gamma</optgroup></select><p style='position:absolute;top:200px;left:40px'>Right-click anywhere</p>"), vec![]),
+        "/auth" => ("401 Unauthorized", html("<title>needs sign-in</title>"), vec![("WWW-Authenticate", "Basic realm=\"Notolibra check\"".into())]),
+        "/file" => ("200 OK", html("<title>file</title><input id=f type=file style='position:absolute;left:40px;top:40px;width:300px;height:40px' onchange=\"document.title='file:'+this.files[0].name+':'+this.files[0].size\">"), vec![]),
+        "/download" => ("200 OK", html("<title>download</title><a href=/data.txt download style='position:absolute;left:40px;top:40px;width:240px;height:60px;display:block;background:#dfd'>download</a>"), vec![]),
+        "/data.txt" => ("200 OK", DOWNLOAD_BODY.into(), vec![("Content-Type", "text/plain".into()), ("Content-Disposition", "attachment; filename=\"check data.txt\"".into())]),
+        "/popup" => ("200 OK", html("<title>popup</title><button style='position:absolute;left:40px;top:40px;width:240px;height:60px' onclick=\"window.open('/target','_blank')\">open</button>"), vec![]),
+        "/favicon" => ("200 OK", html("<title>favicon</title><link rel=icon href=/icon.png><p>icon</p>"), vec![]),
+        "/icon.png" => ("200 OK", String::new(), vec![("Content-Type", "image/png".into())]),
+        "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
+        // A page on 127.0.0.1 holding a frame from localhost, another site,
+        // so it renders in another process (site isolation). The frame
+        // posts what happens in it; the page shows it as its title.
+        "/frame" => ("200 OK", html("<title>frame</title><script>addEventListener('message', e => document.title = e.data); document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:40px;top:40px;width:400px;height:300px;border:0;outline:1px solid #888\"></iframe>')</script>"), vec![]),
+        "/inner" => ("200 OK", html("<title>inner</title><style>body{height:1500px}</style>\
+            <button style='position:absolute;left:0;top:0;width:200px;height:80px;cursor:pointer' onclick=\"parent.postMessage('frame-click:' + event.detail, '*')\">click</button>\
+            <input id=i style='position:absolute;left:0;top:100px;width:200px;height:40px;font-size:20px' oninput=\"parent.postMessage('frame-value:' + this.value, '*')\">\
+            <script>addEventListener('scroll', () => parent.postMessage('frame-scroll:' + (scrollY > 0), '*')); parent.postMessage('frame-ready', '*')</script>"), vec![]),
+        // A range input over a cross-site frame (as a player's volume
+        // slider lies over its extensions' frame).
+        "/range" => ("200 OK", html("<title>range</title><script>document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:0;top:0;width:600px;height:200px;border:0\"></iframe>')</script>\
+            <input id=r type=range min=0 max=100 value=50 style='position:absolute;left:40px;top:40px;width:400px;height:30px;margin:0' oninput=\"document.title = 'range:' + this.value\">"), vec![]),
+        // Text, a link and a button; the page's drags and the click show
+        // in its title.
+        "/drag" => ("200 OK", html("<title>drag</title><p id=t style='position:absolute;left:40px;top:40px;margin:0;font-size:24px'>select this text and drag it</p>\
+            <a id=a href=/target style='position:absolute;left:40px;top:120px;width:200px;height:40px;display:block;background:#ddf'>a link</a>\
+            <button id=b style='position:absolute;left:40px;top:200px;width:200px;height:50px'>after</button>\
+            <script>const seen = []; const note = s => { seen.push(s); document.title = 'drag:' + seen.join(',') }; addEventListener('mousedown', e => note('down-' + (e.target.id || e.target.nodeName)));\
+            addEventListener('dragstart', e => note('start-' + (e.target.id || e.target.nodeName))); addEventListener('dragend', e => note('end-' + e.dataTransfer.dropEffect));\
+            a.onclick = e => e.preventDefault(); b.onclick = () => note('click')</script>"), vec![]),
+        "/ime" => ("200 OK", html("<title>ime</title><input id=i autofocus style='position:absolute;left:40px;top:40px;width:300px;height:40px;font-size:20px' oninput=\"document.title='value:'+this.value\">"), vec![]),
+        _ => ("200 OK", html("<title>target</title><p>target page</p>"), vec![]),
+    }
+}
+
+/// Serves the test pages on a local port.
+fn serve() -> Option<u16> {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut request = [0u8; 8192];
+                let n = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                // user:pw
+                let signed_in = request.lines().any(|line| line.eq_ignore_ascii_case("authorization: basic dXNlcjpwdw=="));
+                let (status, body, headers) = if target == "/auth" && signed_in {
+                    ("200 OK", "<!doctype html><title>auth ok</title>".to_owned(), vec![])
+                } else {
+                    page(&target)
+                };
+                let body: Vec<u8> = if target == "/icon.png" { ICON_PNG.to_vec() } else { body.into_bytes() };
+                let mut head = format!("HTTP/1.1 {status}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+                if !headers.iter().any(|(name, _)| *name == "Content-Type") {
+                    head.push_str("Content-Type: text/html\r\n");
+                }
+                for (name, value) in headers {
+                    head.push_str(&format!("{name}: {value}\r\n"));
+                }
+                head.push_str("\r\n");
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            });
+        }
+    });
+    Some(port)
+}
+
+/// `NOTOLIBRA_ENGINE_UI_TEST=twitch`: Twitch's front page plays its live
+/// stream in the pane, muted: the video's time advances, frames decode and
+/// no media error (stock Chromium builds have no H.264 or AAC: error #4000).
+async fn twitch(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
+    let executor = cx.background_executor().clone();
+    let timer = |ms| executor.timer(Duration::from_millis(ms));
+    let state = cx.update(|cx| browser.read(cx).page_state());
+    cx.update(|cx| browser.read(cx).navigate("https://www.twitch.tv/"));
+    const PROBE: &str = "(() => { const v = [...document.querySelectorAll('video')].find(v => v.readyState > 0) || document.querySelector('video'); \
+        if (!v) { document.title = 'twitch: no video'; return; } v.muted = true; if (v.paused) v.play().catch(() => {}); \
+        const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; \
+        document.title = 'twitch: time ' + v.currentTime.toFixed(1) + ' frames ' + (q ? q.totalVideoFrames : -1) + ' error ' + (v.error ? v.error.code : 0) + ' size ' + v.videoWidth + 'x' + v.videoHeight; })()";
+    let started = Instant::now();
+    let mut first: Option<(f64, i64)> = None;
+    let mut last = String::new();
+    while started.elapsed() < Duration::from_secs(45) {
+        timer(2000).await;
+        cx.update(|cx| browser.read(cx).run_script(PROBE));
+        timer(300).await;
+        last = state.lock().unwrap().title.clone();
+        log::info!("engine-ui: {last}");
+        let numbers: Vec<f64> = last.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        if let [time, frames, ..] = numbers[..] {
+            match first {
+                None if time > 0. => first = Some((time, frames as i64)),
+                Some((t0, _)) if time - t0 >= 10. => break,
+                _ => {}
+            }
+        }
+    }
+    let numbers: Vec<f64> = last.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+    let played = match (first, &numbers[..]) {
+        (Some((t0, f0)), [time, frames, error, ..]) => (time - t0, *frames as i64 - f0, *error as i64),
+        _ => (0., 0, -1),
+    };
+    let ok = played.0 >= 10. && played.1 > 100 && played.2 == 0;
+    if ok {
+        log::info!("engine-ui: PASS Twitch plays: {:.1} s and {} frames in the pane, no media error ({last})", played.0, played.1);
+    } else {
+        log::error!("engine-ui: FAIL Twitch plays: {played:?} ({last})");
+    }
+    if let Some(ns) = mac::ns_window_of(window, cx) {
+        mac::draw_frame(ns);
+        let file = path.with_file_name(format!("{}-twitch.png", path.file_stem().unwrap_or_default().to_string_lossy()));
+        let _ = mac::save_window_png(ns, &file);
+    }
+}
+
+pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
+    if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("twitch") {
+        twitch(browser, window, path, cx).await;
+        return;
+    }
+    let executor = cx.background_executor().clone();
+    let timer = |ms| executor.timer(Duration::from_millis(ms));
+    let mut check = Check { passed: Vec::new(), failed: Vec::new() };
+    let Some(port) = serve() else {
+        log::error!("engine-ui: cannot start the test server");
+        return;
+    };
+    let base = format!("http://127.0.0.1:{port}");
+    let Some(ns) = window.update(cx, |_, window, _| mac::ns_window(window).map(|w| w as usize)).ok().flatten() else {
+        return;
+    };
+    let ns = ns as *mut objc2::runtime::AnyObject;
+    let state = cx.update(|cx| browser.read(cx).page_state());
+    let draw = || mac::draw_frame(ns);
+    let picture = |name: &str| {
+        mac::draw_frame(ns);
+        let file = path.with_file_name(format!("{}-{name}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
+        match mac::save_window_png(ns, &file) {
+            Ok(()) => log::info!("engine-ui: saved {}", file.display()),
+            Err(error) => log::error!("engine-ui: cannot save {}: {error:#}", file.display()),
+        }
+    };
+    let title = || state.lock().unwrap().title.clone();
+
+    // Waits up to `ms` for `done`, drawing as it goes.
+    macro_rules! wait_for {
+        ($ms:expr, $done:expr) => {{
+            let started = Instant::now();
+            loop {
+                draw();
+                if $done {
+                    break true;
+                }
+                if started.elapsed() > Duration::from_millis($ms) {
+                    break false;
+                }
+                timer(20).await;
+            }
+        }};
+    }
+    // Loads a test page and waits for its title.
+    macro_rules! load {
+        ($path:expr, $title:expr) => {{
+            let url = format!("{base}{}", $path);
+            cx.update(|cx| browser.read(cx).navigate(&url));
+            let loaded = wait_for!(8000, title() == $title && !state.lock().unwrap().loading);
+            // Chromium holds input for a new page until its first frame is
+            // shown: wait for that before clicking.
+            let _ = wait_for!(2000, state.lock().unwrap().painted);
+            timer(250).await;
+            loaded
+        }};
+    }
+    // A point in the page, in window coordinates.
+    let origin = cx.update(|cx| browser.read(cx).page_origin()).unwrap_or((0., 0.));
+    let at = |x: f32, y: f32| ((origin.0 + x) as f64, (origin.1 + y) as f64);
+    let click = |x: f32, y: f32| {
+        let (x, y) = at(x, y);
+        mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+        mac::send_mouse(ns, mac::MouseKind::Down, x, y);
+        mac::send_mouse(ns, mac::MouseKind::Up, x, y);
+    };
+
+    // 1. Cursors: a link's hand.
+    load!("/link", "link");
+    let (x, y) = at(120., 80.);
+    mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+    let hand = wait_for!(3000, state.lock().unwrap().cursor == Some(CursorStyle::PointingHand));
+    check.expect("cursor over a link", hand, format!("{:?}", state.lock().unwrap().cursor));
+    let (x, y) = at(120., 300.);
+    mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+    let arrow = wait_for!(3000, state.lock().unwrap().cursor == Some(CursorStyle::Arrow));
+    check.expect("cursor off the link", arrow, format!("{:?}", state.lock().unwrap().cursor));
+
+    // 2. <select> as data: a gpui menu, chosen with the keyboard.
+    load!("/select", "select");
+    click(100., 58.);
+    let open = wait_for!(3000, cx.update(|cx| browser.read(cx).requests_for_test().1));
+    check.expect("<select> opens a gpui menu", open, format!("{:?}", cx.update(|cx| browser.read(cx).requests_for_test())));
+    if open {
+        // Keys go to the menu once it has focus.
+        let focused = wait_for!(2000, window
+            .update(cx, |_, window, cx| browser.read(cx).page_menu_for_test().is_some_and(|menu| menu.focus_handle(cx).is_focused(window)))
+            .unwrap_or(false));
+        log::info!("engine-ui: <select> menu focused: {focused}");
+        timer(200).await;
+        picture("select");
+        // A click on "beta", the menu's second row (rows are 26 points,
+        // starting 4 below the select's bottom edge at 76), through gpui's
+        // dispatch: synthetic AppKit clicks in the hidden window land on the
+        // page's native surface, not gpui's overlay (README, Settings check).
+        let (x, y) = at(100., 119.);
+        let position = point(px(x as f32), px(y as f32));
+        for input in [
+            PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
+            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1 }),
+        ] {
+            let _ = window.update(cx, |_, window, cx| {
+                window.dispatch_event(input, cx);
+            });
+            draw();
+            timer(50).await;
+        }
+        let chosen = wait_for!(3000, title().starts_with("select:"));
+        if !chosen {
+            log::info!("engine-ui: <select> not answered; menu still open: {:?}", cx.update(|cx| browser.read(cx).requests_for_test()));
+        }
+        check.expect("<select> answered from the menu", chosen && title() == "select:beta", title());
+    }
+
+    // 3. The context menu: data, drawn by gpui; Escape declines it.
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        let input = |kind| crate::browser_engine::MouseInput {
+            kind,
+            x: 300.,
+            y: 300.,
+            button: MouseButton::Right,
+            pressed: None,
+            click_count: 1,
+            modifiers: Modifiers::default(),
+        };
+        page.send_mouse(&input(crate::browser_engine::MouseKind::Down));
+        page.send_mouse(&input(crate::browser_engine::MouseKind::Up));
+    }
+    let open = wait_for!(3000, cx.update(|cx| browser.read(cx).requests_for_test().1));
+    check.expect("context menu drawn by gpui", open, format!("{:?}", cx.update(|cx| browser.read(cx).requests_for_test())));
+    if open {
+        timer(200).await;
+        picture("context-menu");
+        mac::post_key_with(ns, 53, "\u{1b}", 0);
+        let closed = wait_for!(2000, !cx.update(|cx| browser.read(cx).requests_for_test().1));
+        check.expect("Escape closes the context menu", closed, "");
+    }
+
+    // 3b. The toolbar's ⋯ menu draws over the page (gpui's overlays are
+    // above the page's surface), and Escape closes it. Until October 18,
+    // 2026 the menu carried "Test page alert" and "This menu draws over the
+    // page" for checking these by hand; the alert is 4b.
+    match cx.update(|cx| (browser.read(cx).more_button_for_test(), browser.read(cx).page_bounds_for_test())) {
+        (Some(more), Some(page)) => {
+            let viewport = window.update(cx, |_, window, _| window.viewport_size()).unwrap_or_default();
+            // Under the menu's first row, over the page.
+            let probe = point(more.right() - px(60.), more.bottom() + px(30.));
+            let sample = || {
+                let (pixels, width, height) = crate::edges_check::window_pixels(ns)?;
+                let scale = width as f32 / f32::from(viewport.width);
+                let (x, y) = (((f32::from(probe.x) * scale) as usize).min(width - 1), ((f32::from(probe.y) * scale) as usize).min(height - 1));
+                let i = (y * width + x) * 4;
+                Some([pixels[i], pixels[i + 1], pixels[i + 2]])
+            };
+            draw();
+            let before = sample();
+            let center = more.center();
+            mac::send_mouse(ns, mac::MouseKind::Moved, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
+            mac::send_mouse(ns, mac::MouseKind::Down, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
+            mac::send_mouse(ns, mac::MouseKind::Up, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
+            let shown = wait_for!(2000, { timer(30).await; sample() != before });
+            picture("more-menu");
+            check.expect(
+                "the toolbar's ⋯ menu draws over the page",
+                page.contains(&probe) && shown,
+                format!("at {probe:?} (page {page:?}): {before:?} -> {:?}", sample()),
+            );
+            // The menu takes focus as it first draws.
+            for _ in 0..10 {
+                draw();
+                timer(30).await;
+            }
+            mac::post_key_with(ns, 53, "\u{1b}", 0);
+            let closed = wait_for!(2000, { timer(30).await; sample() == before });
+            if !closed {
+                picture("more-menu-escape");
+            }
+            check.expect("Escape closes the ⋯ menu", closed, format!("{:?}", sample()));
+        }
+        other => check.expect("the toolbar's ⋯ menu draws over the page", false, format!("not laid out: {other:?}")),
+    }
+
+    // 4. A JavaScript confirm, answered with Return through gpui's dialog
+    // (not the dialog's handler: the Phase 0 caveat).
+    cx.update(|cx| browser.read(cx).run_script("setTimeout(() => document.title = 'confirm:' + confirm('Proceed?'), 10)"));
+    let shown = wait_for!(3000, cx.update(|cx| window.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false)));
+    check.expect("confirm() drawn by gpui", shown, "");
+    if shown {
+        timer(200).await;
+        picture("confirm");
+        mac::post_key_with(ns, 36, "\r", 0);
+        let answered = wait_for!(3000, title().starts_with("confirm:"));
+        check.expect("confirm() answered through gpui", answered && title() == "confirm:true", title());
+    }
+
+    // 4b. A JavaScript alert, drawn by gpui and dismissed with Return.
+    cx.update(|cx| browser.read(cx).run_script("setTimeout(() => { alert('A page dialog, drawn by GPUI'); document.title = 'alert:done' }, 10)"));
+    let shown = wait_for!(3000, cx.update(|cx| window.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false)));
+    check.expect("alert() drawn by gpui", shown, "");
+    if shown {
+        timer(200).await;
+        picture("alert");
+        mac::post_key_with(ns, 36, "\r", 0);
+        let answered = wait_for!(3000, title() == "alert:done");
+        check.expect("alert() dismissed through gpui", answered, title());
+    }
+
+    // 5. A permission prompt: Allow.
+    cx.update(|cx| browser.read(cx).run_script("Notification.requestPermission().then(r => document.title = 'permission:' + r)"));
+    let shown = wait_for!(3000, cx.update(|cx| browser.read(cx).request_dialog_shown_for_test()));
+    check.expect("permission prompt drawn by gpui", shown, "");
+    if shown {
+        timer(200).await;
+        picture("permission");
+        mac::post_key_with(ns, 36, "\r", 0);
+        let answered = wait_for!(3000, title().starts_with("permission:"));
+        check.expect("permission granted through gpui", answered && title() == "permission:granted", title());
+    }
+
+    // 6. HTTP sign-in: user name, Tab, password, Return.
+    let url = format!("{base}/auth");
+    cx.update(|cx| browser.read(cx).navigate(&url));
+    let shown = wait_for!(5000, cx.update(|cx| browser.read(cx).request_dialog_shown_for_test()));
+    check.expect("HTTP sign-in drawn by gpui", shown, "");
+    if shown {
+        timer(300).await;
+        for (code, text) in [(32u16, "u"), (1, "s"), (14, "e"), (15, "r")] {
+            mac::post_key_with(ns, code, text, 0);
+        }
+        mac::post_key_with(ns, 48, "\t", 0);
+        for (code, text) in [(35u16, "p"), (13, "w")] {
+            mac::post_key_with(ns, code, text, 0);
+        }
+        picture("auth");
+        mac::post_key_with(ns, 36, "\r", 0);
+        let signed_in = wait_for!(5000, title() == "auth ok");
+        check.expect("signed in with the typed credentials", signed_in, title());
+    }
+
+    // 7. Files: <input type=file> answered by NOTOLIBRA_TEST_FILE_CHOOSER.
+    load!("/file", "file");
+    click(120., 60.);
+    let chosen = wait_for!(4000, title().starts_with("file:"));
+    let expected = std::env::var("NOTOLIBRA_TEST_FILE_CHOOSER").ok().and_then(|p| {
+        let path = std::path::PathBuf::from(p);
+        Some(format!("file:{}:{}", path.file_name()?.to_string_lossy(), std::fs::metadata(&path).ok()?.len()))
+    });
+    if !chosen {
+        let dialog = cx.update(|cx| window.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false));
+        log::info!("engine-ui: file chooser not answered; pending {:?}, a dialog open: {dialog}", cx.update(|cx| browser.read(cx).requests_for_test()));
+        picture("file-chooser-stuck");
+    }
+    check.expect("file chooser answered", chosen && Some(title()) == expected, format!("{} (expected {expected:?})", title()));
+
+    // 8. Downloads: saved into the downloads folder.
+    load!("/download", "download");
+    click(120., 60.);
+    let done = wait_for!(8000, state.lock().unwrap().downloads.iter().any(|d| d.state == crate::browser_engine::DownloadState::Complete));
+    let saved = state.lock().unwrap().downloads.first().map(|d| d.path.clone());
+    let content = saved.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+    check.expect("download saved", done && content.as_deref() == Some(DOWNLOAD_BODY), format!("{saved:?}: {content:?}"));
+
+    // 9. New windows load in the pane.
+    load!("/popup", "popup");
+    click(120., 60.);
+    let followed = wait_for!(5000, title() == "target");
+    check.expect("window.open loads in the pane", followed, title());
+
+    // 10. The page's icon.
+    load!("/favicon", "favicon");
+    let icon = wait_for!(5000, state.lock().unwrap().favicon.is_some());
+    check.expect("favicon arrives", icon, format!("{} bytes", state.lock().unwrap().favicon.as_ref().map_or(0, |f| f.len())));
+
+    // 11. Input methods: compose にほん, commit 日本, then type "a" plainly.
+    load!("/ime", "ime");
+    click(120., 60.);
+    let _ = window.update(cx, |_, window, cx| browser.read(cx).page_focus_for_test().focus(window, cx));
+    let text_input = wait_for!(3000, state.lock().unwrap().text_input);
+    check.expect("text field reports text input", text_input, "");
+    cx.update(|cx| browser.read(cx).run_script("document.title = 'focus:' + document.hasFocus() + ':' + (document.activeElement && document.activeElement.id)"));
+    let _ = wait_for!(2000, title().starts_with("focus:"));
+    log::info!("engine-ui: before composing, {}", title());
+    cx.update(|cx| browser.read(cx).run_script("document.title = 'ime'"));
+    let _ = wait_for!(2000, title() == "ime");
+    let _ = window.update(cx, |_, window, cx| {
+        browser.update(cx, |pane, cx| {
+            use gpui_kit::EntityInputHandler as _;
+            pane.replace_and_mark_text_in_range(None, "に", Some(1..1), window, cx);
+            pane.replace_and_mark_text_in_range(None, "にほ", Some(2..2), window, cx);
+            pane.replace_and_mark_text_in_range(None, "にほん", Some(3..3), window, cx);
+        })
+    });
+    let composing = wait_for!(3000, title() == "value:にほん");
+    check.expect("composition shows in the field", composing, title());
+    let _ = window.update(cx, |_, window, cx| {
+        browser.update(cx, |pane, cx| {
+            use gpui_kit::EntityInputHandler as _;
+            pane.replace_text_in_range(None, "日本", window, cx);
+        })
+    });
+    let committed = wait_for!(3000, title() == "value:日本");
+    check.expect("input method commits 日本", committed, title());
+    picture("ime");
+    mac::post_key_with(ns, 0, "a", 0);
+    let typed = wait_for!(3000, title() == "value:日本a");
+    timer(300).await;
+    check.expect("typing after the input method inserts once", typed && title() == "value:日本a", title());
+
+    // 12b. A certificate error (a public self-signed test page): the warning
+    // is drawn by gpui, and Return goes back to safety.
+    cx.update(|cx| browser.read(cx).navigate("https://self-signed.badssl.com/"));
+    let shown = wait_for!(10000, cx.update(|cx| browser.read(cx).request_dialog_shown_for_test()));
+    check.expect("certificate warning drawn by gpui", shown, state.lock().unwrap().url.clone());
+    if shown {
+        timer(200).await;
+        picture("certificate");
+        mac::post_key_with(ns, 36, "\r", 0);
+        let closed = wait_for!(3000, !cx.update(|cx| browser.read(cx).request_dialog_shown_for_test()));
+        timer(1000).await;
+        // badssl's page has a red background; the refused page is Chromium's error page.
+        cx.update(|cx| browser.read(cx).run_script("document.title = 'cert:' + getComputedStyle(document.body).backgroundColor + ':' + document.body.innerText.slice(0, 40).replace(/\\s+/g, ' ')"));
+        let _ = wait_for!(3000, title().starts_with("cert:"));
+        check.expect("back to safety refuses the page", closed && !title().contains("rgb(255, 0, 0)") && title().starts_with("cert:"), title());
+    }
+
+    // 11b. Find in page and zoom.
+    load!("/find", "find");
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        page.find("apple", true, false);
+    }
+    let found = wait_for!(3000, state.lock().unwrap().find.is_some_and(|(_, count)| count == 3));
+    check.expect("find in page counts matches", found, format!("{:?}", state.lock().unwrap().find));
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        page.find("apple", true, true);
+    }
+    let next = wait_for!(3000, state.lock().unwrap().find.is_some_and(|(ordinal, _)| ordinal == 2));
+    check.expect("find next moves to the second match", next, format!("{:?}", state.lock().unwrap().find));
+    cx.update(|cx| browser.read(cx).run_script("window.__width = innerWidth"));
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        page.stop_finding();
+        page.set_zoom(2.0);
+    }
+    timer(500).await;
+    cx.update(|cx| browser.read(cx).run_script("document.title = 'zoom:' + (window.__width / innerWidth).toFixed(2)"));
+    let zoomed = wait_for!(3000, title().starts_with("zoom:"));
+    let factor = cx.update(|cx| browser.read(cx).page().map(|page| page.zoom()));
+    check.expect("zoom 200% halves the page's width in CSS pixels", zoomed && title() == "zoom:2.00" && factor.is_some_and(|f| (f - 2.0).abs() < 0.01), format!("{} (engine reports {factor:?})", title()));
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        page.set_zoom(1.0);
+    }
+
+    // 11c. Input into a frame from another site, rendered by another
+    // process: pointer, cursor, keys and wheel reach it, routed by the
+    // engine's hit testing as Chromium's own Mac view does. Until October
+    // 18, 2026 every event went to the main frame's widget, so clicks in
+    // cross-site frames (embedded players, sign-in and payment frames) did
+    // nothing (native/README.md, Browser engine → Input).
+    cx.update(|cx| browser.read(cx).navigate(&format!("{base}/frame")));
+    let ready = wait_for!(8000, title() == "frame-ready");
+    let _ = wait_for!(2000, state.lock().unwrap().painted);
+    timer(500).await;
+    check.expect("a cross-site frame loads", ready, title());
+    let (x, y) = at(140., 80.);
+    mac::send_mouse(ns, mac::MouseKind::Moved, x - 5., y - 5.);
+    mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+    let hand = wait_for!(3000, state.lock().unwrap().cursor == Some(CursorStyle::PointingHand));
+    check.expect("cursor over a button in a cross-site frame", hand, format!("{:?}", state.lock().unwrap().cursor));
+    click(140., 80.);
+    let clicked = wait_for!(3000, title() == "frame-click:1");
+    check.expect("a click reaches a cross-site frame", clicked, title());
+    click(140., 160.);
+    timer(300).await;
+    for (code, text) in [(4u16, "h"), (34, "i")] {
+        mac::post_key_with(ns, code, text, 0);
+    }
+    let typed = wait_for!(3000, title() == "frame-value:hi");
+    check.expect("typing reaches a field in a cross-site frame", typed, title());
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        for _ in 0..5 {
+            page.send_wheel(&crate::browser_engine::WheelInput {
+                x: 240.,
+                y: 300.,
+                delta_x: 0.,
+                delta_y: -60.,
+                precise: false,
+                phase: 0,
+                momentum_phase: 0,
+                modifiers: Modifiers::default(),
+            });
+            timer(30).await;
+        }
+    }
+    let scrolled = wait_for!(3000, title() == "frame-scroll:true");
+    check.expect("the wheel scrolls a cross-site frame", scrolled, title());
+    picture("cross-site-frame");
+
+    // 11d. A range input dragged by its thumb, with real AppKit drags paced
+    // as a mouse reports them (a player's volume slider, over its
+    // extensions' cross-site frame).
+    load!("/range", "range");
+    timer(500).await;
+    let value = || title().strip_prefix("range:").and_then(|v| v.parse::<i32>().ok());
+    let mut ends = Vec::new();
+    for (from, to, done) in [(240., 60., 10), (60., 400., 85)] {
+        let (x0, y) = at(from, 55.);
+        mac::send_mouse(ns, mac::MouseKind::Moved, x0, y);
+        mac::send_mouse(ns, mac::MouseKind::Down, x0, y);
+        for step in 1..=8 {
+            timer(16).await;
+            let (x, _) = at(from + (to - from) * step as f32 / 8., 55.);
+            mac::send_mouse(ns, mac::MouseKind::Dragged, x, y);
+        }
+        timer(16).await;
+        let (x1, _) = at(to, 55.);
+        mac::send_mouse(ns, mac::MouseKind::Up, x1, y);
+        let reached = wait_for!(2000, value().is_some_and(|v| if done < 50 { v <= done } else { v >= done }));
+        ends.push((reached, title()));
+    }
+    let (low, after_low) = ends[0].clone();
+    let (high, _) = ends[1].clone();
+    check.expect("a range input follows a drag of its thumb", low && high, format!("{after_low}, then {}", title()));
+
+    // 11e. A page's drags in the hidden window: selected text and a link,
+    // pressed and moved, start the page's drag, but no system drag (the
+    // window server would draw its image on the screen; the engine refuses
+    // it: notolibra/engine/system_drag.h). The page sees each drag end as
+    // cancelled, and takes a click after.
+    load!("/drag", "drag");
+    let watch = crate::capture::screen_guard::watch();
+    cx.update(|cx| browser.read(cx).run_script("getSelection().selectAllChildren(t)"));
+    timer(100).await;
+    // Blink on macOS drags selected text only after a 150 ms hold.
+    for (x, y, hold) in [(100., 55., 250), (120., 140., 16)] {
+        let (x, y) = at(x, y);
+        mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+        mac::send_mouse(ns, mac::MouseKind::Down, x, y);
+        timer(hold).await;
+        for step in 1..=8 {
+            timer(16).await;
+            mac::send_mouse(ns, mac::MouseKind::Dragged, x + step as f64 * 10., y + step as f64 * 4.);
+        }
+        timer(16).await;
+        mac::send_mouse(ns, mac::MouseKind::Up, x + 80., y + 32.);
+        timer(300).await;
+        draw();
+    }
+    let _ = wait_for!(2000, title().matches("end-").count() >= 2);
+    let drags = title();
+    click(140., 225.);
+    let clicked = wait_for!(2000, title().ends_with(",click"));
+    let shown = watch.finish(Duration::from_millis(300), cx).await;
+    check.expect("a page's drags start no system drag in a hidden window", shown.is_ok(), shown.err().unwrap_or_else(|| "nothing on screen".into()));
+    check.expect("the page sees its drags start and end cancelled", drags == "drag:down-t,start-#text,end-none,down-a,start-a,end-none", &drags);
+    check.expect("the page takes a click after its refused drags", clicked, title());
+
+    // 12. The sandbox: every helper process is Seatbelt-sandboxed.
+    let helpers = std::process::Command::new("ps").args(["-ax", "-o", "args="]).output().ok().map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
+    let mine: Vec<&str> = helpers.lines().filter(|line| line.contains("Notolibra Engine Helper") && line.contains(&format!("{}", std::process::id())) || line.contains("Notolibra Engine Helper") && line.contains("--type=renderer")).collect();
+    let renderers: Vec<&&str> = mine.iter().filter(|line| line.contains("--type=renderer")).collect();
+    let sandboxed = renderers.iter().all(|line| line.contains("--seatbelt-client"));
+    check.expect("renderers run sandboxed", !renderers.is_empty() && sandboxed, format!("{} renderers, all with --seatbelt-client: {sandboxed}", renderers.len()));
+
+    log::info!(
+        "engine-ui: {} passed, {} failed ({})",
+        check.passed.len(),
+        check.failed.len(),
+        check.failed.join(", ")
+    );
+}

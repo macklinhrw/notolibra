@@ -1,0 +1,28 @@
+/* Notolibra site fixes: CSS for known sites' own bugs, always applied.
+ *
+ * Injected by `site_styles` at document start into every frame whose host
+ * is a listed site or one of its subdomains, the same way as
+ * letterbox.css, but not behind any setting: each rule here repairs
+ * something the site gets wrong, and is written to change nothing else
+ * that can be seen. A line `/* @site host … *\/` starts a site's rules.
+ * Each rule names the bug, how it was confirmed in stock Chrome, and the
+ * date, so it can be dropped once the site fixes it.
+ */
+
+/* @site twitch.tv */
+/* The player's settings menu is invisible in theatre mode and fullscreen
+ * for signed-out viewers (October 18, 2026). Their "Sign up" footer,
+ * #twilight-sticky-footer-root, shortens the page's main area by its
+ * height; in theatre mode and fullscreen the player covers the whole
+ * viewport, footer included, and its controls bar lies over the footer.
+ * The menu is a Popper popup whose `hide` modifier sees the settings
+ * button as clipped by the shortened main area, so the menu opens at
+ * opacity 0 and every click on the cog toggles an invisible menu. Stock
+ * Chrome 155 does the same (headless, 1356 × 825, sodapoppin's channel);
+ * without the footer the menu shows. The footer is under the player in
+ * those layouts, so taking it out of the layout there changes nothing
+ * visible; the normal layout keeps it. */
+body:has(.channel-root__scroll-area--theatre-mode) #twilight-sticky-footer-root,
+body:has(:fullscreen) #twilight-sticky-footer-root {
+  display: none !important;
+}

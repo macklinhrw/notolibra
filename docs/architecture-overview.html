@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Brain — Architecture Overview</title>
+<style>
+:root {
+  --sb-window: #121214; --sb-sidebar: #18181b; --sb-pane: #1f1f23; --sb-hover: #27272c; --sb-border: #303036;
+  --sb-text: #ececf1; --sb-muted: #a0a0ac; --sb-secondary: #b8b8c2; --sb-accent: #9aafff; --sb-accent-soft: #272f47;
+  --sb-green: #77d49e; --sb-warning: #e3b25b; --sb-danger: #f08d93; --sb-link: #a899cf; --sb-caret: #7dcfff;
+  --sb-cyan: #53dfdd; --sb-note-surface: #0a0b11; --sb-note-text: #dadada; --sb-code: #1b1e2d;
+  --sb-t-r: var(--sb-accent); --sb-t-b: var(--sb-caret); --sb-t-m: var(--sb-link); --sb-t-s: var(--sb-green); --sb-t-p: var(--sb-warning); --sb-t-n: var(--sb-cyan);
+  --sb-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--sb-window); color: var(--sb-text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--sb-accent); }
+code, .mono { font-family: var(--sb-mono); font-size: .88em; }
+code { background: var(--sb-code); padding: 1px 5px; border-radius: 4px; color: #c3ceff; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 0; font-weight: 650; }
+h2 { font-size: 26px; letter-spacing: -.01em; }
+h3 { font-size: 16px; margin-bottom: 8px; }
+p { margin: 0 0 12px; color: var(--sb-secondary); }
+ul { margin: 0; padding-left: 18px; color: var(--sb-secondary); }
+li { margin: 3px 0; }
+strong { color: var(--sb-text); font-weight: 600; }
+
+/* layout */
+.nav { position: fixed; top: 0; left: 0; bottom: 0; width: 220px; background: var(--sb-sidebar); border-right: 1px solid var(--sb-border); padding: 22px 14px; overflow-y: auto; z-index: 10; }
+.nav .brand { font-weight: 700; font-size: 15px; margin: 0 8px 2px; }
+.nav .ver { color: var(--sb-muted); font-size: 12px; margin: 0 8px 18px; }
+.nav a { display: block; color: var(--sb-muted); text-decoration: none; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+.nav a:hover { background: var(--sb-hover); color: var(--sb-text); }
+.nav a.active { color: var(--sb-accent); background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-sidebar)); }
+.nav .num { display: inline-block; width: 22px; color: #66666f; font-variant-numeric: tabular-nums; }
+main { margin-left: 220px; padding: 0 48px 120px; max-width: 1340px; }
+section { padding: 72px 0 8px; border-bottom: 1px solid var(--sb-border); }
+section:last-child { border-bottom: 0; }
+.eyebrow { font: 600 11px/1 var(--sb-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--sb-accent); margin-bottom: 10px; }
+.lede { font-size: 15px; max-width: 820px; margin: 12px 0 28px; }
+.card { background: var(--sb-pane); border: 1px solid var(--sb-border); border-radius: 10px; padding: 18px 20px; }
+.grid { display: grid; gap: 14px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ref { font: 11.5px var(--sb-mono); color: #7c7c88; }
+.tag { display: inline-block; font: 600 10.5px/1 var(--sb-mono); padding: 4px 6px; border-radius: 4px; margin: 2px 4px 2px 0; border: 1px solid; }
+.tag.vault { color: var(--sb-green); border-color: color-mix(in srgb, var(--sb-green) 40%, transparent); }
+.tag.user { color: var(--sb-warning); border-color: color-mix(in srgb, var(--sb-warning) 40%, transparent); }
+.tag.local { color: var(--sb-caret); border-color: color-mix(in srgb, var(--sb-caret) 40%, transparent); }
+.tag.none { color: var(--sb-muted); border-color: var(--sb-border); }
+.btn { font: 500 12.5px/1 inherit; font-family: inherit; color: var(--sb-text); background: var(--sb-hover); border: 1px solid var(--sb-border); border-radius: 6px; padding: 7px 11px; cursor: pointer; }
+.btn:hover { border-color: #4a4a55; }
+.btn.on { color: #151824; background: var(--sb-accent); border-color: var(--sb-accent); }
+.btn:focus-visible { outline: 2px solid var(--sb-accent); outline-offset: 2px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* hero */
+.hero { padding-top: 56px; }
+.hero h1 { font-size: 44px; letter-spacing: -.025em; max-width: 900px; }
+.hero h1 span { color: var(--sb-accent); }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 1px; background: var(--sb-border); border: 1px solid var(--sb-border); border-radius: 10px; overflow: hidden; margin-top: 30px; }
+.stat { background: var(--sb-pane); padding: 16px 18px; }
+.stat b { display: block; font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--sb-muted); }
+.tiers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 26px; }
+.tier { border-left: 3px solid; padding: 6px 12px; }
+.tier b { display: block; font-size: 13px; }
+.tier span { font-size: 12px; color: var(--sb-muted); }
+
+/* principles */
+.principle { position: relative; overflow: hidden; }
+.principle .n { font: 700 34px var(--sb-mono); color: #2c2c33; position: absolute; right: 14px; top: 6px; }
+.principle h3 { padding-right: 44px; }
+
+/* system map */
+.mapwrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.map { background: var(--sb-note-surface); border: 1px solid var(--sb-border); border-radius: 12px; padding: 8px; }
+.map svg { width: 100%; height: auto; display: block; }
+.map .grp rect { fill: none; stroke-width: 1; stroke-dasharray: 4 4; }
+.map .grp text { font: 600 11px var(--sb-mono); letter-spacing: .08em; text-transform: uppercase; }
+.node { cursor: pointer; }
+.node rect { fill: var(--sb-pane); stroke: var(--sb-border); stroke-width: 1; transition: stroke .25s, fill .25s; }
+.node .bar { stroke: none; }
+.node text.t { font: 600 12.5px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--sb-text); }
+.node text.s { font: 10.5px var(--sb-mono); fill: var(--sb-muted); }
+.node:hover rect.box, .node.sel rect.box { stroke: var(--sb-accent); }
+.node.hot rect.box { animation: hot 1s ease-out; }
+@keyframes hot { 0% { fill: #2e3550; stroke: var(--sb-accent); } 100% { fill: var(--sb-pane); } }
+.edge { fill: none; stroke: #3a3a44; stroke-width: 1.2; opacity: .55; transition: stroke .3s, opacity .3s; }
+.edge.on { stroke: var(--sb-accent); opacity: 1; stroke-width: 1.8; }
+.packet { filter: drop-shadow(0 0 6px currentColor); }
+.side { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1fr); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .side { grid-template-columns: 1fr; } }
+.scen { display: flex; flex-wrap: wrap; gap: 6px; }
+.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+.steps li { counter-increment: s; position: relative; padding: 7px 8px 7px 30px; border-radius: 6px; font-size: 12.5px; color: var(--sb-muted); transition: background .25s, color .25s; line-height: 1.45; }
+.steps li::before { content: counter(s); position: absolute; left: 8px; top: 7px; font: 600 11px var(--sb-mono); color: #66666f; }
+.steps li.now { background: var(--sb-accent-soft); color: var(--sb-text); }
+.steps li.now::before { color: var(--sb-accent); }
+.steps li.done { color: var(--sb-secondary); }
+.detail h3 { display: flex; align-items: center; gap: 8px; }
+.detail .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.detail ul { font-size: 12.5px; }
+.hint { font-size: 12px; color: var(--sb-muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--sb-muted); margin: 10px 4px 2px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+/* timeline */
+.timeline { position: relative; padding-left: 28px; }
+.timeline::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 2px; background: var(--sb-border); }
+.timeline .fill { position: absolute; left: 9px; top: 6px; width: 2px; height: 0; background: var(--sb-accent); transition: height .5s ease; }
+.tl { position: relative; padding: 8px 0 14px; opacity: .35; transition: opacity .4s; }
+.tl.lit { opacity: 1; }
+.tl::before { content: ""; position: absolute; left: -24px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--sb-window); border: 2px solid #4a4a55; transition: .3s; }
+.tl.lit::before { border-color: var(--sb-accent); background: var(--sb-accent); box-shadow: 0 0 0 4px var(--sb-accent-soft); }
+.tl b { font-size: 13.5px; }
+.tl p { margin: 2px 0 0; font-size: 13px; }
+
+/* sequence diagrams */
+.seq { background: var(--sb-note-surface); border: 1px solid var(--sb-border); border-radius: 12px; padding: 14px; }
+.seq svg { width: 100%; height: auto; display: block; }
+.seq .lane rect { fill: var(--sb-pane); stroke: var(--sb-border); }
+.seq .lane text { font: 600 12px -apple-system, sans-serif; fill: var(--sb-text); text-anchor: middle; }
+.seq .life { stroke: #33333d; stroke-dasharray: 3 4; }
+.seq .msg line, .seq .msg path { stroke: var(--sb-accent); stroke-width: 1.5; fill: none; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .45s ease; }
+.seq .msg.ret line, .seq .msg.ret path { stroke: var(--sb-muted); }
+.seq .msg.fail line, .seq .msg.fail path { stroke: var(--sb-danger); }
+.seq .msg.ok line, .seq .msg.ok path { stroke: var(--sb-green); }
+.seq .msg text { font: 11.5px var(--sb-mono); fill: var(--sb-secondary); opacity: 0; transition: opacity .35s .2s; }
+.seq .msg.fail text { fill: var(--sb-danger); }
+.seq .msg.ok text { fill: var(--sb-green); }
+.seq .msg.show line, .seq .msg.show path { stroke-dashoffset: 0; }
+.seq .msg.show text { opacity: 1; }
+.seq .msg .head { opacity: 0; transition: opacity .2s .4s; }
+.seq .msg.show .head { opacity: 1; }
+.seqbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+.seqbar h3 { margin: 0; }
+
+/* live preview demo */
+.lp { background: var(--sb-note-surface); border: 1px solid var(--sb-border); border-radius: 12px; padding: 22px 26px; font-size: 15px; color: var(--sb-note-text); min-height: 280px; }
+.lp .line { position: relative; padding: 3px 0 3px 4px; border-radius: 4px; transition: background .3s; min-height: 30px; }
+.lp .line.active { background: #12141e; }
+.lp .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--sb-caret); vertical-align: -2px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.lp .syn { color: #5c5c6b; font-family: var(--sb-mono); font-size: .9em; }
+.lp h4 { font-size: 21px; margin: 0; color: #f2f2f6; }
+.lp .rawh { font-size: 21px; font-weight: 650; }
+.lp .wl { color: var(--sb-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--sb-link) 40%, transparent); }
+.lp .tg { color: var(--sb-link); background: #a899cf1a; border-radius: 4px; padding: 0 4px; }
+.lp .cb { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #66666f; border-radius: 4px; vertical-align: -2px; margin-right: 8px; }
+.lp .bul { display: inline-block; width: 6px; height: 6px; background: #77778a; border-radius: 50%; margin: 0 10px 2px 4px; }
+.lp .math { font-family: "Times New Roman", serif; font-style: italic; font-size: 19px; display: block; text-align: center; }
+.lp .callout { border-left: 3px solid rgb(2,122,255); background: rgba(2,122,255,.1); padding: 6px 12px; border-radius: 4px; color: #8fc1ff; font-weight: 600; }
+.layers { display: flex; flex-direction: column; gap: 6px; }
+.layer { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--sb-pane); border: 1px solid var(--sb-border); font-size: 12.5px; }
+.layer b { font-size: 12.5px; }
+.layer span { color: var(--sb-secondary); }
+
+/* panes demo */
+.pd { position: relative; height: 360px; background: var(--sb-window); border: 1px solid var(--sb-border); border-radius: 12px; overflow: hidden; }
+.pdp { position: absolute; border: 1px solid var(--sb-border); background: var(--sb-pane); border-radius: 6px; transition: left .6s cubic-bezier(.2,.8,.2,1), top .6s cubic-bezier(.2,.8,.2,1), width .6s cubic-bezier(.2,.8,.2,1), height .6s cubic-bezier(.2,.8,.2,1), opacity .4s; overflow: hidden; }
+.pdp .tab { height: 26px; background: var(--sb-sidebar); border-bottom: 1px solid var(--sb-border); font-size: 11.5px; padding: 0 10px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pdp .tab i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.pdp .body { padding: 10px; }
+.pdp .body div { height: 6px; background: #2a2a31; border-radius: 3px; margin: 7px 0; }
+.dropz { position: absolute; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.dropz.on { opacity: 1; }
+.tree { font: 12px/1.6 var(--sb-mono); color: var(--sb-secondary); white-space: pre; background: var(--sb-note-surface); border: 1px solid var(--sb-border); border-radius: 12px; padding: 16px; min-height: 360px; }
+.tree .k { color: var(--sb-accent); }
+.tree .c { color: #66666f; }
+.cap { margin-top: 10px; font-size: 13px; color: var(--sb-secondary); min-height: 42px; }
+
+/* queue */
+.queue { position: relative; height: 92px; background: var(--sb-note-surface); border: 1px solid var(--sb-border); border-radius: 10px; overflow: hidden; }
+.qitem { position: absolute; top: 30px; font: 600 11px var(--sb-mono); padding: 7px 9px; border-radius: 6px; background: var(--sb-pane); border: 1px solid var(--sb-border); white-space: nowrap; }
+.qitem.m { color: var(--sb-warning); border-color: color-mix(in srgb, var(--sb-warning) 35%, var(--sb-border)); }
+.qitem.q { color: var(--sb-caret); border-color: color-mix(in srgb, var(--sb-caret) 35%, var(--sb-border)); }
+.qgate { position: absolute; top: 14px; bottom: 14px; left: 62%; width: 120px; border: 1.5px dashed #4a4a55; border-radius: 8px; }
+.qgate span { white-space: nowrap; position: absolute; top: -1px; left: 8px; transform: translateY(-50%); background: var(--sb-note-surface); padding: 0 4px; font: 10px var(--sb-mono); color: var(--sb-muted); }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--sb-border); vertical-align: top; }
+th { color: var(--sb-muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; }
+td { color: var(--sb-secondary); }
+td:first-child { color: var(--sb-text); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* applets */
+.applet h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.applet h3 .ref { font-weight: 400; }
+.applet p { font-size: 12.5px; margin-bottom: 8px; }
+.applet .libs { font: 11px var(--sb-mono); color: var(--sb-muted); margin-bottom: 8px; }
+.applet .why { font-size: 12px; color: var(--sb-secondary); border-top: 1px solid var(--sb-border); padding-top: 8px; margin-top: 8px; }
+.applet.dim { opacity: .2; }
+.applet { transition: opacity .3s; }
+
+/* storage */
+.store h3 { display: flex; align-items: center; gap: 8px; }
+.store li { font-size: 12.5px; }
+
+/* build */
+.flow svg { width: 100%; height: auto; }
+.flow .pipe { fill: none; stroke: #3a3a44; stroke-width: 2; stroke-dasharray: 6 6; animation: dash 1.2s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -12; } }
+.flow .box rect { fill: var(--sb-pane); stroke: var(--sb-border); }
+.flow .box text { fill: var(--sb-text); font: 600 12px -apple-system, sans-serif; }
+.flow .box text.s { fill: var(--sb-muted); font: 10.5px var(--sb-mono); }
+.repo { font: 12.5px/1.75 var(--sb-mono); }
+.repo .d { color: var(--sb-accent); }
+.repo .c { color: var(--sb-muted); }
+.gap { border-left: 3px solid var(--sb-warning); }
+.gap.built { border-left-color: var(--sb-green); }
+
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
+.reveal.in { opacity: 1; transform: none; }
+
+@media (max-width: 1200px) {
+  .stats { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 900px) {
+  .nav { display: none; } main { margin-left: 0; padding: 0 20px 80px; }
+  .g2, .g3, .tiers { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+
+<nav class="nav" aria-label="Sections">
+  <div class="brand">Second Brain</div>
+  <div class="ver">Architecture · v0.2.222</div>
+  <a href="#overview"><span class="num">00</span>Overview</a>
+  <a href="#principles"><span class="num">01</span>Principles</a>
+  <a href="#map"><span class="num">02</span>System map</a>
+  <a href="#startup"><span class="num">03</span>Startup</a>
+  <a href="#saving"><span class="num">04</span>Saving &amp; sync to disk</a>
+  <a href="#index"><span class="num">05</span>Knowledge index</a>
+  <a href="#editor"><span class="num">06</span>Editor</a>
+  <a href="#panes"><span class="num">07</span>Pane system</a>
+  <a href="#chat"><span class="num">08</span>AI chat</a>
+  <a href="#applets"><span class="num">09</span>Applets</a>
+  <a href="#storage"><span class="num">10</span>Where data lives</a>
+  <a href="#build"><span class="num">11</span>Build &amp; test</a>
+  <a href="#gaps"><span class="num">12</span>Spec gaps</a>
+</nav>
+
+<main>
+
+<!-- ============ OVERVIEW ============ -->
+<section id="overview" class="hero">
+  <div class="eyebrow">Architecture overview</div>
+  <h1>A local Markdown workspace shared by a <span>human</span> and an <span>AI agent</span>.</h1>
+  <p class="lede">Second Brain (public name Notolibra) is an Electron desktop app. It combines an Obsidian/Logseq-style live-preview editor, a T3 Code-style agent chat (Codex and Claude), and about 20 applets, all in one dockable pane system. The vault is an ordinary folder of Markdown files. Everything else is derived from it or kept to one side: indexes, caches and provider sessions. This page walks through each layer. Most diagrams are animated, and you can click the system map.</p>
+
+  <div class="stats">
+    <div class="stat"><b>~34k</b><span>lines TS/TSX · renderer (354 files)</span></div>
+    <div class="stat"><b>~5k</b><span>lines TS · main process (34 files)</span></div>
+    <div class="stat"><b>21</b><span>pane kinds in the registry</span></div>
+    <div class="stat"><b>~90</b><span>IPC channels on <code>window.brain</code></span></div>
+    <div class="stat"><b>88 / ~609</b><span>Vitest files / test cases</span></div>
+    <div class="stat"><b>158</b><span>Playwright-Electron E2E scripts</span></div>
+  </div>
+
+  <div class="tiers">
+    <div class="tier" style="border-color:var(--sb-t-r)"><b>Renderer</b><span>React 19 · CodeMirror 6 · Dockview · Web Workers</span></div>
+    <div class="tier" style="border-color:var(--sb-t-b)"><b>Preload bridge</b><span>contextBridge → <code>window.brain</code>, Result&lt;A&gt; envelopes</span></div>
+    <div class="tier" style="border-color:var(--sb-t-m)"><b>Main process</b><span>Effect 4 ManagedRuntime: VaultService, ChatService</span></div>
+    <div class="tier" style="border-color:var(--sb-t-s)"><b>Storage</b><span>Vault Markdown · userData · SQLite index cache</span></div>
+    <div class="tier" style="border-color:var(--sb-t-p)"><b>Child processes</b><span>codex app-server · claude CLI · node-pty shells</span></div>
+  </div>
+</section>
+
+<!-- ============ PRINCIPLES ============ -->
+<section id="principles">
+  <div class="eyebrow">01 · Principles</div>
+  <h2>Rules that shape every subsystem</h2>
+  <p class="lede">These come from <code>docs/product-design.md</code>, the authoritative spec confirmed on 2026-09-21, and you can see them enforced in the code. Most of the design decisions later on this page follow from one of them.</p>
+  <div class="grid g3">
+    <div class="card principle reveal"><span class="n">1</span><h3>Markdown is authoritative</h3><p>Notes, conversations, settings, tasks, highlights, drawings and feed subscriptions are all human-editable <code>.md</code> files. There is no hidden AI memory, and opening a vault does not convert it.</p></div>
+    <div class="card principle reveal"><span class="n">2</span><h3>Derived data is disposable</h3><p>The search/block/activity indexes, drawing previews and parse caches can all be rebuilt. Index failures never fail a save, and a corrupt SQLite file is renamed and rebuilt.</p></div>
+    <div class="card principle reveal"><span class="n">3</span><h3>Operational state is kept separately</h3><p>Chat threads, the task ledger, feed caches and terminal screens live in <code>userData</code>, keyed by a hash of the vault. Device layout lives in <code>localStorage</code>. Neither is ever mixed into the index.</p></div>
+    <div class="card principle reveal"><span class="n">4</span><h3>Responsiveness first</h3><p>Typing must reach the next frame: the input p95 must stay under 33 ms and no event may exceed 50 ms. Indexing, analysis, search, graph layout and previews run in workers, never on the typing thread.</p></div>
+    <div class="card principle reveal"><span class="n">5</span><h3>The main process is the trust boundary</h3><p>The renderer is sandboxed with contextIsolation and no Node. Every path passes through <code>safePath</code> (no <code>..</code>, no dot-folders, no symlinks). Network access, PTYs and secrets stay in main.</p></div>
+    <div class="card principle reveal"><span class="n">6</span><h3>Revisions, not timing</h3><p>Each note carries <code>revision = sha256(content)</code>. Saves are compare-and-swap, watcher echoes are suppressed by matching revisions, and renames and moves roll back if a revision check fails.</p></div>
+  </div>
+</section>
+
+<!-- ============ SYSTEM MAP ============ -->
+<section id="map">
+  <div class="eyebrow">02 · System map</div>
+  <h2>Processes, services and the paths between them</h2>
+  <p class="lede">Pick a scenario to watch messages move between the processes, or click any box to read what it owns. Lines that cross the preload column are IPC calls. Lines on the right are worker messages, file I/O, stdio, PTYs or HTTPS.</p>
+  <div class="mapwrap">
+    <div>
+      <div class="map"><svg id="sysmap" viewBox="0 0 1200 680" role="img" aria-label="System architecture map"></svg></div>
+      <div class="legend">
+        <span><i style="background:var(--sb-t-r)"></i>Renderer (sandboxed)</span>
+        <span><i style="background:var(--sb-t-b)"></i>Preload / IPC</span>
+        <span><i style="background:var(--sb-t-m)"></i>Main process</span>
+        <span><i style="background:var(--sb-t-s)"></i>Storage &amp; index</span>
+        <span><i style="background:var(--sb-t-p)"></i>Child processes</span>
+        <span><i style="background:var(--sb-t-n)"></i>Network / outside world</span>
+      </div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <h3>Scenarios</h3>
+        <div class="scen" id="scenButtons"></div>
+        <p class="hint" style="margin:10px 0 0">Each scenario plays its hops in order. Click another to switch.</p>
+      </div>
+      <div class="card"><ol class="steps" id="scenSteps"><li class="hint">Choose a scenario above.</li></ol></div>
+      <div class="card detail" id="nodeDetail"><h3>Click a box</h3><p class="hint">Details for each process and service appear here, with source references.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STARTUP ============ -->
+<section id="startup">
+  <div class="eyebrow">03 · Startup</div>
+  <h2>From <code>electron .</code> to a typing-ready editor</h2>
+  <p class="lede">The budget is a 10,001-note vault opened and fully indexed in under 4.5 s, and a relaunch-and-restore in under 5 s. In 0.2.85 the measured times were 3.5 s and 3.9 s, down from 6.4 s and 7.6 s, after adding 16 concurrent reads and single-entry parse caches.</p>
+  <div class="grid g2">
+    <div class="timeline" id="bootTl">
+      <div class="fill"></div>
+      <div class="tl"><b>Main boots</b><p><code>app.setName</code>. In test mode, <code>SECOND_BRAIN_TEST_DATA</code> redirects userData and the app runs hidden as an accessory app.</p></div>
+      <div class="tl"><b>Register privileged schemes</b><p><code>brain-drawing://</code> serves preview PNGs, assets and sources. <code>brain-chat-image://</code> serves chat images.</p></div>
+      <div class="tl"><b>Build the Effect runtime</b><p><code>ManagedRuntime.make(Layer.provideMerge(chatLayer, vaultLayer))</code> builds <code>VaultService</code> and <code>ChatService</code> with finalizers.</p></div>
+      <div class="tl"><b>Register IPC and the plain services</b><p>Each <code>ipcMain.handle</code> checks the sender frame and decodes its arguments with Effect Schema. FeedService, TerminalService and TaskDataService are then constructed.</p></div>
+      <div class="tl"><b>whenReady → createWindow</b><p>One <code>BrowserWindow</code> with sandbox, contextIsolation and no nodeIntegration. Navigation and new windows are denied, and the only permission granted is pointerLock.</p></div>
+      <div class="tl"><b>Renderer mounts</b><p><code>main.tsx</code> renders <code>App</code>. <code>useWorkspace()</code> calls <code>brain.restore()</code>, which reads <code>workspace.json</code> to get <code>{root, selected}</code>.</p></div>
+      <div class="tl"><b>Vault opens and the index is built</b><p>The knowledge worker starts and <code>scanVault</code> walks the folder, using stat stamps to skip files the SQLite cache already has. The new index replaces the old one in a single swap.</p></div>
+      <div class="tl"><b>Layout restores</b><p>Each workspace's <code>PaneHost</code> decodes <code>workspace:v1:&lt;scope&gt;</code>, validates it, then calls Dockview <code>fromJSON</code>. Up to six workspace hosts are prepared during idle time.</p></div>
+      <div class="tl"><b>Background hooks attach</b><p>These start: tasks sync, reminders, notifications, Pomodoro, timers, feed sync, chat notifications, the chat bridge and the tool host. The chokidar watcher is already live.</p></div>
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h3>Shutdown is a handshake</h3>
+        <p>Closing the window never drops a keystroke. Main sends <code>editor:before-close</code> with a token. The renderer flushes autosave and replies <code>editor:close-ready</code>, and only then is the window destroyed. On <code>will-quit</code> the runtime and terminals are disposed, capped at 3 s. Terminal screens are saved to <code>terminals/&lt;id&gt;.txt</code>.</p>
+        <p class="ref">electron/main.ts:301-321, 371-375</p>
+      </div>
+      <div class="seq" id="seqClose"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SAVING ============ -->
+<section id="saving">
+  <div class="eyebrow">04 · Saving &amp; external changes</div>
+  <h2>One draft per file, compare-and-swap writes</h2>
+  <p class="lede">Every open view of a file (tabs, splits, embedded blocks) shares one <code>DocumentDraft</code>. Autosave is the only writer. It waits 400 ms after the last edit, never more than 2 s from the first unsaved edit, and handles one file at a time. The disk write is guarded by revisions at both ends. Switch variants to see what happens when another program changes the file first.</p>
+  <div class="seq" id="seqSave"></div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="card"><h3>Atomic write</h3><p><code>saveNote</code> compares the baseline revision, writes <code>.second-brain-&lt;uuid&gt;.tmp</code>, compares again, then calls <code>rename()</code> over the note. Notes over 5 MB are refused. One Effect <code>Semaphore</code> serializes every vault mutation.</p><p class="ref">electron/vault-files.ts:158 · vault-service.ts:75</p></div>
+    <div class="card"><h3>Echo suppression</h3><p>chokidar (<code>awaitWriteFinish</code> 180 ms) sees the app's own writes as well. An event is dropped only if the revision on disk equals the one in the <code>acknowledged</code> map. No timing window is involved.</p><p class="ref">electron/vault-service.ts:111-166</p></div>
+    <div class="card"><h3>Conflicts keep your words</h3><p>If the draft has unsaved edits when the file changes on disk, it is flagged <code>external</code>. A banner offers <em>Load disk version</em> or <em>Save edits as a new note</em>, and autosave refuses to overwrite.</p><p class="ref">src/workspace/autosave.ts:30 · NotePane.tsx:62</p></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Undoable file operations</h3><p>Move, copy, delete, mkdir and create go through <code>FileOperations</code>:</p><ol style="color:var(--sb-secondary);padding-left:18px;margin:0 0 10px"><li>Capture a content-addressed manifest of the affected files.</li><li><strong>Persist the transaction before touching anything.</strong></li><li>Verify the files still match the manifest, then apply.</li><li>Roll back on failure.</li></ol><p>History holds 50 steps. Deletes go to the system Trash. Moves rewrite inbound links and settings paths.</p><p class="ref">electron/file-operations.ts</p></div>
+    <div class="card"><h3>Rename rewrites links surgically</h3><p>The cache stores each note's link targets, so candidate notes are found without reading the whole vault. <code>renameLinks</code> then rewrites only the destination spans: wiki links, Markdown URLs, <code>#tags</code>, frontmatter and drawing JSON. Labels, code and HTML are left alone. Unsaved drafts are rewritten too. The destination is reserved with <code>link()</code> so nothing is ever overwritten, and the plan rolls back if any revision check fails.</p><p class="ref">electron/vault-rename.ts · rename-links.ts</p></div>
+  </div>
+</section>
+
+<!-- ============ INDEX ============ -->
+<section id="index">
+  <div class="eyebrow">05 · Knowledge index</div>
+  <h2>A worker thread with a verified SQLite cache</h2>
+  <p class="lede">Each open vault gets one <code>node:worker_threads</code> worker (<code>knowledge-worker.cjs</code>). Requests carry serial numbers and run through a single promise queue, so a query always sees every mutation sent before it. The renderer handles unsaved drafts in its own Web Workers and merges both result sets.</p>
+  <div class="queue" id="queue"><div class="qgate"><span>serial promise queue</span></div></div>
+  <div class="grid g4" style="margin-top:14px">
+    <div class="card"><h3>SearchIndex</h3><p>An in-memory trigram inverted index plus ranked lookup of page names and aliases. It also serves unlinked mentions. Each search must finish in under 100 ms.</p><p class="ref">src/search/index.ts:35</p></div>
+    <div class="card"><h3>BlockIndex</h3><p>Resolves <code>^id</code> blocks. IDs are explicit only (<code>^sb-&lt;32hex&gt;</code>); a duplicate or missing ID is an error, never a guess.</p><p class="ref">src/blocks/model.ts · runtime.ts</p></div>
+    <div class="card"><h3>ActivityIndex</h3><p>Records edited, created, popular and referenced notes as reference events, and serves pages of 25 without parsing any Markdown.</p><p class="ref">src/activity</p></div>
+    <div class="card"><h3>Note metadata</h3><p>Links, tags, aliases, reminders and drawing text. Stored in an LRU of 2000 entries keyed by content digest.</p><p class="ref">electron/vault-files.ts:53</p></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Cache trust rules</h3><ul><li><code>scanVault</code> skips unchanged files using a stat stamp (<code>dev:ino:size:mtime:ctime:birthtime</code>) and reads 16 files at a time.</li><li>Payloads are v8-serialized, with a version number and sha256 digest; a row that fails the check counts as a miss.</li><li>The worker writes to the cache only if the bytes on disk still hash to the note's revision.</li><li>A corrupt database is renamed to <code>.corrupt-&lt;ts&gt;</code> and rebuilt.</li></ul></div>
+    <div class="card"><h3>Renderer-side workers</h3><ul><li><strong>draft-analysis</strong> re-derives outline, tags, links and aliases after a 200 ms typing pause, with one request in flight at a time.</li><li><strong>draft-search</strong> searches unsaved drafts; <code>LatestWorker</code> keeps only the newest queued query.</li><li><strong>unlinked-mentions</strong> runs after a 160 ms settle delay.</li><li><strong>graph</strong> runs the d3-force topology. <strong>preview</strong> renders drawings on OffscreenCanvas. <strong>pdf.js</strong> has its own worker.</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ EDITOR ============ -->
+<section id="editor">
+  <div class="eyebrow">06 · Editor</div>
+  <h2>CodeMirror 6 live preview: decorations over unchanged Markdown</h2>
+  <p class="lede">The editor never rewrites your text to display it. Rendering is done with decorations and widgets built from the Lezer syntax tree, and syntax reappears only on the line or span the caret touches. Blocks, folds, focus targets and mentions are all derived from the same tree; there is no separate outline model.</p>
+  <div class="grid g2">
+    <div>
+      <div class="lp" id="lpDemo" aria-label="Live preview demo"></div>
+      <p class="hint" style="margin-top:8px">The caret moves down the note. The active line shows raw Markdown and every other line is rendered.</p>
+    </div>
+    <div class="layers">
+      <div class="layer"><b style="color:var(--sb-t-r)">Host</b><span><code>MarkdownEditor.tsx</code> combines the extensions in one memo, through <code>@uiw/react-codemirror</code>. Inactive editors skip re-rendering, and callbacks are held in refs.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Parse</b><span>Lezer markdown with GFM, sub/superscript, emoji, <code>==highlight==</code> and <code>mathSyntax</code>. <code>markdown-tree.ts</code> caches a complete tree per editor state.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Inline reveal</b><span><code>previewDecorations()</code> hides marks; <code>active()</code> shows them again where the selection touches. Bullets, checkboxes, links, tags and reminders are atomic widgets.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Block widgets</b><span>Tables, callouts, Mermaid, display math and embeds are block replace-decorations. Tables and callouts are React trees hydrated over pre-rendered markup.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Structure</b><span>Folding (<code>foldRegions</code>), focus/zoom into a branch (a transaction filter keeps edits inside it), list commands, and guards at table and callout boundaries.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Height estimates</b><span>CodeMirror virtualizes the viewport. <code>block-layout.ts</code> measures table and callout heights offscreen, and monospace lines are marked so they aren't used as height samples.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Reading view</b><span>A separate react-markdown pipeline (remark-gfm, remark-math, wiki links, callouts). Every element carries <code>data-source-from/to</code> offsets.</span></div>
+      <div class="layer"><b style="color:var(--sb-t-r)">Lazy heavy pieces</b><span>KaTeX (LRU cache of 512 renders), Mermaid 11 rendered serially in idle time and passed through DOMPurify, and code highlighting limited to the viewport.</span></div>
+    </div>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="card"><h3>Link resolution</h3><p><code>pageResolver</code> looks in the current folder, then its ancestors, then for a unique path suffix, then aliases. An ambiguous name resolves to nothing. <code>#Tag</code> is just another spelling of <code>[[Tag]]</code>. A missing page is created in the inbox only when you open it.</p></div>
+    <div class="card"><h3>Mentions &amp; completion</h3><p><code>MentionIndex</code> updates only the edges that changed, and unsaved drafts are overlaid on top. Wiki completion reads a catalog of paths only, never note bodies. Ranking prefers exact matches, then prefixes, then open notes, then recently created notes.</p></div>
+    <div class="card"><h3>Known per-key cost</h3><p>Live-preview decorations are still rebuilt over the whole document on every update (<code>live-preview.ts:341</code>). <code>docs/input-performance.md</code> names incremental decorations as the next step. The original p95 was 154.7 ms, before work moved to workers.</p></div>
+  </div>
+</section>
+
+<!-- ============ PANES ============ -->
+<section id="panes">
+  <div class="eyebrow">07 · Pane system</div>
+  <h2>Dockview underneath, the app's own geometry on top</h2>
+  <p class="lede">Features register a renderer for their kind and never call docking APIs. <code>PaneWorkspace</code> (<code>docking.ts</code>) plans each layout itself (dock, swap, edge, drawer) and applies it with <code>fromJSON(…, {reuseExistingPanels: true})</code>, so mounted editors survive. Dropping works like a tiling window manager: the four triangles of a pane, its centre (swap or merge), the tab bar, or bands along the workspace edge.</p>
+  <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
+    <div>
+      <div class="pd" id="pd"></div>
+      <div class="cap" id="pdCap"></div>
+      <div class="row"><button class="btn" id="pdPlay">⏸ Pause</button><button class="btn" id="pdNext">Next step →</button></div>
+    </div>
+    <div class="tree" id="pdTree"></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card">
+      <h3>Kind registry <span class="ref">src/workspace/registry.tsx:35</span></h3>
+      <table>
+        <tr><th>Kind</th><th>Renderer</th><th>Placement</th></tr>
+        <tr><td><code>note</code></td><td>NotePane (renders DrawingView if <code>drawing: v1</code>)</td><td>documents</td></tr>
+        <tr><td><code>pdf</code> <code>epub</code> <code>ebooks</code></td><td>PdfPane* · EpubPane* · BooksPane*</td><td>documents</td></tr>
+        <tr><td><code>chat</code></td><td>ChatPane*</td><td>split right, about 36%</td></tr>
+        <tr><td><code>terminal</code></td><td>TerminalPane*</td><td>drawer below</td></tr>
+        <tr><td><code>files</code> <code>bookmarks</code> <code>recent</code> <code>search</code></td><td>ExplorerPane · SearchPane</td><td>left column</td></tr>
+        <tr><td><code>outline</code> <code>calendar</code></td><td>OutlinePane · CalendarPane</td><td>docked right</td></tr>
+        <tr><td><code>graph</code> <code>tasks</code> <code>schedule</code> <code>pomodoro</code> <code>timer</code> <code>feeds</code></td><td>lazy applet panes*</td><td>documents</td></tr>
+        <tr><td><code>activity</code> <code>references</code> <code>launcher</code></td><td>ActivityPane · LauncherPane (the New tab page)</td><td>documents</td></tr>
+      </table>
+      <p class="hint" style="margin-top:8px">* <code>React.lazy</code>. Unknown kinds render <code>UnavailablePane</code> and keep their descriptor.</p>
+    </div>
+    <div class="card">
+      <h3>State &amp; persistence</h3>
+      <ul>
+        <li><strong>No store library.</strong> <code>useWorkspace()</code> holds the vault snapshot and drafts, and 17 small module stores use <code>useSyncExternalStore</code>. Effect is used only in main.</li>
+        <li><strong>Descriptor:</strong> <code>{kind, resource?, state}</code> with a UUID that survives moves and restarts. Each group has at most one <em>preview</em> tab, which is kept once you edit it.</li>
+        <li><strong>Layout</strong> is saved to <code>localStorage["workspace:v1:&lt;scope&gt;"]</code> and treated as untrusted on load: depth over 20, more than 300 nodes or duplicate views are rejected.</li>
+        <li><strong>Every tab uses <code>renderer="always"</code></strong> to preserve state. Memory is reclaimed by unloading hidden heavy tabs after 30 min; tabs with unsaved edits are never unloaded.</li>
+        <li><strong>Tab recency</strong> keeps a viewing order across the session, and the successor tab is chosen before paint.</li>
+        <li><strong>Layout history</strong> keeps 50 arrangement snapshots during an Edit layout session (⌘Z / ⌘⇧Z). It records arrangement only, never content.</li>
+        <li><strong>Workspaces</strong> (Zen-style): up to 6 <code>PaneHost</code>s stay mounted, hidden with <code>inert</code> and never reordered.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CHAT ============ -->
+<section id="chat">
+  <div class="eyebrow">08 · AI chat</div>
+  <h2>Main as server, window as client, two providers behind one event stream</h2>
+  <p class="lede">This follows T3 Code's boundary (base revision <code>371b52d</code>, adapted under MIT with attribution). One Effect service, <code>ChatService</code>, owns every thread. It drives the Codex app-server and the Claude Agent SDK through the same <code>ProviderSession</code> shape. Their output is normalized into <code>RuntimeEvent</code>s, folded into a stored thread, and sent to the window as numbered <code>ChatEvent</code>s.</p>
+  <div class="seq" id="seqChat"></div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="card"><h3>Codex</h3><p><code>codex app-server</code> speaks newline-delimited JSON-RPC over stdio. Requests wait on a <code>Deferred</code>, and server requests run in a forked scope (at most 32) so a pending approval never blocks reading. Payloads are checked field by field, because the generated schema silently dropped notifications.</p><p class="ref">electron/codex/{process,protocol,session}.ts</p></div>
+    <div class="card"><h3>Claude</h3><p>The <code>@anthropic-ai/claude-agent-sdk</code> <code>query()</code> runs the user's own <code>claude</code> binary. There is one long-lived query per chat, fed by an async-iterable prompt. App tools are offered as an in-process MCP server named <code>second-brain</code>. The <code>[1m]</code> suffix selects the 1M-token context window.</p><p class="ref">electron/claude/session.ts</p></div>
+    <div class="card"><h3>Lifecycle</h3><p>At most 3 sessions stay alive; idle ones are retired least-recently-used first. Each session has its own Effect <code>Scope</code>, and the event stream is forked into it. On restart, turns that were still running are marked interrupted. Rewind and fork use <code>thread/revert</code> and <code>thread/fork</code> for Codex, <code>resumeSessionAt</code> and <code>forkSession</code> for Claude.</p><p class="ref">electron/chat-service.ts:108, 203, 625</p></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card">
+      <h3>Permission modes</h3>
+      <table>
+        <tr><th>App mode</th><th>Codex</th><th>Claude</th></tr>
+        <tr><td>Ask first</td><td><code>on-request</code> + read-only sandbox</td><td><code>default</code></td></tr>
+        <tr><td>Auto-accept edits</td><td>workspace-write</td><td><code>acceptEdits</code></td></tr>
+        <tr><td>Full access</td><td><code>never</code>, danger-full-access</td><td><code>bypassPermissions</code></td></tr>
+      </table>
+      <p style="margin-top:10px">An approval request is parked on a <code>Deferred</code> until the user answers with <code>accept</code>, <code>acceptForSession</code>, <code>acceptAlways</code>, <code>decline</code> or <code>cancel</code>. Interrupt cancels parked approvals first, so a pending card can't block Stop.</p>
+    </div>
+    <div class="card">
+      <h3>Context, tools &amp; persistence</h3>
+      <ul>
+        <li><strong>Chips:</strong> <code>[label](brain-context://v1/&lt;kind&gt;/&lt;id&gt;)</code> links in the composer, 9 kinds in all. Live chips are captured at send time, including unsaved draft text (up to 40k characters), and projected into one escaped <code>&lt;vault_context&gt;</code> block.</li>
+        <li><strong>Reverse RPC:</strong> the agent's tools (<code>read_pdf</code>, <code>read_book</code>, task tools…) are sent from main to the window as <code>chat:tool</code>, answered from live readers, with a 60 s timeout.</li>
+        <li><strong>Storage:</strong> <code>userData/chats/&lt;hash&gt;/&lt;thread&gt;.json</code>, written atomically and debounced 800 ms. This JSON is the authority. A Markdown copy is appended to <code>Conversations/&lt;date&gt; &lt;title&gt;.md</code> in the vault.</li>
+        <li><strong>Testing:</strong> <code>scripts/fake-codex.mjs</code> is a deterministic app-server driven by keywords in the prompt (<code>RUN COMMAND</code>, <code>WRITE FILE</code>, <code>ASK ME</code>…).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ APPLETS ============ -->
+<section id="applets">
+  <div class="eyebrow">09 · Applets</div>
+  <h2>Feature panes that share one set of plumbing</h2>
+  <p class="lede">Each applet is a pane kind with pure <code>model.ts</code> logic and a thin React view. Applets write notes through the shared draft, so autosave and conflict handling behave exactly as they do for typing. Heavy libraries (pdf.js, Foliate, three.js, MathJax, chrono-node) load on first use. Filter by where an applet keeps its data:</p>
+  <div class="row" id="appFilter" style="margin-bottom:14px">
+    <button class="btn on" data-f="all">All</button>
+    <button class="btn" data-f="vault">Writes vault Markdown</button>
+    <button class="btn" data-f="user">Uses userData</button>
+    <button class="btn" data-f="local">Uses localStorage</button>
+  </div>
+  <div class="grid g3" id="appGrid"></div>
+</section>
+
+<!-- ============ STORAGE ============ -->
+<section id="storage">
+  <div class="eyebrow">10 · Where data lives</div>
+  <h2>Three tiers, each with its own durability promise</h2>
+  <p class="lede">Vault content is portable and opens in any other Markdown editor. userData is operational state on this machine, keyed by a hash of the vault root. localStorage holds layout and UI state for this device only.</p>
+  <div class="grid g3">
+    <div class="card store" style="border-top:3px solid var(--sb-green)">
+      <h3><span class="tag vault">VAULT</span>Authoritative, portable</h3>
+      <ul>
+        <li>Notes (<code>.md</code>), plus <code>.pdf</code>, <code>.epub</code> and media attachments</li>
+        <li><code>.second-brain/settings.md</code>: YAML plus prose, unknown keys preserved</li>
+        <li><code>.obsidian/*.json</code>: read only, for daily notes, templates and attachment folder</li>
+        <li><code>Conversations/&lt;date&gt; &lt;title&gt;.md</code></li>
+        <li><code>Tasks/*.md</code>, <code>Tasks/Log/</code>, <code>Tasks/Planning rules.md</code></li>
+        <li><code>Pomodoro/YYYY-MM-DD Pomodoro.md</code></li>
+        <li><code>Feeds/Subscriptions.md</code>, <code>Feeds/&lt;Feed&gt;/&lt;Article&gt;.md</code></li>
+        <li>Book notes and bookmarks; PDF annotations stored as links</li>
+        <li>Drawings: <code>drawing: v1</code> notes with records inside <code>%%</code></li>
+      </ul>
+    </div>
+    <div class="card store" style="border-top:3px solid var(--sb-warning)">
+      <h3><span class="tag user">USERDATA</span>Operational, this machine</h3>
+      <ul>
+        <li><code>workspace.json</code>: <code>{root, selected}</code></li>
+        <li><code>knowledge/&lt;sha(root)&gt;.sqlite</code>: index cache and reference activity</li>
+        <li><code>file-history/…</code>: undo journal for file operations</li>
+        <li><code>chats/&lt;hash&gt;/*.json</code> plus <code>images/</code></li>
+        <li><code>feeds/&lt;hash&gt;/</code>: article cache (200 items per feed), <code>marks.json</code></li>
+        <li><code>tasks/&lt;hash&gt;.json</code>: ledger, exceptions, sync journal</li>
+        <li><code>tasks/tokens.json</code> (mode 0600, not the keychain)</li>
+        <li><code>drawing-previews/</code>: content-addressed PNGs, 384 MB LRU</li>
+        <li><code>terminals/&lt;id&gt;.txt</code>: screens restored on next launch</li>
+      </ul>
+    </div>
+    <div class="card store" style="border-top:3px solid var(--sb-caret)">
+      <h3><span class="tag local">LOCALSTORAGE</span>This device's layout and UI</h3>
+      <ul>
+        <li><code>workspace:v1:&lt;scope&gt;</code>: the pane layout</li>
+        <li><code>workspaces:v1:&lt;root&gt;</code>, <code>workspace-incoming:v1</code></li>
+        <li><code>explorer:&lt;root&gt;</code>: expanded folders, bookmarks, sort order</li>
+        <li>Chat drafts, queue, defaults, favourites</li>
+        <li><code>pomodoro:v1</code>, <code>timers:v1</code>, <code>stopwatch:v1</code></li>
+        <li><code>notifications:v1</code>: read, dismissed and snoozed state (45-day prune)</li>
+        <li>EPUB reading position and preferences</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BUILD ============ -->
+<section id="build">
+  <div class="eyebrow">11 · Build &amp; test</div>
+  <h2>Two bundlers, one app, and a large hidden-window E2E suite</h2>
+  <div class="card flow" style="margin-top:22px"><svg id="buildFlow" viewBox="0 0 1200 260"></svg></div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card">
+      <h3>Toolchain</h3>
+      <table>
+        <tr><td>Shell</td><td>Electron 44.4 · node-pty 1.1 · chokidar 5</td></tr>
+        <tr><td>Architecture</td><td>effect 4.0.0-beta.107 (main only; the source is cloned to <code>.repos/effect</code> for reference)</td></tr>
+        <tr><td>UI</td><td>React 19.3 · Dockview 8.3 · Base UI + shadcn · Tailwind 4.3 (no preflight, scoped) · Lucide · @pierre/trees</td></tr>
+        <tr><td>Editor</td><td>CodeMirror 6.43 · Lezer markdown · react-markdown 10</td></tr>
+        <tr><td>Rendering</td><td>KaTeX · MathJax 4 · Mermaid 11 · pdf.js 6.3 · Foliate (vendored) · three.js · d3-force(-3d) · xterm 6</td></tr>
+        <tr><td>Language</td><td>TypeScript 7 strict, run as <code>tsc --noEmit</code> only</td></tr>
+        <tr><td>Packaging</td><td>electron-builder 26 → <code>release/mac-arm64/Second Brain.app</code>, ad-hoc signed</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>How the E2E harness works</h3>
+      <ul>
+        <li>Each <code>scripts/test-*.mjs</code> uses Playwright's <code>_electron.launch</code> with plain <code>node:assert</code>; there is no test runner.</li>
+        <li>A synthetic vault is written to a temp dir, and <code>SECOND_BRAIN_TEST_DATA</code> redirects userData there.</li>
+        <li>Windows stay <strong>hidden</strong>: accessory activation policy, <code>show:false</code>, not focusable. A dedicated test checks that background windows are not throttled.</li>
+        <li>Native dialogs are stubbed through <code>app.evaluate</code>. Tests call <code>window.brain.*</code> directly where useful.</li>
+        <li><code>SECOND_BRAIN_EXECUTABLE</code> points 105 scripts at the packaged <code>.app</code>.</li>
+        <li>CDP sessions are used to profile input latency and scroll frames.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>Performance budgets (failure ceilings, not targets)</h3>
+    <table class="num">
+      <tr><th>Check</th><th>Workload</th><th>Ceiling</th></tr>
+      <tr><td>Input latency</td><td>15,605-word note with 10,000 other files</td><td>p95 &lt; 33 ms · max &lt; 50 ms</td></tr>
+      <tr><td>Scrolling / drawing</td><td>160 drawing embeds; 3,000-stroke pan/zoom</td><td>p95 &lt; 33 ms · max &lt; 50 ms</td></tr>
+      <tr><td>Search</td><td>indexed query</td><td>&lt; 100 ms each</td></tr>
+      <tr><td>First open</td><td>note never opened before</td><td>paint &lt; 150 ms</td></tr>
+      <tr><td>Link click</td><td>click to paint</td><td>&lt; 250 ms</td></tr>
+      <tr><td>Create / rename / tag page</td><td>—</td><td>&lt; 300 ms</td></tr>
+      <tr><td>Chat start</td><td>new session</td><td>&lt; 2 s</td></tr>
+      <tr><td>Startup / restore</td><td>10,001-note vault</td><td>&lt; 4.5 s / &lt; 5 s</td></tr>
+    </table>
+  </div>
+  <div class="card repo" style="margin-top:14px">
+    <h3 style="font-family:-apple-system,sans-serif">Repository map</h3>
+<div><span class="d">electron/</span>          <span class="c">main process: services, IPC, protocols, codex/ and claude/ providers</span></div>
+<div><span class="d">src/</span>               <span class="c">renderer, one folder per subsystem:</span></div>
+<div>  <span class="d">workspace/</span>       <span class="c">docking, geometry, layout, autosave, drafts, registry, workspaces</span></div>
+<div>  <span class="d">editor/ notes/ blocks/ math/ diagrams/ creation/</span>  <span class="c">the writing stack</span></div>
+<div>  <span class="d">chat/</span>            <span class="c">ChatPane, Composer, Timeline, store, tools/ host</span></div>
+<div>  <span class="d">search/ explorer/ ribbon/ settings/ components/ ui/</span>  <span class="c">the shell</span></div>
+<div>  <span class="d">epub/ pdf/ drawings/ graph/ tasks/ feeds/ pomodoro/ timer/ …</span>  <span class="c">applets</span></div>
+<div>  <span class="d">shared/</span>          <span class="c">code shared with main and workers (chat types, settings, ribbon, links)</span></div>
+<div><span class="d">tests/</span>             <span class="c">88 Vitest files (node environment)</span></div>
+<div><span class="d">scripts/</span>           <span class="c">dev, build-electron, 158 E2E tests, captures, fake-codex, fake-claude-sdk</span></div>
+<div><span class="d">docs/</span>              <span class="c">product-design.md (the spec), 35 feature docs, references/</span></div>
+  </div>
+</section>
+
+<!-- ============ GAPS ============ -->
+<section id="gaps">
+  <div class="eyebrow">12 · Spec vs. implementation</div>
+  <h2>What the spec asks for that isn't built yet</h2>
+  <p class="lede">The spec (§5, §7, §9, §13) describes several behaviours the code does not have yet. These are the main architectural seams still to design.</p>
+  <div class="grid g3">
+    <div class="card gap"><h3>Shared drafts &amp; review</h3><p>The spec has a baseline per note, approve/reject per note, and serialized overlapping writes from several conversations. Today, agents in the edit modes write vault files directly.</p></div>
+    <div class="card gap"><h3>Editable conversations</h3><p>Editing <code>Conversations/*.md</code> should change the next AI context. Today the chat JSON is the authority, and the note is an append-only copy.</p></div>
+    <div class="card gap"><h3>Per-conversation working directory</h3><p>Each chat should have a bookmarked folder as its focus. Today the agent's <code>cwd</code> is the vault root.</p></div>
+    <div class="card gap"><h3>Reusable workflows</h3><p>Spec §7 workflows, such as the AI-proposed filing workflow, are not implemented.</p></div>
+    <div class="card gap"><h3>Android &amp; E2E-encrypted sync</h3><p>These are the next high-priority platform and the business model. Block identity, the draft state machine and sync encryption are open questions under §13.</p></div>
+    <div class="card gap built"><h3>Already in line with the spec</h3><p>Markdown authority, a rebuildable index, external edits fed back in, the inbox rule, settings as Markdown, Effect-based provider orchestration, and the responsiveness budgets.</p></div>
+  </div>
+  <p class="hint" style="margin-top:28px">Generated from a read of the source on 2026-10-05 (package v0.2.222). File and line references point into this repository.</p>
+</section>
+
+</main>
+
+<script>
+(() => {
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const TIER = { r: css('--sb-t-r'), b: css('--sb-t-b'), m: css('--sb-t-m'), s: css('--sb-t-s'), p: css('--sb-t-p'), n: css('--sb-t-n') };
+
+/* ---------------- System map ---------------- */
+const N = {
+  'r-shell':   { x:36,  y:78,  w:268, h:60, tier:'r', t:'App shell', s:'App · PaneHost · Dockview · Ribbon',
+    d:['<code>main.tsx</code> renders <code>App</code>; <code>useWorkspace()</code> owns the vault snapshot and drafts.','One <code>PaneHost</code> per workspace (up to 6 stay mounted) wraps Dockview, with <code>renderer="always"</code>.','Global capture-phase shortcuts; background hooks for tasks, reminders, notifications, Pomodoro, feeds and chat.','Listens for <code>vault:changed</code>, refreshes on window focus, and answers the close handshake.'], ref:'src/App.tsx · src/use-workspace.ts · src/workspace/PaneHost.tsx' },
+  'r-editor':  { x:36,  y:150, w:268, h:60, tier:'r', t:'CodeMirror 6 editors', s:'live preview · shared DocumentDraft',
+    d:['Every view of a path shares one <code>DocumentDraft</code>. Other views receive minimal diff transactions, so the caret and undo history survive.','Live preview is built from decorations over the Lezer tree; the source text is never rewritten.','Reading view is a separate react-markdown pipeline.'], ref:'src/components/MarkdownEditor.tsx · src/editor/* · src/workspace/documents.ts' },
+  'r-autosave':{ x:36,  y:222, w:268, h:46, tier:'r', t:'Autosave', s:'400 ms idle · 2 s max · single writer',
+    d:['The only writer, one file at a time. It flushes on blur, tab close, quit and before file operations.','On <code>CONFLICT</code> or <code>ENOENT</code> it calls <code>ports.conflict</code>, which keeps the user\'s edits and shows a banner.'], ref:'src/workspace/autosave.ts:30' },
+  'r-chat':    { x:36,  y:280, w:268, h:60, tier:'r', t:'Chat pane', s:'Composer · ChatStore · Timeline',
+    d:['<code>chatStore</code> singleton read through <code>useSyncExternalStore</code>; <code>applyChatEvent</code> drops <code>seq ≤ thread.seq</code>.','The composer is CodeMirror with atomic chip widgets and <code>@</code> / <code>$</code> / <code>/</code> triggers.','Follow-ups are queued and can steer the running turn. Approval, question, rewind and resume cards.'], ref:'src/chat/ChatPane.tsx · store.ts · Composer.tsx · Timeline.tsx' },
+  'r-tools':   { x:36,  y:352, w:268, h:46, tier:'r', t:'Chat tool host', s:'runChatTool · live readers',
+    d:['Answers <code>chat:tool</code> requests from main: <code>reader_state</code>, <code>read_pdf</code>, <code>read_book</code>, <code>search_document</code>, <code>document_outline</code>, plus about 10 task tools.','Reads from live readers registered by open panes, falling back to vault files.'], ref:'src/chat/tools/host.ts:324 · tools/readers.ts' },
+  'r-applets': { x:36,  y:410, w:268, h:60, tier:'r', t:'Applet panes', s:'tasks · feeds · pdf · epub · graph…',
+    d:['Lazy-loaded pane kinds from the registry.','Applets edit notes through the shared draft and the Tasks edit queue, so autosave and conflict handling are the same as for typing.'], ref:'src/workspace/registry.tsx · src/<applet>/' },
+  'r-workers': { x:36,  y:482, w:268, h:80, tier:'r', t:'Web Workers', s:'draft-analysis · draft-search\nunlinked-mentions · graph\ndrawing preview · pdf.js',
+    d:['Keep parsing, search over unsaved drafts, force layout and rendering off the typing thread.','<code>LatestWorker</code>: one request in flight, and only the newest queued request is kept.','The drawing preview worker renders on OffscreenCanvas and stores PNGs through main.'], ref:'src/shared/latest-worker.ts · src/notes/use-draft-analysis.ts · src/graph/graph.worker.ts' },
+  'r-local':   { x:36,  y:574, w:268, h:66, tier:'r', t:'localStorage', s:'layouts · explorer · timers\nchat drafts · epub position',
+    d:['Device-specific state, keyed per vault, e.g. <code>workspace:v1:&lt;scope&gt;</code> and <code>pomodoro:v1:&lt;vault&gt;</code>.','Layouts are validated as untrusted input when decoded.'], ref:'src/workspace/layout.ts:8-40' },
+
+  'b-bridge':  { x:350, y:40,  w:120, h:620, tier:'b', t:'', s:'', bridge:true,
+    d:['<code>contextBridge.exposeInMainWorld(\'brain\', …)</code>: about 90 channels in the domains vault, editor, link, drawing, notification, tasks, terminal, feeds and chat.','Every <code>ipcMain.handle</code> checks that the sender is the app\'s main frame and returns <code>{ok,value} | {ok:false,error,code}</code>.','Arguments are decoded with Effect <code>Schema.decodeUnknownSync</code>.','Pushes from main: <code>vault:changed</code>, <code>chat:event</code>, <code>chat:tool</code>, <code>terminal:data</code> (8 ms batches), <code>feeds:changed</code>, <code>notification:wake</code>.'], ref:'electron/preload.ts · electron/main.ts:51-59' },
+
+  'm-vault':   { x:526, y:98,  w:288, h:104, tier:'m', t:'VaultService', s:'safePath · Semaphore · CAS saveNote\nchokidar watcher · FileOperations\nrename · settings · note creation',
+    d:['An Effect <code>Context.Service</code>. One <code>Semaphore</code> serializes all mutations.','Nearly every call takes <code>expectedRoot</code> and fails with <code>VAULT_CHANGED</code> if the vault has been switched.','Errors are a <code>Schema.TaggedError</code> with codes such as <code>CONFLICT</code>, <code>PATH</code>, <code>LIMIT</code>, <code>EXISTS</code> and <code>AMBIGUOUS</code>.','Opening a vault builds the new index first, then swaps it in.'], ref:'electron/vault-service.ts · vault-files.ts · file-operations.ts' },
+  'm-chat':    { x:526, y:214, w:288, h:104, tier:'m', t:'ChatService', s:'ProviderSession pool (≤ 3)\nRuntimeEvent → ChatEvent{seq}\nJSON persistence · conversation notes',
+    d:['Owns every thread. A per-session <code>Scope</code> runs <code>Stream.runForEach(events)</code>.','<code>ingest()</code> → <code>update()</code> assigns <code>seq</code> and emits. Streamed deltas skip <code>meta</code> events to halve per-token traffic.','The provider is locked once a chat has a message. <code>sessionKey</code> decides when a session must restart.'], ref:'electron/chat-service.ts' },
+  'm-feeds':   { x:512, y:346, w:316, h:44, tier:'m', t:'FeedService', s:'conditional GET · 4 parallel · 30 min',
+    d:['A plain class, not Effect. ETag / If-Modified-Since, a 20 s timeout and an 8 MB cap.','Discovery uses link tags, then common paths, then following a plain page\'s links. Search uses Feedly and iTunes.'], ref:'electron/feeds.ts' },
+  'm-term':    { x:512, y:398, w:316, h:44, tier:'m', t:'TerminalService', s:'node-pty · headless xterm mirror',
+    d:['Login shell <code>$SHELL -l</code>, with <code>ELECTRON_*</code> and <code>SECOND_BRAIN_*</code> removed from the environment.','A headless xterm and SerializeAddon give reattaching panes their screen, and give chat plain-text capture (400 lines / 40 KB).','<code>retain</code> kills shells that are no longer in any layout.'], ref:'electron/terminal-service.ts' },
+  'm-tasks':   { x:512, y:450, w:316, h:44, tier:'m', t:'TaskDataService', s:'ledger · sync hub token (0600)',
+    d:['Stores the completion ledger, occurrence exceptions and sync journal.','Sync with the Macklin Life hub (<code>/sync/push</code>, <code>/sync/pull</code>) runs from main, so the token never reaches the window. It is off by default.'], ref:'electron/task-data.ts · src/tasks/sync/*' },
+  'm-proto':   { x:512, y:502, w:316, h:56, tier:'m', t:'Custom protocols', s:'brain-drawing://preview|asset|source\nbrain-chat-image://',
+    d:['Content-addressed drawing previews with immutable caching, so a drawing embed is just an <code>&lt;img&gt;</code>.','Previews are capped at 384 MB and the oldest are pruned first. Chat images are served from userData.'], ref:'electron/main.ts:339-361 · drawing-previews.ts' },
+  'm-life':    { x:512, y:566, w:316, h:74, tier:'m', t:'Window lifecycle', s:'single BrowserWindow (sandboxed)\nclose handshake · wake timers\npowerMonitor re-arm',
+    d:['Denies navigation and new windows; the only permission granted is pointerLock, for the 3D graph.','Main-process wake timers keep Pomodoro, timers and reminders on time while hidden-window timers are throttled. They are re-armed after sleep.'], ref:'electron/main.ts:208-232, 301-334' },
+
+  'x-worker':  { x:880, y:50,  w:300, h:70, tier:'s', t:'Knowledge worker thread', s:'Search · Block · Activity indexes\nnode:sqlite cache (WAL)',
+    d:['Requests have serial numbers and run on one promise queue, so a query always runs after earlier mutations.','If the worker dies, pending calls are rejected and later calls ask you to reopen the vault.'], ref:'electron/knowledge.ts · knowledge-worker.ts · knowledge-cache.ts' },
+  'x-vault':   { x:880, y:132, w:300, h:80, tier:'s', t:'Vault folder', s:'*.md · *.pdf · *.epub · media\n.second-brain/settings.md\n.obsidian/*.json (read only)',
+    d:['An ordinary folder that any editor can open. Its root is canonicalized with <code>realpath</code>.','Never followed: symlinks, <code>..</code>, dot-folders. Binary reads use <code>O_NOFOLLOW</code>.','Size limits: notes 5 MB, attachments 25 MB, PDF/EPUB 128 MB.'], ref:'electron/vault-files.ts:37-53' },
+  'x-userdata':{ x:880, y:224, w:300, h:66, tier:'s', t:'userData', s:'chats · feeds · tasks · terminals\ndrawing-previews · file-history',
+    d:['Operational state, keyed by <code>sha256(vault root)</code>.','Writes go to a temp file and are then renamed into place. The undo journal is persisted before any operation runs.'], ref:'see section 10' },
+  'x-codex':   { x:880, y:302, w:300, h:52, tier:'p', t:'codex app-server', s:'JSON-RPC over stdio',
+    d:['Spawned inside an Effect scope with the login shell\'s PATH. Shutdown sends SIGKILL after 2 s, as the last finalizer.','<code>initialize</code>, then <code>thread/start|resume|fork</code>, then <code>turn/start|steer|interrupt</code>.'], ref:'electron/codex/process.ts:64 · session.ts:150' },
+  'x-claude':  { x:880, y:362, w:300, h:52, tier:'p', t:'claude CLI', s:'Agent SDK query() · MCP second-brain',
+    d:['Runs the user\'s installed CLI; the SDK\'s bundled binary is not shipped.','Preset system prompt <code>claude_code</code> with the app\'s instructions appended. <code>canUseTool</code> handles approvals.'], ref:'electron/claude/session.ts' },
+  'x-pty':     { x:880, y:430, w:300, h:52, tier:'p', t:'node-pty shells', s:'login shells · unpacked from asar',
+    d:['A native module. Its <code>spawn-helper</code> is chmodded at build time.','Shells don\'t survive a restart, but their screens are restored above the new shell.'], ref:'scripts/build-electron.mjs' },
+  'x-net':     { x:880, y:498, w:300, h:66, tier:'n', t:'Network', s:'RSS / Atom / JSON Feed · Feedly · iTunes\nMacklin Life sync (HTTPS)',
+    d:['All outbound HTTP comes from main, so there is no CORS and no token exposed to the window.','<code>link:external</code> opens only http, https and mailto links.'], ref:'electron/feeds.ts · task-data.ts' },
+  'x-ext':     { x:880, y:580, w:300, h:60, tier:'n', t:'External editors', s:'Obsidian · git · scripts · agents',
+    d:['The vault is shared. Changes arrive through the watcher and update the index and any open views.'], ref:'electron/vault-service.ts:111' },
+};
+
+const P = (...pts) => 'M' + pts.map(p => p.join(' ')).join(' L');
+const E = {
+  'shell-vault':    P([304,108],[392,108],[392,128],[526,128]),
+  'autosave-vault': P([304,245],[404,245],[404,150],[526,150]),
+  'chat-chat':      P([304,310],[416,310],[416,262],[526,262]),
+  'tools-chat':     P([304,375],[428,375],[428,290],[526,290]),
+  'applets-feeds':  P([304,428],[440,428],[440,368],[512,368]),
+  'applets-term':   P([304,448],[452,448],[452,420],[512,420]),
+  'applets-tasks':  P([304,462],[460,462],[460,472],[512,472]),
+  'workers-proto':  P([304,522],[436,522],[436,530],[512,530]),
+  'shell-life':     P([304,124],[380,124],[380,604],[512,604]),
+  'shell-editor':   P([170,138],[170,150]),
+  'editor-autosave':P([170,210],[170,222]),
+  'editor-workers': P([36,180],[26,180],[26,522],[36,522]),
+  'tools-applets':  P([170,398],[170,410]),
+  'shell-local':    P([36,108],[20,108],[20,607],[36,607]),
+  'vault-worker':   P([814,120],[846,120],[846,85],[880,85]),
+  'vault-xvault':   P([814,160],[856,160],[856,172],[880,172]),
+  'chat-userdata':  P([814,250],[846,250],[846,257],[880,257]),
+  'chat-xvault':    P([814,234],[864,234],[864,196],[880,196]),
+  'chat-codex':     P([814,282],[854,282],[854,328],[880,328]),
+  'chat-claude':    P([814,302],[846,302],[846,388],[880,388]),
+  'feeds-net':      P([828,368],[862,368],[862,522],[880,522]),
+  'feeds-userdata': P([828,358],[870,358],[870,276],[880,276]),
+  'term-pty':       P([828,420],[854,420],[854,456],[880,456]),
+  'tasks-net':      P([828,472],[846,472],[846,544],[880,544]),
+  'ext-xvault':     P([1180,610],[1192,610],[1192,160],[1180,160]),
+  'codex-xvault':   P([1180,322],[1186,322],[1186,190],[1180,190]),
+};
+
+const svg = document.getElementById('sysmap');
+if (svg) {
+  const defs = el('defs', {}, svg);
+  const grp = (x,y,w,h,label,color) => { const g = el('g', {class:'grp'}, svg); el('rect', {x,y,width:w,height:h,rx:12, stroke:color, 'stroke-opacity':.5}, g); const t = el('text', {x:x+12, y:y+18, fill:color}, g); t.textContent = label; };
+  grp(10, 30, 320, 640, 'Renderer · sandboxed', TIER.r);
+  grp(500, 30, 340, 640, 'Main process · Node', TIER.m);
+  const rt = el('g', {class:'grp'}, svg); el('rect', {x:514, y:76, width:312, height:254, rx:10, stroke:TIER.m, 'stroke-opacity':.35}, rt);
+  const rtl = el('text', {x:524, y:91, fill:TIER.m, 'fill-opacity':.8}, rt); rtl.textContent = 'Effect ManagedRuntime';
+  const ex = el('text', {x:880, y:40, fill:'#7c7c88', style:'font:600 11px var(--sb-mono);letter-spacing:.08em'}, svg); ex.textContent = 'OFF THE MAIN THREAD · DISK · WORLD';
+
+  const edgeLayer = el('g', {}, svg);
+  const edgeEls = {};
+  for (const id in E) edgeEls[id] = el('path', {d:E[id], class:'edge', id:'e-'+id}, edgeLayer);
+
+  const nodeEls = {};
+  for (const id in N) {
+    const n = N[id];
+    const g = el('g', {class:'node', tabindex:0, role:'button', 'aria-label':(n.t||'Preload bridge')}, svg);
+    if (n.bridge) {
+      el('rect', {class:'box', x:n.x, y:n.y, width:n.w, height:n.h, rx:12, fill:'#111a22', stroke:TIER.b, 'stroke-opacity':.6, style:'fill:#10171e'}, g);
+      const t = el('text', {x:n.x + n.w/2, y:n.y + 24, 'text-anchor':'middle', class:'t', style:'fill:'+TIER.b}, g); t.textContent = 'preload';
+      const t2 = el('text', {x:n.x + n.w/2, y:n.y + 40, 'text-anchor':'middle', class:'s'}, g); t2.textContent = 'window.brain';
+      const t3 = el('text', {x:n.x + n.w/2, y:n.y + n.h - 26, 'text-anchor':'middle', class:'s'}, g); t3.textContent = 'invoke / send';
+      const t4 = el('text', {x:n.x + n.w/2, y:n.y + n.h - 12, 'text-anchor':'middle', class:'s'}, g); t4.textContent = 'Result<A>';
+    } else {
+      el('rect', {class:'box', x:n.x, y:n.y, width:n.w, height:n.h, rx:8}, g);
+      el('rect', {class:'bar', x:n.x, y:n.y+8, width:3, height:n.h-16, rx:1.5, fill:TIER[n.tier]}, g);
+      const t = el('text', {x:n.x+14, y:n.y+20, class:'t'}, g); t.textContent = n.t;
+      n.s.split('\n').forEach((line, i) => { const s = el('text', {x:n.x+14, y:n.y+36+i*14, class:'s'}, g); s.textContent = line; });
+    }
+    const open = () => showNode(id);
+    g.addEventListener('click', open);
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    nodeEls[id] = g;
+  }
+  const packetLayer = el('g', {}, svg);
+
+  const detail = document.getElementById('nodeDetail');
+  function showNode(id) {
+    const n = N[id];
+    Object.values(nodeEls).forEach(g => g.classList.remove('sel'));
+    nodeEls[id].classList.add('sel');
+    detail.innerHTML = `<h3><span class="dot" style="background:${TIER[n.tier]}"></span>${n.t || 'Preload bridge · window.brain'}</h3><ul>${n.d.map(x => `<li>${x}</li>`).join('')}</ul><p class="ref" style="margin-top:10px">${n.ref}</p>`;
+  }
+
+  function pulse(id) { const g = nodeEls[id]; if (!g) return; g.classList.remove('hot'); void g.getBBox(); g.classList.add('hot'); }
+
+  function travel(edge, reverse, color, token) {
+    return new Promise(resolve => {
+      const path = edgeEls[edge];
+      const len = path.getTotalLength();
+      path.classList.add('on');
+      path.style.stroke = color;
+      const dur = reduce ? 1 : Math.max(650, len * 2.4);
+      const dot = el('circle', {r:5, fill:color, class:'packet', style:'color:'+color}, packetLayer);
+      const trail = el('circle', {r:3, fill:color, opacity:.45}, packetLayer);
+      const t0 = performance.now();
+      const step = now => {
+        if (token.cancelled) { dot.remove(); trail.remove(); path.classList.remove('on'); path.style.stroke=''; return resolve(); }
+        const k = Math.min(1, (now - t0) / dur);
+        const e = k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2) / 2;
+        const at = reverse ? len * (1 - e) : len * e;
+        const p = path.getPointAtLength(at);
+        const p2 = path.getPointAtLength(Math.max(0, Math.min(len, reverse ? at + 14 : at - 14)));
+        dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+        trail.setAttribute('cx', p2.x); trail.setAttribute('cy', p2.y);
+        if (k < 1) requestAnimationFrame(step);
+        else { dot.remove(); trail.remove(); setTimeout(() => { path.classList.remove('on'); path.style.stroke=''; }, 500); resolve(); }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // Each hop: [edgeId, reverse?, tierColorKey, nodeToPulse, caption]
+  const SC = {
+    'Keystroke → disk': [
+      ['shell-editor', false, 'r', 'r-editor', 'A keystroke updates the shared <code>DocumentDraft</code>. Other views of the same note receive a minimal diff transaction.'],
+      ['editor-workers', false, 'r', 'r-workers', 'After a 200 ms pause, the draft-analysis worker re-derives outline, tags, links and aliases off the main thread.'],
+      ['editor-autosave', false, 'r', 'r-autosave', 'Autosave flushes after 400 ms of quiet, or 2 s after the first unsaved edit.'],
+      ['autosave-vault', false, 'b', 'm-vault', '<code>vault:save</code> crosses the preload with the draft and its <b>baseline revision</b>. The sender frame is checked and the arguments are decoded with Schema.'],
+      ['vault-xvault', false, 's', 'x-vault', '<code>saveNote</code>: compare sha256 → write <code>.tmp</code> → compare again → atomic <code>rename()</code>. The new revision is recorded as <i>acknowledged</i>.'],
+      ['vault-worker', false, 's', 'x-worker', 'The knowledge worker updates its indexes and caches only bytes it has verified.'],
+      ['vault-xvault', true, 'p', 'm-vault', 'chokidar sees the write. Its revision equals the acknowledged one, so the echo is <b>suppressed</b>.'],
+      ['autosave-vault', true, 'b', 'r-autosave', '<code>Result{ok, revision}</code> returns and becomes the draft\'s new baseline.'],
+    ],
+    'External edit': [
+      ['ext-xvault', false, 'n', 'x-vault', 'Obsidian, git or another agent rewrites a note in the vault.'],
+      ['vault-xvault', true, 'p', 'm-vault', 'chokidar waits for 180 ms of stable size, then main re-reads and hashes the file. The revision is <b>not</b> acknowledged, so this is a real change.'],
+      ['vault-worker', false, 's', 'x-worker', 'The index is updated through the same serial queue.'],
+      ['shell-vault', true, 'b', 'r-shell', '<code>vault:changed</code> is pushed to the window, debounced 150 ms.'],
+      ['shell-editor', false, 'r', 'r-editor', '<code>diskChanged</code>: a clean draft reloads silently; a draft with unsaved edits is flagged <code>external</code> and shows the conflict banner.'],
+    ],
+    'Chat turn': [
+      ['chat-chat', false, 'b', 'm-chat', 'The composer captures live chips (draft text, selections, terminal) into an escaped <code>&lt;vault_context&gt;</code> envelope and sends <code>chat:send</code>.'],
+      ['chat-codex', false, 'p', 'x-codex', '<code>ProviderSession.sendTurn</code> sends <code>turn/start</code> over JSON-RPC on stdio, with model and effort set per turn.'],
+      ['chat-codex', true, 'p', 'm-chat', 'Notifications come back as <code>RuntimeEvent</code>s: <code>turn.started</code>, <code>assistant.delta</code>, <code>item</code>, <code>usage</code>.'],
+      ['chat-userdata', false, 's', 'x-userdata', '<code>update()</code> folds each event into the thread, then a debounced atomic JSON write follows (800 ms).'],
+      ['chat-chat', true, 'b', 'r-chat', '<code>chat:event {seq}</code> goes to the window. <code>ChatStore</code> drops stale <code>seq</code>s and batches renders with rAF.'],
+      ['chat-xvault', false, 's', 'x-vault', 'At turn end, the reply is appended to <code>Conversations/&lt;date&gt; &lt;title&gt;.md</code> (revision-checked), and file names in it become wiki links.'],
+    ],
+    'Agent tool call': [
+      ['chat-claude', true, 'p', 'm-chat', 'Claude calls the in-process MCP tool <code>second-brain.read_pdf</code>. Codex would send <code>item/tool/call</code> instead.'],
+      ['tools-chat', true, 'b', 'r-tools', 'Main forwards it to the window as <code>chat:tool</code> (reverse RPC, 60 s timeout).'],
+      ['tools-applets', false, 'r', 'r-applets', '<code>runChatTool</code> asks the live PDF reader for its selection and page text, falling back to the vault file.'],
+      ['tools-chat', false, 'b', 'm-chat', '<code>chat:tool-result</code> returns to main.'],
+      ['chat-claude', false, 'p', 'x-claude', 'The tool result goes back to the agent, and the turn continues.'],
+    ],
+    'Approval → edit': [
+      ['chat-codex', true, 'p', 'm-chat', '<code>item/fileChange/requestApproval</code> arrives and is <b>parked on a Deferred</b>. The JSON-RPC reader keeps running.'],
+      ['chat-chat', true, 'b', 'r-chat', 'An <code>approvals</code> event renders an approval card in the timeline.'],
+      ['chat-chat', false, 'b', 'm-chat', '<code>chat:respond</code> with <code>accept</code>, <code>acceptForSession</code>, <code>acceptAlways</code> or <code>decline</code>.'],
+      ['chat-codex', false, 'p', 'x-codex', 'The Deferred completes, and the response goes back to Codex.'],
+      ['codex-xvault', false, 'p', 'x-vault', 'The agent writes the file directly. Its <code>cwd</code> is the vault root.'],
+      ['vault-xvault', true, 'p', 'm-vault', 'The watcher treats it like any external edit: the index updates and open views reload or show a conflict.'],
+    ],
+    'Terminal I/O': [
+      ['applets-term', false, 'b', 'm-term', '<code>terminal:write</code> is fire-and-forget; no Result comes back.'],
+      ['term-pty', false, 'p', 'x-pty', 'The keys are written to the node-pty login shell.'],
+      ['term-pty', true, 'p', 'm-term', 'Output is mirrored into a headless xterm, used for reattaching and for plain-text chat capture.'],
+      ['applets-term', true, 'b', 'r-applets', '<code>terminal:data</code> goes out in 8 ms batches with sequence numbers.'],
+    ],
+    'Feed refresh': [
+      ['feeds-net', false, 'n', 'x-net', 'Every 5 minutes, feeds older than 30 minutes get a conditional GET (ETag), 4 at a time.'],
+      ['feeds-net', true, 'n', 'm-feeds', 'The response is <code>304</code>, or new items parsed with fast-xml-parser.'],
+      ['feeds-userdata', false, 's', 'x-userdata', 'Items are cached in <code>feeds/&lt;hash&gt;/feed-*.json</code>, 200 per feed. Subscriptions stay in the vault.'],
+      ['applets-feeds', true, 'b', 'r-applets', '<code>feeds:changed</code> updates the Feeds pane.'],
+    ],
+    'Drawing preview': [
+      ['editor-workers', false, 'r', 'r-workers', 'An embed asks for a preview at a known size (taken from the vault scan, without reading the file). On a cache miss, the preview worker renders it on OffscreenCanvas.'],
+      ['workers-proto', false, 'b', 'm-proto', '<code>drawing:store-preview</code>: main checks the PNG and stores it by content hash.'],
+      ['workers-proto', true, 'b', 'r-workers', 'Every later embed is a plain <code>&lt;img src="brain-drawing://preview/…"&gt;</code> served with immutable caching.'],
+    ],
+    'Startup': [
+      ['shell-local', false, 'r', 'r-local', 'Workspace layouts are read and validated from localStorage.'],
+      ['shell-vault', false, 'b', 'm-vault', '<code>vault:restore</code> reads <code>workspace.json</code> from userData.'],
+      ['vault-worker', false, 's', 'x-worker', 'The knowledge worker starts. <code>scanVault</code> uses stat stamps against the SQLite cache and reads 16 files at a time.'],
+      ['vault-worker', true, 's', 'm-vault', 'The catalog is returned and the new index replaces the old one in a single swap.'],
+      ['shell-vault', true, 'b', 'r-shell', 'The snapshot arrives. Panes restore with Dockview <code>fromJSON</code>.'],
+      ['shell-life', false, 'm', 'm-life', 'Wake timers are armed for reminders, Pomodoro and timers.'],
+    ],
+  };
+
+  const btns = document.getElementById('scenButtons');
+  const list = document.getElementById('scenSteps');
+  let token = { cancelled: true };
+  async function run(name) {
+    token.cancelled = true;
+    const my = token = { cancelled: false };
+    [...btns.children].forEach(b => b.classList.toggle('on', b.textContent === name));
+    const hops = SC[name];
+    list.innerHTML = hops.map(h => `<li>${h[4]}</li>`).join('');
+    const lis = [...list.children];
+    await sleep(80);
+    for (let i = 0; i < hops.length; i++) {
+      if (my.cancelled) return;
+      lis.forEach((li, j) => { li.classList.toggle('now', j === i); li.classList.toggle('done', j < i); });
+      const [edge, rev, c, target] = hops[i];
+      await travel(edge, rev, TIER[c], my);
+      if (my.cancelled) return;
+      pulse(target);
+      await sleep(900);
+    }
+    lis.forEach(li => { li.classList.remove('now'); li.classList.add('done'); });
+  }
+  Object.keys(SC).forEach(name => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = name; b.onclick = () => run(name); btns.appendChild(b); });
+  showNode('m-vault');
+  let started = false;
+  new IntersectionObserver(es => { if (!started && es[0].isIntersecting) { started = true; run('Keystroke → disk'); } }, { threshold: .35 }).observe(svg);
+}
+
+/* ---------------- Sequence diagrams ---------------- */
+function sequence(host, title, lanes, variants, W = 1000) {
+  host.innerHTML = '';
+  const bar = document.createElement('div'); bar.className = 'seqbar';
+  bar.innerHTML = `<h3>${title}</h3>`;
+  const ctr = document.createElement('div'); ctr.className = 'row'; bar.appendChild(ctr);
+  host.appendChild(bar);
+  const top = 56, gap = 38;
+  const maxMsgs = Math.max(...Object.values(variants).map(v => v.length));
+  const H = top + maxMsgs * gap + 26;
+  const s = el('svg', {viewBox:`0 0 ${W} ${H}`}, host);
+  const d = el('defs', {}, s);
+  const mk = (id, color) => { const m = el('marker', {id, viewBox:'0 0 10 10', refX:9, refY:5, markerWidth:7, markerHeight:7, orient:'auto-start-reverse'}, d); el('path', {d:'M0 0 L10 5 L0 10 z', fill:color}, m); };
+  const uid = Math.random().toString(36).slice(2, 7);
+  mk('a'+uid, css('--sb-accent')); mk('r'+uid, css('--sb-muted')); mk('f'+uid, css('--sb-danger')); mk('o'+uid, css('--sb-green'));
+  const xs = lanes.map((_, i) => 70 + i * (W - 140) / (lanes.length - 1));
+  lanes.forEach((l, i) => {
+    el('line', {x1:xs[i], y1:40, x2:xs[i], y2:H - 6, class:'life'}, s);
+    const g = el('g', {class:'lane'}, s);
+    const w = Math.max(96, l.length * 7.4 + 22);
+    el('rect', {x:xs[i] - w/2, y:6, width:w, height:30, rx:7}, g);
+    const t = el('text', {x:xs[i], y:25}, g); t.textContent = l;
+  });
+  const layer = el('g', {}, s);
+  let tok = { c: true };
+  async function play(name) {
+    tok.c = true; const my = tok = { c: false };
+    [...ctr.querySelectorAll('[data-v]')].forEach(b => b.classList.toggle('on', b.dataset.v === name));
+    layer.innerHTML = '';
+    const msgs = variants[name];
+    const groups = msgs.map((m, i) => {
+      const y = top + i * gap;
+      const kind = m[3] || 'call';
+      const g = el('g', {class:'msg ' + kind}, layer);
+      const a = xs[m[0]], b = xs[m[1]];
+      const marker = {call:'a', ret:'r', fail:'f', ok:'o'}[kind] + uid;
+      if (a === b) {
+        el('path', {d:`M${a} ${y-6} h36 v14 h-34`, pathLength:1}, g);
+        const t = el('text', {x:a + 44, y:y + 4}, g); t.textContent = m[2];
+      } else {
+        const dir = b > a ? 1 : -1;
+        el('line', {x1:a + dir*4, y1:y, x2:b - dir*4, y2:y, pathLength:1}, g);
+        const t = el('text', {x:(a + b)/2, y:y - 7, 'text-anchor':'middle'}, g); t.textContent = m[2];
+      }
+      g.dataset.marker = marker;
+      return g;
+    });
+    for (const g of groups) {
+      if (my.c) return; await sleep(30); g.classList.add('show');
+      setTimeout(() => g.firstChild.setAttribute('marker-end', `url(#${g.dataset.marker})`), reduce ? 0 : 420);
+      await sleep(620);
+    }
+  }
+  Object.keys(variants).forEach(v => {
+    const b = document.createElement('button'); b.className = 'btn'; b.dataset.v = v; b.textContent = v; b.onclick = () => play(v); ctr.appendChild(b);
+  });
+  const replay = document.createElement('button'); replay.className = 'btn'; replay.textContent = '↻ Replay';
+  replay.onclick = () => play(ctr.querySelector('.on')?.dataset.v || Object.keys(variants)[0]); ctr.appendChild(replay);
+  let seen = false;
+  new IntersectionObserver(es => { if (!seen && es[0].isIntersecting) { seen = true; play(Object.keys(variants)[0]); } }, { threshold: .3 }).observe(host);
+}
+
+sequence(document.getElementById('seqSave'), 'Save handshake', ['CodeMirror', 'Autosave', 'VaultService', 'Disk', 'chokidar', 'Knowledge worker'], {
+  'Happy path': [
+    [0,1,'onChange → draft (r1 baseline)'],
+    [1,1,'debounce 400 ms / max 2 s'],
+    [1,2,'vault:save(path, text, base=r1)'],
+    [2,3,'readFile → sha256 == r1 ✓'],
+    [2,3,'write .second-brain-<uuid>.tmp'],
+    [2,3,'re-check r1 ✓ → rename(tmp → note)'],
+    [2,2,'acknowledged[path] = r2'],
+    [2,5,'update(path, r2) — verified bytes only'],
+    [4,2,'change event (r2)','ret'],
+    [2,2,'r2 == acknowledged → drop echo','ok'],
+    [2,1,'Result{ok, revision: r2}','ret'],
+  ],
+  'Conflict': [
+    [0,1,'onChange → draft (r1 baseline)'],
+    [3,3,'Obsidian writes → disk is now r3','fail'],
+    [4,2,'change event (r3)','ret'],
+    [2,2,'r3 ≠ acknowledged → real change'],
+    [2,5,'update(path, r3)'],
+    [2,0,'vault:changed → draft is dirty → flag external','ret'],
+    [1,2,'vault:save(base=r1)'],
+    [2,3,'readFile → sha256 = r3 ≠ r1','fail'],
+    [2,1,'Result{ok:false, code: CONFLICT}','fail'],
+    [1,0,'ports.conflict → keep edits, show banner','fail'],
+    [0,0,'Load disk version | Save edits as new note','ok'],
+  ],
+});
+
+sequence(document.getElementById('seqClose'), 'Close handshake', ['Main', 'Renderer', 'Autosave', 'VaultService'], {
+  'Quit': [
+    [0,1,'editor:before-close(token)'],
+    [1,2,'flush all dirty drafts'],
+    [2,3,'vault:save …'],
+    [3,2,'ok','ret'],
+    [1,0,'editor:close-ready(token)','ret'],
+    [0,0,'destroy window'],
+    [0,0,'will-quit: dispose runtime ≤ 3 s','ok'],
+  ],
+}, 600);
+
+sequence(document.getElementById('seqChat'), 'A Codex turn with an approval', ['Composer', 'ChatStore', 'ChatService', 'CodexSession', 'codex app-server'], {
+  'Turn': [
+    [0,2,'chat:send(text + <vault_context>)'],
+    [2,3,'sendTurn(model, effort)'],
+    [3,4,'turn/start (JSON-RPC)'],
+    [4,3,'turn/started · item/agentMessage/delta …','ret'],
+    [3,2,'RuntimeEvent stream','ret'],
+    [2,1,'chat:event {seq: 41, delta}','ret'],
+    [1,1,'seq > thread.seq → apply, rAF render','ok'],
+    [4,3,'item/fileChange/requestApproval','ret'],
+    [3,3,'park on Deferred (reader keeps going)'],
+    [2,1,'chat:event {seq: 42, approvals}','ret'],
+    [0,2,'chat:respond(acceptForSession)'],
+    [3,4,'JSON-RPC response → agent writes file'],
+    [4,3,'turn/completed','ret'],
+    [2,2,'persist JSON · append Conversations/*.md','ok'],
+  ],
+  'Interrupt': [
+    [0,2,'chat:send(…)'],
+    [3,4,'turn/start'],
+    [4,3,'item/commandExecution/requestApproval','ret'],
+    [3,3,'park on Deferred'],
+    [0,2,'chat:interrupt'],
+    [3,3,'cancel parked approvals first','fail'],
+    [3,4,'turn/interrupt'],
+    [4,3,'turn/completed (interrupted)','ret'],
+    [2,1,'chat:event {turn: interrupted}','ret'],
+  ],
+});
+
+/* ---------------- Boot timeline ---------------- */
+const tl = document.getElementById('bootTl');
+if (tl) {
+  const items = [...tl.querySelectorAll('.tl')], fill = tl.querySelector('.fill');
+  let ran = false;
+  new IntersectionObserver(async es => {
+    if (ran || !es[0].isIntersecting) return; ran = true;
+    for (const it of items) { it.classList.add('lit'); fill.style.height = (it.offsetTop + 18) + 'px'; await sleep(520); }
+  }, { threshold: .25 }).observe(tl);
+}
+
+/* ---------------- Knowledge queue ---------------- */
+const q = document.getElementById('queue');
+if (q) {
+  const kinds = [['update(note.md)', 'm'], ['search("deep work")', 'q'], ['rename(a → b)', 'm'], ['blocks(^sb-…)', 'q'], ['catalog()', 'q'], ['remove(old.md)', 'm'], ['activity(page 2)', 'q'], ['unlinkedMentions()', 'q']];
+  let i = 0, serial = 100;
+  const spawn = () => {
+    const [label, k] = kinds[i++ % kinds.length];
+    const d = document.createElement('div'); d.className = 'qitem ' + k; d.textContent = `#${serial++} ${label}`;
+    d.style.left = '-200px'; q.appendChild(d);
+    const w = q.clientWidth;
+    const anim = d.animate([
+      { left: '-200px', opacity: 0 },
+      { left: (w * .62 - d.offsetWidth - 20) + 'px', opacity: 1, offset: .38 },
+      { left: (w * .62 + 60 - d.offsetWidth / 2) + 'px', opacity: 1, offset: .55 },
+      { left: (w * .62 + 60 - d.offsetWidth / 2) + 'px', opacity: 1, offset: .7 },
+      { left: (w + 20) + 'px', opacity: 0 },
+    ], { duration: 5200, easing: 'linear' });
+    anim.onfinish = () => d.remove();
+  };
+  if (!reduce) { let timer = null; new IntersectionObserver(es => { if (es[0].isIntersecting) { if (!timer) { spawn(); timer = setInterval(spawn, 1300); } } else { clearInterval(timer); timer = null; } }).observe(q); }
+  else { const d = document.createElement('div'); d.className = 'qitem q'; d.style.left = '40%'; d.textContent = '#101 search("deep work") — runs after #100 update(note.md)'; q.appendChild(d); }
+}
+
+/* ---------------- Live preview demo ---------------- */
+const lp = document.getElementById('lpDemo');
+if (lp) {
+  const S = t => `<span class="syn">${t}</span>`;
+  const lines = [
+    { raw: `<span class="rawh">${S('## ')}Weekly review</span>`, out: `<h4>Weekly review</h4>` },
+    { raw: `${S('- [ ] ')}Draft ${S('**')}<strong>Notolibra</strong>${S('**')} pitch`, out: `<span class="cb"></span>Draft <strong>Notolibra</strong> pitch` },
+    { raw: `${S('- ')}See ${S('[[')}<span class="wl">Product design</span>${S(']]')} ${S('#')}planning`, out: `<span class="bul"></span>See <span class="wl">Product design</span> <span class="tg">#planning</span>` },
+    { raw: `${S('> [!note]')} Inbox rule`, out: `<div class="callout">ⓘ Inbox rule</div>` },
+    { raw: `${S('$$')} E = mc^2 ${S('$$')}`, out: `<span class="math">E = mc²</span>` },
+    { raw: `${S('@reminder')} 2026-10-06 09:00 review drafts`, out: `<span class="tg">⏰ Tue 09:00</span> review drafts` },
+  ];
+  lp.innerHTML = lines.map(() => `<div class="line"></div>`).join('');
+  const rows = [...lp.children];
+  let active = -1;
+  const render = a => rows.forEach((r, i) => { r.classList.toggle('active', i === a); r.innerHTML = i === a ? lines[i].raw + '<span class="caret"></span>' : lines[i].out; });
+  render(-1);
+  let timer;
+  new IntersectionObserver(es => {
+    if (es[0].isIntersecting && !timer) { const tick = () => { active = (active + 1) % (lines.length + 1); render(active === lines.length ? -1 : active); }; tick(); timer = setInterval(tick, reduce ? 4000 : 1700); }
+    else if (!es[0].isIntersecting && timer) { clearInterval(timer); timer = null; }
+  }).observe(lp);
+}
+
+/* ---------------- Pane demo ---------------- */
+const pd = document.getElementById('pd');
+if (pd) {
+  const panes = {
+    explorer: { label: 'Files', color: TIER.n },
+    note: { label: 'Inbox/Idea.md', color: TIER.r },
+    chat: { label: 'Chat · Codex', color: TIER.m },
+    term: { label: 'Terminal', color: TIER.p },
+    pdf: { label: 'Paper.pdf', color: TIER.s },
+  };
+  for (const id in panes) {
+    const d = document.createElement('div'); d.className = 'pdp'; d.id = 'pd-' + id;
+    d.innerHTML = `<div class="tab"><i style="background:${panes[id].color}"></i>${panes[id].label}</div><div class="body"><div style="width:70%"></div><div style="width:90%"></div><div style="width:55%"></div><div style="width:80%"></div></div>`;
+    pd.appendChild(d); panes[id].el = d;
+  }
+  const dz = document.createElement('div'); dz.className = 'dropz';
+  dz.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%"><polygon points="0,0 100,0 50,50" fill="#9aafff08" stroke="#9aafff40" stroke-width=".4"/><polygon points="0,100 100,100 50,50" fill="#9aafff08" stroke="#9aafff40" stroke-width=".4"/><polygon points="0,0 0,100 50,50" fill="#9aafff08" stroke="#9aafff40" stroke-width=".4"/><polygon points="100,0 100,100 50,50" fill="#9aafff38" stroke="#9aafff" stroke-width=".6"/><rect x="38" y="38" width="24" height="24" fill="none" stroke="#9aafff60" stroke-width=".4"/></svg>`;
+  pd.appendChild(dz);
+  const G = 6;
+  const states = [
+    { cap: 'A single note fills the workspace. Each tab is a <code>PaneDescriptor</code> <code>{kind, resource, state}</code> with a UUID that survives moves and restarts.',
+      p: { note: [0,0,100,100] },
+      tree: `<span class="k">leaf</span> group-1\n  └ note  <span class="c">Inbox/Idea.md  (active)</span>` },
+    { cap: '<code>openTool("files")</code> places the explorer in the left column. No feature calls Dockview directly; placement comes from <code>geometry.ts</code>.',
+      p: { explorer: [0,0,22,100], note: [22,0,78,100] },
+      tree: `<span class="k">branch</span> horizontal\n├ <span class="k">leaf</span> group-0  <span class="c">22%</span>\n│  └ files\n└ <span class="k">leaf</span> group-1  <span class="c">78%</span>\n   └ note  <span class="c">Inbox/Idea.md</span>` },
+    { cap: 'Chat splits to the right at about 36%. Every tab uses <code>renderer="always"</code>, so the editor keeps its CodeMirror state while the layout changes.',
+      p: { explorer: [0,0,22,100], note: [22,0,46,100], chat: [68,0,32,100] },
+      tree: `<span class="k">branch</span> horizontal\n├ <span class="k">leaf</span> group-0  <span class="c">22%</span>\n│  └ files\n├ <span class="k">leaf</span> group-1\n│  └ note\n└ <span class="k">leaf</span> group-2  <span class="c">~36% of docs</span>\n   └ chat  <span class="c">ChatPane (lazy)</span>` },
+    { cap: 'The terminal opens as a drawer below the documents. Its shell\'s lifetime follows layout membership across all workspaces (<code>retain</code>).',
+      p: { explorer: [0,0,22,100], note: [22,0,46,66], chat: [68,0,32,100], term: [22,66,46,34] },
+      tree: `<span class="k">branch</span> horizontal\n├ <span class="k">leaf</span> group-0\n│  └ files\n├ <span class="k">branch</span> vertical\n│  ├ <span class="k">leaf</span> group-1\n│  │  └ note\n│  └ <span class="k">leaf</span> group-3  <span class="c">drawer</span>\n│     └ terminal\n└ <span class="k">leaf</span> group-2\n   └ chat` },
+    { cap: 'Dragging <code>Paper.pdf</code> over the note shows tiling drop zones: four triangles, a centre (swap or merge), the tab bar, and edge bands. The preview and the drop use the <b>same plan</b>.',
+      p: { explorer: [0,0,22,100], note: [22,0,46,66], chat: [68,0,32,100], term: [22,66,46,34] }, drop: [22,0,46,66],
+      tree: `<span class="c">// drop-preview.ts → placement.ts</span>\nhover group-1 · right triangle\n→ plan: split group-1 horizontally,\n  insert pdf to the right` },
+    { cap: 'The plan is applied with <code>fromJSON(layout, {reuseExistingPanels: true})</code>: panels are moved, not remounted. The PDF reader loads pdf.js lazily.',
+      p: { explorer: [0,0,22,100], note: [22,0,23,66], pdf: [45,0,23,66], chat: [68,0,32,100], term: [22,66,46,34] },
+      tree: `<span class="k">branch</span> horizontal\n├ <span class="k">leaf</span> group-0\n│  └ files\n├ <span class="k">branch</span> vertical\n│  ├ <span class="k">branch</span> horizontal\n│  │  ├ <span class="k">leaf</span> group-1 └ note\n│  │  └ <span class="k">leaf</span> group-4 └ pdf\n│  └ <span class="k">leaf</span> group-3 └ terminal\n└ <span class="k">leaf</span> group-2\n   └ chat` },
+    { cap: '⌘⇧M maximizes a group. The layout is saved to <code>workspace:v1:&lt;scope&gt;</code>, together with <code>sizingIntent</code>, so hidden groups keep their slots.',
+      p: { explorer: [0,0,22,100], note: [0,0,100,100], pdf: [45,0,23,66], chat: [68,0,32,100], term: [22,66,46,34] }, top: 'note', hideOthers: true,
+      tree: `<span class="c">// maximized: group-1</span>\npersist() → localStorage\n{ version, layout, sizingIntent,\n  focusedNote, toolWidths,\n  splitOrigins, paneToggleTargets }` },
+  ];
+  const cap = document.getElementById('pdCap'), tree = document.getElementById('pdTree');
+  let idx = -1, playing = true, timer = null;
+  const apply = i => {
+    const st = states[i];
+    for (const id in panes) {
+      const r = st.p[id], e = panes[id].el;
+      if (!r) { e.style.opacity = 0; continue; }
+      const hidden = st.hideOthers && id !== st.top;
+      e.style.opacity = hidden ? 0 : 1;
+      e.style.zIndex = id === st.top ? 3 : 1;
+      e.style.left = `calc(${r[0]}% + ${G/2}px)`; e.style.top = `calc(${r[1]}% + ${G/2}px)`;
+      e.style.width = `calc(${r[2]}% - ${G}px)`; e.style.height = `calc(${r[3]}% - ${G}px)`;
+    }
+    if (st.drop) { const r = st.drop; Object.assign(dz.style, { left:`calc(${r[0]}% + ${G/2}px)`, top:`calc(${r[1]}% + ${G/2 + 26}px)`, width:`calc(${r[2]}% - ${G}px)`, height:`calc(${r[3]}% - ${G + 26}px)` }); dz.classList.add('on'); }
+    else dz.classList.remove('on');
+    cap.innerHTML = `<b style="color:var(--sb-accent)">${i + 1}/${states.length}</b> · ${st.cap}`;
+    tree.innerHTML = st.tree;
+  };
+  const next = () => { idx = (idx + 1) % states.length; apply(idx); };
+  const start = () => { if (!timer) timer = setInterval(next, reduce ? 6000 : 3400); };
+  const stop = () => { clearInterval(timer); timer = null; };
+  next();
+  const pb = document.getElementById('pdPlay');
+  pb.onclick = () => { playing = !playing; pb.textContent = playing ? '⏸ Pause' : '▶ Play'; playing ? start() : stop(); };
+  document.getElementById('pdNext').onclick = () => { next(); if (playing) { stop(); start(); } };
+  new IntersectionObserver(es => { if (es[0].isIntersecting && playing) start(); else stop(); }).observe(pd);
+}
+
+/* ---------------- Applets ---------------- */
+const APPS = [
+  { n:'Drawings', p:'src/drawings', d:'An in-house whiteboard inspired by tldraw (tldraw\'s SDK licence blocks the packaged app). A drawing is a note with <code>drawing: v1</code> frontmatter; shape records sit inside <code>%%</code>, and ink is stored as base64 Int16 deltas.', l:'perfect-freehand · fractional-indexing · MathJax (lazy)', s:['vault','user'], w:'Previews are content-addressed PNGs served over <code>brain-drawing://</code>, so 160 embeds scroll within frame budget.' },
+  { n:'PDF', p:'src/pdf', d:'A reader with source-linked capture, in the style of PDF++. PDFs are read-only, up to 128 MB. Highlights come from scanning vault links of the form <code>#page=N&selection=…&color=…</code>.', l:'pdfjs-dist 6.3 (worker, local cmaps/wasm)', s:['vault'], w:'Dark mode is a CSS filter over the existing canvases, so toggling never re-renders a page.' },
+  { n:'EPUB', p:'src/epub', d:'A bookshelf and paginated reader. Highlights are stored in a book note as <code>[[book.epub#cfi=…|Chapter]]</code>, and bookmarks in a companion note.', l:'Foliate.js (vendored @78914ae)', s:['vault','local'], w:'Book content is treated as hostile: scripts are stripped, a CSP is injected, and ZIP size, entry and DRM limits are enforced.' },
+  { n:'Vault graph', p:'src/graph', d:'An Obsidian-style 2D graph drawn on Canvas2D, plus a 3D fly-through with editable note windows floating in the scene.', l:'d3-force · d3-force-3d · three.js (lazy, 3D only)', s:[], w:'Edits that don\'t change links reuse the previous projection, so typing never restarts the layout.' },
+  { n:'Tasks & Schedule', p:'src/tasks', d:'Todoist-style tasks and a calendar. To-dos, timed blocks and routines are all one <code>task</code> entity. Each task is an Obsidian Tasks line in <code>Tasks/*.md</code> with ⏰ ⏱ 🆔 extensions.', l:'chrono-node (quick-add)', s:['vault','user'], w:'Completions and skips live in a ledger in userData, so recurring task lines don\'t grow without bound. Optional per-field merge sync with Macklin Life.' },
+  { n:'Chat', p:'src/chat', d:'The T3 Code-style agent pane. It covers threads, rewind and fork, queue and steer, context chips, approvals, skills and the model pickers.', l:'Codex app-server · Claude Agent SDK', s:['vault','user','local'], w:'Main is the server and the window is the client. Numbered events make late or duplicate deliveries harmless.' },
+  { n:'Feeds', p:'src/feeds', d:'An RSS, Atom and JSON Feed reader with podcast playback, Discover search, and following sites that have no feed.', l:'fast-xml-parser · DOMPurify · Turndown', s:['vault','user'], w:'Other people\'s content is app data, not notes. Only <b>Save as note</b> puts an article in the vault.' },
+  { n:'Terminal', p:'src/terminal', d:'Login-shell terminals whose output can be used as chat context (by selection, ⌘L or <code>@</code>).', l:'node-pty · @xterm/xterm 6 · @xterm/headless', s:['user'], w:'A headless mirror in main keeps every screen, giving reattaching panes their state and chat clean text.' },
+  { n:'Pomodoro', p:'src/pomodoro', d:'Focus and break cycles with profiles (25/5/15, 50/10/15), a floating widget and a linked task.', l:'Web Audio chime', s:['vault','local'], w:'Phase ends are checked against the wall clock, and main-process wake timers are re-armed after sleep.' },
+  { n:'Timer', p:'src/timer', d:'Named countdowns (<code>tea 5m</code>) and a stopwatch with laps.', l:'—', s:['local'], w:'Each timer counts down to a wall-clock end time, so it survives hidden windows and restarts.' },
+  { n:'Reminders & notifications', p:'src/reminders · src/notifications', d:'Inline <code>@reminder</code> in natural language is rewritten to an absolute time. The ribbon bell collects due tasks and reminders.', l:'chrono-node (48 KB lazy chunk)', s:['vault','local'], w:'Relative words are never stored, so a reminder can never fire early. Old overdue items don\'t flood the bell.' },
+  { n:'Calendar', p:'src/calendar', d:'A month grid of daily notes docked beside Outline. It is separate from the task calendar.', l:'—', s:['vault'], w:'Dates are computed at local noon to avoid daylight-saving shifts. Missing daily notes are created one at a time after a re-check.' },
+  { n:'Search & switcher', p:'src/search', d:'⌘K for all notes, ⌘⇧K for open tabs, and a docked Search pane with kind, case, whole-word and phrase filters.', l:'trigram index (own)', s:['user'], w:'Disk results come from the main-process worker and unsaved drafts from a renderer worker; the two are merged with <code>sortHits</code>.' },
+  { n:'Explorer', p:'src/explorer', d:'A virtualized file tree with VS Code-style multi-select, a cut/copy clipboard, bulk moves and session undo.', l:'@pierre/trees (shadow DOM)', s:['vault','user','local'], w:'All moves go through journaled <code>FileOperations</code> that rewrite links. Up to 50 steps of undo.' },
+  { n:'Activity', p:'src/activity', d:'The index behind the Recent notes and References panes: edited, created, popular and recently referenced notes.', l:'node:sqlite', s:['user'], w:'Queries project metadata only and never parse Markdown. Renames are not counted as new reference activity.' },
+];
+const grid = document.getElementById('appGrid');
+if (grid) {
+  const lab = { vault:'VAULT', user:'USERDATA', local:'LOCALSTORAGE' };
+  grid.innerHTML = APPS.map(a => `<div class="card applet reveal" data-s="${a.s.join(' ')}"><h3>${a.n}<span class="ref">${a.p}</span></h3><div>${a.s.length ? a.s.map(s => `<span class="tag ${s}">${lab[s]}</span>`).join('') : '<span class="tag none">DERIVED ONLY</span>'}</div><p style="margin-top:8px">${a.d}</p><div class="libs">${a.l}</div><div class="why">${a.w}</div></div>`).join('');
+  document.getElementById('appFilter').addEventListener('click', e => {
+    const f = e.target.dataset?.f; if (!f) return;
+    [...e.currentTarget.children].forEach(b => b.classList.toggle('on', b === e.target));
+    [...grid.children].forEach(c => c.classList.toggle('dim', f !== 'all' && !c.dataset.s.split(' ').includes(f)));
+  });
+}
+
+/* ---------------- Build flow ---------------- */
+const bf = document.getElementById('buildFlow');
+if (bf) {
+  const box = (x, y, w, h, t, s, color) => { const g = el('g', {class:'box'}, bf); el('rect', {x, y, width:w, height:h, rx:8}, g); el('rect', {x, y:y+8, width:3, height:h-16, fill:color}, g); const a = el('text', {x:x+14, y:y+22}, g); a.textContent = t; (s||'').split('\n').forEach((l, i) => { const b = el('text', {x:x+14, y:y+38+i*13, class:'s'}, g); b.textContent = l; }); };
+  const pipe = d => el('path', {d, class:'pipe'}, bf);
+  pipe("M220 50 H290"); pipe("M220 150 H290"); pipe("M570 50 H630"); pipe("M570 150 H630"); pipe("M890 50 H925 V110 H960"); pipe("M890 150 H925 V110 H960"); pipe("M220 228 H290 M570 228 H630");
+  box(20, 20, 200, 60, 'src/ · index.html', 'React · TS · CSS', TIER.r);
+  box(20, 120, 200, 60, 'electron/*.ts', 'main · preload · worker', TIER.m);
+  box(290, 20, 280, 60, 'Vite 8', 'react + tailwind plugins · ES workers\ncopies pdf.js assets', TIER.b);
+  box(290, 120, 280, 60, 'esbuild 0.28 (build-electron.mjs)', 'CJS · node platform · import.meta shim\nelectron & node-pty external', TIER.b);
+  box(630, 20, 260, 60, 'dist/', 'index.html · assets/*.worker-*.js\nfonts · icons · pdfjs/', TIER.s);
+  box(630, 120, 260, 60, 'dist-electron/', 'main.cjs · preload.cjs\nknowledge-worker.cjs', TIER.s);
+  box(960, 80, 225, 60, 'electron-builder 26', 'Second Brain.app\nnode-pty unpacked from asar', TIER.p);
+  box(20, 205, 200, 46, 'tsc --noEmit', 'TS 7 strict, type check only', TIER.n);
+  box(290, 205, 280, 46, 'vitest run', '88 files · node env', TIER.n);
+  box(630, 205, 260, 46, 'scripts/test-*.mjs', '158 hidden-window E2E', TIER.n);
+}
+
+/* ---------------- Reveal + nav ---------------- */
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .1 });
+document.querySelectorAll('.reveal').forEach((r, i) => { r.style.transitionDelay = (i % 6) * 60 + 'ms'; io.observe(r); });
+const links = [...document.querySelectorAll('.nav a')];
+const secs = links.map(a => document.querySelector(a.getAttribute('href')));
+const navObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
+secs.forEach(s => s && navObs.observe(s));
+})();
+</script>
+</body>
+</html>

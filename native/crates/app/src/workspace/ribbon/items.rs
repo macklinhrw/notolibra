@@ -1,0 +1,95 @@
+//! What each ribbon action is in the native app: its icon (`ribbonItems` in
+//! `src/ribbon/items.ts`), the tooltip `App.tsx` gives its button (title,
+//! shortcut, muted second line), and whether the native app has the
+//! feature yet.
+//!
+//! The spec offers "only working built-in tools" (docs/product-design.md,
+//! "Applications launcher (0.2.158)"), as the native launcher does: actions
+//! without a native feature are left off the ribbon rather than shown
+//! disabled. They stay in the layout (it is shared with the Electron app)
+//! and Settings → Ribbon lists them as not in the native app yet.
+
+/// One action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub id: &'static str,
+    /// The tooltip's title (the button's name).
+    pub title: &'static str,
+    /// The Lucide icon, as `icons::path` names it.
+    pub icon: &'static str,
+    pub shortcut: Option<&'static str>,
+    /// The tooltip's muted line (`hint`), when it doesn't change.
+    pub hint: Option<&'static str>,
+    /// The native app has the feature.
+    pub native: bool,
+}
+
+const fn item(id: &'static str, title: &'static str, icon: &'static str, shortcut: Option<&'static str>, hint: Option<&'static str>, native: bool) -> Item {
+    Item { id, title, icon, shortcut, hint, native }
+}
+
+/// Every action, in `ribbonIds`' order.
+pub const ITEMS: [Item; 28] = [
+    item("new-note", "Create new note", "file-plus-corner", Some("⌘N"), None, true),
+    item("daily-note", "Open today’s note", "calendar-days", Some("⌘⇧D"), None, true),
+    item("search", "Search notes", "search", Some("⌘K"), None, true),
+    item("note-options", "New note options", "list-plus", Some("⌘⇧N"), None, true),
+    item("activity", "Recent notes", "clock-3", None, None, true),
+    item("references", "References", "network", None, None, true),
+    // The Electron app's Codex chat (0.2.184); the native app has no chat yet.
+    item("chat", "Chat", "messages-square", None, Some("Think with Codex about your notes and readings"), false),
+    item("tasks", "Tasks", "list-todo", None, Some("Inbox, today, upcoming and projects, kept as Markdown"), true),
+    item("schedule", "Schedule", "calendar-clock", None, Some("Plan tasks on a day, week or month calendar"), true),
+    item("pomodoro", "Pomodoro", "timer", None, None, true),
+    item("feeds", "Feeds", "rss", None, Some("Read RSS and Atom feeds, and save articles as notes"), true),
+    // Layout editing mode (0.2.91), not in the native app yet (native/README.md, Pane workspace).
+    item("layout", "Edit layout", "layout-dashboard", None, None, false),
+    item("left-pane", "Left pane toggle", "panel-left", None, None, true),
+    item("space", "Flexible space", "move-vertical", None, None, true),
+    // Zen-style workspaces (docs/workspaces.md; `workspace::spaces`).
+    item("workspaces", "Workspaces", "layers", None, Some("⌃⌥Q / ⌃⌥E to switch"), true),
+    item("notifications", "Notifications", "bell", None, None, true),
+    item("workspace", "Workspace views", "panels-top-left", None, None, true),
+    item("settings", "Settings", "settings-2", Some("⌘,"), None, true),
+    item("recent-references", "Recent references", "network", None, Some("Notes and tags linked recently"), true),
+    item("bookmarks", "Bookmarks", "bookmark", None, Some("Your saved notes and folders"), true),
+    // Electron's `History` is Lucide's `rotate-ccw-clock`.
+    item("recent-history", "Recent history", "rotate-ccw-clock", None, Some("Recently opened files"), true),
+    item("files", "Files", "files", None, Some("Browse and organize your vault"), true),
+    item("calendar", "Calendar", "calendar-days", None, Some("Browse daily and periodic notes"), true),
+    item("outline", "Outline", "list-tree", None, Some("Navigate headings in the current note"), true),
+    item("terminal", "Terminal", "square-terminal", None, Some("A shell in your vault folder"), true),
+    item("timer", "Timer", "hourglass", None, Some("Countdown timers with an alert, and a stopwatch"), true),
+    item("piano", "Piano", "piano", None, Some("See what you play on a MIDI keyboard, and record it as plain text"), true),
+    item("code", "Code", "code-xml", None, Some("Edit code files with highlighting and language servers"), true),
+];
+
+pub fn get(id: &str) -> Option<&'static Item> {
+    ITEMS.iter().find(|item| item.id == id)
+}
+
+/// Shown on the native ribbon: known and native.
+pub fn shown(id: &str) -> bool {
+    get(id).is_some_and(|item| item.native)
+}
+
+/// Settings → Ribbon's label (`ribbonItems`' label).
+pub fn label(id: &str) -> &'static str {
+    note_model::ribbon::label(id).unwrap_or("Unknown action")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_ribbon_id_has_an_item_in_order() {
+        let ids: Vec<&str> = ITEMS.iter().map(|item| item.id).collect();
+        assert_eq!(ids, note_model::ribbon::RIBBON_IDS);
+        let missing: Vec<&str> = ITEMS.iter().filter(|item| !item.native).map(|item| item.id).collect();
+        assert_eq!(missing, ["chat", "layout"]);
+        for item in ITEMS {
+            assert_ne!(label(item.id), "Unknown action");
+        }
+    }
+}
