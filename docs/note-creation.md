@@ -10,6 +10,43 @@
 
 As of 0.2.144, opening or reopening a vault restores its workspace without opening or creating today’s note. Legacy `dailyStartup` and Obsidian `autorun` values are ignored. The ribbon, keyboard shortcut, and calendar still open daily notes explicitly.
 
+## New-note properties (0.2.205)
+
+Macklin asked that every new note start with the frontmatter his Unique Note template gives a Zettel, linked to the current daily note:
+
+```yaml
+---
+date: "2026-09-26"
+tags:
+  - unique-note
+aliases: []
+related:
+  - "[[2026-09-26]]"
+---
+```
+
+- `date` is the creation date. `related` links to that day's daily note, named with the configured daily format (its last path segment). The daily note is linked, not created.
+- Only unique notes (Zettels: ⌘N, the ribbon and launcher, and PDF captures) are tagged `unique-note`, as shown above. Macklin asked that the tag not go on everything, so other notes start with `tags: []`.
+- `src/creation/note-properties.ts` adds these to the note's initial content at creation. Properties already present are kept: a template's `date` wins, a unique note's `tags` list gains `unique-note`, and `related` gains the daily link.
+- They lead a header that has none of them, such as a drawing's `drawing: v1` or a book note's `book:`. A template that set some of them gets the rest after its own. Unreadable YAML is left untouched. A template cursor stays on the same text.
+- The `second-brain` tag in Macklin's reference note is a topic tag he added to that note. It isn't part of the defaults.
+
+**Where it applies:** every note the app creates:
+- unique notes (⌘N, ribbon, launcher) and PDF "Annotate in note" captures;
+- named notes (the creation dialog, Search's Create page, "Save edits as a new note");
+- pages opened from an unresolved link or tag;
+- drawings (New tab → Drawing, `/drawing`);
+- Ebook highlights and bookmarks notes;
+- chat conversation notes (their first write, or rewrite after deletion), dated by the day the chat began;
+- File explorer New note, which previously created an empty file.
+
+The creation dialog's template preview shows the properties the note will start with.
+
+**Not applied:**
+- Daily and other periodic notes keep their own templates. They are what `related` links to.
+- Duplicates and copies keep their source content.
+- Insert template adds only the template.
+
 ## Existing Obsidian configuration
 
 Read-only inspection of `.obsidian/app.json`, `zk-prefixer.json`, `daily-notes.json`, `templates.json`, `plugins/templater-obsidian/data.json`, and `plugins/periodic-notes/data.json`. No plugin code is loaded. Symlinked settings are ignored. Explicit `.second-brain/settings.md` values take precedence. Load Obsidian settings fills a draft for review and Save; it never changes Obsidian files. The actual configured unique and daily templates were inspected; configured Templater folder assignments were empty.
