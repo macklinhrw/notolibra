@@ -1,0 +1,19 @@
+[package]
+name = "code_lsp"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Code applet's language server client and registry, without gpui"
+
+[dependencies]
+serde_json = "1"
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+# `killpg` for a server's process group, and `kill(pid, 0)`.
+libc = "0.2"
+log.workspace = true
+
+# A scripted language server for the tests (`tests/fixtures/fake-lsp.mjs`, in Rust).
+[[bin]]
+name = "code-lsp-fake-server"
+path = "src/bin/fake_server.rs"
+test = false
