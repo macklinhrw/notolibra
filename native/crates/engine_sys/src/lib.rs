@@ -565,6 +565,105 @@ pub type ne_feature = c_int;
 pub const NE_FEATURE_AD_BLOCK: ne_feature = 1;
 pub const NE_FEATURE_DARK_MODE: ne_feature = 2;
 
+pub type ne_cookie_same_site = c_int;
+pub const NE_COOKIE_SAME_SITE_UNSPECIFIED: ne_cookie_same_site = 0;
+pub const NE_COOKIE_SAME_SITE_NONE: ne_cookie_same_site = 1;
+pub const NE_COOKIE_SAME_SITE_LAX: ne_cookie_same_site = 2;
+pub const NE_COOKIE_SAME_SITE_STRICT: ne_cookie_same_site = 3;
+
+pub type ne_cookie_source_scheme = c_int;
+pub const NE_COOKIE_SCHEME_UNSET: ne_cookie_source_scheme = 0;
+pub const NE_COOKIE_SCHEME_NON_SECURE: ne_cookie_source_scheme = 1;
+pub const NE_COOKIE_SCHEME_SECURE: ne_cookie_source_scheme = 2;
+
+/// One cookie to import (`ne_profile_import_cookies`). Times are
+/// microseconds since the Unix epoch, 0 unknown; `expiry_us` 0 is a session
+/// cookie. A leading dot in `domain` makes a domain cookie.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ne_cookie {
+    pub size: usize,
+    pub name: ne_string_view,
+    pub value: ne_string_view,
+    pub domain: ne_string_view,
+    pub path: ne_string_view,
+    pub creation_us: i64,
+    pub expiry_us: i64,
+    pub last_access_us: i64,
+    pub last_update_us: i64,
+    pub secure: bool,
+    pub http_only: bool,
+    pub same_site: i32,
+    pub source_scheme: i32,
+    /// A CHIPS cookie's top-level site; empty: not partitioned.
+    pub partition_site: ne_string_view,
+    pub partition_cross_site_ancestor: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ne_cookie_import_result {
+    pub size: usize,
+    pub added: u64,
+    pub updated: u64,
+    pub unchanged: u64,
+    pub kept_newer: u64,
+    pub expired: u64,
+    pub invalid: u64,
+    pub refused: u64,
+}
+
+pub type ne_cookie_import_fn =
+    Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, result: *const ne_cookie_import_result)>;
+
+/// A DOMString's UTF-16 code units.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ne_utf16_view {
+    pub data: *const u16,
+    pub length: usize,
+}
+
+impl ne_utf16_view {
+    /// Borrows `units` for the duration of a call.
+    pub fn new(units: &[u16]) -> Self {
+        Self { data: units.as_ptr(), length: units.len() }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ne_storage_item {
+    pub key: ne_utf16_view,
+    pub value: ne_utf16_view,
+}
+
+/// One origin's local storage to import (`ne_profile_import_local_storage`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ne_storage_origin {
+    pub size: usize,
+    pub origin: ne_string_view,
+    pub items: *const ne_storage_item,
+    pub item_count: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ne_storage_import_result {
+    pub size: usize,
+    pub origins: u64,
+    pub added: u64,
+    pub updated: u64,
+    pub unchanged: u64,
+    pub kept: u64,
+    pub refused: u64,
+    pub invalid_origins: u64,
+}
+
+pub type ne_storage_import_fn =
+    Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, result: *const ne_storage_import_result)>;
+
 macro_rules! api {
     ($( $name:ident : fn($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? ;)*) => {
         /// The engine's functions, resolved from the loaded framework.
@@ -644,6 +743,8 @@ api! {
     ne_ui_respond: fn(app: *mut ne_app, id: ne_request_id, response: *const ne_ui_response);
     ne_profile_set_feature: fn(profile: *mut ne_profile, feature: ne_feature, enabled: bool);
     ne_profile_set_site_feature: fn(profile: *mut ne_profile, host: ne_string_view, feature: ne_feature, enabled: bool);
+    ne_profile_import_cookies: fn(profile: *mut ne_profile, cookies: *const ne_cookie, count: usize, done: ne_cookie_import_fn, user_data: *mut c_void);
+    ne_profile_import_local_storage: fn(profile: *mut ne_profile, origins: *const ne_storage_origin, count: usize, overwrite: bool, done: ne_storage_import_fn, user_data: *mut c_void);
 }
 
 unsafe extern "C" {
@@ -745,6 +846,12 @@ mod tests {
         check!(ne_request_info { size, tab_id, url, initiator, resource_type, method });
         check!(ne_filter_response { size, mime_type, body, body_size });
         check!(ne_ui_response { size, accept, text, secret, command_id, paths, path_count, remember });
+        check!(ne_cookie { size, name, value, domain, path, creation_us, expiry_us, last_access_us, last_update_us, secure, http_only, same_site, source_scheme, partition_site, partition_cross_site_ancestor });
+        check!(ne_cookie_import_result { size, added, updated, unchanged, kept_newer, expired, invalid, refused });
+        check!(ne_utf16_view { data, length });
+        check!(ne_storage_item { key, value });
+        check!(ne_storage_origin { size, origin, items, item_count });
+        check!(ne_storage_import_result { size, origins, added, updated, unchanged, kept, refused, invalid_origins });
         program.push_str("return 0;\n}\n");
         std::fs::write(&source, program).unwrap();
         let binary = dir.join("layout");

@@ -203,6 +203,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_BROWSING_TEST").is_some() {
                 // History, bookmarks and importing (local pages, a synthetic Zen profile).
                 browsing::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_COOKIE_IMPORT_TEST").is_some() {
+                // Importing sign-in state (a local site, a synthetic Zen profile).
+                browsing::cookie_check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_ARTBOARD_TEST").is_some() {
                 // The Artboard's (procedural images; `artboard::check`).
                 artboard::check::scratch_vault()
@@ -320,6 +323,8 @@ fn main() -> anyhow::Result<()> {
         if let Err(error) = browser_engine::initialize(host_options, &engine_root, cx) {
             log::error!("browser engine: {error:#}");
         }
+        // `NOTOLIBRA_IMPORT_ZEN=1`: Zen's cookies and site data, once (browsing::import).
+        browsing::import::import_at_launch(host_options.background || capture_path.is_some());
         vault_index::release();
         // Code files save, and language servers stop, when the app quits.
         cx.on_app_quit(|cx| {
@@ -535,6 +540,15 @@ fn main() -> anyhow::Result<()> {
             // History, bookmarks and importing: see browsing::check.
             cx.spawn(async move |cx| {
                 browsing::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_COOKIE_IMPORT_TEST").is_some()
+        {
+            // Cookies and local storage from Zen: see browsing::cookie_check.
+            cx.spawn(async move |cx| {
+                browsing::cookie_check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

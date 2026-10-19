@@ -540,6 +540,8 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
                 (DataKind::Bookmarks, Probe::Available { detail: Some("5 bookmarks".into()) }),
                 (DataKind::History, Probe::Available { detail: Some("8 pages".into()) }),
                 (DataKind::OpenTabs, Probe::Available { detail: None }),
+                (DataKind::Cookies, Probe::Unavailable("No cookies".into())),
+                (DataKind::SiteStorage, Probe::Unavailable("No site data".into())),
             ],
         format!("{probes:?}"),
     );

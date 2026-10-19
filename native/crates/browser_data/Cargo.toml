@@ -14,6 +14,8 @@ publish.workspace = true
 rusqlite = { version = "0.40", features = ["bundled"] }
 # Firefox's mozLz4 session files are LZ4 blocks (MIT).
 lz4_flex = { version = "0.14", default-features = false, features = ["std"] }
+# Firefox's local storage values are Snappy-compressed raw blocks (BSD-3-Clause).
+snap = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log.workspace = true

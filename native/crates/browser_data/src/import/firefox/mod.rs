@@ -17,6 +17,8 @@
 //!   them either), nor are addresses history doesn't keep (`url::is_recordable`).
 //! - *Open tabs* replace the source's previously imported session.
 
+pub mod cookies;
+pub mod local_storage;
 pub mod places;
 pub mod session;
 

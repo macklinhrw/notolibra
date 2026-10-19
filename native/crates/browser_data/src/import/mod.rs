@@ -13,10 +13,11 @@
 //! # The importer contract
 //!
 //! Every kind of data is imported by an [`Importer`]. This crate has the
-//! Firefox-family importers for bookmarks, history and open tabs
-//! ([`firefox`]); cookies, site storage, passwords, autofill and form
-//! history are written elsewhere (they need the engine's profile or the
-//! system keychain) and register the same way.
+//! Firefox-family importers for bookmarks, history, open tabs, cookies and
+//! sites' local storage ([`firefox`]). Cookies and local storage go to a
+//! [`cookies::CookieStore`] / [`site_storage::LocalStorageStore`] the app
+//! provides (the engine's profile); passwords, autofill and form history
+//! will be written elsewhere (the system keychain) and register the same way.
 //!
 //! **Registering.** The app builds one [`Registry`] (`crates/app/src/browsing/import.rs`,
 //! `registry()`) and adds each importer with [`Registry::register`]. An
@@ -70,8 +71,10 @@
 //! yet. A Chromium importer is one more `Importer` with `family()` returning
 //! [`Family::Chromium`]; the registry then offers those profiles.
 
+pub mod cookies;
 pub mod firefox;
 pub mod profiles;
+pub mod site_storage;
 pub mod snapshot;
 
 pub use profiles::{Browser, Family, SourceProfile, discover};

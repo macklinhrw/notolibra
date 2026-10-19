@@ -307,6 +307,11 @@ impl ImportDialog {
         window.close_dialog(cx);
     }
 
+    /// Chooses which kinds to import, for verification runs.
+    pub fn choose_kinds_for_test(&mut self, kinds: &[DataKind]) {
+        self.chosen = kinds.iter().copied().collect();
+    }
+
     /// Chooses which spaces become workspaces, for verification runs.
     pub fn choose_spaces_for_test(&mut self, names: &[&str]) {
         if let Some(session) = &self.preview {

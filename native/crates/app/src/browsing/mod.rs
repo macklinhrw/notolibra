@@ -25,6 +25,7 @@ pub mod address;
 pub mod bookmarks_view;
 #[cfg(target_os = "macos")]
 pub mod check;
+pub mod cookie_check;
 pub mod history_view;
 pub mod import;
 pub mod import_dialog;

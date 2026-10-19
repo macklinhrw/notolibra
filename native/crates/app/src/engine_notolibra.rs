@@ -323,6 +323,152 @@ pub fn context_ready() -> bool {
     READY.load(Ordering::Acquire)
 }
 
+// ---------------------------------------------------------------------------
+// Importing another browser's cookies and local storage
+// (`browsing::import`, browser_data's `CookieStore` and `LocalStorageStore`).
+// The import runs on a background thread; each batch is handed to the main
+// thread, where the engine copies it, and the thread waits for the engine's
+// completion, which comes once the store has flushed to disk. Nothing here
+// logs a name, value or origin.
+
+/// How long an import waits for the profile to open.
+const PROFILE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a batch may take the engine.
+const IMPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Whether imports can reach the engine (the profile may still be opening:
+/// an import waits for it).
+pub fn import_ready() -> Result<(), String> {
+    if api().is_none() {
+        return Err("The browser engine isn’t loaded".into());
+    }
+    Ok(())
+}
+
+/// The profile, once open, waiting for it on a background thread.
+fn wait_for_profile() -> Result<(), String> {
+    if on_main_thread() {
+        return Err("imports run off the main thread".into());
+    }
+    import_ready()?;
+    let deadline = std::time::Instant::now() + PROFILE_WAIT;
+    while !context_ready() {
+        if std::time::Instant::now() > deadline {
+            return Err("the browser profile didn’t open".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Where an import's engine completion sends its answer.
+type ImportReply<R> = std::sync::mpsc::SyncSender<Result<R, String>>;
+
+/// Runs `call` on the main thread with the engine and its profile, and
+/// waits for the result its completion sends.
+fn import_on_main<R: Send + 'static>(call: impl FnOnce(&'static Api, *mut ne_profile, ImportReply<R>) + Send + 'static) -> Result<R, String> {
+    wait_for_profile()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<R, String>>(1);
+    on_main(move || {
+        let engine = ENGINE.with_borrow(|engine| engine.as_ref().and_then(|engine| engine.profile.map(|profile| (engine.api, profile))));
+        match engine {
+            Some((api, profile)) => call(api, profile, tx),
+            None => {
+                let _ = tx.send(Err("the browser profile is closed".into()));
+            }
+        }
+    });
+    rx.recv_timeout(IMPORT_WAIT).map_err(|_| "the browser engine didn’t finish in time".to_owned())?
+}
+
+/// Writes cookies into the engine's profile; blocks until they are stored.
+pub fn import_cookies(cookies: &[browser_data::import::cookies::Cookie]) -> Result<browser_data::import::cookies::CookieWrite, String> {
+    use browser_data::import::cookies::{CookieWrite, SameSite, SourceScheme};
+    type Sender = std::sync::mpsc::SyncSender<Result<CookieWrite, String>>;
+    unsafe extern "C" fn done(user_data: *mut c_void, status: ne_status, result: *const ne_cookie_import_result) {
+        // SAFETY: boxed below, called once.
+        let tx = unsafe { Box::from_raw(user_data as *mut Sender) };
+        let answer = if status == NE_OK && !result.is_null() {
+            // SAFETY: valid during the callback.
+            let r = unsafe { *result };
+            Ok(CookieWrite { added: r.added, updated: r.updated, unchanged: r.unchanged, kept_newer: r.kept_newer, expired: r.expired, invalid: r.invalid, refused: r.refused })
+        } else {
+            Err(format!("the engine refused the cookies ({status})"))
+        };
+        let _ = tx.send(answer);
+    }
+    let owned = cookies.to_vec();
+    import_on_main(move |api, profile, tx| {
+        let raw: Vec<ne_cookie> = owned
+            .iter()
+            .map(|cookie| ne_cookie {
+                size: size_of::<ne_cookie>(),
+                name: ne_string_view::new(&cookie.name),
+                value: ne_string_view::new(&cookie.value),
+                domain: ne_string_view::new(&cookie.domain),
+                path: ne_string_view::new(&cookie.path),
+                creation_us: cookie.creation_us,
+                expiry_us: cookie.expiry_us,
+                last_access_us: cookie.last_access_us,
+                last_update_us: cookie.last_update_us,
+                secure: cookie.secure,
+                http_only: cookie.http_only,
+                same_site: match cookie.same_site {
+                    SameSite::Unspecified => NE_COOKIE_SAME_SITE_UNSPECIFIED,
+                    SameSite::None => NE_COOKIE_SAME_SITE_NONE,
+                    SameSite::Lax => NE_COOKIE_SAME_SITE_LAX,
+                    SameSite::Strict => NE_COOKIE_SAME_SITE_STRICT,
+                },
+                source_scheme: match cookie.source_scheme {
+                    SourceScheme::Unset => NE_COOKIE_SCHEME_UNSET,
+                    SourceScheme::NonSecure => NE_COOKIE_SCHEME_NON_SECURE,
+                    SourceScheme::Secure => NE_COOKIE_SCHEME_SECURE,
+                },
+                partition_site: cookie.partition.as_ref().map(|p| ne_string_view::new(&p.top_level_site)).unwrap_or(ne_string_view::EMPTY),
+                partition_cross_site_ancestor: cookie.partition.as_ref().is_some_and(|p| p.cross_site_ancestor),
+            })
+            .collect();
+        let user_data = Box::into_raw(Box::new(tx)) as *mut c_void;
+        // SAFETY: a live profile on the main thread; the strings borrow
+        // `owned`, which outlives the call (the engine copies them).
+        unsafe { (api.ne_profile_import_cookies)(profile, raw.as_ptr(), raw.len(), Some(done), user_data) };
+    })
+}
+
+/// Writes local storage into the engine's profile; blocks until stored.
+pub fn import_local_storage(origins: &[browser_data::import::site_storage::OriginStorage], overwrite: bool) -> Result<browser_data::import::site_storage::StorageWrite, String> {
+    use browser_data::import::site_storage::StorageWrite;
+    type Sender = std::sync::mpsc::SyncSender<Result<StorageWrite, String>>;
+    unsafe extern "C" fn done(user_data: *mut c_void, status: ne_status, result: *const ne_storage_import_result) {
+        // SAFETY: boxed below, called once.
+        let tx = unsafe { Box::from_raw(user_data as *mut Sender) };
+        let answer = if status == NE_OK && !result.is_null() {
+            // SAFETY: valid during the callback.
+            let r = unsafe { *result };
+            Ok(StorageWrite { origins: r.origins, added: r.added, updated: r.updated, unchanged: r.unchanged, kept: r.kept, refused: r.refused, invalid_origins: r.invalid_origins })
+        } else {
+            Err(format!("the engine refused the site data ({status})"))
+        };
+        let _ = tx.send(answer);
+    }
+    let owned = origins.to_vec();
+    import_on_main(move |api, profile, tx| {
+        let items: Vec<Vec<ne_storage_item>> = owned
+            .iter()
+            .map(|origin| origin.items.iter().map(|(key, value)| ne_storage_item { key: ne_utf16_view::new(key), value: ne_utf16_view::new(value) }).collect())
+            .collect();
+        let raw: Vec<ne_storage_origin> = owned
+            .iter()
+            .zip(&items)
+            .map(|(origin, items)| ne_storage_origin { size: size_of::<ne_storage_origin>(), origin: ne_string_view::new(&origin.origin), items: items.as_ptr(), item_count: items.len() })
+            .collect();
+        let user_data = Box::into_raw(Box::new(tx)) as *mut c_void;
+        // SAFETY: a live profile on the main thread; everything borrowed
+        // outlives the call (the engine copies it).
+        unsafe { (api.ne_profile_import_local_storage)(profile, raw.as_ptr(), raw.len(), overwrite, Some(done), user_data) };
+    })
+}
+
 fn shutdown() {
     let Some((api, app)) = ENGINE.with_borrow_mut(|engine| {
         let engine = engine.as_mut()?;
