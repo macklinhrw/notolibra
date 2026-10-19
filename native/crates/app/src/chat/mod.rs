@@ -9,9 +9,12 @@
 //! - [`pane::ChatPane`]: the applet's pane (header, timeline, cards,
 //!   composer).
 //! - [`markdown`]: messages drawn by the note editor's Markdown pipeline.
+//! - [`model_picker`]: the model dropup (provider rail, search,
+//!   favourites), the traits trigger and the provider marks.
 
 pub mod check;
 pub mod markdown;
+pub mod model_picker;
 pub mod pane;
 
 /// Main-thread time spent on chat work (pumping, rendering rows, Markdown
@@ -117,7 +120,7 @@ pub fn init(cx: &mut App) {
 }
 
 /// The hub for a vault, created (with the one-time Electron import and a
-/// Codex check) the first time a chat pane asks.
+/// Codex and Claude Code check) the first time a chat pane asks.
 pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
     if let Some(hub) = cx.global::<Hubs>().0.get(vault) {
         return Some(hub.clone());

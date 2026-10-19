@@ -110,6 +110,10 @@ impl AssetSource for Assets {
         if let Some(name) = path.strip_prefix(CHROMIUM) {
             return gpui_kit::assets::AllAssets.load(&format!("icons/{name}"));
         }
+        // The chat's provider marks (OpenAI for Codex, Claude's spark).
+        if let Some(name) = path.strip_prefix("provider-icons/") {
+            return Ok(crate::chat::model_picker::provider_svg(name).map(|svg| Cow::Borrowed(svg.as_bytes())));
+        }
         if let Some(name) = path.strip_prefix(FILLED) {
             let Some(bytes) = gpui_kit::assets::AllAssets.load(&format!("icons/{name}"))? else { return Ok(None) };
             let svg = String::from_utf8_lossy(&bytes).replace("stroke-width=\"2\"", "stroke-width=\"1.7\"").replace("fill=\"none\"", "fill=\"currentColor\"");
