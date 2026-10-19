@@ -1,6 +1,6 @@
 # Native chat: architecture plan
 
-Status: **accepted, October 19, 2026; M0, M1 and M2 done** (see [Status](#status)). It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
+Status: **accepted, October 19, 2026; M0, M1, M2 and M4 done, with M3's core and M5's rewind and fork** (see [Status](#status)). It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
 
 **Macklin's decisions (October 19, 2026; [product-design.md](product-design.md), "Native chat decisions")** supersede the plan where they differ, and the text below has been updated to match:
 1. **Rust only.** Rust speaks `codex app-server` JSON-RPC and the `claude` CLI's stream-json and control protocol directly. No Node, no sidecar, no ACP.
@@ -722,6 +722,37 @@ Checks: `cargo test --workspace` 1,264 pass. `NOTOLIBRA_CHAT_TEST=claude` 17 pas
 - **Replies** draw tables, callouts and math with the editor's block widgets and math layout (`chat/markdown_blocks.rs`), as D8 planned; tables in replies are read-only (no tools). Selection and copy within a message as Markdown source ranges, ⌘C and a per-message copy button (D8). The streaming budget holds: chat work p95 0.77–0.93 ms at 200 tokens/s, with the per-frame work summed over the run unchanged.
 - **Work log folds** come from `chat_model::timeline`, a port of `timeline-rows.ts` (the D9 row derivation, minus the per-turn incremental recompute: rows are derived for the whole chat on a structural change, 4.5–5.3 ms for the 1,000-turn chat in a development build; `chat_model` now builds at opt-level 3 in development). File chips, step details, "N earlier steps", compaction dividers and the changed-files card (without its diff toggle) are drawn.
 - **Context (M3 core):** chips (a `Widget::Chip` atomic replacement, drawn on the baseline in the composer through `NoteEditor::set_chips` and in sent messages), the `@` menu, live references captured at send, ⌘L (`AddToChat`) from notes, PDFs, books, code and terminals, and images (paste, drop, pick; `Command::SendImages`; stored under `images/<thread>/`; `TurnInput.images` are files the service resolves to paths, sent as `localImage`, readable by a Claude driver for base64). Not yet in M3: the workspace summary, reader and Tasks tools, links that open, explorer drag, the image lightbox. ⌘L from PDFs and books is implemented but not yet exercised by the hidden check (no fixtures in its vault).
+
+**October 19, 2026: M4's agent controls, and M5's rewind and fork, for both providers.** What was built, and what changed from the plan:
+- **Context meter:** Claude's count comes from `get_context_usage {detail: "summary"}` after each turn, which is answered locally. Its `rawMaxTokens` is the window; `maxTokens` is the auto-compact size when one is set (found in the live test). Codex's comes from `thread/tokenUsage/updated`. The meter is a ring beside Send; its popover shows the numbers, when the agent compacts by itself, and Compact context ("Compact after this reply" while one runs).
+- **/compact:** Codex uses `thread/compact/start`, Claude `/compact`. It runs as a turn of its own, drawn with the work log's divider and its counts. Asked while a reply runs, it waits in the queue.
+- **Auto-compact:** Settings → Chat → "Claude compacts at" (`chatAutoCompact`, Electron's choices) is read when a Claude session starts. It is passed as `--settings {"autoCompactWindow": n}` and is part of the session key, so a change restarts the session.
+- **Resume with less context:** a Claude chat over 100k tokens and idle for 70 minutes offers Compact, Keep full history, or Don't ask again. The choices are kept in `<chat store>/chat-resume.json`; Electron kept them in localStorage.
+- **Skills and commands** (`chat_model::skills`, a port of `chat-skills.ts` and `dispatchSkill`):
+  - Codex's skills come from `skills/list` and Claude's from `reload_skills`; on 2.1.302 that returns the skill list. The `initialize` command names are used for dispatch.
+  - `/` at a line's start lists /model, /new, /compact and /usage, then skills; `$` lists skills. They share the `@` menu's popup and keys.
+  - Codex gets `$name` as written. Claude gets the last one as `/name …`, starting the last text block.
+  - Skills are read again when the menu opens, at most every 30 s.
+  - The note editor's own `/` menu and its math aids are off in the composer's compact mode, since `$` names a skill there.
+- **/usage:** Codex uses `account/rateLimits/read`, Claude `get_usage`; each runs in a short-lived process that only initializes and sends no message. The windows show in a banner above the composer.
+- **Prompt history:** ↑ in an empty composer walks back through the chat's prompts; ↓ walks forward, then restores the draft.
+- **Queue and Steer:**
+  - The queue lives in the engine, kept in the thread's meta (`queued`), with each follow-up's chips and images. Enter while a reply runs queues the message.
+  - The queue drains when a reply completes. After Stop, a failed reply or a restart it is held, and the pane puts it back in the composer.
+  - Steer uses Codex's `turn/steer`, or a Claude message with `priority: "next"`. A Claude steer the reply ended before taking starts a turn of its own, given an id as it starts. A steer that missed its turn goes out as the next message.
+  - Steering is refused while a compaction runs. A steered message shows inside the reply, with its images.
+- **Rewind ("Edit from here") and fork ("Fork from here")** come from the message's meta row, after a confirmation card for rewinds; they follow Electron's rules:
+  - **Codex rewind:** `thread/revert` runs before the chat is cut.
+  - **Claude rewind:** the chat restarts with `--resume <id> --resume-session-at <anchor of the turn before>`. A rewind to the first message starts fresh.
+  - **The note:** the conversation note is cut at that message's heading (`note_before`) with a revision check.
+  - **Fork:** it makes a new chat through a message's turn. Codex then uses `thread/fork {lastTurnId}`; Claude uses `--fork-session --session-id <new> --resume-session-at <anchor>`. The new chat's note is written at once.
+  - **No anchor:** a Claude reply from before anchors were kept can't be rewound or forked, and the notice line says so.
+- **Images to Claude:** the files in `TurnInput.images` go as base64 image blocks, now for steers too. The fake's log checks their type and size.
+- **Tests:**
+  - Every `chat_runtime` test binary now sets the fakes plus a temporary `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (`tests/common`). A probe can no longer reach the installed CLIs or the user's config.
+  - `fake-codex` keeps thread histories in `FAKE_CODEX_HOME` and gives turns unique ids. `fake-claude` handles steer, `get_usage`, `reload_skills`, skills run as slash commands, and a context count that grows.
+
+Checks: `cargo test --workspace` 1,291 pass. `NOTOLIBRA_CHAT_TEST=controls` 20 pass and `=all` 80. The engine scenarios cover the queue, steer, rewind for both providers and fork. `tests/claude_features.rs` and `tests/codex_features.rs` run every feature end to end against the fakes. The live smoke test passes against Claude Code 2.1.302 and now includes `reload_skills` (13 skills) and `get_usage`.
 
 ## Milestones
 

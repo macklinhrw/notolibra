@@ -234,5 +234,6 @@ impl ChatPane {
                 move |window, cx| Tooltip::new(full.clone()).build(window, cx)
             }))
             .child(copy)
+            .children(self.message_actions(message, pal, cx))
     }
 }

@@ -167,6 +167,28 @@ struct Run {
     log: PathBuf,
 }
 
+const LONG_CHAT: &str = "10c10000-0000-4000-8000-000000000001";
+
+/// A Claude chat 150k tokens full, last used two hours ago: the resume banner's case.
+fn long_claude_thread(vault: &str) -> ThreadRecord {
+    let at = now() - 2 * 3_600_000;
+    let message = |id: &str, role: Role, text: &str, created_at: i64| Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: Some("long-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None });
+    let meta: ThreadMeta = serde_json::from_value(json!({ "id": LONG_CHAT, "vault": vault, "title": "A long Claude chat", "createdAt": at - 60_000, "updatedAt": at,
+        "settings": { "mode": "approval-required", "provider": "claude", "model": "claude-opus-5-5" }, "status": "idle", "linksMigrated": true,
+        "usage": { "used": 150_000, "max": 1_000_000, "at": at } }))
+    .unwrap();
+    ThreadRecord {
+        meta,
+        messages: vec![message("long-u", Role::User, "Read everything in the garden.", at - 60_000), message("assistant:long-a", Role::Assistant, "Done: the garden holds many notes.", at - 30_000)],
+        activities: Vec::new(),
+        turns: vec![ChatTurn { id: "long-turn".into(), started_at: at - 60_000, completed_at: Some(at), state: TurnState::Completed, error: None, kind: None, anchor: None }],
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
 impl Run {
     fn pane(&self, cx: &mut AsyncApp) -> Option<Entity<ChatPane>> {
         self.d.read(cx, |ws, _| ws.active_pane().and_then(|id| ws.chat_view(&id)))
@@ -253,6 +275,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         if perf {
             let _ = store.snapshot(&big_thread(&vault_key));
         }
+        if steps.contains("controls") || steps.contains("all") {
+            let _ = store.snapshot(&long_claude_thread(&vault_key));
+        }
     }
     // Copies go to an in-process clipboard, never the system's.
     crate::app_clipboard::use_test_clipboard();
@@ -270,6 +295,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         std::env::set_var("NOTOLIBRA_ELECTRON_DATA", &electron);
         std::env::set_var("NOTOLIBRA_CODEX_PATH", &codex);
         std::env::set_var("FAKE_CODEX_LOG", &log_file);
+        // Codex thread histories on disk, so a forked chat's process finds its source's.
+        std::env::set_var("FAKE_CODEX_HOME", scratch.join("codex-threads"));
         std::env::set_var("NOTOLIBRA_CLAUDE_PATH", &claude);
         std::env::set_var("FAKE_CLAUDE_LOG", scratch.join("claude.jsonl"));
         std::env::set_var("FAKE_CLAUDE_HOME", scratch.join("claude-sessions"));
@@ -296,6 +323,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let models = cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
     r.d.ok("Codex is found and lists its models", ready && models == ["fake-model", "fake-large"], format!("{models:?}"));
     r.d.shot("empty", r.bounds(&pane, cx), cx).await;
+    if steps == "controls" {
+        controls_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
     if steps == "claude" {
         claude_steps(&mut r, &pane, cx).await;
         r.d.summary();
@@ -455,6 +487,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps.contains("claude") || steps.contains("all") {
         claude_steps(&mut r, &pane, cx).await;
+    }
+    if steps.contains("all") {
+        controls_steps(&mut r, &pane, cx).await;
     }
     r.d.summary();
 }
@@ -968,4 +1003,161 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let answered = r.idle_with(pane, 3, 5000, cx).await;
     let last = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()));
     r.d.ok("allowing it lets the command run", answered && last.as_deref() == Some("The folder contains Garden.md."), format!("{last:?}"));
+}
+
+/// The agent controls (M4, and M5's rewind and fork), with Codex unless
+/// said: `/` commands and `$` skills in the `@` menu's popup, prompt
+/// history, queued follow-ups and Steer, Stop handing the queue back, the
+/// meter and /compact, /usage, the resume banner and Claude's auto-compact
+/// size, "Edit from here" and "Fork from here".
+async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    use crate::code::check::CMD;
+    let up = |r: &Run| r.d.key(126, "\u{F700}", 0);
+    let down = |r: &Run| r.d.key(125, "\u{F701}", 0);
+    let clear = |r: &Run| {
+        r.d.key(0, "a", CMD);
+        r.d.key(51, "\u{8}", 0);
+    };
+    let rows = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).menu_rows());
+    // A new Codex chat (the draft may be Claude's after earlier steps).
+    pane.update(cx, |pane, cx| {
+        pane.open_thread(None, cx);
+        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+    });
+    r.d.until(5000, cx, |cx| cx.update(|cx| !pane.read(cx).hub().read(cx).service.codex.skills.is_empty())).await;
+    r.d.frames(100, cx).await;
+
+    // ---- / and $ ----
+    r.focus(pane, cx);
+    r.d.type_text("/");
+    r.d.frames(150, cx).await;
+    let shown = rows(cx).unwrap_or_default();
+    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "$brain"], format!("{shown:?}"));
+    r.d.shot("slash", r.bounds(pane, cx), cx).await;
+    clear(r);
+    r.d.type_text("Use $br");
+    r.d.frames(150, cx).await;
+    let shown = rows(cx).unwrap_or_default();
+    r.d.key(36, "\r", 0);
+    r.d.frames(100, cx).await;
+    let text = r.composer_text(pane, cx);
+    r.d.ok("$ lists skills; Enter writes $name", shown == ["$brain"] && text == "Use $brain ", format!("{shown:?} {text:?}"));
+    r.d.type_text("the garden");
+    r.d.key(36, "\r", 0);
+    let sent = r.idle_with(pane, 1, 8000, cx).await;
+    let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").last();
+    r.d.ok("Codex gets the $skill as written", sent && turn.as_ref().is_some_and(|t| t["params"]["prompt"].as_str().is_some_and(|p| p.starts_with("Use $brain the garden"))), format!("{turn:?}"));
+
+    // ---- prompt history ----
+    r.focus(pane, cx);
+    up(r);
+    r.d.frames(80, cx).await;
+    let recalled = r.composer_text(pane, cx);
+    down(r);
+    r.d.frames(80, cx).await;
+    let restored = r.composer_text(pane, cx);
+    r.d.ok("↑ in an empty composer recalls the last prompt; ↓ restores the draft", recalled == "Use $brain the garden" && restored.is_empty(), format!("{recalled:?} then {restored:?}"));
+
+    // ---- queue and Steer ----
+    r.send(pane, "SLOW", cx).await;
+    r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.messages.last().cloned()).is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . ."))).await;
+    r.send(pane, "Make it short", cx).await;
+    r.send(pane, "Queued later", cx).await;
+    let queued: Vec<String> = r.record(pane, cx).map(|t| t.meta.queued.iter().map(|q| q.text.clone()).collect()).unwrap_or_default();
+    r.d.ok("Enter while a reply runs queues the message above the composer", queued == ["Make it short", "Queued later"] && r.composer_text(pane, cx).is_empty(), format!("{queued:?}"));
+    r.d.shot("queue", r.bounds(pane, cx), cx).await;
+    let first = r.record(pane, cx).and_then(|t| t.meta.queued.first().map(|q| q.id.clone())).unwrap_or_default();
+    pane.update(cx, |pane, cx| pane.steer_queued(&first, cx));
+    let steered = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.text == "Steered by “Make it short”."))).await.is_some();
+    let drained = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.meta.queued.is_empty() && t.messages.last().is_some_and(|m| m.text.starts_with("Received “Queued later”")))).await.is_some();
+    r.d.ok("Steer sends it into the reply; the rest goes out when the reply ends", steered && drained, format!("{steered} {drained}"));
+
+    // ---- Stop hands the queue back ----
+    r.send(pane, "SLOW", cx).await;
+    r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.status == ThreadStatus::Running)).await;
+    r.send(pane, "After the stop", cx).await;
+    pane.update(cx, |pane, cx| pane.stop(cx));
+    let back = r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.meta.queued.is_empty()) && r.composer_text(pane, cx) == "After the stop").await.is_some();
+    r.d.ok("Stop puts the queue back in the composer", back, r.composer_text(pane, cx));
+    r.focus(pane, cx);
+    clear(r);
+
+    // ---- the meter, /compact and /usage ----
+    let usage = r.record(pane, cx).and_then(|t| t.meta.usage);
+    pane.update(cx, |pane, cx| pane.toggle_meter(cx));
+    r.d.shot("meter", r.bounds(pane, cx), cx).await;
+    pane.update(cx, |pane, cx| pane.toggle_meter(cx));
+    r.d.ok("the meter shows the context Codex reported", usage.as_ref().is_some_and(|u| u.used > 0 && u.max == Some(200_000)), format!("{usage:?}"));
+    r.send(pane, "/compact", cx).await;
+    let compacted = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.title.ends_with("→ 3k tokens")))).await.is_some();
+    r.d.ok("/compact runs a compaction, shown as a divider with its counts", compacted && r.log().iter().any(|e| e["method"] == "thread/compact/start"), "no compaction");
+    r.d.shot("compacted", r.bounds(pane, cx), cx).await;
+    r.send(pane, "/usage", cx).await;
+    let limits = r.d.until(8000, cx, |cx| cx.update(|cx| matches!(pane.read(cx).hub().read(cx).service.limits, Some(chat_runtime::LimitsState::Ready(..))))).await.is_some();
+    r.d.ok("/usage shows the account's limits above the composer", limits, "no limits");
+    r.d.shot("usage", r.bounds(pane, cx), cx).await;
+    cx.update(|cx| pane.read(cx).hub().clone()).update(cx, |hub, _| hub.service.dismiss_limits());
+
+    // ---- Edit from here and Fork from here ----
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    r.d.frames(100, cx).await;
+    for (i, text) in ["One", "Two", "Three"].iter().enumerate() {
+        r.send(pane, text, cx).await;
+        r.idle_with(pane, i + 1, 8000, cx).await;
+    }
+    r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.meta.note).is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 3))).await;
+    let record = r.record(pane, cx).unwrap_or_else(|| unreachable!());
+    let two = record.messages.iter().find(|m| m.text == "Two").map(|m| m.id.clone()).unwrap_or_default();
+    let one = record.messages.iter().find(|m| m.text == "One").map(|m| m.id.clone()).unwrap_or_default();
+    pane.update(cx, |pane, cx| pane.ask_rewind(&two, cx));
+    r.d.shot("rewind", r.bounds(pane, cx), cx).await;
+    pane.update(cx, |pane, cx| pane.rewind_to(&two, cx));
+    let cut = r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.len() == 2)).await.is_some();
+    let note = r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.meta.note).is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 1))).await.is_some();
+    let composer = r.composer_text(pane, cx);
+    r.d.ok("Edit from here cuts the chat and its note, and the message comes back to edit", cut && note && composer == "Two" && r.log().iter().any(|e| e["method"] == "thread/revert"), format!("{cut} {note} {composer:?}"));
+    r.focus(pane, cx);
+    clear(r);
+    r.send(pane, "THREAD TURNS", cx).await;
+    r.idle_with(pane, 2, 8000, cx).await;
+    let remembered = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone())).unwrap_or_default();
+    r.d.ok("Codex remembers only what was kept", remembered.ends_with("Remembered: One."), &remembered);
+    let source = r.record(pane, cx).map(|t| t.meta.id.clone());
+    let one_id = one.clone();
+    let pane_for_fork = pane.clone();
+    r.d.with_window(cx, |window, cx| pane_for_fork.update(cx, |pane, cx| pane.fork_from(&one_id, window, cx)));
+    r.d.frames(100, cx).await;
+    let fork = r.record(pane, cx);
+    r.d.ok("Fork from here opens a new chat with the conversation through that reply", fork.as_ref().is_some_and(|t| Some(&t.meta.id) != source.as_ref() && t.meta.title == "One (fork)" && t.messages.len() == 2), format!("{:?}", fork.map(|t| (t.meta.title, t.messages.len()))));
+    r.send(pane, "THREAD TURNS", cx).await;
+    r.idle_with(pane, 2, 8000, cx).await;
+    let remembered = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone())).unwrap_or_default();
+    r.d.ok("the fork's Codex thread is forked at that turn", remembered.ends_with("Remembered: One.") && r.log().iter().any(|e| e["method"] == "thread/fork"), &remembered);
+    r.d.shot("fork", r.bounds(pane, cx), cx).await;
+
+    // ---- Claude: the resume banner and the auto-compact size ----
+    let long = LONG_CHAT.to_owned();
+    pane.update(cx, |pane, cx| pane.open_thread(Some(long), cx));
+    let offered = r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).resume_offered(cx))).await.is_some();
+    r.d.ok("a long Claude chat left for a while offers to resume with less context", offered, "no banner");
+    r.d.shot("resume", r.bounds(pane, cx), cx).await;
+    // The scratch vault's settings, with Settings → Chat's size; put back afterwards.
+    let settings_file = r.vault.join(".second-brain/settings.md");
+    let previous = std::fs::read_to_string(&settings_file).ok();
+    let _ = std::fs::create_dir_all(r.vault.join(".second-brain"));
+    let _ = std::fs::write(&settings_file, "---\nchatAutoCompact: 200000\n---\n");
+    let claude_log = scratch_dir().join("claude.jsonl");
+    let launches = |kind: &str| -> Vec<serde_json::Value> { std::fs::read_to_string(&claude_log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == kind).collect() };
+    let before = launches("launch").len();
+    r.send(pane, "Hello again", cx).await;
+    r.idle_with(pane, 2, 8000, cx).await;
+    let launch = launches("launch").into_iter().skip(before).last().unwrap_or_default();
+    let settings: serde_json::Value = launch["settings"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+    r.d.ok("Settings → Chat's size reaches Claude as its auto-compact window", settings["autoCompactWindow"] == 200_000, format!("{launch}"));
+    let gone = r.d.until(3000, cx, |cx| cx.update(|cx| !pane.read(cx).resume_offered(cx))).await.is_some();
+    r.d.ok("the banner goes once the chat is used again", gone, "still offered");
+    match previous {
+        Some(text) => drop(std::fs::write(&settings_file, text)),
+        None => drop(std::fs::remove_file(&settings_file)),
+    }
 }

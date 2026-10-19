@@ -29,7 +29,11 @@ use std::rc::Rc;
 use std::time::Duration;
 use gpui_kit::component::tooltip::Tooltip;
 
+mod composer_menu;
 mod context;
+mod message_menu;
+mod meter;
+mod queue;
 mod select;
 mod work_log;
 pub use select::init as init_select;
@@ -157,6 +161,10 @@ pub struct ChatPane {
     ticking: Option<Task<()>>,
     selecting: select::Selecting,
     composing: context::Composing,
+    /// A sent prompt recalled with ↑; the meter's popover; the rewind awaiting confirmation.
+    recall: Option<composer_menu::Recall>,
+    meter: meter::MeterState,
+    rewinding: Option<String>,
     work: work_log::WorkLog,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
@@ -216,6 +224,9 @@ impl ChatPane {
             ticking: None,
             selecting: Default::default(),
             composing,
+            recall: None,
+            meter: Default::default(),
+            rewinding: None,
             work: Default::default(),
             renders: 0,
             last_pump_rows: 0,
@@ -310,6 +321,7 @@ impl ChatPane {
         if !update.errors.is_empty() {
             self.error = update.errors.last().cloned();
         }
+        self.restore_held(cx);
         cx.notify();
     }
 
@@ -368,8 +380,9 @@ impl ChatPane {
         if text.is_empty() && !self.has_images() {
             return;
         }
+        // While a reply runs, the message waits behind it.
         if self.record(cx).is_some_and(|r| r.meta.status.busy()) {
-            return;
+            return self.queue_composer(cx);
         }
         let thread = self.draft_thread(cx);
         let (context, images) = match self.take_context(&thread, &text, cx) {
@@ -784,23 +797,7 @@ impl ChatPane {
         let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
         let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
         let ready = status.state == ProviderState::Ready;
-        let send_button = div()
-            .id("chat-send")
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(30.))
-            .rounded_full()
-            .cursor_pointer()
-            .when(busy, |d| d.bg(mix(pal.danger, pal.surface, 0.85)).child(div().size(px(10.)).rounded(px(2.)).bg(pal.surface)))
-            .when(!busy, |d| d.bg(pal.accent).when(empty || !ready, |d| d.opacity(0.35)).child(icons::icon("arrow-up", 16., pal.accent_ink)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                if busy {
-                    this.stop(cx);
-                } else {
-                    this.send(window, cx);
-                }
-            }));
+        let send_button = div().flex().items_center().gap(px(2.)).children(self.render_meter(pal, cx)).child(self.render_send_buttons(pal, busy, empty, ready, cx));
         let editor = div()
             .id("chat-composer-editor")
             .h(px(editor_height))
@@ -917,10 +914,11 @@ impl ChatPane {
         if let Some(notice) = self.render_provider(cx) {
             shell = shell.child(notice);
         }
+        shell = shell.children(self.render_usage_banner(pal, cx)).children(self.render_resume_banner(pal, cx)).children(self.render_queue(pal, cx)).children(self.render_rewind_card(pal, cx));
         for approval in &approvals {
             shell = shell.child(self.render_approval(approval, agent, pal, cx));
         }
-        if let Some(error) = record.as_ref().and_then(|r| r.meta.error.clone()).or(self.error.clone()).filter(|_| !busy) {
+        if let Some(error) = record.as_ref().and_then(|r| r.meta.error.clone()).filter(|_| !busy).or(self.error.clone()) {
             shell = shell.child(div().mb(px(8.)).px(px(4.)).text_size(px(12.)).text_color(pal.danger).child(error));
         }
         let focused = self.composer.focus_handle(cx).is_focused(window);
@@ -937,6 +935,9 @@ impl ChatPane {
         }
         if self.picker.read(cx).is_open() {
             shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.picker.clone()));
+        }
+        if let Some(popover) = self.render_meter_popover(pal, cx) {
+            shell = shell.child(div().absolute().bottom(px(64.)).right(px(4.)).child(popover));
         }
         bottom = bottom.child(shell);
         let mut root = div()

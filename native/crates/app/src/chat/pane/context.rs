@@ -14,6 +14,8 @@
 //!   8 of up to 20 MB each. They are written to the chat's image folder
 //!   (`images/<thread>/`) when the message is sent and travel as files.
 //! - **⌘L** puts chips at the caret (`insert_records`, from the workspace).
+//! - **`/` and `$`** open the same menu with commands and skills
+//!   (`composer_menu`).
 
 use super::*;
 use crate::chat::records;
@@ -38,18 +40,29 @@ pub struct ImageDraft {
     image: Arc<gpui_kit::Image>,
 }
 
-/// What `@` is asking for: the text from the `@` to the caret.
+/// What the menu is for: `@` attaches, `/` runs a command or skill, `$` names a skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TriggerKind {
+    Mention,
+    Command,
+    Skill,
+}
+
+/// What the text before the caret asks for: from its `@`, `/` or `$` to the caret.
 #[derive(Clone, Debug, PartialEq)]
 struct Trigger {
+    kind: TriggerKind,
     from: usize,
     to: usize,
     query: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum MenuItem {
+pub(super) enum MenuItem {
     Terminal { terminal: String, title: String },
     File { path: String, name: String, folder: String, open: bool },
+    Command(super::composer_menu::SlashCommand),
+    Skill(ChatSkill),
 }
 
 #[derive(Clone, Copy)]
@@ -144,7 +157,15 @@ fn trigger(text: &str, head: usize) -> Option<Trigger> {
     if context_references(text).iter().any(|r| from >= r.start && from < r.end) {
         return None;
     }
-    Some(Trigger { from, to: head, query: before[query_start..].to_owned() })
+    Some(Trigger { kind: TriggerKind::Mention, from, to: head, query: before[query_start..].to_owned() })
+}
+
+/// `@`, else `/` at a line's start or `$` (`chat_model::skills`).
+fn any_trigger(text: &str, head: usize) -> Option<Trigger> {
+    use chat_model::skills::{TriggerKind as Kind, composer_trigger};
+    trigger(text, head).or_else(|| {
+        composer_trigger(text, head).map(|t| Trigger { kind: if t.kind == Kind::Command { TriggerKind::Command } else { TriggerKind::Skill }, from: t.from, to: t.to, query: t.query })
+    })
 }
 
 impl ChatPane {
@@ -165,9 +186,15 @@ impl ChatPane {
     pub(super) fn composer_changed(&mut self, cx: &mut Context<Self>) {
         let editor = self.composer.read(cx);
         let selection = editor.selection();
-        let next = if selection.anchor == selection.head { trigger(editor.text(), selection.head as usize) } else { None };
+        let next = if selection.anchor == selection.head { any_trigger(editor.text(), selection.head as usize) } else { None };
         if next == self.composing.trigger {
             return;
+        }
+        // Skills added on disk show up: the provider is asked again (at most every 30 s).
+        let skills = |t: &Option<Trigger>| t.as_ref().is_some_and(|t| t.kind != TriggerKind::Mention);
+        if skills(&next) && !skills(&self.composing.trigger) {
+            let provider = self.settings(cx).provider();
+            self.hub.update(cx, |hub, _| hub.service.refresh_skills(provider));
         }
         if next.is_none() {
             self.composing.dismissed = None;
@@ -186,6 +213,11 @@ impl ChatPane {
             self.composing.items.clear();
             return;
         };
+        if trigger.kind != TriggerKind::Mention {
+            self.composing.items = self.slash_items(trigger.kind, trigger.from, &trigger.query, cx);
+            self.composing.highlight = self.composing.highlight.min(self.composing.items.len().saturating_sub(1));
+            return;
+        }
         self.load_catalog(cx);
         let query = trigger.query.to_lowercase();
         let sources = self.workspace().map(|w| w.read(cx).chat_mention_sources()).unwrap_or_default();
@@ -279,6 +311,23 @@ impl ChatPane {
         let record = match item {
             MenuItem::File { path, .. } => records::file_mention(&path),
             MenuItem::Terminal { terminal, title } => records::terminal_mention(&terminal, &title),
+            MenuItem::Skill(skill) => {
+                self.composer.update(cx, |editor, cx| editor.replace_range(trigger.from, trigger.to, &format!("${} ", skill.name), cx));
+                self.composing.trigger = None;
+                self.composing.items.clear();
+                return;
+            }
+            MenuItem::Command(command) => {
+                if let Some(reason) = command.unavailable {
+                    self.error = Some(reason);
+                    return;
+                }
+                self.composer.update(cx, |editor, cx| editor.replace_range(trigger.from, trigger.to, "", cx));
+                self.composing.trigger = None;
+                self.composing.items.clear();
+                self.run_command(command.name, window, cx);
+                return;
+            }
         };
         let link = chat_model::context::context_link(&record.kind, &record.id, &chat_model::context::record_label(&record));
         self.composing.records.borrow_mut().insert(record.id.clone(), record);
@@ -411,6 +460,8 @@ impl ChatPane {
                 .map(|item| match item {
                     MenuItem::Terminal { title, .. } => format!("terminal:{title}"),
                     MenuItem::File { path, .. } => path.clone(),
+                    MenuItem::Command(command) => format!("/{}", command.name),
+                    MenuItem::Skill(skill) => format!("${}", skill.name),
                 })
                 .collect()
         })
@@ -457,6 +508,22 @@ impl ChatPane {
             images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
         }
         Ok((captured, images))
+    }
+
+    /// A queued or rewound message back in the composer: its text after
+    /// what is being written, its chips' records and its stored images.
+    pub(super) fn restore_draft(&mut self, text: &str, records: &[ContextRecord], images: &[ChatImage], cx: &mut Context<Self>) {
+        self.composing.records.borrow_mut().extend(records.iter().cloned().map(|r| (r.id.clone(), r)));
+        if let Some(thread) = self.thread.clone() {
+            let folder = self.hub.read(cx).service.store().images_dir(&thread);
+            let files = images.iter().filter_map(|image| Some((image.name.clone(), std::fs::read(folder.join(&image.file)).ok()?))).collect();
+            self.add_images(files, cx);
+        }
+        if !text.is_empty() {
+            let current = self.composer.read(cx).text().to_owned();
+            let next = if current.trim().is_empty() { text.to_owned() } else { format!("{}\n\n{text}", current.trim_end()) };
+            self.composer.update(cx, |editor, cx| editor.set_text(next, cx));
+        }
     }
 
     pub(super) fn has_images(&self) -> bool {
@@ -552,17 +619,33 @@ impl ChatPane {
     /// The `@` menu over the composer (`.chat-mention-menu`).
     pub(super) fn mention_menu(&self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
         let trigger = self.composing.trigger.as_ref().filter(|_| self.menu_open())?;
-        let heading = if trigger.query.is_empty() { "Attach a note, PDF, book, code file or terminal".to_owned() } else { format!("Notes matching “{}”", trigger.query) };
+        let heading = match (trigger.kind, trigger.query.is_empty()) {
+            (TriggerKind::Mention, true) => "Attach a note, PDF, book, code file or terminal".to_owned(),
+            (TriggerKind::Mention, false) => format!("Notes matching “{}”", trigger.query),
+            (TriggerKind::Skill, true) => "Use a skill".to_owned(),
+            (TriggerKind::Skill, false) => format!("Skills matching “{}”", trigger.query),
+            (TriggerKind::Command, _) => "Commands and skills".to_owned(),
+        };
         let key = |text: &'static str| div().px(px(4.)).rounded(px(4.)).border_1().border_color(pal.border).text_size(px(10.)).child(text);
         let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(264.)).overflow_y_scroll();
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
+            let mut token = None;
+            let mut unavailable = false;
             let (icon, name, detail, open) = match item {
                 MenuItem::Terminal { title, .. } => ("square-terminal", title.clone(), "Recent output, captured when you send".to_owned(), true),
                 MenuItem::File { path, name, folder, open } => {
                     let lower = path.to_ascii_lowercase();
                     let icon = if lower.ends_with(".epub") { "book-open" } else if code_model::is_code_path(path) { "file-code-2" } else { "file-text" };
                     (icon, name.clone(), folder.clone(), *open)
+                }
+                MenuItem::Command(command) => {
+                    unavailable = command.unavailable.is_some();
+                    (command.icon, format!("/{}", command.name), command.unavailable.clone().unwrap_or_else(|| command.description.clone()), false)
+                }
+                MenuItem::Skill(skill) => {
+                    token = Some(format!("${}", skill.name));
+                    ("sparkles", chat_model::skills::skill_label(skill), skill.description.clone().unwrap_or_else(|| format!("${}", skill.name)), false)
                 }
             };
             let chosen = item.clone();
@@ -578,10 +661,12 @@ impl ChatPane {
                     .rounded(px(7.))
                     .cursor_pointer()
                     .when(selected, |d| d.bg(pal.tool_active))
+                    .when(unavailable, |d| d.opacity(0.55))
                     .child(icons::icon(icon, 14., pal.muted))
                     .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.text).child(name))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(pal.muted).child(detail))
                     .when(open, |d| d.child(div().flex_none().text_size(px(11.)).text_color(pal.accent).child("Open")))
+                    .when_some(token, |d, token| d.child(div().flex_none().font_family("Menlo").text_size(px(11.)).text_color(pal.muted).child(token)))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {
@@ -592,7 +677,12 @@ impl ChatPane {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.choose(chosen.clone(), window, cx))),
             );
         }
-        let empty = if self.composing.catalog.is_some() { "No matching notes." } else { "Loading notes…" };
+        let empty = match trigger.kind {
+            TriggerKind::Mention if self.composing.catalog.is_some() => "No matching notes.",
+            TriggerKind::Mention => "Loading notes…",
+            TriggerKind::Skill => "No matching skills.",
+            TriggerKind::Command => "No matching commands or skills.",
+        };
         Some(
             div()
                 .id("chat-mention-menu")
@@ -635,7 +725,13 @@ impl ChatPane {
     pub(super) fn context_handlers(&self, editor: Stateful<Div>, pal: Pal, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::editor::view::{LineDown, LineUp, Paste, SimplifySelection, Tab};
         fn on(this: &mut ChatPane, key: MenuKey, window: &mut Window, cx: &mut Context<ChatPane>) {
-            if this.menu_key(key, window, cx) {
+            // With no menu open, ↑ and ↓ walk through this chat's sent prompts.
+            let recalled = || match key {
+                MenuKey::Up => Some(-1),
+                MenuKey::Down => Some(1),
+                _ => None,
+            };
+            if this.menu_key(key, window, cx) || recalled().is_some_and(|direction| this.recall(direction, cx)) {
                 cx.stop_propagation();
             }
         }
@@ -697,12 +793,14 @@ impl ChatPane {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` attribute would replace the standard one.
-    use super::{Trigger, image_type, trigger};
+    use super::{Trigger, TriggerKind, any_trigger, image_type, trigger};
 
     #[test]
     fn at_triggers() {
-        assert_eq!(trigger("Hi @gar", 7), Some(Trigger { from: 3, to: 7, query: "gar".into() }));
-        assert_eq!(trigger("@", 1), Some(Trigger { from: 0, to: 1, query: String::new() }));
+        assert_eq!(trigger("Hi @gar", 7), Some(Trigger { kind: TriggerKind::Mention, from: 3, to: 7, query: "gar".into() }));
+        assert_eq!(trigger("@", 1), Some(Trigger { kind: TriggerKind::Mention, from: 0, to: 1, query: String::new() }));
+        assert_eq!(any_trigger("/comp", 5).map(|t| (t.kind, t.query)), Some((TriggerKind::Command, "comp".into())));
+        assert_eq!(any_trigger("use $bra", 8).map(|t| (t.kind, t.from)), Some((TriggerKind::Skill, 4)));
         assert_eq!(trigger("line\n@x", 7).map(|t| t.from), Some(5));
         assert_eq!(trigger("mail@x", 6), None);
         assert_eq!(trigger("[a](brain-context://v1/note/note_ab)@x", 38), None);

@@ -554,9 +554,28 @@ impl NoteEditor {
             self.metrics.code_line_height = px(compact.line_height);
             self.measure = None;
         }
-        // The editor settings: pairing and the math aids.
-        self.math_switches = settings.math;
-        self.model.configure(settings.auto_pair, &settings.math);
+        // The editor settings: pairing and the math aids. A compact editor
+        // (the chat's composer) has no math: `$` there names a skill.
+        let math = if self.compact.is_some() {
+            note_model::settings::MathSwitches {
+                rendering: false,
+                snippets: false,
+                auto_expand: false,
+                completion: false,
+                edit_preview: false,
+                pairs: false,
+                auto_fraction: false,
+                auto_subscript: false,
+                matrix_shortcuts: false,
+                tab_out: false,
+                bracket_matching: false,
+                selection_shortcuts: false,
+            }
+        } else {
+            settings.math
+        };
+        self.math_switches = math;
+        self.model.configure(settings.auto_pair, &math);
     }
 
     /// The theme or typography changed: take the new colours and sizes and
