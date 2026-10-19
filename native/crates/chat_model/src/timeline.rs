@@ -1,0 +1,471 @@
+//! The timeline's entries (`src/chat/timeline-rows.ts`, after T3 Code's
+//! `MessagesTimeline.logic.ts` `deriveTurnFolds` and the "Working for"
+//! header, upstream 5cc99e1, MIT): messages and steps in time order,
+//! consecutive steps grouped; a finished turn folds its work, and its
+//! replies before the last, behind a "Worked for 2m 19s" row, so the
+//! answer stays in view. Also the work rows' helpers from `Timeline.tsx`
+//! (`displayCommand`, `pathTitle`, `relativePath`) and the changed files.
+
+use crate::types::*;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entry {
+    /// A message, by id.
+    Message(String),
+    /// Consecutive steps, by id.
+    Work(Vec<String>),
+    Fold { turn: String, label: String, expanded: bool },
+    /// The live turn's "Working for" header.
+    Working,
+    /// A compaction, standing on its own as a divider.
+    Compaction(String),
+    /// The files a finished turn changed, under its answer.
+    Changes { turn: String, files: Vec<ChangedFile> },
+}
+
+/// A file a turn changed: its last kind of change, and the lines added and
+/// removed across its edits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChangedFile {
+    pub path: String,
+    pub kind: FileChangeKind,
+    pub moved_to: Option<String>,
+    pub added: usize,
+    pub removed: usize,
+    pub diffs: Vec<String>,
+}
+
+/// T3's `formatDuration`: 634ms, 1.2s, 12s, 2m 19s, 1h 4m.
+pub fn format_duration(ms: i64) -> String {
+    if ms < 0 {
+        return "0ms".into();
+    }
+    if ms < 1_000 {
+        return format!("{}ms", ms.max(1));
+    }
+    if ms < 10_000 {
+        let tenths = ((ms + 50) / 100) as f64 / 10.;
+        return if tenths >= 10. { "10s".into() } else { format!("{tenths:.1}s") };
+    }
+    if ms < 60_000 {
+        return format!("{}s", (ms + 500) / 1_000);
+    }
+    let total = (ms + 500) / 1_000;
+    let (hours, minutes, seconds) = (total / 3_600, (total % 3_600) / 60, total % 60);
+    [(hours, "h"), (minutes, "m"), (seconds, "s")].iter().filter(|(n, _)| *n > 0).map(|(n, unit)| format!("{n}{unit}")).collect::<Vec<_>>().join(" ")
+}
+
+/// Lines a unified diff adds and removes (its `+++`/`---` headers aside).
+pub fn diff_stat(diff: Option<&str>) -> (usize, usize) {
+    let (mut added, mut removed) = (0, 0);
+    for line in diff.unwrap_or("").split('\n') {
+        if line.starts_with('+') && !line.starts_with("+++") {
+            added += 1;
+        } else if line.starts_with('-') && !line.starts_with("---") {
+            removed += 1;
+        }
+    }
+    (added, removed)
+}
+
+/// The files these steps changed, once each in the order first changed,
+/// with their edits' lines summed.
+pub fn changed_files<'a>(activities: impl IntoIterator<Item = &'a ChatActivity>) -> Vec<ChangedFile> {
+    let mut files: Vec<ChangedFile> = Vec::new();
+    for activity in activities {
+        if activity.kind != ActivityKind::FileChange || activity.status != ActivityStatus::Completed {
+            continue;
+        }
+        for file in activity.files.iter().flatten() {
+            let (added, removed) = diff_stat(file.diff.as_deref());
+            match files.iter_mut().find(|f| f.path == file.path) {
+                Some(known) => {
+                    known.kind = if known.kind == FileChangeKind::Add && file.kind != FileChangeKind::Delete { FileChangeKind::Add } else { file.kind };
+                    known.added += added;
+                    known.removed += removed;
+                    known.diffs.extend(file.diff.clone());
+                    if file.moved_to.is_some() {
+                        known.moved_to = file.moved_to.clone();
+                    }
+                }
+                None => files.push(ChangedFile { path: file.path.clone(), kind: file.kind, moved_to: file.moved_to.clone(), added, removed, diffs: file.diff.clone().into_iter().collect() }),
+            }
+        }
+    }
+    files
+}
+
+enum Item<'a> {
+    Message(&'a ChatMessage),
+    Activity(&'a ChatActivity),
+}
+
+impl Item<'_> {
+    fn key(&self) -> (bool, &str) {
+        match self {
+            Item::Message(m) => (true, &m.id),
+            Item::Activity(a) => (false, &a.id),
+        }
+    }
+
+    fn at(&self) -> Millis {
+        match self {
+            Item::Message(m) => m.created_at,
+            Item::Activity(a) => a.created_at,
+        }
+    }
+
+    fn activity(&self) -> Option<&ChatActivity> {
+        match self {
+            Item::Activity(a) => Some(a),
+            Item::Message(_) => None,
+        }
+    }
+
+    fn reasoning(&self) -> bool {
+        self.activity().is_some_and(|a| a.kind == ActivityKind::Reasoning)
+    }
+
+    /// Compaction and other notices stand on their own.
+    fn notice(&self) -> bool {
+        self.activity().is_some_and(|a| matches!(a.kind, ActivityKind::Notice | ActivityKind::Compaction))
+    }
+
+    fn compaction(&self) -> bool {
+        self.activity().is_some_and(|a| a.kind == ActivityKind::Compaction)
+    }
+
+    fn failed(&self) -> bool {
+        self.activity().is_some_and(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined))
+    }
+}
+
+/// `timelineEntries`: messages and steps in time order, consecutive steps
+/// forming one work group. Finished turns fold unless their id is in
+/// `expanded`; a running chat gets a "Working" header after its last message
+/// from you.
+pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Vec<Entry> {
+    let mut items: Vec<Item> = record.messages.iter().map(|m| Item::Message(m)).chain(record.activities.iter().map(|a| Item::Activity(a))).collect();
+    items.sort_by_key(Item::at);
+    let mut hidden: HashSet<(bool, &str)> = HashSet::new();
+    let mut folds: HashMap<(bool, &str), Entry> = HashMap::new();
+    let live = record.meta.status.busy();
+    // Each turn's replies and steps, in time order.
+    let mut by_turn: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let turn = match item {
+            Item::Message(m) if m.role == Role::Assistant => m.turn_id.as_deref(),
+            Item::Message(_) => None,
+            Item::Activity(a) => a.turn_id.as_deref(),
+        };
+        if let Some(turn) = turn {
+            by_turn.entry(turn).or_default().push(index);
+        }
+    }
+    let empty = Vec::new();
+    for (index, turn) in record.turns.iter().enumerate() {
+        if turn.state == TurnState::Running || (live && index + 1 == record.turns.len()) {
+            continue;
+        }
+        let group: Vec<&Item> = by_turn.get(turn.id.as_str()).unwrap_or(&empty).iter().map(|&i| &items[i]).collect();
+        if group.is_empty() {
+            continue;
+        }
+        if group.iter().any(|item| matches!(item, Item::Message(m) if m.is_streaming())) {
+            continue;
+        }
+        let terminal = group.iter().rposition(|item| matches!(item, Item::Message(m) if !m.text.trim().is_empty()));
+        let end = terminal.unwrap_or(group.len());
+        // One ordinary step after the answer joins the fold; more, or a failure, stay below it.
+        let trailing: Vec<usize> = (0..group.len()).filter(|&i| i > end && !group[i].reasoning()).collect();
+        let mut fold: Vec<usize> = Vec::new();
+        for (i, item) in group.iter().enumerate() {
+            if Some(i) == terminal || item.activity().is_some_and(|a| a.kind == ActivityKind::Error) || item.compaction() {
+                continue;
+            }
+            if i < end || item.reasoning() || (trailing.len() == 1 && trailing[0] == i && !item.failed()) {
+                fold.push(i);
+            }
+        }
+        // Thinking or a compaction alone isn't worth a fold: it would hide nothing else.
+        if !fold.iter().any(|&i| !group[i].reasoning() && !group[i].notice()) {
+            continue;
+        }
+        let last = group.last().expect("a fold has items");
+        let ended = turn.completed_at.unwrap_or_else(|| last.activity().map(|a| a.updated_at).unwrap_or_else(|| last.at()));
+        let duration = format_duration(ended - turn.started_at);
+        let open = expanded.contains(&turn.id);
+        let label = if turn.state == TurnState::Interrupted { format!("You stopped after {duration}") } else { format!("Worked for {duration}") };
+        folds.insert(group[fold[0]].key(), Entry::Fold { turn: turn.id.clone(), label, expanded: open });
+        if !open {
+            hidden.extend(fold.iter().map(|&i| group[i].key()));
+        }
+    }
+    let last_user = if live { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
+    // Each finished turn's changed files follow its answer (its last reply), or its last step when it has none.
+    let mut changes: HashMap<(bool, &str), Entry> = HashMap::new();
+    for turn in &record.turns {
+        if turn.state == TurnState::Running {
+            continue;
+        }
+        let group = by_turn.get(turn.id.as_str()).unwrap_or(&empty);
+        if !group.iter().any(|&i| items[i].activity().is_some_and(|a| a.kind == ActivityKind::FileChange)) {
+            continue;
+        }
+        let files = changed_files(group.iter().filter_map(|&i| items[i].activity()));
+        if files.is_empty() {
+            continue;
+        }
+        let answer = group.iter().rev().find(|&&i| matches!(items[i], Item::Message(m) if !m.text.trim().is_empty())).copied();
+        let last = answer.or_else(|| group.iter().rev().find(|&&i| items[i].activity().is_some()).copied());
+        if let Some(last) = last {
+            changes.insert(items[last].key(), Entry::Changes { turn: turn.id.clone(), files });
+        }
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    if live && last_user.is_none() {
+        entries.push(Entry::Working);
+    }
+    for (index, item) in items.iter().enumerate() {
+        let key = item.key();
+        if let Some(fold) = folds.remove(&key) {
+            entries.push(fold);
+        }
+        if !hidden.contains(&key) {
+            match item {
+                Item::Message(m) => entries.push(Entry::Message(m.id.clone())),
+                Item::Activity(a) if a.kind == ActivityKind::Compaction => entries.push(Entry::Compaction(a.id.clone())),
+                Item::Activity(a) => match entries.last_mut() {
+                    Some(Entry::Work(ids)) => ids.push(a.id.clone()),
+                    _ => entries.push(Entry::Work(vec![a.id.clone()])),
+                },
+            }
+        }
+        if let Some(change) = changes.remove(&key) {
+            entries.push(change);
+        }
+        if Some(index) == last_user {
+            entries.push(Entry::Working);
+        }
+    }
+    entries
+}
+
+/// `displayCommand`: Codex wraps commands as `/bin/zsh -lc '…'`; the command itself.
+pub fn display_command(command: &str) -> String {
+    let mut rest = command;
+    for shell in ["/bin/zsh -lc ", "/bin/bash -lc ", "/bin/sh -lc "] {
+        if let Some(stripped) = command.strip_prefix(shell) {
+            rest = stripped;
+            break;
+        }
+    }
+    for quote in ['\'', '"'] {
+        if rest.len() >= 2 && rest.starts_with(quote) && rest.ends_with(quote) {
+            return rest[1..rest.len() - 1].to_owned();
+        }
+    }
+    rest.to_owned()
+}
+
+/// `relativePath`: a vault path for display and opening, vault-relative inside the vault.
+pub fn relative_path(vault: &str, file: &str) -> String {
+    let vault = vault.trim_end_matches('/');
+    match file.strip_prefix(vault).and_then(|rest| rest.strip_prefix('/')) {
+        Some(rest) if !vault.is_empty() => rest.to_owned(),
+        _ => file.to_owned(),
+    }
+}
+
+/// A path without a file extension of one to six letters or digits is a folder.
+pub fn is_folder(file: &str) -> bool {
+    let name = file.split('/').filter(|s| !s.is_empty()).next_back().unwrap_or("");
+    match name.rsplit_once('.') {
+        Some((_, extension)) => !(1..=6).contains(&extension.len()) || !extension.chars().all(|c| c.is_ascii_alphanumeric()),
+        None => true,
+    }
+}
+
+/// `pathTitle`: a step's title beside its file chips: "Read" when the title
+/// only names those files, "Searched for “x” in" for a search; anything
+/// else keeps its own words.
+pub fn path_title(title: &str, paths: &[String]) -> String {
+    let names: Vec<&str> = paths.iter().map(|file| file.split('/').filter(|s| !s.is_empty()).next_back().unwrap_or(file)).collect();
+    fn word(title: &str, verbs: &[&'static str]) -> Option<&'static str> {
+        verbs.iter().find(|verb| title.strip_prefix(**verb).is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_'))).copied()
+    }
+    if let Some(verb) = word(title, &["Reading", "Read", "Listing", "Listed"]) {
+        let mut rest = title[verb.len()..].trim();
+        if let Some(at) = rest.rfind(" and ")
+            && rest[at + 5..].strip_suffix(" more").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        {
+            rest = &rest[..at];
+        }
+        let parts: Vec<&str> = rest.split(", ").filter(|s| !s.is_empty()).collect();
+        let named = |name: &str| names.contains(&name) || names.iter().any(|file| file.strip_suffix(".md").or_else(|| file.strip_suffix(".MD")).unwrap_or(file) == name);
+        if !parts.is_empty() && parts.iter().all(|p| named(p)) {
+            return verb.to_owned();
+        }
+    }
+    if word(title, &["Searched", "Searching", "Found", "Finding"]).is_some() {
+        return format!("{title} in");
+    }
+    title.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn message(id: &str, role: Role, text: &str, created_at: Millis, turn: Option<&str>) -> Arc<ChatMessage> {
+        Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: turn.map(Into::into), streaming: None, steer: None, context: None, workspace: None, images: None })
+    }
+
+    fn activity(id: &str, created_at: Millis) -> ChatActivity {
+        ChatActivity {
+            id: id.into(),
+            turn_id: Some("t".into()),
+            kind: ActivityKind::Command,
+            status: ActivityStatus::Completed,
+            title: id.into(),
+            detail: None,
+            output: None,
+            exit_code: None,
+            files: None,
+            created_at,
+            updated_at: created_at,
+            paths: None,
+            tokens_before: None,
+            tokens_after: None,
+        }
+    }
+
+    fn thread(activities: Vec<ChatActivity>, state: TurnState, status: ThreadStatus) -> ThreadRecord {
+        let mut meta: ThreadMeta = serde_json::from_value(serde_json::json!({ "id": "x", "vault": "/v", "title": "T", "createdAt": 1, "updatedAt": 1, "settings": { "mode": "approval-required" }, "status": "idle" })).unwrap();
+        meta.status = status;
+        ThreadRecord {
+            meta,
+            messages: vec![message("u", Role::User, "q", 1_000, None), message("c", Role::Assistant, "Looking.", 2_000, Some("t")), message("r", Role::Assistant, "Answer", 9_000, Some("t"))],
+            activities: activities.into_iter().map(Arc::new).collect(),
+            turns: vec![ChatTurn { id: "t".into(), started_at: 1_000, completed_at: Some(140_000), state, error: None, kind: None, anchor: None }],
+        }
+    }
+
+    fn shape(entries: &[Entry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|e| match e {
+                Entry::Work(ids) => format!("work:{}", ids.join(",")),
+                Entry::Message(id) => id.clone(),
+                Entry::Fold { label, expanded, .. } => format!("fold:{label}{}", if *expanded { " (open)" } else { "" }),
+                Entry::Working => "working".into(),
+                Entry::Compaction(_) => "compaction".into(),
+                Entry::Changes { .. } => "changes".into(),
+            })
+            .collect()
+    }
+
+    fn entries(record: &ThreadRecord) -> Vec<String> {
+        shape(&timeline_entries(record, &HashSet::new()))
+    }
+
+    fn with(id: &str, at: Millis, f: impl FnOnce(&mut ChatActivity)) -> ChatActivity {
+        let mut a = activity(id, at);
+        f(&mut a);
+        a
+    }
+
+    #[test]
+    fn folds_work_and_earlier_replies_behind_worked_for() {
+        let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
+        assert_eq!(entries(&done(vec![activity("a", 3_000), activity("b", 4_000)])), ["u", "fold:Worked for 2m 19s", "r"]);
+        let open: HashSet<String> = ["t".to_owned()].into();
+        assert_eq!(shape(&timeline_entries(&done(vec![activity("a", 3_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:a", "r"]);
+        assert_eq!(entries(&thread(vec![activity("a", 3_000)], TurnState::Interrupted, ThreadStatus::Idle))[1], "fold:You stopped after 2m 19s");
+    }
+
+    #[test]
+    fn folds_one_step_after_the_answer_but_not_several_a_failure_or_an_error() {
+        let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
+        assert_eq!(entries(&done(vec![activity("a", 3_000), activity("z", 10_000)])), ["u", "fold:Worked for 2m 19s", "r"]);
+        assert_eq!(entries(&done(vec![activity("a", 3_000), activity("y", 10_000), activity("z", 11_000)])), ["u", "fold:Worked for 2m 19s", "r", "work:y,z"]);
+        assert_eq!(entries(&done(vec![activity("a", 3_000), with("z", 10_000, |a| a.status = ActivityStatus::Failed)])), ["u", "fold:Worked for 2m 19s", "r", "work:z"]);
+        assert_eq!(entries(&done(vec![with("e", 3_000, |a| a.kind = ActivityKind::Error)])), ["u", "fold:Worked for 2m 19s", "work:e", "r"]);
+    }
+
+    #[test]
+    fn a_running_turn_stays_open_under_working() {
+        assert_eq!(entries(&thread(vec![activity("a", 3_000)], TurnState::Running, ThreadStatus::Running)), ["u", "working", "c", "work:a", "r"]);
+    }
+
+    #[test]
+    fn thinking_alone_is_not_folded() {
+        let mut lone = thread(vec![with("think", 3_000, |a| a.kind = ActivityKind::Reasoning)], TurnState::Completed, ThreadStatus::Idle);
+        lone.messages.retain(|m| m.id != "c");
+        assert_eq!(entries(&lone), ["u", "work:think", "r"]);
+    }
+
+    #[test]
+    fn changed_files_follow_the_answer_and_compaction_stands_alone() {
+        assert_eq!(diff_stat(Some("@@\n-a\n+b\n+c\n--- x\n+++ y")), (2, 1));
+        let change = |path: &str, kind, diff: Option<&str>| FileChange { path: path.into(), kind, moved_to: None, diff: diff.map(Into::into) };
+        let files = changed_files(&[
+            with("1", 1, |a| {
+                a.kind = ActivityKind::FileChange;
+                a.files = Some(vec![change("a.md", FileChangeKind::Add, Some("+x"))]);
+            }),
+            with("2", 2, |a| {
+                a.kind = ActivityKind::FileChange;
+                a.files = Some(vec![change("a.md", FileChangeKind::Update, Some("-x\n+y")), change("b.md", FileChangeKind::Delete, None)]);
+            }),
+            with("3", 3, |a| {
+                a.kind = ActivityKind::FileChange;
+                a.status = ActivityStatus::Declined;
+                a.files = Some(vec![change("c.md", FileChangeKind::Update, Some("+z"))]);
+            }),
+        ]);
+        assert_eq!(files.iter().map(|f| (f.path.as_str(), f.kind, f.added, f.removed)).collect::<Vec<_>>(), [("a.md", FileChangeKind::Add, 2, 1), ("b.md", FileChangeKind::Delete, 0, 0)]);
+        let mut record = thread(Vec::new(), TurnState::Completed, ThreadStatus::Idle);
+        record.messages = vec![message("u", Role::User, "Edit it", 1, None), message("a", Role::Assistant, "Done.", 8, Some("t1"))];
+        record.turns = vec![
+            ChatTurn { id: "t1".into(), started_at: 1, completed_at: Some(9), state: TurnState::Completed, error: None, kind: None, anchor: None },
+            ChatTurn { id: "t2".into(), started_at: 10, completed_at: Some(12), state: TurnState::Completed, error: None, kind: Some(TurnKind::Compaction), anchor: None },
+        ];
+        record.activities = vec![
+            Arc::new(with("e", 3, |a| {
+                a.kind = ActivityKind::FileChange;
+                a.turn_id = Some("t1".into());
+                a.files = Some(vec![change("a.md", FileChangeKind::Update, Some("+x"))]);
+            })),
+            Arc::new(with("k", 11, |a| {
+                a.kind = ActivityKind::Compaction;
+                a.turn_id = Some("t2".into());
+            })),
+        ];
+        assert_eq!(entries(&record), ["u", "fold:Worked for 8ms", "a", "changes", "compaction"]);
+    }
+
+    #[test]
+    fn durations_titles_and_commands() {
+        assert_eq!(format_duration(634), "634ms");
+        assert_eq!(format_duration(1_000), "1.0s");
+        assert_eq!(format_duration(9_960), "10s");
+        assert_eq!(format_duration(12_400), "12s");
+        assert_eq!(format_duration(139_000), "2m 19s");
+        assert_eq!(format_duration(3_600_000 + 4_000), "1h 4s");
+        let paths = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(path_title("Read Welcome.md, Garden.md", &paths(&["Welcome.md", "Ideas/Garden.md"])), "Read");
+        assert_eq!(path_title("Read Welcome.md", &paths(&["/v/Welcome.md"])), "Read");
+        assert_eq!(path_title("Listed Ideas", &paths(&["Ideas"])), "Listed");
+        assert_eq!(path_title("Searched for “garden”", &paths(&["Ideas"])), "Searched for “garden” in");
+        assert_eq!(path_title("Read Deep Work, chapter 5", &paths(&["Books/Deep Work.epub"])), "Read Deep Work, chapter 5");
+        assert_eq!(path_title("Read Garden and 2 more", &paths(&["Garden.md", "a.md", "b.md"])), "Read");
+        assert_eq!(display_command("/bin/zsh -lc 'ls Ideas'"), "ls Ideas");
+        assert_eq!(display_command("git status"), "git status");
+        assert_eq!(relative_path("/v", "/v/Ideas/Garden.md"), "Ideas/Garden.md");
+        assert_eq!(relative_path("/v", "/elsewhere/x.md"), "/elsewhere/x.md");
+        assert!(is_folder("Ideas") && is_folder("/v/Ideas/") && !is_folder("Ideas/Garden.md") && !is_folder("a.epub"));
+    }
+}

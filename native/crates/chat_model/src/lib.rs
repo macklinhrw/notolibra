@@ -9,6 +9,7 @@
 //! - [`events`]: what provider drivers report, provider-neutral.
 //! - [`journal`]: the store's change records, applied here so the store and
 //!   the engine agree on their meaning.
+//! - [`timeline`]: the timeline's entries and turn folds (`timeline-rows.ts`).
 //! - [`engine`]: `ChatEngine`, the synchronous state machine that decides
 //!   (commands and events in; view changes and effects out).
 //!
@@ -21,6 +22,7 @@ pub mod instructions;
 pub mod journal;
 pub mod lifecycle;
 pub mod note;
+pub mod timeline;
 pub mod types;
 
 pub use engine::*;

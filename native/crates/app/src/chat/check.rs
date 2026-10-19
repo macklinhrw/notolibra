@@ -301,9 +301,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     });
     r.d.ok("an imported chat opens with its messages, work, settings, pin and Codex thread", loaded && lossless, format!("{:?}", imported.map(|t| (t.messages.len(), t.meta.settings))));
     r.d.frames(300, cx).await;
-    let rows = cx.update(|cx| pane.read(cx).row_count());
-    r.d.ok("its timeline shows the question, the work and the reply", rows == 3, format!("{rows} rows"));
+    let rows = cx.update(|cx| pane.read(cx).row_kinds());
+    r.d.ok("its timeline shows the question, the work folded behind “Worked for”, and the reply", rows == ["user", "fold:Worked for 5.0s", "assistant"], format!("{rows:?}"));
     r.d.shot("imported", r.bounds(&pane, cx), cx).await;
+    // Opening the fold shows the step, its file as a chip.
+    let turn = cx.update(|cx| pane.read(cx).turn_of_fold(0)).unwrap_or_default();
+    pane.update(cx, |pane, cx| pane.toggle_fold(&turn, cx));
+    r.d.frames(150, cx).await;
+    let rows = cx.update(|cx| pane.read(cx).row_kinds());
+    let titled = chat_model::timeline::path_title("Read Garden.md", &["Ideas/Garden.md".to_owned()]);
+    r.d.ok("a click opens the fold: its steps show, titled beside their file chips", rows == ["user", "fold:Worked for 5.0s (open)", "work:1", "assistant"] && titled == "Read", format!("{rows:?} {titled}"));
+    r.d.shot("fold-open", r.bounds(&pane, cx), cx).await;
+    pane.update(cx, |pane, cx| pane.toggle_fold(&turn, cx));
+    r.d.frames(100, cx).await;
+    let rows = cx.update(|cx| pane.read(cx).row_kinds());
+    r.d.ok("and closes it again", rows == ["user", "fold:Worked for 5.0s", "assistant"], format!("{rows:?}"));
     let again = cx.update(|cx| pane.read(cx).hub().clone()).update(cx, |hub, _| hub.service.import_electron(&electron).ok());
     r.d.ok("running the import again changes nothing", again.as_ref().is_some_and(|a| a.imported == 0 && a.existing == 2), format!("{again:?}"));
 
@@ -348,10 +360,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let answered = r.idle_with(&pane, 3, 5000, cx).await;
     let last = r.record(&pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()));
     r.d.ok("allowing it lets the command run", answered && last.as_deref() == Some("The folder contains Garden.md.") && r.approvals(&pane, cx).is_empty(), format!("{last:?}"));
+    r.d.frames(100, cx).await;
+    let rows = cx.update(|cx| pane.read(cx).row_kinds());
+    let folded = rows.len() == 5 && rows[..3] == ["user", "assistant", "user"] && rows[3].starts_with("fold:Worked for ") && rows[4] == "assistant";
+    r.d.ok("the finished turn folds its step and first reply behind “Worked for”", folded, format!("{rows:?}"));
+    r.d.shot("folded", r.bounds(&pane, cx), cx).await;
 
     // ---- Stop ----
     r.send(&pane, "SLOW", cx).await;
     let streaming = r.d.until(5000, cx, |cx| r.record(&pane, cx).and_then(|t| t.messages.last().cloned()).is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . . ."))).await.is_some();
+    let rows = cx.update(|cx| pane.read(cx).row_kinds());
+    let label = cx.update(|cx| pane.read(cx).working_label(cx));
+    let working = rows.iter().rposition(|k| k == "user").is_some_and(|u| rows.get(u + 1).map(String::as_str) == Some("working"));
+    r.d.ok("the live turn shows “Working for …” under your message", working && label.as_deref().is_some_and(|l| l.starts_with("Working for ") && l.ends_with('s')), format!("{rows:?} {label:?}"));
     r.d.shot("streaming", r.bounds(&pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.stop(cx));
     let stopped = r.d.until(5000, cx, |cx| r.record(&pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
@@ -505,6 +526,8 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let opened = cx.update(|cx| pane.read(cx).hub().clone());
     let loaded_at = r.d.until(10_000, cx, |cx| cx.update(|cx| opened.read(cx).service.engine().thread(&big).is_some())).await;
     let (_, before) = perf::take();
+    let derive = perf::take_buckets().into_iter().find(|(name, _)| *name == "derive").map(|(_, ms)| ms).unwrap_or(0.);
+    log::info!("chat: perf open: rows derived in {derive:.2} ms");
     let frame = Instant::now();
     r.d.draw();
     let first_frame = frame.elapsed().as_secs_f64() * 1000.;

@@ -28,6 +28,7 @@ use std::time::Duration;
 use gpui_kit::component::tooltip::Tooltip;
 
 mod select;
+mod work_log;
 pub use select::init as init_select;
 
 /// What the pane asks of the workspace.
@@ -51,6 +52,12 @@ enum Row {
     Work(Vec<String>, u64),
     /// "Working for 12s" while a reply runs.
     Working,
+    /// A finished turn's "Worked for …" fold.
+    Fold { turn: String, label: String, expanded: bool },
+    /// A compaction divider, with a version of its state.
+    Compaction(String, u64),
+    /// A finished turn's changed files, with a version of them.
+    Changes(String, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +87,8 @@ struct Pal {
     warning_surface: Hsla,
     warning_border: Hsla,
     code: Hsla,
+    link: Hsla,
+    green: Hsla,
     bubble: Hsla,
     tool_active: Hsla,
 }
@@ -110,78 +119,16 @@ impl Pal {
             warning_surface: c[Var::WarningSurface],
             warning_border: c[Var::WarningBorder],
             code: c[Var::NoteCode],
+            link: c[Var::NoteLink],
+            green: c[Var::Green],
             bubble: mix(c[Var::NoteText], surface, 0.09),
             tool_active: c[Var::ToolActiveSurface],
         }
     }
 }
 
-/// `formatDuration`: 12s, 2m 19s, 1h 4m.
-pub fn format_duration(ms: i64) -> String {
-    let seconds = (ms / 1000).max(0);
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else if seconds < 3600 {
-        format!("{}m {}s", seconds / 60, seconds % 60)
-    } else {
-        format!("{}h {}m", seconds / 3600, (seconds % 3600) / 60)
-    }
-}
-
 fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
-}
-
-/// The timeline's rows: messages in order, consecutive steps grouped.
-fn derive_rows(record: &ThreadRecord) -> Vec<Row> {
-    enum Item<'a> {
-        Message(&'a ChatMessage),
-        Activity(&'a ChatActivity),
-    }
-    let mut items: Vec<(Millis, Item)> = record
-        .messages
-        .iter()
-        .map(|m| (m.created_at, Item::Message(m)))
-        .chain(record.activities.iter().map(|a| (a.created_at, Item::Activity(a))))
-        .collect();
-    items.sort_by_key(|(at, _)| *at);
-    let mut rows = Vec::new();
-    let mut work: Vec<String> = Vec::new();
-    let mut version = 0u64;
-    let flush = |rows: &mut Vec<Row>, work: &mut Vec<String>, version: &mut u64| {
-        if !work.is_empty() {
-            rows.push(Row::Work(std::mem::take(work), *version));
-            *version = 0;
-        }
-    };
-    for (_, item) in items {
-        match item {
-            Item::Activity(activity) => {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (version, &activity.id, activity.status as u8, &activity.title, activity.updated_at, activity.output.as_ref().map(String::len)).hash(&mut hasher);
-                version = hasher.finish();
-                work.push(activity.id.clone());
-            }
-            Item::Message(message) => {
-                flush(&mut rows, &mut work, &mut version);
-                match message.role {
-                    Role::User => rows.push(Row::User(message.id.clone())),
-                    Role::Assistant if !message.text.trim().is_empty() => {
-                        for chunk in 0..super::markdown::chunks(&message.text) {
-                            rows.push(Row::Assistant(message.id.clone(), chunk));
-                        }
-                    }
-                    Role::Assistant => {}
-                }
-            }
-        }
-    }
-    flush(&mut rows, &mut work, &mut version);
-    if record.meta.status.busy() {
-        rows.push(Row::Working);
-    }
-    rows
 }
 
 pub struct ChatPane {
@@ -203,6 +150,7 @@ pub struct ChatPane {
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     ticking: Option<Task<()>>,
     selecting: select::Selecting,
+    work: work_log::WorkLog,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
     pub last_pump_rows: usize,
@@ -250,6 +198,7 @@ impl ChatPane {
             bounds: Rc::new(Cell::new(Bounds::default())),
             ticking: None,
             selecting: Default::default(),
+            work: Default::default(),
             renders: 0,
             last_pump_rows: 0,
             _subscriptions: subscriptions,
@@ -280,6 +229,7 @@ impl ChatPane {
     pub fn open_thread(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.thread = id.clone();
         self.docs.clear();
+        self.work.clear();
         self.rows.clear();
         self.list.reset(0);
         self.list.set_follow_mode(FollowMode::Tail);
@@ -364,7 +314,7 @@ impl ChatPane {
 
     /// Derives the rows again and splices the list from the first that changed.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let rows = self.record(cx).map(derive_rows).unwrap_or_default();
+        let rows = super::perf::time(|| super::perf::timed("derive", || self.record(cx).map(|r| work_log::derive_rows(r, &self.work)).unwrap_or_default()));
         let first = self.rows.iter().zip(&rows).position(|(a, b)| a != b).unwrap_or(self.rows.len().min(rows.len()));
         if first < self.rows.len() || rows.len() != self.rows.len() {
             self.list.splice(first..self.rows.len(), rows.len() - first);
@@ -513,34 +463,11 @@ impl ChatPane {
                     .when(last && !finished, |d| d.child(div().h(px(22.))))
                     .into_any_element()
             }
-            Row::Work(ids, _) => {
-                let activities: Vec<ChatActivity> = self.record(cx).map(|r| r.activities.iter().filter(|a| ids.contains(&a.id)).map(|a| (**a).clone()).collect()).unwrap_or_default();
-                let mut list = div().flex().flex_col().gap(px(1.));
-                for activity in activities {
-                    list = list.child(work_row(&activity, pal));
-                }
-                list.into_any_element()
-            }
-            Row::Working => {
-                let (since, starting) = self.record(cx).map(|r| (r.running_turn().map(|t| t.started_at), r.meta.status == ThreadStatus::Starting)).unwrap_or((None, false));
-                let agent = self.record(cx).map(|r| r.provider().name()).unwrap_or("Codex");
-                let label = if starting {
-                    format!("Starting {agent}…")
-                } else {
-                    format!("Working for {}", format_duration(((now_ms() - since.unwrap_or_else(now_ms)) / 1000 * 1000).max(1000)))
-                };
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(28.))
-                    .pl(px(8.))
-                    .pb(px(6.))
-                    .text_size(px(13.))
-                    .text_color(pal.muted)
-                    .font_family(UI_FONT)
-                    .child(label)
-                    .into_any_element()
-            }
+            Row::Work(ids, _) => self.render_work(ix, &ids, pal, cx),
+            Row::Working => self.render_working(pal, cx),
+            Row::Fold { turn, label, expanded } => self.render_fold(&turn, &label, expanded, pal, cx),
+            Row::Compaction(id, _) => self.render_compaction(&id, pal, cx),
+            Row::Changes(turn, _) => self.render_changes(&turn, pal, cx),
         };
         // `.chat-timeline { max-width: 720px; padding: 12px 20px 20px; gap: 14px }`
         let top = if ix == 0 { 12. } else { 0. };
@@ -911,51 +838,6 @@ fn capitalize(text: &str) -> String {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         None => String::new(),
     }
-}
-
-/// One step in the work log (`.chat-work-summary`).
-fn work_row(activity: &ChatActivity, pal: Pal) -> AnyElement {
-    let icon = match activity.kind {
-        ActivityKind::Command => "square-terminal",
-        ActivityKind::FileChange => "file-pen",
-        ActivityKind::Tool => "wrench",
-        ActivityKind::WebSearch => "globe",
-        ActivityKind::Reasoning => "brain",
-        ActivityKind::Plan => "list-checks",
-        ActivityKind::Error => "circle-alert",
-        ActivityKind::Notice => "info",
-        ActivityKind::Compaction => "minimize-2",
-    };
-    let failed = matches!(activity.status, ActivityStatus::Failed) || activity.kind == ActivityKind::Error;
-    let inline = match activity.kind {
-        ActivityKind::Command => activity.detail.as_ref().map(|d| {
-            let d = d.strip_prefix("/bin/zsh -lc ").or_else(|| d.strip_prefix("/bin/bash -lc ")).unwrap_or(d);
-            d.trim_matches(|c| c == '\'' || c == '"').to_owned()
-        }),
-        ActivityKind::WebSearch => activity.detail.clone(),
-        _ => None,
-    };
-    let status = match activity.status {
-        ActivityStatus::Failed if activity.kind != ActivityKind::Error => Some("Failed"),
-        ActivityStatus::Declined => Some("Declined"),
-        _ => None,
-    };
-    let running = activity.status == ActivityStatus::Running;
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(6.))
-        .py(px(3.))
-        .rounded(px(6.))
-        .text_size(px(13.))
-        .font_family(UI_FONT)
-        .text_color(if activity.kind == ActivityKind::Error { pal.danger } else { pal.secondary })
-        .child(icons::icon(if running { "loader-circle" } else { icon }, 14., if failed { pal.danger } else { pal.muted }))
-        .child(div().flex_none().max_w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().child(activity.title.clone()))
-        .when_some(inline, |d, inline| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family("Menlo").text_size(px(12.)).text_color(pal.muted).child(inline)))
-        .when_some(status, |d, status| d.child(div().ml_auto().flex_none().text_size(px(11.)).text_color(pal.danger).child(status)))
-        .into_any_element()
 }
 
 impl Render for ChatPane {
