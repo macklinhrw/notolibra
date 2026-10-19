@@ -81,6 +81,94 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
     }
 }
 
+/// A page that reports what Cloudflare's challenge and its kind read of the
+/// browser: client hints (script and `Sec-CH-UA*` headers), languages
+/// (script and `Accept-Language`), the notification permission and the PDF
+/// viewer, as `fingerprint:<JSON>` in its title. `request` is the page's
+/// own request, whose headers it echoes.
+fn fingerprint_page(request: &str) -> String {
+    let header = |name: &str| {
+        request
+            .lines()
+            .find_map(|line| line.split_once(':').filter(|(key, _)| key.trim().eq_ignore_ascii_case(name)).map(|(_, value)| value.trim().to_owned()))
+            .unwrap_or_default()
+    };
+    let headers = serde_json::json!({
+        "ua": header("sec-ch-ua"),
+        "mobile": header("sec-ch-ua-mobile"),
+        "platform": header("sec-ch-ua-platform"),
+        "languages": header("accept-language"),
+    });
+    format!(
+        "<!doctype html><meta charset=utf-8><title>fingerprint</title><script>(async () => {{\
+        const d = navigator.userAgentData; const high = d ? await d.getHighEntropyValues(['fullVersionList', 'platformVersion']) : {{}};\
+        const query = await navigator.permissions.query({{ name: 'notifications' }}).then(p => p.state, e => 'error ' + e);\
+        document.title = 'fingerprint:' + JSON.stringify({{ brands: d ? d.brands : [], full: high.fullVersionList || [], platformVersion: high.platformVersion || '',\
+        languages: navigator.languages, notification: typeof Notification === 'undefined' ? 'none' : Notification.permission, query,\
+        plugins: navigator.plugins.length, mimeTypes: navigator.mimeTypes.length, pdf: navigator.pdfViewerEnabled, headers: {headers} }});\
+        }})()</script>"
+    )
+}
+
+/// The fingerprint page's report (`fingerprint_page`), checked: everything
+/// a challenge compares agrees, as in Chrome. Until October 19, 2026 none of
+/// it did, and Cloudflare's challenge never cleared (README, Browsing).
+fn check_fingerprint(check: &mut Check, report: &str) {
+    let Ok(fp) = serde_json::from_str::<serde_json::Value>(report) else {
+        check.expect("the fingerprint page reports", false, report);
+        return;
+    };
+    let pairs = |key: &str| -> Vec<(String, String)> {
+        fp[key].as_array().into_iter().flatten().map(|b| (b["brand"].as_str().unwrap_or("").to_owned(), b["version"].as_str().unwrap_or("").to_owned())).collect()
+    };
+    let (brands, full) = (pairs("brands"), pairs("full"));
+    let grease = |name: &str| name.starts_with("Not") && name.ends_with("Brand") && name.len() >= 11;
+    let chromium = brands.iter().any(|(name, _)| name == "Chromium");
+    check.expect(
+        "client hints: Chromium and a GREASE brand, nothing else",
+        brands.len() == 2 && chromium && brands.iter().any(|(name, _)| grease(name)),
+        format!("{brands:?}"),
+    );
+    let names = |list: &[(String, String)]| list.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    let versions_agree = brands.len() == full.len()
+        && brands.iter().zip(&full).all(|((_, major), (_, version))| version.split('.').next() == Some(major.as_str()) && version.split('.').count() == 4);
+    check.expect("client hints: fullVersionList matches brands", names(&brands) == names(&full) && versions_agree, format!("{full:?}"));
+    let platform_version = fp["platformVersion"].as_str().unwrap_or("");
+    check.expect("client hints: a platform version", !platform_version.is_empty(), platform_version);
+    // `"Chromium";v="156", "Not:A-Brand";v="8"`, in the script's order.
+    let header = fp["headers"]["ua"].as_str().unwrap_or("");
+    let from_header: Vec<(String, String)> = header
+        .split(", ")
+        .filter_map(|item| {
+            let (name, version) = item.split_once(";v=")?;
+            Some((name.trim_matches('"').to_owned(), version.trim_matches('"').to_owned()))
+        })
+        .collect();
+    check.expect(
+        "Sec-CH-UA headers match the script's brands",
+        from_header == brands && fp["headers"]["mobile"] == "?0" && fp["headers"]["platform"] == "\"macOS\"",
+        format!("{header} / {} / {}", fp["headers"]["mobile"], fp["headers"]["platform"]),
+    );
+    let languages: Vec<&str> = fp["languages"].as_array().into_iter().flatten().filter_map(|l| l.as_str()).collect();
+    let accept = fp["headers"]["languages"].as_str().unwrap_or("");
+    let accepted: Vec<&str> = accept.split(',').map(|l| l.split(';').next().unwrap_or("").trim()).collect();
+    check.expect(
+        "navigator.languages is the Accept-Language list",
+        !languages.is_empty() && languages == accepted && accept.contains(";q="),
+        format!("{languages:?} / {accept}"),
+    );
+    check.expect(
+        "Notification.permission is \"default\" before a site asks",
+        fp["notification"] == "default" && fp["query"] == "prompt",
+        format!("{} / {}", fp["notification"], fp["query"]),
+    );
+    check.expect(
+        "the PDF viewer: navigator.plugins, mimeTypes and pdfViewerEnabled",
+        fp["plugins"] == 5 && fp["mimeTypes"] == 2 && fp["pdf"] == true,
+        format!("{} plugins, {} types, pdfViewerEnabled {}", fp["plugins"], fp["mimeTypes"], fp["pdf"]),
+    );
+}
+
 /// Serves the test pages on a local port.
 fn serve() -> Option<u16> {
     use std::io::{Read, Write};
@@ -97,6 +185,8 @@ fn serve() -> Option<u16> {
                 let signed_in = request.lines().any(|line| line.eq_ignore_ascii_case("authorization: basic dXNlcjpwdw=="));
                 let (status, body, headers) = if target == "/auth" && signed_in {
                     ("200 OK", "<!doctype html><title>auth ok</title>".to_owned(), vec![])
+                } else if target == "/fingerprint" {
+                    ("200 OK", fingerprint_page(&request), vec![])
                 } else {
                     page(&target)
                 };
@@ -232,6 +322,18 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         mac::send_mouse(ns, mac::MouseKind::Down, x, y);
         mac::send_mouse(ns, mac::MouseKind::Up, x, y);
     };
+
+    // 0. What a bot check reads of the browser agrees, as in Chrome (before
+    // 5 grants this origin notifications).
+    cx.update(|cx| browser.read(cx).navigate(&format!("{base}/fingerprint")));
+    let reported = wait_for!(8000, title().starts_with("fingerprint:"));
+    let report = title();
+    log::info!("engine-ui: {report}");
+    if reported {
+        check_fingerprint(&mut check, report.trim_start_matches("fingerprint:"));
+    } else {
+        check.expect("the fingerprint page reports", false, report);
+    }
 
     // 1. Cursors: a link's hand.
     load!("/link", "link");

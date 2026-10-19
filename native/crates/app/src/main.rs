@@ -255,13 +255,20 @@ fn main() -> anyhow::Result<()> {
     let test_rules = (capture_path.is_some()
         && std::env::var_os("NOTOLIBRA_ADBLOCK_TEST").is_some())
     .then(|| capture::ADBLOCK_TEST_FILTERS.to_owned());
-    ad_block::start(
-        home.join("Library/Caches/Notolibra Native Prototype/filter-lists"),
-        &support_dir,
-        test_rules,
-    );
+    // `NOTOLIBRA_AD_BLOCK=off` and `NOTOLIBRA_DARK_READER=off` leave either
+    // out of a run, to tell whether one breaks a page.
+    let off = |name: &str| std::env::var(name).as_deref() == Ok("off");
+    if !off("NOTOLIBRA_AD_BLOCK") {
+        ad_block::start(
+            home.join("Library/Caches/Notolibra Native Prototype/filter-lists"),
+            &support_dir,
+            test_rules,
+        );
+    }
     // Dark mode for web pages: app-wide settings beside `vault.json`.
-    dark_mode::start(&support_dir);
+    if !off("NOTOLIBRA_DARK_READER") {
+        dark_mode::start(&support_dir);
+    }
 
     // The whole Lucide icon set (about 1 MB), not just gpui-kit's defaults:
     // the browser toolbar's shield icons aren't among those.
