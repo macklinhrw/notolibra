@@ -1,0 +1,40 @@
+[package]
+name = "epub_engine"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Lays out and paints EPUB chapters with Blitz (Stylo, Taffy, Parley) and
+# vello_cpu, off the UI thread; no gpui. See native/README.md, EPUB reader.
+
+[dependencies]
+epub = { path = "../epub" }
+log.workspace = true
+# Blitz 0.3.0-beta.4 (MIT/Apache-2.0); Stylo inside it is MPL-2.0, used
+# unmodified (native/THIRD_PARTY_NOTICES.md). No networking, no scripts:
+# documents are parsed and styled from the book's own files only.
+blitz-dom = { version = "=0.3.0-beta.4", default-features = false, features = ["svg", "woff", "system-fonts", "floats", "text-transform-icu", "complex-scripts"] }
+blitz-html = { version = "=0.3.0-beta.4", default-features = false }
+blitz-traits = { version = "=0.3.0-beta.4", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.4", default-features = false, features = ["svg"] }
+html5ever = "0.40.1"
+# Stylo, for computed values Blitz exposes (display, font weight, breaks).
+style = { version = "0.22.0", package = "stylo" }
+anyrender = "0.14"
+anyrender_vello_cpu = { version = "0.18", default-features = false }
+parley = { version = "0.12", default-features = false, features = ["std", "system"] }
+kurbo = "0.13"
+# Font names and character maps, to give text in system faces to the UI's
+# own glyph renderer (`text`); the version Blitz uses (MIT/Apache-2.0).
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+peniko = "0.6"
+url = "2"
+base64 = "0.22"
+unicode-segmentation = "1.13"
+# Words for hyphenation: the text between line-break opportunities (UAX #14,
+# the ICU4X segmenter Parley breaks lines with; Unicode-3.0).
+icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
+serde_json = "1"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

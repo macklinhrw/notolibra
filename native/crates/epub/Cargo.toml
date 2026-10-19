@@ -1,0 +1,29 @@
+[package]
+name = "epub"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The EPUB reader's gpui- and engine-free parts, ported from the Electron
+# app's src/epub (see docs/epub-reader.md): the bounded archive, the package
+# document, EPUB CFIs, reading progress, highlight links, book notes,
+# preferences and word-beginning emphasis.
+
+[dependencies]
+# Book metadata and preferences as JSON; `preserve_order` keeps objects in
+# insertion order, as JavaScript's `Object.values` reads them (MIT/Apache-2.0).
+serde_json = { version = "1", features = ["preserve_order"] }
+# Preference enums keep the TypeScript's JSON spellings (MIT/Apache-2.0).
+serde = { version = "1", features = ["derive"] }
+# The container, package, navigation and encryption documents (MIT/Apache-2.0).
+roxmltree = "0.21"
+# Deflated archive entries; the ZIP directory itself is read here, so the
+# limits and messages are exactly archive-limits.ts's (MIT/Apache-2.0).
+flate2 = "1"
+# IDPF font obfuscation keys are the SHA-1 of the book's identifier (MIT/Apache-2.0).
+sha1 = "0.10"
+# The new book note's `date` property (MIT/Apache-2.0).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# `withNoteProperties`, the settings note and vault paths for book notes.
+note_model = { path = "../note_model" }
+vault_ops = { path = "../vault_ops" }
