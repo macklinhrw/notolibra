@@ -193,7 +193,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("outline", "list-tree"),
     ("calendar", "calendar-days"),
     ("graph", "waypoints"),
-    ("history", "history"),
+    ("history", "clock-fading"),
     ("web-bookmarks", "bookmark"),
 ];
 

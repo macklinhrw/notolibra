@@ -1032,7 +1032,7 @@ impl Render for BrowserPane {
                                             }))
                                             .menu_with_icon("Zen mode", icons::menu_icon("fullscreen"), Box::new(crate::workspace::ToggleZenMode))
                                             .separator()
-                                            .menu_with_icon("History", icons::menu_icon("clock-3"), Box::new(crate::browsing::ShowHistory))
+                                            .menu_with_icon("History", icons::menu_icon("clock-fading"), Box::new(crate::browsing::ShowHistory))
                                             .menu_with_icon("Web bookmarks", icons::menu_icon("bookmark"), Box::new(crate::browsing::ShowBookmarks))
                                         }
                                     }),

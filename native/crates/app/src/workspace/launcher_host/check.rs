@@ -267,7 +267,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(300, cx).await;
     run.shot("launcher");
     let all = run.launcher_read(cx, &tab, |l, _, cx| l.shown(cx)).unwrap_or_default();
-    check.ok("it lists the native applets", all == ["New note", "Daily note", "Drawing", "Artboard", "Library", "Recent notes", "Search", "Web page", "History", "Web bookmarks", "Feeds", "Ebook reader", "Vault graph", "References", "Recent references", "Piano", "Bookmarks", "Recent history", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline", "Code", "Terminal", "Import from another browser", "Open vault", "Settings"], format!("{all:?}"));
+    check.ok("it lists the native applets", all == ["New note", "Daily note", "Drawing", "Artboard", "Photo Library", "Recent notes", "Search", "Web page", "Web History", "Web bookmarks", "Feeds", "Ebook reader", "Vault graph", "References", "Recent references", "Piano", "Bookmarks", "Recent history", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline", "Code", "Terminal", "Import from another browser", "Open vault", "Settings"], format!("{all:?}"));
 
     // Search, Escape, the empty state and categories.
     let started = Instant::now();

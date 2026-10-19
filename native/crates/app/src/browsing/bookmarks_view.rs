@@ -296,7 +296,7 @@ impl BookmarksView {
                         }))
                         .separator()
                         .item(PopupMenuItem::new("Edit…").icon(icons::menu_icon("pencil")).on_click(move |_, window, cx| open_editor(n4.clone(), window, cx)))
-                        .item(PopupMenuItem::new("Move to Trash").icon(icons::menu_icon("trash-2")).on_click(move |_, window, cx| {
+                        .item(PopupMenuItem::new("Move to Trash").icon(icons::menu_icon("trash")).on_click(move |_, window, cx| {
                             let Some(root) = super::notes::root() else { return };
                             let path = n5.path.clone();
                             let trash = move |cx: &mut App| {

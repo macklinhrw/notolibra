@@ -90,11 +90,11 @@ pub const APPLETS: &[Applet] = &[
     Applet { id: "daily-note", name: "Daily note", description: "Open today’s journal", category: Category::Notes, icon: "calendar-days", tone: Tone::Warm, action: Action::DailyNote },
     Applet { id: "drawing", name: "Drawing", description: "Sketch on an infinite canvas, saved as Markdown", category: Category::Notes, icon: "pen-line", tone: Tone::Accent, action: Action::Drawing },
     Applet { id: "artboard", name: "Artboard", description: "Gather reference images on a board: arrange, crop, compare and annotate", category: Category::Notes, icon: "images", tone: Tone::Warm, action: Action::Artboard },
-    Applet { id: "library", name: "Library", description: "Collect and organize images and files: folders, tags, colours, ratings, search", category: Category::Organize, icon: "library-big", tone: Tone::Accent, action: Action::Library },
+    Applet { id: "library", name: "Photo Library", description: "Collect and organize images and files: folders, tags, colours, ratings, search", category: Category::Organize, icon: "library-big", tone: Tone::Accent, action: Action::Library },
     Applet { id: "recent-notes", name: "Recent notes", description: "Recently edited or created notes", category: Category::Notes, icon: "clock-3", tone: Tone::Green, action: Action::Tool { kind: "activity", mode: Some("edited") } },
     Applet { id: "search", name: "Search", description: "Find notes and text in your vault", category: Category::Explore, icon: "search", tone: Tone::Accent, action: Action::Tool { kind: "search", mode: None } },
     Applet { id: "web-page", name: "Web page", description: "Browse the web in a tab beside your notes", category: Category::Explore, icon: "globe", tone: Tone::Green, action: Action::WebPage },
-    Applet { id: "web-history", name: "History", description: "Pages you visited in the browser", category: Category::Explore, icon: "history", tone: Tone::Accent, action: Action::Tool { kind: "history", mode: None } },
+    Applet { id: "web-history", name: "Web History", description: "Pages you visited in the browser", category: Category::Explore, icon: "clock-fading", tone: Tone::Accent, action: Action::Tool { kind: "history", mode: None } },
     Applet { id: "web-bookmarks", name: "Web bookmarks", description: "Pages you bookmarked in the browser", category: Category::Explore, icon: "bookmark", tone: Tone::Warm, action: Action::Tool { kind: "web-bookmarks", mode: None } },
     Applet { id: "feeds", name: "Feeds", description: "Read RSS and Atom feeds, and save articles as notes", category: Category::Explore, icon: "rss", tone: Tone::Warm, action: Action::Tool { kind: "feeds", mode: None } },
     Applet { id: "ebooks", name: "Ebook reader", description: "Read EPUB books from your vault", category: Category::Explore, icon: "book-open", tone: Tone::Warm, action: Action::Books },
@@ -159,12 +159,12 @@ mod tests {
     fn searches_names_descriptions_and_categories() {
         assert_eq!(find("", Category::All).len(), APPLETS.len());
         assert_eq!(names(find("today journal", Category::All)), ["Daily note"]);
-        assert_eq!(names(find("ORGANIZE", Category::All)), ["Library", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline"]);
+        assert_eq!(names(find("ORGANIZE", Category::All)), ["Photo Library", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline"]);
         assert_eq!(names(find("nothing matches this", Category::All)), Vec::<&str>::new());
         assert_eq!(names(find("", Category::Notes)), ["New note", "Daily note", "Drawing", "Artboard", "Recent notes"]);
         // The notes' Bookmarks first; the browser's after it.
         assert_eq!(names(find("bookmark", Category::All)), ["Bookmarks", "Web bookmarks", "Import from another browser"]);
-        assert_eq!(names(find("history", Category::All))[0], "History");
+        assert_eq!(names(find("history", Category::All))[0], "Web History");
         assert_eq!(names(find("recent", Category::All)), ["Recent notes", "Recent references", "Recent history"]);
         assert_eq!(names(find("", Category::System)), ["Code", "Terminal", "Import from another browser", "Open vault", "Settings"]);
         // Exact names, then prefixes, then the rest in list order.

@@ -145,4 +145,15 @@ mod tests {
         let bytes = Assets.load(&chromium_path("check")).unwrap().expect("check.svg");
         assert!(String::from_utf8_lossy(&bytes).contains("stroke-width=\"2\""));
     }
+
+    /// A name missing from the Lucide set draws nothing, silently (Lucide
+    /// renames icons: `history` is now `rotate-ccw-clock`, `trash-2` is
+    /// `trash`), so the launcher's and the tool tabs' names are checked.
+    #[test]
+    fn applet_and_tool_icons_exist() {
+        let names = crate::launcher::applets::APPLETS.iter().map(|applet| applet.icon).chain(crate::tools::KINDS.iter().map(|(_, icon)| *icon));
+        for name in names {
+            assert!(Assets.load(&super::path(name)).unwrap().is_some(), "no Lucide icon named {name:?}");
+        }
+    }
 }

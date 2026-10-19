@@ -200,7 +200,7 @@ fn smart_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Lib
     let quick = model.read(cx).controller.data.quick_access.iter().any(|e| e.kind == ShortcutKind::Smart && e.id == id);
     let (v1, v2, m1, m2) = (view.clone(), view.clone(), model.clone(), model.clone());
     let (i1, i2, i3, i4) = (id.clone(), id.clone(), id.clone(), id.clone());
-    menu.item(PopupMenuItem::new("Edit rules…").icon(crate::icons::menu_icon("filter")).on_click(move |_, window, cx| {
+    menu.item(PopupMenuItem::new("Edit rules…").icon(crate::icons::menu_icon("funnel")).on_click(move |_, window, cx| {
         let _ = v1.update(cx, |v, cx| {
             let dialog = super::dialogs::Dialog::smart(v.model.clone(), Some(&i1), None, window, cx);
             v.open_dialog(dialog, cx);

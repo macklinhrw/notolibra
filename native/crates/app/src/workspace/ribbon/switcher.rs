@@ -265,7 +265,7 @@ impl SwitcherPanel {
                     .gap(px(5.))
                     .text_color(pal.danger)
                     .hover(|s| s.bg(pal.hover))
-                    .child(icons::icon("trash-2", 13., pal.danger))
+                    .child(icons::icon("trash", 13., pal.danger))
                     .child("Delete")
                     .on_click(cx.listener(move |this, _, window, cx| this.delete(&id, window, cx))),
             );

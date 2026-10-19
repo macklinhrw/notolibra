@@ -278,7 +278,7 @@ impl HistoryView {
                                 let _ = new_tab.update(cx, |this, cx| this.open(entry_index, true, cx));
                             }))
                             .separator()
-                            .item(PopupMenuItem::new("Delete page").icon(icons::menu_icon("trash-2")).on_click(move |_, _, _| {
+                            .item(PopupMenuItem::new("Delete page").icon(icons::menu_icon("trash")).on_click(move |_, _, _| {
                                 let url = delete_url.clone();
                                 super::submit(move |store| {
                                     let _ = store.delete_place(&url);
@@ -318,7 +318,7 @@ impl Render for HistoryView {
                     .gap(px(8.))
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(24.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("History"))
+                    .child(div().text_size(px(24.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("Web History"))
                     .child(ui::outlined("history-clear", "Clear history…", cx).on_click(|_, window, cx| open_clear_dialog(window, cx))),
             )
             .child(
