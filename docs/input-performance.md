@@ -182,3 +182,57 @@ options the script generates a synthetic note. `SCROLL_WORKSPACE=1` reconstructs
 a note group and stacked Calendar/Files groups; `SCROLL_TABS` is an optional JSON
 array of additional vault-relative note paths. Do not commit personal copied
 content, screenshots or profiles. The script removes its copied vault on exit.
+
+## Scroll snaps and typing spikes in long practice logs — 0.2.212
+
+October 3: scrolling up through a long note with code blocks, tables and callouts
+(a coding practice log at font size 19) pulled the view back down, and typing
+spiked occasionally. A copied vault reproduced both in a hidden window.
+
+- **Scroll snap.** CodeMirror estimates every unrendered line from one short
+  plain-text line in view. Whenever a whitespace-only line inside a code block
+  became that sample, the estimate fell from 28.5 to 24 px (code lines are a
+  fixed 16px/1.5). Each change rebuilt the whole height map: every line above the
+  viewport was re-estimated, and CodeMirror rewrote `scrollTop` by up to 652 px to
+  hold the anchor. With trackpad momentum, that rewrite fights the scroll.
+  Monospace lines (code, table source, frontmatter) now carry an `lp-mono` mark,
+  so they are never the sample (`src/editor/live-preview.ts`). The estimate stays
+  at the prose line height. `scripts/test-scroll-height-estimate.mjs` and the
+  `lp-mono` case in `tests/live-preview.test.ts` cover it. Smaller anchor
+  corrections remain where individual lines measure differently from the estimate.
+- **Typing spikes.** Table and callout widgets wrapped their previews in
+  `SettingsContext.Provider value={{ ...defaultSettings, … }}`: a new object on
+  every render, which re-rendered every memoized `MarkdownView` beneath it. A
+  table re-renders whenever its position shifts, which happens on every keystroke
+  above it. Typing into a 7-column table re-parsed about 44 cells per key (3,285
+  renders over 74 keys). `previewSettings()` (`src/settings/context.tsx`) now
+  returns one object per math/Mermaid combination. In the same run, `MarkdownView`
+  rendered 0 times.
+
+## Pauses while the chat edits notes — 0.2.219
+
+October 4: typing in the coding practice log paused for 300–400 ms now and then, and the note flashed when the chat edited files. The probe copied the vault into a hidden window, with Tasks open and sync pointed at a dead address. It typed below a code block while appending to a task note and the daily note every 8 s, as the chat does. Each write cost 440–620 ms of main-thread work, and keystrokes waited 250–310 ms.
+
+- **Every open editor was reconfigured on any file change.** `NoteDocument` made a new media loader for each change in the vault, and a new `media` prop changes the editor's extensions. `@uiw/react-codemirror` then reconfigured the editor: every table and callout was rebuilt and re-rendered to HTML, in every open note. The loader now keeps its identity. A change calls `media.refresh()`, which clears its caches; only mounted embeds (`MediaWidget`, and `MediaPreview` in Reading view) load again, in place (`src/media/preview.ts`). Live block embeds already follow their source, so they are left alone.
+- **Each refresh resent the whole vault listing.** It was 13.7 MB for 3,667 notes, 11.8 MB of it link references, deserialized on the renderer's main thread (about 100 ms). The renderer now sends the reference revisions it holds. The listing leaves those references out, and the renderer restores them from its previous listing (`src/shared/vault-listing.ts`). A refresh is now 1.8 MB.
+- **A refresh that found a document unchanged** no longer re-renders every view of the documents.
+
+After the fix, the same probe had no slow keystrokes. One 223 ms task remained, at the first write, which creates a file: a new file still rebuilds the link and mention catalogs. `scripts/test-external-change-stability.mjs` checks that outside changes leave the open editor's configuration, tables and callouts in place, and that a replaced image embed reloads. `tests/vault-listing.test.ts` covers the listing. `test-explorer`, `test-link-priority` and `test-drawing-live-embeds` wait for menu labels that no longer exist (New note in inbox, Write, Reading view as a menu item). They fail for that reason, independently of this change.
+
+## Typing in a long note, and in its table cells — 0.2.220
+
+October 4, same note, with typing measured key by key in a hidden window, on a copy of the vault at font size 19:
+
+| | Before | After |
+|---|---|---|
+| Typing in a table cell, per key | 28 ms of main-thread work; input to next frame median 26 ms, worst 47 ms | 19 ms; median 14 ms, worst 26 ms |
+| Typing prose, per key | about 20 ms (one workspace), about 17.5 ms with a second workspace mounted | about 13–17 ms |
+
+- **Table cells.** Each keystroke changed the table's source, and the height estimate (`BlockLayout.prepare`) re-rendered the whole table to HTML and measured it. Then it dispatched a second update, so decorations and the table's React render ran twice. A block edited in place now keeps the height its position had: it is on screen, where CodeMirror measures it. Its HTML is rendered only when a widget is created from scratch, or when measuring after a width change (`src/editor/block-layout.ts`, `tests/block-layout.test.tsx`).
+- **Outline, tags and mentions.** The draft parse ran on every keystroke, and each result re-rendered the app, so every key cost two app renders. The parse now waits for a 200 ms pause in typing (`src/notes/use-draft-analysis.ts`).
+- **File explorer.** Every autosave relisted the vault, and each workspace's explorer rebuilt and re-sorted every entry. Entries are now kept by path and reused when the fields the tree shows are unchanged. The same list comes back when nothing it shows changed (`src/explorer/model.ts`, `tests/explorer.test.ts`).
+- **Tried and reverted:** rendering the app's update for typed text as a React transition. It made no measurable difference, and the editor reads its `value` from that state.
+
+Still per key: rebuilding the editor's decorations over the whole note (about 4 ms; live preview's are about 2 ms), the app's re-render for the changed draft (about 4 ms), and style and layout (2–3 ms). Making live-preview decorations incremental is the next step if typing still feels slow.
+
+`test-outline` fails at its last step: after the right pane is collapsed and the app restarts, the outline pane doesn't stay hidden. It fails the same way without the parse delay, and the cause is not yet known. `test-table-layout` waits for a Read button that no longer exists.

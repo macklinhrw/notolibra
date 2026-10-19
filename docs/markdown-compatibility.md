@@ -38,3 +38,26 @@ Right-clicking a block embed in a long note, then clicking the blank note margin
 ## Overlapping formatting (0.2.118)
 
 The user's existing note contained `**==coherence** is important, **relevance** is very important==`. A nested-delimiter parse cannot represent those crossed bold/highlight boundaries, so the highlight was dropped. Highlight ranges now pair independently inside each text block and are shared by live and reading rendering. Bold remains parsed normally, escaped/code/URL markers remain literal, and highlights cannot join separate paragraphs or list items. Cached ranges reuse the incremental syntax tree. The exact nested-bullet source is covered by unit tests and the native compatibility script; no vault content was rewritten.
+
+## Resizing embeds (0.2.191)
+
+Right-click an image, drawing, PDF region or video embed in live preview and choose **Resize**. The handles on the right edge, bottom edge and corner all keep the aspect ratio. Arrow keys step the width (Shift for 50px), and Enter or Escape finishes. Each finished drag, or pause after arrow keys, rewrites only the size: `![[file|W]]`, `![[file|alias|W]]` or `![alt|W](url)`, with `WxH` kept proportional when the embed already had a height. **Reset size** removes it. The rendered element is updated in place (`MediaWidget.updateDOM` applies size-only changes through `src/media/sizing.ts`), so nothing reloads or flashes. Sizes are clamped to the line's width and the embed's maximum height. Validate with `npm run test:embed-resize`.
+
+## Code block highlighting (October 2, 2026)
+
+Fenced code is coloured by the language its info string names (```` ```python ````, ```` ```ts title="a.ts" ````, ```` ```{.rust} ````), in the editor's live preview and source mode, in Reading view and in chat replies. Languages come from CodeMirror's catalog (`@codemirror/language-data`) and load the first time a block needs one; until then, and for unknown languages or blocks over 200,000 characters, the code stays plain. Colours are the theme's syntax variables (`--syntax-keyword`, `--syntax-string`, `--syntax-function`, `--syntax-number`, `--syntax-name`, `--syntax-operator`, `--syntax-comment`), applied as `tok-*` classes (`src/lib/code-highlight.ts`).
+
+- Each block is parsed separately rather than nested into the note's Markdown tree. A ```` ```markdown ```` example therefore never adds headings to the Outline or links and tags to the vault's indexes.
+- Code inside quotes and callouts stays plain, because each of its lines starts with `>`.
+- Typing doesn't wait for highlighting: colours move with the text as you type, and the edited block is coloured again 150 ms after typing pauses. Re-parsing the block on every keystroke made typing in code blocks lag (fixed October 2, 2026).
+- Mermaid blocks still render as diagrams when diagram rendering is on.
+
+Validation: `npx vitest run tests/code-highlight.test.ts` (language names, tokens after loading, caching) and `npm run test:terminal`, which checks that a Python block's keyword and comment are coloured in the editor.
+
+## Typing under a table (October 3, 2026)
+
+In Markdown, a line directly under a table is another row of it. Live preview draws the table as a widget, so the blank line separating it from what follows looked like free space: typing there turned that line into a table row. In Macklin's Coding Practice Log, typing above a code block put "1" into the table above.
+
+In live preview, typing on the blank line right after a table now keeps that line blank and starts the text on the next line, as a new paragraph (`src/editor/table-boundary.ts`). Text that begins with `|` still adds a row. Source mode shows the Markdown as it is and is unchanged.
+
+Validation: `npx vitest run tests/table-boundary.test.ts` (between a table and a code block, at the end of a note, rows that start with `|`, other lines untouched) and `npm run test:table-boundary` (in the hidden app, the saved file and the table).

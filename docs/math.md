@@ -37,6 +37,10 @@ Automatic snippets run only in their intended context. Ordinary prose, code, lin
 
 This is a curated implementation, not a complete Obsidian plugin host: arbitrary plugin JavaScript/regex snippets, external TeX packages and full TeX documents are not supported. Explicit `lr(` / `lr[` provide growing brackets; existing formulas are not silently rewritten to add `\left` / `\right`.
 
+## Drawings
+
+Text in drawings uses the same syntax and typing assistance, but typesets with MathJax 4's TeX font into outlines rather than KaTeX HTML, so the canvas, embed previews and SVG export can draw it (0.2.201). See [drawings](drawings.md#math-02201).
+
 ## Performance and boundaries
 
 - Shared bounded LRU stores typeset HTML by source and display mode, including errors. Limits: 512 entries and 2 million combined key/output characters. Macro state is not shared between formulas.

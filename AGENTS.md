@@ -14,6 +14,15 @@ When working on vault conventions, consult the examples indexed in [docs/referen
 
 When implementing the agent runtime or desktop integration, inspect the linked T3 Code source and follow its provider and Effect architecture, adapting the storage and review boundaries identified in the specification. Record the upstream revision actually used. Source reuse must be compatible with the proprietary product decision; behavior references alone do not authorize importing their implementation.
 
+## Disk use
+
+Research jobs share one Mac disk. Before writing under `docs/research/teardowns/*/data/`, follow [docs/research/teardowns/mtga/disk-use.md](docs/research/teardowns/mtga/disk-use.md):
+- don't start a job that may write more than 1 GB unless at least 50 GiB is free;
+- keep `research-scratch` under 15 GB;
+- write large JSON and logs as zstd;
+- refer to inputs by hash instead of copying them;
+- prune superseded and failed bulk outputs, keeping their summaries and hashes.
+
 ## Workspace status
 
 This directory currently contains documentation only. Add setup and validation commands to README.md when the application is scaffolded. Keep reference snapshots unchanged unless deliberately refreshing them and updating their provenance.

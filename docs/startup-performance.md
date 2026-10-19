@@ -6,7 +6,7 @@ Opening an existing vault and restoring it on launch must become usable promptly
 
 The initial scan previously awaited each file in sequence, retained all complete note bodies until the scan ended, repeatedly parsed YAML for different metadata consumers, and parsed Markdown separately for references and search. The scan now overlaps up to 16 independent safe reads, indexes each completed note, and retains only its metadata in the returned snapshot. Workers stop accepting work after an error and finish outstanding reads before the scan rejects. Path checks, symlink rejection, size limits, stable sorting and watcher behavior remain in place.
 
-Frontmatter inspection and read-only CommonMark analysis each retain only their most recent input/result. The metadata and search consumers can share parsing for the same bytes. Changed input is re-parsed; neither cache grows with vault size. No background partial index or persistent cache is introduced.
+Frontmatter inspection and read-only CommonMark analysis each retain only their most recent input/result. The metadata and search consumers can share parsing for the same bytes. Changed input is re-parsed; neither cache grows with vault size. This version introduced no background partial index or persistent cache; since 0.2.122 the knowledge worker (`electron/knowledge-worker.ts`) indexes off the main and renderer threads and keeps a persistent SQLite cache of each note's analysis with its filesystem stamp (`electron/knowledge-cache.ts`), so a warm start reads only changed notes ([block system](block-system.md)). The native app's equivalent is the vault index ([vault-index.md](vault-index.md)).
 
 ## Local measurements
 
