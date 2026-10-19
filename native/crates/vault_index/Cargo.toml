@@ -1,0 +1,37 @@
+[package]
+name = "vault_index"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "One index per vault, without gpui: the file catalog, each note read and analysed once, link resolution, a file watcher and an on-disk cache (the Electron app's knowledge worker)"
+
+[dependencies]
+log.workspace = true
+# The analyses (references, tags, blocks, search, mentions, activity,
+# reminders), the page resolver and the rename rules.
+note_model = { path = "../note_model" }
+# Block kinds in the cache's encoding.
+markdown = { path = "../markdown" }
+# `isCodePath`, for code-file links.
+code_model = { path = "../code_model" }
+# The cache: SQLite through the bundled library browser_data already uses
+# (MIT; SQLite is public domain), one copy in the workspace.
+rusqlite = { version = "0.40", features = ["bundled"] }
+# The file watcher: FSEvents on macOS, inotify on Linux (CC0-1.0; its
+# FSEvents binding fsevent-sys is MIT). Already gpui-component's.
+notify = "8.2"
+# The cache's file name (the vault root's SHA-256, as Electron names it) and
+# its rows' digests (MIT/Apache-2.0).
+sha2 = "0.10"
+# Rename candidates: which link targets name a moved file, in one pass
+# (MIT/Unlicense; already vault_ops').
+aho-corasick = "1"
+# Cache rows are compressed: about a third of the size (MIT; already
+# browser_data's).
+lz4_flex = "0.14"
+# Reference history rows, as JSON (the Electron cache's format), and the
+# old `activity/<hash>.json` it migrates (MIT/Apache-2.0).
+serde_json = "1"
+
+[dev-dependencies]
+env_logger.workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "vault_ops"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Vault file operations for the native explorer: listing, move/copy/rename/create/Trash with link rewriting, and their undo history"
+
+[dependencies]
+# Link rewriting (`renameLinks`, `pageResolver`), frontmatter edits and the name collator.
+note_model = { path = "../note_model" }
+# Journal blobs are named by their SHA-256, as the Electron journal's are (MIT/Apache-2.0).
+sha2 = "0.10"
+# Which notes might link to moved files, in one pass over each note (MIT/Unlicense; already regex's).
+aho-corasick = "1"
+# Recovery plans written beside the journal blobs (MIT/Apache-2.0).
+serde_json = "1"
+# The new-note `date` property (MIT/Apache-2.0).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -1,0 +1,10 @@
+[package]
+name = "pane_layout"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The pane workspace's model without gpui: descriptors, groups, nested splits, planning and the layout decoder"
+
+[dependencies]
+# Layouts are stored as the Electron app's Dockview JSON (MIT/Apache-2.0).
+serde_json = "1"

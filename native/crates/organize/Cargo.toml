@@ -1,0 +1,20 @@
+[package]
+name = "organize"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Organize applets' model: tasks, the completion ledger, sync with Macklin Life, Pomodoro, timers and notifications"
+
+[dependencies]
+note_model = { path = "../note_model" }
+# Task lines' lookaheads (MIT).
+fancy-regex = "0.19"
+regex = "1"
+# Rows keep their fields in insertion order, as JavaScript objects do.
+serde_json = { version = "1", features = ["preserve_order"] }
+# Task ids and sync client ids (MIT/Apache-2.0).
+getrandom = "0.3"
+# Per-vault file names, as `electron/task-data.ts` hashes the vault (MIT/Apache-2.0).
+sha2 = "0.10"
+# The sync hub's HTTP requests (MIT/Apache-2.0).
+ureq = "3.4"
