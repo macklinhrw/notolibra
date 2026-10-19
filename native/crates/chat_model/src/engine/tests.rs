@@ -482,3 +482,180 @@ fn a_prestart_that_fails_or_restarts_never_claims_lost_history() {
     h.ingest("c", vec![RuntimeEvent::Warning { message: "Rewind needs a newer Claude Code.".into() }]);
     assert!(h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice && a.title == "Rewind needs a newer Claude Code."));
 }
+
+fn queued(id: &str, text: &str) -> QueuedMessage {
+    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), compact: false }
+}
+
+fn calls(effects: &[Effect]) -> Vec<ProviderCall> {
+    effects.iter().filter_map(|e| match e {
+        Effect::Provider { call, .. } => Some(call.clone()),
+        _ => None,
+    }).collect()
+}
+
+fn provider_id(effects: &[Effect], wanted: fn(&ProviderCall) -> bool) -> EffectId {
+    effects.iter().find_map(|e| match e {
+        Effect::Provider { call, id, .. } if wanted(call) => Some(*id),
+        _ => None,
+    }).expect("the call")
+}
+
+/// A sent turn that completes with an anchor.
+fn turn(h: &mut Harness, thread: &str, client: &str, text: &str, turn: &str) {
+    let id = h.send(thread, client, text);
+    h.complete(id, EffectResult::Turn(Ok(turn.into())));
+    let item = format!("m-{turn}");
+    h.ingest(thread, vec![
+        RuntimeEvent::TurnStarted { turn: turn.into() },
+        RuntimeEvent::Item { phase: Phase::Completed, turn: turn.into(), item: assistant(&item, Some(&format!("Re: {text}"))) },
+        RuntimeEvent::TurnCompleted { turn: turn.into(), state: TurnState::Completed, error: None, anchor: None },
+    ]);
+    let anchor = format!("anchor-{turn}");
+    if let Some(t) = h.engine.threads.get_mut(thread).and_then(|s| s.record.turns.iter_mut().find(|t| t.id == turn)) {
+        t.anchor = Some(anchor);
+    }
+}
+
+#[test]
+fn follow_ups_queue_behind_the_reply_and_go_back_to_the_composer_on_stop() {
+    let mut h = Harness::new();
+    h.start("t");
+    let first = h.send("t", "u1", "One");
+    h.complete(first, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::Queue { thread: "t".into(), item: queued("q1", "Two") });
+    h.command(Command::Queue { thread: "t".into(), item: queued("q2", "Three") });
+    assert_eq!(h.record("t").meta.queued.len(), 2);
+    assert!(calls(&h.drain()).iter().all(|c| !matches!(c, ProviderCall::SendTurn(_))), "nothing sends while the reply runs");
+    // The reply ends: the first follow-up goes out.
+    reply(&mut h, "t", "turn-1", &["Hi"]);
+    let effects = h.drain();
+    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::SendTurn(input) if input.text.starts_with("Two"))));
+    assert_eq!(h.record("t").meta.queued.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["q2"]);
+    assert!(h.record("t").messages.iter().any(|m| m.id == "q1"));
+    // Stop: the rest is held for the composer, and taken back with Unqueue.
+    h.command(Command::Interrupt { thread: "t".into() });
+    assert!(h.engine.thread("t").unwrap().held);
+    h.command(Command::Unqueue { thread: "t".into(), id: "q2".into() });
+    assert!(!h.engine.thread("t").unwrap().held && h.record("t").meta.queued.is_empty());
+    h.check_journal("t");
+}
+
+#[test]
+fn a_saved_queue_comes_back_held_and_compaction_waits_for_the_reply() {
+    let mut h = Harness::new();
+    let mut record = {
+        h.start("seed");
+        h.send("seed", "u0", "Hi");
+        h.engine.snapshot("seed").unwrap()
+    };
+    record.meta.id = "old".into();
+    record.meta.provider_thread_id = Some("pt".into());
+    record.meta.queued = vec![queued("q1", "Later")];
+    h.command(Command::Insert(Box::new(record)));
+    assert!(h.engine.thread("old").unwrap().held, "never sends by itself after a restart");
+    // /compact while a reply runs is queued, then runs as a turn of its own.
+    h.start("c");
+    let id = h.send("c", "u1", "Hi");
+    h.complete(id, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::Compact { thread: "c".into() });
+    assert!(h.record("c").meta.queued[0].compact);
+    reply(&mut h, "c", "turn-1", &["Hi"]);
+    assert!(calls(&h.drain()).contains(&ProviderCall::Compact));
+    h.ingest("c", vec![RuntimeEvent::TurnStarted { turn: "turn-c".into() }]);
+    // A steer into a compaction is refused.
+    h.command(Command::Steer { thread: "c".into(), item: queued("s1", "Now") });
+    assert_eq!(h.error.as_deref(), Some(COMPACTING));
+}
+
+#[test]
+fn steering_joins_the_running_reply_or_queues_when_it_ended() {
+    let mut h = Harness::new();
+    h.start("t");
+    let id = h.send("t", "u1", "SLOW");
+    h.complete(id, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
+    h.command(Command::Queue { thread: "t".into(), item: queued("s1", "Shorter please") });
+    h.command(Command::SteerQueued { thread: "t".into(), id: "s1".into() });
+    let effects = h.drain();
+    let steer = provider_id(&effects, |c| matches!(c, ProviderCall::Steer(input) if input.text.starts_with("Shorter please")));
+    assert!(h.record("t").meta.queued.is_empty());
+    h.complete(steer, EffectResult::Steered(Ok(true)));
+    let steered = h.record("t").messages.iter().find(|m| m.id == "s1").unwrap().clone();
+    assert_eq!((steered.steer, steered.turn_id.as_deref()), (Some(true), Some("turn-1")));
+    // A steer the reply finished before taking goes out as the next message.
+    h.command(Command::Steer { thread: "t".into(), item: queued("s2", "And more") });
+    let steer = provider_id(&h.drain(), |c| matches!(c, ProviderCall::Steer(_)));
+    reply(&mut h, "t", "turn-1", &["Done"]);
+    h.drain();
+    h.complete(steer, EffectResult::Steered(Ok(false)));
+    assert!(calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(input) if input.text.starts_with("And more"))));
+    h.check_journal("t");
+}
+
+#[test]
+fn rewinding_cuts_the_chat_and_its_note_for_both_providers() {
+    // Codex: the thread forgets the turns first, then the record is cut.
+    let mut h = Harness::new();
+    h.start("x");
+    turn(&mut h, "x", "u1", "One", "turn-1");
+    turn(&mut h, "x", "u2", "Two", "turn-2");
+    h.engine.threads.get_mut("x").unwrap().record.meta.note = Some(ChatNote { path: "Conversations/x.md".into(), through: i64::MAX });
+    h.command(Command::Rewind { thread: "x".into(), message: "u2".into() });
+    let effects = h.drain();
+    let revert = provider_id(&effects, |c| matches!(c, ProviderCall::Revert { before_turn } if before_turn == "turn-2"));
+    assert_eq!(h.record("x").messages.len(), 4, "nothing is cut until Codex has");
+    h.complete(revert, EffectResult::Done(Ok(())));
+    let r = h.record("x");
+    assert_eq!((r.messages.len(), r.turns.len(), r.meta.provider_thread_id.as_deref()), (2, 1, Some("pt-x")));
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::CutNote { keep: 1, .. })));
+    h.check_journal("x");
+
+    // Claude: restarts at the anchor of the turn before.
+    claude(&mut h, "c");
+    turn(&mut h, "c", "v1", "One", "t1");
+    turn(&mut h, "c", "v2", "Two", "t2");
+    h.command(Command::Rewind { thread: "c".into(), message: "v2".into() });
+    assert!(h.error.is_none(), "{:?}", h.error);
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { .. })));
+    assert_eq!(h.record("c").meta.start.as_ref().and_then(|s| s.resume_at.as_deref()), Some("anchor-t1"));
+    h.send("c", "v3", "Again");
+    // (the harness started the session; its spec resumes at the anchor)
+    // Rewinding to the first message starts Claude afresh.
+    claude(&mut h, "d");
+    turn(&mut h, "d", "w1", "One", "d1");
+    h.command(Command::Rewind { thread: "d".into(), message: "w1".into() });
+    let r = h.record("d");
+    assert!(r.messages.is_empty() && r.meta.provider_thread_id.is_none() && r.meta.start.is_none());
+    // A Claude chat whose turns have no anchors can't rewind: it says so.
+    claude(&mut h, "e");
+    turn(&mut h, "e", "z1", "One", "e1");
+    turn(&mut h, "e", "z2", "Two", "e2");
+    h.engine.threads.get_mut("e").unwrap().record.turns[0].anchor = None;
+    h.command(Command::Rewind { thread: "e".into(), message: "z2".into() });
+    assert!(h.error.as_deref().is_some_and(|e| e.contains("before rewinding was possible")));
+}
+
+#[test]
+fn forking_copies_the_conversation_through_a_turn() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    turn(&mut h, "c", "u1", "One", "t1");
+    turn(&mut h, "c", "u2", "Two", "t2");
+    h.command(Command::Fork { thread: "c".into(), message: "u1".into(), id: "f".into() });
+    let fork = h.record("f").clone();
+    assert_eq!(fork.meta.title, "One (fork)");
+    assert_eq!((fork.messages.len(), fork.turns.len()), (2, 1));
+    assert_eq!(fork.meta.forked_from.as_ref().map(|f| f.id.as_str()), Some("c"));
+    let start = fork.meta.start.as_ref().and_then(|s| s.fork.clone()).unwrap();
+    assert_eq!((start.provider_thread_id.as_str(), start.turn_id.as_str(), start.anchor.as_deref()), ("pt-c", "t1", Some("anchor-t1")));
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::WriteNote { thread, .. } if thread == "f")));
+    // Its first session forks the source's history.
+    h.command(Command::Send { thread: "f".into(), client_id: "u3".into(), text: "Three".into(), context: Vec::new(), workspace: None });
+    let spec = starts(&h.drain()).remove(0).1;
+    assert_eq!((spec.resume, spec.fork.map(|f| f.turn_id)), (None, Some("t1".into())));
+    // A reply without an anchor can't be forked on Claude.
+    h.engine.threads.get_mut("c").unwrap().record.turns[1].anchor = None;
+    h.command(Command::Fork { thread: "c".into(), message: "u2".into(), id: "g".into() });
+    assert!(h.error.as_deref().is_some_and(|e| e.contains("before forking was possible")));
+}

@@ -5,6 +5,8 @@
 //! permission switches, Stop, a restart for a launch flag that resumes, a
 //! restart of the service, a lost session, and a rejected hidden flag.
 
+mod common;
+
 use chat_model::*;
 use chat_runtime::ChatService;
 use serde_json::Value;
@@ -75,13 +77,7 @@ fn a_claude_chat_end_to_end() {
     std::fs::write(vault.join("Welcome.md"), "# Welcome\n").unwrap();
     let support = root.join("support");
     let log_file = root.join("claude.jsonl");
-    // SAFETY: set before any thread of this test binary reads them.
-    unsafe {
-        std::env::set_var("NOTOLIBRA_CLAUDE_PATH", env!("CARGO_BIN_EXE_fake-claude"));
-        std::env::set_var("NOTOLIBRA_CODEX_PATH", env!("CARGO_BIN_EXE_fake-codex"));
-        std::env::set_var("FAKE_CLAUDE_LOG", &log_file);
-        std::env::set_var("FAKE_CLAUDE_HOME", root.join("sessions"));
-    }
+    common::use_fakes(&root);
     let mut service = ChatService::open(&vault, &support, Arc::new(|| {})).unwrap();
 
     // The probe: installed, signed in, its models folded from the CLI's list.
@@ -117,13 +113,14 @@ fn a_claude_chat_end_to_end() {
     wait(&mut service, "a reply", |s| idle(s, 1));
     assert_eq!(last_reply(&service), "Claude received “Hello garden” on claude-opus-5-5[1m].");
     assert_eq!(of(&log(&log_file), "launch").len(), launches.len(), "no second start");
-    let r = record(&service, CHAT);
+    let r = record(&service, CHAT).clone();
     let turn = r.turns.last().unwrap().clone();
     let message = of(&log(&log_file), "message").remove(0);
     assert_eq!(message["uuid"].as_str(), Some(turn.id.as_str()), "the turn's id is its message's uuid");
     assert!(turn.anchor.is_some(), "the turn records its anchor");
     assert!(r.activities.iter().any(|a| a.kind == ActivityKind::Reasoning && a.title == "Thought" && a.detail.as_deref() == Some("Considering the message.")));
-    assert_eq!(r.meta.usage.as_ref().map(|u| (u.used, u.max)), Some((9940, Some(1_000_000))));
+    // The meter: Claude's own count (`get_context_usage`), after the turn.
+    wait(&mut service, "the context count", |s| record(s, CHAT).meta.usage.as_ref().map(|u| (u.used, u.max)) == Some((30_181, Some(1_000_000))));
 
     // An approval, allowed for this chat: the CLI gets a session rule.
     send(&mut service, "u2", "RUN BASH please");
@@ -205,7 +202,7 @@ fn a_claude_chat_end_to_end() {
     // The session is lost: a fresh one, with the notice.
     service.shutdown();
     drop(service);
-    std::fs::remove_file(root.join("sessions").join(format!("{session}.json"))).unwrap();
+    std::fs::remove_file(root.join("claude-sessions").join(format!("{session}.json"))).unwrap();
     let mut service = ChatService::open(&vault, &support, Arc::new(|| {})).unwrap();
     service.load(CHAT);
     wait(&mut service, "the load", |s| s.engine().thread(CHAT).is_some());

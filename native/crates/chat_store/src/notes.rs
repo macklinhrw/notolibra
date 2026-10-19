@@ -14,19 +14,21 @@ pub struct NoteSettings {
     /// `conversationsFolder`; empty: `Conversations`.
     pub folder: String,
     pub daily: Option<note_model::creation::PeriodSettings>,
+    /// `chatAutoCompact` (Settings → Chat): Claude compacts by itself at this
+    /// many tokens; `None` (0 in the file): Claude's default.
+    pub auto_compact: Option<i64>,
 }
 
 impl NoteSettings {
     pub fn read(vault: &Path) -> NoteSettings {
         let Ok(text) = std::fs::read_to_string(vault.join(".second-brain/settings.md")) else { return NoteSettings::default() };
-        let folder = note_model::frontmatter::inspect_frontmatter(&text)
-            .properties()
-            .iter()
-            .find(|p| p.name == "conversationsFolder")
-            .map(|p| p.value.display())
-            .unwrap_or_default();
+        let front = note_model::frontmatter::inspect_frontmatter(&text);
+        let properties = front.properties();
+        let property = |name: &str| properties.iter().find(|p| p.name == name).map(|p| p.value.display());
+        let folder = property("conversationsFolder").unwrap_or_default();
+        let auto_compact = property("chatAutoCompact").and_then(|v| v.trim().parse::<i64>().ok()).filter(|t| (100_000..=1_000_000).contains(t));
         let daily = note_model::settings::read_settings(&text).ok().map(|s| s.periodic_notes.daily().clone());
-        NoteSettings { folder, daily }
+        NoteSettings { folder, daily, auto_compact }
     }
 
     fn folder(&self) -> String {
@@ -86,6 +88,19 @@ fn find_note(vault: &Path, record: &ThreadRecord) -> Option<(String, String, cra
     }
     let name = note.path.rsplit('/').next()?;
     same_name(vault, name, &note.path).iter().find_map(|path| check(path))
+}
+
+/// A rewind's cut (`noteBefore`): the note loses your `keep`th message and
+/// everything after it, when it still has that heading. Revision-checked.
+pub fn cut_note(vault: &Path, record: &ThreadRecord, keep: usize) -> Result<(), String> {
+    let Some((path, text, revision)) = find_note(vault, record) else { return Ok(()) };
+    let Some(cut) = chat_model::note::note_before(&text, keep) else { return Ok(()) };
+    let file = safe_join(vault, &path).ok_or("The note's path leaves the vault.")?;
+    match write_atomic(&file, cut.as_bytes(), Some(&revision)) {
+        Ok(_) => Ok(()),
+        Err(WriteError::Conflict) => Err("The conversation note changed while it was being shortened.".into()),
+        Err(WriteError::Io(error)) => Err(error.to_string()),
+    }
 }
 
 /// Appends what finished since `note.through` (or writes the note anew) and

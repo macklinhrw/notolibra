@@ -1,6 +1,8 @@
 //! ChatService against the fake Codex (the real app-server protocol, no
 //! model): send, stream, an approval, Stop, the note, a restart and resume.
 
+mod common;
+
 use chat_model::*;
 use chat_runtime::ChatService;
 use std::path::{Path, PathBuf};
@@ -53,16 +55,7 @@ fn a_codex_chat_end_to_end() {
     std::fs::write(vault.join("Ideas/Garden.md"), "# Garden\n").unwrap();
     let support = root.join("support");
     let log = root.join("codex.jsonl");
-    // SAFETY: set before any thread of this test binary reads them.
-    unsafe {
-        // `CHAT_TEST_CODEX=scripts/fake-codex.mjs` runs the same scenario against the JS fake.
-        let fake = std::env::var("CHAT_TEST_CODEX").unwrap_or_else(|_| env!("CARGO_BIN_EXE_fake-codex").to_owned());
-        std::env::set_var("NOTOLIBRA_CODEX_PATH", fake);
-        std::env::set_var("FAKE_CODEX_LOG", &log);
-        // The probe checks Claude Code too: never the installed one here.
-        std::env::set_var("NOTOLIBRA_CLAUDE_PATH", env!("CARGO_BIN_EXE_fake-claude"));
-        std::env::set_var("FAKE_CLAUDE_HOME", root.join("claude-sessions"));
-    }
+    common::use_fakes(&root);
     let mut service = ChatService::open(&vault, &support, Arc::new(|| {})).unwrap();
     service.probe();
     wait(&mut service, "the probe", |s| s.codex.state != ProviderState::Checking);

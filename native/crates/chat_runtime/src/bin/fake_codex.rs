@@ -9,6 +9,10 @@
 //! PAUSE waits 1.5 s; READ FILES reads two notes; THREAD TURNS lists what
 //! the thread remembers. New here: `SPEED=<tokens/s>` streams a long
 //! Markdown reply (`WORDS=<n>`, default 5,000) for the performance checks.
+//!
+//! `thread/revert` and `thread/fork` change what THREAD TURNS remembers;
+//! with `FAKE_CODEX_HOME` set, thread histories are kept there so another
+//! process (a forked chat's) can resume or fork them.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -38,6 +42,22 @@ struct State {
 struct Fake {
     state: Arc<Mutex<State>>,
     out: Arc<Mutex<std::io::Stdout>>,
+}
+
+fn history_file(thread: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("FAKE_CODEX_HOME").map(|home| std::path::PathBuf::from(home).join(format!("{thread}.json")))
+}
+
+fn load_history(thread: &str) -> Option<Vec<(String, String)>> {
+    let text = std::fs::read_to_string(history_file(thread)?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save_history(thread: &str, turns: &[(String, String)]) {
+    if let Some(file) = history_file(thread) {
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        let _ = std::fs::write(file, serde_json::to_string(turns).unwrap_or_default());
+    }
 }
 
 fn now_ms() -> u64 {
@@ -111,7 +131,9 @@ impl Fake {
         {
             let mut state = self.state.lock().unwrap();
             state.active = Some(Active { thread: thread.clone(), turn: turn.clone(), ..Default::default() });
-            state.history.entry(thread.clone()).or_default().push((turn.clone(), first.chars().take(60).collect()));
+            let turns = state.history.entry(thread.clone()).or_default();
+            turns.push((turn.clone(), first.chars().take(60).collect()));
+            save_history(&thread, turns);
         }
         self.notify("turn/started", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }));
         if prompt.contains("FAIL") {
@@ -326,12 +348,55 @@ fn main() {
             "thread/resume" => {
                 fake.log(json!({ "method": method, "params": params }));
                 match params["threadId"].as_str() {
-                    Some(thread) if thread.starts_with("thread-") => reply(json!({ "thread": { "id": thread }, "model": "fake-model", "cwd": params["cwd"] })),
+                    Some(thread) if thread.starts_with("thread-") => {
+                        if let Some(turns) = load_history(thread) {
+                            fake.state.lock().unwrap().history.insert(thread.to_owned(), turns);
+                        }
+                        reply(json!({ "thread": { "id": thread }, "model": "fake-model", "cwd": params["cwd"] }))
+                    }
                     other => fail(-32600, format!("no rollout found for thread id {}", other.unwrap_or(""))),
                 }
             }
+            "thread/revert" => {
+                fake.log(json!({ "method": method, "params": params }));
+                let thread = params["threadId"].as_str().unwrap_or("").to_owned();
+                let before = params["beforeTurnId"].as_str().unwrap_or("");
+                let mut state = fake.state.lock().unwrap();
+                let turns = state.history.entry(thread.clone()).or_default();
+                match turns.iter().position(|(turn, _)| turn == before) {
+                    Some(at) => {
+                        turns.truncate(at);
+                        save_history(&thread, turns);
+                        drop(state);
+                        reply(json!({}))
+                    }
+                    None => {
+                        drop(state);
+                        fail(-32600, format!("turn {before} not found in thread {thread}"))
+                    }
+                }
+            }
+            "thread/fork" => {
+                fake.log(json!({ "method": method, "params": params }));
+                let source = params["threadId"].as_str().unwrap_or("").to_owned();
+                let last = params["lastTurnId"].as_str().map(str::to_owned);
+                let known = fake.state.lock().unwrap().history.get(&source).cloned().or_else(|| load_history(&source));
+                match known {
+                    Some(turns) => {
+                        let kept: Vec<(String, String)> = match last.and_then(|l| turns.iter().position(|(turn, _)| *turn == l)) {
+                            Some(at) => turns[..=at].to_vec(),
+                            None => turns,
+                        };
+                        let thread = format!("thread-{}-{}", now_ms(), fake.next_id());
+                        save_history(&thread, &kept);
+                        fake.state.lock().unwrap().history.insert(thread.clone(), kept);
+                        reply(json!({ "thread": { "id": thread }, "model": "fake-model", "cwd": params["cwd"] }))
+                    }
+                    None => fail(-32600, format!("no rollout found for thread id {source}")),
+                }
+            }
             "turn/start" => {
-                let turn = format!("turn-{}", fake.next_id());
+                let turn = format!("turn-{}-{}", std::process::id(), fake.next_id());
                 let input = params["input"].as_array().cloned().unwrap_or_default();
                 let prompt: Vec<String> = input.iter().map(|i| i["text"].as_str().unwrap_or("").to_owned()).collect();
                 let prompt = prompt.join("\n");
@@ -353,7 +418,7 @@ fn main() {
                 reply(json!({}));
                 let worker = fake.clone();
                 let thread = params["threadId"].as_str().unwrap_or("").to_owned();
-                let turn = format!("turn-{}", fake.next_id());
+                let turn = format!("turn-{}-{}", std::process::id(), fake.next_id());
                 std::thread::spawn(move || worker.compaction(thread, turn));
             }
             "turn/steer" => {

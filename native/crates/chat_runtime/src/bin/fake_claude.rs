@@ -14,7 +14,12 @@
 //! elicitation; READ FILE reads Welcome.md; FAIL fails the turn; SLOW
 //! streams until interrupted; THREAD TURNS lists the turns the session
 //! remembers; `/compact` compacts (120k → 8k tokens); `SPEED=<tokens/s>`
-//! streams a long reply (`WORDS=<n>`, default 5,000).
+//! streams a long reply (`WORDS=<n>`, default 5,000). A message with
+//! `priority: "next"` steers the running turn (SLOW ends with "Steered by
+//! …"), or runs as the next turn when none runs. A last text block starting
+//! `/<skill>` runs that skill (`brain`, `dataviz`); `get_usage`,
+//! `reload_skills` and `get_context_usage` answer from fixed data and the
+//! session's turns.
 //!
 //! Sessions are saved after each turn in `FAKE_CLAUDE_HOME` (unless
 //! `--no-session-persistence`), so `--resume`, `--resume-session-at` and
@@ -77,6 +82,9 @@ struct State {
     last: String,
     init_sent: bool,
     mcp: Option<(String, Vec<String>)>,
+    /// A turn is running (a steer joins it rather than waiting).
+    running: bool,
+    steered: Option<String>,
 }
 
 #[derive(Clone)]
@@ -245,7 +253,7 @@ impl Fake {
         }
         if slow {
             for _ in 0..400 {
-                if self.interrupted() {
+                if self.interrupted() || self.state.lock().unwrap().steered.is_some() {
                     break;
                 }
                 sleep(25);
@@ -259,6 +267,14 @@ impl Fake {
     }
 
     fn turn(&self, message: Value) {
+        self.state.lock().unwrap().running = true;
+        self.run(message);
+        let mut state = self.state.lock().unwrap();
+        state.running = false;
+        state.steered = None;
+    }
+
+    fn run(&self, message: Value) {
         let content = message["message"]["content"].clone();
         let text = match &content {
             Value::String(s) => s.clone(),
@@ -302,6 +318,14 @@ impl Fake {
             String::new()
         };
         let mut reply = format!("Claude received “{first}” on {}.{memory}", self.model());
+        // A skill as Claude reads one: `/name args` starting the last text block.
+        let last_block = content.as_array().and_then(|b| b.iter().rev().find(|b| b["type"] == "text")).and_then(|b| b["text"].as_str()).unwrap_or("").to_owned();
+        if let Some(rest) = last_block.strip_prefix('/')
+            && let Some(name) = rest.split_whitespace().next().filter(|n| ["brain", "dataviz"].contains(n))
+        {
+            let args: String = rest[name.len()..].trim().lines().next().unwrap_or("").chars().take(60).collect();
+            reply = format!("Ran skill {name} with “{args}”.");
+        }
         if prompt.contains("ASK ME") {
             let input = json!({ "questions": [{ "question": "Which tone should the summary take?", "header": "Tone", "multiSelect": false, "options": [{ "label": "Formal", "description": "For sharing" }, { "label": "Casual", "description": "For yourself" }] }] });
             let answer = self.request(json!({ "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": input, "tool_use_id": format!("toolu_{}", short()) }));
@@ -345,7 +369,12 @@ impl Fake {
             return self.finish(&prompt, &sent);
         }
         let slow = prompt.contains("SLOW");
-        let said = self.say(&reply, if slow { 25 } else { 5 }, slow, true);
+        let mut said = self.say(&reply, if slow { 25 } else { 5 }, slow, true);
+        let steered = self.state.lock().unwrap().steered.take();
+        if let Some(steered) = steered {
+            let words: String = steered.lines().next().unwrap_or("").chars().take(80).collect();
+            said = self.say(&format!("Steered by “{words}”."), 5, false, false);
+        }
         if prompt.contains("RUN BASH") || prompt.contains("RUN TWICE") {
             for round in 0..if prompt.contains("RUN TWICE") { 2 } else { 1 } {
                 if round > 0 {
@@ -423,7 +452,21 @@ impl Fake {
             }
             "get_context_usage" => {
                 let window = if self.model().ends_with("[1m]") { 1_000_000 } else { 200_000 };
-                self.reply(request_id, json!({ "categories": [], "totalTokens": 18181, "maxTokens": window, "rawMaxTokens": window, "percentage": 2, "model": self.model() }));
+                // 18,181 tokens before any message, as 2.1.302 reports, 12,000 a remembered
+                // turn, and 8,000 left by a compaction.
+                let turns = self.state.lock().unwrap().turns.clone();
+                let used = match turns.iter().rposition(|(prompt, _)| prompt == "/compact") {
+                    Some(at) => 8_000 + 12_000 * (turns.len() - at - 1) as i64,
+                    None => 18_181 + 12_000 * turns.len() as i64,
+                };
+                self.reply(request_id, json!({ "categories": [], "totalTokens": used, "maxTokens": window, "rawMaxTokens": window, "percentage": used * 100 / window, "model": self.model() }));
+            }
+            "get_usage" => {
+                self.reply(request_id, json!({ "session": { "total_cost_usd": 0 }, "subscription_type": "max", "rate_limits_available": true,
+                    "rate_limits": { "five_hour": { "utilization": 12, "resets_at": "2099-01-01T05:00:00Z" }, "seven_day": { "utilization": 35, "resets_at": "2099-01-03T00:00:00Z" } } }));
+            }
+            "reload_skills" => {
+                self.reply(request_id, json!({ "skills": [{ "name": "brain", "description": "Works with the vault's notes" }, { "name": "dataviz", "description": "Charts and graphs" }] }));
             }
             "set_model" => {
                 let model = request["model"].as_str().filter(|m| *m != "default").unwrap_or("default").to_owned();
@@ -557,7 +600,15 @@ fn main() {
                 }
             }
             "user" => {
-                let _ = turns.send(message);
+                // A steer joins the running turn; with none running it is the next turn.
+                let steer = message["priority"] == "next" && fake.state.lock().unwrap().running;
+                if steer {
+                    let text = message["message"]["content"].as_array().map(|b| b.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+                    log(json!({ "type": "steer", "text": text.chars().take(200).collect::<String>(), "uuid": message["uuid"] }));
+                    fake.state.lock().unwrap().steered = Some(text);
+                } else {
+                    let _ = turns.send(message);
+                }
             }
             _ => {}
         }

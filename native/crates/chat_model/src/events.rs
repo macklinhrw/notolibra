@@ -120,6 +120,8 @@ pub struct SessionSpec {
     /// Claude: resume at an earlier entry (a rewind).
     pub resume_at: Option<String>,
     pub instructions: String,
+    /// Claude compacts by itself at this many tokens (`chatAutoCompact`); `None`: its default.
+    pub auto_compact: Option<i64>,
 }
 
 /// What a started session reports.
@@ -148,6 +150,9 @@ pub struct TurnInput {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderCall {
     SendTurn(TurnInput),
+    /// Adds the user's words to the running turn (Codex `turn/steer`;
+    /// Claude a message with `priority: "next"`).
+    Steer(TurnInput),
     Interrupt,
     Respond { request: String, decision: ApprovalDecision, answers: Option<QuestionAnswers> },
     Compact,
@@ -156,6 +161,9 @@ pub enum ProviderCall {
     /// Claude switches model live (the id it is called with, `[1m]`
     /// included; `None`: its default). Codex reads it with each turn.
     SetModel(Option<String>),
+    /// Codex drops this turn and every later one from its history
+    /// (`thread/revert`); Claude rewinds by resuming at an entry instead.
+    Revert { before_turn: String },
 }
 
 /// What a finished effect reports back.
@@ -166,6 +174,8 @@ pub enum EffectResult {
     Turn(Result<String, String>),
     /// `respond`: whether the request was still waiting.
     Responded(bool),
+    /// `steer`: whether the running turn took the message.
+    Steered(Result<bool, String>),
     Done(Result<(), String>),
     /// The note's path and how far it now goes.
     Note(Result<crate::types::ChatNote, String>),

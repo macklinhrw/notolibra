@@ -427,10 +427,33 @@ pub struct ThreadMeta {
     pub forked_from: Option<ForkedFrom>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub links_migrated: bool,
+    /// Follow-ups waiting for the reply under way (native only; Electron
+    /// kept its queue in the renderer). After a restart or a Stop they go
+    /// back to the composer rather than sending by themselves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<QueuedMessage>,
     #[serde(flatten)]
     pub lifecycle: Lifecycle,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// A message waiting to be sent after the reply under way (T3's queued
+/// follow-up), or a compaction waiting for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<ContextRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// Images already stored in the chat's image folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ChatImage>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub compact: bool,
 }
 
 /// A stored chat. Messages and activities are shared, so handing a
@@ -673,7 +696,7 @@ pub enum ProviderState {
     Error,
 }
 
-/// A provider's availability and models (`ProviderStatus`).
+/// A provider's availability, models and skills (`ProviderStatus`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderStatus {
     pub state: ProviderState,
@@ -681,10 +704,56 @@ pub struct ProviderStatus {
     pub account: Option<String>,
     pub message: Option<String>,
     pub models: Vec<ModelOption>,
+    pub skills: Vec<ChatSkill>,
 }
 
 impl ProviderStatus {
     pub fn checking() -> Self {
-        ProviderStatus { state: ProviderState::Checking, version: None, account: None, message: None, models: Vec::new() }
+        ProviderStatus::failed(ProviderState::Checking, None)
     }
+
+    /// A status with nothing known but its state and message.
+    pub fn failed(state: ProviderState, message: Option<String>) -> Self {
+        ProviderStatus { state, version: None, account: None, message, models: Vec::new(), skills: Vec::new() }
+    }
+}
+
+/// A skill (`ChatSkill`): Codex's from `skills/list`, Claude Code's from
+/// `reload_skills`. A prompt names one as `$name`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSkill {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+/// One rate-limit window (`UsageWindow`): how much is used and when it resets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageWindow {
+    pub used_percent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<Millis>,
+}
+
+/// The account's rate-limit windows, for /usage (`UsageLimits`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageLimits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    pub windows: Vec<UsageWindow>,
+    pub reached: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credits: Option<i64>,
+    pub checked_at: Millis,
 }
