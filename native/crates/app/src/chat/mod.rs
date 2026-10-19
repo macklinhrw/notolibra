@@ -11,7 +11,9 @@
 //! - [`markdown`]: messages drawn by the note editor's Markdown pipeline.
 
 pub mod check;
+pub mod chips;
 pub mod markdown;
+pub mod records;
 mod markdown_blocks;
 pub mod pane;
 
@@ -62,6 +64,22 @@ pub mod perf {
 
 pub use pane::{ChatEvent, ChatPane};
 
+actions!(chat, [AddToChat]);
+
+/// The chat that ⌘L adds to: the last one whose composer was used.
+#[derive(Default)]
+struct CurrentChat(Option<WeakEntity<ChatPane>>);
+
+impl Global for CurrentChat {}
+
+pub fn current_chat(cx: &App) -> Option<Entity<ChatPane>> {
+    cx.try_global::<CurrentChat>().and_then(|c| c.0.as_ref()).and_then(WeakEntity::upgrade)
+}
+
+pub fn set_current_chat(chat: WeakEntity<ChatPane>, cx: &mut App) {
+    cx.set_global(CurrentChat(Some(chat)));
+}
+
 use chat_runtime::{ChatService, Update};
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -108,6 +126,8 @@ fn electron_data() -> Option<PathBuf> {
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
     pane::init_select(cx);
+    // ⌘L from notes, PDFs, books, code and terminals (`AddToChat`, handled by the workspace).
+    cx.bind_keys([KeyBinding::new("cmd-l", AddToChat, None)]);
     cx.on_app_quit(|cx| {
         let hubs: Vec<Entity<ChatHub>> = cx.global::<Hubs>().0.values().cloned().collect();
         for hub in hubs {

@@ -696,6 +696,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8], expected: Option<&Revision>) -> R
 
 Measured in the hidden check (development build, this Mac): open the 1,000-turn chat, 23–24 ms background load and 1.5–2.0 ms of chat work in the first frame (target ≤ 40 ms and ≤ 8 ms); scroll it, chat work p95 0.8–1.1 ms (target whole frame ≤ 4 ms); stream 200 tokens/s, chat work p95 0.72–0.81 ms (target ≤ 1.0 ms). Whole-draw times include the hidden window's drawable wait (README, Regression sweep). Details and how to run them: native/README.md, Chat applet.
 
+**October 19, 2026 (branch `chat-ui`): replies, the work log and M3's core.**
+- **Replies** draw tables, callouts and math with the editor's block widgets and math layout (`chat/markdown_blocks.rs`), as D8 planned; tables in replies are read-only (no tools). Selection and copy within a message as Markdown source ranges, ⌘C and a per-message copy button (D8). The streaming budget holds: chat work p95 0.77–0.93 ms at 200 tokens/s, with the per-frame work summed over the run unchanged.
+- **Work log folds** come from `chat_model::timeline`, a port of `timeline-rows.ts` (the D9 row derivation, minus the per-turn incremental recompute: rows are derived for the whole chat on a structural change, 4.5–5.3 ms for the 1,000-turn chat in a development build; `chat_model` now builds at opt-level 3 in development). File chips, step details, "N earlier steps", compaction dividers and the changed-files card (without its diff toggle) are drawn.
+- **Context (M3 core):** chips (a `Widget::Chip` atomic replacement, drawn on the baseline in the composer through `NoteEditor::set_chips` and in sent messages), the `@` menu, live references captured at send, ⌘L (`AddToChat`) from notes, PDFs, books, code and terminals, and images (paste, drop, pick; `Command::SendImages`; stored under `images/<thread>/`; `TurnInput.images` are files the service resolves to paths, sent as `localImage`, readable by a Claude driver for base64). Not yet in M3: the workspace summary, reader and Tasks tools, links that open, explorer drag, the image lightbox. ⌘L from PDFs and books is implemented but not yet exercised by the hidden check (no fixtures in its vault).
+
 ## Milestones
 
 Each milestone is usable and verifiable on its own. Macklin can chat from M1.

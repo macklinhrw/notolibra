@@ -43,10 +43,12 @@ fn activity_version(activity: &ChatActivity) -> u64 {
 /// [`super::super::markdown::CHUNK`] lines.
 pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog) -> Vec<Row> {
     let mut rows = Vec::new();
-    let messages: HashMap<&str, &ChatMessage> = record.messages.iter().map(|m| (m.id.as_str(), &**m)).collect();
-    let activities: HashMap<&str, &ChatActivity> = record.activities.iter().map(|a| (a.id.as_str(), &**a)).collect();
-    let activity = |id: &str| activities.get(id).copied();
-    for entry in timeline::timeline_entries(record, &work.unfolded) {
+    let messages: timeline::FxMap<&str, &ChatMessage> = record.messages.iter().map(|m| (m.id.as_str(), &**m)).collect();
+    // Steps are looked up only for the work rows shown (a folded chat has few).
+    let activities: std::cell::OnceCell<timeline::FxMap<&str, &ChatActivity>> = std::cell::OnceCell::new();
+    let activity = |id: &str| activities.get_or_init(|| record.activities.iter().map(|a| (a.id.as_str(), &**a)).collect()).get(id).copied();
+    let entries = super::super::perf::timed("derive-entries", || timeline::timeline_entries(record, &work.unfolded));
+    for entry in entries {
         match entry {
             Entry::Message(id) => {
                 let Some(message) = messages.get(id.as_str()) else { continue };

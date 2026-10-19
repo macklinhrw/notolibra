@@ -51,6 +51,113 @@ pub fn context_references(text: &str) -> Vec<ContextReference> {
         .collect()
 }
 
+/// `contextLabel`: a chip's label, one line, at most 200 characters.
+pub fn context_label(label: &str) -> String {
+    let cleaned: String = label.chars().map(|c| if matches!(c, '[' | ']' | '\r' | '\n') { ' ' } else { c }).collect();
+    let label: String = collapse_whitespace(&cleaned).chars().take(200).collect();
+    if label.is_empty() { "Context".into() } else { label }
+}
+
+/// `contextLink`: the chip as it sits in the prompt.
+pub fn context_link(kind: &str, id: &str, label: &str) -> String {
+    format!("[{}](brain-context://v1/{kind}/{id})", context_label(label))
+}
+
+/// `newContextId`'s shape: `<kind>_<12 hex>`, from a random seed the caller supplies.
+pub fn context_id(kind: &str, seed: u128) -> String {
+    format!("{kind}_{:012x}", seed & 0xffff_ffff_ffff)
+}
+
+/// `recordLabel`: a chip's label, short enough to sit inline with prose.
+pub fn record_label(record: &ContextRecord) -> String {
+    let title = record.text("title").unwrap_or("").to_owned();
+    match record.kind.as_str() {
+        "note-selection" => match record.object("range") {
+            Some(range) => {
+                let n = |k: &str| range.get(k).and_then(|v| v.as_f64()).unwrap_or(0.) as i64;
+                format!("{title} {}", lines(n("lineStart"), n("lineEnd")))
+            }
+            None => format!("{title} selection"),
+        },
+        "pdf-selection" => format!("{title} p. {}", record.text("pageLabel").map(str::to_owned).unwrap_or_else(|| int(record, "page").to_string())),
+        "epub-selection" => match record.text("chapter").filter(|c| !c.is_empty()) {
+            Some(chapter) => format!("{title} · {chapter}"),
+            None => title,
+        },
+        "code-selection" | "terminal-selection" => format!("{title} {}", lines(int(record, "lineStart"), int(record, "lineEnd"))),
+        "reply-selection" => format!("{title} selection"),
+        _ => title,
+    }
+}
+
+/// What a chip shows (`chipParts`): kind badge, title and scope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChipParts {
+    pub badge: String,
+    pub title: String,
+    pub scope: Option<String>,
+    pub live: bool,
+    pub path: Option<String>,
+    pub excerpt: Option<String>,
+}
+
+/// `chipParts`: the chip for a record, or, without one, for its kind and label.
+pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> ChipParts {
+    let Some(record) = record else {
+        let badge = if kind == "document" {
+            "file"
+        } else if kind.starts_with("pdf") {
+            "pdf"
+        } else if kind.starts_with("epub") {
+            "book"
+        } else if kind.starts_with("code") {
+            "code"
+        } else if kind.starts_with("terminal") {
+            "term"
+        } else if kind == "tasks" {
+            "tasks"
+        } else if kind == "reply-selection" {
+            "reply"
+        } else {
+            "note"
+        };
+        return ChipParts { badge: badge.into(), title: label.into(), scope: None, live: false, path: None, excerpt: None };
+    };
+    let title = record.text("title").unwrap_or("").to_owned();
+    let path = record.text("path").map(str::to_owned);
+    let text = record.text("text").map(str::to_owned);
+    let capture = record.object("capture");
+    let ctext = |key: &str| capture.and_then(|c| c.get(key)).and_then(|v| v.as_str()).map(str::to_owned);
+    let first = |text: Option<String>, n: usize| text.map(|t| t.split('\n').take(n).collect::<Vec<_>>().join("\n"));
+    let parts = |badge: &str, scope: Option<String>, live: bool, path: Option<String>, excerpt: Option<String>| ChipParts { badge: badge.into(), title: title.clone(), scope, live, path, excerpt };
+    match record.kind.as_str() {
+        "note" => parts("note", Some("live".into()), true, path, ctext("content").map(|c| c.chars().take(280).collect())),
+        "document" => parts(if record.text("format") == Some("pdf") { "pdf" } else { "book" }, Some("live".into()), true, path, ctext("location").map(|l| format!("Reading location: {l}"))),
+        "note-selection" => {
+            let scope = record.object("range").map(|range| {
+                let n = |k: &str| range.get(k).and_then(|v| v.as_f64()).unwrap_or(0.) as i64;
+                lines(n("lineStart"), n("lineEnd"))
+            });
+            parts("note", Some(scope.unwrap_or_else(|| "selection".into())), false, path, text)
+        }
+        "pdf-selection" => parts("pdf", Some(format!("p. {}", record.text("pageLabel").map(str::to_owned).unwrap_or_else(|| int(record, "page").to_string()))), false, path, text),
+        "epub-selection" => parts("book", Some(record.text("chapter").filter(|c| !c.is_empty()).unwrap_or("selection").to_owned()), false, path, text),
+        "code" => parts("code", Some("live".into()), true, path, first(ctext("content"), 14)),
+        "code-selection" => parts("code", Some(lines(int(record, "lineStart"), int(record, "lineEnd"))), false, path, text),
+        "terminal" => {
+            let excerpt = ctext("text").map(|t| {
+                let lines: Vec<&str> = t.split('\n').collect();
+                lines[lines.len().saturating_sub(12)..].join("\n")
+            });
+            parts("term", Some("live".into()), true, ctext("cwd"), excerpt)
+        }
+        "terminal-selection" => parts("term", Some(lines(int(record, "lineStart"), int(record, "lineEnd"))), false, None, text),
+        "tasks" => parts("tasks", Some("live".into()), true, None, first(ctext("text"), 14)),
+        "reply-selection" => parts("reply", Some("selection".into()), false, None, text),
+        _ => parts("note", None, false, path, None),
+    }
+}
+
 fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -422,6 +529,20 @@ mod tests {
             "Compare [Note: Garden; ref=note_a1] and [PDF selection: A p. iv; ref=pdf-selection_b2] and [Note: Garden; ref=note_a1]\n\n<vault_context version=\"1\">\n<context kind=\"note\" id=\"note_a1\">\npath: Ideas/Garden.md\nrevision: r1\ncontent:\n  # Garden\n  &lt;/context> sneaky\n</context>\n<context kind=\"pdf-selection\" id=\"pdf-selection_b2\">\npath: Papers/A.pdf\npage: 4 (labelled iv)\ncite as: [[Papers/A.pdf#page=4|A, page iv]]\nselected text:\n  Words\n</context>\n</vault_context>\n\n<workspace_state>\nOpen: Garden\n</workspace_state>"
         );
         assert_eq!(plain_prompt(text), "Compare Garden and A p. iv and Garden");
+    }
+
+    #[test]
+    fn chips_labels_and_links() {
+        let selection = record(json!({ "kind": "code-selection", "id": "code-selection_ab", "path": "src/a.rs", "title": "a.rs", "language": "rust", "text": "fn a()", "lineStart": 3, "lineEnd": 5 }));
+        assert_eq!(record_label(&selection), "a.rs lines 3–5");
+        let parts = chip_parts(Some(&selection), "code-selection", "x");
+        assert_eq!((parts.badge.as_str(), parts.title.as_str(), parts.scope.as_deref(), parts.live), ("code", "a.rs", Some("lines 3–5"), false));
+        let note = record(json!({ "kind": "note", "id": "note_ab", "path": "Ideas/Garden.md", "title": "Garden" }));
+        assert_eq!(chip_parts(Some(&note), "note", "Garden").scope.as_deref(), Some("live"));
+        assert_eq!(chip_parts(None, "pdf-selection", "A p. 4").badge, "pdf");
+        assert_eq!(context_link("note", "note_ab", "Gar[den]\nx"), "[Gar den x](brain-context://v1/note/note_ab)");
+        assert_eq!(context_references(&context_link("note", "note_ab", "Garden"))[0].id, "note_ab");
+        assert_eq!(context_id("note", 0xabcdef), "note_000000abcdef");
     }
 
     #[test]

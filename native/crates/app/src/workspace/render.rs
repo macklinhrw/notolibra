@@ -785,6 +785,7 @@ impl Render for PaneWorkspace {
             .key_context(super::CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_split_right))
+            .on_action(cx.listener(Self::on_add_to_chat))
             .on_action(cx.listener(Self::on_split_down))
             .on_action(cx.listener(Self::on_toggle_maximize))
             .on_action(cx.listener(Self::on_focus_next))

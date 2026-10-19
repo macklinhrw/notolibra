@@ -413,7 +413,14 @@ impl ChatService {
                         let _ = handle.tx.send(Message::Shutdown);
                     }
                 }
-                Effect::Provider { thread, generation, call, id } => {
+                Effect::Provider { thread, generation, mut call, id } => {
+                    // Images go to the provider as files in the chat's image folder.
+                    if let ProviderCall::SendTurn(input) = &mut call {
+                        let folder = self.store.images_dir(&thread);
+                        for image in &mut input.images {
+                            *image = folder.join(&*image).to_string_lossy().into_owned();
+                        }
+                    }
                     let sent = self.sessions.get(&thread).filter(|h| h.generation == generation).is_some_and(|h| h.tx.send(Message::Call { id, call }).is_ok());
                     if !sent {
                         let outcome = self.engine.completed(id, EffectResult::Cancelled);

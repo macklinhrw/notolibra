@@ -58,6 +58,11 @@ opt-level = 3
 debug-assertions = false
 overflow-checks = false
 
+# The chat timeline's rows are derived from a whole chat on open and on each
+# structural change (a 1,000-turn chat: 5.9 ms at opt-level 1).
+[profile.dev.package.chat_model]
+opt-level = 3
+
 [profile.dev.package.math]
 opt-level = 3
 debug-assertions = false

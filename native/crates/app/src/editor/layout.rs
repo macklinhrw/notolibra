@@ -46,6 +46,88 @@ pub enum FragmentKind {
     Reminder(Rc<ReminderChip>),
     /// A formula (`super::math`); display math fills the line, centred.
     Math(std::sync::Arc<super::math::MathLayout>),
+    /// A chat context chip (`ContextChip`).
+    Chip(Rc<ContextChip>),
+}
+
+/// A context chip's shaped pieces: `.chat-chip` in src/chat/chat.css
+/// (`inline-flex`, baseline-aligned, 500 .86em/1.1, padding .22em .5em, gap
+/// .35em, 1px margins and border, radius 6px; the badge .8em semibold in the
+/// link colour, the title at most 24ch, the scope muted).
+#[derive(Debug)]
+pub struct ContextChip {
+    pub badge: ShapedLine,
+    pub title: ShapedLine,
+    pub scope: Option<ShapedLine>,
+    pub live: bool,
+    pub missing: bool,
+    /// The chip's font size, and its text's ascent and descent.
+    pub font_size: Pixels,
+    pub ascent: Pixels,
+    pub descent: Pixels,
+}
+
+impl ContextChip {
+    pub const MARGIN: f32 = 1.;
+
+    pub fn pad_x(&self) -> Pixels {
+        self.font_size * 0.5
+    }
+
+    pub fn pad_y(&self) -> Pixels {
+        self.font_size * 0.22
+    }
+
+    pub fn gap(&self) -> Pixels {
+        self.font_size * 0.35
+    }
+
+    /// The box's width, border included, without the margins.
+    pub fn box_width(&self) -> Pixels {
+        let scope = self.scope.as_ref().map_or(px(0.), |s| self.gap() + s.width());
+        px(2.) + self.pad_x() * 2. + self.badge.width() + self.gap() + self.title.width() + scope
+    }
+
+    /// The box's height: the line-height of 1.1 around the text, padding and border.
+    pub fn box_height(&self) -> Pixels {
+        self.font_size * 1.1 + self.pad_y() * 2. + px(2.)
+    }
+}
+
+/// At most `chars` characters, with an ellipsis (`max-width: 24ch` with `text-overflow: ellipsis`).
+fn ellipsized(text: &str, chars: usize) -> String {
+    if text.chars().count() <= chars {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Shapes a context chip in the line's font.
+fn context_chip(widget: &live_preview::ChipWidget, body: &Font, metrics: Metrics, theme: &Theme, window: &mut Window) -> ContextChip {
+    let text_system = window.text_system().clone();
+    let font_size = metrics.font_size * 0.86;
+    let mut font = body.clone();
+    font.weight = FontWeight::MEDIUM;
+    font.style = FontStyle::Normal;
+    let shape = |text: String, size: Pixels, weight: FontWeight, color: Hsla| {
+        let mut font = font.clone();
+        font.weight = weight;
+        text_system.shape_line(SharedString::from(text.clone()), size, &[TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None }], None)
+    };
+    let tint = if widget.live { theme.accent } else { theme.link };
+    let id = text_system.resolve_font(&font);
+    ContextChip {
+        badge: shape(widget.badge.clone(), font_size * 0.8, FontWeight::SEMIBOLD, tint),
+        title: shape(ellipsized(&widget.title, 24), font_size, FontWeight::MEDIUM, theme.text),
+        scope: widget.scope.as_ref().map(|scope| shape(ellipsized(scope, 20), font_size, FontWeight::NORMAL, theme.muted)),
+        live: widget.live,
+        missing: widget.missing,
+        font_size,
+        ascent: text_system.ascent(id, font_size),
+        descent: text_system.descent(id, font_size).abs(),
+    }
 }
 
 /// A reminder chip's shaped pieces: `.note-reminder` in
@@ -415,10 +497,26 @@ impl LineDecorations {
                 Some(Widget::Embed { target, label, wiki }) => (6u8, target, label, wiki).hash(&mut h),
                 Some(Widget::Reminder { date, time, recurrence }) => (7u8, date, time, recurrence).hash(&mut h),
                 Some(Widget::Math { source, display }) => (8u8, source, display).hash(&mut h),
+                Some(Widget::Chip(chip)) => (9u8, chip).hash(&mut h),
             }
         }
         h.finish()
     }
+}
+
+/// Puts `widget` over the document range `range` (within one line), in place
+/// of whatever decorated it: an atomic chip that never reveals its source.
+pub fn replace_inline(lines: &[Range<u32>], split: &mut [LineDecorations], range: Range<u32>, widget: Widget) {
+    let index = lines.partition_point(|line| line.end < range.start);
+    let (Some(line), Some(decorations)) = (lines.get(index), split.get_mut(index)) else { return };
+    if range.end > line.end {
+        return;
+    }
+    let (from, to) = (range.start - line.start, range.end - line.start);
+    decorations.replacements.retain(|r| r.to <= from || r.from >= to);
+    decorations.marks.retain(|m| m.to <= from || m.from >= to);
+    let at = decorations.replacements.partition_point(|r| r.from < from);
+    decorations.replacements.insert(at, live_preview::Replacement { from, to, widget: Some(widget) });
 }
 
 /// Splits document decorations into per-line, line-relative decorations.
@@ -449,7 +547,7 @@ pub fn split_decorations(decorations: &Decorations, lines: &[Range<u32>]) -> Vec
         },
         Widget::Rule => Widget::Rule,
         Widget::FoldPlaceholder { anchor } => Widget::FoldPlaceholder { anchor: *anchor },
-        Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } => widget.clone(),
+        Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => widget.clone(),
     };
     for mark in &decorations.marks {
         let (first, last) = (line_of(mark.from), line_of(mark.to.saturating_sub(1).max(mark.from)));
@@ -1225,6 +1323,11 @@ fn widget_fragment(
             // Without a media source: an empty atom.
             None => blank(FragmentKind::Text(ShapedLine::default()), px(0.)),
         },
+        Widget::Chip(widget) => {
+            let chip = context_chip(widget, &body, metrics, theme, window);
+            let width = chip.box_width() + px(ContextChip::MARGIN * 2.);
+            blank(FragmentKind::Chip(Rc::new(chip)), width)
+        }
         Widget::FoldPlaceholder { .. } => {
             let shaped = text_system.shape_line(
                 SharedString::from("…"),

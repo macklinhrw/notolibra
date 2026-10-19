@@ -27,6 +27,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use gpui_kit::component::tooltip::Tooltip;
 
+mod context;
 mod select;
 mod work_log;
 pub use select::init as init_select;
@@ -150,6 +151,7 @@ pub struct ChatPane {
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     ticking: Option<Task<()>>,
     selecting: select::Selecting,
+    composing: context::Composing,
     work: work_log::WorkLog,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
@@ -172,7 +174,11 @@ impl ChatPane {
             editor
         });
         let mut subscriptions = vec![cx.subscribe_in(&hub, window, |this, _, update: &HubUpdate, window, cx| this.hub_update(update, window, cx))];
-        subscriptions.push(cx.observe(&composer, |_, _, cx| cx.notify()));
+        subscriptions.push(cx.observe(&composer, |this, _, cx| {
+            this.composer_changed(cx);
+            cx.notify();
+        }));
+        let composing = context::Composing::new(&composer, cx);
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             this.theme = Rc::new(Theme::current(cx));
             this.docs.clear();
@@ -198,6 +204,7 @@ impl ChatPane {
             bounds: Rc::new(Cell::new(Bounds::default())),
             ticking: None,
             selecting: Default::default(),
+            composing,
             work: Default::default(),
             renders: 0,
             last_pump_rows: 0,
@@ -347,7 +354,7 @@ impl ChatPane {
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text().trim().to_owned();
-        if text.is_empty() {
+        if text.is_empty() && !self.has_images() {
             return;
         }
         if self.record(cx).is_some_and(|r| r.meta.status.busy()) {
@@ -364,12 +371,23 @@ impl ChatPane {
                 id
             }
         };
-        let update = self.hub.update(cx, |hub, cx| hub.command(Command::Send { thread, client_id: uuid::Uuid::new_v4().to_string(), text, context: Vec::new(), workspace: None }, cx));
+        let (context, images) = match self.take_context(&thread, &text, cx) {
+            Ok(taken) => taken,
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        };
+        let client_id = uuid::Uuid::new_v4().to_string();
+        let command = if images.is_empty() { Command::Send { thread, client_id, text, context, workspace: None } } else { Command::SendImages { thread, client_id, text, context, workspace: None, images } };
+        let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
         if let Some(error) = update.errors.last() {
             self.error = Some(error.clone());
             return;
         }
         self.error = None;
+        self.clear_context();
+        super::set_current_chat(cx.entity().downgrade(), cx);
         self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
         self.list.set_follow_mode(FollowMode::Tail);
         let _ = window;
@@ -417,7 +435,16 @@ impl ChatPane {
     // ---- rendering ----
 
     fn doc(&mut self, message: &ChatMessage) -> Rc<RefCell<MessageDoc>> {
-        let doc = self.docs.entry(message.id.clone()).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(&message.text, message.is_streaming())))).clone();
+        let doc = self
+            .docs
+            .entry(message.id.clone())
+            .or_insert_with(|| {
+                Rc::new(RefCell::new(match message.context.as_ref().filter(|c| !c.is_empty()) {
+                    Some(records) => MessageDoc::with_chips(&message.text, super::chips::from_records(records.clone())),
+                    None => MessageDoc::new(&message.text, message.is_streaming()),
+                }))
+            })
+            .clone();
         super::perf::timed("update", || doc.borrow_mut().update(&message.text, message.is_streaming()));
         doc
     }
@@ -433,14 +460,15 @@ impl ChatPane {
                 let doc = self.doc(&message);
                 let max = (column * 0.85).min(560.) - 28.;
                 let group = SharedString::from(format!("chat-row-{}", message.id));
-                let text = self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx);
+                let text = (!message.text.trim().is_empty()).then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
+                let images = self.message_images(&message, pal, cx);
                 div()
                     .group(group.clone())
                     .flex()
                     .flex_col()
                     .items_end()
                     .gap(px(2.))
-                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(pal.bubble).child(text))
+                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(pal.bubble).children(images).children(text))
                     // `.chat-meta`: time and actions on hover.
                     .child(self.meta_row(&message, group, pal, cx))
                     .into_any_element()
@@ -742,7 +770,7 @@ impl ChatPane {
         let model = settings.model.as_ref().and_then(|id| models.iter().find(|m| &m.id == id)).or_else(|| models.iter().find(|m| m.is_default));
         let model_label = model.map(|m| m.label.clone()).or(settings.model.clone()).unwrap_or_else(|| "Default model".into());
         let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
-        let empty = self.composer.read(cx).text().is_empty();
+        let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
         let ready = self.hub.read(cx).service.codex.state == ProviderState::Ready;
         let send_button = div()
             .id("chat-send")
@@ -766,7 +794,9 @@ impl ChatPane {
             .h(px(editor_height))
             .child(self.composer.clone())
             .capture_action(cx.listener(|this, _: &crate::editor::view::Enter, window, cx| {
-                if !this.composer.read(cx).menu_open() {
+                if this.menu_key(context::MenuKey::Choose, window, cx) {
+                    cx.stop_propagation();
+                } else if !this.composer.read(cx).menu_open() {
                     cx.stop_propagation();
                     this.send(window, cx);
                 }
@@ -775,14 +805,15 @@ impl ChatPane {
                 cx.stop_propagation();
                 this.composer.update(cx, |editor, cx| editor.newline(cx));
             }));
-        let placeholder = empty.then(|| {
+        let editor = self.context_handlers(editor, pal, cx);
+        let placeholder = self.composer.read(cx).text().is_empty().then(|| {
             div()
                 .absolute()
                 .top(px(12.))
                 .left(px(14.))
                 .text_size(px(14.))
                 .text_color(pal.muted)
-                .child(if busy { "Waiting for the reply…" } else { "Ask about your notes" })
+                .child("Ask about your notes (@ to attach one)")
         });
         div()
             .relative()
@@ -793,6 +824,8 @@ impl ChatPane {
             .border_color(if focused { mix(pal.accent, pal.control_border, 0.55) } else { pal.control_border })
             .bg(pal.sidebar)
             .shadow_md()
+            .children(self.mention_menu(pal, cx))
+            .children(self.draft_strip(pal, cx))
             .child(div().relative().child(editor).children(placeholder))
             .child(
                 div()
@@ -809,6 +842,7 @@ impl ChatPane {
                             .items_center()
                             .gap(px(2.))
                             .min_w_0()
+                            .child(self.context_buttons(pal, cx))
                             .child(self.picker("chat-model", model_label, Menu::Model, pal, cx))
                             .child(
                                 div()

@@ -8,6 +8,30 @@
 
 use crate::types::*;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// FxHash (rustc's): ids are short strings hashed many times per derivation,
+/// where SipHash dominated (a 1,000-turn chat).
+#[derive(Default, Clone, Copy)]
+pub struct FxHasher(u64);
+
+impl Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(word)).wrapping_mul(SEED);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type FxBuild = BuildHasherDefault<FxHasher>;
+pub type FxMap<K, V> = HashMap<K, V, FxBuild>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
@@ -102,13 +126,6 @@ enum Item<'a> {
 }
 
 impl Item<'_> {
-    fn key(&self) -> (bool, &str) {
-        match self {
-            Item::Message(m) => (true, &m.id),
-            Item::Activity(a) => (false, &a.id),
-        }
-    }
-
     fn at(&self) -> Millis {
         match self {
             Item::Message(m) => m.created_at,
@@ -148,11 +165,12 @@ impl Item<'_> {
 pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Vec<Entry> {
     let mut items: Vec<Item> = record.messages.iter().map(|m| Item::Message(m)).chain(record.activities.iter().map(|a| Item::Activity(a))).collect();
     items.sort_by_key(Item::at);
-    let mut hidden: HashSet<(bool, &str)> = HashSet::new();
-    let mut folds: HashMap<(bool, &str), Entry> = HashMap::new();
+    // By item index: hidden in a closed fold, a fold's row before it, changed files after it.
+    let mut hidden = vec![false; items.len()];
+    let mut folds: Vec<Option<Entry>> = vec![None; items.len()];
     let live = record.meta.status.busy();
     // Each turn's replies and steps, in time order.
-    let mut by_turn: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_turn: FxMap<&str, Vec<usize>> = FxMap::default();
     for (index, item) in items.iter().enumerate() {
         let turn = match item {
             Item::Message(m) if m.role == Role::Assistant => m.turn_id.as_deref(),
@@ -168,7 +186,8 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         if turn.state == TurnState::Running || (live && index + 1 == record.turns.len()) {
             continue;
         }
-        let group: Vec<&Item> = by_turn.get(turn.id.as_str()).unwrap_or(&empty).iter().map(|&i| &items[i]).collect();
+        let indices = by_turn.get(turn.id.as_str()).unwrap_or(&empty);
+        let group: Vec<&Item> = indices.iter().map(|&i| &items[i]).collect();
         if group.is_empty() {
             continue;
         }
@@ -197,14 +216,16 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         let duration = format_duration(ended - turn.started_at);
         let open = expanded.contains(&turn.id);
         let label = if turn.state == TurnState::Interrupted { format!("You stopped after {duration}") } else { format!("Worked for {duration}") };
-        folds.insert(group[fold[0]].key(), Entry::Fold { turn: turn.id.clone(), label, expanded: open });
+        folds[indices[fold[0]]] = Some(Entry::Fold { turn: turn.id.clone(), label, expanded: open });
         if !open {
-            hidden.extend(fold.iter().map(|&i| group[i].key()));
+            for &i in &fold {
+                hidden[indices[i]] = true;
+            }
         }
     }
     let last_user = if live { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
     // Each finished turn's changed files follow its answer (its last reply), or its last step when it has none.
-    let mut changes: HashMap<(bool, &str), Entry> = HashMap::new();
+    let mut changes: Vec<Option<Entry>> = vec![None; items.len()];
     for turn in &record.turns {
         if turn.state == TurnState::Running {
             continue;
@@ -220,7 +241,7 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         let answer = group.iter().rev().find(|&&i| matches!(items[i], Item::Message(m) if !m.text.trim().is_empty())).copied();
         let last = answer.or_else(|| group.iter().rev().find(|&&i| items[i].activity().is_some()).copied());
         if let Some(last) = last {
-            changes.insert(items[last].key(), Entry::Changes { turn: turn.id.clone(), files });
+            changes[last] = Some(Entry::Changes { turn: turn.id.clone(), files });
         }
     }
     let mut entries: Vec<Entry> = Vec::new();
@@ -228,11 +249,10 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         entries.push(Entry::Working);
     }
     for (index, item) in items.iter().enumerate() {
-        let key = item.key();
-        if let Some(fold) = folds.remove(&key) {
+        if let Some(fold) = folds[index].take() {
             entries.push(fold);
         }
-        if !hidden.contains(&key) {
+        if !hidden[index] {
             match item {
                 Item::Message(m) => entries.push(Entry::Message(m.id.clone())),
                 Item::Activity(a) if a.kind == ActivityKind::Compaction => entries.push(Entry::Compaction(a.id.clone())),
@@ -242,7 +262,7 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
                 },
             }
         }
-        if let Some(change) = changes.remove(&key) {
+        if let Some(change) = changes[index].take() {
             entries.push(change);
         }
         if Some(index) == last_user {
@@ -445,6 +465,34 @@ mod tests {
             })),
         ];
         assert_eq!(entries(&record), ["u", "fold:Worked for 8ms", "a", "changes", "compaction"]);
+    }
+
+    /// A 1,000-turn chat (seven steps and two replies a turn), timed.
+    #[test]
+    fn a_thousand_turns() {
+        let mut record = thread(Vec::new(), TurnState::Completed, ThreadStatus::Idle);
+        record.messages.clear();
+        record.turns.clear();
+        for n in 0..1000i64 {
+            let at = n * 60_000;
+            let turn = format!("turn-{n}");
+            record.messages.push(message(&format!("u-{n}"), Role::User, "Question", at, None));
+            for k in 0..7 {
+                record.activities.push(Arc::new(with(&format!("a-{n}-{k}"), at + 1000 + k * 100, |a| a.turn_id = Some(turn.clone()))));
+            }
+            record.messages.push(message(&format!("a-{n}"), Role::Assistant, "Reply", at + 500, Some(&turn)));
+            record.messages.push(message(&format!("b-{n}"), Role::Assistant, "Reply", at + 3000, Some(&turn)));
+            record.turns.push(ChatTurn { id: turn, started_at: at, completed_at: Some(at + 4000), state: TurnState::Completed, error: None, kind: None, anchor: None });
+        }
+        let mut best = std::time::Duration::MAX;
+        let mut entries = Vec::new();
+        for _ in 0..10 {
+            let started = std::time::Instant::now();
+            entries = timeline_entries(&record, &HashSet::new());
+            best = best.min(started.elapsed());
+        }
+        eprintln!("timeline_entries: best {best:?} for {} entries", entries.len());
+        assert_eq!(entries.len(), 3000);
     }
 
     #[test]

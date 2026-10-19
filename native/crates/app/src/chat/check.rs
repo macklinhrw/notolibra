@@ -331,7 +331,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.ok("Shift-Enter makes a new line in the composer", composed == "line one\nline two", format!("{composed:?}"));
     // Cleared by hand: select all, delete.
     r.d.key(0, "a", crate::code::check::CMD);
-    r.d.key(51, "\u{8}", 0);
+    r.d.key(51, "\u{7f}", 0);
     r.d.frames(50, cx).await;
     // The model and permissions for this chat, chosen before it starts.
     pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { model: Some(Some("fake-large".into())), effort: Some(Some("medium".into())), mode: Some(RuntimeMode::AutoAcceptEdits), ..Default::default() }, cx));
@@ -420,6 +420,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.shot("resumed", r.bounds(&pane, cx), cx).await;
 
     replies_steps(&mut r, &pane, cx).await;
+    context_steps(&mut r, &pane, cx).await;
+    terminal_steps(&mut r, &pane, cx).await;
 
     if perf {
         perf_steps(&mut r, &pane, cx).await;
@@ -514,6 +516,192 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.ok("a message's copy button copies its Markdown", copied.as_deref() == Some(RICH_REPLY), format!("{:?}", copied.map(|c| c.len())));
 }
 
+/// A small PNG, as a pasted screenshot would be.
+fn png(shade: u8) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(64, 48, image::Rgba([shade, 120, 200, 255]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).expect("a PNG");
+    bytes.into_inner()
+}
+
+/// Context (M3): `@` and its menu, chips on the baseline, live references
+/// captured at send, images pasted and dropped, ⌘L from a note and code.
+async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    r.d.frames(100, cx).await;
+    // `@` opens the menu: the vault's notes, matched as you type.
+    r.focus(pane, cx);
+    r.d.type_text("Compare @");
+    let listed = r.d.until(4000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.iter().any(|p| p == "Ideas/Garden.md") && rows.iter().any(|p| p == "Welcome.md"))).await.is_some();
+    let rows = cx.update(|cx| pane.read(cx).menu_rows());
+    r.d.ok("typing @ opens the menu of the vault's notes", listed, format!("{rows:?}"));
+    r.d.shot("mention-menu", r.bounds(pane, cx), cx).await;
+    r.d.type_text("gar");
+    r.d.frames(100, cx).await;
+    let rows = cx.update(|cx| pane.read(cx).menu_rows()).unwrap_or_default();
+    r.d.ok("it narrows as you type", rows.first().map(String::as_str) == Some("Ideas/Garden.md"), format!("{rows:?}"));
+    r.d.key(36, "\r", 0);
+    r.d.frames(100, cx).await;
+    let text = r.composer_text(pane, cx);
+    let records = cx.update(|cx| pane.read(cx).draft_records(cx));
+    let chip = text.starts_with("Compare [Garden](brain-context://v1/note/note_") && text.ends_with(") ") && records.len() == 1 && records[0].text("path") == Some("Ideas/Garden.md");
+    r.d.ok("↵ attaches the note as a chip in the prompt", chip && cx.update(|cx| pane.read(cx).menu_rows()).is_none(), format!("{text:?} {records:?}"));
+    r.d.type_text("and ");
+    r.d.frames(50, cx).await;
+    r.d.shot("chips", r.bounds(pane, cx), cx).await;
+    // A second chip from the vault, through the menu's mouse-free path: Esc closes it.
+    r.d.type_text("@wel");
+    r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Welcome.md"))).await;
+    r.d.key(53, "\u{1b}", 0);
+    r.d.frames(50, cx).await;
+    let closed = cx.update(|cx| pane.read(cx).menu_rows()).is_none();
+    r.d.ok("Esc closes the menu, leaving the text", closed && r.composer_text(pane, cx).ends_with("and @wel"), r.composer_text(pane, cx));
+    for _ in 0..4 {
+        r.d.key(51, "\u{7f}", 0);
+    }
+    r.d.frames(50, cx).await;
+    let text = r.composer_text(pane, cx);
+    r.d.ok("backspace takes the @ query back out", text.ends_with("and "), format!("{text:?}"));
+    // A chip is one character to the caret: one backspace takes it whole.
+    for _ in 0..6 {
+        r.d.key(51, "\u{7f}", 0);
+    }
+    r.d.frames(50, cx).await;
+    let text = r.composer_text(pane, cx);
+    r.d.ok("backspace deletes a chip whole", text == "Compare ", format!("{text:?}"));
+    r.d.type_text("@gar");
+    r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Ideas/Garden.md"))).await;
+    r.d.key(36, "\r", 0);
+    r.d.type_text("and ");
+    // Images: pasted (the in-process clipboard) and dropped.
+    crate::app_clipboard::set_test_item(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png(40)))] });
+    r.d.key(9, "v", crate::code::check::CMD);
+    r.d.frames(50, cx).await;
+    let dropped = scratch_dir().join("Dropped.png");
+    let _ = std::fs::write(&dropped, png(200));
+    let not_image = scratch_dir().join("notes.png");
+    let _ = std::fs::write(&not_image, b"not a picture");
+    pane.update(cx, |pane, cx| pane.add_image_files(&[dropped.clone(), not_image.clone()], cx));
+    r.d.frames(100, cx).await;
+    let images = cx.update(|cx| pane.read(cx).draft_images());
+    let error = cx.update(|cx| pane.read(cx).image_error());
+    r.d.ok("pasted and dropped images wait in the composer; other files are refused", images == ["Pasted image.png", "Dropped.png"] && error.as_deref() == Some("notes.png isn’t a PNG, JPEG, GIF or WebP image."), format!("{images:?} {error:?}"));
+    r.d.shot("composer-images", r.bounds(pane, cx), cx).await;
+    // Sending: the chip's note is captured then, the images go as files.
+    r.d.type_text("what grows?");
+    r.d.key(36, "\r", 0);
+    let replied = r.idle_with(pane, 1, 8000, cx).await;
+    let record = r.record(pane, cx);
+    let sent = record.as_ref().and_then(|t| t.messages.iter().find(|m| m.role == Role::User)).cloned();
+    let context = sent.as_ref().and_then(|m| m.context.clone()).unwrap_or_default();
+    let captured = context.first().and_then(|c| c.object("capture")).and_then(|c| c.get("content")).and_then(|c| c.as_str()).is_some_and(|c| c.contains("Evergreen notes are gardened"));
+    let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").last();
+    let projected = turn.as_ref().and_then(|t| t["params"]["input"][0]["text"].as_str().map(str::to_owned)).unwrap_or_default();
+    r.d.ok(
+        "sending captures the note's text and projects the chip for Codex",
+        replied && captured && projected.starts_with("Compare [Note: Garden; ref=note_") && projected.contains("<context kind=\"note\"") && projected.contains("Evergreen notes are gardened"),
+        format!("{projected:?}"),
+    );
+    let thread = record.as_ref().map(|t| t.meta.id.clone()).unwrap_or_default();
+    let folder = cx.update(|cx| pane.read(cx).hub().read(cx).service.store().images_dir(&thread));
+    let images = sent.as_ref().and_then(|m| m.images.clone()).unwrap_or_default();
+    let inputs: Vec<String> = turn.as_ref().and_then(|t| t["params"]["input"].as_array().cloned()).unwrap_or_default().iter().filter(|i| i["type"] == "localImage").filter_map(|i| i["path"].as_str().map(str::to_owned)).collect();
+    let stored = images.len() == 2 && images.iter().all(|i| folder.join(&i.file).is_file()) && inputs.len() == 2 && inputs.iter().all(|p| p.starts_with(&*folder.to_string_lossy()));
+    r.d.ok("its images are stored with the chat and sent to Codex as localImage", stored, format!("{images:?} {inputs:?}"));
+    r.d.frames(200, cx).await;
+    let user = sent.as_ref().map(|m| m.id.clone()).unwrap_or_default();
+    let doc = cx.update(|cx| pane.read(cx).message_doc(&user));
+    let kinds = doc.as_ref().map(|d| d.borrow().rendered_kinds()).unwrap_or_default();
+    let baseline = doc.as_ref().map(|d| d.borrow().chips_on_baseline()).unwrap_or_default();
+    r.d.ok("the sent message shows its chip on the text's baseline", kinds.contains(&"chip") && baseline.0 == 1 && baseline.1 == 1, format!("{kinds:?} {baseline:?}"));
+    r.d.shot("sent-context", r.bounds(pane, cx), cx).await;
+
+    // ⌘L from a note: its selection goes to the chat as a chip.
+    let note = r.vault.join("Ideas/Garden.md");
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    r.d.frames(400, cx).await;
+    let editor = r.d.read(cx, |ws, cx| ws.first_note().map(|n| n.read(cx).editor()));
+    if let (Some(id), Some(editor)) = (opened.clone(), editor.clone()) {
+        r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
+        let at = cx.update(|cx| editor.read(cx).text().find("Evergreen").unwrap_or(0) as u32);
+        editor.update(cx, |editor, cx| editor.select_for_test(at, at + "Evergreen notes".len() as u32, cx));
+        r.d.with_window(cx, |window, cx| {
+            let handle = editor.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        });
+        r.d.frames(100, cx).await;
+        r.d.key(37, "l", crate::code::check::CMD);
+        r.d.frames(200, cx).await;
+    }
+    let chat = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)));
+    let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
+    let quoted = records.iter().find(|r| r.kind == "note-selection");
+    let focused = chat.as_ref().is_some_and(|c| r.d.with_window(cx, |window, cx| c.read(cx).composer.focus_handle(cx).is_focused(window)).unwrap_or(false));
+    r.d.ok(
+        "⌘L in a note adds its selection to the chat, with its lines",
+        quoted.is_some_and(|q| q.text("text") == Some("Evergreen notes") && q.text("path") == Some("Ideas/Garden.md") && chat_model::context::record_label(q) == "Garden line 3") && focused,
+        format!("{records:?} focused {focused}"),
+    );
+    r.d.shot("add-to-chat", None, cx).await;
+
+    // ⌘L from code: the selected lines.
+    let _ = std::fs::create_dir_all(r.vault.join("scripts"));
+    let _ = std::fs::write(r.vault.join("scripts/hello.py"), "def hello():\n    return 'garden'\n");
+    let code = r.vault.join("scripts/hello.py");
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    r.d.frames(600, cx).await;
+    if let Some(id) = opened {
+        r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
+        r.d.frames(100, cx).await;
+        r.d.key(0, "a", crate::code::check::CMD);
+        r.d.frames(50, cx).await;
+        r.d.key(37, "l", crate::code::check::CMD);
+        r.d.frames(200, cx).await;
+    }
+    let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
+    let code = records.iter().find(|r| r.kind == "code-selection");
+    r.d.ok(
+        "⌘L in code adds the selected lines",
+        code.is_some_and(|c| c.text("path") == Some("scripts/hello.py") && c.text("language") == Some("python") && chat_model::context::record_label(c) == "hello.py lines 1–2"),
+        format!("{records:?}"),
+    );
+}
+
+/// ⌘L from a terminal (no selection: the whole terminal) and `@`'s
+/// terminal row; its recent output is captured when the message goes.
+async fn terminal_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_terminal(None, window, cx)).flatten();
+    let Some(id) = opened else {
+        r.d.ok("a terminal opens for ⌘L", false, "no terminal");
+        return;
+    };
+    // The shell prints a marker to find in the capture.
+    let ready = r.d.until(8000, cx, |cx| r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| !t.is_empty())).await.is_some();
+    r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
+    r.d.frames(200, cx).await;
+    r.d.type_text("echo garden-terminal-marker\n");
+    r.d.until(5000, cx, |cx| r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| t.matches("garden-terminal-marker").count() >= 2)).await;
+    r.d.key(37, "l", crate::code::check::CMD);
+    r.d.frames(200, cx).await;
+    let records = cx.update(|cx| pane.read(cx).draft_records(cx));
+    let terminal = records.iter().find(|r| r.kind == "terminal").cloned();
+    r.d.ok("⌘L in a terminal adds the terminal", ready && terminal.as_ref().is_some_and(|t| t.text("title") == Some("Terminal")), format!("{records:?}"));
+    r.d.type_text("@term");
+    r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some()).await;
+    let rows = cx.update(|cx| pane.read(cx).menu_rows()).unwrap_or_default();
+    r.d.ok("@ lists open terminals first", rows.first().map(String::as_str) == Some("terminal:Terminal"), format!("{rows:?}"));
+    r.d.key(53, "\u{1b}", 0);
+    let sent_before = r.record(pane, cx).map(|t| t.messages.len()).unwrap_or(0);
+    r.d.key(36, "\r", 0);
+    r.idle_with(pane, sent_before / 2 + 1, 8000, cx).await;
+    r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.len() >= sent_before + 2)).await;
+    let sent = r.record(pane, cx).and_then(|t| t.messages.iter().rev().find(|m| m.role == Role::User).cloned());
+    let captured = sent.as_ref().and_then(|m| m.context.as_ref()).and_then(|c| c.iter().find(|r| r.kind == "terminal").cloned());
+    let text = captured.as_ref().and_then(|c| c.object("capture")).and_then(|c| c.get("text")).and_then(|t| t.as_str()).unwrap_or("").to_owned();
+    r.d.ok("sending captures the terminal's recent output", text.contains("garden-terminal-marker"), format!("{captured:?}"));
+    r.d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+}
+
 /// The plan's targets that M1 touches (docs/native-chat.md, Performance targets).
 async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     use super::perf;
@@ -524,14 +712,25 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let started = Instant::now();
     pane.update(cx, |pane, cx| pane.open_thread(Some(open), cx));
     let opened = cx.update(|cx| pane.read(cx).hub().clone());
-    let loaded_at = r.d.until(10_000, cx, |cx| cx.update(|cx| opened.read(cx).service.engine().thread(&big).is_some())).await;
-    let (_, before) = perf::take();
-    let derive = perf::take_buckets().into_iter().find(|(name, _)| *name == "derive").map(|(_, ms)| ms).unwrap_or(0.);
-    log::info!("chat: perf open: rows derived in {derive:.2} ms");
+    // Waited for without drawing, so the first frame below is the first with the chat.
+    let mut loaded_at = None;
+    while started.elapsed() < Duration::from_secs(10) {
+        if cx.update(|cx| opened.read(cx).service.engine().thread(&big).is_some() && pane.read(cx).row_count() > 0) {
+            loaded_at = Some(started.elapsed());
+            break;
+        }
+        r.d.wait(2, cx).await;
+    }
+    // Rows derived on load count toward the first frame's work.
+    let (derived, before) = perf::take();
+    let buckets = perf::take_buckets();
+    let bucket = |name: &str| buckets.iter().find(|(n, _)| *n == name).map(|(_, ms)| *ms).unwrap_or(0.);
+    log::info!("chat: perf open: rows derived in {:.2} ms ({:.2} ms of it the timeline's entries)", bucket("derive"), bucket("derive-entries"));
     let frame = Instant::now();
     r.d.draw();
     let first_frame = frame.elapsed().as_secs_f64() * 1000.;
     let (work, shaped) = perf::take();
+    let work = work + derived;
     let rows = cx.update(|cx| pane.read(cx).row_count());
     log::info!("chat: perf open: 1,000 turns loaded in {:?} (background), first frame {first_frame:.2} ms with {work:.2} ms of chat work, {shaped} lines shaped, {rows} rows ({before} shaped before)", loaded_at.unwrap_or_default());
     let bytes = std::fs::metadata(chat_store::ThreadStore::open(&scratch_dir().join("store"), &r.vault.to_string_lossy()).unwrap().dir().join(format!("threads/{big}.json"))).map(|m| m.len()).unwrap_or(0);

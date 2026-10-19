@@ -27,6 +27,7 @@ mod code_host;
 mod drag;
 mod epub_host;
 mod feeds_host;
+mod chat_context;
 mod chat_host;
 mod launcher_host;
 mod lifecycle;

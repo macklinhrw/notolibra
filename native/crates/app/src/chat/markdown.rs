@@ -66,13 +66,24 @@ pub struct MessageDoc {
     snippets: Snippets,
     /// The selection as source offsets: (anchor, head).
     selection: Option<(u32, u32)>,
+    /// Context chips over the message's chip links (a sent message's).
+    chips: Option<super::chips::Chips>,
     /// Lines shaped by the last layout (for the performance checks).
     pub shaped: usize,
 }
 
 impl MessageDoc {
     pub fn new(text: &str, streaming: bool) -> MessageDoc {
-        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, shaped: 0 };
+        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0 };
+        doc.text = text.to_owned();
+        doc.reparse_from(0, false);
+        doc
+    }
+
+    /// A message whose chip links draw as context chips.
+    pub fn with_chips(text: &str, chips: super::chips::Chips) -> MessageDoc {
+        let mut doc = MessageDoc::new("", false);
+        doc.chips = Some(chips);
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
@@ -125,6 +136,11 @@ impl MessageDoc {
         self.colour_code(chunk, &tree, &ranges, &mut split);
         let owners = super::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
         let formulas = super::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
+        if let Some(chips) = &self.chips {
+            for (range, widget) in chips(chunk) {
+                layout::replace_inline(&ranges, &mut split, range, widget);
+            }
+        }
         // The next parse starts at the block before the last, so the last
         // block's first line is always spaced against its neighbour, and the
         // one before it (closed now) keeps the spacing it got that way.
@@ -352,8 +368,35 @@ impl MessageDoc {
             if !line.formulas.is_empty() {
                 kinds.push(if layout.block.is_some() { "math" } else { "inline-math" });
             }
+            if line.decorations.replacements.iter().any(|r| matches!(r.widget, Some(live_preview::Widget::Chip(_)))) {
+                kinds.push("chip");
+            }
         }
         kinds
+    }
+
+    /// Each laid-out chip's label sits on its row's baseline beside text,
+    /// and its box stays within the row: (chips, chips on the baseline).
+    pub fn chips_on_baseline(&self) -> (usize, usize) {
+        let (mut chips, mut aligned) = (0, 0);
+        for line in &self.lines {
+            let Some(layout) = &line.layout else { continue };
+            for row in &layout.rows {
+                let text = row.fragments.iter().find(|f| matches!(f.kind, layout::FragmentKind::Text(_)));
+                for fragment in &row.fragments {
+                    let layout::FragmentKind::Chip(chip) = &fragment.kind else { continue };
+                    chips += 1;
+                    let leading = (chip.font_size * 1.1 - chip.ascent - chip.descent) / 2.;
+                    let top = row.baseline - chip.ascent - leading - chip.pad_y() - px(1.);
+                    let bottom = top + chip.box_height();
+                    let same_baseline = text.is_none_or(|t| (t.ascent - fragment.ascent).abs() < px(0.5));
+                    if same_baseline && top >= row.y - px(1.) && bottom <= row.y + row.height + px(1.) {
+                        aligned += 1;
+                    }
+                }
+            }
+        }
+        (chips, aligned)
     }
 
     /// The source offset under a window point, from where the lines were

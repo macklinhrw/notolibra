@@ -137,7 +137,9 @@ pub struct TurnInput {
     pub mode: RuntimeMode,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// Image files to attach (`localImage`).
+    /// Images to attach: file names in the chat's image folder from the
+    /// engine, absolute paths once the service has resolved them. Codex
+    /// sends them as `localImage`; Claude reads them and sends base64.
     pub images: Vec<String>,
 }
 

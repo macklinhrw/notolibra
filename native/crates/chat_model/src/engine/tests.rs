@@ -161,6 +161,24 @@ fn the_turn_text_carries_the_projection_and_the_reminder() {
 }
 
 #[test]
+fn images_go_with_the_message_and_the_turn() {
+    let mut h = Harness::new();
+    h.start("t");
+    let image = ChatImage { id: "i1".into(), name: "shot.png".into(), mime: "image/png".into(), size: 4, file: "i1.png".into() };
+    h.command(Command::SendImages { thread: "t".into(), client_id: "u1".into(), text: "  ".into(), context: Vec::new(), workspace: None, images: vec![image.clone()] });
+    let input = h.effects.iter().find_map(|e| match e {
+        Effect::Provider { call: ProviderCall::SendTurn(input), .. } => Some(input.clone()),
+        _ => None,
+    });
+    let input = input.unwrap();
+    assert_eq!(input.images, ["i1.png"]);
+    assert!(input.text.starts_with(instructions::IMAGES_ONLY_PROMPT), "{}", input.text);
+    let record = h.engine.snapshot("t").unwrap();
+    assert_eq!(record.messages[0].images.as_deref(), Some(&[image][..]));
+    assert_eq!(record.meta.title, "Image");
+}
+
+#[test]
 fn sending_twice_with_one_client_id_posts_once_and_a_busy_chat_refuses() {
     let mut h = Harness::new();
     h.start("t");

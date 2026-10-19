@@ -1336,7 +1336,8 @@ impl PdfPane {
         &self.passages
     }
 
-    fn label(&self, page: u32) -> Option<String> {
+    /// A page's label (`pageLabels`), when the PDF has them.
+    pub fn label(&self, page: u32) -> Option<String> {
         self.labels.as_ref().and_then(|labels| labels.get(page as usize - 1)).cloned()
     }
 

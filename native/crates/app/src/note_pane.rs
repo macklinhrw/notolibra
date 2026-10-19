@@ -568,6 +568,29 @@ impl NotePane {
         self.open.is_some() && self.text(cx) != self.saved_text
     }
 
+    /// The whole note as edited (frontmatter and body) and whether it has
+    /// unsaved edits, for chat's live references; `None` without a note.
+    pub fn chat_text(&self, cx: &App) -> Option<(String, bool)> {
+        self.open.as_ref()?;
+        Some((self.text(cx), self.dirty(cx)))
+    }
+
+    /// The editor's selection as offsets in the whole note, with the note
+    /// (for ⌘L); `None` when nothing is selected.
+    pub fn chat_selection(&self, cx: &App) -> Option<(String, usize, usize)> {
+        if self.applet.is_some() {
+            return None;
+        }
+        let selection = self.editor.read(cx).selection();
+        let (from, to) = (selection.anchor.min(selection.head) as usize, selection.anchor.max(selection.head) as usize);
+        if from == to {
+            return None;
+        }
+        let (text, _) = self.chat_text(cx)?;
+        let offset = self.prefix.len();
+        Some((text, from + offset, to + offset))
+    }
+
     pub fn title(&self, cx: &App) -> SharedString {
         let name = self
             .open

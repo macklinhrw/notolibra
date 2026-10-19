@@ -273,6 +273,9 @@ pub struct NoteEditor {
     measure: Option<f32>,
     /// Set for an editor inside another view (`Compact`).
     compact: Option<Compact>,
+    /// Atomic widgets over parts of the text that never reveal their source
+    /// (the chat composer's context chips, D10), from the text.
+    chips: Option<Rc<dyn Fn(&str) -> Vec<(Range<u32>, Widget)>>>,
     /// `mathRendering`, `mathCompletion` and `mathEditPreview`, which add
     /// or leave out whole extensions in `MarkdownEditor`.
     math_switches: note_model::settings::MathSwitches,
@@ -432,6 +435,7 @@ impl NoteEditor {
             metrics: Metrics::default(),
             measure: Some(700.),
             compact: None,
+            chips: None,
             math_switches: Default::default(),
             parsed_version: None,
             decorated: None,
@@ -878,7 +882,8 @@ impl NoteEditor {
         let leaving = self.composing;
         let sel = self.model.main_selection();
         let mut mode = None;
-        if self.was_focused && self.mode != ViewMode::Reading && sel.is_empty() && !self.in_literal(sel.head) {
+        // The chat composer's `@` attaches context, not reminders.
+        if self.was_focused && self.mode != ViewMode::Reading && self.chips.is_none() && sel.is_empty() && !self.in_literal(sel.head) {
             let text = self.model.text();
             let head = sel.head as usize;
             let line_from = text[..head].rfind('\n').map_or(0, |i| i + 1);
@@ -1057,6 +1062,14 @@ impl NoteEditor {
             Some(c) => (c.top, c.right, c.bottom, c.left),
             None => (PAD_TOP, PAD_RIGHT, PAD_BOTTOM, PAD_LEFT),
         }
+    }
+
+    /// Draws atomic widgets over parts of the text (`chips`), as the chat
+    /// composer's context chips.
+    pub fn set_chips(&mut self, chips: Rc<dyn Fn(&str) -> Vec<(Range<u32>, Widget)>>, cx: &mut Context<Self>) {
+        self.chips = Some(chips);
+        self.decorated = None;
+        cx.notify();
     }
 
     /// Makes this a compact editor inside another view (`Compact`).
@@ -1442,6 +1455,15 @@ impl NoteEditor {
                     .collect()
             };
             let mut split = layout::split_decorations(&decorations, &self.lines);
+            if self.mode != ViewMode::Source
+                && let Some(chips) = self.chips.clone()
+            {
+                for (range, widget) in chips(self.model.text()) {
+                    layout::replace_inline(&self.lines, &mut split, range.clone(), widget);
+                    self.atomic.push(range);
+                }
+                self.atomic.sort_by_key(|r| r.start);
+            }
             if self.mode != ViewMode::Source {
                 let tokens = self.code_tokens(cx);
                 distribute_tokens(&tokens, &self.lines, &mut split);
@@ -4075,7 +4097,7 @@ impl Element for EditorElement {
                 | Widget::FoldPlaceholder { .. } => CursorStyle::PointingHand,
                 // `.live-editor .media-embed img { cursor: text }`.
                 // `.live-editor .note-math { cursor: text }`.
-                Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } => CursorStyle::IBeam,
+                Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => CursorStyle::IBeam,
             }))
             .or_else(|| editor.chevron_at(pointer).map(|_| CursorStyle::PointingHand))
             .or_else(|| editor.hovered_guide.map(|_| CursorStyle::PointingHand))
@@ -4484,6 +4506,33 @@ fn paint_reminder_chip(at: Point<Pixels>, chip: &super::layout::ReminderChip, th
     }
 }
 
+/// A context chip with its label on the line's baseline (`.chat-chip`).
+fn paint_context_chip(at: Point<Pixels>, chip: &super::layout::ContextChip, theme: &Theme, window: &mut Window, cx: &mut App) {
+    let tint = if chip.live { theme.accent } else { theme.link };
+    let opacity = if chip.missing { 0.6 } else { 1. };
+    // The text's content area, centred in its 1.1 line, then padding and border.
+    let leading = (chip.font_size * 1.1 - chip.ascent - chip.descent) / 2.;
+    let top = at.y - chip.ascent - leading - chip.pad_y() - px(1.);
+    window.paint_quad(quad(
+        Bounds::new(point(at.x, top), size(chip.box_width(), chip.box_height())),
+        px(6.),
+        tint.opacity(if chip.live { 0.13 } else { 0.14 } * opacity),
+        px(1.),
+        tint.opacity(if chip.live { 0.32 } else { 0.30 } * opacity),
+        Default::default(),
+    ));
+    let mut x = at.x + px(1.) + chip.pad_x();
+    // `align-items: baseline`: every part sits on the line's baseline.
+    let badge_ascent = chip.ascent * 0.8;
+    let _ = chip.badge.paint(point(x, at.y - badge_ascent), badge_ascent + chip.descent * 0.8, gpui::TextAlign::Left, None, window, cx);
+    x += chip.badge.width() + chip.gap();
+    let _ = chip.title.paint(point(x, at.y - chip.ascent), chip.ascent + chip.descent, gpui::TextAlign::Left, None, window, cx);
+    if let Some(scope) = &chip.scope {
+        x += chip.title.width() + chip.gap();
+        let _ = scope.paint(point(x, at.y - chip.ascent), chip.ascent + chip.descent, gpui::TextAlign::Left, None, window, cx);
+    }
+}
+
 /// The text under the selection again, in the selection's text colour:
 /// each text fragment the selection crosses is shaped again recoloured (the
 /// same glyph positions) and painted clipped to the selection.
@@ -4643,6 +4692,7 @@ pub(crate) fn paint_line_content(
                     super::media::paint_embed(point(x, origin.y + row.y), embed, theme, window, cx);
                 }
                 FragmentKind::Reminder(chip) => paint_reminder_chip(point(x, baseline), chip, theme, window, cx),
+                FragmentKind::Chip(chip) => paint_context_chip(point(x + px(super::layout::ContextChip::MARGIN), baseline), chip, theme, window, cx),
                 FragmentKind::Math(math) if math.display => {
                     // Centred in the line (start-aligned when wider, or an
                     // error), between its padding and margins.

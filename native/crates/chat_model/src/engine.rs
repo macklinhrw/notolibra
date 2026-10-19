@@ -76,6 +76,9 @@ pub enum Command {
     Insert(Box<ThreadRecord>),
     /// `client_id` becomes the message id: sending it again does nothing.
     Send { thread: ThreadId, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String> },
+    /// `Send` with images, already stored in the chat's image folder
+    /// (`images/<thread>/<file>`); the text may then be empty.
+    SendImages { thread: ThreadId, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage> },
     Interrupt { thread: ThreadId },
     Respond { thread: ThreadId, request: String, decision: ApprovalDecision, answers: Option<QuestionAnswers> },
     Configure { thread: ThreadId, patch: SettingsPatch },
@@ -255,7 +258,8 @@ impl ChatEngine {
         match command {
             Command::Create { id, settings } => return self.create(id, settings),
             Command::Insert(record) => return self.insert(*record),
-            Command::Send { thread, client_id, text, context, workspace } => return self.send(&thread, client_id, text, context, workspace),
+            Command::Send { thread, client_id, text, context, workspace } => return self.send(&thread, client_id, text, context, workspace, Vec::new()),
+            Command::SendImages { thread, client_id, text, context, workspace, images } => return self.send(&thread, client_id, text, context, workspace, images),
             Command::Interrupt { thread } => return self.interrupt(&thread),
             Command::Respond { thread, request, decision, answers } => return self.respond(&thread, request, decision, answers),
             Command::Configure { thread, patch } => return self.configure(&thread, patch),
@@ -340,7 +344,7 @@ impl ChatEngine {
         self.take()
     }
 
-    fn send(&mut self, thread: &str, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>) -> Outcome {
+    fn send(&mut self, thread: &str, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage>) -> Outcome {
         let now = self.clock.now();
         let Some(state) = self.threads.get_mut(thread) else { return Outcome::fail("This chat no longer exists.") };
         if state.record.messages.iter().any(|m| m.id == client_id) {
@@ -350,7 +354,7 @@ impl ChatEngine {
         if state.record.meta.status.busy() {
             return Outcome::fail(format!("{agent} is still replying. Stop it or wait before sending another message."));
         }
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && images.is_empty() {
             return Outcome::fail("Write a message first.");
         }
         let message = ChatMessage {
@@ -363,14 +367,20 @@ impl ChatEngine {
             steer: None,
             context: Some(context.clone()),
             workspace: workspace.clone(),
-            images: None,
+            images: (!images.is_empty()).then(|| images.clone()),
         };
         // Sending is real activity: a settled chat wakes.
         state.record.meta.lifecycle = lifecycle::wake(&state.record.meta.lifecycle, state.activity(), now);
         state.record.meta.status = ThreadStatus::Starting;
         state.record.meta.error = None;
         if state.record.messages.is_empty() {
-            state.record.meta.title = instructions::title_from(&text);
+            state.record.meta.title = if !text.trim().is_empty() {
+                instructions::title_from(&text)
+            } else if images.len() == 1 {
+                "Image".to_owned()
+            } else {
+                "Images".to_owned()
+            };
         }
         state.record.messages.push(Arc::new(message.clone()));
         let settings = state.record.meta.settings.clone();
@@ -380,11 +390,12 @@ impl ChatEngine {
         self.changed(ThreadChange::Timeline(thread.to_owned()));
         let generation = self.ensure_session(thread);
         let input = TurnInput {
-            text: instructions::turn_text(&text, &context, workspace.as_deref(), false),
+            text: instructions::turn_text(&text, &context, workspace.as_deref(), !images.is_empty()),
             mode: settings.mode,
             model: settings.model.clone(),
             effort: settings.effort.clone(),
-            images: Vec::new(),
+            // File names in the chat's image folder; the service makes them paths.
+            images: images.iter().map(|image| image.file.clone()).collect(),
         };
         let id = self.effect_id(Pending::Send { thread: thread.to_owned(), message: client_id });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SendTurn(input), id });

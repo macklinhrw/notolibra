@@ -181,4 +181,21 @@ pub enum Widget {
     /// A collapsed fold's "…" button (`FoldPlaceholder` in folding.tsx);
     /// not produced by `preview_decorations`, added by the editor.
     FoldPlaceholder { anchor: u32 },
+    /// A chat context chip (`ContextChip` in src/chat/ContextChip.tsx):
+    /// kind badge, title and scope, atomic, never revealing its source. Not
+    /// produced by `preview_decorations`; the chat puts it over a
+    /// `[label](brain-context://v1/<kind>/<id>)` link.
+    Chip(ChipWidget),
+}
+
+/// What a context chip shows (`chipParts`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChipWidget {
+    pub badge: String,
+    pub title: String,
+    pub scope: Option<String>,
+    /// A live reference (tinted with the accent).
+    pub live: bool,
+    /// Its record is gone (dimmed).
+    pub missing: bool,
 }
