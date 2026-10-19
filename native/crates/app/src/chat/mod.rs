@@ -12,6 +12,7 @@
 
 pub mod check;
 pub mod markdown;
+mod markdown_blocks;
 pub mod pane;
 
 /// Main-thread time spent on chat work (pumping, rendering rows, Markdown
@@ -106,6 +107,7 @@ fn electron_data() -> Option<PathBuf> {
 
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
+    pane::init_select(cx);
     cx.on_app_quit(|cx| {
         let hubs: Vec<Entity<ChatHub>> = cx.global::<Hubs>().0.values().cloned().collect();
         for hub in hubs {

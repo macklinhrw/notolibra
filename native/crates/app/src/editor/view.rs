@@ -1760,7 +1760,7 @@ impl NoteEditor {
                 from,
                 to,
                 key: hasher.finish(),
-                kind: BlockKind::Table(TableSpec { active, rows, align: model.align.clone(), cell_sources }),
+                kind: BlockKind::Table(TableSpec { active, rows, align: model.align.clone(), cell_sources, read_only: false }),
             });
         }
         let callouts = note_model::callouts::callout_models(&text, self.model.tree());

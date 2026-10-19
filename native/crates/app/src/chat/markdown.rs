@@ -21,7 +21,8 @@ use crate::editor::layout::{self, LineDecorations, LineLayout, Metrics};
 use crate::editor::theme::Theme;
 use gpui_kit::gpui;
 use gpui::{App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, size};
-use std::cell::RefCell;
+use super::markdown_blocks::{Formula, Snippets};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -44,7 +45,11 @@ pub fn chat_metrics() -> Metrics {
 struct Line {
     range: Range<u32>,
     decorations: LineDecorations,
+    /// Formulas, typeset with the window when the line is laid out.
+    formulas: Vec<Formula>,
     layout: Option<Rc<LineLayout>>,
+    /// Where the line was last painted (window coordinates), for the mouse.
+    origin: Cell<Option<gpui::Point<Pixels>>>,
 }
 
 /// One message's Markdown, parsed and laid out.
@@ -57,13 +62,17 @@ pub struct MessageDoc {
     streaming: bool,
     /// Code colours by (language, code hash).
     tokens: HashMap<(code_highlight::Language, u64), Rc<Vec<(Range<usize>, code_highlight::TokenClass)>>>,
+    /// Table cells and callout parts, parsed once.
+    snippets: Snippets,
+    /// The selection as source offsets: (anchor, head).
+    selection: Option<(u32, u32)>,
     /// Lines shaped by the last layout (for the performance checks).
     pub shaped: usize,
 }
 
 impl MessageDoc {
     pub fn new(text: &str, streaming: bool) -> MessageDoc {
-        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), shaped: 0 };
+        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, shaped: 0 };
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
@@ -114,6 +123,8 @@ impl MessageDoc {
             line.gap_outside = rhythm.outside;
         }
         self.colour_code(chunk, &tree, &ranges, &mut split);
+        let owners = super::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
+        let formulas = super::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
         // The next parse starts at the block before the last, so the last
         // block's first line is always spaced against its neighbour, and the
         // one before it (closed now) keeps the spacing it got that way.
@@ -132,14 +143,18 @@ impl MessageDoc {
             line.gap_outside = previous.decorations.gap_outside;
         }
         let old: Vec<Line> = self.lines.drain(first..).collect();
-        for (index, (range, decorations)) in ranges.into_iter().zip(split).enumerate() {
+        for (index, ((range, decorations), formulas)) in ranges.into_iter().zip(split).zip(formulas).enumerate() {
             let range = range.start + start..range.end + start;
             let layout = old
                 .get(index)
                 .filter(|_| appended)
-                .filter(|o| o.range == range && self.text[o.range.start as usize..o.range.end as usize] == self.text[range.start as usize..range.end as usize] && o.decorations == decorations)
+                .filter(|o| o.range == range && self.text[o.range.start as usize..o.range.end as usize] == self.text[range.start as usize..range.end as usize] && o.decorations == decorations && o.formulas == formulas)
                 .and_then(|o| o.layout.clone());
-            self.lines.push(Line { range, decorations, layout });
+            self.lines.push(Line { range, decorations, formulas, layout, origin: Cell::new(None) });
+        }
+        if let Some((anchor, head)) = self.selection {
+            let end = self.text.len() as u32;
+            self.selection = Some((anchor.min(end), head.min(end)));
         }
         // The new tail: the last top-level block of what was parsed.
         if let Some(last) = tail {
@@ -213,7 +228,13 @@ impl MessageDoc {
         for line in &mut self.lines[lines] {
             if line.layout.is_none() {
                 let text = &self.text[line.range.start as usize..line.range.end as usize];
-                line.layout = Some(Rc::new(layout::layout_line(text, &line.decorations, width, theme, metrics, window)));
+                let layout = if line.formulas.is_empty() {
+                    layout::layout_line(text, &line.decorations, width, theme, metrics, window)
+                } else {
+                    let decorations = super::markdown_blocks::with_formulas(&line.decorations, &line.formulas, width, theme, metrics, window);
+                    layout::layout_line(text, &decorations, width, theme, metrics, window)
+                };
+                line.layout = Some(Rc::new(layout));
                 shaped += 1;
             }
             total += line.layout.as_ref().map(|l| l.height).unwrap_or_default();
@@ -228,15 +249,17 @@ impl MessageDoc {
         let mut y = origin.y;
         let range = lines.unwrap_or(0..self.lines.len());
         let range = range.start.min(self.lines.len())..range.end.min(self.lines.len());
+        let selected = self.selected_range().filter(|r| !r.is_empty());
         for line in &self.lines[range] {
             let Some(layout) = &line.layout else { continue };
+            line.origin.set(Some(point(origin.x, y)));
             let bottom = y + layout.height;
             if bottom >= visible.top() && y <= visible.bottom() {
                 crate::editor::view::paint_line_chrome(point(origin.x, y), layout, self.width, None, theme, window);
+                if let Some(selected) = &selected {
+                    self.paint_selection(line, layout, point(origin.x, y), selected, theme, window);
+                }
                 crate::editor::view::paint_line_content(point(origin.x, y), layout, theme, window, cx);
-            }
-            if y > visible.bottom() {
-                break;
             }
             y = bottom;
         }
@@ -264,6 +287,9 @@ impl MessageDoc {
         let mut widest = px(0.);
         for line in &self.lines {
             let Some(layout) = &line.layout else { continue };
+            if layout.block.is_some() {
+                return self.width;
+            }
             for row in &layout.rows {
                 if let Some(last) = row.fragments.last() {
                     widest = widest.max(last.x + last.width);
@@ -275,6 +301,132 @@ impl MessageDoc {
 
     pub fn line_count(&self) -> usize {
         self.lines.len()
+    }
+
+    // ---- selection (within this message, as source offsets; D8) ----
+
+    pub fn selection(&self) -> Option<(u32, u32)> {
+        self.selection
+    }
+
+    pub fn set_selection(&mut self, selection: Option<(u32, u32)>) {
+        self.selection = selection;
+    }
+
+    pub fn selected_range(&self) -> Option<Range<u32>> {
+        self.selection.map(|(anchor, head)| anchor.min(head)..anchor.max(head))
+    }
+
+    /// The selected Markdown, when something is selected.
+    pub fn selected_text(&self) -> Option<&str> {
+        let range = self.selected_range().filter(|r| !r.is_empty())?;
+        self.text.get(range.start as usize..range.end as usize)
+    }
+
+    /// Where source `offset` was last painted: the middle of its row, in
+    /// window coordinates (for the checks' mouse events).
+    pub fn point_for(&self, offset: u32) -> Option<gpui::Point<Pixels>> {
+        let line = self.lines.iter().find(|l| l.range.start <= offset && offset <= l.range.end && l.layout.as_ref().is_some_and(|l| l.height > px(0.)))?;
+        let (origin, layout) = (line.origin.get()?, line.layout.as_ref()?);
+        if layout.block.is_some() {
+            // A block's top selects from its start.
+            return Some(point(origin.x + px(4.), origin.y + px(1.)));
+        }
+        let (row, x) = layout.caret(offset - line.range.start);
+        let row = &layout.rows[row];
+        Some(point(origin.x + x, origin.y + row.y + row.height / 2.))
+    }
+
+    /// What draws in place of source: `table`, `callout`, `math` (a `$$`
+    /// block) and `inline-math`, for laid-out lines (for the checks).
+    pub fn rendered_kinds(&self) -> Vec<&'static str> {
+        use crate::editor::blocks::BlockKind;
+        let mut kinds = Vec::new();
+        for line in &self.lines {
+            let Some(layout) = &line.layout else { continue };
+            match line.decorations.block.as_ref().map(|b| &b.kind) {
+                Some(BlockKind::Table(_)) => kinds.push("table"),
+                Some(BlockKind::Callout(_)) => kinds.push("callout"),
+                _ => {}
+            }
+            if !line.formulas.is_empty() {
+                kinds.push(if layout.block.is_some() { "math" } else { "inline-math" });
+            }
+        }
+        kinds
+    }
+
+    /// The source offset under a window point, from where the lines were
+    /// last painted: above them the message's start, below them its end.
+    pub fn offset_at(&self, position: gpui::Point<Pixels>) -> u32 {
+        let mut found: Option<(&Line, gpui::Point<Pixels>, &LineLayout)> = None;
+        let mut last_painted = None;
+        for (index, line) in self.lines.iter().enumerate() {
+            let (Some(origin), Some(layout)) = (line.origin.get(), &line.layout) else { continue };
+            if layout.height <= px(0.) {
+                continue;
+            }
+            if origin.y > position.y {
+                break;
+            }
+            found = Some((line, origin, layout));
+            last_painted = Some(index);
+        }
+        let Some((line, origin, layout)) = found else { return 0 };
+        let below = position.y >= origin.y + layout.height;
+        if below && last_painted == Some(self.lines.len() - 1) {
+            return self.text.len() as u32;
+        }
+        if layout.block.is_some() {
+            return if !below && position.y < origin.y + layout.height / 2. { line.range.start } else { line.range.end };
+        }
+        if below {
+            return line.range.end;
+        }
+        (line.range.start + layout.source_at(position.x - origin.x, position.y - origin.y)).min(line.range.end)
+    }
+
+    /// The word (or the single other character) at `offset`, for a double click.
+    pub fn word_at(&self, offset: u32) -> Range<u32> {
+        let text = self.text.as_str();
+        let offset = (offset as usize).min(text.len());
+        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
+        let start = text[..offset].char_indices().rev().take_while(|(_, c)| word(*c)).last().map(|(i, _)| i).unwrap_or(offset);
+        let end = text[offset..].char_indices().find(|(_, c)| !word(*c)).map(|(i, _)| offset + i).unwrap_or(text.len());
+        match text[offset..].chars().next() {
+            // Punctuation selects itself; a word's end (before a space) selects the word.
+            Some(c) if !word(c) && !c.is_whitespace() => offset as u32..(offset + c.len_utf8()) as u32,
+            Some(c) if start == end => offset as u32..(offset + c.len_utf8()) as u32,
+            _ => start as u32..end as u32,
+        }
+    }
+
+    /// The source line at `offset`, for a triple click.
+    pub fn line_at(&self, offset: u32) -> Range<u32> {
+        let index = self.lines.partition_point(|l| l.range.end < offset).min(self.lines.len().saturating_sub(1));
+        self.lines.get(index).map(|l| l.range.clone()).unwrap_or(0..0)
+    }
+
+    fn paint_selection(&self, line: &Line, layout: &LineLayout, origin: gpui::Point<Pixels>, selected: &Range<u32>, theme: &Theme, window: &mut Window) {
+        let (start, end) = (line.range.start, line.range.end);
+        if selected.end <= start && !(selected.end == start && selected.start == start) || selected.start > end {
+            return;
+        }
+        if layout.block.is_some() {
+            if selected.start <= start && selected.end >= end {
+                window.paint_quad(gpui::fill(Bounds::new(origin, size(self.width, layout.height)), theme.selection));
+            }
+            return;
+        }
+        let from = selected.start.max(start) - start;
+        // Past the line's end: the newline is selected too.
+        let to = selected.end.min(end + 1) - start;
+        if from >= to {
+            return;
+        }
+        for (x, y, w, h) in layout.selection_rects(from, to, self.width) {
+            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + x, origin.y + y), size(w, h)), theme.selection));
+        }
     }
 }
 
@@ -365,6 +517,46 @@ mod tests {
 
     fn starts(doc: &MessageDoc) -> Vec<(u32, bool, f32)> {
         doc.lines.iter().map(|l| (l.range.start, l.decorations.hidden, l.decorations.gap)).collect()
+    }
+
+    /// Tables and callouts are blocks on their first line with the rest
+    /// hidden; formulas wait for layout; streaming them in gives the same.
+    #[test]
+    fn tables_callouts_and_formulas() {
+        use crate::editor::blocks::BlockKind;
+        let text = "| a | b |\n| - | - |\n| 1 | 2 |\n\n> [!note] Title\n> body\n\nInline $x^2$ here.\n\n$$\ny = 1\n$$\n\nEnd.";
+        let doc = MessageDoc::new(text, false);
+        let kind = |i: usize| match doc.lines[i].decorations.block.as_ref().map(|b| &b.kind) {
+            Some(BlockKind::Table(t)) => format!("table {} read-only {}", t.rows.len(), t.read_only),
+            Some(BlockKind::Callout(c)) => format!("callout {}", c.title),
+            _ => String::new(),
+        };
+        assert_eq!(kind(0), "table 2 read-only true");
+        assert!(doc.lines[1].decorations.hidden && doc.lines[2].decorations.hidden);
+        assert_eq!(kind(4), "callout Title");
+        assert!(doc.lines[5].decorations.hidden);
+        assert_eq!(doc.lines[7].formulas.len(), 1);
+        assert_eq!(doc.lines[9].formulas.len(), 1);
+        assert!(doc.lines[10].decorations.hidden && doc.lines[11].decorations.hidden);
+        let mut streamed = MessageDoc::new("", true);
+        for end in (1..=text.len()).filter(|e| text.is_char_boundary(*e)) {
+            streamed.update(&text[..end], true);
+        }
+        streamed.update(text, false);
+        assert!(streamed.lines.iter().zip(&doc.lines).all(|(a, b)| a.decorations == b.decorations && a.formulas == b.formulas));
+    }
+
+    #[test]
+    fn words_and_selected_markdown() {
+        let mut doc = MessageDoc::new("Some **bold** words_here, ok", false);
+        assert_eq!(doc.word_at(7), 7..11);
+        assert_eq!(doc.word_at(16), 14..24);
+        assert_eq!(doc.word_at(24), 24..25);
+        doc.set_selection(Some((13, 5)));
+        assert_eq!(doc.selected_text(), Some("**bold**"));
+        doc.update("Some", false);
+        assert_eq!(doc.selection(), Some((4, 4)));
+        assert_eq!(doc.selected_text(), None);
     }
 
     /// Appending in small pieces gives the same lines and decorations as one full parse.

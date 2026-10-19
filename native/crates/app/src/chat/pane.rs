@@ -25,6 +25,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
+use gpui_kit::component::tooltip::Tooltip;
+
+mod select;
+pub use select::init as init_select;
 
 /// What the pane asks of the workspace.
 #[derive(Clone, Debug)]
@@ -198,6 +202,7 @@ pub struct ChatPane {
     /// The pane's bounds in the window, as last drawn.
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     ticking: Option<Task<()>>,
+    selecting: select::Selecting,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
     pub last_pump_rows: usize,
@@ -244,6 +249,7 @@ impl ChatPane {
             width: Rc::new(Cell::new(600.)),
             bounds: Rc::new(Cell::new(Bounds::default())),
             ticking: None,
+            selecting: Default::default(),
             renders: 0,
             last_pump_rows: 0,
             _subscriptions: subscriptions,
@@ -476,14 +482,17 @@ impl ChatPane {
                 let Some(message) = self.record(cx).and_then(|r| r.messages.iter().find(|m| m.id == id)).cloned() else { return div().into_any_element() };
                 let doc = self.doc(&message);
                 let max = (column * 0.85).min(560.) - 28.;
+                let group = SharedString::from(format!("chat-row-{}", message.id));
+                let text = self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx);
                 div()
+                    .group(group.clone())
                     .flex()
                     .flex_col()
                     .items_end()
                     .gap(px(2.))
-                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(pal.bubble).child(MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug()))
-                    // `.chat-meta`'s row (time and actions on hover).
-                    .child(div().h(px(22.)))
+                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(pal.bubble).child(text))
+                    // `.chat-meta`: time and actions on hover.
+                    .child(self.meta_row(&message, group, pal, cx))
                     .into_any_element()
             }
             Row::Assistant(id, chunk) => {
@@ -493,10 +502,15 @@ impl ChatPane {
                 let start = chunk * super::markdown::CHUNK;
                 let last = chunk + 1 >= super::markdown::chunks(&message.text);
                 let end = if last { usize::MAX } else { start + super::markdown::CHUNK };
+                let group = SharedString::from(format!("chat-row-{}", message.id));
+                let text = self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), width).lines(start..end), cx);
+                let finished = !message.is_streaming();
                 div()
+                    .group(group.clone())
                     .px(px(2.))
-                    .child(MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), width).lines(start..end))
-                    .when(last, |d| d.child(div().h(px(22.))))
+                    .child(text)
+                    .when(last && finished, |d| d.child(self.meta_row(&message, group, pal, cx)))
+                    .when(last && !finished, |d| d.child(div().h(px(22.))))
                     .into_any_element()
             }
             Row::Work(ids, _) => {
@@ -1010,6 +1024,10 @@ impl ChatPane {
             .id("chat-pane")
             .key_context("ChatPane")
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::copy_selection))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.press_elsewhere(cx)))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.select_up(event, cx)))
             .relative()
             .size_full()
             .flex()

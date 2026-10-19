@@ -102,6 +102,24 @@ fn big_thread(vault: &str) -> ThreadRecord {
     ThreadRecord { meta, messages, activities, turns }
 }
 
+/// A reply with a table, a callout and formulas (`replies` step).
+pub const RICH_REPLY: &str = "## Results\n\n| Plant | Water | Light |\n| --- | :-: | --: |\n| Fern | **weekly** | shade |\n| Cactus | monthly | sun |\n\n> [!tip] Gardening rule\n> Water the roots, not the leaves.\n\nThe growth rate is $r = \\frac{\\Delta h}{\\Delta t}$ per week.\n\n$$\nE = mc^2\n$$\n\nCopy this sentence exactly, then a few more words.";
+
+/// A finished chat whose reply is [`RICH_REPLY`].
+fn rich_thread(vault: &str) -> ThreadRecord {
+    let at = 1_760_500_000_000i64;
+    let message = |id: &str, role: Role, text: &str, created_at: i64| Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: Some("rich-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None });
+    let meta: ThreadMeta = serde_json::from_value(json!({ "id": "41c40000-0000-4000-8000-000000000001", "vault": vault, "title": "Rich reply", "createdAt": at, "updatedAt": at + 5000,
+        "settings": { "mode": "approval-required" }, "status": "idle", "linksMigrated": true, "note": { "path": "Conversations/rich.md", "through": at + 5000 } }))
+    .unwrap();
+    ThreadRecord {
+        meta,
+        messages: vec![message("rich-u", Role::User, "Show me **everything** you can draw.", at), message("assistant:rich-a", Role::Assistant, RICH_REPLY, at + 2000)],
+        activities: Vec::new(),
+        turns: vec![ChatTurn { id: "rich-turn".into(), started_at: at, completed_at: Some(at + 3000), state: TurnState::Completed, error: None, kind: None, anchor: None }],
+    }
+}
+
 fn fake_codex() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOTOLIBRA_CODEX_PATH") {
         return Some(PathBuf::from(path));
@@ -214,10 +232,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let electron_before = tree(&electron);
     // The big chat for the performance steps, written into the native store directly.
     let perf = steps.contains("perf") || steps.contains("all");
-    if perf {
+    {
         let store = chat_store::ThreadStore::open(&store, &vault_key).unwrap();
-        let _ = store.snapshot(&big_thread(&vault_key));
+        let _ = store.snapshot(&rich_thread(&vault_key));
+        if perf {
+            let _ = store.snapshot(&big_thread(&vault_key));
+        }
     }
+    // Copies go to an in-process clipboard, never the system's.
+    crate::app_clipboard::use_test_clipboard();
     let Some(codex) = fake_codex() else {
         log::error!("chat: FAIL no fake-codex (build it with `cargo build -p chat_runtime --bin fake-codex`, or set NOTOLIBRA_CODEX_PATH)");
         return;
@@ -375,10 +398,99 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.ok("and resumes its Codex thread", resumed && resumed_ok, format!("{:?}", record.map(|t| t.meta.provider_thread_id)));
     r.d.shot("resumed", r.bounds(&pane, cx), cx).await;
 
+    replies_steps(&mut r, &pane, cx).await;
+
     if perf {
         perf_steps(&mut r, &pane, cx).await;
     }
     r.d.summary();
+}
+
+fn mouse(r: &Run, event: PlatformInput, cx: &mut AsyncApp) {
+    r.d.with_window(cx, |window, cx| {
+        window.dispatch_event(event, cx);
+    });
+    r.d.draw();
+}
+
+/// Presses at `from`, drags to `to` and lets go, in process (no window-server events).
+async fn drag(r: &Run, from: Point<Pixels>, to: Point<Pixels>, clicks: usize, cx: &mut AsyncApp) {
+    let modifiers = Modifiers::default();
+    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count: clicks, first_mouse: false }), cx);
+    if from != to {
+        let middle = point((from.x + to.x) / 2., (from.y + to.y) / 2.);
+        for position in [middle, to] {
+            mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers }), cx);
+        }
+    }
+    mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: to, modifiers, click_count: clicks }), cx);
+    r.d.frames(60, cx).await;
+}
+
+/// Replies: tables, callouts and formulas drawn as notes draw them;
+/// selecting, ⌘C and the copy button (into the in-process clipboard).
+async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    let rich = "41c40000-0000-4000-8000-000000000001".to_owned();
+    let open = rich.clone();
+    pane.update(cx, |pane, cx| pane.open_thread(Some(open), cx));
+    r.d.until(3000, cx, |cx| r.record(pane, cx).is_some()).await;
+    r.d.frames(300, cx).await;
+    let reply = "assistant:rich-a";
+    let doc = cx.update(|cx| pane.read(cx).message_doc(reply));
+    let kinds = doc.as_ref().map(|d| d.borrow().rendered_kinds()).unwrap_or_default();
+    r.d.ok("a reply draws its table, callout and formulas as notes do", ["table", "callout", "inline-math", "math"].iter().all(|k| kinds.contains(k)), format!("{kinds:?}"));
+    r.d.shot("rich", r.bounds(pane, cx), cx).await;
+    let Some(doc) = doc else { return };
+
+    // A drag across words selects their Markdown; ⌘C copies it.
+    let wanted = "Copy this sentence";
+    let start = RICH_REPLY.find(wanted).unwrap_or(0) as u32;
+    let points = (doc.borrow().point_for(start), doc.borrow().point_for(start + wanted.len() as u32));
+    if let (Some(from), Some(to)) = points {
+        drag(r, from, to, 1, cx).await;
+    }
+    let selected = cx.update(|cx| pane.read(cx).selection());
+    r.d.ok("dragging over a reply selects its text", selected.as_ref().is_some_and(|(m, t)| m == reply && t == wanted), format!("{selected:?} from {points:?}"));
+    r.d.shot("selection", r.bounds(pane, cx), cx).await;
+    r.d.key(8, "c", crate::code::check::CMD);
+    r.d.frames(50, cx).await;
+    let copied = crate::app_clipboard::test_copied().last().and_then(|item| item.text());
+    r.d.ok("⌘C copies the selection's Markdown", copied.as_deref() == Some(wanted), format!("{copied:?}"));
+
+    // A double click selects a word.
+    let word = RICH_REPLY.find("sentence").unwrap_or(0) as u32 + 3;
+    let at = doc.borrow().point_for(word);
+    if let Some(at) = at {
+        drag(r, at, at, 2, cx).await;
+    }
+    let selected = cx.update(|cx| pane.read(cx).selection());
+    r.d.ok("a double click selects a word", selected.as_ref().is_some_and(|(_, t)| t == "sentence"), format!("{selected:?}"));
+
+    // Across the formula and the table: their source comes with it.
+    let (a, b) = (RICH_REPLY.find("| Plant").unwrap_or(0) as u32, RICH_REPLY.find("per week").unwrap_or(0) as u32);
+    let points = (doc.borrow().point_for(a), doc.borrow().point_for(b));
+    if let (Some(from), Some(to)) = points {
+        drag(r, from, to, 1, cx).await;
+    }
+    let selected = cx.update(|cx| pane.read(cx).selection()).map(|(_, t)| t).unwrap_or_default();
+    r.d.ok("a selection over a table and a formula copies their Markdown", selected.starts_with("| Plant") && selected.contains("[!tip]") && selected.contains("\\frac") && selected.ends_with("$ "), format!("{selected:?}"));
+
+    // A press outside the messages clears it.
+    if let Some(bounds) = r.bounds(pane, cx) {
+        let empty = point(bounds.left() + px(8.), bounds.top() + px(60.));
+        drag(r, empty, empty, 1, cx).await;
+    }
+    let cleared = cx.update(|cx| pane.read(cx).selection()).is_none();
+    r.d.ok("a press elsewhere clears the selection", cleared, "still selected");
+
+    // The copy button copies the whole message.
+    let message = r.record(pane, cx).and_then(|t| t.messages.iter().find(|m| m.id == reply).map(|m| (**m).clone()));
+    if let Some(message) = message {
+        pane.update(cx, |pane, cx| pane.copy_message(&message, cx));
+    }
+    r.d.frames(50, cx).await;
+    let copied = crate::app_clipboard::test_copied().last().and_then(|item| item.text());
+    r.d.ok("a message's copy button copies its Markdown", copied.as_deref() == Some(RICH_REPLY), format!("{:?}", copied.map(|c| c.len())));
 }
 
 /// The plan's targets that M1 touches (docs/native-chat.md, Performance targets).

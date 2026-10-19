@@ -56,6 +56,8 @@ pub struct TableSpec {
     pub align: Vec<TableAlignment>,
     /// Each cell's source position, for clicks (`cell_source_position`).
     pub cell_sources: Vec<Vec<u32>>,
+    /// Read-only (a chat reply): no table tools under the grid.
+    pub read_only: bool,
 }
 
 #[derive(Debug)]
@@ -459,6 +461,10 @@ fn layout_table(
         items.push(Item::Outline { bounds: cell, color: theme.link });
         EditingCell { cell, text_origin, layout }
     });
+    if table.read_only {
+        // `.chat-table`'s margin below.
+        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links };
+    }
     // The tools under the grid (`.table-tools`: 12px, muted, 28px buttons
     // with 14px icons): Add row, Add column, Edit table source.
     let tools_top = bottom + px(1.) + px(3.);
