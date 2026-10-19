@@ -74,3 +74,49 @@ Expanded hidden checks measure actual search results, References and Recent note
 | solarized | 4.86:1 | 1.21:1 |
 
 All added UI checks pass. Existing document-only exceptions remain 12. Captures per theme in `.impeccable/review/contrast/`: `search-hover.png`, `list-references.png`, and `list-recent.png`. This expands coverage of common interactive surfaces; it is not a claim that every component/state in the app has been certified.
+
+
+## Feeds and the contrast sweep (0.2.210)
+
+**Reported September 28, 2026.** Macklin sent a screenshot of Discover in Solarized. The Latest posts links were hard to read, and he asked for a fix plus a check that catches this kind of theme contrast problem.
+
+**Cause.** Feeds drew its links with `--note-link`. That is Solarized's pinned blue: 4.08:1 on the note surface. Over a hovered Discover card it drops to 3.37:1. The pinned-color exception covers the note document only, but no check covered Feeds. Each earlier probe measured selectors chosen for one surface, and Feeds arrived without one.
+
+**The sweep.** `scripts/test-theme-sweep.mjs` is part of `npm run test:theme-contrast` and `npm run test:themes`. It runs in a hidden window against a temporary vault, with the page clock fixed at September 24, 2026.
+
+- **Coverage.** Every theme in the chooser, every section of Settings, the window, the launcher, and every applet the launcher offers. New themes, applets and controls are covered without writing a probe.
+- **Hover.** Each surface is measured at rest, then with one control of each kind hovered. That control's row, list item or option is measured while hovered.
+- **What it measures.** Every visible text element, each placeholder, and the icon of each icon-only control, against the background colors actually beneath it. It composites alpha and group opacity.
+- **Thresholds.** 4.5:1 for text (3:1 for large text), and 3:1 for icons.
+- **Feeds states.** A followed feed and a feed that fails to load; an expanded Discover preview, at rest and in a hovered card; an open, starred, unread article with a link, code block, quotation and caption; and the Mark all as read notice.
+- **Not measured.** Rendered note content (`.cm-editor`, `.markdown`). `test-theme-contrast.mjs` covers that palette with its pinned exceptions. Text over a background image, such as the Schedule's hour lines, is measured against the colors beneath the image and noted in the report.
+- **Outputs.** The report is `/tmp/brain-theme-sweep.json`. Feeds captures are `feeds-discover.png` and `feeds-notice.png` under `.impeccable/review/contrast/<theme>/`.
+
+**Feeds fixes:**
+
+- **Links.** Discover previews, "Read on …" and links inside articles use the new `--interface-link` role (see [theme references](theme-references.md#interface-links-02210)). The lowest Feeds link is now 7.60:1 in Second Brain, 9.74:1 in Tokyo Night, 4.73:1 in Gruvbox and 5.27:1 in Solarized, hovered cards included.
+- **Resting fills.** Topic chips, badges, Following, Save as note, the Unread/All filter and code blocks rest on 60% of the hover fill, the fill that Discover cards already use on hover. On the full fill, Gruvbox and Solarized secondary text was 4.0–4.2:1. Labels over a hovered card take the hover foreground.
+- **Rows.** Hovered and selected article rows give their metadata the row's foreground, as search results do. Sidebar rows use the list hover and tool active roles, as the Tasks sidebar does. In Solarized the current view was previously invisible, because its fill matched the sidebar.
+- **Filled controls.** The selected topic chip uses the primary button fill. Tokyo Night's accent under white ink was 2.5:1.
+- **Other elements.** The inactive-feed badge keeps a warning tint and ring with ordinary text, because Solarized yellow text is under 4.5:1 on any tint. The notice's Undo uses the tool active text role. Monogram feed icons are darker (32% lightness) so their white letter reads for any hue. The reader's keyboard hint loses its extra opacity.
+
+**App-wide fixes.** These follow conventions the app already had:
+
+- **Primary buttons on hover.** The generic button hover set their text to `--hover-text`, which is 1.0:1 (Gruvbox) to 4.36:1 (Tokyo Night) on the primary fill. Discover's Follow and Settings' Save note settings showed it. They now keep the accent ink.
+- **Pomodoro Start.** It uses the primary button fill while focusing (Tokyo Night was 2.5:1, Solarized 4.08:1; now 6.44:1 and 4.75:1) and green with dark ink during breaks. The phase switcher uses the lighter resting fill.
+- **Properties and Chat.** Note properties take `--note-secondary` for their muted role, as linked mentions do, so property names, Add property and placeholders are readable. Chat's empty-state hints use the same role.
+- **Hover text.** Breadcrumb buttons use the hover foreground, and a hovered mentions heading gives its count the same color.
+- **Drawing.** Pressed drawing tools and chips use the primary button fill. The canvas hint loses its extra opacity.
+
+**Known failures (ledger).** The sweep found 56 more element/theme failures outside Feeds, each needing a palette decision. `test-theme-sweep.mjs` lists them with their measured floors. Every run prints them, a lower ratio fails, and an entry that stops failing must be deleted. Any failure not in the ledger fails the test, so they cannot hide new problems. By cause:
+
+| Cause | Where | Themes | Lowest |
+| --- | --- | --- | ---: |
+| Red (`--danger`) as text, or as a fill under sidebar-colored text | Tasks: Add task, Overdue, overdue dates. Schedule: Overdue, today's weekday and date | Tokyo Night, Gruvbox, Solarized | 2.33:1 |
+| Secondary text on hover-colored fills, chips and events | Settings → Notifications buttons, Ebook reader sort, Drawing options, Tasks counts and labels, Schedule chips and events | Gruvbox, Solarized (Tokyo Night: Schedule events) | 2.67:1 |
+| Pinned document link on tinted property and tag chips | Note properties | Gruvbox, Solarized | 3.64:1 |
+| Note text on the dialog surface | Settings → Appearance preview | Solarized | 4.11:1 |
+
+Solarized is the hard case. Base1, its brightest ordinary text, reaches 4.5:1 only on surfaces within about 1.25:1 of base03; base02 is already 1.15:1. A visible fill on base02 therefore needs base2 text, a darker inset fill, or an outline instead of a fill. Solarized and Gruvbox reds need a lighter tint to be readable as text.
+
+The final run made about 5,240 measurements across 4 themes. Every Feeds element passes, and outside the ledger nothing fails. This is coverage of what the fixture shows, not a certification of every state. Menus, dialogs other than Settings, drag states and error states other than Feeds' are not opened.

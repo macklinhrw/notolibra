@@ -63,3 +63,7 @@ Active tabs use a subtle neutral surface (18% interface foreground mixed into si
 
 ### List and generic hover roles (0.2.150)
 List rows use `--list-hover` (14% interface text mixed into sidebar) and `--list-hover-text` (tool hover foreground). Search and suggestion matches use interface colors rather than document-link syntax. Hovered row metadata inherits its readable foreground. Solarized generic hover/quiet-hover use tool hover with base2 hover text; ribbon hover uses tool roles across palettes. The file tree shares list hover and tool selected colors. Document palettes remain unchanged.
+
+
+### Interface links (0.2.210)
+Links in applet UI and fetched articles use `--interface-link`, which defaults to the document link color. The two themes whose pinned document link is below 4.5:1 override it. Solarized mixes 60% of its blue `#268bd2` with 40% base2 `#eee8d5`, so links stay blue. Gruvbox uses bright blue `#83a598` rather than its gray document link. Note links, tags and headings keep the pinned document palette.
