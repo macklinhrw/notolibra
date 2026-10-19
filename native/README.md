@@ -1132,6 +1132,33 @@ NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/feeds-shots/native.png NOTOLIBR
 
 **Not yet:** Tab doesn't move through the sidebar and the list's rows (Electron's are buttons; here they take clicks and the applet's keys); Electron's `<audio>` controls' volume and speed (the native player has Play/Pause, the time and seeking); article highlights, AI and notifications, as in Electron (docs/feeds.md, Not included).
 
+## Chat applet
+
+The launcher's Chat applet (Explore) and the ribbon's Chat button open the `chat` pane kind beside the documents, as Electron docks it (right of the active group, 36% of the grid clamped to 360–520 px). Added October 19, 2026 (milestones M0 and M1 of [docs/native-chat.md](../docs/native-chat.md), which records the architecture and its decisions). The gpui-free crates are `chat_model` (the record, the rules, `ChatEngine`), `chat_store` (the store, conversation notes, the Electron import) and `chat_runtime` (the Codex app-server client, session actors, `ChatService`, `fake-codex`); the applet is `crates/app/src/chat/`, hosted by `workspace/chat_host.rs`.
+
+- **Codex, directly.** `codex app-server` is spoken to over stdio from Rust; the native binary is found behind the npm launcher (`…/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex`), so no Node starts. `NOTOLIBRA_CODEX_PATH` picks another executable. One process per active chat, at most three idle; the user's own Codex login, never credentials.
+- **Store:** `<support>/chats/<sha256(vault)[..16]>/` (`NOTOLIBRA_CHAT_STORE` overrides the root): `threads/<id>.json` snapshots in Electron's schema, `threads/<id>.journal` append-only changes (fsynced at item and turn ends), `index.json` for the list, `images/`, `import.json`.
+- **Electron import:** on the first open of Chat in a vault, Electron's chats (`~/Library/Application Support/Second Brain/chats/<key>/`, read-only) are imported once; a chat already here is never overwritten, so it is idempotent. Hidden runs never read the real folder: they import only from `NOTOLIBRA_ELECTRON_DATA`. Read-only coverage of a real folder: `NOTOLIBRA_ELECTRON_CHATS=<folder> cargo test -p chat_store -- --ignored coverage --nocapture` prints counts only.
+- **The pane** (`chat/pane.rs`, `chat.css`'s sizes and roles): header with the chat switcher, the conversation-note button and New chat; the timeline as one virtualized list that follows the tail; approval cards above the composer with only the request's choices; the composer is the note editor in its compact mode (`editor::view::Compact`), so typing is the note editor's; Enter sends, Shift-Enter makes a new line; the model picker and the reasoning and permissions menu (sliders) are per chat; Stop.
+- **Messages** (`chat/markdown.rs`): the note editor's parser, Reading-view decorations and rhythm and line layout, at 14 px/1.6. A reply is several list rows of 12 source lines, so the list virtualizes inside long replies and unchanged rows keep their layout and paint while the last grows; a streaming reply is reparsed from the block before its last only.
+- **Conversation notes:** `Conversations/<date> <title>.md` (`conversationsFolder`), Electron's format byte for byte, appended after each turn with a revision check, followed by `chat:` id after a move, rewritten when deleted.
+
+**Checks:**
+
+```sh
+cargo test -p chat_model -p chat_store -p chat_runtime     # golden ports, engine scenarios, store, import, Codex client against fake-codex
+CHAT_TEST_CODEX=$PWD/../scripts/fake-codex.mjs cargo test -p chat_runtime --test service   # the same against the JS fake
+cargo test -p chat_runtime -- --ignored installed_codex   # the installed Codex: native binary found, `initialize` only
+cargo build -p chat_runtime --bin fake-codex              # beside the app binary, where the check finds it
+NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/chat-shots/native.png NOTOLIBRA_CHAT_TEST=all \
+  NOTOLIBRA_SUPPORT_DIR=/tmp/notolibra-chat-support target/debug/notolibra-native
+node scripts/native-editor/capture-electron-chat.mjs /tmp/chat-shots   # Electron's pictures (hidden, fake Codex)
+```
+
+- `NOTOLIBRA_CHAT_TEST=1` (`chat/check.rs`; a scratch vault, store and Electron folder under `/tmp/notolibra-chat-test-<pid>`, the fake Codex, no model, nothing real read or written): opening from the ribbon, docking width, Codex found, the Electron import (two chats imported with an image, another vault's skipped, Electron's files byte-identical, a second run importing nothing, an imported chat opening with its messages, work, settings, pin and Codex thread), Shift-Enter, Enter sending and the reply streaming, the chat's model, reasoning and permissions on the turn, the title, an approval answered, Stop, the conversation note, and a restart of the chat runtime that reopens the pane from its layout and resumes the Codex thread. October 19, 2026: 19 pass. `=all` adds the performance steps (23 pass): opening a synthetic 1,000-turn chat (18 MB) loads in 23–24 ms on the persistence thread with 1.5–2.0 ms of chat work in the first frame; scrolling it end to end, chat work p95 0.8–1.1 ms (whole draw, including the hidden window's drawable wait, p95 5.2 ms); 200 tokens/s into a long reply following the tail, chat work p95 0.72–0.81 ms (whole draw p95 5.3 ms), 1–2 lines shaped per frame. Pictures: `native-chat-<empty|imported|approval|streaming|resumed|big|stream>.png`, compared with `electron-chat-<empty|approval|streaming|done>.png`.
+
+**Not yet** (later milestones in docs/native-chat.md): Claude Code (M2); chips, `@`, ⌘L, images, app tools, links that open (M3); work-log folds, diffs, queue and Steer, questions, /compact, skills (M4); the docked chat list, rewind and fork, notifications, selection and copy in replies (M5). Tables and callouts in replies show as source, math as TeX, until the block widgets are shared with the element.
+
 ## Piano applet
 
 The launcher's Piano applet (Explore) and the ribbon's Piano button (hidden by default) open the `piano` pane kind among the documents, with the Electron applet's behaviour ([docs/piano.md](../docs/piano.md), `src/piano/`). Added October 19, 2026. The model and MIDI input are `crates/piano` (no gpui); the applet is `crates/app/src/piano/`.

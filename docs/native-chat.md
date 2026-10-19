@@ -684,6 +684,18 @@ pub fn import_electron(electron_chats: &Path, store: &ThreadStore) -> io::Result
 pub fn write_atomic(path: &Path, bytes: &[u8], expected: Option<&Revision>) -> Result<Revision, WriteError>;
 ```
 
+## Status
+
+**October 19, 2026: M0 and M1 done.** What changed from the plan while building them:
+- **Crates:** three, not six (`chat_model`, `chat_store`, `chat_runtime`), as recorded above.
+- **Store:** the native store of D5 with the one-time import. All 22 of Macklin's Electron chats decode and re-encode identically (read-only check: 790 messages, 1,780 activities, 251 turns, 47 context records, 11 images).
+- **Message rows:** a reply is several list rows of 12 source lines rather than one row with its own line virtualization (D9). Unchanged rows then keep their paint under GPUI Fast's retained scroll layers while a reply streams and the list follows it; one row per reply repainted every visible line each frame (1.2 ms). A streaming reply is reparsed from the block *before* its last, so the last block is always spaced against its neighbour.
+- **Composer:** the note editor's compact mode (D10) was enough for M1; no fallback was needed.
+- **Instructions:** the app-tool paragraphs are left out until the tools exist (M3).
+- **Restart check:** the hidden check restarts the chat runtime in process (the service shut down, the pane rebuilt from its layout) rather than relaunching the app.
+
+Measured in the hidden check (development build, this Mac): open the 1,000-turn chat, 23–24 ms background load and 1.5–2.0 ms of chat work in the first frame (target ≤ 40 ms and ≤ 8 ms); scroll it, chat work p95 0.8–1.1 ms (target whole frame ≤ 4 ms); stream 200 tokens/s, chat work p95 0.72–0.81 ms (target ≤ 1.0 ms). Whole-draw times include the hidden window's drawable wait (README, Regression sweep). Details and how to run them: native/README.md, Chat applet.
+
 ## Milestones
 
 Each milestone is usable and verifiable on its own. Macklin can chat from M1.
