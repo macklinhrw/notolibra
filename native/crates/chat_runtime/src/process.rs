@@ -1,7 +1,8 @@
 //! Finding and running the agents' command-line tools (docs/native-chat.md,
-//! D2): the login shell's PATH (a Finder launch inherits launchd's minimal
-//! one), Codex's native binary behind its npm launcher (so no Node is
-//! needed), and children in their own process group, stopped as a group.
+//! D2, D3): the login shell's PATH (a Finder launch inherits launchd's
+//! minimal one), Codex's native binary behind its npm launcher (so no Node
+//! is needed), `claude`, and children in their own process group, stopped
+//! as a group (with the MCP servers they start).
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
@@ -121,6 +122,16 @@ pub fn resolve_codex() -> Result<Launch, String> {
     Ok(Launch { program: found, args: Vec::new(), notice: Some("Codex is starting through its Node launcher, which is slower.".into()) })
 }
 
+/// Claude Code (D3): `NOTOLIBRA_CLAUDE_PATH`, else `claude` on the login
+/// PATH. It is a native (Bun-compiled) binary; no Node is needed.
+pub fn resolve_claude() -> Result<Launch, String> {
+    if let Some(path) = std::env::var_os("NOTOLIBRA_CLAUDE_PATH").filter(|p| !p.is_empty()) {
+        return Ok(Launch { program: PathBuf::from(path), args: Vec::new(), notice: None });
+    }
+    let found = find_on_path("claude").ok_or_else(|| "Claude Code isn’t installed. Install it (for example `npm install -g @anthropic-ai/claude-code`) and make sure `claude` is on your PATH, then check again.".to_owned())?;
+    Ok(Launch { program: found, args: Vec::new(), notice: None })
+}
+
 /// A running CLI in its own process group.
 pub struct Process {
     child: Mutex<Option<Child>>,
@@ -228,21 +239,7 @@ impl Drop for Process {
 /// Codex logs through stderr; only unexpected ERROR lines matter to the
 /// user (`stderrError`, after T3 `classifyCodexStderrLine`).
 pub fn codex_stderr(raw: &str) -> Option<String> {
-    let mut line = String::new();
-    let mut chars = raw.chars().peekable();
-    // Strip ANSI colour codes.
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' && chars.peek() == Some(&'[') {
-            chars.next();
-            for c in chars.by_ref() {
-                if c == 'm' {
-                    break;
-                }
-            }
-            continue;
-        }
-        line.push(c);
-    }
+    let line = strip_ansi(raw);
     let line = line.trim();
     if line.is_empty() {
         return None;
@@ -264,6 +261,31 @@ pub fn codex_stderr(raw: &str) -> Option<String> {
         return Some(message.to_owned());
     }
     Some(line.to_owned())
+}
+
+/// Claude Code writes only problems to stderr in print mode (a session it
+/// can't find, an option it doesn't know); every line is kept.
+pub fn claude_stderr(raw: &str) -> Option<String> {
+    Some(strip_ansi(raw).trim().to_owned()).filter(|line| !line.is_empty())
+}
+
+fn strip_ansi(raw: &str) -> String {
+    let mut line = String::new();
+    let mut chars = raw.chars().peekable();
+    // Strip ANSI colour codes.
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for c in chars.by_ref() {
+                if c == 'm' {
+                    break;
+                }
+            }
+            continue;
+        }
+        line.push(c);
+    }
+    line
 }
 
 #[cfg(test)]

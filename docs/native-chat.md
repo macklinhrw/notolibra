@@ -1,6 +1,6 @@
 # Native chat: architecture plan
 
-Status: **accepted, October 19, 2026; M0 and M1 in progress** (see [Status](#status)). It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
+Status: **accepted, October 19, 2026; M0, M1 and M2 done** (see [Status](#status)). It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
 
 **Macklin's decisions (October 19, 2026; [product-design.md](product-design.md), "Native chat decisions")** supersede the plan where they differ, and the text below has been updated to match:
 1. **Rust only.** Rust speaks `codex app-server` JSON-RPC and the `claude` CLI's stream-json and control protocol directly. No Node, no sidecar, no ACP.
@@ -234,7 +234,7 @@ This replaces the TypeScript sidecar recommended by the cross-platform proposal;
   - **CLI → host:** `can_use_tool` (approvals, and `AskUserQuestion` answered through `updatedInput.answers`), `mcp_message` (our tools), and `elicitation`.
   - **User messages** carry `uuid` set to our turn id. Steering uses `priority: "next"`.
   - **Initialize response:** `commands` (built-ins and skills), `models` (effort levels, adaptive thinking, fast mode, 1M), `account` and `claude_code_version`. This replaces Electron's separate probe.
-- **App tools without a second process.** Declaring an `sdk`-type MCP server makes the CLI speak MCP to *us* through `mcp_message` control requests. Verified live: `initialize`, `notifications/initialized` and `tools/list`, after which `mcp_status` reported `connected`. Our replies carry `{"mcp_response": <JSON-RPC result>}`. Passing `sdkMcpServerManifests` (our initialize and tools/list answers up front) should remove the 300 ms of round trips seen before `tools/list`. That remains to be confirmed in M2.
+- **App tools without a second process.** Declaring an `sdk`-type MCP server makes the CLI speak MCP to *us* through `mcp_message` control requests. Verified live: `initialize`, `notifications/initialized` and `tools/list`, after which `mcp_status` reported `connected`. Our replies carry `{"mcp_response": <JSON-RPC result>}`. Passing `sdkMcpServerManifests` (our initialize and tools/list answers up front) was meant to remove the round trips before `tools/list`. M2 found that Claude Code 2.1.302 reports the manifest `parked` but still asks over `mcp_message`; answered at once, the handshake costs about 20 ms (Status).
 - **Hiding the 245 ms start.**
   - A Claude chat's process starts when its composer is focused or a provider is chosen, not when Send is pressed.
   - Effort, fast mode, thinking and auto-compact restart it with `--resume` (they are launch flags), as in Electron.
@@ -249,7 +249,7 @@ This replaces the TypeScript sidecar recommended by the cross-platform proposal;
 - **Hidden flags are the main risk.** `--resume-session-at`, `--permission-prompt-tool` and `sdkMcpServers` are not in `--help`.
   - Mitigation: the driver checks `claude_code_version` against a tested range. The weekly conformance run (D12) starts the installed CLI with every flag and control request we use, without a prompt, and fails loudly.
   - If a flag disappears, that feature degrades with a notice (for example, "Rewind needs Claude Code ≥ x"). The chat itself keeps working.
-  - We don't set `CLAUDE_CODE_ENTRYPOINT` to impersonate the SDK. Whether any behaviour depends on it is checked in M2.
+  - We don't set `CLAUDE_CODE_ENTRYPOINT` to impersonate the SDK. The handshake and every control request work without it (M2); whether a turn behaves differently can only be seen with a prompt, so it is left to Macklin's first real chats.
 - **Auth and terms** (the open question in product-design, October 1). The CLI uses the user's own login. The chat never sees credentials; `initialize.account` reports the token source.
   - Anthropic's Agent SDK terms say third-party products shouldn't offer claude.ai login without approval.
   - Speaking the CLI's protocol directly doesn't change that: the product would still drive a claude.ai login.
@@ -695,6 +695,28 @@ pub fn write_atomic(path: &Path, bytes: &[u8], expected: Option<&Revision>) -> R
 - **Restart check:** the hidden check restarts the chat runtime in process (the service shut down, the pane rebuilt from its layout) rather than relaunching the app.
 
 Measured in the hidden check (development build, this Mac): open the 1,000-turn chat, 23–24 ms background load and 1.5–2.0 ms of chat work in the first frame (target ≤ 40 ms and ≤ 8 ms); scroll it, chat work p95 0.8–1.1 ms (target whole frame ≤ 4 ms); stream 200 tokens/s, chat work p95 0.72–0.81 ms (target ≤ 1.0 ms). Whole-draw times include the hidden window's drawable wait (README, Regression sweep). Details and how to run them: native/README.md, Chat applet.
+
+**October 19, 2026: M2 (Claude Code) done.** What was built, and what changed from the plan:
+- **Driver** (`chat_runtime::claude`, clean room as D3 requires): D3's launch flags plus `--allow-dangerously-skip-permissions`, so Full access can be chosen during a chat (the SDK passes the same option); stream-json with partial messages; the control protocol (`initialize` with `sdkMcpServers` and manifests, `interrupt`, `set_model`, `set_permission_mode`; `can_use_tool` as approval cards, AskUserQuestion answered through `updatedInput.answers`; `mcp_message` answered by our in-channel MCP server; `elicitation` with Codex's rules; `control_cancel_request` withdrawing a card). A turn's id is its user message's `uuid`, and each turn records its anchor. Thinking streams into a "Thinking" step as it arrives; Electron showed it only when finished.
+- **App tools:** our MCP server lists no tools until M3, as Codex is offered none. `mcp_status` reports it `connected`.
+- **Resume:** a session the CLI can't find makes it print "No conversation found with session ID: …", write an error `result` and exit 1 before it answers `initialize`. The driver then starts a fresh session and reports it (`resumed: false`), and the chat shows the "could not restore" notice. A `session_id` in the stream other than the one asked for gives the same notice.
+- **Hidden flags:** a flag the CLI rejects ("error: unknown option '--x'") is dropped, and its feature degrades with a notice in the chat: approvals (`--permission-prompt-tool`), rewind (`--resume-session-at`), fork, streaming, or switching to Full access mid-chat.
+- **Version:** tested with 2.1.302. An older version, or another minor or major version, shows a quiet notice above the composer of Claude chats.
+- **Prestart:** `Command::Prestart`. It runs when the composer gains focus, when a Claude model is chosen, and on New chat. An inactive window gets no focus events, so a composer drawn focused also prestarts, once per chat. A chat still loading never prestarts. A session that never ran a turn is not resumed, and losing it is not reported.
+- **Settings:** effort, fast mode and thinking restart an idle session at once with `--resume`, so the next Send doesn't wait. Model, context window (`[1m]`) and permissions switch live.
+- **Model dropup** (`app/src/chat/model_picker.rs`): the provider rail, search across providers, favourites, the provider's mark in the composer, and the traits menu (`chat_model::models`, a port of `electron/claude/models.ts` with its catalog rules as tests). Favourites are kept in `<chat store>/chat-favorite-models.json`; Electron kept them in localStorage.
+- **Status:** both providers are probed when Chat opens, each with a short-lived process that only initializes. Claude's probe also passes `--no-session-persistence --strict-mcp-config` and turns hooks off.
+- **Engine:** timestamps now strictly increase, so a thought ingested in the same millisecond as its reply sorts before it.
+
+Observed with Claude Code 2.1.302, a temporary `CLAUDE_CONFIG_DIR` and no prompt:
+- `initialize` answers in about 250 ms with `commands` (48), `models`, `account`, `claude_code_version`, `current_permission_mode`, `capabilities` and `sdk_mcp_manifests_parked`.
+- With a manifest the CLI still sends `initialize`, `notifications/initialized` and `tools/list` over `mcp_message` (229, 245 and 246 ms after spawn). Answered at once, the server is connected within about 20 ms.
+- `--help` lists the permission modes `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk` and `plan`. `default` is still accepted at launch and by `set_permission_mode`.
+- `get_context_usage {detail: "summary"}` answers locally: 19,249 of 1,000,000 tokens before any message.
+- The models are Opus 5.5 (the default), Fable 5.1, Sonnet 5.5 and Haiku 5.5, all with efforts low to max.
+- The live smoke test took 768 ms to initialize, including the relaunch after the missing session. `mcp_status` read `connected` at 822 ms, and the CLI exited 364 ms after its input closed.
+
+Checks: `cargo test --workspace` 1,264 pass. `NOTOLIBRA_CHAT_TEST=claude` 17 pass, `=1` 19 and `=all` 37. The live smoke test passes against 2.1.302 (native/README.md, Chat applet).
 
 **October 19, 2026 (branch `chat-ui`): replies, the work log and M3's core.**
 - **Replies** draw tables, callouts and math with the editor's block widgets and math layout (`chat/markdown_blocks.rs`), as D8 planned; tables in replies are read-only (no tools). Selection and copy within a message as Markdown source ranges, ⌘C and a per-message copy button (D8). The streaming budget holds: chat work p95 0.77–0.93 ms at 200 tokens/s, with the per-frame work summed over the run unchanged.

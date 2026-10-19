@@ -60,6 +60,16 @@ pub enum ProviderId {
 }
 
 impl ProviderId {
+    /// The rail's order (`providerIds`).
+    pub const ALL: [ProviderId; 2] = [ProviderId::Codex, ProviderId::Claude];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            ProviderId::Codex => "codex",
+            ProviderId::Claude => "claude",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             ProviderId::Codex => "Codex",
@@ -68,7 +78,7 @@ impl ProviderId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ContextWindow {
     #[serde(rename = "200k")]
     K200,
@@ -643,6 +653,15 @@ pub struct ModelOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
     pub is_default: bool,
+    /// Claude traits (T3 TraitsPicker): fast mode, the context windows
+    /// offered (the default first), and a thinking switch for models
+    /// without effort levels.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fast_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_windows: Option<Vec<ContextWindow>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub thinking: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,14 +1,16 @@
 //! The Chat applet's pane (`src/chat/ChatPane.tsx`, `Timeline.tsx`,
 //! `Composer.tsx`, `chat.css`): a header with the chat switcher, the
 //! timeline as one virtualized list that follows the tail, approval cards
-//! and the composer (the note editor in its compact mode) with the model,
-//! reasoning and permission pickers.
+//! and the composer (the note editor in its compact mode) with the model
+//! dropup (`model_picker`), the traits and permissions menu. A Claude chat's
+//! session starts when the composer gains focus or Claude is chosen (D3).
 //!
 //! Rows are derived from the thread, never stored; a reply's text growing
 //! remeasures its row alone, and Markdown is parsed only for rows the list
 //! draws (`markdown::MessageDoc`).
 
 use super::markdown::{MarkdownElement, MessageDoc, chat_metrics};
+use super::model_picker::{self, ModelPicker, PickerEvent};
 use super::{ChatHub, HubUpdate};
 use crate::editor::NoteEditor;
 use crate::editor::theme::Theme;
@@ -64,8 +66,7 @@ enum Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
     Chats,
-    Model,
-    /// Reasoning and permissions (`ModelControls`' "More chat settings").
+    /// The model's traits and permissions (`ModelControls`' "More chat settings").
     Settings,
 }
 
@@ -143,6 +144,10 @@ pub struct ChatPane {
     rows: Vec<Row>,
     docs: HashMap<String, Rc<RefCell<MessageDoc>>>,
     pub composer: Entity<NoteEditor>,
+    /// The model dropup.
+    pub picker: Entity<ModelPicker>,
+    /// The chat whose Claude session the composer's focus last started.
+    prestarted: Option<Option<String>>,
     menu: Option<Menu>,
     error: Option<String>,
     theme: Rc<Theme>,
@@ -173,12 +178,16 @@ impl ChatPane {
             editor.set_compact(Compact { top: 12., right: 14., bottom: 4., left: 14., font_size: 14., line_height: 14. * 1.55 }, cx);
             editor
         });
+        let picker = cx.new(|cx| ModelPicker::new(hub.clone(), window, cx));
         let mut subscriptions = vec![cx.subscribe_in(&hub, window, |this, _, update: &HubUpdate, window, cx| this.hub_update(update, window, cx))];
         subscriptions.push(cx.observe(&composer, |this, _, cx| {
             this.composer_changed(cx);
             cx.notify();
         }));
         let composing = context::Composing::new(&composer, cx);
+        subscriptions.push(cx.subscribe_in(&picker, window, |this, _, event: &PickerEvent, window, cx| this.picked(event, window, cx)));
+        let composer_focus = composer.focus_handle(cx);
+        subscriptions.push(cx.on_focus_in(&composer_focus, window, |this, _, cx| this.prestart(cx)));
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             this.theme = Rc::new(Theme::current(cx));
             this.docs.clear();
@@ -197,6 +206,8 @@ impl ChatPane {
             rows: Vec::new(),
             docs: HashMap::new(),
             composer,
+            picker,
+            prestarted: None,
             menu: None,
             error: None,
             theme: Rc::new(Theme::current(cx)),
@@ -360,17 +371,7 @@ impl ChatPane {
         if self.record(cx).is_some_and(|r| r.meta.status.busy()) {
             return;
         }
-        let thread = match self.thread.clone().filter(|id| self.hub.read(cx).service.engine().thread(id).is_some()) {
-            Some(id) => id,
-            None => {
-                let id = uuid::Uuid::new_v4().to_string();
-                let draft = self.draft.clone();
-                let patch = SettingsPatch { mode: Some(draft.mode), provider: Some(draft.provider()), model: Some(draft.model), effort: Some(draft.effort), ..Default::default() };
-                self.hub.update(cx, |hub, cx| hub.command(Command::Create { id: id.clone(), settings: patch }, cx));
-                self.open_thread(Some(id.clone()), cx);
-                id
-            }
-        };
+        let thread = self.draft_thread(cx);
         let (context, images) = match self.take_context(&thread, &text, cx) {
             Ok(taken) => taken,
             Err(error) => {
@@ -391,6 +392,65 @@ impl ChatPane {
         self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
         self.list.set_follow_mode(FollowMode::Tail);
         let _ = window;
+        cx.notify();
+    }
+
+    /// The chat shown, created from the draft settings if it doesn't exist yet.
+    fn draft_thread(&mut self, cx: &mut Context<Self>) -> String {
+        if let Some(id) = self.thread.clone().filter(|id| self.hub.read(cx).service.engine().thread(id).is_some()) {
+            return id;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let draft = self.draft.clone();
+        let patch = SettingsPatch {
+            mode: Some(draft.mode),
+            provider: Some(draft.provider()),
+            model: Some(draft.model),
+            effort: Some(draft.effort),
+            fast: Some(draft.fast),
+            context_window: Some(draft.context_window),
+            thinking: Some(draft.thinking),
+        };
+        self.hub.update(cx, |hub, cx| hub.command(Command::Create { id: id.clone(), settings: patch }, cx));
+        self.open_thread(Some(id.clone()), cx);
+        id
+    }
+
+    /// D3: a Claude chat's process starts when its composer gains focus or
+    /// Claude is chosen, so the first Send has no visible start (about
+    /// 250 ms). A new chat is created for it, unstored until its first message.
+    pub fn prestart(&mut self, cx: &mut Context<Self>) {
+        // A chat still loading isn't a draft: its settings aren't known yet.
+        let loading = self.thread.is_some() && self.record(cx).is_none();
+        if loading || self.settings(cx).provider() != ProviderId::Claude || self.record(cx).is_some_and(|r| r.meta.status.busy()) {
+            return;
+        }
+        let thread = self.draft_thread(cx);
+        self.prestarted = Some(Some(thread.clone()));
+        self.hub.update(cx, |hub, cx| hub.command(Command::Prestart { thread }, cx));
+    }
+
+    /// The dropup chose a model (starting its traits over), or closed.
+    fn picked(&mut self, event: &PickerEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let PickerEvent::Choose(provider, model) = event {
+            let patch = SettingsPatch { provider: Some(*provider), model: Some(Some(model.clone())), effort: Some(None), fast: Some(None), context_window: Some(None), thinking: Some(None), ..Default::default() };
+            self.configure(patch, cx);
+            self.prestart(cx);
+        }
+        window.focus(&self.composer.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// Opens or closes the model dropup.
+    pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.picker.read(cx).is_open() {
+            self.picker.update(cx, |picker, cx| picker.close(cx));
+            return;
+        }
+        let settings = self.settings(cx);
+        let locked = self.record(cx).is_some_and(|r| !r.messages.is_empty());
+        self.picker.update(cx, |picker, cx| picker.open(settings.provider(), settings.model.clone(), locked, window, cx));
         cx.notify();
     }
 
@@ -426,6 +486,8 @@ impl ChatPane {
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_thread(None, cx);
         window.focus(&self.composer.focus_handle(cx), cx);
+        // The composer may have had focus already, so no focus event starts Claude.
+        self.prestart(cx);
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -562,28 +624,9 @@ impl ChatPane {
         )
     }
 
-    fn render_provider(&self, pal: Pal, cx: &App) -> Option<AnyElement> {
-        let status = &self.hub.read(cx).service.codex;
-        let (title, body) = match status.state {
-            ProviderState::Ready => return None,
-            ProviderState::Checking => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
-            ProviderState::Missing => ("Codex isn’t installed".to_owned(), "Chat uses the Codex CLI on this computer. Install it (for example `npm install -g @openai/codex`), then check again.".to_owned()),
-            ProviderState::Unauthenticated => ("Sign in to Codex".to_owned(), "Run `codex login` in a terminal, then check again.".to_owned()),
-            ProviderState::Error => ("Codex is unavailable".to_owned(), status.message.clone().unwrap_or_else(|| "Codex did not respond.".into())),
-        };
-        Some(
-            div()
-                .mb(px(8.))
-                .p(px(10.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(pal.border)
-                .bg(pal.pane)
-                .text_size(px(13.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(pal.text).child(title))
-                .child(div().mt(px(4.)).text_color(pal.muted).child(body))
-                .into_any_element(),
-        )
+    fn render_provider(&self, cx: &App) -> Option<AnyElement> {
+        let provider = self.settings(cx).provider();
+        model_picker::provider_notice(provider, self.hub.read(cx).service.status(provider), cx)
     }
 
     fn render_approval(&self, approval: &ChatApproval, agent: &str, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
@@ -663,31 +706,9 @@ impl ChatPane {
         card.child(footer).into_any_element()
     }
 
-    fn picker(&self, id: &'static str, label: String, menu: Menu, pal: Pal, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .h(px(28.))
-            .px(px(7.))
-            .rounded(px(7.))
-            .text_size(px(12.))
-            .text_color(pal.muted)
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .hover(move |s| s.bg(pal.hover))
-            .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(label))
-            .child(icons::icon("chevron-down", 13., pal.muted))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.menu = if this.menu == Some(menu) { None } else { Some(menu) };
-                cx.notify();
-            }))
-    }
-
     fn render_menu(&self, menu: Menu, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
         let settings = self.settings(cx);
-        let models = self.hub.read(cx).service.codex.models.clone();
+        let models = self.hub.read(cx).service.status(settings.provider()).models.clone();
         let option = |id: SharedString, label: String, detail: Option<String>, checked: bool| {
             div()
                 .id(id)
@@ -705,26 +726,15 @@ impl ChatPane {
         let heading = |text: &str| div().px(px(8.)).py(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted).child(text.to_owned());
         let mut body = div().flex().flex_col().gap(px(1.));
         match menu {
-            Menu::Model => {
-                body = body.child(heading("Model"));
-                let current = settings.model.clone().or_else(|| models.iter().find(|m| m.is_default).map(|m| m.id.clone()));
-                for model in models {
-                    let id = model.id.clone();
-                    body = body.child(option(format!("model-{}", model.id).into(), model.label.clone(), Some(model.description.clone()).filter(|d| !d.is_empty()), current.as_deref() == Some(model.id.as_str())).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.configure(SettingsPatch { model: Some(Some(id.clone())), effort: Some(None), ..Default::default() }, cx),
-                    )));
-                }
-            }
             Menu::Settings => {
-                body = body.child(heading("Reasoning"));
-                let model = settings.model.clone().and_then(|id| models.iter().find(|m| m.id == id).cloned()).or_else(|| models.iter().find(|m| m.is_default).cloned());
-                let efforts = model.as_ref().map(|m| m.efforts.clone()).unwrap_or_default();
-                let current = settings.effort.clone().or_else(|| model.and_then(|m| m.default_effort));
-                for effort in efforts {
-                    let value = effort.clone();
-                    body = body.child(option(format!("effort-{effort}").into(), capitalize(&effort), None, current.as_deref() == Some(effort.as_str())).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.configure(SettingsPatch { effort: Some(Some(value.clone())), ..Default::default() }, cx),
-                    )));
+                // The chosen model's traits (T3 TraitsPicker), then permissions.
+                for t in chat_model::models::traits(settings.provider(), &settings, chat_model::models::chosen(&settings, &models)) {
+                    body = body.child(heading(t.label));
+                    for choice in t.options.clone() {
+                        let patch = t.patch(&choice.id);
+                        let id = SharedString::from(format!("trait-{}-{}", t.label, choice.id));
+                        body = body.child(option(id, choice.label.clone(), choice.description.clone(), t.value == choice.id).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.configure(patch.clone(), cx))));
+                    }
                 }
                 body = body.child(heading("Permissions"));
                 for mode in RuntimeMode::ALL {
@@ -766,12 +776,14 @@ impl ChatPane {
 
     fn render_composer(&self, pal: Pal, busy: bool, focused: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.settings(cx);
-        let models = &self.hub.read(cx).service.codex.models;
-        let model = settings.model.as_ref().and_then(|id| models.iter().find(|m| &m.id == id)).or_else(|| models.iter().find(|m| m.is_default));
-        let model_label = model.map(|m| m.label.clone()).or(settings.model.clone()).unwrap_or_else(|| "Default model".into());
+        let provider = settings.provider();
+        let status = self.hub.read(cx).service.status(provider);
+        let model = chat_model::models::chosen(&settings, &status.models).cloned();
+        let model_label = model.as_ref().map(|m| m.label.clone()).or(settings.model.clone()).unwrap_or_else(|| "Choose model".into());
+        let traits = chat_model::models::traits(provider, &settings, model.as_ref());
         let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
         let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
-        let ready = self.hub.read(cx).service.codex.state == ProviderState::Ready;
+        let ready = status.state == ProviderState::Ready;
         let send_button = div()
             .id("chat-send")
             .flex()
@@ -843,34 +855,15 @@ impl ChatPane {
                             .gap(px(2.))
                             .min_w_0()
                             .child(self.context_buttons(pal, cx))
-                            .child(self.picker("chat-model", model_label, Menu::Model, pal, cx))
-                            .child(
-                                div()
-                                    .id("chat-settings")
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(28.))
-                                    .rounded(px(7.))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(pal.hover))
-                                    .child(icons::icon("sliders-horizontal", 16., pal.muted))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.menu = if this.menu == Some(Menu::Settings) { None } else { Some(Menu::Settings) };
-                                        cx.notify();
-                                    })),
-                            ),
+                            .child(model_picker::trigger(provider, model_label, cx).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_picker(window, cx))))
+                            .child(model_picker::traits_trigger(&traits, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.picker.update(cx, |picker, cx| picker.close(cx));
+                                this.menu = if this.menu == Some(Menu::Settings) { None } else { Some(Menu::Settings) };
+                                cx.notify();
+                            }))),
                     )
                     .child(send_button),
             )
-    }
-}
-
-fn capitalize(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
     }
 }
 
@@ -921,7 +914,7 @@ impl ChatPane {
         let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.clone()).unwrap_or_default();
         let mut bottom = div().flex_none().px(px(16.)).pb(px(14.)).flex().justify_center();
         let mut shell = div().relative().w_full().max_w(px(720.));
-        if let Some(notice) = self.render_provider(pal, cx) {
+        if let Some(notice) = self.render_provider(cx) {
             shell = shell.child(notice);
         }
         for approval in &approvals {
@@ -931,9 +924,19 @@ impl ChatPane {
             shell = shell.child(div().mb(px(8.)).px(px(4.)).text_size(px(12.)).text_color(pal.danger).child(error));
         }
         let focused = self.composer.focus_handle(cx).is_focused(window);
+        // An inactive window gets no focus events (hidden runs, or focus moved
+        // while the app was in the background): a focused composer is enough,
+        // once per chat.
+        if focused && self.prestarted.as_ref() != Some(&self.thread) && !loading && self.settings(cx).provider() == ProviderId::Claude {
+            self.prestarted = Some(self.thread.clone());
+            cx.defer_in(window, |this, _, cx| this.prestart(cx));
+        }
         shell = shell.child(self.render_composer(pal, busy, focused, cx));
         if let Some(menu) = self.menu.filter(|m| *m != Menu::Chats) {
             shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.render_menu(menu, pal, cx)));
+        }
+        if self.picker.read(cx).is_open() {
+            shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.picker.clone()));
         }
         bottom = bottom.child(shell);
         let mut root = div()

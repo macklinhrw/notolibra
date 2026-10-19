@@ -520,8 +520,8 @@ impl CodexSession {
             }
             ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
             ProviderCall::Compact => EffectResult::Done(self.connection.request("thread/compact/start", json!({ "threadId": self.thread_id() }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
-            // Codex reads permissions with each turn.
-            ProviderCall::SetMode(_) => EffectResult::Done(Ok(())),
+            // Codex reads permissions and the model with each turn.
+            ProviderCall::SetMode(_) | ProviderCall::SetModel(_) => EffectResult::Done(Ok(())),
         }
     }
 
@@ -752,6 +752,7 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
                     default_effort: text(model, "defaultReasoningEffort"),
                     is_default: model.get("isDefault") == Some(&Value::Bool(true)),
                     id,
+                    ..Default::default()
                 });
             }
             cursor = text(&page, "nextCursor");

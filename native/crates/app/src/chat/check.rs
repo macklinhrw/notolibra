@@ -13,7 +13,13 @@
 //! an approval answered, Stop, the conversation note, and a restart of the
 //! chat runtime that resumes the Codex thread. `NOTOLIBRA_CHAT_TEST=perf`
 //! (or `all`) measures opening a synthetic 1,000-turn chat, frames while a
-//! reply streams fast, and scrolling. Pictures: `native-chat-<state>.png`.
+//! reply streams fast, and scrolling. `=claude` (or `all`) checks Claude
+//! Code against `fake-claude` (`NOTOLIBRA_CLAUDE_PATH`): the model dropup
+//! (rail, search, favourites), prestart on choosing Claude and on the
+//! composer's focus, the first Send on the started session, the provider
+//! fixed after it, traits, a live model switch, a restart for a launch
+//! flag, and an approval. The probe always uses the fake: no check starts
+//! the installed `claude`. Pictures: `native-chat-<state>.png`.
 
 use super::ChatPane;
 use crate::code::check::{Driver, SHIFT, stats};
@@ -126,6 +132,15 @@ fn fake_codex() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent()?.join("fake-codex");
+    beside.is_file().then_some(beside)
+}
+
+fn fake_claude() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("NOTOLIBRA_CLAUDE_PATH") {
+        return Some(PathBuf::from(path));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let beside = exe.parent()?.join("fake-claude");
     beside.is_file().then_some(beside)
 }
 
@@ -245,12 +260,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         log::error!("chat: FAIL no fake-codex (build it with `cargo build -p chat_runtime --bin fake-codex`, or set NOTOLIBRA_CODEX_PATH)");
         return;
     };
+    let Some(claude) = fake_claude() else {
+        log::error!("chat: FAIL no fake-claude (build it with `cargo build -p chat_runtime --bin fake-claude`, or set NOTOLIBRA_CLAUDE_PATH)");
+        return;
+    };
     // SAFETY: set before the chat runtime starts; nothing reads them concurrently.
     unsafe {
         std::env::set_var("NOTOLIBRA_CHAT_STORE", &store);
         std::env::set_var("NOTOLIBRA_ELECTRON_DATA", &electron);
         std::env::set_var("NOTOLIBRA_CODEX_PATH", &codex);
         std::env::set_var("FAKE_CODEX_LOG", &log_file);
+        std::env::set_var("NOTOLIBRA_CLAUDE_PATH", &claude);
+        std::env::set_var("FAKE_CLAUDE_LOG", scratch.join("claude.jsonl"));
+        std::env::set_var("FAKE_CLAUDE_HOME", scratch.join("claude-sessions"));
     }
     let mut r = Run { d, vault: vault.clone(), log: log_file };
     r.d.frames(400, cx).await;
@@ -274,6 +296,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let models = cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
     r.d.ok("Codex is found and lists its models", ready && models == ["fake-model", "fake-large"], format!("{models:?}"));
     r.d.shot("empty", r.bounds(&pane, cx), cx).await;
+    if steps == "claude" {
+        claude_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
 
     // ---- the one-time Electron import ----
     let (import, list) = cx.update(|cx| {
@@ -425,6 +452,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
     if perf {
         perf_steps(&mut r, &pane, cx).await;
+    }
+    if steps.contains("claude") || steps.contains("all") {
+        claude_steps(&mut r, &pane, cx).await;
     }
     r.d.summary();
 }
@@ -792,4 +822,150 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.d.shot("stream", r.bounds(pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.stop(cx));
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
+}
+
+/// Claude Code (M2), against `fake-claude`.
+async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    use chat_model::models;
+    let log_file = scratch_dir().join("claude.jsonl");
+    let entries = |kind: &str| -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&log_file).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == kind).collect()
+    };
+    let hub = cx.update(|cx| pane.read(cx).hub().clone());
+    let ready = r.d.until(5000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready)).await.is_some();
+    let ids = cx.update(|cx| hub.read(cx).service.claude.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+    r.d.ok("Claude Code is found and lists its models", ready && ids == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"], format!("{ids:?}"));
+
+    // ---- the dropup: rail, search, favourites ----
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    r.d.frames(100, cx).await;
+    let picker = cx.update(|cx| pane.read(cx).picker.clone());
+    let open_picker = |r: &Run, cx: &mut AsyncApp| {
+        let pane = pane.clone();
+        r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.toggle_picker(window, cx)));
+    };
+    open_picker(r, cx);
+    r.d.frames(150, cx).await;
+    let rows = |cx: &mut AsyncApp| cx.update(|cx| picker.read(cx).rows(cx).into_iter().map(|(p, m)| (p, m.id)).collect::<Vec<_>>());
+    let open = cx.update(|cx| picker.read(cx).is_open());
+    let shown = rows(cx);
+    r.d.ok("the model dropup opens on the chat's provider", open && shown.iter().map(|(_, id)| id.as_str()).eq(["fake-model", "fake-large"]), format!("{shown:?}"));
+    picker.update(cx, |picker, cx| picker.show_section(Some(ProviderId::Claude), cx));
+    r.d.frames(100, cx).await;
+    let shown = rows(cx);
+    r.d.ok("the rail shows Claude's models", shown.iter().all(|(p, _)| *p == ProviderId::Claude) && shown.len() == 3, format!("{shown:?}"));
+    r.d.shot("picker", r.bounds(pane, cx), cx).await;
+    r.d.type_text("son");
+    r.d.frames(150, cx).await;
+    let found = rows(cx);
+    r.d.ok("search looks through every provider", found == [(ProviderId::Claude, "claude-sonnet-5-5".to_owned())], format!("{found:?}"));
+    {
+        let picker = picker.clone();
+        r.d.with_window(cx, |window, cx| picker.update(cx, |picker, cx| picker.clear_search(window, cx)));
+    }
+    picker.update(cx, |picker, cx| {
+        picker.toggle_favorite(ProviderId::Claude, "claude-sonnet-5-5", cx);
+        picker.show_section(None, cx);
+    });
+    r.d.frames(150, cx).await;
+    let favorites = rows(cx);
+    let saved = std::fs::read_to_string(scratch_dir().join("store/chat-favorite-models.json")).unwrap_or_default();
+    r.d.ok("a starred model is kept under Favourites (in the scratch store)", favorites == [(ProviderId::Claude, "claude-sonnet-5-5".to_owned())] && saved.contains("claude:claude-sonnet-5-5"), format!("{favorites:?} {saved}"));
+    r.d.shot("picker-favorites", r.bounds(pane, cx), cx).await;
+
+    // ---- choosing Claude starts its session; so does the composer's focus ----
+    let launches = entries("launch").len();
+    picker.update(cx, |picker, cx| {
+        picker.show_section(Some(ProviderId::Claude), cx);
+        picker.pick(0, cx);
+    });
+    let thread = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
+    let started = r
+        .d
+        .until(5000, cx, |cx| {
+            let id = thread(cx);
+            id.is_some_and(|id| cx.update(|cx| hub.read(cx).service.engine().thread(&id).is_some_and(|t| t.record.meta.provider_thread_id.is_some())))
+        })
+        .await;
+    let record = r.record(pane, cx);
+    let settings = record.as_ref().map(|t| t.meta.settings.clone());
+    r.d.ok(
+        "choosing a Claude model starts its session before the first message",
+        started.is_some() && record.as_ref().is_some_and(|t| t.messages.is_empty()) && settings.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5")) && entries("launch").len() == launches + 1,
+        format!("{started:?} {settings:?}"),
+    );
+    // The composer loses focus (to the pane), a new chat opens, and the composer gains it again.
+    {
+        let pane = pane.clone();
+        r.d.with_window(cx, |window, cx| {
+            let handle = pane.read(cx).focus_handle.clone();
+            window.focus(&handle, cx);
+        });
+    }
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    r.d.frames(100, cx).await;
+    r.focus(pane, cx);
+    let focused = r.d.until(5000, cx, |_| entries("launch").len() == launches + 2).await;
+    r.d.ok("focusing a new Claude chat's composer starts its session", focused.is_some() && r.record(pane, cx).is_some_and(|t| t.messages.is_empty()), format!("{} launches", entries("launch").len() - launches));
+    r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.provider_thread_id.is_some())).await;
+    r.d.frames(300, cx).await;
+
+    // ---- the first Send takes that session ----
+    let before = entries("launch").len();
+    let sent = Instant::now();
+    r.send(pane, "Hello garden", cx).await;
+    let first = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.role == Role::Assistant))).await;
+    let replied = r.idle_with(pane, 1, 8000, cx).await;
+    let reply = r.record(pane, cx).and_then(|t| t.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text.clone()));
+    log::info!("chat: claude first reply text {:?} after Enter (session started before)", first.map(|_| sent.elapsed()));
+    r.d.ok(
+        "the first Send uses the started session; the reply streams in",
+        replied && reply.as_deref() == Some("Claude received “Hello garden” on claude-opus-5-5[1m].") && entries("launch").len() == before,
+        format!("{reply:?}, {} new launches", entries("launch").len() - before),
+    );
+    r.d.shot("claude", r.bounds(pane, cx), cx).await;
+
+    // ---- the provider is fixed; traits; a live switch; a restart for a launch flag ----
+    open_picker(r, cx);
+    r.d.frames(100, cx).await;
+    let blocked = picker.update(cx, |picker, cx| {
+        picker.show_section(Some(ProviderId::Codex), cx);
+        let picked = picker.pick(0, cx);
+        picker.close(cx);
+        picked
+    });
+    let provider = r.record(pane, cx).map(|t| t.meta.settings.provider());
+    r.d.ok("the provider is fixed after the first message", !blocked && provider == Some(ProviderId::Claude), format!("{blocked} {provider:?}"));
+    let settings = r.record(pane, cx).map(|t| t.meta.settings.clone()).unwrap_or_default();
+    let label = cx.update(|cx| {
+        let catalog = hub.read(cx).service.claude.models.clone();
+        models::traits_label(&models::traits(ProviderId::Claude, &settings, models::chosen(&settings, &catalog)))
+    });
+    r.d.ok("Opus's traits read Medium · 1M", label == "Medium · 1M", &label);
+    let launches = entries("launch").len();
+    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() }, cx));
+    let switched = r.d.until(5000, cx, |_| entries("control").iter().any(|c| c["subtype"] == "set_model" && c["request"]["model"] == "claude-sonnet-5-5")).await;
+    r.d.ok("the model switches live, without a restart", switched.is_some() && entries("launch").len() == launches, format!("{switched:?}"));
+    let session = r.record(pane, cx).and_then(|t| t.meta.provider_thread_id);
+    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { effort: Some(Some("high".into())), ..Default::default() }, cx));
+    let restarted = r.d.until(5000, cx, |_| entries("launch").len() == launches + 1).await;
+    let relaunch = entries("launch").pop().unwrap_or_default();
+    r.d.ok(
+        "effort restarts the session, resuming it",
+        restarted.is_some() && relaunch["effort"] == "high" && relaunch["resume"].as_str() == session.as_deref() && relaunch["model"] == "claude-sonnet-5-5",
+        format!("{relaunch}"),
+    );
+
+    // ---- an approval ----
+    r.send(pane, "RUN BASH please", cx).await;
+    let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await.is_some();
+    let approval = r.approvals(pane, cx).first().cloned();
+    r.d.ok("Claude's approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")), format!("{approval:?}"));
+    r.d.shot("claude-approval", r.bounds(pane, cx), cx).await;
+    if let Some(approval) = approval {
+        pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
+    }
+    let answered = r.idle_with(pane, 3, 5000, cx).await;
+    let last = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()));
+    r.d.ok("allowing it lets the command run", answered && last.as_deref() == Some("The folder contains Garden.md."), format!("{last:?}"));
 }
