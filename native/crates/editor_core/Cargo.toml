@@ -1,0 +1,17 @@
+[package]
+name = "editor_core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Markdown editor's document model, without gpui"
+
+[dependencies]
+# Default features would make CR, U+2028 and friends line breaks; CodeMirror
+# only breaks lines at "\n" (after normalising "\r\n" and "\r"). The crate keeps
+# its own line index anyway, so this only matters to callers using the rope.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+unicode-segmentation = "1.12"
+markdown = { path = "../markdown" }
+# Regular-expression search (`@codemirror/search` uses JavaScript RegExps; fancy-regex
+# covers their lookaround and backreferences; MIT).
+fancy-regex = "0.19"

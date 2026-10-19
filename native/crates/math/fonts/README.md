@@ -1,0 +1,3 @@
+KaTeX fonts from KaTeX 0.18.7 (`node_modules/katex/dist/fonts/*.ttf`, the same files the Electron app bundles as WOFF2), unmodified. Copyright (c) 2009–2010 Design Science, Inc.; Copyright (c) 2014–2018 Khan Academy. Distributed under the SIL Open Font License 1.1 (`OFL.txt`); reserved font names KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1–4 and KaTeX_Typewriter.
+
+TTF because gpui's macOS text system loads TrueType/OpenType. The math layout uses KaTeX's own metrics (`fontMetricsData`) for these faces, so glyph advances match the Electron app's.

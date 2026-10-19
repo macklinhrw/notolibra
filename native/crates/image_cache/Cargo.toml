@@ -1,0 +1,28 @@
+[package]
+name = "image_cache"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "UI-free image infrastructure shared by the Artboard, Library, Drawing, PDF and EPUB panes: decoding, mip levels, tiled levels, a byte-budgeted cache with background decoders, and disk thumbnails"
+
+[dependencies]
+log.workspace = true
+# Decoding where ImageIO isn't available, and in tests' procedural images
+# (MIT/Apache-2.0; already gpui's decoder with these formats).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# Thumbnail cache keys (MIT/Apache-2.0; already in the tree).
+sha2 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# ImageIO and CoreGraphics: decoding at the size needed (JPEG's DCT scaling),
+# EXIF orientation, colour management to sRGB, PNG/JPEG encoding
+# (MIT/Apache-2.0 bindings; already gpui's).
+core-foundation = "0.10"
+core-graphics = "0.24"
+foreign-types = "0.5"
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSString"] }
+block2 = "0.6"
+
+[dev-dependencies]
+tempfile = "3"

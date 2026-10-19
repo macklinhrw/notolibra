@@ -1,0 +1,28 @@
+[package]
+name = "note_model"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Pure note logic for the native editor: folding, bullet focus, tables, callouts and completion matching"
+
+[dependencies]
+markdown = { path = "../markdown" }
+# Unicode general categories for tag characters (`\p{L}\p{M}\p{N}\p{S}`).
+regex = "1"
+# Search's substring scan over folded block text (MIT/Unlicense; already regex's).
+memchr = "2"
+# Canonical decomposition, so the collator compares base letters.
+unicode-normalization = "0.1"
+# Drawing headers (`drawingSummary`).
+serde_json = "1"
+# Lookarounds and backreferences in the regular expressions ported from
+# chrono-node and the reminder syntax (MIT).
+fancy-regex = "0.19"
+# The system time zone for reminders' local times (MIT/Apache-2.0).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+# Reads the zstd-compressed golden corpora (pure Rust, MIT).
+ruzstd = "0.8"
+# Parity tests: `map_pos` against editor_core's port of CodeMirror's ChangeSet.
+editor_core = { path = "../editor_core" }
