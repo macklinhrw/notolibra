@@ -1,0 +1,20 @@
+[package]
+name = "piano"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The Piano applet's model and MIDI input, without gpui (native/README.md,
+# Piano applet): MIDI messages, held keys and the pedal, recording a note
+# list and its plain-text form, chord names and the keyboard's layout
+# (`src/piano/model.ts`, `session.ts`), and CoreMIDI input with hot-plug.
+
+[dependencies]
+log.workspace = true
+regex = "1"
+chrono = "0.4"
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# CoreMIDI (MIT; with coremidi-sys and core-foundation, MIT/Apache-2.0).
+coremidi = "0.9"

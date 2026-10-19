@@ -1,0 +1,32 @@
+[package]
+name = "feeds"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The Feeds applet's model, without gpui (native/README.md, Feeds applet):
+# parsing RSS, Atom, RDF and JSON Feed, OPML and feed discovery
+# (`src/feeds/parse.ts`), the Subscriptions note (`subscriptions.ts`), the
+# built-in directory (`directory.ts`), sanitizing articles and saving them as
+# Markdown notes (`article.ts`: DOMPurify's rules and Turndown 7.2.4, ported),
+# and the feed service (`electron/feeds.ts`): fetching, the cache, marks.
+
+[dependencies]
+log.workspace = true
+# XML events for feeds and OPML (MIT; already in the tree through gpui).
+quick-xml = "0.41"
+# Article HTML into a DOM, as DOMParser parses it (MIT/Apache-2.0; the
+# versions already in the tree).
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+# WHATWG URLs, as `new URL` resolves them (MIT/Apache-2.0).
+url = "2"
+regex = "1"
+# Decoding the charset a feed declares, as TextDecoder does (MIT/Apache-2.0).
+encoding_rs = "0.8"
+# Fetching (MIT/Apache-2.0, rustls; the app's client).
+ureq = "3.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+chrono = "0.4"

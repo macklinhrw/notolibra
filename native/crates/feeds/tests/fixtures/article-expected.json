@@ -1,0 +1,87 @@
+[
+  {
+    "name": "local-blog-post-1",
+    "sanitized": "<p>First <strong>bold</strong> with <a href=\"http://127.0.0.1:8123/about\" rel=\"noreferrer noopener\">a link</a>.</p><img src=\"http://127.0.0.1:8123/img.png\" alt=\"Pixel\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"><p>Styled</p>",
+    "markdown": "First **bold** with [a link](http://127.0.0.1:8123/about).\n\n![Pixel](http://127.0.0.1:8123/img.png)\n\nStyled"
+  },
+  {
+    "name": "lists",
+    "sanitized": "<ul>\n  <li>One</li>\n  <li>Two\n    <ul><li>Deep <em>one</em></li><li>Deep two</li></ul>\n  </li>\n  <li><p>Loose</p><p>item</p></li>\n</ul>\n<ol start=\"4\"><li>four</li><li>five</li></ol><ol><li>a</li></ol>",
+    "markdown": "-   One\n-   Two\n    -   Deep *one*\n    -   Deep two\n-   Loose\n    \n    item\n    \n\n4.  four\n5.  five\n\n1.  a"
+  },
+  {
+    "name": "code",
+    "sanitized": "<p>Use <code>a`b</code>, <code>``</code> and <code> spaced </code>.</p><pre><code>const a = 1;\n```\nnested fence\n</code></pre><pre>plain pre\n  indented</pre><p><kbd>Cmd</kbd> + <tt>T</tt></p>",
+    "markdown": "Use ``a`b``, ` `` ` and `spaced` .\n\n````\nconst a = 1;\n```\nnested fence\n````\n\nplain pre\n  indented\n\nCmd + T"
+  },
+  {
+    "name": "quotes-rules-headings",
+    "sanitized": "<h1>Big <em>title</em></h1><h3>Small</h3><blockquote><p>Quoted</p><blockquote><p>Inner</p></blockquote><p>Last</p></blockquote><hr><h6>Tiny</h6>",
+    "markdown": "# Big *title*\n\n### Small\n\n> Quoted\n> \n> > Inner\n> \n> Last\n\n---\n\n###### Tiny"
+  },
+  {
+    "name": "figures-images",
+    "sanitized": "<figure><img src=\"https://cdn.example.com/posts/pic.jpg\" alt=\"A [bracket] *star*\" title=\"Say \\\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"><figcaption>  The   caption\n with lines </figcaption></figure><p><img alt=\"data\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"><img alt=\"js\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"><img alt=\"no src\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"><img src=\"https://other.example/a%20b.png\" alt=\"space\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"></p><picture><img src=\"https://cdn.example.com/x.png\" alt=\"pic\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"></picture>",
+    "markdown": "![A \\[bracket\\] \\*star\\*](https://cdn.example.com/posts/pic.jpg \"Say \\\")\n*The caption with lines*\n\n![space](https://other.example/a%20b.png)\n\n![pic](https://cdn.example.com/x.png)"
+  },
+  {
+    "name": "links",
+    "sanitized": "<p><a href=\"https://example.com/up\" rel=\"noreferrer noopener\">up</a> <a href=\"https://example.com/dir/page#frag\" rel=\"noreferrer noopener\">frag</a> <a href=\"mailto:me@example.com\" rel=\"noreferrer noopener\">mail</a> <a rel=\"noreferrer noopener\">js</a> <a rel=\"noreferrer noopener\">nohref</a> <a href=\"https://x.example/(paren)\" title=\"T\n  two\" rel=\"noreferrer noopener\">paren</a> <a href=\"https://example.com/dir/page\" rel=\"noreferrer noopener\">empty</a> <a href=\"https://example.com/a\" rel=\"noreferrer noopener\"><strong>bold link</strong></a></p>",
+    "markdown": "[up](https://example.com/up) [frag](https://example.com/dir/page#frag) [mail](mailto:me@example.com) js nohref [paren](https://x.example/\\(paren\\) \"T\ntwo\") [empty](https://example.com/dir/page) [**bold link**](https://example.com/a)"
+  },
+  {
+    "name": "escapes",
+    "sanitized": "<p>1. Not a list</p><p>- not a bullet</p><p>+ plus</p><p># not heading</p><p>=== equals</p><p>&gt; not quote</p><p>~~~ tildes</p><p>Under_score and *star* and [brackets] and back\\slash and `tick`</p><p>2024. A year</p>",
+    "markdown": "1\\. Not a list\n\n\\- not a bullet\n\n\\+ plus\n\n\\# not heading\n\n\\=== equals\n\n\\> not quote\n\n\\~~~ tildes\n\nUnder\\_score and \\*star\\* and \\[brackets\\] and back\\\\slash and \\`tick\\`\n\n2024\\. A year"
+  },
+  {
+    "name": "whitespace",
+    "sanitized": "<div>\n  <p>  Leading   and   trailing  </p>\n  <p>a<span> b </span>c</p><p>word<em> spaced </em>word</p><p>x <strong> </strong> y</p><p>non&nbsp;breaking&nbsp; space</p><p>line<br>break<br><br>double</p>\n</div>",
+    "markdown": "Leading and trailing\n\na b c\n\nword *spaced* word\n\nx y\n\nnon breaking  space\n\nline  \nbreak  \n  \ndouble"
+  },
+  {
+    "name": "removed",
+    "sanitized": "<p>Kept</p>Form  Go <option>Opt</option> Area &lt;b&gt;Object text<template><p>Template</p></template>Custom <b>element</b>",
+    "markdown": "Kept\n\nForm Go Opt Area <b>Object textCustom **element**"
+  },
+  {
+    "name": "tables",
+    "sanitized": "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td><em>2</em></td></tr><tr><td colspan=\"2\">wide</td></tr></tbody></table><p>After</p>",
+    "markdown": "A\n\nB\n\n1\n\n*2*\n\nwide\n\nAfter"
+  },
+  {
+    "name": "inline-mix",
+    "sanitized": "<p>H<sub>2</sub>O and E=mc<sup>2</sup>, <del>old</del> <ins>new</ins> <u>under</u> <mark>marked</mark> <small>small</small> <abbr title=\"x\">abbr</abbr> <q>quote</q> <cite>cite</cite></p><p><b>B<i>I</i></b><i></i><em>  </em></p>",
+    "markdown": "H2O and E=mc2, old new under marked small abbr quote cite\n\n**B*I***"
+  },
+  {
+    "name": "nested-blocks-in-li",
+    "sanitized": "<ul><li><h4>Head</h4><pre><code>code\n</code></pre></li><li>text<blockquote><p>q</p></blockquote></li></ul>",
+    "markdown": "-   #### Head\n    \n    ```\n    code\n    ```\n    \n-   text\n    \n    > q"
+  },
+  {
+    "name": "unicode-and-entities",
+    "sanitized": "<p>Café — “quoted” &amp; &lt;tag&gt; 😀 日本語 <span>&nbsp;</span>end</p>",
+    "markdown": "Café — “quoted” & <tag> 😀 日本語  end"
+  },
+  {
+    "name": "malformed",
+    "sanitized": "<p>Unclosed <b>bold <i>both</i></b></p><p><b><i>Next</i></b><i> after</i></p><div><p>in div</p><div>nested</div><p></p></div><li>stray item</li>stray cell",
+    "markdown": "Unclosed **bold *both***\n\n***Next*** *after*\n\nin div\n\nnested\n\n-   stray item\nstray cell"
+  },
+  {
+    "name": "substack-like",
+    "sanitized": "<div><figure><a href=\"https://substackcdn.com/image/fetch/x.jpeg\" rel=\"noreferrer noopener\"><div><picture><img src=\"https://substackcdn.com/x.jpeg\" alt=\"\" title=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" decoding=\"async\"></picture></div></a><figcaption>Photo by someone</figcaption></figure></div><p>Body text with a <a href=\"https://writer.substack.com/p/other\" rel=\"noreferrer noopener\">link</a>.</p><div>Subscribe</div>",
+    "markdown": "[\n\n![](https://substackcdn.com/x.jpeg)\n\n](https://substackcdn.com/image/fetch/x.jpeg)\n*Photo by someone*\n\nBody text with a [link](https://writer.substack.com/p/other).\n\nSubscribe"
+  },
+  {
+    "name": "empty-after-sanitize",
+    "sanitized": "",
+    "markdown": null
+  },
+  {
+    "name": "text-only",
+    "sanitized": "Just text, no tags, with <em>one</em> emphasis",
+    "markdown": "Just text, no tags, with *one* emphasis"
+  }
+]

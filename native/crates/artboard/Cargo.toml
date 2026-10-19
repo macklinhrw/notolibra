@@ -1,0 +1,21 @@
+[package]
+name = "artboard"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Artboard applet without gpui: the board note's format, items, geometry, layouts, snapping, undo, the action registry and the editor's gestures"
+
+[dependencies]
+# JSON read and written exactly as JavaScript does, so boards round-trip byte for byte with the Electron app.
+canvas_core = { path = "../canvas_core" }
+# The format's patterns (`isArtboard`, the fenced block, Markdown escaping).
+regex = "1"
+# Freehand points packed as base64 (`encodePoints`).
+base64 = "0.22"
+# Canonical decomposition, so names compare by base letters (`Intl.Collator`'s base sensitivity).
+unicode-normalization = "0.1"
+# Per-device preferences, saved by the host.
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,0 +1,23 @@
+[package]
+name = "drawing"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Drawing applet's model without UI: the Markdown file format shared with the Electron app, shapes, geometry, arrows, snapping, paint, text layout, the headless editor, SVG export and embed previews"
+
+[dependencies]
+canvas_core = { path = "../canvas_core" }
+markdown = { path = "../markdown" }
+live_preview = { path = "../live_preview" }
+note_model = { path = "../note_model" }
+math = { path = "../math" }
+# Preview revisions are the drawing file's SHA-256, as in the Electron app.
+sha2 = "0.10"
+# Compact ink (`b64:` points).
+base64 = "0.22"
+# The format's patterns (`frontmatterPattern`, the fenced block, wiki links in text).
+regex = "1"
+
+[dev-dependencies]
+# Reads the zstd-compressed Electron corpus (pure Rust, MIT).
+ruzstd = "0.8"

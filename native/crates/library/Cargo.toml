@@ -1,0 +1,23 @@
+[package]
+name = "library"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Library applet without gpui: the library note's format, items, folders, smart folders, search, filters, sorting, grid layouts, palettes, the controller with undo, the viewer's zoom model, adding files and importing Eagle libraries"
+
+[dependencies]
+# JSON read and written exactly as JavaScript does, so libraries round-trip byte for byte with the Electron app.
+canvas_core = { path = "../canvas_core" }
+# The format's patterns (`isLibrary`, the fenced block, Markdown escaping) and smart-folder `regex` rules.
+regex = "1"
+# Accent-insensitive search (`normalize('NFKD')` without marks).
+unicode-normalization = "0.1"
+# Local midnight for smart-folder date rules (`setHours(0, 0, 0, 0)`).
+chrono = "0.4"
+# Random item, folder and tag-group ids (`newId`).
+getrandom = "0.3"
+# The view and viewer preferences the host saves per device.
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
