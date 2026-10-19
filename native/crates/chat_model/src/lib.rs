@@ -1,0 +1,29 @@
+//! The native Chat applet's model (docs/native-chat.md, D5 and D6).
+//!
+//! - [`types`]: the chat record, field for field the thread Electron stores
+//!   (`src/shared/chat.ts`, `electron/chat-schema.ts`), so imported chats are
+//!   lossless.
+//! - [`context`], [`note`], [`lifecycle`], [`instructions`]: ports of the pure
+//!   Electron rules (`src/shared/chat-*.ts`), tested with their expected
+//!   strings.
+//! - [`events`]: what provider drivers report, provider-neutral.
+//! - [`journal`]: the store's change records, applied here so the store and
+//!   the engine agree on their meaning.
+//! - [`engine`]: `ChatEngine`, the synchronous state machine that decides
+//!   (commands and events in; view changes and effects out).
+//!
+//! Nothing here touches files, processes, clocks or gpui.
+
+pub mod context;
+pub mod engine;
+pub mod events;
+pub mod instructions;
+pub mod journal;
+pub mod lifecycle;
+pub mod note;
+pub mod types;
+
+pub use engine::*;
+pub use events::*;
+pub use journal::JournalEntry;
+pub use types::*;

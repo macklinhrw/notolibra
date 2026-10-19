@@ -1,0 +1,369 @@
+//! Engine scenarios with a fake clock and recorded events (D12): each
+//! Electron rule as a test, and the journal checked against the engine's own
+//! state after every scenario.
+
+use super::*;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+struct FakeClock(Arc<AtomicI64>);
+
+impl Clock for FakeClock {
+    fn now(&self) -> Millis {
+        self.0.fetch_add(1, Ordering::SeqCst)
+    }
+}
+
+struct Harness {
+    engine: ChatEngine,
+    /// The stored record, rebuilt from the journal the engine emitted.
+    stored: HashMap<ThreadId, ThreadRecord>,
+    effects: Vec<Effect>,
+    changes: Vec<ThreadChange>,
+    error: Option<String>,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let clock = Arc::new(AtomicI64::new(1_000_000));
+        Harness { engine: ChatEngine::new(EngineConfig::new("/vault"), Box::new(FakeClock(clock))), stored: HashMap::new(), effects: Vec::new(), changes: Vec::new(), error: None }
+    }
+
+    fn take(&mut self, outcome: Outcome) {
+        for effect in &outcome.effects {
+            if let Effect::Journal { thread, entries, .. } = effect {
+                let record = self.stored.entry(thread.clone()).or_insert_with(|| {
+                    // The host writes a snapshot of the record as it was before this batch.
+                    let mut base = self.engine.snapshot(thread).unwrap();
+                    base.messages.clear();
+                    base.activities.clear();
+                    base.turns.clear();
+                    base
+                });
+                for entry in crate::journal::coalesce(entries.clone()) {
+                    crate::journal::apply(record, &entry);
+                }
+            }
+        }
+        self.effects.extend(outcome.effects);
+        self.changes.extend(outcome.changes);
+        self.error = outcome.error;
+    }
+
+    fn command(&mut self, command: Command) {
+        let outcome = self.engine.command(command);
+        self.take(outcome);
+    }
+
+    fn ingest(&mut self, thread: &str, events: Vec<RuntimeEvent>) {
+        let generation = self.engine.session(thread).expect("a live session");
+        let outcome = self.engine.ingest(thread, generation, events);
+        self.take(outcome);
+    }
+
+    fn complete(&mut self, id: EffectId, result: EffectResult) {
+        let outcome = self.engine.completed(id, result);
+        self.take(outcome);
+    }
+
+    fn drain(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.effects).into_iter().filter(|e| !matches!(e, Effect::Journal { .. })).collect()
+    }
+
+    fn record(&self, thread: &str) -> &ThreadRecord {
+        &self.engine.thread(thread).unwrap().record
+    }
+
+    /// The journal replays to the engine's record (bar `updatedAt` races, which the meta carries).
+    fn check_journal(&self, thread: &str) {
+        let stored = &self.stored[thread];
+        let live = self.record(thread);
+        assert_eq!(stored.messages, live.messages, "messages");
+        assert_eq!(stored.activities, live.activities, "activities");
+        assert_eq!(stored.turns, live.turns, "turns");
+        assert_eq!(stored.meta, live.meta, "meta");
+    }
+
+    fn start(&mut self, id: &str) {
+        self.command(Command::Create { id: id.into(), settings: SettingsPatch::default() });
+    }
+
+    /// Sends and starts the session; returns the turn effect's id.
+    fn send(&mut self, thread: &str, client: &str, text: &str) -> EffectId {
+        self.command(Command::Send { thread: thread.into(), client_id: client.into(), text: text.into(), context: Vec::new(), workspace: None });
+        let mut turn = None;
+        for effect in self.drain() {
+            match effect {
+                Effect::StartSession { id, .. } => self.complete(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: format!("pt-{thread}"), resumed: false, model: None }))),
+                Effect::Provider { call: ProviderCall::SendTurn(_), id, .. } => turn = Some(id),
+                _ => {}
+            }
+        }
+        turn.expect("a turn was sent")
+    }
+}
+
+fn assistant(id: &str, text: Option<&str>) -> RuntimeItem {
+    let mut item = RuntimeItem::new(id, None, ActivityStatus::Completed, "Assistant message");
+    item.text = text.map(str::to_owned);
+    item
+}
+
+fn reply(h: &mut Harness, thread: &str, turn: &str, words: &[&str]) {
+    h.ingest(thread, vec![RuntimeEvent::TurnStarted { turn: turn.into() }, RuntimeEvent::Item { phase: Phase::Started, turn: turn.into(), item: assistant("m1", Some("")) }]);
+    for word in words {
+        h.ingest(thread, vec![RuntimeEvent::Delta { turn: turn.into(), item: "m1".into(), stream: DeltaStream::AssistantText, text: (*word).into() }]);
+    }
+    let full: String = words.concat();
+    h.ingest(thread, vec![
+        RuntimeEvent::Item { phase: Phase::Completed, turn: turn.into(), item: assistant("m1", Some(&full)) },
+        RuntimeEvent::TurnCompleted { turn: turn.into(), state: TurnState::Completed, error: None, anchor: None },
+    ]);
+}
+
+#[test]
+fn a_send_streams_a_reply_and_writes_the_note() {
+    let mut h = Harness::new();
+    h.start("t");
+    // Nothing is stored before the first message.
+    assert!(h.effects.is_empty());
+    let turn = h.send("t", "u1", "Hello [Garden](brain-context://v1/note/note_a)");
+    assert_eq!(h.record("t").meta.title, "Hello Garden");
+    assert_eq!(h.record("t").meta.status, ThreadStatus::Starting);
+    assert_eq!(h.record("t").meta.provider_thread_id.as_deref(), Some("pt-t"));
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    assert_eq!(h.record("t").meta.status, ThreadStatus::Running);
+    assert_eq!(h.record("t").messages[0].turn_id.as_deref(), Some("turn-1"));
+    reply(&mut h, "t", "turn-1", &["Hi ", "there", "."]);
+    let record = h.record("t");
+    assert_eq!(record.meta.status, ThreadStatus::Idle);
+    assert_eq!(record.messages[1].text, "Hi there.");
+    assert_eq!(record.messages[1].streaming, Some(false));
+    assert_eq!(record.turns[0].state, TurnState::Completed);
+    assert!(h.changes.iter().any(|c| matches!(c, ThreadChange::Delta { message, .. } if message == "assistant:m1")));
+    let notes: Vec<_> = h.drain().into_iter().filter(|e| matches!(e, Effect::WriteNote { .. })).collect();
+    assert_eq!(notes.len(), 1);
+    h.check_journal("t");
+}
+
+#[test]
+fn the_turn_text_carries_the_projection_and_the_reminder() {
+    let mut h = Harness::new();
+    h.start("t");
+    let record: ContextRecord = serde_json::from_value(serde_json::json!({ "kind": "note", "id": "note_a", "path": "Ideas/Garden.md", "title": "Garden" })).unwrap();
+    h.command(Command::Send { thread: "t".into(), client_id: "u1".into(), text: "See [Garden](brain-context://v1/note/note_a)".into(), context: vec![record], workspace: Some("open tabs: none".into()) });
+    let text = h.effects.iter().find_map(|e| match e {
+        Effect::Provider { call: ProviderCall::SendTurn(input), .. } => Some(input.text.clone()),
+        _ => None,
+    });
+    let text = text.unwrap();
+    assert!(text.starts_with("See [Note: Garden; ref=note_a]\n\n<vault_context version=\"1\">"), "{text}");
+    assert!(text.ends_with(&format!("<workspace_state>\nopen tabs: none\n</workspace_state>\n\n{}", instructions::REPLY_FORMAT)));
+}
+
+#[test]
+fn sending_twice_with_one_client_id_posts_once_and_a_busy_chat_refuses() {
+    let mut h = Harness::new();
+    h.start("t");
+    h.send("t", "u1", "One");
+    h.command(Command::Send { thread: "t".into(), client_id: "u1".into(), text: "One".into(), context: Vec::new(), workspace: None });
+    assert!(h.drain().is_empty());
+    assert!(h.error.is_none());
+    h.command(Command::Send { thread: "t".into(), client_id: "u2".into(), text: "Two".into(), context: Vec::new(), workspace: None });
+    assert_eq!(h.error.as_deref(), Some("Codex is still replying. Stop it or wait before sending another message."));
+    assert_eq!(h.record("t").messages.len(), 1);
+}
+
+#[test]
+fn approvals_wait_on_the_user_and_clear_with_the_turn() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "RUN COMMAND");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::Organize { thread: "t".into(), action: OrganizeAction::Settle });
+    let mut request = PendingRequest::new("r1", "turn-1", ApprovalKind::Command);
+    request.command = Some("ls Ideas".into());
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::RequestOpened(request)]);
+    let state = h.engine.thread("t").unwrap();
+    assert_eq!(state.approvals.len(), 1);
+    assert_eq!(state.approvals[0].offered(), [ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::Accept]);
+    // A request waiting on you wakes a settled chat.
+    assert_eq!(state.record.meta.lifecycle.settled, None);
+    assert!(state.summary().waiting);
+    h.drain();
+    h.command(Command::Respond { thread: "t".into(), request: "r1".into(), decision: ApprovalDecision::Accept, answers: None });
+    assert!(matches!(&h.drain()[..], [Effect::Provider { call: ProviderCall::Respond { decision: ApprovalDecision::Accept, .. }, .. }]));
+    h.ingest("t", vec![RuntimeEvent::RequestResolved { request: "r1".into(), decision: ApprovalDecision::Accept }]);
+    assert!(h.engine.thread("t").unwrap().approvals.is_empty());
+    let mut again = PendingRequest::new("r2", "turn-1", ApprovalKind::FileChange);
+    again.choices = Some(vec![ApprovalDecision::Decline, ApprovalDecision::Accept]);
+    h.ingest("t", vec![RuntimeEvent::RequestOpened(again), RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    assert!(h.engine.thread("t").unwrap().approvals.is_empty());
+    h.check_journal("t");
+}
+
+#[test]
+fn stop_interrupts_a_live_session_or_recovers_without_one() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "SLOW");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::Interrupt { thread: "t".into() });
+    assert!(matches!(&h.drain()[..], [Effect::Provider { call: ProviderCall::Interrupt, .. }]));
+    // The session went away with the turn still running: Stop recovers the chat.
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::Delta { turn: "turn-1".into(), item: "m".into(), stream: DeltaStream::AssistantText, text: ". . ".into() }]);
+    let generation = h.engine.session("t").unwrap();
+    h.command(Command::Unload { thread: "t".into() });
+    assert!(h.engine.thread("t").is_some(), "a running chat stays loaded");
+    h.engine.sessions.remove("t");
+    h.command(Command::Interrupt { thread: "t".into() });
+    let record = h.record("t");
+    assert_eq!(record.meta.status, ThreadStatus::Idle);
+    assert_eq!(record.turns[0].state, TurnState::Interrupted);
+    assert_eq!(record.messages[1].streaming, Some(false));
+    // Late events from the old session are ignored.
+    let outcome = h.engine.ingest("t", generation, vec![RuntimeEvent::TurnStarted { turn: "turn-9".into() }]);
+    assert!(outcome.changes.is_empty());
+    h.check_journal("t");
+}
+
+#[test]
+fn a_lost_resume_is_noted_and_an_exit_fails_the_running_turn() {
+    let mut h = Harness::new();
+    let mut record = {
+        h.start("seed");
+        h.send("seed", "u0", "Hi");
+        h.engine.snapshot("seed").unwrap()
+    };
+    record.meta.id = "old".into();
+    record.meta.status = ThreadStatus::Running;
+    record.turns.push(ChatTurn { id: "turn-0".into(), started_at: 1, completed_at: None, state: TurnState::Running, error: None, kind: None, anchor: None });
+    record.meta.note = Some(ChatNote { path: "Conversations/x.md".into(), through: 0 });
+    h.stored.insert("old".into(), record.clone());
+    h.command(Command::Insert(Box::new(record)));
+    // Restored from disk: a running turn is interrupted.
+    assert_eq!(h.record("old").turns[0].state, TurnState::Interrupted);
+    h.command(Command::Send { thread: "old".into(), client_id: "u1".into(), text: "Again".into(), context: Vec::new(), workspace: None });
+    let effects = h.drain();
+    let (start, spec) = effects.iter().find_map(|e| match e {
+        Effect::StartSession { id, spec, .. } => Some((*id, spec.clone())),
+        _ => None,
+    }).unwrap();
+    assert_eq!(spec.resume.as_deref(), Some("pt-seed"));
+    h.complete(start, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt-new".into(), resumed: false, model: None })));
+    let notice = h.record("old").activities.iter().find(|a| a.kind == ActivityKind::Notice).unwrap();
+    assert!(notice.title.starts_with("Codex could not restore this conversation’s history"));
+    let turn = effects.iter().find_map(|e| match e {
+        Effect::Provider { call: ProviderCall::SendTurn(_), id, .. } => Some(*id),
+        _ => None,
+    }).unwrap();
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("old", vec![RuntimeEvent::Exited { message: "Codex exited (code 1)".into() }]);
+    let record = h.record("old");
+    assert_eq!(record.meta.status, ThreadStatus::Error);
+    assert_eq!(record.turns.last().unwrap().state, TurnState::Failed);
+    assert_eq!(record.activities.last().unwrap().title, "Codex exited (code 1)");
+    assert!(h.engine.session("old").is_none());
+    h.check_journal("old");
+}
+
+#[test]
+fn idle_sessions_beyond_three_retire_least_recent_first() {
+    let mut h = Harness::new();
+    for (i, id) in ["a", "b", "c", "d"].iter().enumerate() {
+        h.start(id);
+        let turn = h.send(id, &format!("u{i}"), "Hi");
+        h.complete(turn, EffectResult::Turn(Ok(format!("turn-{id}"))));
+        if *id != "d" {
+            h.ingest(id, vec![RuntimeEvent::TurnCompleted { turn: format!("turn-{id}"), state: TurnState::Completed, error: None, anchor: None }]);
+        }
+    }
+    let live: Vec<bool> = ["a", "b", "c", "d"].iter().map(|id| h.engine.session(id).is_some()).collect();
+    assert_eq!(live, [false, true, true, true]);
+}
+
+#[test]
+fn a_failed_start_fails_the_chat_once() {
+    let mut h = Harness::new();
+    h.start("t");
+    h.command(Command::Send { thread: "t".into(), client_id: "u1".into(), text: "Hi".into(), context: Vec::new(), workspace: None });
+    let effects = h.drain();
+    for effect in effects {
+        match effect {
+            Effect::StartSession { id, .. } => h.complete(id, EffectResult::Started(Err("Install the Codex CLI.".into()))),
+            Effect::Provider { id, .. } => h.complete(id, EffectResult::Cancelled),
+            _ => {}
+        }
+    }
+    let record = h.record("t");
+    assert_eq!(record.meta.status, ThreadStatus::Error);
+    assert_eq!(record.activities.iter().filter(|a| a.kind == ActivityKind::Error).count(), 1);
+    h.check_journal("t");
+}
+
+#[test]
+fn compaction_runs_as_a_turn_and_learns_what_it_left() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "Hi");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    reply(&mut h, "t", "turn-1", &["Hello"]);
+    h.ingest("t", vec![RuntimeEvent::Usage { used: 180_000, max: Some(200_000), total: None }]);
+    h.command(Command::Compact { thread: "t".into() });
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::Provider { call: ProviderCall::Compact, .. })));
+    let item = |status| RuntimeItem::new("c1", Some(ActivityKind::Compaction), status, "Context compacted");
+    h.ingest("t", vec![
+        RuntimeEvent::TurnStarted { turn: "turn-2".into() },
+        RuntimeEvent::Item { phase: Phase::Started, turn: "turn-2".into(), item: item(ActivityStatus::Running) },
+        RuntimeEvent::Item { phase: Phase::Completed, turn: "turn-2".into(), item: item(ActivityStatus::Completed) },
+        RuntimeEvent::Usage { used: 42_000, max: None, total: None },
+        RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None },
+    ]);
+    let record = h.record("t");
+    assert_eq!(record.turns[1].kind, Some(TurnKind::Compaction));
+    let compaction = record.activities.iter().find(|a| a.kind == ActivityKind::Compaction).unwrap();
+    assert_eq!(compaction.title, "Context compacted 180k → 42k tokens");
+    assert_eq!(record.meta.usage.as_ref().unwrap().max, Some(200_000));
+    h.check_journal("t");
+}
+
+#[test]
+fn notes_write_one_at_a_time_and_again_after() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "Hi");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    reply(&mut h, "t", "turn-1", &["One"]);
+    let first = h.drain().into_iter().find_map(|e| match e {
+        Effect::WriteNote { id, .. } => Some(id),
+        _ => None,
+    }).unwrap();
+    // A second turn ends while the first write runs: it writes again after.
+    h.engine.sessions.get_mut("t").unwrap();
+    h.command(Command::Send { thread: "t".into(), client_id: "u2".into(), text: "More".into(), context: Vec::new(), workspace: None });
+    let turn = h.drain().into_iter().find_map(|e| match e {
+        Effect::Provider { call: ProviderCall::SendTurn(_), id, .. } => Some(id),
+        _ => None,
+    }).unwrap();
+    h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    assert!(!h.drain().iter().any(|e| matches!(e, Effect::WriteNote { .. })));
+    h.complete(first, EffectResult::Note(Ok(ChatNote { path: "Conversations/2026 Hi.md".into(), through: 5 })));
+    assert_eq!(h.record("t").meta.note.as_ref().unwrap().path, "Conversations/2026 Hi.md");
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::WriteNote { .. })));
+    h.check_journal("t");
+}
+
+#[test]
+fn the_provider_is_fixed_after_the_first_message() {
+    let mut h = Harness::new();
+    h.start("t");
+    h.command(Command::Configure { thread: "t".into(), patch: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } });
+    assert!(h.error.is_none());
+    h.command(Command::Configure { thread: "t".into(), patch: SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("gpt".into())), ..Default::default() } });
+    h.send("t", "u1", "Hi");
+    h.command(Command::Configure { thread: "t".into(), patch: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } });
+    assert_eq!(h.error.as_deref(), Some("This chat uses Codex. Start a new chat to use Claude."));
+    h.command(Command::Configure { thread: "t".into(), patch: SettingsPatch { mode: Some(RuntimeMode::FullAccess), effort: Some(Some("high".into())), ..Default::default() } });
+    let settings = &h.record("t").meta.settings;
+    assert_eq!((settings.mode, settings.model.as_deref(), settings.effort.as_deref()), (RuntimeMode::FullAccess, Some("gpt"), Some("high")));
+}

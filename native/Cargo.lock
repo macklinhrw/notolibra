@@ -1157,6 +1157,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "chat_model"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "chat_runtime"
+version = "0.1.0"
+dependencies = [
+ "chat_model",
+ "chat_store",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "chat_store"
+version = "0.1.0"
+dependencies = [
+ "chat_model",
+ "chrono",
+ "log",
+ "note_model",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,12 @@
+[package]
+name = "chat_model"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The native Chat applet's model: Electron-compatible records, pure rules, the conversation-note text and the ChatEngine state machine. No gpui, no IO."
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

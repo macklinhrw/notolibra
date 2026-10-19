@@ -1,6 +1,11 @@
 # Native chat: architecture plan
 
-Status: **plan for review, October 19, 2026.** Nothing here is implemented. It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
+Status: **accepted, October 19, 2026; M0 and M1 in progress** (see [Status](#status)). It ports the Electron Chat applet ([AI chat](ai-chat.md)) to the native app ([native/README.md](../native/README.md), [Native editor](native-editor.md)). Macklin asked for "a lot of effort into optimizing and making good long term architecture decisions for this one". Every major choice below has a decision record with the options, the evidence and the reason. The numbers were measured on this Mac on October 19; the method is given with each.
+
+**Macklin's decisions (October 19, 2026; [product-design.md](product-design.md), "Native chat decisions")** supersede the plan where they differ, and the text below has been updated to match:
+1. **Rust only.** Rust speaks `codex app-server` JSON-RPC and the `claude` CLI's stream-json and control protocol directly. No Node, no sidecar, no ACP.
+2. **Local logins only.** The locally installed `claude` and `codex` with their own logins; no API-key sign-in.
+3. **One-time Electron import.** Electron's chats are imported once and the Electron app will be retired. The lease, the Electron patch, two-app races and the compatibility sidecars are gone. The native store is free to improve on Electron's format (crash safety, append-friendly writes, fast open), but it reads Electron's files losslessly, and the import is idempotent and never writes Electron's files.
 
 ## Summary of decisions
 
@@ -10,24 +15,18 @@ Status: **plan for review, October 19, 2026.** Nothing here is implemented. It p
    - **App tools:** served in-process to both. Codex receives them as dynamic tools; Claude reaches them as an SDK MCP server tunnelled over the same pipe (verified live).
    - **ACP:** both maintained ACP adapters run on Node, and ACP loses rewind, fork at a point, rate limits and in-process tools. An ACP driver stays possible later for other agents.
 2. **A UI-free chat core decides; the app executes** ([D6](#d6-the-chat-engine-a-functional-core)). `ChatEngine` is a synchronous state machine: commands and provider events go in, thread changes and effects come out. It ports `ChatService` and is tested without gpui, processes or a clock.
-3. **Storage stays compatible with Electron, in both directions** ([D5](#d5-data-model-and-storage)).
-   - **Record:** the same per-thread JSON files, in the same folder, with the same schema, and the same conversation notes in `Conversations/`.
-   - **Native additions:**
-     - A write-ahead journal, so streamed text survives a crash.
-     - A lease, so only one app drives a chat at a time.
-     - Revision checks before every write.
-     - Sidecar files for native-only state, because Electron drops fields it doesn't know.
-   - **Electron change:** a small patch so Electron re-reads a changed file before writing it.
-4. **Threads: no async runtime** ([D7](#d7-threads-executors-and-backpressure)). Each session has a reader, a writer and a stderr thread, as `code_lsp` does. Deltas coalesce per item before they reach the UI, which wakes once per frame. A single persistence thread writes only the latest snapshot.
+3. **A native store, with a one-time import of Electron's chats** ([D5](#d5-data-model-and-storage)).
+   - **Record:** Electron's thread schema, field for field (so imported chats are lossless and conversation notes identical), in the native app's support folder: a snapshot per chat plus an append-only journal.
+   - **Crash safety:** journal lines are appended as a reply streams and fsynced at item and turn ends; snapshots are written atomically and only when the journal grows, so a long chat isn't rewritten every turn.
+   - **Import:** Electron's folder is read, never written; a ledger makes it idempotent.
+4. **Threads: no async runtime** ([D7](#d7-threads-executors-and-backpressure)). Each session has a reader, a writer and a stderr thread, as `code_lsp` does. Deltas coalesce per item before they reach the UI, which wakes once per frame. A single persistence thread appends the journal and writes snapshots.
 5. **Messages are drawn by our own read-only Markdown element** ([D8](#d8-rendering-messages)). It is built from the note editor's Lezer parser, Reading-view rules and line layout, so chat and notes share one meaning of Markdown. A streaming reply reparses only from its last top-level block (about 1 µs per token, measured) and reshapes only changed lines.
 6. **One virtualized gpui `list` per chat, with derived rows** ([D9](#d9-timeline-virtualization-and-rows)). Rows are estimated until measured and cached by width. Folds, diffs, terminals and images are created only when they are shown. `measure_all` is never used: it took 1.5 s at 10,000 rows.
 7. **The composer is the note editor in a compact mode** ([D10](#d10-composer)). It has atomic chip widgets that never reveal their source, and it stores Electron's `brain-context://` chip links, so prompt history and stored messages stay interchangeable.
-8. **Crates** ([D11](#d11-crate-boundaries)):
-   - `chat_model`: types, pure rules, the engine and the conversation-note writer.
-   - `chat_store`: files, the journal and leases.
-   - `chat_provider`: the trait, the stdio transport, process handling and the tool host.
-   - `chat_codex` and `chat_claude`: the two drivers.
-   - `chat_fakes`: Rust fake CLIs.
+8. **Crates** ([D11](#d11-crate-boundaries)), merged from the plan's six for one developer:
+   - `chat_model`: types, pure rules, the engine and the conversation-note text. No IO.
+   - `chat_store`: the native store, the journal, `write_atomic`, conversation-note files and the Electron import.
+   - `chat_runtime`: the stdio transport, process handling, the provider drivers (Codex now, Claude in M2), session actors, the service that ties engine, store and sessions together, and the fake CLIs.
    - The gpui code lives in `crates/app/src/chat/`.
 
 ## Sources and revisions read
@@ -161,7 +160,7 @@ So option A needs no runtime of ours. It keeps every Electron feature, and it is
 - services become traits passed in;
 - fibers become owned threads with channels.
 
-This replaces the TypeScript sidecar recommended by the unconfirmed cross-platform proposal. That is open question 1 for Macklin.
+This replaces the TypeScript sidecar recommended by the cross-platform proposal; Macklin confirmed it on October 19.
 
 ### D2. Codex runtime
 
@@ -286,61 +285,31 @@ As in Electron, terminal and code reach the agent as chips captured at send, not
 
 ### D5. Data model and storage
 
-**What exists.**
-- Electron keeps each chat as `~/Library/Application Support/Second Brain/chats/<sha256(vault root) hex, first 16>/<thread id>.json`.
-- Each file holds meta, settings, `providerThreadId`, lifecycle, `messages`, `activities` and `turns` (types in `src/shared/chat.ts`).
-- Images live in `images/<thread>/`.
-- The file is rewritten whole, atomically (`.tmp` then rename), debounced 800 ms or immediately at turn ends.
-- There is no schema version. A file that fails to decode is skipped silently, and decoding ignores unknown fields.
-- Drafts, queues, visits, favourites and the chosen defaults are in the renderer's `localStorage`. Drafts and queues are keyed by pane.
-- The conversation note in `Conversations/` is a copy, appended after each turn with a revision check. The JSON record is authoritative (§5 question 2 is still open).
+**What Electron has** (read once by the import).
+- Each chat is `~/Library/Application Support/Second Brain/chats/<sha256(vault root) hex, first 16>/<thread id>.json`, rewritten whole (`.tmp` then rename), debounced 800 ms. It holds meta, settings, `providerThreadId`, lifecycle, `messages`, `activities` and `turns` (types in `src/shared/chat.ts`, schema in `electron/chat-schema.ts`). There is no schema version; a file that fails to decode is skipped.
+- Images live in `images/<thread>/`; `link-migration-backup/` holds notes saved before the October 1 link conversion.
+- Drafts, queues, visits and favourites are in the renderer's `localStorage` (Chromium LevelDB keyed by Electron pane ids); they are device conveniences and are not imported.
 
-**Options**
+**Decision: a native store with Electron's record, a journal, and a one-time import** (Macklin, October 19).
 
-| | Option | For | Against |
-| --- | --- | --- | --- |
-| A | **Share Electron's store live**: same folder, same schema, both apps read and write | Macklin's chats carry over in both directions with no import step. One record and one note per chat. | Both apps can touch one file. Electron keeps threads in memory and never re-reads them. Electron drops fields it doesn't know. |
-| B | One-time import into a native store (for example SQLite) | Free to redesign | Chats diverge after the import; there's no way back to Electron. A second format to maintain. |
-| C | Native SQLite with two-way sync to the JSON | Incremental writes and indexes | Two sources of truth to reconcile. More code than the problem needs: the largest real chat parses in 2 ms. |
-
-**Decision: A, with four native additions and one small Electron patch.**
-
-1. **The record.** `chat_model::ThreadRecord` mirrors Electron's types field for field, with serde names identical. Unknown fields are kept in a flattened map and written back, so the native app never drops Electron's newer fields.
-   - **Text and items:** message text and activity payloads are `Arc`-shared (Zed's lesson #57712), so snapshotting a thread for the writer copies pointers.
-   - **Vault key:** the folder name is `sha256(vault root string)[..16]`, from the *same string form* Electron uses (absolute, no trailing slash). Each file's `vault` field must match it exactly.
-   - **Native-only state** lives in sidecar files whose names don't end in `.json`, so Electron's index (`name.endsWith('.json')`, `chat-service.ts:176`) never sees them: `<id>.native` holds per-thread drafts, the queue and the scroll position; `<id>.journal` and `<id>.lease` are described below.
-2. **Crash safety: write-ahead journal.**
-   - **Appends:** while a turn streams, the persistence thread appends coalesced changes to `<id>.journal` every 250 ms. Each append is a JSON line: a message text suffix, an activity upsert or a turn state. Every item completion is also appended, with an fsync.
-   - **Snapshots:** at each turn end, and at most every 10 s during long turns, the full JSON snapshot is written atomically (temp, fsync, rename) and the journal truncated. At 18.7 MB this costs 27 ms, measured, on the persistence thread.
-   - **Recovery on load:** if a journal exists whose header names the snapshot's current revision, its lines are replayed. If the snapshot changed since (Electron wrote it), the journal is discarded and the newer file wins.
-   - **What's left after recovery:** Electron's `recover()` rule applies, so running turns become "interrupted".
-   - Electron loses up to 800 ms and has no flush on quit (its gap 1). The native app loses at most 250 ms of display text, and nothing that was completed.
-3. **Revisions.** Every load records the file's revision (mtime, length and a fast content hash). Every save checks it first.
-   - If the file changed and this app holds the lease, the save goes ahead, because the other app shouldn't have written it.
-   - Otherwise the file is reloaded, and the reload is merged into the view only if no turn is running.
-   - A watcher (the vault index's `notify` backend, on the store folder) reloads chats changed by the other app.
-4. **Lease.** `<id>.lease` holds `{app, pid, started, heartbeat}`, renewed every 5 s while a session is live.
-   - A chat whose lease belongs to a live process of the *other* app opens read-only, with a notice: "Running in Second Brain (Electron). Open there, or take over".
-   - Take over is allowed when the lease's heartbeat is older than 15 s or its pid is gone.
-5. **Electron patch** (small, in M1).
-   - Electron learns the lease and the revision check: it re-reads a changed file before writing, and refuses to send in a chat leased to the native app.
-   - Until then, the rule is to use one app per chat at a time. Both apps already write notes with revision checks, so a conflicting note write is never lost; it just waits for the next turn.
-
-**Images** stay in `images/<thread>/`, decoded by `image_cache` off the UI thread.
-
-**Device state** (visits, favourites, defaults, the docked list's visibility) lives in the native app's support folder, like workspaces. Electron's `localStorage` copies don't carry over:
-- they are Chromium LevelDB keyed by Electron pane ids, and the native panes have different ids;
-- they are device conveniences, not chat content.
-
-Drafts move from per-pane to **per-thread**, which also fixes Electron's loss of queued images (its gap 6). This is an engineering default, open for review.
+1. **The record.** `chat_model::ThreadRecord` mirrors Electron's stored thread field for field, with identical serde names. Every struct keeps unknown fields in a flattened map and writes them back, so nothing Electron stored is lost. Message text is `Arc<str>`-backed, so handing a snapshot to the writer copies pointers.
+2. **Layout.** `<support>/chats/<sha256(vault root)[..16]>/`:
+   - `threads/<id>.json`: the snapshot, `{"format": 1, "generation": n, …record}`.
+   - `threads/<id>.journal`: JSON lines since that snapshot; the first names the generation it extends. Each line is one change: a message, activity or turn upserted, text appended to a message, the meta replaced, or the history cut (a rewind).
+   - `index.json`: one summary per chat (title, times, preview, status, lifecycle), so the list opens without parsing every chat; rebuilt from the threads if missing or stale.
+   - `images/<id>/` as in Electron; `import.json`, the import ledger.
+3. **Writes.** One persistence thread. While a reply streams it appends coalesced journal lines every 250 ms; item and turn ends are appended with an fsync. A snapshot (temp, fsync, rename, then a fresh journal) is written only when the journal passes 1 MB or a quarter of the snapshot, when a chat is closed, and on quit, so a long chat isn't rewritten at every turn (Electron rewrote 1.5 MB per turn).
+4. **Recovery on load.** The snapshot is read, then journal lines whose generation matches are replayed; a torn last line ends the replay. A journal naming an older generation is discarded (the snapshot already holds it). Then Electron's `recover()` rule: running turns become "interrupted", streaming messages stop, running steps fail. At most 250 ms of streamed text can be lost, and nothing that completed.
+5. **Fast open.** The list reads `index.json` only. A chat parses on a background thread (1,000 turns: about 18 ms) and its rows are laid out only as they come into view (D9).
+6. **Import.** On the first open of the Chat applet in a vault (and again on demand), `chat_store::import` reads the Electron folder for that vault. Each thread decodes with Electron's own read rules (`parseStoredThread`, including its de-duplication of doubled Claude replies), keeps unknown fields, and is written as a native snapshot with its images copied (APFS clones). Provider thread and session ids, settings, pins, settle state, the note path and `through` come across, so chats resume and notes keep appending. The ledger records each source file's hash; a thread already in the native store is never overwritten, so running the import again changes nothing. Electron's files are opened read-only. `NOTOLIBRA_ELECTRON_CHATS` points it at a synthetic copy in tests.
 
 **Conversation notes.**
-- `chat_model::note` ports `src/shared/chat-markdown.ts` exactly, with `tests/chat-markdown.test.ts`'s expected strings as golden tests. It covers the header and properties, `## You · 14:02`, chips as wiki links, quote callouts without highlight fragments, and the folded `[!summary]-` work list.
-- It is followed by `note.through`, appends with a revision check, moves followed by the `chat:` id, a full rewrite when the note is deleted, and the rewind cut.
-- Writes go through one shared `write_atomic(path, bytes, expected_revision)`, extracted from `code/document.rs`. The note pane's plain `fs::write` is not atomic (`note_pane.rs:337-371`), so it is not used.
-- Settings come from the vault's `.second-brain/settings.md`, with the Electron keys `conversationsFolder`, `chatNotifications` and `chatAutoCompact`. They are added to `note_model::settings` and to a Settings → Chat category.
+- `chat_model::note` ports `src/shared/chat-markdown.ts` exactly, with `tests/chat-markdown.test.ts`'s expected strings as golden tests: the header and properties, `## You · 14:02`, chips as wiki links, quote callouts without highlight fragments, and the folded `[!summary]-` work list.
+- `chat_store::notes` follows `note.through`, appends with a revision check, follows moves by the `chat:` id, rewrites a deleted note in full, and creates new notes with the Unique Note properties (`note_model::creation::properties`), as Electron does.
+- Writes go through `chat_store::write_atomic(path, bytes, expected_revision)`.
+- Settings come from the vault's `.second-brain/settings.md`: `conversationsFolder`, `chatNotifications`, `chatAutoCompact`.
 
-**Leaving room for §5.** The record stays authoritative here, as in Electron. When editable conversations are designed, the engine's `Rewind` and `Fork` commands, the per-turn anchors, and Codex's `thread/revert`/`fork` are the primitives a reconciliation would use. The `ThreadStore` trait (below) hides where the record lives, so moving authority into the note later changes one implementation.
+**Leaving room for §5.** The record stays authoritative, as in Electron. When editable conversations are designed, the engine's `Rewind` and `Fork` commands, the per-turn anchors, and Codex's `thread/revert`/`fork` are the primitives a reconciliation would use.
 
 ### D6. The chat engine: a functional core
 
@@ -478,21 +447,17 @@ Drafts move from per-pane to **per-thread**, which also fixes Electron's loss of
 
 ```
 crates/chat_model     no gpui, no IO. Types (Electron-compatible serde), chips and the <vault_context> projection,
-                      skills grammar, timeline rows and folds, thread lifecycle (settle), file-reference
-                      conversion, the conversation-note writer, instructions text, ChatEngine.
-crates/chat_store     no gpui. ThreadStore over the Electron folder: snapshots, journal, leases, sidecars,
-                      images, watcher; write_atomic (moved here from code/document.rs, shared with the note pane).
-crates/chat_provider  no gpui. ProviderDriver/ProviderSession traits, RuntimeEvent, JSON-lines transport
-                      (reader/writer/stderr threads, request map, server-request responder), process groups,
-                      login PATH (moved from code_lsp), ToolHost and its specs.
-crates/chat_codex     Codex app-server driver.            depends on chat_provider, chat_model types
-crates/chat_claude    Claude stream-json/control driver,  depends on chat_provider, chat_model types
-                      including the in-channel MCP server.
-crates/chat_fakes     test-only binaries: fake-codex (port of scripts/fake-codex.mjs), fake-claude (new).
-crates/app/src/chat/  gpui: ChatRuntime global, ChatPane, timeline view, markdown_view element (extracted from
-                      editor/), composer (compact NoteEditor), chat list, cards, model and traits dropups,
-                      tools.rs (ToolHost over readers and Organize), capture.rs (⌘L, workspace state).
-crates/app/src/workspace/chat_host.rs   pane hosting, as terminal_host.rs; "chat" is already a tool kind.
+                      skills grammar, timeline rows and folds, thread lifecycle (settle), the conversation-note
+                      text, instructions text, ChatEngine.
+crates/chat_store     no gpui. The native store (snapshots, journal, index, images), write_atomic,
+                      conversation-note files, the Electron import.
+crates/chat_runtime   no gpui. JSON-lines transport (reader/writer/stderr threads, request map, server-request
+                      responder), process groups, login PATH, the provider drivers (codex; claude in M2),
+                      session actors, ChatService (engine + store + sessions, woken by a callback),
+                      ToolHost (M3), and the fake CLIs as binaries (fake-codex; fake-claude in M2).
+crates/app/src/chat/  gpui: the ChatRuntime global over ChatService, ChatPane, timeline, markdown_view element
+                      (built from editor/'s parser, decorations and line layout), composer, cards, pickers.
+crates/app/src/workspace/chat_host.rs   pane hosting, as feeds_host.rs; "chat" is already a tool kind.
 ```
 
 New dependencies: `futures-channel`, `serde`, `serde_json`, `sha2`, `uuid`, `libc` for process groups, and, later, the `agent-client-protocol` crate. All are MIT or Apache-2.0.
@@ -571,7 +536,7 @@ Everything in product-design and ai-chat.md, with the milestone that brings it.
 | Context meter, /compact, divider, auto-compact setting, "Resume with less context" (Sept 29, 0.2.222) | `thread/tokenUsage/updated`, `get_context_usage`; `thread/compact/start`, `/compact`; `chatAutoCompact` | 4 |
 | Queued follow-ups, Steer; queue restored to the composer (0.2.184, 0.2.222) | engine queue with a drain generation (T3) | 4 |
 | Questions (AskUserQuestion, `request_user_input`) (0.2.222) | question card | 4 |
-| Drafts and queue survive a restart (0.2.222) | per-thread sidecar (D5) | 4 |
+| Drafts and queue survive a restart (0.2.222) | per-thread draft in the native store (D5) | 4 |
 | Chat list: docked at 760 px or wider, drawer below; pins; settle after three days; statuses; rename and delete (Sept 29) | `chat_model::lifecycle` (port of `chat-threads.ts`), list view | 5 |
 | Rewind (Edit from here) and Fork from here (0.2.222) | D2, D3; the note cut | 5 |
 | Notifications and the chime (0.2.222) | `ChatRuntime` notifications through the native Notifications settings | 5 |
@@ -706,16 +671,16 @@ pub fn conversation_note(thread: &ThreadRecord, since: Option<Time>, cx: &NoteCo
 
 // ---- chat_store ----------------------------------------------------------
 
-pub trait ThreadStore: Send + Sync + 'static {
-    fn list(&self) -> Result<Vec<ThreadSummary>, StoreError>;
-    fn load(&self, id: &ThreadId) -> Result<(ThreadRecord, Revision), StoreError>;  // replays a valid journal
-    fn save(&self, record: &ThreadRecord, expected: Option<&Revision>) -> Result<Revision, StoreError>;
-    fn journal(&self, id: &ThreadId, based_on: &Revision, entries: &[JournalEntry]) -> Result<(), StoreError>;
-    fn lease(&self, id: &ThreadId) -> Result<Lease, LeaseHeld>;                     // Drop releases
-    fn sidecar(&self, id: &ThreadId) -> Result<NativeSidecar, StoreError>;          // drafts, queue, scroll
-    fn delete(&self, id: &ThreadId) -> Result<(), StoreError>;                      // keeps the note
-    fn watch(&self, on_change: Box<dyn Fn(ThreadId) + Send + Sync>) -> WatchGuard;
+pub struct ThreadStore { /* <support>/chats/<vault key>/ */ }
+impl ThreadStore {
+    pub fn open(root: &Path, vault: &str) -> io::Result<Self>;
+    pub fn list(&self) -> Vec<ThreadSummary>;                                   // index.json, rebuilt if stale
+    pub fn load(&self, id: &str) -> Result<ThreadRecord, StoreError>;           // snapshot + journal replay + recover
+    pub fn append(&self, id: &str, entries: &[JournalEntry], sync: bool) -> io::Result<()>;
+    pub fn snapshot(&self, record: &ThreadRecord) -> io::Result<()>;            // atomic; starts a new journal
+    pub fn delete(&self, id: &str) -> io::Result<()>;                           // keeps the note
 }
+pub fn import_electron(electron_chats: &Path, store: &ThreadStore) -> io::Result<ImportReport>; // idempotent, read-only source
 pub fn write_atomic(path: &Path, bytes: &[u8], expected: Option<&Revision>) -> Result<Revision, WriteError>;
 ```
 
@@ -725,8 +690,8 @@ Each milestone is usable and verifiable on its own. Macklin can chat from M1.
 
 | M | Delivers | Verified by |
 | --- | --- | --- |
-| **0. Foundations** | `chat_model` types and pure rules ported with golden tests; `chat_store` reading and writing the Electron folder (round trip, journal, lease, `write_atomic` extracted); `chat_provider` transport and process handling | `cargo test -p chat_model -p chat_store -p chat_provider`; round trip of a copy of the real store |
-| **1. Codex chat, daily-usable** | Chat pane in the workspace (ribbon, launcher, `chat_host`); Codex driver; engine; markdown_view element with tail streaming; the list with follow-tail; composer compact mode (text only, Enter, Stop); approvals; permissions, model and effort; simple chat switcher; shared store plus conversation notes; the Electron lease patch | `fake-codex` scenarios; `NOTOLIBRA_CHAT_TEST=basic`; parity pictures (empty, streaming, approval); conformance smoke test against codex 0.163 |
+| **0. Foundations** | `chat_model` types, pure rules and the engine with golden tests; `chat_store` (snapshots, journal, index, `write_atomic`, notes) and the Electron import; `chat_runtime` transport, process handling, the Codex driver and `fake-codex` | `cargo test -p chat_model -p chat_store -p chat_runtime`; every real Electron chat decoded read-only (counts only) |
+| **1. Codex chat, daily-usable** | Chat pane in the workspace (ribbon, launcher, `chat_host`); Codex driver; engine; markdown_view element with tail streaming; the list with follow-tail; composer compact mode (text only, Enter, Stop); approvals; permissions, model and effort; simple chat switcher; native store plus conversation notes; the Electron import on first open | `fake-codex` scenarios; `NOTOLIBRA_CHAT_TEST=basic`; parity pictures (empty, streaming, approval); conformance smoke test against codex 0.163 |
 | **2. Claude Code** | Claude driver (stream-json, control, in-channel MCP); `fake-claude`; prestart on focus; model dropup (rail, search, favourites) and traits; live model and mode switch, restart for launch flags; provider notices | `fake-claude` scenarios; live handshake smoke test against claude 2.1.302; `NOTOLIBRA_CHAT_TEST=claude` |
 | **3. Context** | Chips and `@` menu; ⌘L from notes, PDFs, books, code and terminals; live references; workspace summary and inspection; reader and Tasks tools (new reader accessors); images; explorer drag; links beside the chat | ported `test-chat` steps (context sent, tools with closed and open documents); chip-baseline check |
 | **4. Work log and agent controls** | Tool cards, file chips, lazy diffs, changed files, Files button; folds and minimap; Scroll to end; context meter, /compact, divider, auto-compact, resume banner; /usage; skills; slash commands; prompt history; queue and Steer; questions; drafts and queue persistence | `test-chat-stretch` steps; engine scenario tests; parity pictures (folded turn, work log, meter) |
@@ -739,18 +704,16 @@ Each milestone is usable and verifiable on its own. Macklin can chat from M1.
 | --- | --- | --- |
 | Claude's hidden flags or control subtypes change (`--resume-session-at`, `sdkMcpServers`, `get_usage`) | medium / high for rewind, fork and tools | Version range check; weekly conformance; per-feature degradation with a notice; a Node fallback driver (option D) stays possible behind the same trait |
 | Codex `dynamicTools` (experimental) changes or goes | low–medium / high for reader tools | Conformance against the schema; the `notolibra-mcp` stdio relay fallback (D4) |
-| Both apps write one chat | medium while Macklin uses both / data loss | Lease, revision checks, journal, the Electron patch in M1; until then, one app per chat |
+| An Electron chat changes after the import | low (Electron is being retired) / that change stays in Electron | The import is re-runnable: new chats come across; a chat already imported is never overwritten |
 | Codex installed through npm needs Node via the launcher | certain on this Mac / startup fails without Node | Resolve the platform binary directly (D2) |
 | Shaping long paragraphs while streaming (0.7 ms for 474 words, cold) | medium / frame budget | Reshape only the changed tail line run; split paragraphs over about 2,000 characters into layout segments; measure in M1 |
 | `NoteEditor` compact mode touches hot editor code | medium / regressions in notes | Compact mode is configuration plus one widget kind; the editor latency and parity checks run in M1; option (b) is the escape hatch |
-| claude.ai login terms for distribution | certain before shipping / legal | Open question 3 |
+| claude.ai login terms for distribution | certain before shipping / legal | Settled for now: local logins only (October 19) |
 | Leaked child processes (MCP servers the CLIs start) | low / resources | Process groups, killed as a group; Zed hit this (#45902) |
 
 ## Open questions for Macklin
 
-1. **Agent runtime in Rust rather than a TypeScript sidecar.** The cross-platform proposal (unconfirmed) recommended keeping T3's TypeScript and Effect runtime as a Bun sidecar. This plan speaks Codex's and Claude's protocols directly from Rust instead (D1): no Node, no proprietary SDK in our binary, and every current chat feature kept. **Recommendation: confirm**, and record it in product-design §8 for the native app.
-2. **Share chats live with the Electron app.** Both apps would read and write the same chat files and conversation notes, so every chat appears in both. A lease stops both driving one chat at once, and Electron gets a small patch to respect it. The alternative is a one-time import, after which the native chats are separate. **Recommendation: share live.**
-3. **Claude sign-in before distribution** (already open since October 1). For your own use, the native chat drives your Claude Code login, as Electron does. Before Notolibra is given to others, Anthropic's terms need either API-key sign-in (the CLI accepts an API key environment variable) or Anthropic's approval. **Recommendation:** keep the login for personal builds, and add an "Use an API key" sign-in before the first external build.
+All three were settled on October 19 (top of this file): Rust only, local logins only, and a one-time import.
 
 Engineering defaults Macklin may want to review, though they are not blocking:
 - drafts and queues per chat rather than per pane;

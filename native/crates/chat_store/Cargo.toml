@@ -1,0 +1,15 @@
+[package]
+name = "chat_store"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The native Chat applet's store: snapshots, the journal, the list index, conversation-note files and the one-time Electron import. No gpui."
+
+[dependencies]
+chat_model = { path = "../chat_model" }
+note_model = { path = "../note_model" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+log.workspace = true
