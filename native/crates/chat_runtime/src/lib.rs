@@ -1,0 +1,16 @@
+//! The native Chat applet's provider runtime (docs/native-chat.md, D1, D2,
+//! D7), with no gpui and no async runtime:
+//! - [`process`]: the login PATH, finding Codex's native binary, process groups.
+//! - [`transport`]: newline-delimited JSON-RPC over stdio.
+//! - [`codex`]: the `codex app-server` driver.
+//! - [`service`]: `ChatService`, the engine, store and sessions together.
+//!
+//! The `fake-codex` binary is a Rust port of `scripts/fake-codex.mjs` for
+//! tests and the hidden chat check.
+
+pub mod codex;
+pub mod process;
+pub mod service;
+pub mod transport;
+
+pub use service::{ChatService, Update, Waker};

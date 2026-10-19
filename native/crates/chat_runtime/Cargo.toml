@@ -1,0 +1,21 @@
+[package]
+name = "chat_runtime"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The native Chat applet's provider runtime: the JSON-lines transport, processes, the Codex app-server driver, session actors and ChatService. No gpui."
+
+[dependencies]
+chat_model = { path = "../chat_model" }
+chat_store = { path = "../chat_store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+log.workspace = true
+
+# A Rust port of scripts/fake-codex.mjs for the tests and the hidden chat check.
+[[bin]]
+name = "fake-codex"
+path = "src/bin/fake_codex.rs"
+test = false

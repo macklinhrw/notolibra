@@ -1,0 +1,490 @@
+//! `ChatService`: the engine, the store and the provider sessions together,
+//! with no gpui (docs/native-chat.md, D7). The UI calls [`ChatService::command`]
+//! and, whenever the waker fires, [`ChatService::pump`] once per frame.
+//!
+//! - **Sessions** are actors: one thread per session owns the driver and
+//!   runs its calls in order (start first). Their events land in the
+//!   [`Inbox`], where streamed text merges per (item, stream), so a fast
+//!   stream costs one string append per token and the UI sees one batch per
+//!   frame. The reader never waits on the UI.
+//! - **Persistence** is one thread: journal lines are coalesced and appended
+//!   every 250 ms (at once, with an fsync, at item and turn ends); snapshots,
+//!   notes, the list index and deletes run there too.
+
+use crate::codex::CodexSession;
+use crate::process::{self, Launch};
+use chat_model::*;
+use chat_store::{ThreadStore, notes::NoteSettings};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+enum Item {
+    Events { thread: ThreadId, generation: u64, events: Vec<RuntimeEvent> },
+    Completed { id: EffectId, result: EffectResult },
+    Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
+    Status(ProviderStatus),
+}
+
+/// What sessions and threads hand back to the UI thread.
+pub struct Inbox {
+    items: Mutex<Vec<Item>>,
+    woken: AtomicBool,
+    waker: Waker,
+}
+
+impl Inbox {
+    fn new(waker: Waker) -> Arc<Inbox> {
+        Arc::new(Inbox { items: Mutex::new(Vec::new()), woken: AtomicBool::new(false), waker })
+    }
+
+    fn push(&self, item: Item) {
+        {
+            let mut items = self.items.lock().unwrap();
+            // Streamed text merges into the delta before it, for the same item and stream.
+            if let Item::Events { thread, generation, events } = &item
+                && let [RuntimeEvent::Delta { item: id, stream, text, .. }] = events.as_slice()
+                && let Some(Item::Events { thread: last_thread, generation: last_generation, events: last }) = items.last_mut()
+                && last_thread == thread
+                && last_generation == generation
+            {
+                if let Some(RuntimeEvent::Delta { item: last_id, stream: last_stream, text: joined, .. }) = last.last_mut()
+                    && last_id == id
+                    && last_stream == stream
+                {
+                    joined.push_str(text);
+                } else {
+                    last.push(events[0].clone());
+                }
+            } else if let Item::Events { thread, generation, events } = item {
+                match items.last_mut() {
+                    Some(Item::Events { thread: t, generation: g, events: last }) if *t == thread && *g == generation => last.extend(events),
+                    _ => items.push(Item::Events { thread, generation, events }),
+                }
+            } else {
+                items.push(item);
+            }
+        }
+        if !self.woken.swap(true, Ordering::SeqCst) {
+            (self.waker)();
+        }
+    }
+
+    fn drain(&self) -> Vec<Item> {
+        self.woken.store(false, Ordering::SeqCst);
+        std::mem::take(&mut *self.items.lock().unwrap())
+    }
+}
+
+// ---- session actors ----
+
+enum Message {
+    Call { id: EffectId, call: ProviderCall },
+    Shutdown,
+}
+
+struct SessionHandle {
+    generation: u64,
+    tx: Sender<Message>,
+}
+
+fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>) -> SessionHandle {
+    let (tx, rx) = mpsc::channel::<Message>();
+    let name = format!("chat-session-{generation}");
+    let _ = std::thread::Builder::new().name(name).spawn(move || {
+        let sink_inbox = inbox.clone();
+        let sink_thread = thread.clone();
+        let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
+        let started = match (spec.provider, launch) {
+            (ProviderId::Claude, _) => Err("Claude Code chats arrive in the next milestone (M2). Start a Codex chat for now.".to_owned()),
+            (_, Err(message)) => Err(message),
+            (_, Ok(launch)) => CodexSession::start(&launch, &spec, sink),
+        };
+        let session = match started {
+            Ok(session) => {
+                inbox.push(Item::Completed { id: start, result: EffectResult::Started(Ok(session.info.clone())) });
+                session
+            }
+            Err(message) => {
+                inbox.push(Item::Completed { id: start, result: EffectResult::Started(Err(message)) });
+                // Calls queued behind the start never ran.
+                while let Ok(message) = rx.recv() {
+                    match message {
+                        Message::Call { id, .. } => inbox.push(Item::Completed { id, result: EffectResult::Cancelled }),
+                        Message::Shutdown => break,
+                    }
+                }
+                return;
+            }
+        };
+        while let Ok(message) = rx.recv() {
+            match message {
+                Message::Call { id, call } => {
+                    let result = session.call(call);
+                    inbox.push(Item::Completed { id, result });
+                }
+                Message::Shutdown => break,
+            }
+        }
+        // The process stops last, after every call has been answered.
+        session.shutdown(Duration::from_secs(2));
+    });
+    SessionHandle { generation, tx }
+}
+
+// ---- persistence ----
+
+enum Job {
+    Append { thread: ThreadId, entries: Vec<JournalEntry>, sync: bool },
+    Snapshot(Box<ThreadRecord>),
+    Note { id: EffectId, record: Box<ThreadRecord> },
+    Index(Vec<ThreadSummary>),
+    Delete(ThreadId),
+    Load(ThreadId),
+    Flush(Sender<()>),
+}
+
+fn spawn_persister(store: Arc<ThreadStore>, vault: PathBuf, inbox: Arc<Inbox>) -> Sender<Job> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    let _ = std::thread::Builder::new().name("chat-persist".into()).spawn(move || persist_loop(rx, &store, &vault, &inbox));
+    tx
+}
+
+fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &Inbox) {
+    let mut buffered: Vec<(ThreadId, Vec<JournalEntry>)> = Vec::new();
+    let mut due: Option<Instant> = None;
+    let flush = |buffered: &mut Vec<(ThreadId, Vec<JournalEntry>)>, sync: bool| {
+        for (thread, entries) in buffered.drain(..) {
+            let entries = journal::coalesce(entries);
+            if let Err(error) = store.append(&thread, &entries, sync) {
+                log::error!("chat store: could not append to {thread}: {error}");
+            }
+        }
+    };
+    loop {
+        let job = match due {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(job) => Some(job),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(job) => Some(job),
+                Err(_) => break,
+            },
+        };
+        let Some(job) = job else {
+            flush(&mut buffered, false);
+            due = None;
+            continue;
+        };
+        match job {
+            Job::Append { thread, entries, sync } => {
+                match buffered.iter_mut().find(|(t, _)| *t == thread) {
+                    Some((_, batch)) => batch.extend(entries),
+                    None => buffered.push((thread, entries)),
+                }
+                if sync {
+                    flush(&mut buffered, true);
+                    due = None;
+                } else if due.is_none() {
+                    due = Some(Instant::now() + Duration::from_millis(250));
+                }
+            }
+            Job::Snapshot(record) => {
+                // Lines for this thread already buffered are in the snapshot.
+                buffered.retain(|(t, _)| *t != record.meta.id);
+                if let Err(error) = store.snapshot(&record) {
+                    log::error!("chat store: could not write {}: {error}", record.meta.id);
+                }
+            }
+            Job::Note { id, record } => {
+                let settings = NoteSettings::read(vault);
+                let result = chat_store::notes::write_note(vault, &record, &settings);
+                if let Err(error) = &result {
+                    log::warn!("chat: conversation note: {error}");
+                }
+                inbox.push(Item::Completed { id, result: EffectResult::Note(result) });
+            }
+            Job::Index(list) => {
+                let _ = store.save_index(&list);
+            }
+            Job::Delete(thread) => {
+                buffered.retain(|(t, _)| *t != thread);
+                let _ = store.delete(&thread);
+            }
+            Job::Load(thread) => {
+                flush(&mut buffered, false);
+                let started = Instant::now();
+                let result = store.load(&thread).map_err(|e| e.to_string());
+                inbox.push(Item::Loaded { id: thread, result, ms: started.elapsed().as_secs_f64() * 1000. });
+            }
+            Job::Flush(done) => {
+                flush(&mut buffered, true);
+                due = None;
+                let _ = done.send(());
+            }
+        }
+    }
+    flush(&mut buffered, true);
+}
+
+// ---- the service ----
+
+/// What a pump or command changed, for the UI.
+#[derive(Debug, Default)]
+pub struct Update {
+    pub changes: Vec<ThreadChange>,
+    pub errors: Vec<String>,
+    /// Chats that finished loading (id, milliseconds to read and parse).
+    pub loaded: Vec<(ThreadId, f64)>,
+    /// A provider status arrived.
+    pub status: bool,
+}
+
+pub struct ChatService {
+    engine: ChatEngine,
+    store: Arc<ThreadStore>,
+    inbox: Arc<Inbox>,
+    persist: Sender<Job>,
+    sessions: HashMap<ThreadId, SessionHandle>,
+    vault: PathBuf,
+    /// Threads stored at least once (journal lines need a snapshot first).
+    stored: std::collections::HashSet<ThreadId>,
+    list: Vec<ThreadSummary>,
+    index_dirty: bool,
+    index_written: Instant,
+    loading: std::collections::HashSet<ThreadId>,
+    pub codex: ProviderStatus,
+}
+
+impl ChatService {
+    /// The service for `vault`, storing under `support` (the app's support folder).
+    pub fn open(vault: &Path, support: &Path, waker: Waker) -> std::io::Result<ChatService> {
+        let vault_string = vault.to_string_lossy().trim_end_matches('/').to_owned();
+        let store = Arc::new(ThreadStore::open(support, &vault_string)?);
+        let inbox = Inbox::new(waker);
+        let persist = spawn_persister(store.clone(), vault.to_owned(), inbox.clone());
+        let list = store.list();
+        let stored = store.ids().into_iter().collect();
+        Ok(ChatService {
+            engine: ChatEngine::new(EngineConfig::new(vault_string), Box::new(SystemClock)),
+            store,
+            inbox,
+            persist,
+            sessions: HashMap::new(),
+            vault: vault.to_owned(),
+            stored,
+            list,
+            index_dirty: false,
+            index_written: Instant::now(),
+            loading: Default::default(),
+            codex: ProviderStatus::checking(),
+        })
+    }
+
+    pub fn engine(&self) -> &ChatEngine {
+        &self.engine
+    }
+
+    pub fn store(&self) -> &ThreadStore {
+        &self.store
+    }
+
+    pub fn vault(&self) -> &Path {
+        &self.vault
+    }
+
+    /// Imports Electron's chats for this vault (idempotent; Electron's files are only read).
+    pub fn import_electron(&mut self, user_data: &Path) -> std::io::Result<chat_store::import::ImportReport> {
+        let source = chat_store::import::electron_folder(user_data, self.store.vault());
+        let report = chat_store::import::import(&source, &self.store)?;
+        if report.imported > 0 {
+            self.stored = self.store.ids().into_iter().collect();
+            self.list = self.store.list();
+        }
+        Ok(report)
+    }
+
+    /// Stored chats merged with loaded ones, newest first.
+    pub fn summaries(&self) -> Vec<ThreadSummary> {
+        let mut by_id: HashMap<String, ThreadSummary> = self.list.iter().map(|s| (s.id.clone(), s.clone())).collect();
+        for summary in self.engine.summaries() {
+            by_id.insert(summary.id.clone(), summary);
+        }
+        let mut list: Vec<ThreadSummary> = by_id.into_values().collect();
+        list.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
+        list
+    }
+
+    /// Reads a stored chat on the persistence thread; [`Update::loaded`] reports it.
+    pub fn load(&mut self, id: &str) {
+        if self.engine.thread(id).is_some() || !self.loading.insert(id.to_owned()) {
+            return;
+        }
+        let _ = self.persist.send(Job::Load(id.to_owned()));
+    }
+
+    pub fn is_loading(&self, id: &str) -> bool {
+        self.loading.contains(id)
+    }
+
+    /// Checks Codex (installed, version, account, models) in the background.
+    pub fn probe(&self) {
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let _ = std::thread::Builder::new().name("chat-probe".into()).spawn(move || {
+            let status = match process::resolve_codex() {
+                Ok(launch) => crate::codex::probe(&launch, &cwd),
+                Err(message) => ProviderStatus { state: ProviderState::Missing, version: None, account: None, message: Some(message), models: Vec::new() },
+            };
+            inbox.push(Item::Status(status));
+        });
+    }
+
+    pub fn command(&mut self, command: Command) -> Update {
+        let outcome = self.engine.command(command);
+        let mut update = Update::default();
+        self.apply(outcome, &mut update);
+        update
+    }
+
+    /// Takes in what sessions and threads reported since the last call.
+    pub fn pump(&mut self) -> Update {
+        let mut update = Update::default();
+        for item in self.inbox.drain() {
+            let outcome = match item {
+                Item::Events { thread, generation, events } => self.engine.ingest(&thread, generation, events),
+                Item::Completed { id, result } => self.engine.completed(id, result),
+                Item::Loaded { id, result, ms } => {
+                    self.loading.remove(&id);
+                    match result {
+                        Ok(record) => {
+                            update.loaded.push((id, ms));
+                            self.engine.command(Command::Insert(Box::new(record)))
+                        }
+                        Err(error) => {
+                            update.errors.push(error);
+                            continue;
+                        }
+                    }
+                }
+                Item::Status(status) => {
+                    self.codex = status;
+                    update.status = true;
+                    continue;
+                }
+            };
+            self.apply(outcome, &mut update);
+        }
+        if self.index_dirty && self.index_written.elapsed() > Duration::from_secs(1) {
+            self.index_dirty = false;
+            self.index_written = Instant::now();
+            let _ = self.persist.send(Job::Index(self.summaries()));
+        }
+        update
+    }
+
+    fn apply(&mut self, outcome: Outcome, update: &mut Update) {
+        if let Some(error) = outcome.error {
+            update.errors.push(error);
+        }
+        for effect in outcome.effects {
+            match effect {
+                Effect::StartSession { thread, generation, spec, id } => {
+                    let launch = match spec.provider {
+                        ProviderId::Codex => process::resolve_codex(),
+                        ProviderId::Claude => Err(String::new()),
+                    };
+                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone());
+                    if let Some(old) = self.sessions.insert(thread, handle) {
+                        let _ = old.tx.send(Message::Shutdown);
+                    }
+                }
+                Effect::RetireSession { thread, generation } => {
+                    if self.sessions.get(&thread).is_some_and(|h| h.generation == generation)
+                        && let Some(handle) = self.sessions.remove(&thread)
+                    {
+                        let _ = handle.tx.send(Message::Shutdown);
+                    }
+                }
+                Effect::Provider { thread, generation, call, id } => {
+                    let sent = self.sessions.get(&thread).filter(|h| h.generation == generation).is_some_and(|h| h.tx.send(Message::Call { id, call }).is_ok());
+                    if !sent {
+                        let outcome = self.engine.completed(id, EffectResult::Cancelled);
+                        self.apply(outcome, update);
+                    }
+                }
+                Effect::Journal { thread, entries, sync } => {
+                    if self.stored.contains(&thread) {
+                        let _ = self.persist.send(Job::Append { thread: thread.clone(), entries, sync });
+                        if sync && self.store.wants_snapshot(&thread)
+                            && let Some(record) = self.engine.snapshot(&thread)
+                        {
+                            let _ = self.persist.send(Job::Snapshot(Box::new(record)));
+                        }
+                    } else if let Some(record) = self.engine.snapshot(&thread) {
+                        self.stored.insert(thread.clone());
+                        let _ = self.persist.send(Job::Snapshot(Box::new(record)));
+                    }
+                    self.index_dirty = true;
+                }
+                Effect::WriteNote { thread, id } => match self.engine.snapshot(&thread) {
+                    Some(record) => {
+                        let _ = self.persist.send(Job::Note { id, record: Box::new(record) });
+                    }
+                    None => {
+                        let outcome = self.engine.completed(id, EffectResult::Cancelled);
+                        self.apply(outcome, update);
+                    }
+                },
+                Effect::Delete { thread } => {
+                    self.stored.remove(&thread);
+                    self.list.retain(|s| s.id != thread);
+                    let _ = self.persist.send(Job::Delete(thread));
+                    self.index_dirty = true;
+                }
+            }
+        }
+        update.changes.extend(outcome.changes);
+    }
+
+    /// Writes everything still buffered and snapshots chats with journals;
+    /// waits for the disk (quit, and tests).
+    pub fn flush(&mut self) {
+        let ids: Vec<ThreadId> = self.engine.threads().map(|t| t.record.meta.id.clone()).collect();
+        for id in ids {
+            if self.stored.contains(&id)
+                && self.store.has_journal(&id)
+                && let Some(record) = self.engine.snapshot(&id)
+            {
+                let _ = self.persist.send(Job::Snapshot(Box::new(record)));
+            }
+        }
+        let _ = self.persist.send(Job::Index(self.summaries()));
+        let (tx, rx) = mpsc::channel();
+        let _ = self.persist.send(Job::Flush(tx));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
+    }
+
+    /// Ends every session (the app quits).
+    pub fn shutdown(&mut self) {
+        for (_, handle) in self.sessions.drain() {
+            let _ = handle.tx.send(Message::Shutdown);
+        }
+        self.flush();
+    }
+}
+
+impl Drop for ChatService {
+    fn drop(&mut self) {
+        for (_, handle) in self.sessions.drain() {
+            let _ = handle.tx.send(Message::Shutdown);
+        }
+    }
+}

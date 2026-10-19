@@ -1,0 +1,819 @@
+//! The Codex driver (docs/native-chat.md, D2): one `codex app-server`
+//! process per chat, spoken to directly. Behaviour follows the Electron
+//! port of T3 Code's `CodexSessionRuntime` and `CodexAdapter` item mapping
+//! (`electron/codex/session.ts`, `elicitation.ts`; upstream 371b52d and
+//! ff1db03, MIT), reimplemented in Rust. Payloads are read field by field,
+//! so a newer Codex adding or changing unrelated fields can't drop events.
+
+use crate::process::{self, Launch, Process};
+use crate::transport::{Connection, Incoming, RpcError};
+use chat_model::*;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+
+pub type Sink = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
+
+/// `threadConfig`: reads run freely in a read-only sandbox; Codex asks
+/// (`on-request`) before anything that writes or leaves it.
+pub fn thread_config(mode: RuntimeMode) -> (&'static str, &'static str, Value) {
+    match mode {
+        RuntimeMode::ApprovalRequired => ("on-request", "read-only", json!({ "type": "readOnly", "networkAccess": false })),
+        RuntimeMode::AutoAcceptEdits => (
+            "on-request",
+            "workspace-write",
+            json!({ "type": "workspaceWrite", "writableRoots": [], "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false }),
+        ),
+        RuntimeMode::FullAccess => ("never", "danger-full-access", json!({ "type": "dangerFullAccess" })),
+    }
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+fn basename(file: &str) -> String {
+    file.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(file).to_owned()
+}
+
+/// `clip`: at most `limit` characters, with a count of the rest.
+fn clip(value: Option<String>, limit: usize) -> Option<String> {
+    let value = value?;
+    let count = value.chars().count();
+    if count <= limit {
+        return Some(value);
+    }
+    let head: String = value.chars().take(limit).collect();
+    Some(format!("{head}\n… {} more characters", count - limit))
+}
+
+fn item_status(value: Option<&Value>, phase: Phase) -> ActivityStatus {
+    match value.and_then(Value::as_str) {
+        None if value.is_none() => if phase == Phase::Completed { ActivityStatus::Completed } else { ActivityStatus::Running },
+        Some("completed") => ActivityStatus::Completed,
+        Some("failed") => ActivityStatus::Failed,
+        Some("declined") => ActivityStatus::Declined,
+        _ => ActivityStatus::Running,
+    }
+}
+
+fn file_changes(value: &[Value]) -> Vec<FileChange> {
+    value
+        .iter()
+        .filter_map(|change| {
+            let path = text(change, "path")?;
+            let kind = change.get("kind").cloned().unwrap_or(Value::Null);
+            let kind_name = text(&kind, "type");
+            Some(FileChange {
+                path,
+                kind: match kind_name.as_deref() {
+                    Some("add") => FileChangeKind::Add,
+                    Some("delete") => FileChangeKind::Delete,
+                    _ => FileChangeKind::Update,
+                },
+                moved_to: text(&kind, "move_path"),
+                diff: clip(text(change, "diff"), 20_000),
+            })
+        })
+        .collect()
+}
+
+/// `commandPaths`: the files a command looked at, from its parsed actions.
+pub fn command_paths(actions: &[Value]) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for action in actions {
+        let path = text(action, "path").or_else(|| (action.get("type").and_then(Value::as_str) == Some("read")).then(|| text(action, "name")).flatten());
+        if let Some(path) = path.filter(|p| !p.is_empty() && p != ".")
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    paths.truncate(12);
+    paths
+}
+
+fn command_title(actions: &[Value], status: ActivityStatus) -> String {
+    let running = status == ActivityStatus::Running;
+    let kind = |a: &Value| a.get("type").and_then(Value::as_str).map(str::to_owned);
+    if !actions.is_empty() && actions.iter().all(|a| kind(a).as_deref() == Some("read")) {
+        let names: Vec<String> = actions.iter().map(|a| text(a, "name").unwrap_or_else(|| basename(&text(a, "path").unwrap_or_default()))).collect();
+        let mut title = format!("{} {}", if running { "Reading" } else { "Read" }, names.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        if names.len() > 3 {
+            title.push_str(&format!(" and {} more", names.len() - 3));
+        }
+        return title;
+    }
+    if actions.len() == 1 && kind(&actions[0]).as_deref() == Some("search") {
+        let query = text(&actions[0], "query").map(|q| format!(" for “{q}”")).unwrap_or_default();
+        return format!("{}{query}", if running { "Searching" } else { "Searched" });
+    }
+    if actions.len() == 1 && kind(&actions[0]).as_deref() == Some("listFiles") {
+        return format!("{} {}", if running { "Listing" } else { "Listed" }, text(&actions[0], "path").unwrap_or_else(|| "files".into()));
+    }
+    if running { "Running command".into() } else { "Ran command".into() }
+}
+
+/// `normalizeItem`: a Codex item as a step or reply; `None` for kinds the chat doesn't show.
+pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
+    let id = text(item, "id")?;
+    let kind = text(item, "type")?;
+    let status = item_status(item.get("status"), phase);
+    let mut out = match kind.as_str() {
+        "agentMessage" => {
+            let mut out = RuntimeItem::new(id, None, ActivityStatus::Completed, "Assistant message");
+            out.text = Some(text(item, "text").unwrap_or_default());
+            out
+        }
+        "reasoning" => {
+            let summary: Vec<String> = list(item, "summary").iter().filter_map(|s| s.as_str().map(str::to_owned)).filter(|s| !s.is_empty()).collect();
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Reasoning), status, if status == ActivityStatus::Running { "Thinking" } else { "Thought" });
+            out.detail = Some(summary.join("\n\n")).filter(|s| !s.is_empty());
+            out
+        }
+        "commandExecution" => {
+            let actions = list(item, "commandActions");
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Command), status, command_title(actions, status));
+            out.detail = Some(text(item, "command").unwrap_or_default());
+            out.output = clip(text(item, "aggregatedOutput"), 6000);
+            out.exit_code = item.get("exitCode").and_then(Value::as_i64);
+            let paths = command_paths(actions);
+            out.paths = (!paths.is_empty()).then_some(paths);
+            out
+        }
+        "fileChange" => {
+            let files = file_changes(list(item, "changes"));
+            let verb = match status {
+                ActivityStatus::Running => "Editing",
+                ActivityStatus::Declined => "Proposed edit to",
+                _ => "Edited",
+            };
+            let title = if files.len() == 1 { format!("{verb} {}", basename(&files[0].path)) } else { format!("{verb} {} files", files.len()) };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::FileChange), status, title);
+            out.files = Some(files);
+            out
+        }
+        "mcpToolCall" => {
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, format!("{} · {}", text(item, "server").unwrap_or_else(|| "Tool".into()), text(item, "tool").unwrap_or_else(|| "call".into())));
+            out.detail = item.get("error").and_then(|e| text(e, "message"));
+            out
+        }
+        "dynamicToolCall" => {
+            let tool = text(item, "tool").unwrap_or_else(|| "Tool call".into());
+            let output: Vec<String> = list(item, "contentItems").iter().filter_map(|e| text(e, "text")).filter(|t| !t.is_empty()).collect();
+            let status = if item.get("success") == Some(&Value::Bool(false)) { ActivityStatus::Failed } else { status };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, tool);
+            out.output = clip(Some(output.join("\n")).filter(|s| !s.is_empty()), 4000);
+            out.paths = item.get("arguments").and_then(|a| text(a, "path")).map(|p| vec![p]);
+            out
+        }
+        "webSearch" => {
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::WebSearch), status, if status == ActivityStatus::Running { "Searching the web" } else { "Searched the web" });
+            out.detail = text(item, "query");
+            out
+        }
+        "plan" => {
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Plan), ActivityStatus::Completed, "Plan");
+            out.detail = Some(text(item, "text").unwrap_or_default());
+            out
+        }
+        "imageView" => {
+            let path = text(item, "path");
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), ActivityStatus::Completed, format!("Viewed {}", basename(path.as_deref().unwrap_or("image"))));
+            out.paths = path.map(|p| vec![p]);
+            out
+        }
+        "contextCompaction" => {
+            let done = phase == Phase::Completed;
+            RuntimeItem::new(id, Some(ActivityKind::Compaction), if done { ActivityStatus::Completed } else { ActivityStatus::Running }, if done { "Context compacted" } else { "Compacting context" })
+        }
+        _ => return None,
+    };
+    if out.kind.is_none() {
+        out.status = ActivityStatus::Completed;
+    }
+    Some(out)
+}
+
+// ---- MCP elicitations (`elicitation.ts`) ----
+
+fn persistence(value: &str) -> Option<ApprovalDecision> {
+    let lower = value.to_lowercase();
+    if lower.contains("session") {
+        return Some(ApprovalDecision::AcceptForSession);
+    }
+    ["always", "permanent", "forever", "persistent"].iter().any(|w| lower.contains(w)).then_some(ApprovalDecision::AcceptAlways)
+}
+
+struct Field {
+    kind: Value,
+    title: Option<String>,
+    description: Option<String>,
+    default: Option<Value>,
+    options: Vec<String>,
+}
+
+fn nonempty(value: &Value, key: &str) -> Option<String> {
+    text(value, key).filter(|t| !t.trim().is_empty())
+}
+
+fn form(params: &Value) -> Option<(Vec<(String, Field)>, Vec<String>)> {
+    let schema = params.get("requestedSchema").filter(|s| s.is_object())?;
+    if text(params, "mode").as_deref() == Some("url") {
+        return None;
+    }
+    let properties = schema.get("properties")?.as_object()?;
+    let mut fields = Vec::new();
+    for (key, raw) in properties {
+        let options: Vec<String> = match raw.get("oneOf").and_then(Value::as_array) {
+            Some(one_of) => one_of.iter().filter_map(|o| nonempty(o, "const")).collect(),
+            None => raw.get("enum").and_then(Value::as_array).map(|e| e.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+        };
+        fields.push((
+            key.clone(),
+            Field { kind: raw.get("type").cloned().unwrap_or(Value::Null), title: nonempty(raw, "title"), description: nonempty(raw, "description"), default: raw.get("default").cloned(), options },
+        ));
+    }
+    let required = list(schema, "required").iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    Some((fields, required))
+}
+
+fn persistence_field(key: &str, field: &Field) -> bool {
+    persistence(key).is_some() || key.eq_ignore_ascii_case("persist") || field.title.as_deref().and_then(persistence).is_some() || field.description.as_deref().and_then(persistence).is_some()
+}
+
+/// `elicitationResponse`: the answer Codex expects for a decision.
+pub fn elicitation_response(params: &Value, decision: ApprovalDecision) -> Value {
+    match decision {
+        ApprovalDecision::Decline => return json!({ "action": "decline" }),
+        ApprovalDecision::Cancel => return json!({ "action": "cancel" }),
+        _ => {}
+    }
+    if text(params, "mode").as_deref() == Some("url") {
+        return json!({ "action": "decline" });
+    }
+    let persist = match decision {
+        ApprovalDecision::AcceptForSession => Some("session"),
+        ApprovalDecision::AcceptAlways => Some("always"),
+        _ => None,
+    };
+    let fields = form(params);
+    let mut content = serde_json::Map::new();
+    if let Some((fields, required)) = &fields {
+        for (key, field) in fields {
+            let lower_once = |v: &str| {
+                let l = v.to_lowercase();
+                ["once", "accept", "approve", "allow"].iter().any(|w| l.contains(w)) && persistence(v).is_none()
+            };
+            let chosen = field.options.iter().find(|o| if persist.is_some() { persistence(o) == Some(decision) } else { lower_once(o) });
+            if let Some(chosen) = chosen {
+                content.insert(key.clone(), json!(chosen));
+            } else if field.kind == "boolean" && persistence_field(key, field) {
+                content.insert(key.clone(), json!(decision == ApprovalDecision::AcceptAlways));
+            } else if let Some(default) = field.default.clone().filter(|d| !d.is_null()) {
+                content.insert(key.clone(), default);
+            }
+        }
+        if required.iter().any(|key| !content.contains_key(key)) {
+            return json!({ "action": "decline" });
+        }
+    }
+    let mut response = json!({ "action": "accept" });
+    if let Some(persist) = persist {
+        response["_meta"] = json!({ "persist": persist });
+    }
+    if fields.is_some() {
+        response["content"] = Value::Object(content);
+    }
+    response
+}
+
+/// `describeElicitation`: who asks and which answers it accepts; `None`
+/// for requests the user can't complete here (declined).
+pub fn describe_elicitation(params: &Value) -> Option<(String, String, Vec<ApprovalDecision>)> {
+    if elicitation_response(params, ApprovalDecision::Accept)["action"] != "accept" {
+        return None;
+    }
+    let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
+    let target = meta.get("target").cloned().unwrap_or(Value::Null);
+    let tool = meta.get("tool_params").cloned().unwrap_or(Value::Null);
+    let message = nonempty(params, "message").unwrap_or_default();
+    let from_message = message.strip_prefix("Allow ").and_then(|rest| rest.strip_prefix("Codex to use ").or_else(|| rest.strip_prefix("ChatGPT to use "))).and_then(|rest| rest.strip_suffix('?')).map(str::to_owned);
+    let app = nonempty(&meta, "app_name")
+        .or_else(|| nonempty(&meta, "appName"))
+        .or_else(|| nonempty(&meta, "app"))
+        .or_else(|| nonempty(&target, "app"))
+        .or_else(|| nonempty(&target, "name"))
+        .or_else(|| nonempty(&tool, "app_name"))
+        .or_else(|| nonempty(&tool, "app"))
+        .or(from_message)
+        .or_else(|| nonempty(&meta, "connector_name"))
+        .or_else(|| nonempty(&meta, "connectorName"))
+        .or_else(|| nonempty(params, "serverName"))
+        .unwrap_or_else(|| "a tool".into());
+    let mut offered = Vec::new();
+    let persist: Vec<String> = match meta.get("persist") {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => Vec::new(),
+    };
+    offered.extend(persist.iter().filter_map(|p| persistence(p)));
+    if meta.get("allowPersistentApproval") == Some(&Value::Bool(true)) {
+        offered.push(ApprovalDecision::AcceptAlways);
+    }
+    if let Some((fields, _)) = form(params) {
+        for (key, field) in &fields {
+            offered.extend(field.options.iter().filter_map(|o| persistence(o)));
+            if field.kind == "boolean" && persistence_field(key, field) {
+                offered.push(ApprovalDecision::AcceptAlways);
+            }
+        }
+    }
+    let mut choices = vec![ApprovalDecision::Decline];
+    for choice in [ApprovalDecision::AcceptForSession, ApprovalDecision::AcceptAlways] {
+        if offered.contains(&choice) && elicitation_response(params, choice)["action"] == "accept" {
+            choices.push(choice);
+        }
+    }
+    choices.push(ApprovalDecision::Accept);
+    Some((app, message, choices))
+}
+
+// ---- the session ----
+
+/// How a waiting request is answered.
+enum Answer {
+    /// Commands and file changes: `{decision}`; "always" means this chat.
+    Legacy,
+    Elicitation(Value),
+    Permissions(Value),
+    Question,
+}
+
+struct Waiting {
+    rpc: Value,
+    answer: Answer,
+}
+
+struct State {
+    thread: Option<String>,
+    active_turn: Option<String>,
+    items: HashMap<String, RuntimeItem>,
+    waiting: HashMap<String, Waiting>,
+}
+
+pub struct CodexSession {
+    connection: Connection,
+    process: Arc<Process>,
+    state: Arc<Mutex<State>>,
+    sink: Sink,
+    pub info: SessionInfo,
+    pub version: Option<String>,
+}
+
+fn initialize(connection: &Connection) -> Result<Value, String> {
+    let result = connection
+        .request("initialize", json!({ "clientInfo": { "name": "notolibra", "title": "Notolibra", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": true } }), REQUEST_LIMIT)
+        .map_err(|e| e.message)?;
+    connection.notify("initialized", Value::Null).map_err(|e| e.message)?;
+    Ok(result)
+}
+
+/// The CLI's version from `initialize.userAgent` (`codex_cli_rs/0.163.0 (…)`).
+pub fn version_of(initialized: &Value) -> Option<String> {
+    let agent = text(initialized, "userAgent")?;
+    let after = agent.split_once('/')?.1;
+    Some(after.split_whitespace().next()?.to_owned())
+}
+
+fn thread_missing(error: &RpcError) -> bool {
+    let message = error.message.to_lowercase();
+    message.contains("thread")
+        && ["not found", "missing thread", "no such thread", "unknown thread", "does not exist", "no rollout found"].iter().any(|m| message.contains(m))
+}
+
+fn exit_reason(process: &Process) -> String {
+    let code = process.exit_code().flatten();
+    let detail = process.recent_errors.lock().unwrap().last().cloned();
+    match (code, detail) {
+        (_, Some(detail)) => format!("Codex stopped: {detail}"),
+        (Some(code), None) => format!("Codex exited (code {code})."),
+        (None, None) => "Codex stopped.".into(),
+    }
+}
+
+impl CodexSession {
+    /// Starts `codex app-server` and opens the chat's thread (start, resume or fork).
+    pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink) -> Result<CodexSession, String> {
+        let cwd = Path::new(&spec.cwd);
+        let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
+        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new() }));
+        let process = spawned.process.clone();
+        let reason_process = spawned.process.clone();
+        let ended_sink = sink.clone();
+        let handler_state = state.clone();
+        let handler_sink = sink.clone();
+        // The connection answers requests itself only for what needs no user.
+        let connection_slot: Arc<Mutex<Option<Connection>>> = Arc::new(Mutex::new(None));
+        let slot = connection_slot.clone();
+        let connection = Connection::start(
+            spawned.stdin,
+            spawned.stdout,
+            move |incoming| {
+                let connection = slot.lock().unwrap().clone();
+                handle(incoming, &handler_state, &handler_sink, connection.as_ref());
+            },
+            move |reason| ended_sink(RuntimeEvent::Exited { message: reason.to_owned() }),
+            move || {
+                // Give the process a moment to report its exit status.
+                std::thread::sleep(Duration::from_millis(50));
+                exit_reason(&reason_process)
+            },
+        );
+        *connection_slot.lock().unwrap() = Some(connection.clone());
+        let fail = |message: String| {
+            connection.close();
+            process.stop(Duration::from_millis(500));
+            message
+        };
+        let initialized = initialize(&connection).map_err(fail)?;
+        let version = version_of(&initialized);
+        let (approval, sandbox, _) = thread_config(spec.settings.mode);
+        let mut start = json!({ "cwd": spec.cwd, "approvalPolicy": approval, "sandbox": sandbox, "approvalsReviewer": "user", "developerInstructions": spec.instructions });
+        if let Some(model) = &spec.settings.model {
+            start["model"] = json!(model);
+        }
+        let opened = |result: Result<Value, RpcError>, resumed: bool| -> Result<(SessionInfo, bool), RpcError> {
+            let value = result?;
+            let id = value.get("thread").and_then(|t| text(t, "id")).ok_or(RpcError { code: -32700, message: "Codex answered without a thread.".into() })?;
+            Ok((SessionInfo { provider_thread_id: id, resumed, model: text(&value, "model") }, resumed))
+        };
+        let fresh = || opened(connection.request("thread/start", start.clone(), REQUEST_LIMIT), false);
+        let result = if let Some(fork) = &spec.fork {
+            let mut params = start.clone();
+            params["threadId"] = json!(fork.provider_thread_id);
+            params["lastTurnId"] = json!(fork.turn_id);
+            params["excludeTurns"] = json!(true);
+            opened(connection.request("thread/fork", params, REQUEST_LIMIT), true)
+        } else if let Some(resume) = &spec.resume {
+            let mut params = start.clone();
+            params["threadId"] = json!(resume);
+            params["excludeTurns"] = json!(true);
+            match opened(connection.request("thread/resume", params, REQUEST_LIMIT), true) {
+                Err(error) if thread_missing(&error) => fresh(),
+                other => other,
+            }
+        } else {
+            fresh()
+        };
+        let (info, _) = result.map_err(|e| fail(e.message))?;
+        state.lock().unwrap().thread = Some(info.provider_thread_id.clone());
+        Ok(CodexSession { connection, process, state, sink, info, version })
+    }
+
+    fn thread_id(&self) -> String {
+        self.info.provider_thread_id.clone()
+    }
+
+    /// Runs one call; blocks for Codex's answer (milliseconds).
+    pub fn call(&self, call: ProviderCall) -> EffectResult {
+        match call {
+            ProviderCall::SendTurn(input) => {
+                let (approval, _, sandbox) = thread_config(input.mode);
+                let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
+                items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
+                let mut params = json!({ "threadId": self.thread_id(), "input": items, "approvalPolicy": approval, "approvalsReviewer": "user", "sandboxPolicy": sandbox });
+                if let Some(model) = input.model {
+                    params["model"] = json!(model);
+                }
+                if let Some(effort) = input.effort {
+                    params["effort"] = json!(effort);
+                }
+                match self.connection.request("turn/start", params, REQUEST_LIMIT) {
+                    Ok(value) => match value.get("turn").and_then(|t| text(t, "id")) {
+                        Some(id) => {
+                            // A follow-up can queue behind a running turn; interrupt targets the running one.
+                            self.state.lock().unwrap().active_turn.get_or_insert(id.clone());
+                            EffectResult::Turn(Ok(id))
+                        }
+                        None => EffectResult::Turn(Err("Codex started a turn without an id.".into())),
+                    },
+                    Err(error) => EffectResult::Turn(Err(error.message)),
+                }
+            }
+            ProviderCall::Interrupt => {
+                // Parked approvals are settled first so a pending card can't hold up the stop.
+                self.settle_all(ApprovalDecision::Cancel);
+                let active = self.state.lock().unwrap().active_turn.clone();
+                match active {
+                    Some(turn) => EffectResult::Done(self.connection.request("turn/interrupt", json!({ "threadId": self.thread_id(), "turnId": turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+                    None => EffectResult::Done(Ok(())),
+                }
+            }
+            ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
+            ProviderCall::Compact => EffectResult::Done(self.connection.request("thread/compact/start", json!({ "threadId": self.thread_id() }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+            // Codex reads permissions with each turn.
+            ProviderCall::SetMode(_) => EffectResult::Done(Ok(())),
+        }
+    }
+
+    fn respond(&self, request: &str, decision: ApprovalDecision, answers: Option<QuestionAnswers>) -> bool {
+        let Some(waiting) = self.state.lock().unwrap().waiting.remove(request) else { return false };
+        let result = match &waiting.answer {
+            Answer::Legacy => json!({ "decision": if decision == ApprovalDecision::AcceptAlways { "acceptForSession" } else { decision_name(decision) } }),
+            Answer::Elicitation(params) => elicitation_response(params, decision),
+            Answer::Permissions(permissions) => match decision {
+                ApprovalDecision::Accept => json!({ "permissions": permissions }),
+                ApprovalDecision::AcceptForSession | ApprovalDecision::AcceptAlways => json!({ "permissions": permissions, "scope": "session" }),
+                _ => json!({ "permissions": {} }),
+            },
+            Answer::Question => {
+                let answers = if decision == ApprovalDecision::Accept { answers.unwrap_or_default() } else { Default::default() };
+                let map: serde_json::Map<String, Value> = answers.into_iter().map(|(id, values)| (id, json!({ "answers": values }))).collect();
+                json!({ "answers": map })
+            }
+        };
+        self.connection.respond(&waiting.rpc, Ok(result));
+        (self.sink)(RuntimeEvent::RequestResolved { request: request.to_owned(), decision });
+        true
+    }
+
+    fn settle_all(&self, decision: ApprovalDecision) {
+        let ids: Vec<String> = self.state.lock().unwrap().waiting.keys().cloned().collect();
+        for id in ids {
+            self.respond(&id, decision, None);
+        }
+    }
+
+    /// Closes stdin and stops the process group. The last thing a session's owner does.
+    pub fn shutdown(self, grace: Duration) {
+        self.settle_all(ApprovalDecision::Cancel);
+        self.connection.close();
+        self.process.stop(grace);
+    }
+}
+
+fn decision_name(decision: ApprovalDecision) -> &'static str {
+    match decision {
+        ApprovalDecision::Accept => "accept",
+        ApprovalDecision::AcceptForSession => "acceptForSession",
+        ApprovalDecision::AcceptAlways => "acceptAlways",
+        ApprovalDecision::Decline => "decline",
+        ApprovalDecision::Cancel => "cancel",
+    }
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Notifications become events; server requests become waiting requests
+/// (or are answered at once). Runs on the reader thread.
+fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Option<&Connection>) {
+    match incoming {
+        Incoming::Notification { method, params } => {
+            let ours = {
+                let state = state.lock().unwrap();
+                match (&state.thread, params.get("threadId").and_then(Value::as_str)) {
+                    (Some(current), Some(thread)) => current == thread,
+                    _ => true,
+                }
+            };
+            if !ours {
+                return;
+            }
+            let turn = text(&params, "turnId").unwrap_or_default();
+            match method.as_str() {
+                "turn/started" => {
+                    let Some(id) = params.get("turn").and_then(|t| text(t, "id")) else { return };
+                    state.lock().unwrap().active_turn = Some(id.clone());
+                    sink(RuntimeEvent::TurnStarted { turn: id });
+                }
+                "turn/completed" => {
+                    let turn = params.get("turn").cloned().unwrap_or(Value::Null);
+                    let id = text(&turn, "id").unwrap_or_default();
+                    {
+                        let mut state = state.lock().unwrap();
+                        if state.active_turn.as_deref() == Some(id.as_str()) {
+                            state.active_turn = None;
+                        }
+                    }
+                    let outcome = match turn.get("status").and_then(Value::as_str) {
+                        Some("failed") => TurnState::Failed,
+                        Some("interrupted") => TurnState::Interrupted,
+                        _ => TurnState::Completed,
+                    };
+                    let error = turn.get("error").and_then(|e| text(e, "message"));
+                    sink(RuntimeEvent::TurnCompleted { turn: id, state: outcome, error, anchor: None });
+                }
+                "item/started" | "item/completed" => {
+                    let phase = if method == "item/started" { Phase::Started } else { Phase::Completed };
+                    let Some(item) = params.get("item").and_then(|i| normalize_item(i, phase)) else { return };
+                    state.lock().unwrap().items.insert(item.id.clone(), item.clone());
+                    sink(RuntimeEvent::Item { phase, turn, item });
+                }
+                "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/commandExecution/outputDelta" => {
+                    let (Some(item), Some(delta)) = (text(&params, "itemId"), text(&params, "delta")) else { return };
+                    if delta.is_empty() {
+                        return;
+                    }
+                    let stream = match method.as_str() {
+                        "item/agentMessage/delta" => DeltaStream::AssistantText,
+                        "item/reasoning/summaryTextDelta" => DeltaStream::ReasoningSummary,
+                        _ => DeltaStream::CommandOutput,
+                    };
+                    sink(RuntimeEvent::Delta { turn, item, stream, text: delta });
+                }
+                "thread/tokenUsage/updated" => {
+                    let usage = params.get("tokenUsage").cloned().unwrap_or(Value::Null);
+                    let used = usage.get("last").and_then(|l| l.get("totalTokens")).and_then(Value::as_i64).unwrap_or(0);
+                    if used <= 0 {
+                        return;
+                    }
+                    let total = usage.get("total").and_then(|t| t.get("totalTokens")).and_then(Value::as_i64).filter(|t| *t > used);
+                    let max = usage.get("modelContextWindow").and_then(Value::as_i64).filter(|m| *m > 0);
+                    sink(RuntimeEvent::Usage { used, max, total });
+                }
+                "error" => {
+                    let Some(message) = params.get("error").and_then(|e| text(e, "message")) else { return };
+                    sink(RuntimeEvent::Error { message, will_retry: params.get("willRetry") == Some(&Value::Bool(true)) });
+                }
+                _ => {}
+            }
+        }
+        Incoming::Request { id, method, params } => {
+            let Some(connection) = connection else { return };
+            let turn = text(&params, "turnId").unwrap_or_default();
+            let reason = text(&params, "reason");
+            let wait = |request: PendingRequest, answer: Answer| {
+                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer });
+                sink(RuntimeEvent::RequestOpened(request));
+            };
+            match method.as_str() {
+                "item/commandExecution/requestApproval" => {
+                    let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::Command);
+                    request.command = text(&params, "command");
+                    request.cwd = text(&params, "cwd");
+                    request.reason = reason;
+                    wait(request, Answer::Legacy);
+                }
+                "item/fileChange/requestApproval" => {
+                    // Paths arrive on the file-change item, not on the approval request.
+                    let files = text(&params, "itemId").and_then(|item| state.lock().unwrap().items.get(&item).and_then(|i| i.files.clone()));
+                    let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::FileChange);
+                    request.files = files;
+                    request.reason = reason;
+                    wait(request, Answer::Legacy);
+                }
+                "mcpServer/elicitation/request" => match describe_elicitation(&params) {
+                    None => connection.respond(&id, Ok(json!({ "action": "decline" }))),
+                    Some((app, message, choices)) => {
+                        let active = if turn.is_empty() { state.lock().unwrap().active_turn.clone().unwrap_or_default() } else { turn };
+                        let mut request = PendingRequest::new(new_id(), active, ApprovalKind::App);
+                        request.app = Some(app);
+                        request.message = Some(message);
+                        request.choices = Some(choices);
+                        wait(request, Answer::Elicitation(params.clone()));
+                    }
+                },
+                "item/permissions/requestApproval" => {
+                    let permissions = params.get("permissions").cloned().unwrap_or(json!({}));
+                    let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::Permissions);
+                    request.permissions = clip(serde_json::to_string_pretty(&permissions).ok(), 1500);
+                    request.reason = reason;
+                    request.choices = Some(vec![ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::Accept]);
+                    wait(request, Answer::Permissions(permissions));
+                }
+                "item/tool/requestUserInput" => {
+                    let questions: Vec<ChatQuestion> = list(&params, "questions")
+                        .iter()
+                        .filter_map(|q| {
+                            let (id, asked) = (text(q, "id")?, text(q, "question")?);
+                            let options: Vec<QuestionOption> = list(q, "options").iter().filter_map(|o| Some(QuestionOption { label: text(o, "label")?, description: text(o, "description") })).collect();
+                            Some(ChatQuestion {
+                                id,
+                                header: text(q, "header").unwrap_or_default(),
+                                question: asked,
+                                other: q.get("isOther") == Some(&Value::Bool(true)) || options.is_empty(),
+                                options,
+                                multi_select: false,
+                                secret: (q.get("isSecret") == Some(&Value::Bool(true))).then_some(true),
+                            })
+                        })
+                        .collect();
+                    if questions.is_empty() {
+                        connection.respond(&id, Ok(json!({ "answers": {} })));
+                    } else {
+                        let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::Question);
+                        request.questions = Some(questions);
+                        wait(request, Answer::Question);
+                    }
+                }
+                // App tools arrive in M3; until then Codex is offered none.
+                _ => connection.respond(&id, Err(RpcError { code: -32601, message: format!("Method not found: {method}") })),
+            }
+        }
+    }
+}
+
+/// A short-lived connection for status and the model catalog (`probeCodex`).
+pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
+    let failed = |state, message: String| ProviderStatus { state, version: None, account: None, message: Some(message), models: Vec::new() };
+    let spawned = match process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr) {
+        Ok(spawned) => spawned,
+        Err(message) => return failed(ProviderState::Missing, message),
+    };
+    let process = spawned.process.clone();
+    let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
+    let result = (|| -> Result<ProviderStatus, String> {
+        let initialized = initialize(&connection)?;
+        let account = connection.request("account/read", json!({}), REQUEST_LIMIT).map_err(|e| e.message)?;
+        let mut models = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..10 {
+            let page = connection.request("model/list", cursor.as_ref().map(|c| json!({ "cursor": c })).unwrap_or(json!({})), REQUEST_LIMIT).map_err(|e| e.message)?;
+            for model in list(&page, "data") {
+                if model.get("hidden") == Some(&Value::Bool(true)) {
+                    continue;
+                }
+                let Some(id) = text(model, "model").or_else(|| text(model, "id")) else { continue };
+                models.push(ModelOption {
+                    label: text(model, "displayName").unwrap_or_else(|| id.clone()),
+                    description: text(model, "description").unwrap_or_default(),
+                    efforts: list(model, "supportedReasoningEfforts").iter().filter_map(|e| text(e, "reasoningEffort")).collect(),
+                    default_effort: text(model, "defaultReasoningEffort"),
+                    is_default: model.get("isDefault") == Some(&Value::Bool(true)),
+                    id,
+                });
+            }
+            cursor = text(&page, "nextCursor");
+            if cursor.is_none() {
+                break;
+            }
+        }
+        let signed_in = account.get("account").filter(|a| a.is_object());
+        let requires_auth = signed_in.is_none() && account.get("requiresOpenaiAuth") == Some(&Value::Bool(true));
+        let account_name = signed_in.and_then(|a| text(a, "email").or_else(|| (text(a, "type").as_deref() == Some("apiKey")).then(|| "API key".to_owned())).or_else(|| text(a, "type")));
+        Ok(ProviderStatus {
+            state: if requires_auth { ProviderState::Unauthenticated } else { ProviderState::Ready },
+            version: version_of(&initialized),
+            account: account_name,
+            message: requires_auth.then(|| "Codex is not signed in. Run `codex login` in a terminal, then check again.".to_owned()),
+            models,
+        })
+    })();
+    connection.close();
+    process.stop(Duration::from_millis(500));
+    result.unwrap_or_else(|message| failed(ProviderState::Error, message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_permissions_as_electron_does() {
+        assert_eq!(thread_config(RuntimeMode::ApprovalRequired).0, "on-request");
+        assert_eq!(thread_config(RuntimeMode::ApprovalRequired).1, "read-only");
+        assert_eq!(thread_config(RuntimeMode::FullAccess).0, "never");
+        assert_eq!(thread_config(RuntimeMode::FullAccess).1, "danger-full-access");
+    }
+
+    #[test]
+    fn summarizes_commands_file_changes_and_tool_calls() {
+        let command = normalize_item(&json!({ "type": "commandExecution", "id": "c", "command": "/bin/zsh -lc 'cat a.md'", "status": "completed", "commandActions": [{ "type": "read", "name": "a.md", "path": "a.md", "command": "cat a.md" }], "aggregatedOutput": "x", "exitCode": 0 }), Phase::Completed).unwrap();
+        assert_eq!((command.kind, command.title.as_str(), command.output.as_deref(), command.exit_code), (Some(ActivityKind::Command), "Read a.md", Some("x"), Some(0)));
+        let change = normalize_item(&json!({ "type": "fileChange", "id": "f", "status": "inProgress", "changes": [{ "path": "/v/n.md", "kind": { "type": "update", "move_path": null }, "diff": "+a" }] }), Phase::Started).unwrap();
+        assert_eq!(change.title, "Editing n.md");
+        assert_eq!(change.files.unwrap()[0].diff.as_deref(), Some("+a"));
+        let reasoning = normalize_item(&json!({ "type": "reasoning", "id": "r", "summary": ["Weighing it"], "content": [] }), Phase::Started).unwrap();
+        assert_eq!((reasoning.status, reasoning.title.as_str()), (ActivityStatus::Running, "Thinking"));
+        assert!(normalize_item(&json!({ "type": "userMessage", "id": "u", "content": [] }), Phase::Completed).is_none());
+        let listing = normalize_item(&json!({ "type": "commandExecution", "id": "l", "status": "inProgress", "commandActions": [{ "type": "listFiles", "path": "Ideas" }] }), Phase::Started).unwrap();
+        assert_eq!(listing.title, "Listing Ideas");
+    }
+
+    #[test]
+    fn elicitations_offer_only_what_the_request_accepts() {
+        let params = json!({ "serverName": "computer-use", "mode": "form", "message": "Allow Codex to use Zen?", "_meta": { "app_name": "Zen", "persist": ["session", "always"] }, "requestedSchema": { "type": "object", "properties": {}, "required": [] } });
+        let (app, message, choices) = describe_elicitation(&params).unwrap();
+        assert_eq!((app.as_str(), message.as_str()), ("Zen", "Allow Codex to use Zen?"));
+        assert_eq!(choices, [ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::AcceptAlways, ApprovalDecision::Accept]);
+        assert_eq!(elicitation_response(&params, ApprovalDecision::AcceptForSession), json!({ "action": "accept", "_meta": { "persist": "session" }, "content": {} }));
+        assert_eq!(elicitation_response(&params, ApprovalDecision::Decline), json!({ "action": "decline" }));
+        assert!(describe_elicitation(&json!({ "mode": "url", "url": "https://x" })).is_none());
+    }
+
+    #[test]
+    fn reads_the_version_from_the_user_agent() {
+        assert_eq!(version_of(&json!({ "userAgent": "codex_cli_rs/0.163.0 (Mac OS 26.5.0; arm64)" })).as_deref(), Some("0.163.0"));
+    }
+}
