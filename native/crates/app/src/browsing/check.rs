@@ -86,6 +86,9 @@ fn serve(pages: PathBuf) -> std::io::Result<u16> {
     Ok(port)
 }
 
+const OLDER_NOTE: &str = "---\nurl: \"https://older.example/\"\ndate: \"2026-10-18\"\ntags:\n  - reading\n---\nMy own text.\n";
+const CLIPPED_NOTE: &str = "---\nurl: \"https://clipped.example/\"\ntags: []\n---\n";
+
 /// The scratch vault, the local pages, and the synthetic Zen installation;
 /// points the first page and discovery at them.
 pub fn scratch_vault() -> PathBuf {
@@ -94,6 +97,11 @@ pub fn scratch_vault() -> PathBuf {
     let vault = root.join("vault");
     let _ = std::fs::create_dir_all(&vault);
     let _ = std::fs::write(vault.join("Welcome.md"), "# Welcome\n");
+    // A bookmark note from before the bookmark tag, and a note of the
+    // user's own with an address, outside the folder (`older_notes`).
+    let _ = std::fs::create_dir_all(vault.join("Web bookmarks"));
+    let _ = std::fs::write(vault.join("Web bookmarks/Older page.md"), OLDER_NOTE);
+    let _ = std::fs::write(vault.join("Clipped.md"), CLIPPED_NOTE);
     let pages = root.join("pages");
     let _ = std::fs::create_dir_all(&pages);
     for (name, title) in [("a.html", "Page A"), ("b.html", "Page B"), ("c.html", "Page C")] {
@@ -275,10 +283,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     visits(&run, &mut check, cx).await;
     suggestions(&run, &mut check, cx).await;
     tab_icon(&run, &mut check, cx).await;
+    older_notes(&run, &mut check, cx).await;
     star(&run, &mut check, cx).await;
     history_view(&run, &mut check, cx).await;
     import(&run, &mut check, cx).await;
     bookmarks_view(&run, &mut check, cx).await;
+    // Last: its note takes the document group's place.
+    property_link(&run, &mut check, cx).await;
     let _ = std::fs::remove_dir_all(scratch_dir());
     log::info!("browsing: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
 }
@@ -382,6 +393,73 @@ fn vault(run: &Run, cx: &mut AsyncApp) -> PathBuf {
 
 fn starred(run: &Run, cx: &mut AsyncApp) -> bool {
     run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).starred_for_test()))
+}
+
+/// Bookmark notes in the folder from before the bookmark tag get it (first,
+/// their own tags and text kept); a note elsewhere with an address doesn't.
+async fn older_notes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let root = vault(run, cx);
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap_or_default();
+    let tagged = run.until(5_000, cx, |_, _| read("Web bookmarks/Older page.md") != OLDER_NOTE).await;
+    let older = read("Web bookmarks/Older page.md");
+    let expected = OLDER_NOTE.replace("tags:\n  - reading", "tags:\n  - \"web-bookmark\"\n  - \"reading\"");
+    check.ok("an older bookmark note gets the bookmark tag, the rest kept", tagged && older == expected, format!("{older:?}"));
+    let indexed = run.until(3_000, cx, |_, _| super::notes::index().is_some_and(|i| i.notes_for("https://older.example/").first().is_some_and(|n| n.tags == ["web-bookmark", "reading"]))).await;
+    check.ok("the index sees the tag", indexed, "");
+    check.ok("a note outside the folder keeps its tags", read("Clipped.md") == CLIPPED_NOTE, read("Clipped.md"));
+    // Gone again, for the Web bookmarks pane's own steps.
+    let paths = ["Web bookmarks/Older page.md".to_owned(), "Clipped.md".to_owned()];
+    for path in &paths {
+        let _ = std::fs::remove_file(root.join(path));
+    }
+    super::notes::touched(&paths);
+    run.until(3_000, cx, |_, _| super::notes::index().is_some_and(|i| !i.is_bookmarked("https://older.example/") && !i.is_bookmarked("https://clipped.example/"))).await;
+}
+
+/// A note's web address property is a link: a real click on it opens the
+/// page in the browser.
+async fn property_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let root = vault(run, cx);
+    let c = page_url("c.html");
+    let note = root.join("Link test.md");
+    let _ = std::fs::write(&note, format!("---\nurl: \"{c}\"\n---\n"));
+    run.act(cx, |ws, window, cx| ws.open_file(&note, true, window, cx));
+    let bounds = |run: &Run, cx: &mut AsyncApp| {
+        run.read(cx, |ws, cx| ws.active_pane().and_then(|id| ws.note_view(&id)).and_then(|n| n.read(cx).properties().read(cx).link_bounds_for_test("url")))
+    };
+    run.until(5_000, cx, |run, cx| bounds(run, cx).is_some()).await;
+    run.frames(100, cx).await;
+    let link = bounds(run, cx);
+    let note_tab = run.read(cx, |ws, _| ws.active_pane());
+    run.shot("property-link");
+    // Through gpui's dispatch: AppKit doesn't hand synthetic events to a
+    // window that isn't key (the check's hidden one).
+    if let Some(b) = link {
+        let at = point(b.origin.x + px(20.), b.origin.y + b.size.height / 2.);
+        let events = [
+            PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+        ];
+        for event in events {
+            let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
+            run.frames(30, cx).await;
+        }
+    }
+    let opened = run.loaded(&c, cx).await;
+    check.ok("a web address property is a link: a click opens the page", link.is_some() && opened, format!("{link:?}, {:?}", run.page(cx)));
+    // Gone again: it would show among the bookmarks.
+    if let Some(id) = note_tab {
+        run.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+    }
+    // The keyboard back on the page, as before the note took it.
+    run.with_browser(cx, |pane, window, cx| {
+        let focus = pane.page_focus_for_test();
+        window.focus(&focus, cx);
+    });
+    let _ = std::fs::remove_file(&note);
+    super::notes::touched(&["Link test.md".to_owned()]);
+    run.until(3_000, cx, |_, _| super::notes::index().is_some_and(|i| !i.is_bookmarked(&c))).await;
 }
 
 async fn star(run: &Run, check: &mut Check, cx: &mut AsyncApp) {

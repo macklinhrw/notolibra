@@ -32,6 +32,7 @@ A bookmark is a note in the vault (`browser_data::bookmark_notes`, `app/src/brow
 url: "https://www.rust-lang.org/"
 date: "2026-10-18"
 tags:
+  - web-bookmark
   - lang
 aliases: []
 related:
@@ -40,6 +41,7 @@ related:
 ```
 
 - **The note:** the page's title is the file name (filename punctuation and the characters that break `[[links]]`, `# ^ [ ] |`, removed; at most 100 characters, cut at a word; the host when the page has no title; `Title 2.md` and so on when the name is taken, never overwriting). `url` is the address. The other properties are the vault's new-note ones (docs/note-creation.md: `date`, `tags`, `aliases`, `related` to that day's daily note), as the Feeds applet's saved articles have them. Imported notes keep `url`, `date` (when the bookmark was made) and `tags` only: a `related` link to thousands of past daily notes would fill the vault with unresolved links. The body is the user's; the app leaves it empty.
+- **The bookmark tag:** every bookmark note the app makes starts its `tags` with `web-bookmark` (`bookmark_notes::TAG`), as unique notes carry `unique-note`; imported tags follow it. Not `bookmark`, which a book's bookmarks note could mean. Notes made before October 20, 2026 in the bookmarks folder got it once per vault when the app next opened the vault (`notes::tag_existing`; the store's `meta` remembers the vault, so a tag taken off later stays off); notes elsewhere with a `url` are the user's own and keep their tags. Macklin asked for it with clickable addresses (below, in the note's Properties).
 - **The bookmarks folder:** `webBookmarksFolder` in `.second-brain/settings.md`, `Web bookmarks` by default (Settings → Web pages → Web bookmarks folder). Not `Bookmarks`, which would read as the Electron app's Bookmarks tool (saved notes and folders). Bookmarks don't start in the inbox ([product-design.md §3](product-design.md#3-creation-promotion-and-filing)): like Book notes, Feeds and Tasks, they are an applet's notes with a folder of their own. The Electron app ignores the key (its settings schema drops keys it doesn't know). A folder move in Files doesn't update this setting yet (the moved-keys list belongs to `vault_ops` and the Electron app).
 - **Any note anywhere counts.** A note with a web `url` property (or a web `source` property: the Feeds applet's saved articles and Obsidian Web Clipper's notes) stars its page, wherever it is: a note written about a page is a bookmark of it, and moving a bookmark out of the folder doesn't un-bookmark it. `source` counts only when it's an `http(s)` address, since vaults also use it for `source: "[[Book]]"`. Only web addresses: bookmarklets (`javascript:`) and `place:` searches aren't pages.
 - **Folders** are vault folders; separators are dropped; order is the vault's sort (Files' name order), not the source's. Firefox's positions can't survive as file names without numbering them.

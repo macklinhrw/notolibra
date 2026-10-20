@@ -124,6 +124,8 @@ pub enum PropertiesEvent {
     ShowSource,
     /// Open a link (a tag chip's page).
     Follow(String),
+    /// Open a web address (a property's link) in the browser.
+    OpenUrl(String),
 }
 
 impl EventEmitter<PropertiesEvent> for NoteProperties {}
@@ -291,6 +293,8 @@ pub struct NoteProperties {
     calendar_for: Option<String>,
     date_bounds: Rc<Cell<Bounds<Pixels>>>,
     title_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Where each web address link was drawn, by field key (for checks).
+    link_bounds: Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
     wiki_files: std::sync::Arc<Vec<WikiFile>>,
     tags: Vec<TagOption>,
     /// `useCompletionRanking()`: the open note first, then the newest.
@@ -348,6 +352,7 @@ impl NoteProperties {
             calendar_for: None,
             date_bounds: Rc::new(Cell::new(Bounds::default())),
             title_bounds: Rc::new(Cell::new(Bounds::default())),
+            link_bounds: Default::default(),
             wiki_files: Default::default(),
             tags: Vec::new(),
             ranking: None,
@@ -1295,6 +1300,10 @@ impl NoteProperties {
         }
         if !self.editable {
             let empty = property.value.is_empty();
+            let display = property.value.display();
+            if web_address(&display) {
+                return self.render_link(&key, &display, None, cx);
+            }
             return div()
                 .px(px(5.))
                 .py(px(4.))
@@ -1310,8 +1319,80 @@ impl NoteProperties {
         let role = if kind == PropertyKind::Number { Role::Number } else { Role::Text };
         let multiline = role == Role::Text && display.contains('\n');
         let editor = self.field(&key, role, &name, &display, multiline, window, cx);
+        // A web address shows as a link that opens the page; the row's
+        // empty part edits it.
+        if role == Role::Text && web_address(&editor.value(cx)) && !editor.focus_handle(cx).is_focused(window) {
+            let address = editor.value(cx);
+            return self.render_link(&key, &address, Some(editor.focus_handle(cx)), cx);
+        }
         let input = self.render_input(&key, &editor, (3., 5.), window, cx);
         if role == Role::Text { self.wrap_reference(&key, input, cx) } else { input }
+    }
+
+    /// A web address value: the link opens the page in the browser
+    /// (`OpenUrl`); with `edit`, a click beside it focuses the field's
+    /// input instead.
+    fn render_link(&self, key: &str, address: &str, edit: Option<FocusHandle>, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal;
+        let follow = cx.entity();
+        let link = address.to_owned();
+        let editable = edit.is_some();
+        div()
+            .id(SharedString::from(format!("link-{key}")))
+            .w_full()
+            .flex()
+            .items_center()
+            .px(px(5.))
+            .py(px(3.))
+            .border_1()
+            .rounded(px(4.))
+            .border_color(transparent_black())
+            .when(editable, |this| this.hover(move |style| style.bg(pal.quiet_hover)))
+            .child(
+                div()
+                    .id(SharedString::from(format!("link-text-{key}")))
+                    .relative()
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .line_height(px(24.))
+                    .text_color(pal.link)
+                    .cursor_pointer()
+                    .hover(move |style| style.text_color(pal.link_hover).underline())
+                    .tooltip({
+                        let link = link.clone();
+                        move |window, cx| gpui_kit::component::tooltip::Tooltip::new(link.clone()).build(window, cx)
+                    })
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        log::info!("properties: opening {link}");
+                        follow.update(cx, |_, cx| cx.emit(PropertiesEvent::OpenUrl(link.clone())));
+                    })
+                    .child(address.to_owned())
+                    .child({
+                        let (bounds, key) = (self.link_bounds.clone(), key.to_owned());
+                        canvas(move |b, _, _| { bounds.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+                    }),
+            )
+            .when_some(edit, |this, focus| {
+                this.child(
+                    div()
+                        .id(SharedString::from(format!("link-edit-{key}")))
+                        .flex_1()
+                        .min_w(px(24.))
+                        .h(px(24.))
+                        .cursor_text()
+                        .on_click(move |_, window, cx| focus.focus(window, cx)),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Where property `name`'s web address link was last drawn (for checks).
+    pub fn link_bounds_for_test(&self, name: &str) -> Option<Bounds<Pixels>> {
+        self.link_bounds.borrow().iter().find(|(key, _)| key.split(':').next() == Some(name)).map(|(_, b)| *b)
     }
 
     /// `<input type=date>`: the date as Chromium shows it (mm/dd/yyyy) and
@@ -1994,4 +2075,10 @@ impl Render for NoteProperties {
         .children(popup)
         .children(calendar)
     }
+}
+
+/// Whether a text property's value is a web address alone (shown as a link).
+fn web_address(value: &str) -> bool {
+    let value = value.trim();
+    (value.starts_with("https://") || value.starts_with("http://")) && value.len() > 8 && !value.contains(char::is_whitespace)
 }

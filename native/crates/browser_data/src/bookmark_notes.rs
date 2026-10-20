@@ -157,18 +157,34 @@ pub struct NewNote<'a> {
     pub related: Option<&'a str>,
 }
 
+/// The tag every bookmark note the app makes starts with, first in `tags`
+/// (as unique notes carry `unique-note`). Kebab-case like it, and not
+/// `bookmark`, which a book's bookmarks note could mean.
+pub const TAG: &str = "web-bookmark";
+
+/// `tags` with [`TAG`] first (once).
+pub fn tagged(tags: &[String]) -> Vec<String> {
+    std::iter::once(TAG.to_owned()).chain(tags.iter().filter(|t| t.as_str() != TAG).cloned()).collect()
+}
+
+/// A note's text with [`TAG`] added to its `tags` (first), or `None` when
+/// it has it already. Every other byte is kept.
+pub fn add_tag(text: &str) -> Option<Result<String, String>> {
+    let note = parse_note("", text)?;
+    if note.tags.iter().any(|t| t == TAG) {
+        return None;
+    }
+    Some(set_tags(text, &tagged(&note.tags)))
+}
+
 /// The note's text.
 pub fn note_text(note: &NewNote<'_>) -> String {
     let mut out = String::from("---\n");
     out.push_str(&format!("url: {}\n", json_string(note.url)));
     out.push_str(&format!("date: {}\n", json_string(note.date)));
-    if note.tags.is_empty() {
-        out.push_str("tags: []\n");
-    } else {
-        out.push_str("tags:\n");
-        for tag in note.tags {
-            out.push_str(&format!("  - {}\n", json_string(tag)));
-        }
+    out.push_str("tags:\n");
+    for tag in tagged(note.tags) {
+        out.push_str(&format!("  - {}\n", json_string(&tag)));
     }
     if let Some(related) = note.related {
         out.push_str("aliases: []\nrelated:\n");
@@ -603,13 +619,32 @@ mod tests {
         let second = write_note(dir.path(), "Web bookmarks/Reading", &note).unwrap();
         assert_eq!((first.as_str(), second.as_str()), ("Web bookmarks/Reading/Rust.md", "Web bookmarks/Reading/Rust 2.md"));
         let text = std::fs::read_to_string(dir.path().join(&first)).unwrap();
-        assert_eq!(text, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - \"lang\"\naliases: []\nrelated:\n  - \"[[2026-10-18]]\"\n---\n");
+        assert_eq!(text, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\naliases: []\nrelated:\n  - \"[[2026-10-18]]\"\n---\n");
         let parsed = parse_note(&first, &text).unwrap();
-        assert_eq!(parsed.tags, ["lang"]);
+        assert_eq!(parsed.tags, ["web-bookmark", "lang"]);
+        // Already tagged: nothing to add.
+        assert!(add_tag(&text).is_none());
         // Tags edited in place, every other byte kept.
         let edited = set_tags(&text, &["a".into(), "b".into()]).unwrap();
         assert_eq!(parse_note(&first, &edited).unwrap().tags, ["a", "b"]);
         assert!(edited.contains("related:"));
+    }
+
+    #[test]
+    fn adds_the_bookmark_tag_to_older_notes() {
+        // No tags property, an empty list, and other tags (kept, after it).
+        let bare = "---\nurl: \"https://a.example/\"\ndate: \"2026-10-18\"\n---\nMy notes.\n";
+        let added = add_tag(bare).unwrap().unwrap();
+        assert_eq!(parse_note("a.md", &added).unwrap().tags, ["web-bookmark"]);
+        assert!(added.ends_with("---\nMy notes.\n"));
+        let empty = "---\nurl: \"https://a.example/\"\ntags: []\n---\n";
+        assert_eq!(parse_note("a.md", &add_tag(empty).unwrap().unwrap()).unwrap().tags, ["web-bookmark"]);
+        let other = "---\nurl: \"https://a.example/\"\ntags:\n  - lang\n---\n";
+        let added = add_tag(other).unwrap().unwrap();
+        assert_eq!(parse_note("a.md", &added).unwrap().tags, ["web-bookmark", "lang"]);
+        assert!(add_tag(&added).is_none());
+        // Not a bookmark note.
+        assert!(add_tag("---\ntitle: x\n---\n").is_none());
     }
 
     #[test]

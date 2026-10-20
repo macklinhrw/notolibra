@@ -161,6 +161,7 @@ impl NotePane {
             PropertiesEvent::Rename(title) => this.rename(title, window, cx),
             PropertiesEvent::ShowSource => this.set_view(ViewMode::Source, cx),
             PropertiesEvent::Follow(target) => this.follow_link(target, window, cx),
+            PropertiesEvent::OpenUrl(url) => cx.emit(NotePaneEvent::OpenUrl(url.clone())),
         })
         .detach();
         // The header draws inside the editor's element: a change to it alone

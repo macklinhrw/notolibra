@@ -485,8 +485,8 @@ mod tests {
         // or saved search.
         assert_eq!(notes(vault.path()), IMPORTED_NOTES);
         let rust = std::fs::read_to_string(vault.path().join("Web bookmarks/Rust.md")).unwrap();
-        assert_eq!(rust, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-04\"\ntags:\n  - \"lang\"\n---\n");
-        assert_eq!(index.notes_for("https://example.org/tagged")[0].tags, ["reading"]);
+        assert_eq!(rust, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-04\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\n---\n");
+        assert_eq!(index.notes_for("https://example.org/tagged")[0].tags, ["web-bookmark", "reading"]);
         assert!(store.is_bookmarked("https://zen-browser.app/").unwrap(), "the store's copy follows at once");
         assert!(report.summary()[0].starts_with("Bookmarks: 5 added"));
 

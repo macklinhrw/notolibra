@@ -90,6 +90,7 @@ pub fn open_vault(root: &Path, cx: &mut App) {
                 }
                 if fed.ready() && !migrated.swap(true, std::sync::atomic::Ordering::AcqRel) {
                     migrate_legacy(&root, fed.clone());
+                    tag_existing(&root, fed.clone());
                 }
                 if any || all {
                     sync_store(&fed);
@@ -137,6 +138,57 @@ fn migrate_legacy(root: &Path, index: Arc<BookmarkIndex>) {
             }
             Err(error) => log::warn!("bookmarks: writing the old bookmarks as notes: {error}"),
         }
+    });
+}
+
+/// Gives the bookmark notes in the bookmarks folder made before October
+/// 20, 2026 the bookmark tag (`bookmark_notes::TAG`), once per vault (the
+/// store remembers; a tag taken off later stays off). Notes elsewhere that
+/// have a `url` count as bookmarks too but are the user's own and keep
+/// their tags.
+fn tag_existing(root: &Path, index: Arc<BookmarkIndex>) {
+    use browser_data::bookmark_notes::{TAG, add_tag, bookmarks_folder};
+    let root = root.to_owned();
+    super::submit(move |store| {
+        let key = format!("bookmark-tag-added:{}", root.display());
+        if store.setting(&key).ok().flatten().is_some() {
+            return;
+        }
+        let folder = bookmarks_folder(&root).trim_matches('/').to_owned();
+        let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+        let (mut written, mut failed) = (Vec::new(), 0);
+        for note in index.all() {
+            if !note.path.starts_with(&prefix) || note.tags.iter().any(|t| t == TAG) {
+                continue;
+            }
+            let full = root.join(&note.path);
+            let result = std::fs::read_to_string(&full).map_err(|e| e.to_string()).and_then(|text| match add_tag(&text) {
+                None => Ok(false),
+                Some(edited) => {
+                    // Through a temporary file, so the note is never half written.
+                    let temporary = full.with_extension("md.tmp");
+                    std::fs::write(&temporary, edited?).map_err(|e| e.to_string())?;
+                    std::fs::rename(&temporary, &full).map_err(|e| e.to_string())?;
+                    Ok(true)
+                }
+            });
+            match result {
+                Ok(true) => written.push(note.path.clone()),
+                Ok(false) => {}
+                Err(error) => {
+                    failed += 1;
+                    log::warn!("bookmarks: tagging {}: {error}", note.path);
+                }
+            }
+        }
+        log::info!("bookmarks: {} notes in {folder} tagged {TAG} ({failed} failed)", written.len());
+        // Tried again at the next launch while any failed.
+        if failed == 0
+            && let Err(error) = store.set_setting(&key, "1")
+        {
+            log::warn!("bookmarks: {error}");
+        }
+        touched(&written);
     });
 }
 
