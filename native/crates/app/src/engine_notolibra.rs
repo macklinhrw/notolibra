@@ -1271,6 +1271,8 @@ unsafe extern "C" fn document_start(
     // Each part runs as a script of its own (`DOCUMENT_START_SEPARATOR`),
     // in order: site styles first, then the rest.
     let parts: Vec<String> = [
+        // Before any page script can look for it.
+        Some(browser_engine::CHROME_OBJECT_SCRIPT.to_owned()),
         crate::site_styles::document_start_script(&url),
         crate::ad_block::scriptlet_script(&url, &top),
         hiding,

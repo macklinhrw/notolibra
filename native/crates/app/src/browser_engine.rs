@@ -681,6 +681,61 @@ pub const SCROLL_SCRIPT: &str = r#"(() => {
   }).observe(document, { childList: true });
 })();"#;
 
+/// `window.chrome` as Chrome has it on every page: `chrome.app`,
+/// `chrome.csi()` and `chrome.loadTimes()` (Chrome's renderer adds them;
+/// a content embedder has none). Google's sign-in refuses a browser
+/// without it ("Couldn't sign you in: this browser or app may not be
+/// secure", `/signin/rejected`) from the email step on: checked October 19,
+/// 2026 with a made-up address, rejected without, "Couldn't find this
+/// account" with (`NOTOLIBRA_ENGINE_UI_TEST=google`). The timings come
+/// from the page's own Navigation Timing. Runs first in every frame
+/// (`engine_notolibra::document_start`).
+pub const CHROME_OBJECT_SCRIPT: &str = r#"(() => {
+  if (window.chrome) return;
+  const entry = () => performance.getEntriesByType('navigation')[0] || {};
+  const seconds = ms => ms ? (performance.timeOrigin + ms) / 1000 : 0;
+  const paint = () => (performance.getEntriesByType('paint').find(p => p.name === 'first-paint') || {}).startTime || 0;
+  const protocol = () => entry().nextHopProtocol || '';
+  const app = {
+    isInstalled: false,
+    InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
+    RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
+    getDetails() { return null; },
+    getIsInstalled() { return false; },
+    installState(callback) { if (typeof callback === 'function') setTimeout(() => callback('not_installed'), 0); },
+    runningState() { return 'cannot_run'; },
+  };
+  const csi = () => {
+    const e = entry();
+    return {
+      startE: Math.round(performance.timeOrigin),
+      onloadT: e.loadEventEnd ? Math.round(performance.timeOrigin + e.loadEventEnd) : 0,
+      pageT: performance.now(),
+      tran: e.type === 'reload' ? 16 : e.type === 'back_forward' ? 6 : 15,
+    };
+  };
+  const loadTimes = () => {
+    const e = entry();
+    const spdy = /^(h2|h3)/.test(protocol());
+    return {
+      requestTime: seconds(e.startTime || 0.001),
+      startLoadTime: seconds(e.startTime || 0.001),
+      commitLoadTime: seconds(e.responseStart),
+      finishDocumentLoadTime: seconds(e.domContentLoadedEventEnd),
+      finishLoadTime: seconds(e.loadEventEnd),
+      firstPaintTime: seconds(paint()),
+      firstPaintAfterLoadTime: 0,
+      navigationType: e.type === 'reload' ? 'Reload' : e.type === 'back_forward' ? 'BackForward' : 'Other',
+      wasFetchedViaSpdy: spdy,
+      wasNpnNegotiated: spdy,
+      npnNegotiatedProtocol: spdy ? protocol() : 'unknown',
+      wasAlternateProtocolAvailable: false,
+      connectionInfo: protocol() || 'http/1.1',
+    };
+  };
+  Object.defineProperty(window, 'chrome', { value: { app, csi, loadTimes }, writable: true, enumerable: true, configurable: true });
+})();"#;
+
 /// PDFs embedded with `<embed>` or `<object>`: the engine has no PDF
 /// plugin, so Blink leaves an empty box (and makes no request). Each one
 /// whose type is a PDF's (or, untyped, whose address ends in `.pdf`) becomes

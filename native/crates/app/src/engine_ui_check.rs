@@ -86,7 +86,7 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
 /// A page that reports what Cloudflare's challenge and its kind read of the
 /// browser: client hints (script and `Sec-CH-UA*` headers), languages
 /// (script and `Accept-Language`), the notification permission and the PDF
-/// viewer, as `fingerprint:<JSON>` in its title. `request` is the page's
+/// viewer and `window.chrome`, as `fingerprint:<JSON>` in its title. `request` is the page's
 /// own request, whose headers it echoes.
 fn fingerprint_page(request: &str) -> String {
     let header = |name: &str| {
@@ -107,6 +107,7 @@ fn fingerprint_page(request: &str) -> String {
         const query = await navigator.permissions.query({{ name: 'notifications' }}).then(p => p.state, e => 'error ' + e);\
         document.title = 'fingerprint:' + JSON.stringify({{ brands: d ? d.brands : [], full: high.fullVersionList || [], platformVersion: high.platformVersion || '',\
         languages: navigator.languages, notification: typeof Notification === 'undefined' ? 'none' : Notification.permission, query,\
+        chrome: typeof window.chrome === 'object' && window.chrome !== null ? Object.keys(window.chrome).sort().join(',') + ':' + typeof chrome.loadTimes().requestTime + ':' + typeof chrome.csi().startE : 'none',\
         plugins: navigator.plugins.length, mimeTypes: navigator.mimeTypes.length, pdf: navigator.pdfViewerEnabled, headers: {headers} }});\
         }})()</script>"
     )
@@ -164,6 +165,7 @@ fn check_fingerprint(check: &mut Check, report: &str) {
         fp["notification"] == "default" && fp["query"] == "prompt",
         format!("{} / {}", fp["notification"], fp["query"]),
     );
+    check.expect("window.chrome: app, csi() and loadTimes(), as in Chrome", fp["chrome"] == "app,csi,loadTimes:number:number", &fp["chrome"]);
     check.expect(
         "the PDF viewer: navigator.plugins, mimeTypes and pdfViewerEnabled",
         fp["plugins"] == 5 && fp["mimeTypes"] == 2 && fp["pdf"] == true,
@@ -257,7 +259,100 @@ async fn twitch(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pa
     }
 }
 
+/// `NOTOLIBRA_ENGINE_UI_TEST=google` (contacts Google; not part of the
+/// default run): Google's sign-in takes a made-up address and answers
+/// "Couldn't find this account" instead of refusing the browser
+/// (`/signin/rejected`, "This browser or app may not be secure"), as it did
+/// until October 19, 2026 for want of `window.chrome`
+/// (`browser_engine::CHROME_OBJECT_SCRIPT`). Run it with a scratch profile.
+async fn google(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
+    let executor = cx.background_executor().clone();
+    let timer = |ms| executor.timer(Duration::from_millis(ms));
+    let Some(ns) = window.update(cx, |_, window, _| mac::ns_window(window).map(|w| w as usize)).ok().flatten() else {
+        return;
+    };
+    let ns = ns as *mut objc2::runtime::AnyObject;
+    let state = cx.update(|cx| browser.read(cx).page_state());
+    let title = || state.lock().unwrap().title.clone();
+    let url = || state.lock().unwrap().url.clone();
+    let shot = |name: &str| {
+        mac::draw_frame(ns);
+        let file = path.with_file_name(format!("{}-google-{name}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
+        let _ = mac::save_window_png(ns, &file);
+    };
+    cx.update(|cx| browser.read(cx).navigate("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fwww.youtube.com%2F"));
+    // The address field's centre, once the page has drawn it.
+    const FIELD: &str = "(() => { const e = document.querySelector('#identifierId, input[name=identifier], input[type=email]'); \
+        const r = e && e.getBoundingClientRect(); document.title = r && r.width ? 'field:' + (r.x + r.width / 2) + ',' + (r.y + r.height / 2) : 'field:none'; })()";
+    let started = Instant::now();
+    let mut field = None;
+    while field.is_none() && started.elapsed() < Duration::from_secs(20) {
+        timer(500).await;
+        mac::draw_frame(ns);
+        cx.update(|cx| browser.read(cx).run_script(FIELD));
+        timer(200).await;
+        field = title().strip_prefix("field:").and_then(|xy| {
+            let (x, y) = xy.split_once(',')?;
+            Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))
+        });
+    }
+    let Some((x, y)) = field else {
+        shot("no-field");
+        log::error!("engine-ui: FAIL Google's sign-in shows its address field ({})", title());
+        return;
+    };
+    let origin = cx.update(|cx| browser.read(cx).page_origin()).unwrap_or((0., 0.));
+    let (x, y) = ((origin.0 + x) as f64, (origin.1 + y) as f64);
+    for kind in [mac::MouseKind::Moved, mac::MouseKind::Down, mac::MouseKind::Up] {
+        mac::send_mouse(ns, kind, x, y);
+        timer(80).await;
+    }
+    timer(300).await;
+    // notolibra.probe3567@gmail.com, key by key.
+    let keys: &[(u16, &str, usize)] = &[
+        (45, "n", 0), (31, "o", 0), (17, "t", 0), (31, "o", 0), (37, "l", 0), (34, "i", 0), (11, "b", 0), (15, "r", 0), (0, "a", 0),
+        (47, ".", 0), (35, "p", 0), (15, "r", 0), (31, "o", 0), (11, "b", 0), (14, "e", 0), (20, "3", 0), (23, "5", 0), (22, "6", 0), (26, "7", 0),
+        (19, "@", 1 << 17), (5, "g", 0), (46, "m", 0), (0, "a", 0), (34, "i", 0), (37, "l", 0), (47, ".", 0), (8, "c", 0), (31, "o", 0), (46, "m", 0),
+    ];
+    for &(code, text, modifiers) in keys {
+        mac::post_key_with(ns, code, text, modifiers);
+        timer(60).await;
+        mac::draw_frame(ns);
+    }
+    timer(400).await;
+    mac::post_key_with(ns, 36, "\r", 0);
+    const ERROR: &str = "(() => { document.title = 'error:' + [...document.querySelectorAll('[aria-live], [role=alert]')].map(e => e.textContent.trim()).filter(Boolean).join(' / '); })()";
+    let started = Instant::now();
+    let mut answer = String::new();
+    while started.elapsed() < Duration::from_secs(15) {
+        timer(500).await;
+        mac::draw_frame(ns);
+        if url().contains("/signin/rejected") {
+            break;
+        }
+        cx.update(|cx| browser.read(cx).run_script(ERROR));
+        timer(200).await;
+        answer = title().trim_start_matches("error:").to_owned();
+        if !answer.is_empty() || url().contains("/challenge/") {
+            break;
+        }
+    }
+    let page = url().split('?').next().unwrap_or_default().to_owned();
+    shot("after");
+    if page.contains("/signin/rejected") {
+        log::error!("engine-ui: FAIL Google's sign-in accepts the browser: refused ({page})");
+    } else if !answer.is_empty() || page.contains("/challenge/") {
+        log::info!("engine-ui: PASS Google's sign-in accepts the browser: {answer} ({page})");
+    } else {
+        log::error!("engine-ui: FAIL Google's sign-in answered nothing ({page})");
+    }
+}
+
 pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
+    if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("google") {
+        google(browser, window, path, cx).await;
+        return;
+    }
     if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("twitch") {
         twitch(browser, window, path, cx).await;
         return;
