@@ -52,7 +52,9 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
         "/file" => ("200 OK", html("<title>file</title><input id=f type=file style='position:absolute;left:40px;top:40px;width:300px;height:40px' onchange=\"document.title='file:'+this.files[0].name+':'+this.files[0].size\">"), vec![]),
         "/download" => ("200 OK", html("<title>download</title><a href=/data.txt download style='position:absolute;left:40px;top:40px;width:240px;height:60px;display:block;background:#dfd'>download</a>"), vec![]),
         "/data.txt" => ("200 OK", DOWNLOAD_BODY.into(), vec![("Content-Type", "text/plain".into()), ("Content-Disposition", "attachment; filename=\"check data.txt\"".into())]),
-        "/popup" => ("200 OK", html("<title>popup</title><button style='position:absolute;left:40px;top:40px;width:240px;height:60px' onclick=\"window.open('/target','_blank')\">open</button>"), vec![]),
+        "/popup" => ("200 OK", html("<title>popup</title><button style='position:absolute;left:40px;top:40px;width:240px;height:60px' onclick=\"window.open('/opened','_blank')\">open</button>"), vec![]),
+        // Reports, once it's surely adopted, that it knows its opener.
+        "/opened" => ("200 OK", html("<title>opened</title><script>setTimeout(() => document.title = 'opened:' + !!window.opener, 500)</script>"), vec![]),
         "/favicon" => ("200 OK", html("<title>favicon</title><link rel=icon href=/icon.png><p>icon</p>"), vec![]),
         "/icon.png" => ("200 OK", String::new(), vec![("Content-Type", "image/png".into())]),
         "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
@@ -531,11 +533,107 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let content = saved.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
     check.expect("download saved", done && content.as_deref() == Some(DOWNLOAD_BODY), format!("{saved:?}: {content:?}"));
 
-    // 9. New windows load in the pane.
+    // 9. New windows open as new tabs: the opener stays, and the engine's
+    // page for it, adopted by another pane, keeps its opener.
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _subscription = cx.update(|cx| {
+        let opened = opened.clone();
+        cx.subscribe(&browser, move |_, event: &crate::browser_pane::BrowserPaneEvent, _| {
+            if let crate::browser_pane::BrowserPaneEvent::OpenTab(tab) = event {
+                opened.borrow_mut().push(tab.clone());
+            }
+        })
+    });
     load!("/popup", "popup");
+    let workspace = crate::browsing::workspace().and_then(|w| w.upgrade());
+    let opener = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
     click(120., 60.);
-    let followed = wait_for!(5000, title() == "target");
-    check.expect("window.open loads in the pane", followed, title());
+    let asked = wait_for!(5000, !opened.borrow().is_empty());
+    let tab = opened.borrow().first().cloned();
+    check.expect(
+        "window.open asks for a new tab, adopted; the opener stays",
+        asked && tab.as_ref().is_some_and(|t| t.url.ends_with("/opened") && t.tab.is_some() && !t.background) && title() == "popup",
+        format!("{tab:?}, opener {}", title()),
+    );
+    // The workspace opened it as a tab of its own, shown, with the engine's
+    // page; closed again, the opener shows for the steps after.
+    if let Some(workspace) = &workspace {
+        let opened_pane = || cx.update(|cx| workspace.read(cx).recent_browser().filter(|b| *b != browser));
+        let shown = wait_for!(3000, opened_pane().is_some());
+        match opened_pane() {
+            Some(pane) => {
+                let adopted = cx.update(|cx| pane.read(cx).page_state());
+                let knows = wait_for!(5000, adopted.lock().unwrap().title == "opened:true");
+                check.expect("the new tab shows, adopted, and knows its opener", shown && knows, adopted.lock().unwrap().title.clone());
+            }
+            None => check.expect("the new tab shows, adopted, and knows its opener", false, "no new browser tab"),
+        }
+        let id = cx.update(|cx| workspace.read(cx).active_pane());
+        if let Some(id) = id.filter(|id| Some(id) != opener.as_ref()) {
+            let _ = window.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.close(&id, window, cx)));
+        }
+        let back = wait_for!(3000, cx.update(|cx| workspace.read(cx).active_pane()) == opener);
+        timer(300).await;
+        picture("new-tab-closed");
+        let origin_back = cx.update(|cx| browser.read(cx).page_origin());
+        check.expect("closing the new tab shows the opener again", back && origin_back == Some(origin), format!("{origin_back:?}"));
+    }
+
+    // 9b. The context menu's Open Link in New Tab: a tab behind this one
+    // loads the link; this page stays shown.
+    load!("/link", "link");
+    let opener = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
+    opened.borrow_mut().clear();
+    if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+        for kind in [crate::browser_engine::MouseKind::Down, crate::browser_engine::MouseKind::Up] {
+            page.send_mouse(&crate::browser_engine::MouseInput { kind, x: 120., y: 80., button: MouseButton::Right, pressed: None, click_count: 1, modifiers: Modifiers::default() });
+        }
+    }
+    let menu = wait_for!(3000, cx.update(|cx| browser.read(cx).requests_for_test().1));
+    let chosen = menu && cx.update(|cx| browser.update(cx, |pane, cx| pane.choose_page_menu_for_test(engine_sys::context::OPEN_LINK_IN_NEW_TAB, cx)));
+    let asked = wait_for!(3000, !opened.borrow().is_empty());
+    let tab = opened.borrow().first().cloned();
+    let active = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
+    check.expect(
+        "Open Link in New Tab opens a tab behind this one",
+        chosen && asked && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_none() && t.background) && title() == "link" && active == opener,
+        format!("menu {menu}, {tab:?}, opener {}", title()),
+    );
+    if let Some(workspace) = &workspace {
+        let pane = cx.update(|cx| workspace.read(cx).pane_showing_for_test(&format!("{base}/target")));
+        check.expect("its tab is added, unshown", pane.is_some(), format!("{pane:?}"));
+        if let Some(id) = pane {
+            let _ = window.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.close(&id, window, cx)));
+        }
+        timer(300).await;
+    }
+
+    // 9c. ⌘-click and a middle click on a link: the engine's page for it,
+    // adopted into a tab behind this one.
+    for (name, button, platform) in [("⌘-click", MouseButton::Left, true), ("a middle click", MouseButton::Middle, false)] {
+        load!("/link", "link");
+        opened.borrow_mut().clear();
+        if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
+            for kind in [crate::browser_engine::MouseKind::Down, crate::browser_engine::MouseKind::Up] {
+                page.send_mouse(&crate::browser_engine::MouseInput { kind, x: 120., y: 80., button, pressed: None, click_count: 1, modifiers: Modifiers { platform, ..Modifiers::default() } });
+            }
+        }
+        let asked = wait_for!(3000, !opened.borrow().is_empty());
+        let tab = opened.borrow().first().cloned();
+        let active = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
+        check.expect(
+            &format!("{name} opens the link in a tab behind this one"),
+            asked && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_some() && t.background) && title() == "link" && active == opener,
+            format!("{tab:?}, opener {}", title()),
+        );
+        if let Some(workspace) = &workspace {
+            let pane = cx.update(|cx| workspace.read(cx).pane_showing_for_test(&format!("{base}/target")));
+            if let Some(id) = pane {
+                let _ = window.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.close(&id, window, cx)));
+            }
+            timer(300).await;
+        }
+    }
 
     // 10. The page's icon.
     load!("/favicon", "favicon");

@@ -9,7 +9,7 @@
 
 use super::*;
 use chat_model::timeline::{self, ChangedFile, Entry};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 /// What the reader opened in the work log.

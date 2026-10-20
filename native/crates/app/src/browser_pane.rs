@@ -8,7 +8,7 @@
 //! and keyboard events while the page has focus.
 
 use crate::browser_engine::{
-    self, Answer, DialogKind, FileMode, MenuEntry, MenuEntryKind, MouseInput, MouseKind, PageHandle, PageRequestKind,
+    self, Answer, DialogKind, FileMode, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, PageHandle, PageRequestKind,
     PageState, SharedPage, WheelInput,
 };
 use crate::icons;
@@ -41,6 +41,9 @@ pub enum BrowserPaneEvent {
     /// surface, so the workspace's own press handler never sees it; the
     /// pane's group becomes active from this.
     Pressed,
+    /// A page to open in a new tab beside this one (`window.open`,
+    /// `target=_blank`, ⌘-click, Open Link in New Tab).
+    OpenTab(OpenedTab),
     /// The PDF view's Save to vault: copy `file` (the PDF cache's) into the
     /// vault as `name` (`covers`).
     SaveToVault { file: std::path::PathBuf, name: String },
@@ -133,6 +136,7 @@ struct PageMenu {
     menu: Entity<PopupMenu>,
     /// Window coordinates of its top-left corner.
     position: Point<Pixels>,
+    answer: Rc<RefCell<Answer<Option<i32>>>>,
     _dismissed: Subscription,
 }
 
@@ -292,8 +296,9 @@ impl BrowserPane {
         self.sync_cover(window, cx);
         self.show_next_dialog(window, cx);
         self.show_next_request(window, cx);
-        for url in take_pending_loads(&cx.entity().downgrade()) {
-            self.navigate(&url);
+        let opened = std::mem::take(&mut self.page.lock().unwrap().opened);
+        for tab in opened {
+            cx.emit(BrowserPaneEvent::OpenTab(tab));
         }
         // History: the page's visits and icon, and the star's state.
         let (navigations, url, icon_url, icon) = {
@@ -1796,6 +1801,14 @@ impl BrowserPane {
         cx.notify();
     }
 
+    /// Shows the engine's own tab for a page opened from another
+    /// (`OpenedTab::tab`) instead of making one, before the pane first paints.
+    pub fn adopt(&mut self, tab: usize) {
+        if self.page().is_none() && browser_engine::adopt_page(tab, &self.initial_url, self.page.clone(), self.sink.clone()).is_none() {
+            log::error!("the browser engine did not adopt a new tab");
+        }
+    }
+
     /// How much of the toolbar shows (1 all, 0 none), as the workspace
     /// moves into or out of Zen mode: it slides up out of the pane.
     pub fn set_chrome(&mut self, shown: f32, cx: &mut Context<Self>) {
@@ -1852,9 +1865,8 @@ impl BrowserPane {
             PageRequestKind::ContextMenu { at: (x, y), entries, link, media, answer } => {
                 let origin = self.page_origin().unwrap_or((0., 0.));
                 let position = point(px(origin.0 + x), px(origin.1 + y));
-                // Opening in a new tab: in this pane for now, as new windows
-                // open here.
-                let pane = cx.entity().downgrade();
+                // Opening in a new tab: a tab behind this one, as in Chrome.
+                let page = self.page.clone();
                 let answer = Answer::new(move |choice: Option<Option<i32>>| {
                     let command = choice.flatten();
                     let url = match command {
@@ -1865,8 +1877,8 @@ impl BrowserPane {
                     let mut answer = answer;
                     answer.send(Some(command));
                     if let Some(url) = url.filter(|url| !url.is_empty()) {
-                        log::info!("context menu: opening {url} in this pane");
-                        PENDING_LOADS.with_borrow_mut(|loads| loads.push((pane, url)));
+                        log::info!("context menu: opening {url} in a new tab");
+                        browser_engine::update(&page, |state| state.opened.push(OpenedTab { url, tab: None, background: true }));
                     }
                 });
                 self.open_page_menu(id, entries, None, None, position, answer, window, cx);
@@ -1996,15 +2008,26 @@ impl BrowserPane {
             menu
         });
         menu.focus_handle(cx).focus(window, cx);
+        let declined = answer.clone();
         let dismissed = cx.subscribe_in(&menu, window, move |this, _, _: &DismissEvent, _, cx| {
             // Closed without a choice (Escape, a click elsewhere): declined.
-            answer.borrow_mut().send(None);
+            declined.borrow_mut().send(None);
             this.page_menu = None;
             // The next request, if any, can show now.
             this.page.lock().unwrap().dirty = true;
             cx.notify();
         });
-        self.page_menu = Some(PageMenu { id, menu, position, _dismissed: dismissed });
+        self.page_menu = Some(PageMenu { id, menu, position, answer, _dismissed: dismissed });
+    }
+
+    /// Chooses `command` in the open page menu, as a click on its item
+    /// would (for checks).
+    pub fn choose_page_menu_for_test(&mut self, command: i32, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.page_menu.take() else { return false };
+        menu.answer.borrow_mut().send(Some(Some(command)));
+        self.page.lock().unwrap().dirty = true;
+        cx.notify();
+        true
     }
 
     /// Opens a gpui dialog for a page request. The dialog's own close (the
@@ -2073,28 +2096,6 @@ impl BrowserPane {
 }
 
 use std::path::PathBuf;
-
-thread_local! {
-    /// URLs the context menu opens, loaded on the pane's next poll (the
-    /// answer runs outside the pane's update).
-    static PENDING_LOADS: RefCell<Vec<(WeakEntity<BrowserPane>, String)>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Loads URLs the context menu opened (`PENDING_LOADS`).
-fn take_pending_loads(pane: &WeakEntity<BrowserPane>) -> Vec<String> {
-    PENDING_LOADS.with_borrow_mut(|loads| {
-        let mut taken = Vec::new();
-        loads.retain(|(owner, url)| {
-            if owner == pane {
-                taken.push(url.clone());
-                false
-            } else {
-                owner.upgrade().is_some()
-            }
-        });
-        taken
-    })
-}
 
 /// What a permission request asks for, as the prompt's verb phrase.
 fn permission_label(what: &str) -> String {

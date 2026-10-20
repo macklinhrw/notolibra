@@ -77,6 +77,33 @@ pub fn create_page(
     Some(handle)
 }
 
+/// [`create_page`] for a tab the engine already opened (`OpenedTab::tab`).
+pub fn adopt_page(tab: usize, url: &str, page: SharedPage, sink: crate::osr::SharedSink) -> Option<PageHandle> {
+    let handle = crate::engine_notolibra::adopt_page(tab, page.clone(), sink)?;
+    // The engine made it without the app's surface colour.
+    if let Some(rgb) = surface_color() {
+        handle.set_surface_color(rgb);
+    }
+    PAGES.lock().unwrap().push(Arc::downgrade(&page));
+    let mut state = page.lock().unwrap();
+    state.page = Some(handle.clone());
+    state.url = url.to_string();
+    state.dirty = true;
+    Some(handle)
+}
+
+/// A page the engine or the context menu opened in a new tab: the
+/// workspace opens it beside its opener.
+#[derive(Clone, Debug)]
+pub struct OpenedTab {
+    pub url: String,
+    /// The engine's own tab for it (`window.open`, `target=_blank`), already
+    /// adopted (so `window.opener` works); `None` loads `url` afresh.
+    pub tab: Option<usize>,
+    /// Opens behind the opener (⌘-click, Open Link in New Tab).
+    pub background: bool,
+}
+
 /// A frame of a page: its engine identifier, URL and whether it's the
 /// main frame.
 #[derive(Clone, Debug)]
@@ -407,6 +434,8 @@ pub struct PageState {
     pub requests: Vec<PageRequest>,
     /// Requests the engine withdrew while the pane may be showing them.
     pub withdrawn: Vec<u64>,
+    /// Pages to open in new tabs, oldest first.
+    pub opened: Vec<OpenedTab>,
     /// The focused element takes text (input methods apply).
     pub text_input: bool,
     /// The tooltip under the pointer.

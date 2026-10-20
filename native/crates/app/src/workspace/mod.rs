@@ -528,6 +528,7 @@ impl PaneWorkspace {
                 let pane_id = id.to_owned();
                 subscriptions.push(cx.subscribe_in(&browser, window, move |this, browser, event: &BrowserPaneEvent, window, cx| match event {
                     BrowserPaneEvent::TitleChanged => this.refresh_title(&pane_id, cx),
+                    BrowserPaneEvent::OpenTab(opened) => this.open_opened_tab(&pane_id, opened, window, cx),
                     // A press on the page makes its group active, as a press
                     // anywhere else in a group does (`render_group`).
                     BrowserPaneEvent::Pressed => {

@@ -21,7 +21,7 @@
 
 use crate::browser_engine::{
     self, Answer, DialogKind, DownloadState, DownloadStatus, EditCommand, FileMode, FrameInfo, HostOptions, KeyInput,
-    KeyKind, MenuEntry, MenuEntryKind, MouseInput, MouseKind, Page, PageHandle, PageRequest, PageRequestKind,
+    KeyKind, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, Page, PageHandle, PageRequest, PageRequestKind,
     PendingDialog, SharedPage, WheelInput, key_flags, update,
 };
 use engine_sys::*;
@@ -946,6 +946,18 @@ pub fn create_page(window_view: *mut c_void, url: &str, page: SharedPage, sink: 
         log::error!("NotolibraEngine: ne_tab_create failed ({status})");
         return None;
     }
+    Some(attach(api, tab, page, sink))
+}
+
+/// Shows a tab the engine opened for a page (`NE_UI_NEW_TAB`, accepted in
+/// `on_ui_request`): `tab` is the request's `new_tab`.
+pub fn adopt_page(tab: usize, page: SharedPage, sink: crate::osr::SharedSink) -> Option<PageHandle> {
+    let api = api()?;
+    Some(attach(api, tab as *mut ne_tab, page, sink))
+}
+
+/// Registers a live tab as `page`'s and presents its frames into `sink`.
+fn attach(api: &'static Api, tab: *mut ne_tab, page: SharedPage, sink: crate::osr::SharedSink) -> PageHandle {
     let handle = Arc::new(NotolibraPage {
         tab: tab as usize,
         sink: sink.clone(),
@@ -980,7 +992,7 @@ pub fn create_page(window_view: *mut c_void, url: &str, page: SharedPage, sink: 
     // SAFETY: a live tab; the presenter's user data lives as long as the
     // page (dropped only after the presenter is detached).
     unsafe { (api.ne_tab_set_presenter)(tab, &presenter) };
-    Some(handle as PageHandle)
+    handle as PageHandle
 }
 
 fn ns_window_of(view: *mut c_void) -> Option<usize> {
@@ -1601,13 +1613,20 @@ unsafe extern "C" fn on_request(_: *mut c_void, request: *const ne_ui_request) {
             update(&page, |state| state.dialogs.push(dialog));
         }
         NE_UI_NEW_TAB => {
-            // No separate browser windows: open the target in this pane.
+            // No separate browser windows: new windows and popups open as
+            // tabs beside the opener (the workspace's, from `opened`). The
+            // engine's own page for it is adopted, so `window.opener` and a
+            // POSTed form's target still work.
+            let tab = (!request.new_tab.is_null()).then_some(request.new_tab as usize);
+            let background = request.disposition == NE_DISPOSITION_BACKGROUND_TAB;
+            log::info!("new tab for {message} (disposition {}, adopted: {})", request.disposition, tab.is_some());
+            drop(handle);
             // After the engine's call returns.
-            log::info!("new window for {message}: opening it in this pane");
             on_main(move || {
-                // Declined: the engine closes the page it made for it.
-                respond(id, false, None);
-                handle.load_url(&message);
+                // Declined (no page offered): the engine closes it, and the
+                // new tab loads the address itself.
+                respond(id, tab.is_some(), None);
+                update(&page, |state| state.opened.push(OpenedTab { url: message, tab, background }));
             });
         }
         NE_UI_JS_BEFOREUNLOAD => {

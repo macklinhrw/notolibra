@@ -310,3 +310,15 @@ Two gaps: PDFs on the web downloaded instead of displaying (the engine has no PD
 
 **Not done:** embedded PDFs shown inline (a PDF view per frame inside the page's compositing); asking where to save downloads (they go to the downloads folder, as in Chrome).
 
+
+### New tabs (October 20, 2026)
+
+Macklin: "opening in a new tab in the browser just opens in the same tab -- it should actually open a new tab in the app".
+
+**Engine change** (`01301ef`, on `main`, pushed to `~/notolibra-engine.git`; `out/ReleaseTest` rebuilt, `out/Dev` not): `Tab::OpenURLFromTab`, as content_shell's. ⌘-click, a middle click and shift-click reach content's delegate there, not `AddNewContents`, and the engine had no override, so they did nothing. A new-tab or new-window open now makes a page loaded with the request's referrer and body and offers it as `window.open`'s are (`NE_UI_NEW_TAB` with `new_tab`, disposition from the request); a current-tab open loads in place. No API change.
+
+**App:** `NE_UI_NEW_TAB` is accepted (the page adopted) and goes to the opener's state as an `OpenedTab`; the pane passes it to the workspace (`BrowserPaneEvent::OpenTab`), which adds a browser tab right after the opener (shown for a foreground tab, behind it for a background one) and attaches the engine's page to it (`engine_notolibra::adopt_page`). The context menu's Open Link in New Tab and Open Image in New Tab go the same way without a page (the tab loads the address). Before, all of these loaded in the opener's pane.
+
+**Checks** (test bundle in `/tmp`, this engine, hidden, muted): `NOTOLIBRA_ENGINE_UI_TEST=1` 52 of 52 (baseline 45 of 46, its one failure the flaky "cursor over a link"); `NOTOLIBRA_BROWSING_TEST=1` 40; `NOTOLIBRA_NAV_TEST=1` no page scrollbar on 6 pages; `NOTOLIBRA_WEBPDF_TEST=1` 25 of 26, its failure (an attachment PDF never reaching the downloads folder) the same on the old app and engine.
+
+A first version of the check adopted the page into a pane of its own while the workspace had already adopted it, so the page was attached twice and closing one left the other with a freed tab (a crash in `Tab::SetFocus`). A page is adopted once, by the workspace.

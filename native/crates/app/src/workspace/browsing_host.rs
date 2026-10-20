@@ -10,6 +10,7 @@
 //! tab group.
 
 use super::{PaneContent, PaneWorkspace};
+use crate::browser_engine::OpenedTab;
 use crate::browsing::{self, BrowsingEvent};
 use crate::tools::{ToolEvent, ToolView};
 use browser_data::Transition;
@@ -74,6 +75,48 @@ impl PaneWorkspace {
         }
         self.add(PaneDescriptor::browser(url), group.as_deref(), None, false, window, cx);
         self.persist();
+    }
+
+    /// A page `opener` opened in a new tab (`BrowserPaneEvent::OpenTab`):
+    /// a tab right after it, as in Chrome, shown unless it opens behind
+    /// (⌘-click, Open Link in New Tab). Tabs opened behind one after another
+    /// keep their order: each goes after the unviewed pages already there.
+    pub(super) fn open_opened_tab(&mut self, opener: &str, opened: &OpenedTab, window: &mut Window, cx: &mut Context<Self>) {
+        let url = if opened.url.is_empty() { "about:blank" } else { opened.url.as_str() };
+        let group = self.layout.group_of(opener).map(|g| g.id.clone());
+        let id = self.add(PaneDescriptor::browser(url), group.as_deref(), None, opened.background, window, cx);
+        if let Some(group) = group.as_deref()
+            && let Some(mut views) = self.layout.group(group).map(|g| g.views.clone())
+            && let Some(from) = views.iter().position(|view| view == opener)
+            && let Some(at) = views.iter().position(|view| *view == id)
+        {
+            let tab = views.remove(at);
+            let mut after = from + 1;
+            if opened.background {
+                while after < views.len() && self.recency.rank(&views[after]) == 0 && self.layout.panels.get(&views[after]).is_some_and(|p| p.kind == "browser") {
+                    after += 1;
+                }
+            }
+            views.insert(after.min(views.len()), tab);
+            if let Some(group) = self.layout.group_mut(group) {
+                group.views = views;
+            }
+        }
+        if let Some(tab) = opened.tab {
+            if !self.contents.contains_key(&id) {
+                self.mount(&id, window, cx);
+            }
+            if let Some(PaneContent::Browser(browser)) = self.contents.get(&id) {
+                browser.update(cx, |browser, _| browser.adopt(tab));
+            }
+        }
+        self.persist();
+        cx.notify();
+    }
+
+    /// The browser tab opened at `url` (for checks).
+    pub fn pane_showing_for_test(&self, url: &str) -> Option<String> {
+        self.ordered_panes().into_iter().find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
     }
 
     /// The most recently viewed browser pane's view.
