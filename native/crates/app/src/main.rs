@@ -96,6 +96,23 @@ mod zen_check;
 use gpui_kit::*;
 use std::path::PathBuf;
 
+/// Appends each panic, with its thread and backtrace, to `file` before
+/// the usual report: an app opened from the Finder has no terminal for
+/// stderr, and macOS stops keeping crash reports after a few a day.
+fn install_panic_log(file: PathBuf) {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write as _;
+        let thread = std::thread::current();
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        let entry = format!("[{}] thread '{}' {info}\n{backtrace}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), thread.name().unwrap_or("<unnamed>"));
+        if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+            let _ = log.write_all(entry.as_bytes());
+        }
+        report(info);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     window_check::watch_main_thread();
@@ -132,6 +149,7 @@ fn main() -> anyhow::Result<()> {
         if capture_path.is_some() { cache_root.clone() } else { cache_root.parent().unwrap_or(&cache_root).to_owned() }
     });
     vaults::set_support_dir(support_dir.clone());
+    install_panic_log(support_dir.join("panics.log"));
     let vault_test = capture_path.as_ref().and_then(|_| std::env::var("NOTOLIBRA_VAULT_TEST").ok());
     // Why the remembered vault didn't open, to show once the window is up.
     let mut launch_message = None;
@@ -248,8 +266,12 @@ fn main() -> anyhow::Result<()> {
         } else if capture_path.is_some() && std::env::var_os("NOTOLIBRA_FLASH_TEST").is_some() {
             // The flash check's first page, from its own server.
             flash_check::first_page()
-        } else {
+        } else if capture_path.is_some() {
+            // Checks keep the page their pictures and coordinates expect.
             "https://en.wikipedia.org/wiki/Zettelkasten".to_string()
+        } else {
+            // Empty: new pages open the home page (Settings → Web pages).
+            String::new()
         }
     });
     // Filter lists are shared by every run; site exceptions belong to the profile.

@@ -42,6 +42,26 @@ impl PaneWorkspace {
         }
     }
 
+    fn open_chat_web_link(&mut self, url: &str, background: bool, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let browser_group = self
+            .ordered_panes()
+            .into_iter()
+            .filter(|id| self.layout.panels[id].kind == "browser")
+            .max_by_key(|id| self.recency.rank(id))
+            .and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone()));
+        let Some(group) = browser_group else {
+            crate::browsing::announce(url, browser_data::Transition::Link);
+            self.open_url(url, Some(pane), window, cx);
+            return;
+        };
+        crate::browsing::announce(url, browser_data::Transition::Link);
+        if !background {
+            self.show_group(&group, cx);
+        }
+        self.add(pane_layout::layout::PaneDescriptor::browser(url), Some(&group), None, background, window, cx);
+        self.persist();
+    }
+
     fn chat_event(&mut self, pane: &str, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ChatEvent::State(patch) => {
@@ -60,6 +80,20 @@ impl PaneWorkspace {
                 let path = self.vault.join(path);
                 if let Some(id) = self.open_note(&path, Some(pane), LinkOptions { keep: true, ..Default::default() }, None, false, window, cx) {
                     self.focus_pane(&id, window, cx);
+                }
+            }
+            // Web addresses in a new tab of the app's browser (Macklin,
+            // October 20, 2026: "clicking should open in a new tab, not
+            // override the existing web tab"), beside the page last viewed,
+            // behind it with ⌘; with no page open, a page beside the chat.
+            // Wiki links and vault paths resolve from the vault's root, as
+            // the conversation note's do.
+            ChatEvent::OpenLink { target, options } => {
+                let lower = target.to_ascii_lowercase();
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    self.open_chat_web_link(target, options.background, pane, window, cx);
+                } else {
+                    self.open_link("", target, *options, Some(pane), window, cx);
                 }
             }
         }

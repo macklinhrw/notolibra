@@ -749,14 +749,15 @@ const SCROLLBAR_HIDE_AFTER: std::time::Duration = std::time::Duration::from_mill
 /// the pane's edge): the page's input inset at its left edge.
 const DIVIDER_CLEARANCE: Pixels = px(2.);
 
-fn normalize_url(text: &str) -> String {
+pub(crate) fn normalize_url(text: &str) -> String {
     let text = text.trim();
     if text.contains("://") || text.starts_with("about:") || text.starts_with("data:") {
         text.to_string()
     } else if text.contains('.') && !text.contains(' ') {
         format!("https://{text}")
     } else {
-        format!("https://duckduckgo.com/?q={}", text.replace(' ', "+"))
+        // The chosen search engine (Settings → Web pages; Google unless set).
+        crate::browsing::settings::search_url(text)
     }
 }
 

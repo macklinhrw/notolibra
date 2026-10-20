@@ -156,6 +156,7 @@ struct Pal {
     hover: Hsla,
     hover_text: Hsla,
     accent: Hsla,
+    accent_soft: Hsla,
     pane: Hsla,
     text: Hsla,
     control_border: Hsla,
@@ -173,6 +174,7 @@ impl Pal {
             hover: c[Var::ToolHover],
             hover_text: c[Var::ToolHoverText],
             accent: c[Var::Accent],
+            accent_soft: c[Var::AccentSoft],
             pane: c[Var::Pane],
             text: c[Var::Text],
             control_border: c[Var::ControlBorder],
@@ -340,7 +342,7 @@ impl Ribbon {
         self.focused = Some(id.to_owned());
         self.keyboard = false;
         window.focus(&self.focus, cx);
-        if event.modifiers.control || event.modifiers.platform || event.modifiers.alt || event.modifiers.shift || id == SPACE {
+        if event.modifiers.control || event.modifiers.platform || event.modifiers.alt || event.modifiers.shift || id == SPACE || self.editing_layout(cx) {
             cx.notify();
             return;
         }
@@ -516,6 +518,7 @@ impl Ribbon {
                 (item.title.to_owned(), None, vault)
             }
             "pomodoro" => (item.title.to_owned(), None, Some(badges::pomodoro_hint(cx))),
+            "layout" if self.editing_layout(cx) => ("Finish editing layout".to_owned(), None, None),
             "notifications" => {
                 let unread = self.bell.read(cx).unread;
                 (item.title.to_owned(), None, Some(if unread > 0 { format!("{unread} new") } else { "Due tasks and reminders".to_owned() }))
@@ -541,13 +544,22 @@ impl Ribbon {
 
     // Actions.
 
-    /// Whether an action can be pressed now (Electron's `disabled`).
+    /// Whether an action can be pressed now (Electron's `disabled`): while
+    /// the layout is edited, only Edit layout itself.
     fn enabled(&self, id: &str, cx: &App) -> bool {
+        if self.editing_layout(cx) {
+            return id == "layout";
+        }
         match id {
-            "new-note" | "note-options" => !crate::launcher::busy(cx),
+            "new-note" | "note-options" | "layout" => !crate::launcher::busy(cx),
             "daily-note" => !crate::launcher::busy(cx) && crate::launcher::creation_settings(cx).periodic_notes.daily().enabled,
             _ => true,
         }
+    }
+
+    /// Whether the workspace is in Edit layout.
+    fn editing_layout(&self, cx: &App) -> bool {
+        self.workspace.upgrade().is_some_and(|ws| ws.read(cx).editing_layout())
     }
 
     /// Presses an action: what its Electron button does, in the native app.
@@ -593,6 +605,9 @@ impl Ribbon {
                 panel.update(cx, |panel, cx| panel.opened(cx));
                 window.focus(&panel.focus_handle(cx), cx);
                 self.popup = Some(Popup::Bell(panel, button));
+            }
+            "layout" => {
+                let _ = self.workspace.update(cx, |ws, cx| ws.toggle_layout_editor(window, cx));
             }
             "left-pane" => {
                 let has_target = self.workspace.upgrade().is_some_and(|ws| ws.read(cx).toggle_target(Slot::Left).is_some());
@@ -768,6 +783,9 @@ impl Ribbon {
 
     fn right_clicked(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel(cx);
+        if self.editing_layout(cx) {
+            return;
+        }
         self.close_tip(None);
         let on_toggle = self.button_bounds("left-pane", cx).is_some_and(|b| b.contains(&position));
         if on_toggle {
@@ -1011,6 +1029,10 @@ fn run_action(ws: &mut PaneWorkspace, id: &str, window: &mut Window, cx: &mut Co
         "feeds" => Some(tool("feeds", None)),
         "piano" => Some(tool("piano", None)),
         "chat" => Some(tool("chat", None)),
+        "layout" => {
+            ws.toggle_layout_editor(window, cx);
+            None
+        }
         _ => None,
     };
     if let Some((kind, state)) = open {
@@ -1078,6 +1100,7 @@ impl Render for Ribbon {
         let dragging = self.drag.as_ref().map(|d| d.id.clone());
         let creation = crate::launcher::creation_settings(cx);
         let busy = crate::launcher::busy(cx);
+        let editing = self.editing_layout(cx);
         let mut root = div()
             .id("ribbon")
             .key_context("Ribbon")
@@ -1128,13 +1151,17 @@ impl Render for Ribbon {
             }
             let Some(item) = items::get(id) else { continue };
             let enabled = match id.as_str() {
+                "layout" => !busy || editing,
+                _ if editing => false,
                 "new-note" | "note-options" => !busy,
                 "daily-note" => !busy && creation.periodic_notes.daily().enabled,
                 _ => true,
             };
             let slot = dragging.as_deref() == Some(id.as_str());
             let hovered = self.hovered.as_deref() == Some(id.as_str()) && enabled && dragging.is_none();
-            let icon_color = if hovered { pal.hover_text } else { pal.muted };
+            // `.layout-mode-toggle[aria-pressed=true]`: the accent on its soft fill.
+            let pressed = editing && id == "layout";
+            let icon_color = if pressed { pal.accent } else if hovered { pal.hover_text } else { pal.muted };
             let owned = id.clone();
             let mut button = div()
                 .id(SharedString::from(format!("ribbon-{id}")))
@@ -1149,7 +1176,8 @@ impl Render for Ribbon {
                 // `.ribbon-item[data-dragging=true]`: a filled, empty slot.
                 .rounded(px(if slot { 4. } else { 6. }))
                 .when(slot, |b| b.bg(pal.hover))
-                .when(hovered && !slot, |b| b.bg(pal.hover))
+                .when(hovered && !slot && !pressed, |b| b.bg(pal.hover))
+                .when(pressed && !slot, |b| b.bg(pal.accent_soft))
                 .when(!enabled, |b| b.opacity(0.5))
                 .when(!slot && id == "workspaces", |b| match self.workspace.upgrade() {
                     // The workspace switcher's button shows the active workspace's mark.

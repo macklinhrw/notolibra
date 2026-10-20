@@ -1,12 +1,111 @@
-//! Settings → Web pages: browsing history and importing (`settings_dialog`
-//! hosts them). Keys starting with `browser` are saved here, app-wide, in
-//! the browser data store's settings (never the vault's).
+//! Settings → Web pages: the home page, the search engine, what a new tab
+//! opens, browsing history and importing (`settings_dialog` hosts them).
+//! Keys starting with `browser` are saved here, app-wide, in the browser
+//! data store's settings (never the vault's).
+//!
+//! The home page, search engine and new-tab choice are the native app's own
+//! (the Electron app has no browser). Macklin, October 20, 2026: "for the
+//! default webpage it should be google, and in settings let me configure it
+//! as well -- also the search engine should use google, but option to
+//! change to duckduckgo", and the tab strip's + "right click … dropdown
+//! swap to directly opening a new webpage instead".
 
 use crate::settings_dialog::{Category, Control, Row};
-use gpui_kit::*;
+use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::settings::SettingValue;
 
-/// The rows, after dark mode's.
+/// The home page when none is set.
+pub const DEFAULT_HOME: &str = "https://www.google.com/";
+
+/// The page new web pages open (`home-page`; Google unless set).
+pub fn home_page() -> String {
+    super::store().setting("home-page").ok().flatten().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_HOME.to_owned())
+}
+
+/// A typed home page as an address: a bare host gets `https://`.
+pub fn home_address(text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.contains("://") || text.starts_with("about:") { text.to_owned() } else { format!("https://{text}") }
+}
+
+fn set_home_page(text: &str) {
+    if let Err(error) = super::store().set_setting("home-page", &home_address(text)) {
+        log::warn!("browser settings: {error}");
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchEngine {
+    Google,
+    DuckDuckGo,
+}
+
+/// Where the address bar sends what isn't an address (`search-engine`; Google unless set).
+pub fn search_engine() -> SearchEngine {
+    match super::store().setting("search-engine").ok().flatten().as_deref() {
+        Some("duckduckgo") => SearchEngine::DuckDuckGo,
+        _ => SearchEngine::Google,
+    }
+}
+
+/// A search for `query` with the chosen engine.
+pub fn search_url(query: &str) -> String {
+    search_url_with(search_engine(), query)
+}
+
+pub fn search_url_with(engine: SearchEngine, query: &str) -> String {
+    let query: String = url::form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
+    match engine {
+        SearchEngine::Google => format!("https://www.google.com/search?q={query}"),
+        SearchEngine::DuckDuckGo => format!("https://duckduckgo.com/?q={query}"),
+    }
+}
+
+/// Whether a new tab (the tab strip's +, ⌘T) opens the address bar
+/// (`workspace::address_bar`; it opened the home page until October 20,
+/// 2026) rather than the Applets launcher (`new-tab`; the launcher unless set).
+pub fn new_tab_opens_page() -> bool {
+    super::store().setting("new-tab").ok().flatten().as_deref() == Some("page")
+}
+
+pub fn set_new_tab_opens_page(page: bool) {
+    if let Err(error) = super::store().set_setting("new-tab", if page { "page" } else { "launcher" }) {
+        log::warn!("browser settings: {error}");
+    }
+}
+
+/// The home page, search engine and new tabs: the first rows of Web pages.
+pub fn start_rows() -> Vec<Row> {
+    vec![
+        Row {
+            id: "browser-home-page",
+            category: Category::WebPages,
+            title: "Home page",
+            description: "The page a new web page opens: from a new tab, the launcher’s Web page, or a workspace’s first page.".into(),
+            control: Control::Browsing("home-page"),
+        },
+        Row {
+            id: "browser-search-engine",
+            category: Category::WebPages,
+            title: "Search engine",
+            description: "What the address bar searches with when you type words rather than an address.".into(),
+            control: Control::Select {
+                key: "browserSearchEngine",
+                options: vec![("google", "Google"), ("duckduckgo", "DuckDuckGo")],
+                current: if search_engine() == SearchEngine::DuckDuckGo { "duckduckgo" } else { "google" },
+            },
+        },
+        Row {
+            id: "browser-new-tab",
+            category: Category::WebPages,
+            title: "New tabs open",
+            description: "What the + beside a pane’s tabs and ⌘T open. Right-click the + to switch.".into(),
+            control: Control::Select { key: "browserNewTab", options: vec![("launcher", "Applets"), ("page", "Address bar")], current: if new_tab_opens_page() { "page" } else { "launcher" } },
+        },
+    ]
+}
+
+/// History and importing, after dark mode's rows.
 pub fn rows() -> Vec<Row> {
     vec![
         Row {
@@ -40,6 +139,20 @@ pub fn rows() -> Vec<Row> {
     ]
 }
 
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: gpui's `test` attribute would replace the standard one.
+    use super::{SearchEngine, home_address, search_url_with};
+
+    #[test]
+    fn searches_and_home_addresses() {
+        assert_eq!(search_url_with(SearchEngine::Google, " rust & gpui "), "https://www.google.com/search?q=rust+%26+gpui");
+        assert_eq!(search_url_with(SearchEngine::DuckDuckGo, "c# tips"), "https://duckduckgo.com/?q=c%23+tips");
+        assert_eq!(home_address("example.com"), "https://example.com");
+        assert_eq!(home_address(" https://www.google.com/ "), "https://www.google.com/");
+    }
+}
+
 /// Saves a `browser…` key; whether it was one.
 pub fn save(key: &str, value: &SettingValue) -> bool {
     match (key, value) {
@@ -47,6 +160,16 @@ pub fn save(key: &str, value: &SettingValue) -> bool {
             if let Err(error) = super::store().set_records_history(*on) {
                 log::warn!("history: {error}");
             }
+            true
+        }
+        ("browserSearchEngine", SettingValue::Id(id)) => {
+            if let Err(error) = super::store().set_setting("search-engine", if *id == "duckduckgo" { "duckduckgo" } else { "google" }) {
+                log::warn!("browser settings: {error}");
+            }
+            true
+        }
+        ("browserNewTab", SettingValue::Id(id)) => {
+            set_new_tab_opens_page(*id == "page");
             true
         }
         _ => key.starts_with("browser"),
@@ -63,6 +186,68 @@ struct FolderForm {
 struct Forms(Option<FolderForm>);
 
 impl Global for Forms {}
+
+/// The home page field, kept across the dialog's renders.
+struct HomeForm(Option<FolderForm>);
+
+impl Global for HomeForm {}
+
+/// The home page: a field and Save, app-wide.
+fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    use gpui_kit::component::input::{Input, InputEvent, InputState};
+    use gpui_kit::component::{Disableable as _, Sizable as _};
+    let saved = home_page();
+    let stale = cx.try_global::<HomeForm>().and_then(|f| f.0.as_ref()).is_none_or(|form| form.saved != saved);
+    if stale {
+        let field = cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder(DEFAULT_HOME);
+            state.set_value(saved.clone(), window, cx);
+            state
+        });
+        let subscription = cx.subscribe(&field, |_, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.refresh_windows();
+            }
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                save_home(cx);
+            }
+        });
+        cx.set_global(HomeForm(Some(FolderForm { field, saved: saved.clone(), _subscription: subscription })));
+    }
+    let c = crate::appearance::colors(cx).clone();
+    let form = cx.global::<HomeForm>().0.as_ref().expect("made above");
+    let value = form.field.read(cx).value().to_string();
+    let unchanged = home_address(&value) == saved || value.trim().is_empty();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .w(px(210.))
+        .child(Input::new(&form.field).bg(c[note_model::palette::Var::Window]).px(px(11.)).text_size(px(13.)))
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(4.))
+                .when(saved != DEFAULT_HOME, |row| {
+                    row.child(Button::new("home-page-reset").label("Use Google").small().ghost().text_size(px(12.)).on_click(|_, _, cx| {
+                        set_home_page(DEFAULT_HOME);
+                        cx.refresh_windows();
+                    }))
+                })
+                .child(Button::new("home-page-save").label("Save").small().ghost().text_size(px(12.)).disabled(unchanged).on_click(|_, _, cx| save_home(cx))),
+        )
+        .into_any_element()
+}
+
+fn save_home(cx: &mut App) {
+    let Some(value) = cx.try_global::<HomeForm>().and_then(|f| f.0.as_ref()).map(|form| form.field.read(cx).value().to_string()) else { return };
+    if !value.trim().is_empty() {
+        set_home_page(&value);
+    }
+    cx.refresh_windows();
+}
 
 /// The Web bookmarks folder: a field and Save folder, saved to the vault's
 /// settings (`webBookmarksFolder`, `Web bookmarks` when empty).
@@ -123,6 +308,7 @@ pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window
             })
             .into_any_element(),
         "bookmarks-folder" => folder_control(window, cx),
+        "home-page" => home_control(window, cx),
         "import" => super::ui::outlined("settings-import-browser", "Import…", cx)
             .on_click(move |_, window, cx| {
                 close(window, cx);

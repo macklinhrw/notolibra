@@ -18,6 +18,7 @@ use chat_model::models::{Trait, TraitKind};
 use chat_model::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::palette::Var;
+use std::path::Path;
 
 /// Provider marks from T3 Code (apps/web/src/components/Icons.tsx, upstream
 /// 5cc99e1, MIT), as the Electron chat draws them: OpenAI for Codex,
@@ -148,6 +149,79 @@ fn favorites_file() -> std::path::PathBuf {
 
 fn read_favorites() -> Vec<String> {
     std::fs::read(favorites_file()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// A provider and model (`None`: the provider's default), kept as JSON
+/// beside the favourites.
+#[derive(PartialEq, serde::Serialize, serde::Deserialize)]
+struct ModelChoice {
+    provider: ProviderId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+}
+
+fn read_choice(name: &str) -> Option<(ProviderId, Option<String>)> {
+    let bytes = std::fs::read(super::store_root().join(name)).ok()?;
+    serde_json::from_slice::<ModelChoice>(&bytes).ok().map(|c| (c.provider, c.model))
+}
+
+fn write_choice(name: &str, choice: Option<(ProviderId, Option<String>)>) {
+    let file = super::store_root().join(name);
+    let written = match choice {
+        Some((provider, model)) => {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+            std::fs::write(&file, serde_json::to_vec(&ModelChoice { provider, model }).unwrap_or_default())
+        }
+        None => std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    if let Err(error) = written {
+        log::warn!("chat: could not save {name}: {error}");
+    }
+}
+
+const LAST_MODEL: &str = "chat-last-model.json";
+const NEW_CHAT_MODEL: &str = "chat-new-chat-model.json";
+
+/// Remembers the model last chosen or sent with, for Automatic.
+pub fn remember_model(settings: &ChatSettings) {
+    let last = (settings.provider(), settings.model.clone());
+    if read_choice(LAST_MODEL).as_ref() != Some(&last) {
+        write_choice(LAST_MODEL, Some(last));
+    }
+}
+
+/// Settings → Chat, "Model for new chats" (T3 Code's New threads → Model,
+/// `defaultModelSelection`): a fixed model, or `None` for Automatic.
+pub fn new_chat_setting() -> Option<(ProviderId, Option<String>)> {
+    read_choice(NEW_CHAT_MODEL)
+}
+
+pub fn set_new_chat_setting(choice: Option<(ProviderId, String)>) {
+    write_choice(NEW_CHAT_MODEL, choice.map(|(provider, model)| (provider, Some(model))));
+}
+
+/// The provider and model a new chat starts on: the setting's, else
+/// (Automatic) the last used, else Claude's default.
+pub fn new_chat_model() -> (ProviderId, Option<String>) {
+    new_chat_setting().or_else(|| read_choice(LAST_MODEL)).unwrap_or((ProviderId::Claude, None))
+}
+
+/// The setting's choices for the current vault's providers: Automatic, then
+/// each provider's models, labelled "Opus 5.5 · Claude".
+pub fn new_chat_choices(cx: &mut App) -> Vec<(Option<(ProviderId, String)>, String)> {
+    let mut choices = vec![(None, "Automatic".to_owned())];
+    if let Some(hub) = crate::appearance::vault(cx).map(Path::to_owned).and_then(|vault| super::hub(&vault, cx)) {
+        let service = &hub.read(cx).service;
+        for provider in [ProviderId::Claude, ProviderId::Codex] {
+            choices.extend(service.status(provider).models.iter().map(|m| (Some((provider, m.id.clone())), format!("{} · {}", m.label, provider.name()))));
+        }
+    }
+    if let Some((provider, Some(model))) = new_chat_setting()
+        && !choices.iter().any(|(c, _)| c.as_ref() == Some(&(provider, model.clone())))
+    {
+        choices.push((Some((provider, model.clone())), format!("{model} · {}", provider.name())));
+    }
+    choices
 }
 
 pub struct ModelPicker {

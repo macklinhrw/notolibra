@@ -373,7 +373,7 @@ impl PaneWorkspace {
                 if saved.unreadable {
                     log::warn!("workspace: the saved layout of workspace {id} could not be read; it starts again");
                 }
-                if id == DEFAULT_ID { super::default_layout(&self.vault, &self.default_url, width, height) } else { new_workspace_layout(width, height) }
+                if id == DEFAULT_ID { super::default_layout(&self.vault, &self.home_url(), width, height) } else { new_workspace_layout(width, height) }
             }
         };
         let mut intent = saved.intent.filter(|_| saved.layout.is_some()).unwrap_or_else(|| initial_sizing(&layout));
@@ -491,6 +491,7 @@ impl PaneWorkspace {
     /// hide their surfaces, Zen mode lets go of its page, and its layout and
     /// tabs' last-seen times are saved.
     fn leave_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_layout_editor(window, cx);
         if self.drag.active() {
             self.cancel_drag(window, cx);
         }

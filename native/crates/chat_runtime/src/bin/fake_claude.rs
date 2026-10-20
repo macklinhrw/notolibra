@@ -11,7 +11,9 @@
 //! Keywords (those of `scripts/fake-claude-sdk.mjs`): RUN BASH asks to run
 //! a Bash command (not in bypassPermissions, like the CLI); RUN TWICE asks
 //! twice; ASK ME asks through AskUserQuestion; USE APP asks an MCP
-//! elicitation; READ FILE reads Welcome.md; FAIL fails the turn; SLOW
+//! elicitation; READ FILE reads Welcome.md; EDIT NOTE asks to Edit
+//! `Ideas/Videos.md` (after RUN BASH's command, if both) and writes it,
+//! adding lines with em dashes; FAIL fails the turn; SLOW
 //! streams until interrupted; THREAD TURNS lists the turns the session
 //! remembers; `/compact` compacts (120k → 8k tokens); `SPEED=<tokens/s>`
 //! streams a long reply (`WORDS=<n>`, default 5,000). A message with
@@ -401,6 +403,30 @@ impl Fake {
                 if !self.interrupted() {
                     self.say(if allowed { "The folder contains Garden.md." } else { "You declined the command." }, 5, false, false);
                 }
+            }
+        }
+        if prompt.contains("EDIT NOTE") && !self.interrupted() {
+            let file = std::env::current_dir().unwrap_or_default().join("Ideas/Videos.md");
+            let old = "  - https://youtu.be/PaCmpygFfXo?si=nUu9hx1SOuLreCG7\n";
+            let new = "  - https://youtu.be/PaCmpygFfXo?si=nUu9hx1SOuLreCG7\n  - Part 2: MLP — https://www.youtube.com/watch?v=TCH_1BHY58I\n  - Part 3: Activations & Gradients, BatchNorm — https://www.youtube.com/watch?v=P6sfmUTpUmc\n  - Part 4: Becoming a Backprop Ninja — https://www.youtube.com/watch?v=q8SA3rM6ckI\n  - Part 5: Building a WaveNet — https://www.youtube.com/watch?v=t3YJ5hKiMQ0\n";
+            let input = json!({ "file_path": file.display().to_string(), "old_string": old, "new_string": new });
+            let tool = json!({ "type": "tool_use", "id": format!("toolu_{}", short()), "name": "Edit", "input": input });
+            self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [tool] } }));
+            let mode = self.state.lock().unwrap().mode.clone();
+            let answer = if mode == "bypassPermissions" || mode == "acceptEdits" {
+                json!({ "behavior": "allow", "bypassed": true })
+            } else {
+                self.request(json!({ "subtype": "can_use_tool", "tool_name": "Edit", "input": input, "tool_use_id": tool["id"] }))
+            };
+            log(json!({ "type": "permission", "answer": answer, "permissionMode": mode }));
+            let allowed = answer["behavior"] == "allow";
+            let written = allowed && std::fs::read_to_string(&file).is_ok_and(|text| text.contains(old) && std::fs::write(&file, text.replacen(old, new, 1)).is_ok());
+            let result = if written { format!("The file {} has been updated successfully.", file.display()) } else { "Denied".into() };
+            self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool["id"], "content": result, "is_error": !written }] } }));
+            // Claude goes on working after an edit, so the live work log shows it.
+            sleep(1500);
+            if !self.interrupted() {
+                said = self.say(if written { "I added parts 2 and 3." } else { "You declined the edit." }, 5, false, false);
             }
         }
         self.finish(&prompt, &said);

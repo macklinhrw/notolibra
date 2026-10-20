@@ -93,10 +93,10 @@ impl Category {
             Category::Notifications => "Due tasks and reminders from your notes.",
             Category::Tasks => "The completion log, and syncing tasks with Macklin Life.",
             Category::Pomodoro => "Focus sessions, breaks and the focus log.",
-            Category::Chat => "When Claude compacts a long conversation.",
+            Category::Chat => "The model new chats start on, and when Claude compacts a long conversation.",
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
-            Category::WebPages => "Dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
+            Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
             Category::Code => "The Code applet: which files it opens, where new ones go, and language servers.",
             Category::Hotkeys => "Keyboard shortcuts for moving around your workspace.",
         }
@@ -148,6 +148,9 @@ pub enum Control {
     Organize(&'static str, bool),
     /// A browsing button (`crate::browsing::settings::control`), by id.
     Browsing(&'static str),
+    /// Chat's model for new chats (`crate::chat::model_picker::new_chat_choices`):
+    /// a select whose models come from the providers.
+    ChatModel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +216,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
         title: "Settings storage",
         description: "Preferences are saved for this vault in .second-brain/settings.md. Other properties and prose in that file are preserved.".into(),
         control: Control::Value("Local Markdown".into()),
+    });
+    // App-wide, in the chat store (`crate::chat::model_picker::new_chat_model`).
+    rows.push(Row {
+        id: "chatNewChatModel",
+        category: Chat,
+        title: "Model for new chats",
+        description: "The model a new chat starts on. Automatic uses the model you last chose or sent with, and Claude’s default before that.".into(),
+        control: Control::ChatModel,
     });
     // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
     rows.push(Row {
@@ -329,6 +340,8 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
     rows.push(toggle("openCodeInApplet", Code, "openCodeInApplet", "Open code files in the Code applet", "Links and Files open code files (.py, .ts, .go, .rs and others) in the Code applet. Turn off to open them in your computer’s default app instead.", settings));
     rows.push(Row { id: "codeFolder", category: Code, title: "Code folder", description: "Where the Code applet creates new files. Subfolders typed in a new file’s name go inside it.".into(), control: Control::CodeFolder });
     rows.push(Row { id: "languageServers", category: Code, title: "Language servers", description: "Completion, problems, hover and go to definition come from these. TypeScript and Pyright come with the Second Brain app; the others are used when installed.".into(), control: Control::LanguageServers });
+    // The home page, search engine and new tabs (`crate::browsing::settings`).
+    rows.extend(crate::browsing::settings::start_rows());
     rows.extend(web_rows(&crate::dark_mode::settings()));
     // History and importing (`crate::browsing::settings`).
     rows.extend(crate::browsing::settings::rows());
@@ -808,6 +821,42 @@ const DISABLED_BORDER: u32 = 0x626262;
 const DISABLED_FILL: u32 = 0x757575;
 
 impl SettingsDialog {
+    /// A `<select>`: `choices` are labels and whether each is chosen.
+    fn select(&self, key: &'static str, label: SharedString, choices: Vec<(SharedString, bool)>, pal: Pal, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+        let bounds = self.bounds.clone();
+        let pick = std::rc::Rc::new(pick);
+        // `.setting-control select`: 175px, 7px 10px, `--window` on
+        // `--control-border`, Chromium's menu-list arrow at the right.
+        let select = Button::new(SharedString::from(format!("settings-select-{key}")))
+            .ghost()
+            .w(px(175.))
+            .h(px(33.))
+            // Chromium insets the text 5px more than the padding and
+            // draws its arrow 4px from the edge.
+            .pl(px(15.))
+            .pr(px(4.))
+            .bg(pal.window)
+            .border_1()
+            .border_color(pal.control_border)
+            .rounded(px(5.))
+            .text_color(pal.text)
+            .text_size(px(13.))
+            .child(div().flex().w_full().min_w_0().items_center().justify_between().child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label)).child(icons::icon("chevron-down", icons::NAV, pal.text)))
+            .dropdown_menu(move |mut menu, _, _| {
+                for (ix, (label, checked)) in choices.iter().cloned().enumerate() {
+                    let pick = pick.clone();
+                    menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| pick(ix, window, cx)));
+                }
+                menu
+            })
+            .into_any_element();
+        div()
+            .relative()
+            .child(select)
+            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .into_any_element()
+    }
+
     fn render_control(&mut self, control: &Control, pal: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match control.clone() {
             Control::Toggle { key, value } => {
@@ -833,39 +882,25 @@ impl SettingsDialog {
             Control::Select { key, options, current } => {
                 let label = options.iter().find(|(id, _)| *id == current).map(|(_, label)| *label).unwrap_or(current);
                 let entity = cx.entity();
-                let bounds = self.bounds.clone();
-                // `.setting-control select`: 175px, 7px 10px, `--window` on
-                // `--control-border`, Chromium's menu-list arrow at the right.
-                let select = Button::new(SharedString::from(format!("settings-select-{key}")))
-                    .ghost()
-                    .w(px(175.))
-                    .h(px(33.))
-                    // Chromium insets the text 5px more than the padding and
-                    // draws its arrow 4px from the edge.
-                    .pl(px(15.))
-                    .pr(px(4.))
-                    .bg(pal.window)
-                    .border_1()
-                    .border_color(pal.control_border)
-                    .rounded(px(5.))
-                    .text_color(pal.text)
-                    .text_size(px(13.))
-                    .child(div().flex().w_full().items_center().justify_between().child(label).child(icons::icon("chevron-down", icons::NAV, pal.text)))
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for (id, label) in options.clone() {
-                            let entity = entity.clone();
-                            menu = menu.item(PopupMenuItem::new(label).checked(id == current).on_click(move |_, _, cx| {
-                                entity.update(cx, |this, cx| this.save(key, SettingValue::Id(id), cx));
-                            }));
-                        }
-                        menu
-                    })
-                    .into_any_element();
-                div()
-                    .relative()
-                    .child(select)
-                    .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                    .into_any_element()
+                let choices = options.iter().map(|(id, label)| (SharedString::from(*label), *id == current)).collect();
+                self.select(key, label.into(), choices, pal, move |ix, _, cx| {
+                    entity.update(cx, |this, cx| this.save(key, SettingValue::Id(options[ix].0), cx));
+                })
+            }
+            Control::ChatModel => {
+                let choices = crate::chat::model_picker::new_chat_choices(cx);
+                let current = crate::chat::model_picker::new_chat_setting().and_then(|(provider, model)| Some((provider, model?)));
+                let label = choices.iter().find(|(choice, _)| *choice == current).map(|(_, label)| label.clone()).unwrap_or_else(|| "Automatic".into());
+                let entity = cx.entity();
+                let items = choices.iter().map(|(choice, label)| (SharedString::from(label.clone()), *choice == current)).collect();
+                self.select("chatNewChatModel", label.into(), items, pal, move |ix, _, cx| {
+                    crate::chat::model_picker::set_new_chat_setting(choices[ix].0.clone());
+                    entity.update(cx, |this, cx| {
+                        this.error = None;
+                        this.saved = true;
+                        cx.notify();
+                    });
+                })
             }
             Control::Range { key, value, min, max, step, unit, disabled } => {
                 let draft = self.drafts.get(key).copied().unwrap_or(value);

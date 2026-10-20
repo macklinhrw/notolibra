@@ -232,7 +232,8 @@ impl Render for PomodoroWidget {
         DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let Some(organize) = self.follow(cx) else { return div().into_any_element() };
         let o = organize.read(cx);
-        if !active(o) {
+        // Edit layout hides it (`App.tsx`).
+        if !active(o) || crate::workspace::layout_editor::editing(cx) {
             self.ticking = None;
             self.press = None;
             return div().into_any_element();

@@ -358,3 +358,22 @@ pub fn workspace_views(workspace: WeakEntity<PaneWorkspace>) -> impl Fn(PopupMen
             ))
     }
 }
+
+/// The tab strip's + on right-click: what a new tab opens, the Applets
+/// launcher or the address bar (`browsing::settings::new_tab_opens_page`).
+pub fn new_tab_choice(menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>) -> PopupMenu {
+    let page = crate::browsing::settings::new_tab_opens_page();
+    menu.min_w(px(200.))
+        .item(PopupMenuItem::new("New tabs open Applets").checked(!page).on_click(|_, window, cx| {
+            crate::browsing::settings::set_new_tab_opens_page(false);
+            window.refresh();
+            let _ = cx;
+        }))
+        .item(PopupMenuItem::new("New tabs open the address bar").checked(page).on_click(|_, window, cx| {
+            crate::browsing::settings::set_new_tab_opens_page(true);
+            window.refresh();
+            let _ = cx;
+        }))
+        .separator()
+        .item(PopupMenuItem::new("Home page and search settings…").on_click(|_, _, cx| crate::settings_dialog::open_at(crate::settings_dialog::Category::WebPages, cx)))
+}

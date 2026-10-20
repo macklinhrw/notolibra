@@ -34,6 +34,10 @@
 //!   views returning to their places (`check/tabs.rs`).
 //! - `workspaces`, `workspaces-persist`/`workspaces-restore` and
 //!   `workspaces-perf`: Zen-style workspaces (`check/workspaces.rs`).
+//! - `layout`: Edit layout's tiles, by pointer and keys
+//!   (`check/layout.rs`).
+//! - `newtab`: the +'s choice of the Applets launcher or the home page,
+//!   the home page and the search engine (Settings → Web pages).
 //! - `icons`: pictures of every place the app draws icons, beside the
 //!   Electron capture's (`check/icons.rs`); run it alone.
 //! - `perf`: drives a divider drag, a tab drag across groups with its drop
@@ -45,6 +49,7 @@
 
 mod anchors;
 mod icons;
+mod layout;
 mod tabs;
 mod workspaces;
 
@@ -167,6 +172,10 @@ impl Run {
         let _ = self.window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| f(ws, window, cx)));
     }
 
+    fn with_window<R>(&self, cx: &mut AsyncApp, f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R> {
+        self.window.update(cx, |_, window, cx| f(window, cx)).ok()
+    }
+
     fn mouse(&self, kind: mac::MouseKind, x: f32, y: f32) {
         mac::send_mouse(self.ns(), kind, x as f64, y as f64);
     }
@@ -260,7 +269,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut check = Check { passed: 0, failed: Vec::new() };
     let steps = std::env::var("NOTOLIBRA_PANES_TEST").unwrap_or_default();
     let steps: Vec<&str> = if steps == "1" || steps == "all" {
-        vec!["shots", "drag", "keys", "divider", "close", "drafts", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "idle", "anchors", "workspaces", "persist"]
+        vec!["shots", "drag", "keys", "divider", "close", "drafts", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "idle", "anchors", "workspaces", "layout", "newtab", "persist"]
     } else {
         steps.split(',').collect()
     };
@@ -311,6 +320,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "tabswitch" => tabs::tab_switch(&run, &mut check, cx).await,
             "unload" => tabs::unload(&run, &mut check, cx).await,
             "workspaces" => workspaces::workspaces(&run, &mut check, cx).await,
+            "layout" => layout::layout_editor(&run, &mut check, cx).await,
+            "newtab" => new_tab_choice(&run, &mut check, cx).await,
             "workspaces-persist" => workspaces::persist(&run, &mut check, cx, false).await,
             "workspaces-restore" => workspaces::persist(&run, &mut check, cx, true).await,
             "workspaces-perf" => workspaces::perf(&run, &mut check, cx).await,
@@ -1544,4 +1555,82 @@ async fn page_tab_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     run.act(cx, |ws, window, cx| ws.toggle_maximize(&group, window, cx));
     run.settle(60, cx).await;
+}
+
+/// The +'s choice: Applets, or the address bar (`address_bar`); the home
+/// page setting and the search engine (`browsing::settings`).
+async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    use crate::browsing::settings as web;
+    use note_model::settings::SettingValue;
+    use super::address_bar;
+    let new_tab = |run: &Run, cx: &mut AsyncApp| {
+        let mut id = None;
+        run.act(cx, |ws, window, cx| {
+            let group = ws.active_group();
+            id = ws.open_new_tab(group.as_deref(), window, cx);
+        });
+        id.and_then(|id| run.read(cx, |ws, _| ws.pane(&id).map(|p| (id.clone(), p.kind.clone(), p.resource.clone()))))
+    };
+    let first = new_tab(run, cx);
+    check.ok("a new tab opens Applets by default", first.as_ref().is_some_and(|p| p.1 == "launcher"), format!("{first:?}"));
+    // As a normal run sees it: no page named by a check.
+    let named = run.read(cx, |ws, _| ws.default_url.clone());
+    run.act(cx, |ws, _, _| ws.default_url.clear());
+    check.ok("the home page is Google unless set", web::home_page() == web::DEFAULT_HOME, web::home_page());
+    let _ = web::save("browserNewTab", &SettingValue::Id("page"));
+    let tabs = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| ws.browser_tabs_for_test());
+    let before = tabs(run, cx);
+    let none = new_tab(run, cx);
+    run.settle(20, cx).await;
+    let bar = address_bar::current();
+    let open = run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
+    check.ok("with the address bar chosen, a new tab opens the bar and no tab yet", none.is_none() && bar.is_some() && open && tabs(run, cx) == before, format!("{none:?}, bar {}, dialog {open}", bar.is_some()));
+    run.shot("newtab-address-bar");
+    let focused = address_bar::current().and_then(|bar| run.with_window(cx, |window, cx| bar.read(cx).focused_for_test(window, cx))).unwrap_or(false);
+    check.ok("the bar's field has the keys", focused, "not focused");
+    // Typing: what's typed first and chosen, a search with the engine.
+    let type_in = |run: &Run, cx: &mut AsyncApp, text: &str| {
+        if let Some(bar) = address_bar::current() {
+            run.with_window(cx, |window, cx| bar.update(cx, |bar, cx| bar.type_for_test(text, window, cx)));
+        }
+    };
+    type_in(run, cx, "notes app");
+    run.settle(20, cx).await;
+    let search = address_bar::current().map(|bar| cx.update(|cx| bar.read(cx).rows_for_test()));
+    let expected = web::search_url("notes app");
+    check.ok("words typed in the bar search with the chosen engine", search.as_ref().is_some_and(|(rows, selected)| rows.first() == Some(&expected) && *selected == Some(0)), format!("{search:?}"));
+    // Escape: the bar closes and opens nothing.
+    run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::close_dialog(window, cx));
+    run.settle(20, cx).await;
+    check.ok("closing the bar opens no tab", tabs(run, cx) == before, format!("{} tabs", tabs(run, cx)));
+    // An address: Enter opens it in a new tab in the group.
+    let group = run.read(cx, |ws, _| ws.active_group());
+    let _ = new_tab(run, cx);
+    run.settle(20, cx).await;
+    type_in(run, cx, "example.invalid/typed");
+    run.settle(20, cx).await;
+    if let Some(bar) = address_bar::current() {
+        run.with_window(cx, |window, cx| bar.update(cx, |bar, cx| bar.enter_for_test(window, cx)));
+    }
+    run.settle(60, cx).await;
+    let opened = run.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/typed").map(|id| ws.layout.group_of(&id).map(|g| g.id.clone())));
+    let closed = !run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(true);
+    check.ok("Enter opens the typed address in a new tab in the +'s group", opened == Some(group.clone()) && closed && tabs(run, cx) == before + 1, format!("{opened:?} in {group:?}, closed {closed}"));
+    let typed = run.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/typed"));
+    let _ = crate::browsing::store().set_setting("home-page", "https://example.invalid/home");
+    check.ok("a home page set in Settings is kept", web::home_page() == "https://example.invalid/home", web::home_page());
+    let _ = web::save("browserNewTab", &SettingValue::Id("launcher"));
+    let back = new_tab(run, cx);
+    check.ok("switching back opens Applets again", back.as_ref().is_some_and(|p| p.1 == "launcher"), format!("{back:?}"));
+    check.ok("searches go to Google unless set", web::search_url("notes app").starts_with("https://www.google.com/search?q=notes+app"), web::search_url("notes app"));
+    let _ = web::save("browserSearchEngine", &SettingValue::Id("duckduckgo"));
+    check.ok("DuckDuckGo can be chosen", web::search_url("notes app") == "https://duckduckgo.com/?q=notes+app", web::search_url("notes app"));
+    // Put everything back.
+    let _ = web::save("browserSearchEngine", &SettingValue::Id("google"));
+    let _ = crate::browsing::store().set_setting("home-page", "");
+    run.act(cx, |ws, _, _| ws.default_url = named);
+    for id in [first.map(|p| p.0), back.map(|p| p.0), typed].into_iter().flatten() {
+        run.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+    }
+    run.settle(30, cx).await;
 }

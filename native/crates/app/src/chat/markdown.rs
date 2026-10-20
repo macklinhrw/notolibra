@@ -20,7 +20,7 @@
 use crate::editor::layout::{self, LineDecorations, LineLayout, Metrics};
 use crate::editor::theme::Theme;
 use gpui_kit::gpui;
-use gpui::{App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, size};
+use gpui::{App, Bounds, CursorStyle, Element, ElementId, GlobalElementId, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, size};
 use super::markdown_blocks::{Formula, Snippets};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -429,6 +429,67 @@ impl MessageDoc {
         (line.range.start + layout.source_at(position.x - origin.x, position.y - origin.y)).min(line.range.end)
     }
 
+    /// The target of the rendered link under a window point, from where the
+    /// lines were last painted: inline links, and links in tables and
+    /// callouts (the editor's `widget_at` and `block_link_at`).
+    pub fn link_at(&self, position: gpui::Point<Pixels>) -> Option<String> {
+        let line = self.lines.iter().find(|l| {
+            let (Some(origin), Some(layout)) = (l.origin.get(), &l.layout) else { return false };
+            position.y >= origin.y && position.y < origin.y + layout.height
+        })?;
+        let (origin, layout) = (line.origin.get()?, line.layout.as_ref()?);
+        let local = point(position.x - origin.x, position.y - origin.y);
+        if let Some(block) = &layout.block {
+            return block.link_at(local).map(str::to_owned);
+        }
+        let row = layout.rows.iter().find(|r| local.y >= r.y && local.y < r.y + r.height)?;
+        let fragment = row.fragments.iter().find(|f| local.x >= f.x && local.x < f.x + f.width)?;
+        let layout::SourceMap::Atomic { from, .. } = fragment.source else { return None };
+        line.decorations.replacements.iter().find(|r| r.from == from).and_then(|r| match &r.widget {
+            Some(live_preview::Widget::Link { target, .. }) => Some(target.clone()),
+            _ => None,
+        })
+    }
+
+    /// Where every link was last painted (for the checks).
+    pub fn link_rects_for_test(&self) -> Vec<Bounds<Pixels>> {
+        self.link_rects(None)
+    }
+
+    /// Where each link of `lines` was last painted (window points), for the
+    /// pointing hand over them.
+    fn link_rects(&self, lines: Option<Range<usize>>) -> Vec<Bounds<Pixels>> {
+        let range = lines.unwrap_or(0..self.lines.len());
+        let mut rects = Vec::new();
+        for line in self.lines.get(range).unwrap_or_default() {
+            let (Some(origin), Some(layout)) = (line.origin.get(), &line.layout) else { continue };
+            if let Some(block) = &layout.block {
+                rects.extend(block.links.iter().map(|(rect, _)| Bounds::new(origin + rect.origin, rect.size)));
+                continue;
+            }
+            let links: Vec<u32> = line
+                .decorations
+                .replacements
+                .iter()
+                .filter(|r| matches!(r.widget, Some(live_preview::Widget::Link { .. })))
+                .map(|r| r.from)
+                .collect();
+            if links.is_empty() {
+                continue;
+            }
+            for row in &layout.rows {
+                for fragment in &row.fragments {
+                    if let layout::SourceMap::Atomic { from, .. } = fragment.source
+                        && links.contains(&from)
+                    {
+                        rects.push(Bounds::new(point(origin.x + fragment.x, origin.y + row.y), size(fragment.width, row.height)));
+                    }
+                }
+            }
+        }
+        rects
+    }
+
     /// The word (or the single other character) at `offset`, for a double click.
     pub fn word_at(&self, offset: u32) -> Range<u32> {
         let text = self.text.as_str();
@@ -551,6 +612,13 @@ impl Element for MarkdownElement {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
         let visible = window.content_mask().bounds.intersect(&bounds);
         super::perf::time(|| super::perf::timed("paint", || self.doc.borrow().paint(bounds.origin, self.lines.clone(), visible, &self.theme, window, cx)));
+        // Links show the pointing hand, as everywhere else in the app.
+        for rect in self.doc.borrow().link_rects(self.lines.clone()) {
+            if rect.intersects(&visible) {
+                let hitbox = window.insert_hitbox(rect.intersect(&visible), HitboxBehavior::Normal);
+                window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
+            }
+        }
     }
 }
 

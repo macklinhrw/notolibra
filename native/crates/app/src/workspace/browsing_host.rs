@@ -68,6 +68,18 @@ impl PaneWorkspace {
         self.open_url(url, from, window, cx);
     }
 
+    /// A page from the new-tab address bar (`address_bar`): a new tab in
+    /// `group` (or the active group), recorded as a typed visit.
+    pub fn open_typed_tab(&mut self, url: &str, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        browsing::announce(url, Transition::Typed);
+        let group = group.filter(|g| self.layout.group(g).is_some()).map(str::to_owned).or_else(|| self.active_group());
+        if let Some(group) = &group {
+            self.show_group(group, cx);
+        }
+        self.add(PaneDescriptor::browser(url), group.as_deref(), None, false, window, cx);
+        self.persist();
+    }
+
     /// A page `opener` opened in a new tab (`BrowserPaneEvent::OpenTab`):
     /// a tab right after it, as in Chrome, shown unless it opens behind
     /// (⌘-click, Open Link in New Tab). Tabs opened behind one after another

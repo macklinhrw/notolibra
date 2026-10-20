@@ -110,6 +110,7 @@ impl PaneWorkspace {
         crate::vaults::advance();
         // The window's buttons come back before the workspace is replaced.
         self.end_zen(window, cx);
+        self.finish_layout_editor(window, cx);
         crate::settings_dialog::close_in(window, cx);
         crate::appearance::switch_vault(&root, cx);
         let (layout_dir, url) = (self.layout_dir.clone(), self.default_url.clone());

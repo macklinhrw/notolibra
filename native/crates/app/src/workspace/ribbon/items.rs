@@ -36,14 +36,14 @@ pub const ITEMS: [Item; 28] = [
     item("note-options", "New note options", "list-plus", Some("⌘⇧N"), None, true),
     item("activity", "Recent notes", "clock-3", None, None, true),
     item("references", "References", "network", None, None, true),
-    // The Electron app's Codex chat (0.2.184); the native app has no chat yet.
+    // The Electron app's Codex chat (0.2.184; `crate::chat`).
     item("chat", "Chat", "messages-square", None, Some("Think with Codex about your notes and readings"), true),
     item("tasks", "Tasks", "list-todo", None, Some("Inbox, today, upcoming and projects, kept as Markdown"), true),
     item("schedule", "Schedule", "calendar-clock", None, Some("Plan tasks on a day, week or month calendar"), true),
     item("pomodoro", "Pomodoro", "timer", None, None, true),
     item("feeds", "Feeds", "rss", None, Some("Read RSS and Atom feeds, and save articles as notes"), true),
-    // Layout editing mode (0.2.91), not in the native app yet (native/README.md, Pane workspace).
-    item("layout", "Edit layout", "layout-dashboard", None, None, false),
+    // Layout editing mode (0.2.91; `workspace::layout_editor`).
+    item("layout", "Edit layout", "layout-dashboard", None, None, true),
     item("left-pane", "Left pane toggle", "panel-left", None, None, true),
     item("space", "Flexible space", "move-vertical", None, None, true),
     // Zen-style workspaces (docs/workspaces.md; `workspace::spaces`).
@@ -87,7 +87,7 @@ mod tests {
         let ids: Vec<&str> = ITEMS.iter().map(|item| item.id).collect();
         assert_eq!(ids, note_model::ribbon::RIBBON_IDS);
         let missing: Vec<&str> = ITEMS.iter().filter(|item| !item.native).map(|item| item.id).collect();
-        assert_eq!(missing, ["layout"]);
+        assert!(missing.is_empty(), "{missing:?}");
         for item in ITEMS {
             assert_ne!(label(item.id), "Unknown action");
         }

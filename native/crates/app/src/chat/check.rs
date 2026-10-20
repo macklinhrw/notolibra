@@ -109,7 +109,7 @@ fn big_thread(vault: &str) -> ThreadRecord {
 }
 
 /// A reply with a table, a callout and formulas (`replies` step).
-pub const RICH_REPLY: &str = "## Results\n\n| Plant | Water | Light |\n| --- | :-: | --: |\n| Fern | **weekly** | shade |\n| Cactus | monthly | sun |\n\n> [!tip] Gardening rule\n> Water the roots, not the leaves.\n\nThe growth rate is $r = \\frac{\\Delta h}{\\Delta t}$ per week.\n\n$$\nE = mc^2\n$$\n\nCopy this sentence exactly, then a few more words.";
+pub const RICH_REPLY: &str = "## Results\n\n| Plant | Water | Light |\n| --- | :-: | --: |\n| Fern | **weekly** | shade |\n| Cactus | monthly | sun |\n\n> [!tip] Gardening rule\n> Water the roots, not the leaves.\n\nThe growth rate is $r = \\frac{\\Delta h}{\\Delta t}$ per week.\n\n$$\nE = mc^2\n$$\n\nCopy this sentence exactly, then a few more words.\n\nSee [[Ideas/Garden|the garden note]] for more, or [the first page](https://example.invalid/one) and [the second](https://example.invalid/two).";
 
 /// A finished chat whose reply is [`RICH_REPLY`].
 fn rich_thread(vault: &str) -> ThreadRecord {
@@ -323,6 +323,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let models = cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
     r.d.ok("Codex is found and lists its models", ready && models == ["fake-model", "fake-large"], format!("{models:?}"));
     r.d.shot("empty", r.bounds(&pane, cx), cx).await;
+    // New chats start on Claude until a model is used; these steps start on Codex.
+    let fresh = cx.update(|cx| pane.read(cx).settings_for_test(cx));
+    r.d.ok("a new chat starts on Claude's default before any model is used", fresh.provider() == ProviderId::Claude && fresh.model.is_none(), format!("{fresh:?}"));
+    super::model_picker::remember_model(&ChatSettings { provider: Some(ProviderId::Codex), ..Default::default() });
     if steps == "controls" {
         controls_steps(&mut r, &pane, cx).await;
         r.d.summary();
@@ -579,6 +583,66 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.frames(50, cx).await;
     let copied = crate::app_clipboard::test_copied().last().and_then(|item| item.text());
     r.d.ok("a message's copy button copies its Markdown", copied.as_deref() == Some(RICH_REPLY), format!("{:?}", copied.map(|c| c.len())));
+
+    // A click on a wiki link opens its note beside the chat, also while
+    // the message holds a selection (that click panicked: the message stayed
+    // borrowed while the selection cleared).
+    let chat = r.d.read(cx, |ws, _| ws.active_pane());
+    let word = doc.borrow().point_for(RICH_REPLY.find("sentence").unwrap_or(0) as u32 + 3);
+    if let Some(at) = word {
+        drag(r, at, at, 2, cx).await;
+    }
+    let held = cx.update(|cx| pane.read(cx).selection()).is_some();
+    let link = RICH_REPLY.find("[[Ideas").unwrap_or(0) as u32;
+    let at = doc.borrow().point_for(link);
+    if let Some(at) = at {
+        let at = point(at.x + px(6.), at.y);
+        let rects = doc.borrow().link_rects_for_test();
+        r.d.ok("a link shows the pointing hand", rects.iter().any(|rect| rect.contains(&at)), format!("{at:?} {rects:?}"));
+        drag(r, at, at, 1, cx).await;
+    }
+    r.d.ok("the selection held before the link's click", held, "nothing selected");
+    let garden = |cx: &mut AsyncApp| r.d.read(cx, |ws, _| ws.active_pane().filter(|id| ws.pane(id).and_then(|p| p.resource.as_deref()) == Some("Ideas/Garden.md")));
+    r.d.until(3000, cx, |cx| garden(cx).is_some()).await;
+    let opened = garden(cx);
+    let selected = cx.update(|cx| pane.read(cx).selection());
+    r.d.ok("a click on a link opens its note and selects nothing", opened.is_some() && selected.is_none(), format!("{opened:?} {selected:?}"));
+    if let Some(note) = opened {
+        r.d.act(cx, |ws, window, cx| ws.close(&note, window, cx));
+    }
+    if let Some(chat) = chat.clone() {
+        r.d.act(cx, |ws, window, cx| ws.activate(&chat, true, window, cx));
+    }
+    r.d.frames(100, cx).await;
+
+    // Web links open new tabs: the page already open keeps its address.
+    let before = pages(r, cx);
+    for (n, (label, url)) in [("[the first page]", "https://example.invalid/one"), ("[the second]", "https://example.invalid/two")].into_iter().enumerate() {
+        if let Some(chat) = chat.clone() {
+            r.d.act(cx, |ws, window, cx| ws.activate(&chat, true, window, cx));
+            r.d.frames(60, cx).await;
+        }
+        let Some(at) = doc.borrow().point_for(RICH_REPLY.find(label).unwrap_or(0) as u32) else { continue };
+        drag(r, point(at.x + px(6.), at.y), point(at.x + px(6.), at.y), 1, cx).await;
+        r.d.until(3000, cx, |cx| pages(r, cx).iter().any(|(_, u)| u == url)).await;
+        let after = pages(r, cx);
+        let kept = before.iter().all(|page| after.contains(page));
+        r.d.ok(&format!("web link {} opens a new tab, the open page kept", n + 1), after.len() == before.len() + n + 1 && kept && after.iter().any(|(_, u)| u == url), format!("{before:?} → {after:?}"));
+    }
+    for (id, url) in pages(r, cx) {
+        if url.starts_with("https://example.invalid/") {
+            r.d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+        }
+    }
+    if let Some(chat) = chat {
+        r.d.act(cx, |ws, window, cx| ws.activate(&chat, true, window, cx));
+    }
+    r.d.frames(100, cx).await;
+}
+
+/// The web pages open: (pane, address).
+fn pages(r: &Run, cx: &mut AsyncApp) -> Vec<(String, String)> {
+    r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter_map(|id| ws.pane(&id).filter(|p| p.kind == "browser").map(|p| (id.clone(), p.resource.clone().unwrap_or_default()))).collect())
 }
 
 /// A small PNG, as a pasted screenshot would be.
@@ -942,6 +1006,8 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.focus(pane, cx);
     let focused = r.d.until(5000, cx, |_| entries("launch").len() == launches + 2).await;
     r.d.ok("focusing a new Claude chat's composer starts its session", focused.is_some() && r.record(pane, cx).is_some_and(|t| t.messages.is_empty()), format!("{} launches", entries("launch").len() - launches));
+    let started_on = r.record(pane, cx).map(|t| t.meta.settings);
+    r.d.ok("a new chat starts on the model last chosen", started_on.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5")), format!("{started_on:?}"));
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.provider_thread_id.is_some())).await;
     r.d.frames(300, cx).await;
 
@@ -1003,6 +1069,60 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let answered = r.idle_with(pane, 3, 5000, cx).await;
     let last = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()));
     r.d.ok("allowing it lets the command run", answered && last.as_deref() == Some("The folder contains Garden.md."), format!("{last:?}"));
+
+    // ---- a command, then an Edit of a note open in a tab (October 20, 2026: the app quit here) ----
+    let videos = r.vault.join("Ideas/Videos.md");
+    let _ = std::fs::write(&videos, "---\ndate: \"2026-10-20\"\ntags:\n  - unique-note\naliases: []\nrelated: \n- \"[[2026-10-20]]\"\n\n---\n# Tuesday, October 20\n---\n\n- Micrograd -> Makemore -> GPT Tokenizer -> Make GPT\n\n\nLinks\n- micrograd\n  - https://www.youtube.com/watch?v=VMj-3S1tku0\n- makemore (parts 1 through 5)\n  - https://youtu.be/PaCmpygFfXo?si=nUu9hx1SOuLreCG7\n- gpt tokenizer\n  - https://youtu.be/zduSFxRajkE?si=Y3ET_-JaLJoT9WwA\n- make gpt from scratch\n  - https://youtu.be/kCc8FmEb1nY?si=h22KCwDZYQ5zjQ9M\n- reproduce gpt2\n  - https://youtu.be/l8pRSuU81PU?si=qHAGdpW850UfOQuF\n");
+    // A kept tab behind the chat, in the chat's own tab strip.
+    let chat_id = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane)));
+    let background = crate::workspace::LinkOptions { keep: true, background: true, side: false };
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&videos, chat_id.as_deref(), background, None, false, window, cx)).flatten();
+    r.d.frames(300, cx).await;
+    let (_, active_kind, _) = r.d.active(cx);
+    r.d.ok("the note opens as a kept tab behind the chat", opened.is_some() && active_kind == "chat", format!("{opened:?} {active_kind}"));
+    let replies = r.record(pane, cx).map(|t| t.messages.iter().filter(|m| m.role == Role::Assistant).count()).unwrap_or(0);
+    r.send(pane, "RUN BASH EDIT NOTE", cx).await;
+    for _ in 0..2 {
+        let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await;
+        if let (Some(_), Some(approval)) = (asked, r.approvals(pane, cx).first().cloned()) {
+            pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
+        }
+        r.d.frames(100, cx).await;
+    }
+    r.d.frames(500, cx).await;
+    r.d.shot("claude-edit-live", r.bounds(pane, cx), cx).await;
+    let done = r.idle_with(pane, replies + 2, 8000, cx).await;
+    r.d.frames(600, cx).await;
+    // The tab, brought forward, shows the edit.
+    if let Some(id) = opened.clone() {
+        r.d.act(cx, |ws, window, cx| ws.activate(&id, false, window, cx));
+    }
+    r.d.frames(400, cx).await;
+    let shown = opened.as_ref().and_then(|id| r.d.read(cx, |ws, cx| ws.note_view(id).map(|n| n.read(cx).editor().read(cx).text().to_owned())));
+    if let Some(id) = chat_id.clone() {
+        r.d.act(cx, |ws, window, cx| ws.activate(&id, false, window, cx));
+    }
+    let edit = r.record(pane, cx).and_then(|t| t.activities.iter().rev().find(|a| a.kind == ActivityKind::FileChange).map(|a| (a.status, a.files.clone())));
+    r.d.ok(
+        "after a command, an allowed Edit of an open note shows in its tab and the work log",
+        done && shown.as_deref().is_some_and(|t| t.contains("Part 2: MLP — https://www.youtube.com/watch?v=TCH_1BHY58I")) && edit.as_ref().is_some_and(|(status, files)| *status == ActivityStatus::Completed && files.as_ref().is_some_and(|f| f.len() == 1)),
+        format!("{done} {shown:?} {edit:?}"),
+    );
+    r.d.shot("claude-edit", r.bounds(pane, cx), cx).await;
+
+    // ---- Settings → Chat's model for new chats ----
+    let choices: Vec<String> = cx.update(|cx| super::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();
+    super::model_picker::set_new_chat_setting(Some((ProviderId::Codex, "fake-large".into())));
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    let pinned = cx.update(|cx| pane.read(cx).settings_for_test(cx));
+    super::model_picker::set_new_chat_setting(None);
+    pane.update(cx, |pane, cx| pane.open_thread(None, cx));
+    let automatic = cx.update(|cx| pane.read(cx).settings_for_test(cx));
+    r.d.ok(
+        "a model chosen for new chats is where they start; Automatic is the last used",
+        choices.len() == 6 && choices[0] == "Automatic" && pinned.provider() == ProviderId::Codex && pinned.model.as_deref() == Some("fake-large") && automatic.provider() == ProviderId::Claude && automatic.model.as_deref() == Some("claude-sonnet-5-5"),
+        format!("{choices:?} {pinned:?} {automatic:?}"),
+    );
 }
 
 /// The agent controls (M4, and M5's rewind and fork), with Codex unless

@@ -81,6 +81,16 @@ impl ChatPane {
     pub(super) fn select_down(&mut self, message: &str, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.docs.get(message).cloned() else { return };
         cx.stop_propagation();
+        // A link opens (⌥-click selects in it instead, as in a note). The
+        // borrow ends before the selection clears: holding it there panicked
+        // when this message held a selection.
+        let link = (event.click_count == 1 && !event.modifiers.shift && !event.modifiers.alt).then(|| doc.borrow().link_at(event.position)).flatten();
+        if let Some(target) = link {
+            self.clear_selection();
+            let options = crate::workspace::LinkOptions { keep: true, ..crate::workspace::LinkOptions::from_modifiers(event.modifiers) };
+            cx.emit(ChatEvent::OpenLink { target, options });
+            return;
+        }
         let offset = doc.borrow().offset_at(event.position);
         let same = self.selecting.message.as_deref() == Some(message);
         if !same {

@@ -297,7 +297,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
             let id = ws.open_new_tab(None, window, cx);
-            ws.open_library_for_test(Some(&id), window, cx);
+            ws.open_library_for_test(id.as_deref(), window, cx);
         })
     });
     let mut path = None;

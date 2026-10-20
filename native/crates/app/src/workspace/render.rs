@@ -609,6 +609,7 @@ impl Render for PaneWorkspace {
         if (self.layout.grid.width - width).abs() >= 0.5 || (self.layout.grid.height - height).abs() >= 0.5 {
             self.fit(width, height);
             self.motion.snap_next();
+            self.editor_resized();
         }
         self.prepare_contents(window, cx);
         self.schedule_waiting(window, cx);
@@ -635,6 +636,8 @@ impl Render for PaneWorkspace {
         // covers the window, nothing else is drawn.
         let zen = self.zen_frame(dt, viewport, window, cx);
         let zen_full = zen.as_ref().is_some_and(|zen| zen.full);
+        // Edit layout draws tiles in the panes' place (`layout_editor`).
+        let editing = self.layout_editor.is_some();
 
         let entity = cx.entity();
         // The panes' area, beside the ribbon; every position below is in it.
@@ -671,14 +674,14 @@ impl Render for PaneWorkspace {
             .chain(self.motion.ghosts.iter().map(|g| g.rect))
             .chain(zen.as_ref().filter(|zen| zen.moving).map(|zen| zen.area_rect))
             .collect();
-        let mut order: Vec<(String, Bounds<Pixels>)> = if zen_full { Vec::new() } else { targets.clone() };
+        let mut order: Vec<(String, Bounds<Pixels>)> = if zen_full || editing { Vec::new() } else { targets.clone() };
         if let Some(raised) = &self.motion.raised {
             order.sort_by_key(|(id, _)| id == raised);
         }
         let mut drawn_browsers = HashSet::new();
         let mut live_tabs = HashSet::new();
         // Hidden groups still folding away, under the others.
-        let leaving: Vec<(String, Bounds<Pixels>)> = if zen_full { Vec::new() } else { self.motion.leaving.iter().map(|(id, rect)| (id.clone(), *rect)).collect() };
+        let leaving: Vec<(String, Bounds<Pixels>)> = if zen_full || editing { Vec::new() } else { self.motion.leaving.iter().map(|(id, rect)| (id.clone(), *rect)).collect() };
         for (id, target) in &leaving {
             let Some(group) = self.layout.group(id).cloned() else { continue };
             let Some(rect) = self.motion.group(id) else { continue };
@@ -698,7 +701,7 @@ impl Render for PaneWorkspace {
             root = root.child(element);
         }
         // Tabs keep their places under Zen mode, so none grows in after it.
-        if !zen_full {
+        if !zen_full && !editing {
             self.motion.forget_tabs(&live_tabs);
         }
         let zen_layer = zen.as_ref().map(|zen| self.render_zen(zen, pal, &mut drawn_browsers, cx));
@@ -712,10 +715,13 @@ impl Render for PaneWorkspace {
         self.shown_browsers = drawn_browsers;
 
         // Dividers.
-        if self.maximized.is_none() && !zen_full {
+        if self.maximized.is_none() && !zen_full && !editing {
             for divider in geometry::dividers(&self.layout) {
                 root = root.child(self.render_divider(&divider, pal, cx));
             }
+        }
+        if editing {
+            root = root.child(self.render_layout_editor(cx));
         }
 
         // The drop preview, the dragged tab and the status line draw over
@@ -770,7 +776,21 @@ impl Render for PaneWorkspace {
         }
         self.motion.frames = self.motion.frames.wrapping_add(1);
         // The right pane toggle, at the window's top right (`.window-sidebar-toggle`).
-        if !zen_full {
+        if editing {
+            // Disabled while editing the layout.
+            root = root.child(
+                div()
+                    .absolute()
+                    .top(px(5.))
+                    .right(px(4.))
+                    .size(px(icons::boxes::ICON_BUTTON))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.5)
+                    .child(icons::icon("panel-right", icons::DEFAULT, pal.muted)),
+            );
+        } else if !zen_full {
             root = root.child(div().absolute().top(px(5.)).right(px(4.)).child(self.render_toggle(super::toggles::Slot::Right, pal, cx)));
         }
         let ribbon = (!zen_full).then(|| self.render_ribbon(pal, cx));
@@ -945,15 +965,22 @@ impl PaneWorkspace {
         }
         let group_id = group.id.clone();
         let workspace = cx.entity().downgrade();
-        let new_tab = self.header_button(
-            SharedString::from(format!("new-tab-{}", group.id)),
-            "plus",
-            pal,
-            cx.listener({
-                let group = group_id.clone();
-                move |this, _: &ClickEvent, window, cx| this.new_tab(Some(&group), window, cx)
-            }),
-        );
+        let new_tab = {
+            use gpui_kit::component::menu::ContextMenuExt as _;
+            let tip = if crate::browsing::settings::new_tab_opens_page() { "New tab: address bar" } else { "New tab" };
+            self.header_button(
+                SharedString::from(format!("new-tab-{}", group.id)),
+                "plus",
+                pal,
+                cx.listener({
+                    let group = group_id.clone();
+                    move |this, _: &ClickEvent, window, cx| this.new_tab(Some(&group), window, cx)
+                }),
+            )
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
+            // Right-click: what new tabs open (Settings → Web pages → New tabs open).
+            .context_menu(menus::new_tab_choice)
+        };
         let mut actions = div().flex().flex_none().items_center().h_full().gap(px(ACTIONS_GAP)).px(px(ACTIONS_PADDING));
         if strip.plan.list {
             actions = actions.child(
@@ -1005,6 +1032,7 @@ impl PaneWorkspace {
             .justify_center()
             .size(px(CONTROL))
             .rounded(px(5.))
+            .cursor_pointer()
             .text_color(pal.muted)
             .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
             .child(icons::icon(name, icons::PANE, pal.muted))

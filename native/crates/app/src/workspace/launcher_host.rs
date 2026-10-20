@@ -87,13 +87,20 @@ impl PaneWorkspace {
 
     /// `openNewTab`: a launcher in a group (the header's +, ⌘T, Workspace
     /// views → New tab), focused on its search field.
-    pub fn open_new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub fn open_new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
         let started = Instant::now();
         let group = group.map(str::to_owned).or_else(|| self.active_group());
+        // Or the address bar, as chosen in Settings → Web pages or from the
+        // +'s menu: the tab opens once an address is chosen (`address_bar`).
+        if crate::browsing::settings::new_tab_opens_page() {
+            let workspace = cx.entity().downgrade();
+            super::address_bar::open(workspace, group, window, cx);
+            return None;
+        }
         let id = self.add(PaneDescriptor::new("launcher"), group.as_deref(), None, false, window, cx);
         self.focus_pane(&id, window, cx);
         log::info!("launcher: new tab in {:.2} ms", started.elapsed().as_secs_f64() * 1000.);
-        id
+        Some(id)
     }
 
     fn launch(&mut self, from: &str, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -102,7 +109,7 @@ impl PaneWorkspace {
             Action::DailyNote => self.daily_note(Some(from), window, cx),
             Action::Files => self.replace_pane(from, PaneDescriptor::new("files"), window, cx),
             Action::WebPage => {
-                let url = self.default_url.clone();
+                let url = self.home_url();
                 self.replace_pane(from, PaneDescriptor::browser(&url), window, cx);
             }
             // Deferred inside: the click is still updating this window.

@@ -29,7 +29,9 @@ mod epub_host;
 mod feeds_host;
 mod chat_context;
 mod chat_host;
+pub mod address_bar;
 mod launcher_host;
+pub mod layout_editor;
 mod lifecycle;
 mod menus;
 pub mod motion;
@@ -236,6 +238,8 @@ pub struct PaneWorkspace {
     /// The vault's workspaces: the list, and the hidden ones' panes
     /// (`spaces`; the fields above are the shown workspace's).
     spaces: spaces::Spaces,
+    /// Edit layout's tiles (`layout_editor`), while open. Temporary: not saved.
+    layout_editor: Option<layout_editor::LayoutEditor>,
     _intercept: Subscription,
 }
 
@@ -258,7 +262,7 @@ impl PaneWorkspace {
                     status = Some(("The saved layout could not be restored. The default layout has been opened.".into(), Instant::now()));
                 }
                 if workspaces.active == pane_layout::workspaces::DEFAULT_ID {
-                    default_layout(&vault, default_url, width, height)
+                    default_layout(&vault, &home_url(default_url), width, height)
                 } else {
                     spaces::new_workspace_layout(width, height)
                 }
@@ -301,6 +305,7 @@ impl PaneWorkspace {
             lifecycle: Default::default(),
             zen: Default::default(),
             spaces: spaces::Spaces::new(workspaces, list),
+            layout_editor: None,
             // Before the focused view's own bindings can take them (an
             // editor indents with ⌘[ and ⌘], and binds Escape): Escape
             // cancels a drag; ⌘[ and ⌘] go back and forward in a note's
@@ -309,6 +314,15 @@ impl PaneWorkspace {
                 let workspace = cx.entity().downgrade();
                 cx.intercept_keystrokes(move |event, window, cx| {
                     let keystroke = &event.keystroke;
+                    // Edit layout takes every key but ⌘Q while it is open.
+                    let editing = workspace.upgrade().is_some_and(|ws| ws.read(cx).layout_editor.is_some());
+                    if editing {
+                        if !(keystroke.modifiers.platform && keystroke.key == "q") {
+                            let _ = workspace.update(cx, |this, cx| this.editor_key(keystroke, window, cx));
+                            cx.stop_propagation();
+                        }
+                        return;
+                    }
                     if keystroke.key == "escape" {
                         let _ = workspace.update(cx, |this, cx| {
                             if this.drag.active() {
@@ -523,7 +537,7 @@ impl PaneWorkspace {
                 }
             }
             "browser" => {
-                let url = pane.resource.clone().unwrap_or_else(|| self.default_url.clone());
+                let url = pane.resource.clone().unwrap_or_else(|| self.home_url());
                 let browser = cx.new(|cx| BrowserPane::new(&url, window, cx));
                 let pane_id = id.to_owned();
                 subscriptions.push(cx.subscribe_in(&browser, window, move |this, browser, event: &BrowserPaneEvent, window, cx| match event {
@@ -1152,6 +1166,12 @@ impl PaneWorkspace {
         self.open_note(path, None, LinkOptions { keep, ..LinkOptions::default() }, None, false, window, cx);
     }
 
+    /// The page a new web page opens: the home page (Settings → Web pages),
+    /// unless `NOTOLIBRA_URL` or a check named one.
+    pub fn home_url(&self) -> String {
+        home_url(&self.default_url)
+    }
+
     /// The most recently viewed browser pane.
     fn recent_browser_pane(&self) -> Option<String> {
         self.ordered_panes().into_iter().filter(|id| self.layout.panels[id].kind == "browser").max_by_key(|id| self.recency.rank(id))
@@ -1176,7 +1196,7 @@ impl PaneWorkspace {
     }
 
     /// A new tab in a group (the header's +, ⌘T, Workspace views): the
-    /// Applets launcher (`launcher_host`).
+    /// Applets launcher (`launcher_host`), or the address bar (`address_bar`).
     pub fn new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_new_tab(group, window, cx);
     }
@@ -1407,7 +1427,10 @@ impl PaneWorkspace {
         self.record_split(moved, origin.as_deref());
         if let Some(panel) = plan.panel_ids.first() {
             self.recency.viewed(panel);
-            self.focus_pane(panel, window, cx);
+            // Edit layout keeps the keys (and pages stay hidden).
+            if self.layout_editor.is_none() {
+                self.focus_pane(panel, window, cx);
+            }
         }
         self.persist();
     }
@@ -1647,6 +1670,10 @@ impl Focusable for PaneWorkspace {
 }
 
 /// A random (v4) UUID, as `crypto.randomUUID()` makes pane ids.
+fn home_url(named: &str) -> String {
+    if named.is_empty() { crate::browsing::settings::home_page() } else { named.to_owned() }
+}
+
 pub fn uuid() -> String {
     let mut bytes = [0u8; 16];
     let _ = getrandom::fill(&mut bytes);

@@ -356,12 +356,14 @@ impl SearchView {
     }
 
     fn open(&mut self, hit: &SearchHit, options: LinkOptions, cx: &mut Context<Self>) {
-        if !options.background && self.palette {
-            cx.emit(ToolEvent::Close);
-        }
         match hit.kind {
             HitKind::Block => cx.emit(ToolEvent::OpenAt { path: hit.path.clone(), offset: hit.position, options }),
             HitKind::Page => cx.emit(ToolEvent::OpenNote { path: hit.path.clone(), options }),
+        }
+        // After the open: closing drops the palette's subscription, and an
+        // event emitted after it would reach no one.
+        if !options.background && self.palette {
+            cx.emit(ToolEvent::Close);
         }
     }
 

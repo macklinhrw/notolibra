@@ -65,6 +65,8 @@ Copied from crates.io `gpui-component` 0.7.3 (Apache-2.0, https://github.com/lon
 
 - **Third patch** (`src/input/state.rs`, `sync_focused_input_registry`, marked "Notolibra patch"): every text input, as it renders, reads the window state (through gpui-base's `Root`) to see whether its focus changed. GPUI Fast counted that as the drawing view reading `Root`, so every view holding an input (Files' filter, the browser's address field, the PDF toolbar), and the whole pane workspace around them, was built again whenever `Root` drew: on each redraw of a window layer (the Pomodoro widget's every tick and drag move, the ⌘K palette, dialogs, Settings). The read now goes through `App::untracked`; only a focus change updates the window state, as before. `NOTOLIBRA_PANES_TEST=idle` counts workspace renders while `Root` redraws: 40 in 40 frames before, 0 after (October 18, 2026).
 
+- **Fourth patch** (`src/button/button.rs`, `Button::render`, marked "Notolibra patch"): every enabled button shows the pointing hand. Upstream keeps the arrow (the desktop convention) except on link and text buttons; the Electron app gives every `button` `cursor: pointer` (`src/styles.css`), and Macklin expects the hand on what can be clicked (October 20, 2026).
+
 Remove this vendored copy if upstream makes menu metrics and button icon sizes configurable, and keeps inputs from depending on the root.
 
 ## blitz-dom 0.3.0-beta.4

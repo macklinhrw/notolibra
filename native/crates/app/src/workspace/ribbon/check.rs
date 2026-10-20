@@ -202,12 +202,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
 async fn defaults(r: &mut Run, cx: &mut AsyncApp) {
     let shown = r.shown(cx);
-    // Macklin's recorded layout (`note_model::ribbon::DEFAULT`) shows these
-    // and Edit layout and Chat, which the native app lacks. Workspaces (the
-    // Electron ribbon's `workspaces` item, its workspace switcher) was in it,
-    // visible, and shows since the Workspaces port (October 19, 2026).
-    let expected = ["new-note", "daily-note", "search", "activity", "references", "schedule", "tasks", "space", "pomodoro", "notifications", "workspaces", "settings"];
-    r.d.ok("a vault without a ribbon key shows Macklin's layout, without the actions the native app doesn't have", shown == expected, format!("{shown:?}"));
+    // Macklin's recorded layout (`note_model::ribbon::DEFAULT`), every
+    // visible action in its place: Workspaces since the Workspaces port
+    // (October 19, 2026), Chat since the chat port, and Edit layout, between
+    // References and Chat as in the Electron app, since layout mode's port
+    // (October 20, 2026).
+    let expected = ["new-note", "daily-note", "search", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "workspaces", "settings"];
+    r.d.ok("a vault without a ribbon key shows Macklin's layout", shown == expected, format!("{shown:?}"));
     let layout = r.ribbon(cx, |_, cx| Ribbon::layout(cx));
     r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == 28, format!("{layout:?}"));
     let foot = r.button("settings", cx).map(|b| f32::from(b.bottom())).unwrap_or_default();
@@ -411,7 +412,7 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let hidden: Vec<String> = note_model::ribbon::RIBBON_IDS.iter().filter(|id| layout.iter().any(|e| &e.id == *id && !e.visible)).map(|id| id.to_string()).collect();
     r.d.ok("the preview lists the ribbon's actions in order, the collection the rest in catalog order", bar == visible && collection == hidden, format!("{bar:?} {collection:?}"));
     let marked = bar.iter().any(|id| id == "chat");
-    r.d.ok("actions the native app doesn't have stay in the preview (Chat, Edit layout)", marked, format!("{bar:?}"));
+    r.d.ok("the preview lists Chat and Edit layout with the rest", marked && bar.iter().any(|id| id == "layout"), format!("{bar:?}"));
 
     // Select Search, then Remove from ribbon.
     let Some(search) = tile("search", cx) else { return };

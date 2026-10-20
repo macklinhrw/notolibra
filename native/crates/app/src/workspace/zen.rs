@@ -148,6 +148,9 @@ impl PaneWorkspace {
     }
 
     pub(super) fn on_toggle_zen(&mut self, _: &ToggleZenMode, _: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_layout() {
+            return;
+        }
         self.set_zen_mode(!self.zen.on, cx);
     }
 

@@ -586,6 +586,19 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let (id, _, resource) = run.active(cx);
     check.ok("Enter switches to the open tab", run.palette_open(cx).is_none() && id == welcome && resource.as_deref() == Some("Welcome.md"), format!("{resource:?}"));
+    // A note chosen on All notes opens (closing first once dropped the open).
+    run.key(40, "k", mac::CMD);
+    run.frames(150, cx).await;
+    // The palette kept "topic" from before.
+    if let Some(view) = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten() {
+        run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
+        let rows = cx.update(|cx| view.update(cx, |s, cx| (s.query().to_owned(), s.rows_for_test(cx))));
+        log::info!("tools: palette before Enter {rows:?}");
+    }
+    run.key(36, "\r", 0);
+    run.frames(200, cx).await;
+    let (_, kind, resource) = run.active(cx);
+    check.ok("Enter on All notes opens the note", run.palette_open(cx).is_none() && kind == "note" && resource.as_deref() == Some("Topic.md"), format!("{kind} {resource:?}"));
 
     saved(run, check, cx).await;
     activity(run, check, cx).await;

@@ -45,6 +45,8 @@ pub enum ChatEvent {
     State(Map<String, Value>),
     /// A vault-relative note to open beside the chat.
     OpenNote(String),
+    /// A link clicked in a message: a wiki link, vault path or web address.
+    OpenLink { target: String, options: crate::workspace::LinkOptions },
 }
 
 impl EventEmitter<ChatEvent> for ChatPane {}
@@ -137,6 +139,16 @@ fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
 
+/// A new chat's settings: Settings → Chat's model for new chats, keeping
+/// the draft's permissions and, on the same model, its traits.
+fn new_chat_settings(draft: ChatSettings) -> ChatSettings {
+    let (provider, model) = model_picker::new_chat_model();
+    if draft.provider == Some(provider) && draft.model == model {
+        return draft;
+    }
+    ChatSettings { mode: draft.mode, provider: Some(provider), model, ..Default::default() }
+}
+
 pub struct ChatPane {
     vault: PathBuf,
     hub: Entity<ChatHub>,
@@ -209,7 +221,7 @@ impl ChatPane {
             hub,
             focus_handle: cx.focus_handle(),
             thread: None,
-            draft: ChatSettings::default(),
+            draft: new_chat_settings(ChatSettings::default()),
             list,
             rows: Vec::new(),
             docs: HashMap::new(),
@@ -274,6 +286,9 @@ impl ChatPane {
                     self.thread = None;
                 }
             }
+        }
+        if self.thread.is_none() {
+            self.draft = new_chat_settings(std::mem::take(&mut self.draft));
         }
         let mut state = Map::new();
         state.insert("threadId".into(), self.thread.clone().map(Value::String).unwrap_or(Value::Null));
@@ -400,6 +415,7 @@ impl ChatPane {
             return;
         }
         self.error = None;
+        model_picker::remember_model(&self.settings(cx));
         self.clear_context();
         super::set_current_chat(cx.entity().downgrade(), cx);
         self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
@@ -448,6 +464,7 @@ impl ChatPane {
         if let PickerEvent::Choose(provider, model) = event {
             let patch = SettingsPatch { provider: Some(*provider), model: Some(Some(model.clone())), effort: Some(None), fast: Some(None), context_window: Some(None), thinking: Some(None), ..Default::default() };
             self.configure(patch, cx);
+            model_picker::remember_model(&self.settings(cx));
             self.prestart(cx);
         }
         window.focus(&self.composer.focus_handle(cx), cx);
@@ -478,6 +495,11 @@ impl ChatPane {
             let update = self.hub.update(cx, |hub, cx| hub.command(Command::Respond { thread, request, decision, answers: None }, cx));
             self.error = update.errors.last().cloned();
         }
+    }
+
+    /// The shown chat's settings, or a new chat's.
+    pub fn settings_for_test(&self, cx: &App) -> ChatSettings {
+        self.settings(cx)
     }
 
     pub fn configure_for_test(&mut self, patch: SettingsPatch, cx: &mut Context<Self>) {

@@ -14,7 +14,7 @@ use pane_layout::toggle::{ToggleTarget, retain_toggle_target};
 /// What each toggle shows and hides. `configured` once a preference
 /// exists; until then the toggles take Files (left) and Outline or
 /// Calendar (right) when there.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ToggleTargets {
     pub left: Option<ToggleTarget>,
     pub right: Option<ToggleTarget>,
