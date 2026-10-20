@@ -329,6 +329,9 @@ pub struct EditorState {
     clock: Clock,
     /// The syntax tree of `doc`, parsed on first use.
     tree: OnceLock<Arc<Tree>>,
+    /// A tree of an earlier version and how the text changed since, for
+    /// parsing `doc` incrementally (`markdown::parse_incremental`).
+    base: Option<(Arc<Tree>, markdown::Edit)>,
 }
 
 impl std::fmt::Debug for EditorState {
@@ -354,6 +357,7 @@ impl EditorState {
             closed: vec![],
             clock: system_clock(),
             tree: OnceLock::new(),
+            base: None,
         }
     }
 
@@ -379,6 +383,11 @@ impl EditorState {
 
     pub fn text(&self) -> &str {
         self.doc.text()
+    }
+
+    /// The whole text, shared.
+    pub fn text_arc(&self) -> Arc<str> {
+        self.doc.text_arc()
     }
 
     pub fn slice(&self, from: usize, to: usize) -> &str {
@@ -443,17 +452,56 @@ impl EditorState {
         (self.clock)()
     }
 
-    /// The Markdown syntax tree for the current document.
+    /// The Markdown syntax tree for the current document: parsed again only
+    /// around what changed since the last tree asked for.
     pub fn tree(&self) -> &Tree {
-        self.tree
-            .get_or_init(|| Arc::new(markdown::parse(self.doc.text())))
+        self.tree.get_or_init(|| {
+            Arc::new(match &self.base {
+                Some((tree, edit)) => markdown::parse_incremental(self.doc.text(), tree, *edit),
+                None => markdown::parse(self.doc.text()),
+            })
+        })
+    }
+
+    /// The tree as shared, parsing it if needed.
+    pub fn tree_arc(&self) -> Arc<Tree> {
+        self.tree();
+        self.tree.get().expect("parsed").clone()
     }
 
     /// Supplies a tree parsed elsewhere (for example incrementally); it must
     /// match the current document.
     pub fn set_tree(&mut self, tree: Arc<Tree>) {
         self.tree = OnceLock::new();
+        self.base = None;
         let _ = self.tree.set(tree);
+    }
+
+    /// Where the document changed, for the next incremental parse: the
+    /// current tree (or the pending base) and the change, joined with any
+    /// earlier change not parsed yet.
+    fn rebase(&mut self, changes: &ChangeSet) {
+        let mut first: Option<(usize, usize)> = None;
+        let mut last = (0, 0);
+        changes.iter_changed_ranges(
+            |from_a, to_a, from_b, to_b| {
+                first.get_or_insert((from_a, from_b));
+                last = (to_a, to_b);
+            },
+            false,
+        );
+        let Some((from, _)) = first else {
+            // Nothing to go by: parse the next version whole.
+            self.tree = OnceLock::new();
+            self.base = None;
+            return;
+        };
+        let edit = markdown::Edit { from, old_to: last.0, new_to: last.1 };
+        self.base = match (std::mem::take(&mut self.tree).into_inner(), self.base.take()) {
+            (Some(tree), _) => Some((tree, edit)),
+            (None, Some((tree, earlier))) => Some((tree, earlier.then(edit))),
+            (None, None) => None,
+        };
     }
 
     /// `state.changes(specs)`: a change set against this document.
@@ -620,8 +668,8 @@ impl EditorState {
         self.closed = closed;
 
         if tr.doc_changed() {
+            self.rebase(&tr.changes);
             self.doc = new_doc;
-            self.tree = OnceLock::new();
         }
         self.selection = selection;
         tr

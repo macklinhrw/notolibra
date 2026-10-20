@@ -197,14 +197,18 @@ pub fn parse_table(source: &str, from: usize) -> Option<TableModel> {
 /// `/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/` over the first 100,000 bytes
 /// (UTF-16 units there). Quirk: an empty block (`---\n---\n`) doesn't match.
 pub fn table_models(text: &str, tree: &Tree) -> Vec<TableModel> {
+    table_models_in(text, tree, 0..tree.top_level().len())
+}
+
+/// [`table_models`] among the top-level blocks `children` (indices into
+/// `Tree::top_level`).
+pub fn table_models_in(text: &str, tree: &Tree, children: std::ops::Range<usize>) -> Vec<TableModel> {
     let metadata = metadata_len(text);
-    tree.root()
-        .descendants()
+    // Top-level tables only, so only the root's children are looked at.
+    tree.top_level()[children]
+        .iter()
+        .map(|&index| tree.node(index))
         .filter(|node| node.is(NodeKind::Table) && node.from() as usize >= metadata)
-        .filter(|node| {
-            node.parent()
-                .is_some_and(|parent| parent.is(NodeKind::Document))
-        })
         .filter_map(|node| {
             parse_table(
                 &text[node.from() as usize..node.to() as usize],

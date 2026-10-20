@@ -63,12 +63,12 @@ pub fn apply_blocks(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], spl
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         model.source.hash(&mut hasher);
-        specs.push(BlockSpec {
-            from: model.from as u32,
-            to: model.to as u32,
-            key: hasher.finish(),
-            kind: BlockKind::Table(TableSpec { active: None, rows, align: model.align.clone(), cell_sources, read_only: true }),
-        });
+        specs.push(BlockSpec::new(
+            model.from as u32,
+            model.to as u32,
+            hasher.finish(),
+            BlockKind::Table(TableSpec { active: None, rows, align: model.align.clone(), cell_sources, read_only: true }),
+        ));
     }
     for model in note_model::callouts::callout_models(text, tree) {
         let blocks = note_model::callouts::callout_blocks(text, tree, model);
@@ -107,11 +107,11 @@ pub fn apply_blocks(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], spl
         let title_decorations = snippets.get(&title).first().cloned().unwrap_or_default();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         text[model.from..model.to].hash(&mut hasher);
-        specs.push(BlockSpec {
-            from: model.from as u32,
-            to: model.to as u32,
-            key: hasher.finish(),
-            kind: BlockKind::Callout(CalloutSpec {
+        specs.push(BlockSpec::new(
+            model.from as u32,
+            model.to as u32,
+            hasher.finish(),
+            BlockKind::Callout(CalloutSpec {
                 rgb,
                 icon,
                 title,
@@ -121,7 +121,7 @@ pub fn apply_blocks(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], spl
                 collapsed: matches!(block.header.fold, note_model::callouts::CalloutFold::Closed),
                 body,
             }),
-        });
+        ));
     }
     let mut owners = Vec::new();
     for mut spec in specs {
@@ -215,8 +215,8 @@ pub fn with_formulas(decorations: &LineDecorations, formulas: &[Formula], width:
             if let Some((from, to, caret)) = formula.block {
                 let layout = math.layout_in(&formula.source, true, text_size, color, Some(width), window);
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (&formula.source, std::sync::Arc::as_ptr(&layout) as usize).hash(&mut hasher);
-                decorations.block = Some(Rc::new(BlockSpec { from, to, key: hasher.finish(), kind: BlockKind::Math { layout, text_size, caret } }));
+                (&formula.source, layout.key).hash(&mut hasher);
+                decorations.block = Some(Rc::new(BlockSpec::new(from, to, hasher.finish(), BlockKind::Math { layout, text_size, caret })));
                 continue;
             }
             let layout = math.layout(&formula.source, formula.display, text_size, color, window);

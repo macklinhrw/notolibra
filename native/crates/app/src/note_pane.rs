@@ -724,11 +724,11 @@ impl NotePane {
         let task = cx.background_executor().spawn(async move { crate::index::note_catalog(&index) });
         let (editor, properties) = (self.editor.clone(), self.properties.clone());
         cx.spawn(async move |_, cx| {
-            let (paths, wiki) = task.await;
+            let crate::index::NoteCatalog { paths, lookup, wiki } = task.await;
             let _ = cx.update(|cx| {
                 properties.update(cx, |properties, _| properties.set_wiki_files(wiki.clone()));
                 editor.update(cx, |editor, _| {
-                    editor.set_shared_media_paths(paths);
+                    editor.set_shared_media_paths(paths, lookup);
                     editor.set_wiki_files(wiki);
                 });
             });

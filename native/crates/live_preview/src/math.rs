@@ -22,12 +22,18 @@ pub struct MathRegion {
 
 /// Every complete formula outside frontmatter, code, HTML and links.
 pub fn math_regions(text: &str, tree: &Tree) -> Vec<MathRegion> {
+    math_regions_in(text, tree, 0..tree.raw().len())
+}
+
+/// [`math_regions`] among the nodes `nodes`: whole top-level blocks (a
+/// region never spans two), the same regions those blocks hold.
+pub fn math_regions_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>) -> Vec<MathRegion> {
     // `^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)` in the first 100,000 characters.
     let head = &text[..floor(text, 100_000)];
     let metadata = frontmatter_end(head).unwrap_or(0);
     let mut result = Vec::new();
     let mut skip_until = 0u32;
-    for node in tree.iter() {
+    for node in nodes.map(|index| tree.node(index as u32)) {
         if node.from() < skip_until || node.is(NodeKind::Document) {
             continue;
         }

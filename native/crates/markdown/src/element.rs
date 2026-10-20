@@ -86,7 +86,16 @@ pub(crate) fn flatten(root: Element) -> Vec<RawNode> {
         end: 0,
         parent: 0,
     });
-    let mut stack: Vec<(std::vec::IntoIter<Element>, u32)> = vec![(root.children.into_iter(), 0)];
+    flatten_children(root.children, &mut nodes);
+    nodes[0].end = nodes.len() as u32;
+    nodes
+}
+
+/// Appends `children` of the root (node 0) and their descendants to
+/// `nodes` in pre-order, as [`flatten`] does; the root's `end` is left to
+/// the caller.
+pub(crate) fn flatten_children(children: Vec<Element>, nodes: &mut Vec<RawNode>) {
+    let mut stack: Vec<(std::vec::IntoIter<Element>, u32)> = vec![(children.into_iter(), 0)];
     while let Some((iter, parent)) = stack.last_mut() {
         let parent = *parent;
         match iter.next() {
@@ -103,9 +112,10 @@ pub(crate) fn flatten(root: Element) -> Vec<RawNode> {
             }
             None => {
                 stack.pop();
-                nodes[parent as usize].end = nodes.len() as u32;
+                if parent != 0 {
+                    nodes[parent as usize].end = nodes.len() as u32;
+                }
             }
         }
     }
-    nodes
 }

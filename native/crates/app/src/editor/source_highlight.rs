@@ -105,6 +105,13 @@ fn tags(kind: NodeKind) -> (&'static [Rule], bool) {
 
 /// The styled runs of the document, in order, without gaps of plain text.
 pub fn highlight(text: &str, tree: &Tree) -> Vec<(u32, u32, SpanStyle)> {
+    highlight_in(text, tree, 0..tree.top_level().len())
+}
+
+/// [`highlight`] for the top-level blocks `children` (indices into
+/// `Tree::top_level`): the document itself has no style, so what lies
+/// between blocks is never styled and blocks are styled alone.
+pub fn highlight_in(text: &str, tree: &Tree, children: std::ops::Range<usize>) -> Vec<(u32, u32, SpanStyle)> {
     let mut out: Vec<(u32, u32, SpanStyle)> = Vec::new();
     let mut push = |from: u32, to: u32, rules: &[Rule]| {
         if from >= to || rules.is_empty() {
@@ -133,7 +140,10 @@ pub fn highlight(text: &str, tree: &Tree) -> Vec<(u32, u32, SpanStyle)> {
         push(at, node.to(), &classes);
     }
     let _ = text;
-    visit(tree.root(), &[], &mut push);
+    debug_assert!(tags(NodeKind::Document).0.is_empty() && !tags(NodeKind::Document).1);
+    for &index in &tree.top_level()[children] {
+        visit(tree.node(index), &[], &mut push);
+    }
     out
 }
 

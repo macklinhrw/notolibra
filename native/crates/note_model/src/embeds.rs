@@ -220,12 +220,61 @@ fn normalize(path: &str) -> Option<String> {
 /// matched like wiki links (the note's folder, its ancestors, then the whole
 /// vault by name). Errors carry the Electron editor's messages.
 pub fn resolve_embed_path<S: AsRef<str>>(paths: &[S], note: &str, target: &str) -> Result<String, String> {
+    resolve_with(
+        |path| paths.iter().any(|p| p.as_ref() == path),
+        |file, suffix| paths.iter().map(AsRef::as_ref).filter(|p| *p == file || p.ends_with(suffix)).take(2).map(str::to_owned).collect(),
+        note,
+        target,
+    )
+}
+
+/// The vault's paths, looked up by path and by file name, for resolving
+/// many embeds against a large vault: [`resolve_embed_path`] scans every
+/// path (300 embeds in a 30,000-note vault took about 20 ms; October 20,
+/// 2026).
+#[derive(Debug, Default)]
+pub struct PathIndex {
+    paths: std::collections::HashSet<String>,
+    /// Paths by their last component, in the list's order.
+    by_name: std::collections::HashMap<String, Vec<String>>,
+}
+
+impl PathIndex {
+    pub fn new<S: AsRef<str>>(paths: &[S]) -> PathIndex {
+        let mut index = PathIndex::default();
+        for path in paths {
+            let path = path.as_ref();
+            index.paths.insert(path.to_owned());
+            let name = path.rsplit('/').next().unwrap_or(path);
+            index.by_name.entry(name.to_owned()).or_default().push(path.to_owned());
+        }
+        index
+    }
+}
+
+/// [`resolve_embed_path`] over a [`PathIndex`], with the same answers.
+pub fn resolve_embed_path_in(paths: &PathIndex, note: &str, target: &str) -> Result<String, String> {
+    resolve_with(
+        |path| paths.paths.contains(path),
+        |file, suffix| {
+            // A path equal to `file` or ending in `/file` ends in its last component.
+            let name = file.rsplit('/').next().unwrap_or(file);
+            paths.by_name.get(name).into_iter().flatten().filter(|p| *p == file || p.ends_with(suffix)).take(2).cloned().collect()
+        },
+        note,
+        target,
+    )
+}
+
+/// `resolveEmbedPath` with the vault's paths behind `has` (is this a path)
+/// and `matching` (the first two paths equal to the file or ending in
+/// `suffix`, in the list's order).
+fn resolve_with(has: impl Fn(&str) -> bool, matching: impl Fn(&str, &str) -> Vec<String>, note: &str, target: &str) -> Result<String, String> {
     let file = decode_uri_component(target.split('#').next().unwrap_or_default())
         .ok_or_else(|| "URI malformed".to_owned())?;
     if file.is_empty() {
         return Ok(note.to_owned());
     }
-    let has = |path: &str| paths.iter().any(|p| p.as_ref() == path);
     let folder: Vec<&str> = note.split('/').collect();
     let folder = &folder[..folder.len() - 1];
     let explicit = file.starts_with('/') || file.starts_with("./") || file.starts_with("../");
@@ -252,12 +301,12 @@ pub fn resolve_embed_path<S: AsRef<str>>(paths: &[S], note: &str, target: &str) 
     }
     if !explicit {
         let suffix = format!("/{file}");
-        let mut matches = paths.iter().map(AsRef::as_ref).filter(|p| *p == file || p.ends_with(&suffix));
+        let mut matches = matching(&file, &suffix).into_iter();
         if let Some(first) = matches.next() {
             if matches.next().is_some() {
                 return Err("Multiple files match. Use a full vault path.".into());
             }
-            return Ok(first.to_owned());
+            return Ok(first);
         }
     }
     Err("Embedded file not found.".into())
@@ -861,6 +910,15 @@ pub fn drawing_info(path: &str, revision: &str, summary: &DrawingSummary, frame:
 /// it: `None` for web targets and block embeds. The path still has to be
 /// a drawing.
 pub fn drawing_target<S: AsRef<str>>(paths: &[S], note: &str, target: &str) -> Option<(String, Option<String>)> {
+    drawing_target_with(|file| resolve_embed_path(paths, note, file), target)
+}
+
+/// [`drawing_target`] over a [`PathIndex`].
+pub fn drawing_target_in(paths: &PathIndex, note: &str, target: &str) -> Option<(String, Option<String>)> {
+    drawing_target_with(|file| resolve_embed_path_in(paths, note, file), target)
+}
+
+fn drawing_target_with(resolve: impl Fn(&str) -> Result<String, String>, target: &str) -> Option<(String, Option<String>)> {
     if has_scheme(target) || target.contains("#^") {
         return None;
     }
@@ -868,7 +926,7 @@ pub fn drawing_target<S: AsRef<str>>(paths: &[S], note: &str, target: &str) -> O
     let file = decode_uri_component(file)?;
     let fragment = decode_uri_component(fragment)?.trim().to_owned();
     let file = if ends_with_ignore_case(&file, ".md") { file } else { format!("{file}.md") };
-    let path = resolve_embed_path(paths, note, &file).ok()?;
+    let path = resolve(&file).ok()?;
     Some((path, (!fragment.is_empty()).then_some(fragment)))
 }
 
@@ -1202,6 +1260,24 @@ mod tests {
         assert_eq!(resolve_embed_path(&paths, "Notes/Note.md", "#page=1").unwrap(), "Notes/Note.md");
         assert_eq!(resolve_embed_path(&paths, "Notes/Note.md", "../Papers/B.pdf").unwrap(), "Papers/B.pdf");
         assert!(resolve_embed_path(&paths, "Note.md", "../../B.pdf").is_err());
+    }
+
+    /// The indexed resolver answers as the scanning one.
+    #[test]
+    fn path_index_resolves_as_the_scan() {
+        let paths = ["Papers/A.pdf", "Other/A.pdf", "Papers/B.pdf", "A.pdf.md", "Deep/Sub/C.md", "C.md", "Sub/C.md", "x/Draw.md", "Note.md"];
+        let index = PathIndex::new(&paths);
+        let notes = ["Note.md", "Papers/Note.md", "Papers/Sub/Note.md", "Deep/Sub/Note.md", "Notes/Note.md"];
+        let targets = [
+            "A.pdf", "A.pdf#page=2", "/Other/A.pdf", "B.pdf", "./B.pdf", "../Papers/B.pdf", "../../B.pdf", "#page=1", "C.md", "Sub/C.md", "Sub/C",
+            "Draw", "Draw#frame", "x/Draw", "Missing.png", "A.pdf.md", "%E2%80%A6", "%ZZ", "Deep/Sub/C.md",
+        ];
+        for note in notes {
+            for target in targets {
+                assert_eq!(resolve_embed_path_in(&index, note, target), resolve_embed_path(&paths, note, target), "{note} {target}");
+                assert_eq!(drawing_target_in(&index, note, target), drawing_target(&paths, note, target), "{note} {target}");
+            }
+        }
     }
 
     #[test]

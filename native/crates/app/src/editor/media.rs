@@ -99,7 +99,7 @@ pub struct DrawingPreview {
 }
 
 /// One embed on a line, as layout sees it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EmbedView {
     /// Line-relative start of the embed's source.
     pub from: u32,
@@ -115,10 +115,12 @@ pub struct EmbedView {
     /// In a table cell (`max-width: 280px`).
     pub cell: bool,
     /// Which embed of the same file this is, counting from the note's start
-    /// (each plays on its own).
+    /// (each plays on its own). Numbered by [`MediaCache::finish`].
     pub instance: u32,
-    /// Changes whenever any of the above does.
+    /// Changes whenever any of the above but `instance` does.
     pub key: u64,
+    /// The cache entry (or family, while it waits) the embed keeps in use.
+    pub cache: String,
 }
 
 impl PartialEq for EmbedView {
@@ -134,6 +136,8 @@ pub struct MediaCache {
     vault: Option<PathBuf>,
     note: String,
     paths: Arc<Vec<String>>,
+    /// `paths` indexed, for resolving each embed's drawing.
+    lookup: Arc<embeds::PathIndex>,
     previews: Option<PathBuf>,
     entries: HashMap<String, Arc<Content>>,
     /// Data-URL bytes of each loaded entry, as the Electron cache counts.
@@ -144,8 +148,29 @@ pub struct MediaCache {
     /// The files each load read and their stamps then, to reload changes.
     deps: HashMap<String, Vec<(PathBuf, Option<Stamp>)>>,
     watch: Option<gpui::Subscription>,
-    /// Lines whose embeds wait to come near the viewport.
-    deferred: Vec<usize>,
+    /// Each attachment target's drawing (`embeds::drawing_target`), until
+    /// the paths or the note change: resolving one scans every vault path,
+    /// and every refresh asks for every embed (with 300 embeds in a
+    /// 30,000-note vault, 13 ms a keystroke; October 20, 2026).
+    drawings: HashMap<String, Option<(String, Option<String>)>>,
+    /// The box each embed not loaded yet reserves, with the drawing it was
+    /// read from, until that drawing changes: reading it takes the index's
+    /// lock, which an autosave's update holds for tens of milliseconds. A
+    /// new box is a new embed to the layout, so they're kept otherwise.
+    placeholders: HashMap<String, (Option<String>, Arc<Content>)>,
+    /// Cache keys whose load is under way.
+    loading: HashSet<String>,
+    /// Lines whose embeds wait to come near the viewport, with the cache
+    /// key each waits for.
+    deferred: Vec<(usize, String)>,
+    /// Lines with an embed of a block of this note (`![[#^id]]`), which
+    /// shows text from elsewhere in it.
+    same_note: Vec<usize>,
+    /// What computed contents last were (blocks of this note by id and
+    /// text, refusals by message), so the same content is the same `Arc`:
+    /// an embed's key holds its content's address, and a new one each
+    /// refresh would lay its line out again every time.
+    computed: HashMap<String, (Arc<Content>, Vec<(String, LineDecorations)>)>,
     /// Bumped by a new source, so loads for the old one are dropped.
     epoch: u64,
     pub(super) changed: bool,
@@ -161,6 +186,33 @@ type Stamp = (std::time::SystemTime, u64);
 fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
+}
+
+/// What an embed not loaded yet shows: a drawing reserves its real box
+/// from the vault index, so the note never reflows. Kept per key in
+/// `placeholders` (`MediaCache::placeholders`).
+fn placeholder(placeholders: &mut HashMap<String, (Option<String>, Arc<Content>)>, key: &str, job: &Job) -> Arc<Content> {
+    if let Some((_, content)) = placeholders.get(key) {
+        return content.clone();
+    }
+    let drawing = match job {
+        Job::Attachment { drawing: Some((path, _)), .. } => Some(path.clone()),
+        _ => None,
+    };
+    let content = match job {
+        Job::Attachment { vault, drawing: Some((path, frame)), .. } => crate::index::of(vault)
+            .note(path)
+            .and_then(|record| record.drawing.clone())
+            .map(|meta| {
+                let summary = embeds::DrawingSummary { width: meta.width, height: meta.height, frames: meta.frames };
+                let info = embeds::drawing_info(path, &meta.revision, &summary, frame.as_deref());
+                Arc::new(Content::Drawing(DrawingPreview { pending: true, info, image: None }))
+            })
+            .unwrap_or_else(|| Arc::new(Content::Loading)),
+        _ => Arc::new(Content::Loading),
+    };
+    placeholders.insert(key.to_owned(), (drawing, content.clone()));
+    content
 }
 
 /// A cache key's family: the key without its `|size` part.
@@ -183,14 +235,69 @@ pub fn near_lines(tops: &[Pixels], content_top: Pixels, view_height: Pixels) -> 
     Some(first..last.max(first + 1))
 }
 
+/// What changed for embeds since the last refresh ([`MediaCache::take_changed`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MediaChanges {
+    /// The window's height (`70vh`) is new: every embed's box may change.
+    pub resized: bool,
+    /// A load finished, or waiting embeds came near the view: the lines
+    /// with embeds show something new.
+    pub loads: bool,
+}
+
+impl MediaChanges {
+    pub fn any(&self) -> bool {
+        self.resized || self.loads
+    }
+}
+
 impl MediaCache {
-    /// Whether embeds changed since the last call: a load finished, or the
-    /// window's height (`70vh`) is new. Decorations are stale then.
-    pub fn take_changed(&mut self, viewport_height: f32, near: Option<&Range<usize>>) -> bool {
+    /// What changed for embeds since the last call.
+    pub fn take_changed(&mut self, viewport_height: f32, near: Option<&Range<usize>>) -> MediaChanges {
         let resized = self.viewport != viewport_height;
         self.viewport = viewport_height;
-        let arrived = near.is_some_and(|near| self.deferred.iter().any(|line| near.contains(line)));
-        std::mem::take(&mut self.changed) | resized | arrived
+        let arrived = near.is_some_and(|near| self.deferred.iter().any(|(line, _)| near.contains(line)));
+        MediaChanges { resized, loads: std::mem::take(&mut self.changed) | arrived }
+    }
+
+    /// Forgets which lines wait and which show this note's blocks: every
+    /// line is given its embeds again.
+    pub fn forget_lines(&mut self) {
+        self.deferred.clear();
+        self.same_note.clear();
+    }
+
+    /// Lines whose embeds wait to come near the view.
+    pub fn deferred(&self) -> Vec<usize> {
+        self.deferred.iter().map(|(line, _)| *line).collect()
+    }
+
+    /// Lines stop waiting for what is already loading or loaded (a line
+    /// nearer the view started it): what they show doesn't depend on which
+    /// line came first, and a load's end updates every line with embeds.
+    pub fn prune_deferred(&mut self) {
+        let entries = &self.entries;
+        self.deferred.retain(|(_, key)| !entries.contains_key(key));
+    }
+
+    /// Lines showing a block of this note ([`Self::same_note`]'s field).
+    pub fn same_note(&self) -> &[usize] {
+        &self.same_note
+    }
+
+    /// The text's lines changed: lines `old` became `new` (the same start),
+    /// and the ones after moved with them. Lines in `old` are forgotten
+    /// (they are decorated again).
+    pub fn splice_lines(&mut self, old: &Range<usize>, new: &Range<usize>) {
+        let moved = |line: usize| if line >= old.end { line - old.end + new.end } else { line };
+        self.deferred.retain(|(line, _)| !old.contains(line));
+        for (line, _) in self.deferred.iter_mut() {
+            *line = moved(*line);
+        }
+        self.same_note.retain(|line| !old.contains(line));
+        for line in self.same_note.iter_mut() {
+            *line = moved(*line);
+        }
     }
 
     fn clear(&mut self) {
@@ -200,6 +307,11 @@ impl MediaCache {
         self.bytes.clear();
         self.deps.clear();
         self.deferred.clear();
+        self.same_note.clear();
+        self.computed.clear();
+        self.loading.clear();
+        self.drawings.clear();
+        self.placeholders.clear();
         self.ui.clear();
     }
 
@@ -226,6 +338,7 @@ impl MediaCache {
             if change.entries.is_empty() {
                 return;
             }
+            editor.media.placeholders.retain(|_, (drawing, _)| drawing.as_ref().is_none_or(|path| !change.entries.contains(path)));
             let touched: HashSet<PathBuf> = change.entries.iter().map(|p| vault.join(p)).collect();
             let changed: Vec<String> = editor
                 .media
@@ -244,69 +357,97 @@ impl MediaCache {
 
     /// The vault's Markdown paths, for drawing and block embeds.
     pub fn set_paths(&mut self, paths: Vec<String>) {
+        self.lookup = Arc::new(embeds::PathIndex::new(&paths));
         self.paths = Arc::new(paths);
+        self.drawings.clear();
     }
 
     /// [`Self::set_paths`], with a list every pane shares.
-    pub fn set_shared_paths(&mut self, paths: Arc<Vec<String>>) {
+    /// `lookup` is `paths` indexed (`embeds::PathIndex::new`).
+    pub fn set_shared_paths(&mut self, paths: Arc<Vec<String>>, lookup: Arc<embeds::PathIndex>) {
+        if !Arc::ptr_eq(&self.paths, &paths) {
+            self.drawings.clear();
+        }
         self.paths = paths;
+        self.lookup = lookup;
     }
 
-    /// Gives every embed in `split` what has loaded for it, starting loads
-    /// for new ones. Embeds are widgets only in live preview and Reading
-    /// view, so this runs only there.
-    /// `near` is [`near_lines`]: embeds elsewhere wait (none before a layout
-    /// exists, beyond the first lines).
+    /// Gives every embed in lines `first..` (whose ranges are `lines` and
+    /// decorations `split`) what has loaded for it, starting loads for new
+    /// ones; [`Self::finish`] then does what depends on every line. Embeds
+    /// are widgets only in live preview and Reading view, so this runs only
+    /// there. `near` is [`near_lines`] (or the first lines before a layout
+    /// exists): embeds elsewhere wait.
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(
+    pub fn apply_lines(
         &mut self,
         text: &str,
         tree: &markdown::Tree,
         lines: &[Range<u32>],
+        first: usize,
         split: &mut [LineDecorations],
         max_height: f32,
         scale: f32,
-        near: Option<Range<usize>>,
-        window: &mut Window,
+        near: &Range<usize>,
         cx: &mut Context<NoteEditor>,
     ) {
-        let mut used = HashSet::new();
-        self.deferred.clear();
-        let guessed = near.is_none();
-        let near = near.unwrap_or(0..lines.len().min(120));
+        let these = first..first + lines.len();
+        self.deferred.retain(|(line, _)| !these.contains(line));
+        self.same_note.retain(|line| !these.contains(line));
         let preview = self.ui.preview();
-        let mut urls = HashSet::new();
-        let mut players = HashMap::new();
-        for index in 0..lines.len() {
-            let Some(decorations) = split.get_mut(index) else { break };
+        for (offset, decorations) in split.iter_mut().enumerate().take(lines.len()) {
+            let index = first + offset;
             if decorations.hidden {
                 continue;
             }
             let load = near.contains(&index);
             if let Some(block) = decorations.block.as_mut() {
-                if let Some(block) = Rc::get_mut(block) {
-                    self.apply_block(block, text, tree, max_height, scale, (load, index), &mut used, cx);
-                }
+                // Unique unless a layout still holds it; then it's copied.
+                let block = Rc::make_mut(block);
+                self.apply_block(block, text, tree, max_height, scale, (load, index), cx);
                 continue;
             }
             let mut views = Vec::new();
             for replacement in &mut decorations.replacements {
                 let Some(spec) = self.embed_spec(replacement) else { continue };
-                let (content, block) = self.content(&spec, text, tree, scale, (load, index), &mut used, cx);
-                let mut instance = 0;
-                if let Content::Media(info) = &*content {
-                    let count = players.entry(info.url.clone()).or_insert(0u32);
-                    instance = *count;
-                    *count += 1;
-                    urls.insert(super::embed_ui::player_key(&info.url, instance));
-                }
-                let at = lines[index].start + replacement.from;
+                let (content, block, cache) = self.content(&spec, text, tree, scale, (load, index), cx);
+                let at = lines[offset].start + replacement.from;
                 let size = preview.filter(|(from, _)| *from == at).map(|(_, size)| size);
-                let view = embed_view(replacement.from, spec, content, block, max_height, size, false);
-                views.push(Rc::new(EmbedView { instance, ..view }));
+                views.push(Rc::new(embed_view(replacement.from, spec, content, block, max_height, size, false, cache)));
             }
             decorations.embeds = views;
         }
+    }
+
+    /// After lines were given their embeds: numbers the players of each
+    /// file in document order, keeps the cache to what the lines show (as
+    /// the Electron one is bounded), and drops what nothing shows.
+    pub fn finish(&mut self, lines: &mut [LineDecorations], guessed: bool, window: &mut Window, cx: &mut Context<NoteEditor>) {
+        let mut used: HashSet<String> = HashSet::new();
+        let mut urls = HashSet::new();
+        let mut players: HashMap<String, u32> = HashMap::new();
+        for decorations in lines.iter_mut().filter(|d| !d.hidden) {
+            for view in decorations.embeds.iter_mut() {
+                used.insert(view.cache.clone());
+                if let Content::Media(info) = &*view.content {
+                    let url = info.url.clone();
+                    let count = players.entry(url.clone()).or_insert(0);
+                    let instance = *count;
+                    *count += 1;
+                    urls.insert(super::embed_ui::player_key(&url, instance));
+                    if view.instance != instance {
+                        Rc::make_mut(view).instance = instance;
+                    }
+                }
+            }
+            if let Some(block) = &decorations.block {
+                block_embeds(block, &mut |view| {
+                    used.insert(view.cache.clone());
+                });
+            }
+        }
+        used.remove("");
+        self.prune_deferred();
         // Loads nothing shows any more are a cache, bounded as the Electron one.
         let idle: Vec<String> = self.entries.keys().filter(|key| !used.contains(*key)).cloned().collect();
         let idle_bytes: usize = idle.iter().filter_map(|key| self.bytes.get(key)).sum();
@@ -370,12 +511,13 @@ impl MediaCache {
         max_height: f32,
         scale: f32,
         place: (bool, usize),
-        used: &mut HashSet<String>,
         cx: &mut Context<NoteEditor>,
     ) {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        block.key.hash(&mut hasher);
+        // From the key the block had before embeds, so applying again gives
+        // the same key.
+        block.base_key.hash(&mut hasher);
         let mut lines: Vec<(&mut LineDecorations, bool)> = match &mut block.kind {
             super::blocks::BlockKind::Table(table) => {
                 table.rows.iter_mut().flatten().map(|(_, decorations)| (decorations, true)).collect()
@@ -389,8 +531,8 @@ impl MediaCache {
             let mut views = Vec::new();
             for replacement in &mut decorations.replacements {
                 let Some(spec) = self.embed_spec(replacement) else { continue };
-                let (content, nested) = self.content(&spec, text, tree, scale, place, used, cx);
-                let view = embed_view(replacement.from, spec, content, nested, max_height, None, *cell);
+                let (content, nested, cache) = self.content(&spec, text, tree, scale, place, cx);
+                let view = embed_view(replacement.from, spec, content, nested, max_height, None, *cell, cache);
                 view.key.hash(&mut hasher);
                 views.push(Rc::new(view));
             }
@@ -398,6 +540,20 @@ impl MediaCache {
         }
         drop(lines);
         block.key = hasher.finish();
+    }
+
+    /// A computed content, the same `Arc` while `key` (all it depends on) is.
+    fn computed(&mut self, key: String, make: impl FnOnce() -> (Content, Vec<(String, LineDecorations)>)) -> (Arc<Content>, Vec<(String, LineDecorations)>) {
+        if let Some((content, lines)) = self.computed.get(&key) {
+            return (content.clone(), lines.clone());
+        }
+        if self.computed.len() > 256 {
+            self.computed.clear();
+        }
+        let (content, lines) = make();
+        let content = Arc::new(content);
+        self.computed.insert(key, (content.clone(), lines.clone()));
+        (content, lines)
     }
 
     /// The content for `spec`: computed now (same-note blocks, refusals) or
@@ -411,25 +567,34 @@ impl MediaCache {
         tree: &markdown::Tree,
         scale: f32,
         (load, line): (bool, usize),
-        used: &mut HashSet<String>,
         cx: &mut Context<NoteEditor>,
-    ) -> (Arc<Content>, Vec<(String, LineDecorations)>) {
+    ) -> (Arc<Content>, Vec<(String, LineDecorations)>, String) {
         let Some(vault) = self.vault.clone() else {
-            return (Arc::new(Content::Loading), Vec::new());
+            let (content, lines) = self.computed("loading".into(), || (Content::Loading, Vec::new()));
+            return (content, lines, String::new());
         };
         let note = self.note.clone();
         let job = match embeds::load_plan(spec, &note) {
             LoadPlan::SameNoteBlock(id) => {
                 let title = note_title(&note);
-                return match embeds::block_content(text, &id, tree) {
+                if self.same_note.last() != Some(&line) {
+                    self.same_note.push(line);
+                }
+                let markdown = embeds::block_content(text, &id, tree);
+                let key = format!("block\u{0}{id}\u{0}{}", markdown.as_deref().unwrap_or("\u{0}missing"));
+                let (content, lines) = self.computed(key, move || match markdown {
                     Some(markdown) => {
                         let lines = block_lines(&markdown);
-                        (Arc::new(Content::Block { title, result: Ok(markdown) }), lines)
+                        (Content::Block { title, result: Ok(markdown) }, lines)
                     }
-                    None => (Arc::new(Content::Block { title, result: Err(BLOCK_MISSING.into()) }), Vec::new()),
-                };
+                    None => (Content::Block { title, result: Err(BLOCK_MISSING.into()) }, Vec::new()),
+                });
+                return (content, lines, String::new());
             }
-            LoadPlan::Error(message) => return (Arc::new(Content::Failed(message)), Vec::new()),
+            LoadPlan::Error(message) => {
+                let (content, lines) = self.computed(format!("failed\u{0}{message}"), move || (Content::Failed(message), Vec::new()));
+                return (content, lines, String::new());
+            }
             LoadPlan::Pdf => Job::Pdf {
                 vault,
                 note: note.clone(),
@@ -443,7 +608,14 @@ impl MediaCache {
             LoadPlan::Web { url, .. } => Job::Web { url },
             LoadPlan::Block { target } => Job::Block { vault, note: note.clone(), paths: self.paths.clone(), target },
             LoadPlan::Attachment(target) => Job::Attachment {
-                drawing: embeds::drawing_target(&self.paths, &note, &spec.target),
+                drawing: match self.drawings.get(&spec.target) {
+                    Some(drawing) => drawing.clone(),
+                    None => {
+                        let drawing = embeds::drawing_target_in(&self.lookup, &note, &spec.target);
+                        self.drawings.insert(spec.target.clone(), drawing.clone());
+                        drawing
+                    }
+                },
                 width: spec.width,
                 previews: self.previews.clone().unwrap_or_else(drawing_previews_dir),
                 scale,
@@ -453,35 +625,25 @@ impl MediaCache {
             },
         };
         let key = job.key();
-        // A drawing not loaded yet reserves its real box from the vault index, so the note never reflows.
-        let placeholder = || -> Arc<Content> {
-            if let Job::Attachment { vault, drawing: Some((path, frame)), .. } = &job
-                && let Some(meta) = crate::index::of(vault).note(path).and_then(|record| record.drawing.clone())
-            {
-                let summary = embeds::DrawingSummary { width: meta.width, height: meta.height, frames: meta.frames };
-                let info = embeds::drawing_info(path, &meta.revision, &summary, frame.as_deref());
-                return Arc::new(Content::Drawing(DrawingPreview { pending: true, info, image: None }));
-            }
-            Arc::new(Content::Loading)
-        };
+        let mut cache = key.clone();
         let content = match self.entries.get(&key) {
-            Some(content) => {
-                used.insert(key.clone());
-                content.clone()
-            }
+            // Loading again (the file changed): what showed until now, on
+            // every pass until the load ends, not only the one that began it.
+            Some(content) if self.loading.contains(&key) => self.shown.get(family(&key)).cloned().unwrap_or_else(|| content.clone()),
+            Some(content) => content.clone(),
             None if !load => {
-                self.deferred.push(line);
-                used.insert(family(&key).to_owned());
-                self.shown.get(family(&key)).cloned().unwrap_or_else(placeholder)
+                self.deferred.push((line, key.clone()));
+                cache = family(&key).to_owned();
+                self.shown.get(family(&key)).cloned().unwrap_or_else(|| placeholder(&mut self.placeholders, &key, &job))
             }
             None => {
-                used.insert(key.clone());
-                let loading = placeholder();
+                let loading = placeholder(&mut self.placeholders, &key, &job);
                 self.entries.insert(key.clone(), loading.clone());
                 let epoch = self.epoch;
                 let svg = cx.svg_renderer();
                 let started = std::time::Instant::now();
                 let loaded = key.clone();
+                self.loading.insert(key.clone());
                 let task = cx.background_executor().spawn(async move {
                     let (content, bytes, read) = job.run(&svg).await;
                     let deps: Vec<(PathBuf, Option<Stamp>)> = read.into_iter().map(|path| {
@@ -504,6 +666,7 @@ impl MediaCache {
                             retire(&old, &mut media.retired);
                         }
                         media.shown.insert(family(&key).to_owned(), content);
+                        media.loading.remove(&key);
                         media.bytes.insert(key.clone(), bytes);
                         if !deps.is_empty() {
                             media.deps.insert(key, deps);
@@ -522,7 +685,22 @@ impl MediaCache {
             Content::Block { result: Ok(markdown), .. } => block_lines(markdown),
             _ => Vec::new(),
         };
-        (content, lines)
+        (content, lines, cache)
+    }
+}
+
+/// Calls `f` with every embed in a table's cells or a callout's body (the
+/// embeds [`MediaCache::apply_lines`] gives a block).
+pub(super) fn block_embeds(block: &super::blocks::BlockSpec, f: &mut dyn FnMut(&EmbedView)) {
+    let lines: Vec<&LineDecorations> = match &block.kind {
+        super::blocks::BlockKind::Table(table) => table.rows.iter().flatten().map(|(_, decorations)| decorations).collect(),
+        super::blocks::BlockKind::Callout(callout) => callout.body.iter().map(|(_, decorations, _)| decorations).collect(),
+        _ => Vec::new(),
+    };
+    for decorations in lines {
+        for view in &decorations.embeds {
+            f(view);
+        }
     }
 }
 
@@ -563,8 +741,8 @@ impl NoteEditor {
     }
 
     /// [`Self::set_media_paths`], with the list every pane shares.
-    pub fn set_shared_media_paths(&mut self, paths: Arc<Vec<String>>) {
-        self.media.set_shared_paths(paths);
+    pub fn set_shared_media_paths(&mut self, paths: Arc<Vec<String>>, lookup: Arc<note_model::embeds::PathIndex>) {
+        self.media.set_shared_paths(paths, lookup);
         self.media.changed = true;
     }
 }
@@ -578,6 +756,7 @@ fn retire(content: &Content, retired: &mut Vec<Arc<RenderImage>>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn embed_view(
     from: u32,
     spec: EmbedSpec,
@@ -586,6 +765,7 @@ fn embed_view(
     max_height: f32,
     size: Option<(f32, f32)>,
     cell: bool,
+    cache: String,
 ) -> EmbedView {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -597,7 +777,7 @@ fn embed_view(
     for (text, _) in &block {
         text.hash(&mut hasher);
     }
-    EmbedView { from, spec, content, block, max_height, size, cell, instance: 0, key: hasher.finish() }
+    EmbedView { from, spec, content, block, max_height, size, cell, instance: 0, key: hasher.finish(), cache }
 }
 
 /// A block's Markdown, line by line with live-preview decorations

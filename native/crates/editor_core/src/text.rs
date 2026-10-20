@@ -49,12 +49,21 @@ pub(crate) fn blanks_end(s: &str, from: usize) -> usize {
         .count()
 }
 
-/// `s.slice(from, to)`: clamped, and empty when `from >= to`. Offsets must
-/// be character boundaries once clamped.
+/// `s.slice(from, to)`: clamped, and empty when `from >= to`. An offset
+/// inside a character widens the slice to take all of it: the commands
+/// ported from UTF-16 code apply offsets measured on one line (where a
+/// list or quote starts) to another, where JavaScript's slice would split a
+/// character rather than fail, and they only ask whether what's sliced is
+/// blank, which a part of a character never is, as the whole never is
+/// (`commands_fuzz` test; October 20, 2026).
 pub(crate) fn js_slice(s: &str, from: usize, to: usize) -> &str {
     let to = to.min(s.len());
     let from = from.min(to);
-    &s[from..to]
+    let mut to = to;
+    while !s.is_char_boundary(to) {
+        to += 1;
+    }
+    &s[floor_boundary(s, from)..to]
 }
 
 /// The largest character boundary `<= at`.

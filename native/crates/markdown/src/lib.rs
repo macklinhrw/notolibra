@@ -28,8 +28,124 @@ pub fn parse(text: &str) -> Tree {
         text.len() < u32::MAX as usize,
         "documents are limited to 4 GiB"
     );
-    let doc = block::parse_document(text, Mode::default());
-    Tree::from_raw(element::flatten(doc))
+    let blocks = block::parse_blocks(text, 0, 0, 0, &|_| None);
+    let to = blocks.children.last().map_or(blocks.end, |c| blocks.end.max(c.to));
+    let mut nodes = Vec::with_capacity(256);
+    nodes.push(RawNode { kind: NodeKind::Document, from: 0, to: to as u32, end: 0, parent: 0 });
+    element::flatten_children(blocks.children, &mut nodes);
+    nodes[0].end = nodes.len() as u32;
+    Tree::with_sync(nodes, blocks.sync)
+}
+
+thread_local! {
+    static LAST_REPARSE: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The span of the new text the last [`parse_incremental`] on this thread
+/// parsed again (`None` after a full parse), for tests.
+#[doc(hidden)]
+pub fn last_reparse_for_test() -> Option<(usize, usize)> {
+    LAST_REPARSE.with(|last| last.get())
+}
+
+/// How a text changed: the old and new texts agree before `from`, and from
+/// `old_to` in the old text on with `new_to` in the new one on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub from: usize,
+    pub old_to: usize,
+    pub new_to: usize,
+}
+
+impl Edit {
+    /// This change followed by `next` (positioned in the text this one made).
+    pub fn then(self, next: Edit) -> Edit {
+        let end = self.new_to.max(next.old_to);
+        Edit {
+            from: self.from.min(next.from),
+            old_to: end - self.new_to + self.old_to,
+            new_to: end - next.old_to + next.new_to,
+        }
+    }
+}
+
+/// Parses `text`, a changed version of the text `old` was parsed from,
+/// reusing what the change can't affect: the same tree as [`parse`].
+///
+/// The block parser's state at a [`block::SyncPoint`] is just its position,
+/// so parsing resumes at the last such point the old parse reached before
+/// reading anything at or after `edit.from`, and stops at the first one
+/// after the change that the old parse also had at the same place in the
+/// unchanged text: from there both parses are the same, shifted. Unlike
+/// Lezer's fragment reuse this needs no judgement of which blocks a change
+/// can reach (`docs/native-editor.md`).
+pub fn parse_incremental(text: &str, old: &Tree, edit: Edit) -> Tree {
+    assert!(
+        text.len() < u32::MAX as usize,
+        "documents are limited to 4 GiB"
+    );
+    let sync = old.sync();
+    let resume = sync.partition_point(|s| s.horizon as usize <= edit.from);
+    if resume == 0 {
+        LAST_REPARSE.with(|last| last.set(None));
+        return parse(text);
+    }
+    let start = sync[resume - 1];
+    let delta = edit.new_to as i64 - edit.old_to as i64;
+    let stop = |pos: usize| -> Option<usize> {
+        if pos < edit.new_to {
+            return None;
+        }
+        let old_pos = pos as i64 - delta;
+        let at = sync.partition_point(|s| (s.pos as i64) < old_pos);
+        sync.get(at).filter(|s| s.pos as i64 == old_pos).map(|_| at)
+    };
+    let blocks = block::parse_blocks(text, start.pos as usize, start.horizon as usize, start.child, &stop);
+    LAST_REPARSE.with(|last| last.set(Some((start.pos as usize, if blocks.stopped.is_some() { blocks.end } else { text.len() }))));
+
+    let old_nodes = old.raw();
+    let top = old.top_level();
+    let node_of = |child: u32| top.get(child as usize).map_or(old_nodes.len(), |&index| index as usize);
+    let prefix_end = node_of(start.child);
+    let mut nodes = Vec::with_capacity(old_nodes.len() + 64);
+    nodes.push(old_nodes[0]);
+    nodes.extend_from_slice(&old_nodes[1..prefix_end]);
+    let parsed = blocks.children.len() as u32;
+    // `finish`'s end without a stop: the last line's start, or the last
+    // block's end if later.
+    let last_to = match blocks.children.last() {
+        Some(last) => Some(last.to as u32),
+        None => start.child.checked_sub(1).map(|last| old_nodes[node_of(last)].to),
+    };
+    element::flatten_children(blocks.children, &mut nodes);
+    let mut new_sync = Vec::with_capacity(sync.len() + blocks.sync.len());
+    new_sync.extend_from_slice(&sync[..resume - 1]);
+    new_sync.extend_from_slice(&blocks.sync);
+    let doc_to = match blocks.stopped {
+        Some(at) => {
+            let reused = sync[at].child;
+            let suffix = node_of(reused);
+            let shift = nodes.len() as i64 - suffix as i64;
+            let moved = |pos: u32| (pos as i64 + delta) as u32;
+            nodes.extend(old_nodes[suffix..].iter().map(|node| RawNode {
+                kind: node.kind,
+                from: moved(node.from),
+                to: moved(node.to),
+                end: (node.end as i64 + shift) as u32,
+                parent: if node.parent == 0 { 0 } else { (node.parent as i64 + shift) as u32 },
+            }));
+            let children = (start.child + parsed) as i64 - reused as i64;
+            new_sync.extend(sync[at..].iter().map(|s| block::SyncPoint {
+                pos: moved(s.pos),
+                horizon: moved(s.horizon).max(blocks.horizon as u32),
+                child: (s.child as i64 + children) as u32,
+            }));
+            moved(old_nodes[0].to)
+        }
+        None => last_to.map_or(blocks.end as u32, |to| to.max(blocks.end as u32)),
+    };
+    nodes[0] = RawNode { kind: NodeKind::Document, from: 0, to: doc_to, end: nodes.len() as u32, parent: 0 };
+    Tree::with_sync(nodes, new_sync)
 }
 
 /// Whether a link reference label (its raw source) is defined.

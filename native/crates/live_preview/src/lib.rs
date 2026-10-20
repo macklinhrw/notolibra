@@ -13,8 +13,36 @@ use std::collections::BTreeMap;
 mod math;
 mod rules;
 
-pub use math::{MathRegion, math_regions};
-pub use rules::preview_decorations;
+pub use math::{MathRegion, math_regions, math_regions_in};
+pub use rules::{block_children, block_lines, doc_context, preview_decorations, preview_decorations_lines};
+
+/// The text's lines: each one's start and end (before its `\n`).
+pub fn line_ranges(text: &str) -> Vec<std::ops::Range<u32>> {
+    let mut lines = Vec::with_capacity(text.len() / 40 + 1);
+    let mut start = 0u32;
+    for newline in memchr_newlines(text.as_bytes()) {
+        lines.push(start..newline as u32);
+        start = newline as u32 + 1;
+    }
+    lines.push(start..text.len() as u32);
+    lines
+}
+
+fn memchr_newlines(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
+    bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i)
+}
+
+/// What a block's decorations depend on outside it ([`doc_context`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DocContext {
+    /// The frontmatter's length (0 without one).
+    pub frontmatter: u32,
+    /// Link reference definitions by normalized label.
+    pub references: std::collections::HashMap<String, String>,
+    /// Whether each line is literal for reminders (`reminders::literal_lines`),
+    /// when the text has any reminder.
+    pub reminder_lines: Option<Vec<bool>>,
+}
 
 /// A selection range, by UTF-8 byte offsets (`from <= to`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

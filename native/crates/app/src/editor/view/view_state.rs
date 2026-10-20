@@ -17,6 +17,7 @@ impl NoteEditor {
     /// whose text is unchanged. The scroll is kept as is (no reveal of the
     /// caret); the next layout clamps it.
     pub fn restore_view_state(&mut self, scroll: Pixels, anchor: u32, head: u32, collapsed: &[usize], cx: &mut Context<Self>) {
+        self.settle_applied();
         let len = self.model.text().len() as u32;
         for &fold in collapsed {
             if self.folds.region(fold).is_some() && !self.folds.is_collapsed(fold) {
@@ -25,7 +26,7 @@ impl NoteEditor {
         }
         if anchor <= len && head <= len {
             self.model.set_selection(Sel { anchor, head });
-            self.model.take_applied();
+            self.settle_applied();
         }
         self.decorated = None;
         self.autoscroll = false;

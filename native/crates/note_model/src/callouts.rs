@@ -138,9 +138,15 @@ fn quote_header(text: &str, quote: Node<'_>) -> Option<(CalloutHeader, usize)> {
 /// order. Code and HTML blocks are skipped; quotes inside lists keep source
 /// editing.
 pub fn callout_models(text: &str, tree: &Tree) -> Vec<CalloutModel> {
+    callout_models_in(text, tree, 0..tree.len())
+}
+
+/// [`callout_models`] among the nodes `nodes`: whole top-level blocks
+/// (a model is one), the same models those blocks hold.
+pub fn callout_models_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>) -> Vec<CalloutModel> {
     let mut result: Vec<CalloutModel> = Vec::new();
     let mut skip_until = 0u32;
-    for node in tree.iter() {
+    for node in nodes.map(|index| tree.node(index as u32)) {
         if node.index() < skip_until {
             continue;
         }
@@ -206,7 +212,26 @@ pub struct CalloutBlock {
 /// space before `[!`), which is what decides whether the widget appears.
 pub fn callout_blocks(text: &str, tree: &Tree, model: CalloutModel) -> Vec<CalloutBlock> {
     let mut blocks = Vec::new();
-    for node in tree.iter() {
+    // Pre-order from the top-level block reaching the callout, skipping
+    // subtrees outside it: the editor asks for each callout, and walking
+    // the whole tree each time was quadratic in a note of many callouts
+    // (October 20, 2026). Pre-order starts never decrease, so the walk ends
+    // at the first node starting past the callout.
+    let raw = tree.raw();
+    let top = tree.top_level();
+    let first = top.partition_point(|&i| (raw[i as usize].to as usize) < model.from);
+    let mut index = top.get(first).map_or(raw.len(), |&i| i as usize);
+    while index < raw.len() {
+        let entry = raw[index];
+        if entry.from as usize > model.to {
+            break;
+        }
+        if (entry.to as usize) < model.from {
+            index = (entry.end as usize).max(index + 1);
+            continue;
+        }
+        let node = tree.node(index as u32);
+        index += 1;
         if !node.is(NodeKind::Blockquote)
             || (node.from() as usize) < model.from
             || node.to() as usize > model.to

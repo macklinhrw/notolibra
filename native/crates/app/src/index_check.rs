@@ -239,7 +239,7 @@ async fn live(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some(after) = shown {
         log::info!("index: an external note reached the open note's mentions in {:.0} ms", after.as_secs_f64() * 1000.);
     }
-    let completion = crate::index::note_catalog(&index).1.iter().any(|f| f.path == "Outside.md");
+    let completion = crate::index::note_catalog(&index).wiki.iter().any(|f| f.path == "Outside.md");
     check.ok("and in `[[` completion", completion, "not in the catalog");
     // Another program edits the open note.
     let _ = std::fs::write(run.vault.join("Other/Target.md"), "# Target\n\nEdited by another program.\n");

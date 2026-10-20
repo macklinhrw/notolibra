@@ -47,7 +47,14 @@ impl SelectionRange {
             let pos = change.map_pos(self.from, assoc);
             (pos, pos)
         } else {
-            (change.map_pos(self.from, 1), change.map_pos(self.to, -1))
+            let (from, to) = (change.map_pos(self.from, 1), change.map_pos(self.to, -1));
+            // A change replacing the whole range maps its start past the
+            // inserted text and its end before it. CodeMirror keeps that
+            // reversed range, and its next edit throws "Invalid change
+            // range"; here it selects what replaced the range (the editor's
+            // fuzz check: Redo after an outside edit, then typing, panicked;
+            // October 20, 2026).
+            (from.min(to), from.max(to))
         };
         if from == self.from && to == self.to {
             *self

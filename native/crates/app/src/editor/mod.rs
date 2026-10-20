@@ -21,7 +21,7 @@ pub mod source_highlight;
 pub mod theme;
 pub mod view;
 
-pub use view::{EditorEvent, NoteEditor, ViewMode};
+pub use view::{EditorEvent, NoteEditor, ViewMode, refresh_counts};
 
 pub fn init(cx: &mut gpui_kit::App) {
     theme::load_fonts(cx);

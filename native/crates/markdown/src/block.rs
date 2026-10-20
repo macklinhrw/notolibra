@@ -3,8 +3,9 @@
 //! `SetextHeadingParser`, `DefaultLeafBlocks` and `DefaultEndLeaf` from
 //! `@lezer/markdown/src/markdown.ts`, the GFM `Table` and `TaskList` block
 //! extensions from `src/extension.ts`, and the editor's `MathBlock` parser
-//! from `src/math/syntax.ts`. Incremental fragment reuse and input gaps
-//! (multiple ranges) are not ported: every parse is a full parse of one range.
+//! from `src/math/syntax.ts`. Input gaps (multiple ranges) are not ported.
+//! Incremental parsing is our own rather than Lezer's fragment reuse: see
+//! [`SyncPoint`] and `crate::parse_incremental`.
 //!
 //! The configuration is fixed. Block parsers run in this order (the
 //! `before`/`after` placements resolved): IndentedCode, MathBlock (before
@@ -238,9 +239,41 @@ const BLOCK_PARSERS: [BlockParser; 9] = [
     BlockParser::HtmlBlock,
 ];
 
+/// A line start where the block parser's whole state is known: only the
+/// document is open (no list, quote or leaf in progress) and the line was
+/// read afresh, so what follows depends on nothing but the text from `pos`
+/// on. Recorded at the start of each `advance` in that state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SyncPoint {
+    pub pos: u32,
+    /// One past the furthest byte the parser had read when it got here (it
+    /// reads ahead: the current line, a table's delimiter row, the line
+    /// that ends a paragraph). The state here holds for a new text only if
+    /// nothing before `horizon` changed. Never decreases along a parse.
+    pub horizon: u32,
+    /// How many top-level blocks precede `pos`.
+    pub child: u32,
+}
+
+/// What [`parse_blocks`] parsed: the top-level blocks from its start, and
+/// either the document's end or where it stopped.
+pub(crate) struct Blocks {
+    pub children: Vec<Element>,
+    pub sync: Vec<SyncPoint>,
+    /// The `stop` answer that ended the parse early.
+    pub stopped: Option<usize>,
+    /// Where the last line starts, when the parse reached the end
+    /// (`finish`'s `lineStart`).
+    pub end: usize,
+    /// One past the furthest byte read ([`SyncPoint::horizon`]).
+    pub horizon: usize,
+}
+
 /// `BlockContext`.
 pub(crate) struct BlockContext<'a> {
     doc: &'a [u8],
+    /// One past the furthest byte read so far ([`SyncPoint::horizon`]).
+    horizon: std::cell::Cell<usize>,
     stack: Vec<CompositeBlock>,
     line: Line<'a>,
     at_end: bool,
@@ -254,7 +287,7 @@ pub(crate) struct BlockContext<'a> {
 
 /// Parses a document into its `Document` element.
 pub(crate) fn parse_document<'a>(text: &'a str, mode: crate::Mode<'a>) -> Element {
-    let mut cx = BlockContext::new(text.as_bytes());
+    let mut cx = BlockContext::new(text.as_bytes(), 0, 0);
     cx.mode = mode;
     loop {
         if let Some(doc) = cx.advance() {
@@ -263,10 +296,39 @@ pub(crate) fn parse_document<'a>(text: &'a str, mode: crate::Mode<'a>) -> Elemen
     }
 }
 
+/// Parses the editor's Markdown from the line starting at `start`, where
+/// the parser's state is a [`SyncPoint`]'s (`horizon` and `child` its
+/// fields): the top-level blocks from there, recording sync points. At each
+/// sync point after the first, `stop(pos)` may end the parse (returning
+/// what it answered); else it runs to the end of the text.
+pub(crate) fn parse_blocks(text: &str, start: usize, horizon: usize, child: u32, stop: &dyn Fn(usize) -> Option<usize>) -> Blocks {
+    let mut cx = BlockContext::new(text.as_bytes(), start, horizon);
+    let mut sync = Vec::new();
+    loop {
+        if cx.at_sync_point() {
+            let pos = cx.line_start;
+            let children = cx.stack[0].children.len() as u32;
+            if !sync.is_empty()
+                && let Some(answer) = stop(pos)
+            {
+                let horizon = cx.horizon.get();
+                return Blocks { children: std::mem::take(&mut cx.stack[0].children), sync, stopped: Some(answer), end: pos, horizon };
+            }
+            sync.push(SyncPoint { pos: pos as u32, horizon: cx.horizon.get() as u32, child: child + children });
+        }
+        if let Some(doc) = cx.advance() {
+            return Blocks { children: doc.children, sync, stopped: None, end: cx.line_start, horizon: cx.horizon.get() };
+        }
+    }
+}
+
 impl<'a> BlockContext<'a> {
-    fn new(doc: &'a [u8]) -> Self {
+    /// A context reading `doc` from the line at `start` (a line start where
+    /// only the document is open), having read up to `horizon` before.
+    fn new(doc: &'a [u8], start: usize, horizon: usize) -> Self {
         let mut cx = BlockContext {
             doc,
+            horizon: std::cell::Cell::new(horizon),
             stack: vec![CompositeBlock {
                 kind: NodeKind::Document,
                 value: 0,
@@ -276,12 +338,23 @@ impl<'a> BlockContext<'a> {
             }],
             line: Line::new(),
             at_end: false,
-            line_start: 0,
+            line_start: start,
             line_end: 0,
             mode: crate::Mode::default(),
         };
         cx.read_line();
         cx
+    }
+
+    /// Whether the parser is at a [`SyncPoint`]: only the document open and
+    /// the current line read with nothing but the document around it.
+    fn at_sync_point(&self) -> bool {
+        let line = &self.line;
+        self.stack.len() == 1
+            && line.depth == 1
+            && line.markers.is_empty()
+            && line.base_indent == 0
+            && line.base_pos == 0
     }
 
     fn top(&self) -> &CompositeBlock {
@@ -407,12 +480,16 @@ impl<'a> BlockContext<'a> {
     }
 
     /// `scanLine`: the text of the line starting at `start`, and its end.
+    /// Every read of the text goes through here, so it keeps the horizon:
+    /// the line, and the newline (or the end of the text) after it.
     fn scan_line(&self, start: usize) -> (&'a [u8], usize) {
         if start >= self.doc.len() {
+            self.horizon.set(self.horizon.get().max(start + 1));
             return (b"", start);
         }
         let rest = &self.doc[start..];
         let len = memchr_newline(rest);
+        self.horizon.set(self.horizon.get().max(start + len + 1));
         (&rest[..len], start + len)
     }
 

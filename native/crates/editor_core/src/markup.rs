@@ -584,9 +584,12 @@ pub fn insert_newline_and_indent(state: &EditorState, at_eof: bool) -> Option<Tr
         let (mut from_pos, mut to_pos) = (range.from, range.to);
         let line = state.line_at(from_pos);
         // isBetweenBrackets: only its textual check applies to Markdown.
-        let explode = !at_eof && from_pos == to_pos && {
-            let around = js_slice(text, from_pos.saturating_sub(1), from_pos + 1);
-            matches!(around, "()" | "[]" | "{}")
+        // The characters either side of the caret, by byte: the brackets are
+        // ASCII, which never occurs inside a multibyte character (a byte
+        // slice there would split `日`).
+        let explode = !at_eof && from_pos == to_pos && from_pos > 0 && {
+            let bytes = text.as_bytes();
+            matches!((bytes.get(from_pos - 1), bytes.get(from_pos)), (Some(b'('), Some(b')')) | (Some(b'['), Some(b']')) | (Some(b'{'), Some(b'}')))
         };
         if at_eof {
             let end = if to_pos <= line.to {

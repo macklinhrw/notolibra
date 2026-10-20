@@ -739,7 +739,17 @@ impl Window {
 
         // The nested records can be shifted into this frame only if the copy
         // is what it was copied from, entry for entry.
-        let copied_whole = end == prepaint_range.end.shifted(&prepaint_range.start, &start);
+        // Notolibra patch: a font change clears the frame's line layouts
+        // (`LineLayoutCache::layout_index`), so a range recorded across one
+        // has an end below its start, and `reuse_layouts` copies none of it:
+        // never whole, and shifting it would underflow.
+        let fonts = |range: &std::ops::Range<crate::window::PrepaintStateIndex>| {
+            range.start.line_layout_index.font_generation == range.end.line_layout_index.font_generation
+        };
+        let copied_whole = fonts(&prepaint_range)
+            && fonts(&(start.clone()..end.clone()))
+            && prepaint_range.start.line_layout_index.font_generation == start.line_layout_index.font_generation
+            && end == prepaint_range.end.shifted(&prepaint_range.start, &start);
         debug_assert!(copied_whole, "a reused prepaint range changed length");
         if copied_whole {
             crate::fast::layers::reuse::follow_prepaint(self, &prepaint_range, &start);

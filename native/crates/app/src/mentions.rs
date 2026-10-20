@@ -141,6 +141,24 @@ impl Group {
     }
 }
 
+/// The rows of `groups`, in `order`. Built on a background thread: a note
+/// with 30,000 linked mentions took tens of milliseconds on the main thread
+/// after every autosave, stalling typing (October 20, 2026).
+fn build_groups(groups: &[MentionGroup], order: Option<(&std::collections::HashMap<String, NoteDates>, SortOrder)>) -> Vec<Group> {
+    let indices: Vec<usize> = match order {
+        Some((dates, order)) => sort_mention_groups(groups, dates, order),
+        None => (0..groups.len()).collect(),
+    };
+    indices.into_iter().map(|index| Group::new(&groups[index])).collect()
+}
+
+/// Drops replaced rows on a background thread (30,000 groups' strings).
+fn drop_later(groups: Vec<Group>, cx: &App) {
+    if !groups.is_empty() {
+        cx.background_executor().spawn(async move { drop(groups) }).detach();
+    }
+}
+
 /// One section's data and its per-note state.
 struct Section {
     groups: Vec<Group>,
@@ -170,14 +188,12 @@ impl Section {
         Section { groups: Vec::new(), count: 0, ready: false, error: None, query, terms: Vec::new(), limit: PAGE, folded: HashSet::new() }
     }
 
-    fn set_groups(&mut self, groups: &[MentionGroup], order: Option<(&std::collections::HashMap<String, NoteDates>, SortOrder)>) {
-        let indices: Vec<usize> = match order {
-            Some((dates, order)) => sort_mention_groups(groups, dates, order),
-            None => (0..groups.len()).collect(),
-        };
-        self.groups = indices.into_iter().map(|index| Group::new(&groups[index])).collect();
-        self.count = self.groups.iter().map(|group| group.rows.len()).sum();
+    /// Shows `groups` (from [`build_groups`]), returning the old ones, so
+    /// the caller can drop them off the main thread.
+    fn set_groups(&mut self, groups: Vec<Group>) -> Vec<Group> {
+        self.count = groups.iter().map(|group| group.rows.len()).sum();
         self.ready = true;
+        std::mem::replace(&mut self.groups, groups)
     }
 
     /// The groups and rows the filter keeps (`filtered`).
@@ -266,30 +282,33 @@ impl MentionsView {
         cx.notify();
     }
 
-    /// The note's incoming mentions, from the reference index.
-    pub fn set_linked(&mut self, target: &str, linked: Linked, cx: &mut Context<Self>) {
+    /// The note's incoming mentions, from the reference index, with their
+    /// rows built in `sorted`'s order.
+    fn set_linked(&mut self, target: &str, linked: Linked, (sorted, groups): (SortOrder, Vec<Group>), cx: &mut Context<Self>) {
         if self.target.as_deref() != Some(target) {
             return;
         }
         self.source = linked;
-        self.linked.set_groups(&self.source.groups, Some((&self.source.dates, self.sort)));
+        // The sort changed while they were built.
+        let groups = if sorted == self.sort { groups } else { build_groups(&self.source.groups, Some((&self.source.dates, self.sort))) };
+        drop_later(self.linked.set_groups(groups), cx);
         cx.notify();
     }
 
     /// Unlinked name mentions of the note, from the reference index.
-    pub fn set_unlinked(&mut self, target: &str, groups: &[MentionGroup], cx: &mut Context<Self>) {
+    fn set_unlinked(&mut self, target: &str, groups: Vec<Group>, cx: &mut Context<Self>) {
         if self.target.as_deref() != Some(target) {
             return;
         }
-        self.unlinked.set_groups(groups, None);
+        drop_later(self.unlinked.set_groups(groups), cx);
         cx.notify();
     }
 
     fn set_sort(&mut self, sort: SortOrder, cx: &mut Context<Self>) {
         self.sort = sort;
         if self.linked.ready {
-            let source = self.source.clone();
-            self.linked.set_groups(&source.groups, Some((&source.dates, sort)));
+            let groups = build_groups(&self.source.groups, Some((&self.source.dates, sort)));
+            drop_later(self.linked.set_groups(groups), cx);
         }
         cx.notify();
     }
@@ -754,11 +773,12 @@ pub struct MentionsFeed {
     _changes: Subscription,
 }
 
-/// What a background query found for the open note.
+/// What a background query found for the open note, with the rows built.
 struct Found {
     target: String,
     linked: Linked,
-    unlinked: Vec<MentionGroup>,
+    linked_rows: (SortOrder, Vec<Group>),
+    unlinked: Vec<Group>,
 }
 
 impl MentionsFeed {
@@ -798,12 +818,15 @@ impl MentionsFeed {
         let Some(target) = self.target.clone() else { return };
         self.running = true;
         let index = self.service.read(cx).index.0.clone();
+        let sort = self.view.read(cx).sort;
         let task = cx.background_executor().spawn(async move {
             let started = std::time::Instant::now();
             let linked = crate::reference_index::linked(&index, &target);
             let unlinked = crate::reference_index::unlinked(&index, &target);
+            let linked_rows = (sort, build_groups(&linked.groups, Some((&linked.dates, sort))));
+            let unlinked = build_groups(&unlinked, None);
             log::debug!("mentions: queried {target} in {:.1} ms", started.elapsed().as_secs_f64() * 1000.);
-            Found { target, linked, unlinked }
+            Found { target, linked, linked_rows, unlinked }
         });
         cx.spawn(async move |this, cx| {
             let found = task.await;
@@ -812,8 +835,8 @@ impl MentionsFeed {
                 me.running = false;
                 if me.target.as_deref() == Some(found.target.as_str()) {
                     me.view.update(cx, |view, cx| {
-                        view.set_linked(&found.target, found.linked, cx);
-                        view.set_unlinked(&found.target, &found.unlinked, cx);
+                        view.set_linked(&found.target, found.linked, found.linked_rows, cx);
+                        view.set_unlinked(&found.target, found.unlinked, cx);
                     });
                 }
                 if std::mem::take(&mut me.pending) {

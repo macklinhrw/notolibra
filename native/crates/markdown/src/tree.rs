@@ -117,17 +117,56 @@ pub struct RawNode {
 }
 
 /// A parsed document. Index 0 is the `Document` node spanning the text.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Trees are equal when their nodes are (`sync` is bookkeeping).
+#[derive(Clone, Debug, Default)]
 pub struct Tree {
     nodes: Vec<RawNode>,
+    /// The `Document` node's children, in order, so `resolve_inner` can
+    /// find the top-level block holding a position by binary search: a
+    /// long note has thousands, and scanning them for each `#tag` cost
+    /// several milliseconds a keystroke (October 20, 2026).
+    top: Vec<u32>,
+    /// Where an incremental parse of a changed text may start and stop
+    /// (`crate::parse_incremental`); empty for trees built from nodes.
+    sync: Vec<crate::block::SyncPoint>,
 }
+
+impl PartialEq for Tree {
+    fn eq(&self, other: &Tree) -> bool {
+        self.nodes == other.nodes
+    }
+}
+
+impl Eq for Tree {}
 
 impl Tree {
     /// Builds a tree from pre-order nodes. The parser and tests use this;
     /// `end` and `parent` must be consistent (see `RawNode`).
     pub fn from_raw(nodes: Vec<RawNode>) -> Tree {
+        Tree::with_sync(nodes, Vec::new())
+    }
+
+    pub(crate) fn with_sync(nodes: Vec<RawNode>, sync: Vec<crate::block::SyncPoint>) -> Tree {
         debug_assert!(nodes.first().is_some_and(|n| n.kind == NodeKind::Document));
-        Tree { nodes }
+        let mut top = Vec::new();
+        if let Some(root) = nodes.first() {
+            let mut child = 1;
+            while child < root.end.min(nodes.len() as u32) {
+                top.push(child);
+                child = nodes[child as usize].end;
+            }
+        }
+        Tree { nodes, top, sync }
+    }
+
+    pub(crate) fn sync(&self) -> &[crate::block::SyncPoint] {
+        &self.sync
+    }
+
+    /// The sync points as `(pos, horizon, child)`, for tests.
+    #[doc(hidden)]
+    pub fn sync_points_for_test(&self) -> Vec<(u32, u32, u32)> {
+        self.sync.iter().map(|s| (s.pos, s.horizon, s.child)).collect()
     }
 
     pub fn raw(&self) -> &[RawNode] {
@@ -144,6 +183,11 @@ impl Tree {
 
     pub fn root(&self) -> Node<'_> {
         Node { tree: self, index: 0 }
+    }
+
+    /// The indices of the `Document` node's children, in order.
+    pub fn top_level(&self) -> &[u32] {
+        &self.top
     }
 
     pub fn node(&self, index: u32) -> Node<'_> {
@@ -165,7 +209,14 @@ impl Tree {
             s if s > 0 => n.from <= pos && n.to > pos,
             _ => n.from < pos && n.to > pos,
         };
-        let mut current = 0u32;
+        // The top-level block holding `pos`: siblings don't overlap, so only
+        // those ending at or after `pos` and starting at or before it can be
+        // entered, and they are contiguous in `top`.
+        let past = self.top.partition_point(|&i| self.nodes[i as usize].from <= pos);
+        let first = self.top[..past].partition_point(|&i| self.nodes[i as usize].to < pos);
+        let Some(&(mut current)) = self.top[first..past].iter().find(|&&i| enters(&self.nodes[i as usize])) else {
+            return Node { tree: self, index: 0 };
+        };
         'descend: loop {
             let parent = self.nodes[current as usize];
             let mut child = current + 1;
@@ -353,6 +404,44 @@ mod tests {
     fn names_round_trip() {
         for kind in NodeKind::ALL {
             assert_eq!(NodeKind::from_name(kind.name()), Some(*kind));
+        }
+    }
+
+    /// `resolve_inner` with the top level searched by bisection finds what
+    /// the plain descent from the root finds, at every position and side.
+    #[test]
+    fn resolve_inner_matches_a_linear_descent() {
+        let text = "# Title\n\nSome *text* with #tag and `code`.\n\n- a\n  - b #x\n- c\n\n> [!info] T\n> body\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```rust\nfn x() {}\n```\n\n$$\nx^2\n$$\n\nend";
+        let tree = crate::parse(text);
+        let linear = |pos: u32, side: i8| {
+            let enters = |n: &RawNode| match side {
+                s if s < 0 => n.from < pos && n.to >= pos,
+                s if s > 0 => n.from <= pos && n.to > pos,
+                _ => n.from < pos && n.to > pos,
+            };
+            let nodes = tree.raw();
+            let mut current = 0u32;
+            'descend: loop {
+                let parent = nodes[current as usize];
+                let mut child = current + 1;
+                while child < parent.end {
+                    let node = nodes[child as usize];
+                    if node.from > pos {
+                        break;
+                    }
+                    if enters(&node) {
+                        current = child;
+                        continue 'descend;
+                    }
+                    child = node.end;
+                }
+                return current;
+            }
+        };
+        for pos in 0..=text.len() as u32 {
+            for side in [-1, 0, 1] {
+                assert_eq!(tree.resolve_inner(pos, side).index, linear(pos, side), "pos {pos} side {side}");
+            }
         }
     }
 }

@@ -106,6 +106,10 @@ pub struct MathLayout {
     rules: Vec<(Bounds<Pixels>, Hsla, bool)>,
     paths: Vec<PaintPath>,
     bytes: usize,
+    /// What the layout was made from (the cache's key and the error
+    /// style's generation), hashed: two layouts with the same key are the
+    /// same drawing, whether or not the cache still holds the first.
+    pub key: u64,
 }
 
 impl MathLayout {
@@ -161,6 +165,8 @@ impl Default for ErrorStyle {
 #[derive(Default)]
 pub struct MathCache {
     entries: HashMap<Key, (Arc<MathLayout>, u64)>,
+    /// Bumped when the error style changes what layouts look like.
+    generation: u64,
     tick: u64,
     bytes: usize,
     errors: ErrorStyle,
@@ -178,6 +184,7 @@ impl MathCache {
             self.errors = errors;
             self.entries.clear();
             self.bytes = 0;
+            self.generation += 1;
         }
     }
 
@@ -202,7 +209,14 @@ impl MathCache {
             entry.1 = self.tick;
             return entry.0.clone();
         }
-        let layout = Arc::new(build(source, display, font_size, color, width, &self.errors, window));
+        let mut built = build(source, display, font_size, color, width, &self.errors, window);
+        built.key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&key, self.generation).hash(&mut hasher);
+            hasher.finish()
+        };
+        let layout = Arc::new(built);
         let bytes = key.source.len() + layout.bytes;
         // `MathRenderer` skips caching outputs over 512,000 characters.
         if bytes < 512_000 {

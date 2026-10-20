@@ -20,16 +20,49 @@ use note_model::table::TableAlignment;
 use std::rc::Rc;
 
 /// What a block shows, built from the document each time decorations are.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct BlockSpec {
     pub from: u32,
     pub to: u32,
     pub kind: BlockKind,
     /// A hash of everything that affects the block's layout.
     pub key: u64,
+    /// `key` before the embeds in its cells were given content (they join
+    /// it, from this, in `MediaCache::apply_lines`).
+    pub base_key: u64,
 }
 
-#[derive(Debug)]
+impl BlockSpec {
+    pub fn new(from: u32, to: u32, key: u64, kind: BlockKind) -> BlockSpec {
+        BlockSpec { from, to, kind, key, base_key: key }
+    }
+
+    /// Moves the block's document positions by `delta` (text before it
+    /// changed length).
+    pub fn shift(&mut self, delta: i64) {
+        let moved = |pos: u32| (pos as i64 + delta) as u32;
+        self.from = moved(self.from);
+        self.to = moved(self.to);
+        match &mut self.kind {
+            BlockKind::Table(table) => {
+                for row in &mut table.cell_sources {
+                    for source in row {
+                        *source = moved(*source);
+                    }
+                }
+            }
+            BlockKind::Callout(callout) => {
+                callout.title_from = moved(callout.title_from);
+                for (_, _, source) in &mut callout.body {
+                    *source = moved(*source);
+                }
+            }
+            BlockKind::Math { caret, .. } => *caret = moved(*caret),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub enum BlockKind {
     Table(TableSpec),
     Callout(CalloutSpec),
@@ -40,14 +73,14 @@ pub enum BlockKind {
 }
 
 /// The cell being edited in place: its text and selection.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ActiveCell {
     pub row: usize,
     pub column: usize,
     pub value: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TableSpec {
     pub active: Option<ActiveCell>,
     /// Rows of cells: the cell's display text and its live-preview
@@ -60,7 +93,7 @@ pub struct TableSpec {
     pub read_only: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CalloutSpec {
     /// `--callout-rgb`.
     pub rgb: (u8, u8, u8),

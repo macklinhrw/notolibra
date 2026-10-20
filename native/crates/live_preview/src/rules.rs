@@ -11,49 +11,33 @@
 //! ids (`BlockReferenceWidget`), reminder chips. Their source shows as text.
 
 use crate::{
-    CodeLine, Decorations, Guide, LineStyle, ListLine, Mark, MarkStyle, PreviewInput, Replacement,
-    SelectionRange, Widget,
+    CodeLine, Decorations, DocContext, Guide, LineStyle, ListLine, Mark, MarkStyle, PreviewInput,
+    Replacement, SelectionRange, Widget,
 };
 use markdown::{Node, NodeKind, Tree};
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
-/// Line starts, for `text.lineAt`.
-struct Lines {
-    starts: Vec<u32>,
+/// The text's lines (`crate::line_ranges`), for `text.lineAt`.
+struct Lines<'a> {
+    ranges: &'a [Range<u32>],
+    /// The text's length.
     len: u32,
 }
 
-impl Lines {
-    fn new(text: &str) -> Self {
-        let mut starts = vec![0];
-        for (index, byte) in text.bytes().enumerate() {
-            if byte == b'\n' {
-                starts.push(index as u32 + 1);
-            }
-        }
-        Lines {
-            starts,
-            len: text.len() as u32,
-        }
-    }
-
+impl Lines<'_> {
     /// `(from, to, number)` of the line containing `pos` (CodeMirror's
     /// `lineAt`: a position at a line's end belongs to that line).
     fn at(&self, pos: u32) -> (u32, u32, usize) {
-        let index = self.starts.partition_point(|start| *start <= pos).saturating_sub(1);
-        let from = self.starts[index];
-        let to = self
-            .starts
-            .get(index + 1)
-            .map(|next| next - 1)
-            .unwrap_or(self.len);
-        (from, to, index)
+        let index = self.ranges.partition_point(|line| line.start <= pos).saturating_sub(1);
+        let line = &self.ranges[index];
+        (line.start, line.end, index)
     }
 }
 
 struct Builder<'a> {
     text: &'a str,
-    lines: Lines,
+    lines: Lines<'a>,
     selections: &'a [SelectionRange],
     active_lines: Vec<(u32, u32)>,
     line_styles: BTreeMap<u32, LineStyle>,
@@ -135,8 +119,93 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
     if tree.is_empty() {
         return Decorations::default();
     }
+    let lines = crate::line_ranges(text);
+    let cx = doc_context(text, tree);
+    preview_decorations_lines(text, tree, input, &lines, 0..lines.len(), &cx)
+}
+
+/// What decorations depend on beyond the block they're in.
+pub fn doc_context(text: &str, tree: &Tree) -> DocContext {
+    // Frontmatter: `^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)` within 100,000 bytes.
+    let frontmatter = frontmatter_len(&text[..floor_boundary(text, 100_000)]);
+    // Link reference definitions, for reference links. They are blocks,
+    // so only containers are entered; a later one replaces an earlier one
+    // as in document order.
+    let mut references: HashMap<String, String> = HashMap::new();
+    let raw = tree.raw();
+    let mut index = 1usize;
+    while index < raw.len() {
+        let node = tree.node(index as u32);
+        match node.kind() {
+            NodeKind::Blockquote | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::ListItem => index += 1,
+            kind => {
+                if kind == NodeKind::LinkReference
+                    && let (Some(label), Some(url)) = (node.child(NodeKind::LinkLabel), node.child(NodeKind::URL))
+                {
+                    let slice = |from: u32, to: u32| &text[from as usize..to as usize];
+                    references.insert(normalize_label(slice(label.from() + 1, label.to() - 1)), slice(url.from(), url.to()).to_owned());
+                }
+                index = raw[index].end as usize;
+            }
+        }
+    }
+    let reminder_lines = text.contains(note_model::reminders::REMINDER_PREFIX).then(|| note_model::reminders::literal_lines(text));
+    DocContext { frontmatter, references, reminder_lines }
+}
+
+/// The top-level blocks starting in `from..=to` (as indices into
+/// `Tree::top_level`), and the nodes they hold (indices into `Tree::raw`).
+pub fn block_children(tree: &Tree, from: u32, to: u32) -> (Range<usize>, Range<usize>) {
+    let raw = tree.raw();
+    let top = tree.top_level();
+    let first = top.partition_point(|&i| raw[i as usize].from < from);
+    let last = top.partition_point(|&i| raw[i as usize].from <= to).max(first);
+    let node = |child: usize| top.get(child).map_or(raw.len(), |&i| i as usize);
+    (first..last, node(first)..node(last))
+}
+
+/// The lines of `text` that lines `range` of `lines` (all of its
+/// [`crate::line_ranges`]) cover, from the whole top-level block holding
+/// the first to the whole one holding the last: what decorations for those
+/// lines depend on, apart from [`DocContext`] and the selection.
+pub fn block_lines(tree: &Tree, lines: &[Range<u32>], range: Range<usize>) -> Range<usize> {
+    let (mut first, mut last) = (range.start, range.end.max(range.start + 1).min(lines.len()));
+    if lines.is_empty() || first >= last {
+        return range;
+    }
+    let raw = tree.raw();
+    let top = tree.top_level();
+    let line_of = |pos: u32| lines.partition_point(|line| line.start <= pos).saturating_sub(1);
+    loop {
+        let (from, to) = (lines[first].start, lines[last - 1].end);
+        // Top-level blocks overlapping `from..=to` (blocks never share a line,
+        // but a block may share none with its neighbours either way).
+        let start = top.partition_point(|&i| raw[i as usize].to < from);
+        let end = top.partition_point(|&i| raw[i as usize].from <= to);
+        let mut grown = (first, last);
+        for &i in &top[start..end.max(start)] {
+            let node = raw[i as usize];
+            grown.0 = grown.0.min(line_of(node.from));
+            grown.1 = grown.1.max(line_of(node.to) + 1);
+        }
+        if grown == (first, last) {
+            return first..last;
+        }
+        (first, last) = grown;
+    }
+}
+
+/// [`preview_decorations`] for lines `range` of `lines` (all of the text's
+/// [`crate::line_ranges`]), which must be whole top-level blocks
+/// ([`block_lines`]): every decoration of those lines, exactly as for the
+/// whole text with the same `cx` ([`doc_context`]).
+pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, lines: &[Range<u32>], range: Range<usize>, cx: &DocContext) -> Decorations {
+    if tree.is_empty() || range.is_empty() {
+        return Decorations::default();
+    }
+    let (span_from, span_to) = (lines[range.start].start, lines[range.end - 1].end);
     let selections: &[SelectionRange] = if input.focused { input.selection } else { &[] };
-    let lines = Lines::new(text);
+    let lines = Lines { ranges: lines, len: text.len() as u32 };
     let active_lines = selections
         .iter()
         .map(|s| (lines.at(s.from).0, lines.at(s.to).1))
@@ -151,41 +220,30 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
         replacements: Vec::new(),
         protected: Vec::new(),
     };
-
-    // Frontmatter: `^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)` within 100,000 bytes.
-    let frontmatter = frontmatter_len(&text[..floor_boundary(text, 100_000)]);
-    if frontmatter > 0 {
-        let mut pos = 0;
-        while pos < frontmatter {
-            b.monospace(pos, CodeLine::Metadata);
-            pos = b.lines.at(pos).1 + 1;
+    let frontmatter = cx.frontmatter;
+    let references = &cx.references;
+    for index in range.clone() {
+        let start = b.lines.ranges[index].start;
+        if start >= frontmatter {
+            break;
         }
+        b.monospace(start, CodeLine::Metadata);
     }
 
-    // Link reference definitions, for reference links.
-    let mut references: HashMap<String, String> = HashMap::new();
-    for node in tree.iter() {
-        if node.is(NodeKind::LinkReference)
-            && let (Some(label), Some(url)) = (node.child(NodeKind::LinkLabel), node.child(NodeKind::URL))
-        {
-            references.insert(
-                normalize_label(b.slice(label.from() + 1, label.to() - 1)),
-                b.slice(url.from(), url.to()).to_owned(),
-            );
-        }
-    }
-
+    // The top-level blocks starting in the lines, with what they hold.
     let raw = tree.raw();
-    let mut index = 0usize;
-    while index < raw.len() {
+    let (_, nodes) = block_children(tree, span_from, span_to);
+    let mut index = nodes.start;
+    while index < nodes.end {
         let node = tree.node(index as u32);
-        let skip = visit(&mut b, node, frontmatter, input, &references);
+        let skip = visit(&mut b, node, frontmatter, input, references);
         index = if skip { raw[index].end as usize } else { index + 1 };
     }
+    let (start, end) = (span_from as usize, span_to as usize);
 
     if input.embeds {
         // Block references: `[[note#^id]]` previews its block.
-        for (from, to, inner) in block_references(text) {
+        for (from, to, inner) in block_references(text, start, end) {
             if from < frontmatter || b.overlaps_protected(from, to) {
                 continue;
             }
@@ -202,7 +260,7 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
             b.protected.push((from, to));
         }
         // `![[…]]` the parser didn't read as an image.
-        for (from, to, inner) in wiki_embeds(text) {
+        for (from, to, inner) in wiki_embeds(text, start, end) {
             if from < frontmatter || b.overlaps_protected(from, to) {
                 continue;
             }
@@ -223,7 +281,7 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
 
     // Wiki links (not CommonMark): only in ordinary text, outside code,
     // metadata, HTML and rendered standard links; escaped openers stay literal.
-    for (from, to, inner) in wiki_links(text) {
+    for (from, to, inner) in wiki_links(text, start, end) {
         if from < frontmatter || b.overlaps_protected(from, to) {
             continue;
         }
@@ -247,7 +305,7 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
         );
     }
 
-    for tag in inline_tags(text, tree, frontmatter) {
+    for tag in inline_tags(text, tree, frontmatter, start, end) {
         if b.overlaps_protected(tag.from, tag.to) {
             continue;
         }
@@ -268,7 +326,7 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
         }
     }
 
-    for (from, to) in highlight_ranges(text, tree) {
+    for (from, to) in highlight_ranges(text, tree, nodes.clone(), start, end) {
         b.mark(from + 2, to - 2, MarkStyle::Highlight);
         if !b.active(from, to) {
             b.replace(from, from + 2, None, true);
@@ -277,7 +335,13 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
     }
 
     // Committed reminders read as chips; the caret on one shows its source.
-    for reminder in note_model::reminders::extract_reminders(text) {
+    let reminders = match &cx.reminder_lines {
+        Some(literal) => note_model::reminders::extract_reminders_in(text, start, end, &|line_start| {
+            literal[b.lines.at(line_start as u32).2]
+        }),
+        None => Vec::new(),
+    };
+    for reminder in reminders {
         let (from, to) = (reminder.from as u32, reminder.to as u32);
         let head = (note_model::reminders::REMINDER_PREFIX.len() + 1 + reminder.date.len() + 1 + reminder.time.len()) as u32;
         if input.reading {
@@ -298,7 +362,7 @@ pub fn preview_decorations(text: &str, tree: &Tree, input: &PreviewInput) -> Dec
         }
     }
 
-    for block in identified_blocks(text, tree) {
+    for block in identified_blocks(text, tree, nodes, start, end) {
         if !b.active_line(block.marker_from, block.marker_to) {
             b.replace(block.marker_from, block.marker_to, None, false);
         }
@@ -788,12 +852,13 @@ fn frontmatter_len(text: &str) -> u32 {
     0
 }
 
-/// `(?<![!#])\[\[([^\]\n]+)\]\]` matches: `(from, to, inner)`.
-fn wiki_links(text: &str) -> Vec<(u32, u32, &str)> {
+/// `(?<![!#])\[\[([^\]\n]+)\]\]` matches in the whole lines
+/// `text[start..end]`: `(from, to, inner)`. Matches lie within a line.
+fn wiki_links(text: &str, start: usize, end: usize) -> Vec<(u32, u32, &str)> {
     let bytes = text.as_bytes();
     let mut result = Vec::new();
-    let mut at = 0usize;
-    while let Some(found) = text[at..].find("[[") {
+    let mut at = start;
+    while let Some(found) = text[at..end].find("[[") {
         let from = at + found;
         if from > 0 && matches!(bytes[from - 1], b'!' | b'#') {
             at = from + 1;
@@ -815,12 +880,13 @@ fn wiki_links(text: &str) -> Vec<(u32, u32, &str)> {
     result
 }
 
-/// `/(?<![!#])\[\[([^\]\n|]*#\^[A-Za-z0-9-]+)\]\]/g` matches: `(from, to, inner)`.
-fn block_references(text: &str) -> Vec<(u32, u32, &str)> {
+/// `/(?<![!#])\[\[([^\]\n|]*#\^[A-Za-z0-9-]+)\]\]/g` matches in the whole
+/// lines `text[start..end]`: `(from, to, inner)`.
+fn block_references(text: &str, start: usize, end: usize) -> Vec<(u32, u32, &str)> {
     let bytes = text.as_bytes();
     let mut result = Vec::new();
-    let mut at = 0usize;
-    while let Some(found) = text[at..].find("[[") {
+    let mut at = start;
+    while let Some(found) = text[at..end].find("[[") {
         let from = at + found;
         if from > 0 && matches!(bytes[from - 1], b'!' | b'#') {
             at = from + 1;
@@ -844,11 +910,12 @@ fn block_references(text: &str) -> Vec<(u32, u32, &str)> {
     result
 }
 
-/// `/!\[\[([^\]\n]+)\]\]/g` matches: `(from, to, inner)`.
-fn wiki_embeds(text: &str) -> Vec<(u32, u32, &str)> {
+/// `/!\[\[([^\]\n]+)\]\]/g` matches in the whole lines `text[start..end]`:
+/// `(from, to, inner)`.
+fn wiki_embeds(text: &str, start: usize, end: usize) -> Vec<(u32, u32, &str)> {
     let mut result = Vec::new();
-    let mut at = 0usize;
-    while let Some(found) = text[at..].find("![[") {
+    let mut at = start;
+    while let Some(found) = text[at..end].find("![[") {
         let from = at + found;
         let inner_start = from + 3;
         let inner_len = text[inner_start..].bytes().take_while(|c| *c != b']' && *c != b'\n').count();
@@ -910,10 +977,13 @@ struct InlineTag {
     to: u32,
 }
 
-/// Port of `inlineTags` (src/notes/tags.ts).
-fn inline_tags(text: &str, tree: &Tree, frontmatter: u32) -> Vec<InlineTag> {
+/// Port of `inlineTags` (src/notes/tags.ts), for the whole lines
+/// `text[start..end]` (tags lie within a line, and `(?m)^` matches at a
+/// line start as it would in the whole text).
+fn inline_tags(text: &str, tree: &Tree, frontmatter: u32, start: usize, end: usize) -> Vec<InlineTag> {
     use std::sync::OnceLock;
-    if !text.contains('#') {
+    let lines = &text[start..end];
+    if !lines.contains('#') {
         return Vec::new();
     }
     static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
@@ -930,10 +1000,10 @@ fn inline_tags(text: &str, tree: &Tree, frontmatter: u32) -> Vec<InlineTag> {
     };
     let mut result = Vec::new();
     // JS `matchAll` with a consumed leading character: matches don't overlap.
-    for captures in pattern.captures_iter(text) {
+    for captures in pattern.captures_iter(lines) {
         let whole = captures.get(0).expect("match");
         let name_match = captures.get(1).expect("group");
-        let mut to = whole.end() as u32;
+        let mut to = (start + whole.end()) as u32;
         let from = to - name_match.as_str().len() as u32 - 1;
         if from < frontmatter {
             continue;
@@ -961,17 +1031,19 @@ fn inline_tags(text: &str, tree: &Tree, frontmatter: u32) -> Vec<InlineTag> {
 
 /// Port of `highlightRanges` (src/notes/highlight-ranges.ts): `==` pairs,
 /// matched independently within each text block so they may cross emphasis.
-fn highlight_ranges(text: &str, tree: &Tree) -> Vec<(u32, u32)> {
+/// Only the blocks among `nodes` (whole top-level blocks, in the lines
+/// `text[start..end]`) are looked at.
+fn highlight_ranges(text: &str, tree: &Tree, nodes: Range<usize>, start: usize, end: usize) -> Vec<(u32, u32)> {
     use NodeKind::*;
     let mut ranges = Vec::new();
-    if !text.contains("==") {
+    if !text[start..end].contains("==") {
         return ranges;
     }
+    let raw = tree.raw();
     let bytes = text.as_bytes();
     let is_space = |b: u8| b.is_ascii_whitespace();
-    let raw = tree.raw();
-    let mut index = 0usize;
-    while index < raw.len() {
+    let mut index = nodes.start;
+    while index < nodes.end {
         let node = tree.node(index as u32);
         let kind = node.kind();
         if matches!(kind, FencedCode | CodeBlock | HTMLBlock | MathBlock) {
@@ -1038,16 +1110,17 @@ struct IdentifiedBlock {
 }
 
 /// The markers of `identifiedBlocks` (src/notes/block-ids.ts): trailing
-/// `^id` runs on paragraphs, tasks and headings.
-fn identified_blocks(text: &str, tree: &Tree) -> Vec<IdentifiedBlock> {
+/// `^id` runs on paragraphs, tasks and headings, among `nodes` (whole
+/// top-level blocks, in the lines `text[start..end]`).
+fn identified_blocks(text: &str, tree: &Tree, nodes: Range<usize>, start: usize, end: usize) -> Vec<IdentifiedBlock> {
     use NodeKind::*;
     let mut blocks = Vec::new();
-    if !text.contains('^') {
+    if !text[start..end].contains('^') {
         return blocks;
     }
     let raw = tree.raw();
-    let mut index = 0usize;
-    while index < raw.len() {
+    let mut index = nodes.start;
+    while index < nodes.end {
         let node = tree.node(index as u32);
         let kind = node.kind();
         if matches!(kind, FencedCode | CodeBlock | HTMLBlock | InlineCode | Link | Image) {
@@ -1128,7 +1201,8 @@ mod tests {
 
     #[test]
     fn wiki_link_matches() {
-        let links = wiki_links("a [[x|y]] ![[img]] #[[t]] [[open");
+        let text = "a [[x|y]] ![[img]] #[[t]] [[open";
+        let links = wiki_links(text, 0, text.len());
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].2, "x|y");
     }

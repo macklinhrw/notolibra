@@ -219,22 +219,32 @@ impl IndexService {
 }
 
 /// The vault's notes as the note views take them: vault-relative paths
-/// (embeds) and `[[` completion's files, built once per catalog and shared
-/// by every note view. Call off the UI thread (a large vault's completion
-/// list takes a few tens of milliseconds to build).
-pub fn note_catalog(index: &VaultIndex) -> (Arc<Vec<String>>, Arc<Vec<note_model::completion::WikiFile>>) {
-    type Cached = (usize, Arc<Vec<String>>, Arc<Vec<note_model::completion::WikiFile>>);
-    static CACHE: std::sync::Mutex<Option<Cached>> = std::sync::Mutex::new(None);
+/// (embeds), the same indexed (embeds' drawings) and `[[` completion's
+/// files, built once per catalog and shared by every note view. Call off
+/// the UI thread (a large vault's completion list takes a few tens of
+/// milliseconds to build).
+pub fn note_catalog(index: &VaultIndex) -> NoteCatalog {
+    static CACHE: std::sync::Mutex<Option<(usize, NoteCatalog)>> = std::sync::Mutex::new(None);
     let paths = index.note_paths();
     let key = Arc::as_ptr(&paths) as usize;
-    if let Some((at, paths, wiki)) = CACHE.lock().unwrap().as_ref()
+    if let Some((at, catalog)) = CACHE.lock().unwrap().as_ref()
         && *at == key
     {
-        return (paths.clone(), wiki.clone());
+        return catalog.clone();
     }
     let wiki = Arc::new(note_model::completion::wiki_files(&paths));
-    *CACHE.lock().unwrap() = Some((key, paths.clone(), wiki.clone()));
-    (paths, wiki)
+    let lookup = Arc::new(note_model::embeds::PathIndex::new(&paths));
+    let catalog = NoteCatalog { paths, lookup, wiki };
+    *CACHE.lock().unwrap() = Some((key, catalog.clone()));
+    catalog
+}
+
+/// [`note_catalog`]'s answer.
+#[derive(Clone)]
+pub struct NoteCatalog {
+    pub paths: Arc<Vec<String>>,
+    pub lookup: Arc<note_model::embeds::PathIndex>,
+    pub wiki: Arc<Vec<note_model::completion::WikiFile>>,
 }
 
 /// `createReferencedPage(raw)` (`electron/page-links.ts`): an opened,

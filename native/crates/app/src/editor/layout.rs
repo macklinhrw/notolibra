@@ -311,6 +311,9 @@ pub struct LineLayout {
     /// Reading view: where the line's box (code background, quote bar)
     /// starts, below the margins outside it.
     pub chrome_top: Pixels,
+    /// The decorations' signature it was laid out for, where the editor
+    /// recorded it (`LineDecorations::signature`; 0 otherwise).
+    pub signature: u64,
 }
 
 /// Style for a stretch of display text.
@@ -401,10 +404,11 @@ pub struct LineDecorations {
     pub gap_outside: f32,
 }
 
-/// Formulas come from one cache: the same layout is the same `Arc`.
+/// Formulas from the same source, size and colour are the same drawing
+/// (`MathLayout::key`), even when the cache made the second one again.
 impl PartialEq for super::math::MathLayout {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other)
+        self.key == other.key
     }
 }
 
@@ -437,7 +441,7 @@ impl LineDecorations {
             && self.color == other.color
             && self.block.as_ref().map(|b| b.key) == other.block.as_ref().map(|b| b.key)
             && self.embeds.iter().map(|e| e.key).eq(other.embeds.iter().map(|e| e.key))
-            && self.math.iter().map(|m| (m.0, std::sync::Arc::as_ptr(&m.1))).eq(other.math.iter().map(|m| (m.0, std::sync::Arc::as_ptr(&m.1))))
+            && self.math.iter().map(|m| (m.0, m.1.key)).eq(other.math.iter().map(|m| (m.0, m.1.key)))
             && self.gap == other.gap
             && self.gap_outside == other.gap_outside
     }
@@ -483,7 +487,7 @@ impl LineDecorations {
             embed.key.hash(&mut h);
         }
         for (from, math) in &self.math {
-            (from, std::sync::Arc::as_ptr(math) as usize).hash(&mut h);
+            (from, math.key).hash(&mut h);
         }
         for replacement in &self.replacements {
             (replacement.from, replacement.to).hash(&mut h);
@@ -493,7 +497,9 @@ impl LineDecorations {
                 Some(Widget::Checkbox { from, checked }) => (2u8, from, checked).hash(&mut h),
                 Some(Widget::Link { from, label, target, tag }) => (3u8, from, label, target, tag).hash(&mut h),
                 Some(Widget::Rule) => 4u8.hash(&mut h),
-                Some(Widget::FoldPlaceholder { anchor }) => (5u8, anchor).hash(&mut h),
+                // Its anchor names the fold, as a guide's does: absolute, and
+                // not drawn (clicks read it from the decorations).
+                Some(Widget::FoldPlaceholder { .. }) => 5u8.hash(&mut h),
                 Some(Widget::Embed { target, label, wiki }) => (6u8, target, label, wiki).hash(&mut h),
                 Some(Widget::Reminder { date, time, recurrence }) => (7u8, date, time, recurrence).hash(&mut h),
                 Some(Widget::Math { source, display }) => (8u8, source, display).hash(&mut h),
@@ -602,6 +608,7 @@ pub fn layout_line(
     let decorations = line;
     if line.hidden {
         return LineLayout {
+            signature: 0,
             source: source.clone(),
             height: px(0.),
             rows: vec![Row {
@@ -621,6 +628,7 @@ pub fn layout_line(
     if let Some(spec) = &line.block {
         let block = super::blocks::layout_block(spec, width, theme, metrics, window);
         return LineLayout {
+            signature: 0,
             source: source.clone(),
             height: block.height,
             rows: vec![Row {
@@ -706,6 +714,7 @@ pub fn layout_line(
         // Reading view: `.markdown pre { padding: 16px }`, below its margin.
         let (top, strip) = if metrics.reading { (px(line.gap), px(16.)) } else { (px(0.), px(12.)) };
         return LineLayout {
+            signature: 0,
             source: source.clone(),
             height: top + strip,
             rows: vec![Row {
@@ -820,6 +829,7 @@ pub fn layout_line(
     }
 
     LineLayout {
+        signature: 0,
         source,
         height: y + pad_bottom,
         rows,

@@ -15,6 +15,9 @@ use super::model::{Model, Sel};
 
 mod view_state;
 mod navigation;
+mod incremental;
+
+pub use incremental::refresh_counts;
 use editor_core::{
     input::EditorCommand,
     selection::{EditorSelection, SelectionRange as CoreRange},
@@ -291,13 +294,19 @@ pub struct NoteEditor {
     /// the text and the width.
     laid_out_lines: Vec<Range<u32>>,
     laid_out_decorations: Vec<LineDecorations>,
-    laid_out_text: String,
+    laid_out_text: std::sync::Arc<str>,
     laid_out_width: Pixels,
     laid_out_valid: bool,
     tops: Vec<Pixels>,
     total_height: Pixels,
     layout_width: Pixels,
     atomic: Vec<Range<u32>>,
+    /// What decorations depend on beyond their block, for the decorated
+    /// text; the tree they were made from; and what folds and bullet focus
+    /// hid then (`incremental`).
+    doc_cx: live_preview::DocContext,
+    decorated_tree: Option<std::sync::Arc<markdown::Tree>>,
+    decorated_hidden: incremental::Hidden,
     /// Bullet focus (`focusState`): the focused item or section and its
     /// breadcrumbs.
     focus: note_model::focus::FocusState,
@@ -327,8 +336,10 @@ pub struct NoteEditor {
     fold_controls: HashMap<usize, Vec<(u32, note_model::folding::FoldKind, bool)>>,
     /// Code-block colours by language and block text.
     token_cache: HashMap<(code_highlight::Language, u64), Rc<Vec<(Range<usize>, code_highlight::TokenClass)>>>,
-    /// Languages whose grammars are compiling on a background thread.
+    /// Languages whose grammars this editor had compiled on a background
+    /// thread, and those of them it has seen finish (`code_tokens_in`).
     preloading: std::collections::HashSet<code_highlight::Language>,
+    ready_languages: std::collections::HashSet<code_highlight::Language>,
 
     /// Geometry from the last paint (window coordinates).
     bounds: Bounds<Pixels>,
@@ -375,8 +386,7 @@ pub struct NoteEditor {
     math_completion: Option<(editor_core::math::MathCompletion, usize)>,
     math_completion_closed: bool,
     typed: bool,
-    /// Rendered formulas: the regions (by document version) and the cache.
-    math_regions: (Option<u64>, Vec<live_preview::MathRegion>),
+    /// Rendered formulas.
     math_cache: super::math::MathCache,
     /// `mathEditPreview`: the formula being edited, typeset after a 180 ms
     /// pause and shown above the caret until the next edit or move.
@@ -445,13 +455,16 @@ impl NoteEditor {
             cache: HashMap::new(),
             laid_out_lines: Vec::new(),
             laid_out_decorations: Vec::new(),
-            laid_out_text: String::new(),
+            laid_out_text: std::sync::Arc::from(""),
             laid_out_width: px(0.),
             laid_out_valid: false,
             tops: Vec::new(),
             total_height: px(0.),
             layout_width: px(0.),
             atomic: Vec::new(),
+            doc_cx: Default::default(),
+            decorated_tree: None,
+            decorated_hidden: Default::default(),
             folds: Default::default(),
             focus: Default::default(),
             crumb_layout: None,
@@ -467,6 +480,7 @@ impl NoteEditor {
             fold_controls: HashMap::new(),
             token_cache: HashMap::new(),
             preloading: Default::default(),
+            ready_languages: Default::default(),
             bounds: Bounds::default(),
             text_origin: Point::default(),
             scroll_y: px(0.),
@@ -493,7 +507,6 @@ impl NoteEditor {
             math_completion_closed: false,
             typed: false,
             brackets: Vec::new(),
-            math_regions: (None, Vec::new()),
             math_cache: super::math::MathCache::new(),
             math_preview: None,
             _math_preview_timer: None,
@@ -631,7 +644,7 @@ impl NoteEditor {
     /// Replaces the whole text (a file opened or changed on disk).
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         self.model = Model::replacing(text, &self.model);
-        self.model.take_applied();
+        self.settle_applied();
         self.folds = note_model::folding::FoldState::new(self.model.text(), self.model.tree());
         self.focus = Default::default();
         self.drag = None;
@@ -1147,6 +1160,7 @@ impl NoteEditor {
     /// top of the view (20px margin) once laid out; then the editor takes
     /// focus.
     pub fn navigate_to(&mut self, pos: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle_applied();
         let pos = pos.min(self.model.text().len() as u32);
         let pos = (0..=pos as usize).rev().find(|&at| self.model.text().is_char_boundary(at)).unwrap_or(0) as u32;
         if self.focus.target().is_some() {
@@ -1158,7 +1172,7 @@ impl NoteEditor {
             self.folds.update(&FoldTransaction { doc: None, effects: &[FoldEffect::RevealPosition(pos as usize)], selection: None });
         }
         self.model.set_selection(Sel::caret(pos));
-        self.model.take_applied();
+        self.settle_applied();
         self.decorated = None;
         self.navigate = Some(navigation::Navigation::top(pos));
         window.focus(&self.focus_handle, cx);
@@ -1409,140 +1423,20 @@ impl NoteEditor {
 
     // ----- Derived state ---------------------------------------------------
 
-    /// Brings the tree, decorations and line layouts up to date for a text
-    /// column `width` wide.
-    fn refresh(&mut self, width: Pixels, focused: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let started = std::time::Instant::now();
-        let mut marks: Vec<(&str, f64)> = Vec::new();
-        let lap = |name: &'static str, marks: &mut Vec<(&str, f64)>| {
-            marks.push((name, started.elapsed().as_secs_f64() * 1000.));
-        };
-        let version = self.model.version();
-        let applied = self.model.take_applied();
-        let folds_changed = self.update_folds(applied);
-        let text_changed = self.parsed_version != Some(version);
-        if text_changed {
-            let _ = self.model.tree();
-            self.lines = split_lines(self.model.text());
-            self.parsed_version = Some(version);
-            lap("parse", &mut marks);
+    /// Maps folds and bullet focus through the text changes the model
+    /// applied, leaving out its selections: for operations that use folds
+    /// or focus, or set the selection themselves without the fold rules
+    /// reacting to it (a caret placed in a collapsed region unfolds it).
+    /// Dropping what was applied instead lost text changes not yet seen,
+    /// and focus then pointed past the text (the editor's fuzz check,
+    /// October 20, 2026).
+    fn settle_applied(&mut self) {
+        let applied: Vec<_> =
+            self.model.take_applied().into_iter().filter(|(changes, _)| !changes.is_empty()).map(|(changes, _)| (changes, None)).collect();
+        if !applied.is_empty() {
+            self.update_folds(applied);
+            self.decorated = None;
         }
-        let selections = self.model.selections();
-        let key = (version, selections.clone(), focused);
-        // A load finished, the window's height (embeds' `70vh`) changed, or
-        // waiting embeds came near the view.
-        let content_top = px(self.column().2) + self.header_height() - self.scroll_y;
-        let near = super::media::near_lines(&self.tops, content_top, self.bounds.size.height);
-        let media_changed = self.media.take_changed(f32::from(window.viewport_size().height), near.as_ref());
-        let decorate = text_changed || folds_changed || media_changed || self.decorated.as_ref() != Some(&key);
-        if decorate {
-            let ranges: Vec<SelectionRange> = selections
-                .iter()
-                .map(|s| SelectionRange { from: s.from(), to: s.to() })
-                .collect();
-            let decorations = match self.mode {
-                ViewMode::Source => live_preview::Decorations::default(),
-                mode => live_preview::preview_decorations(
-                    self.model.text(),
-                    self.model.tree(),
-                    &PreviewInput {
-                        selection: &ranges,
-                        // Reading view reveals nothing.
-                        focused: focused && mode == ViewMode::Live,
-                        base_depth: self.focus.base_depth() as u32,
-                        focus_anchor: self.focus.target().map(|t| t.anchor as u32),
-                        embeds: true,
-                        reading: mode == ViewMode::Reading,
-                    },
-                ),
-            };
-            self.atomic = decorations
-                .replacements
-                .iter()
-                .filter(|r| r.from < r.to)
-                .map(|r| r.from..r.to)
-                .collect();
-            lap("decorate", &mut marks);
-            self.brackets = if self.mode == ViewMode::Reading {
-                Vec::new()
-            } else {
-                editor_core::commands::bracket_matches(self.model.state())
-                    .into_iter()
-                    .flat_map(|m| {
-                        std::iter::once((m.start.0 as u32..m.start.1 as u32, m.matched))
-                            .chain(m.end.map(|e| (e.0 as u32..e.1 as u32, m.matched)))
-                    })
-                    .collect()
-            };
-            let mut split = layout::split_decorations(&decorations, &self.lines);
-            if self.mode != ViewMode::Source
-                && let Some(chips) = self.chips.clone()
-            {
-                for (range, widget) in chips(self.model.text()) {
-                    layout::replace_inline(&self.lines, &mut split, range.clone(), widget);
-                    self.atomic.push(range);
-                }
-                self.atomic.sort_by_key(|r| r.start);
-            }
-            if self.mode != ViewMode::Source {
-                let tokens = self.code_tokens(cx);
-                distribute_tokens(&tokens, &self.lines, &mut split);
-                self.apply_folds(&mut split);
-                self.apply_blocks(&mut split, focused && self.mode == ViewMode::Live);
-                self.apply_math(&mut split, focused && self.mode == ViewMode::Live, width, window);
-                let viewport = f32::from(window.viewport_size().height);
-                let scale = window.scale_factor();
-                let (text, tree) = (self.model.text(), self.model.tree());
-                self.media.apply(text, tree, &self.lines, &mut split, viewport * 0.7, scale, near, window, cx);
-                if self.mode == ViewMode::Reading {
-                    let (text, tree) = (self.model.text(), self.model.tree());
-                    for (line, rhythm) in split.iter_mut().zip(super::reading::rhythm(text, tree, &self.lines)) {
-                        line.hidden |= !rhythm.shown;
-                        line.gap = rhythm.gap;
-                        line.gap_outside = rhythm.outside;
-                    }
-                }
-            } else {
-                self.fold_controls.clear();
-                let (text, tree) = (self.model.text(), self.model.tree());
-                let runs = super::source_highlight::highlight(text, tree);
-                for (from, to, style) in runs {
-                    let mut index = self.lines.partition_point(|line| line.end < from);
-                    while index < self.lines.len() && self.lines[index].start < to {
-                        let line = &self.lines[index];
-                        let (start, end) = (from.max(line.start), to.min(line.end));
-                        if start < end {
-                            split[index].styled.push((start - line.start, end - line.start, style));
-                        }
-                        index += 1;
-                    }
-                }
-                let tokens = self.code_tokens(cx);
-                distribute_tokens(&tokens, &self.lines, &mut split);
-            }
-            let previous = std::mem::replace(&mut self.line_decorations, split);
-            // Keep what the current layouts were made from, for comparison.
-            if self.laid_out_valid {
-                self.laid_out_decorations = previous;
-            }
-            self.decorated = Some(key);
-            if focused != self.completion_focus {
-                // Focus moved: the picker opens or closes on the next frame.
-                self.completion_focus = focused;
-                self.sync_completion(focused);
-                cx.notify();
-            }
-            lap("split", &mut marks);
-        }
-        if decorate || width != self.layout_width {
-            self.layout_width = width;
-            self.relayout(window);
-            lap("relayout", &mut marks);
-        }
-        if !marks.is_empty() {
-            log::debug!("refresh {:?}", marks);
-        }
-        self.crumb_layout = self.layout_crumbs(width + px(12.), window);
     }
 
     /// Runs the fold state's transaction rules for what the model applied:
@@ -1582,55 +1476,6 @@ impl NoteEditor {
         changed
     }
 
-    /// Collapsed folds become a "…" placeholder at the end of the anchor's
-    /// line and hidden lines (atomic for the caret); chevrons are recorded
-    /// for painting.
-    fn apply_folds(&mut self, split: &mut [LineDecorations]) {
-        self.fold_controls.clear();
-        // Bullet focus hides everything outside the focused target.
-        for (from, to) in self.focus.hidden_ranges(self.model.text()) {
-            let (from, to) = (from as u32, to as u32);
-            for (index, line) in self.lines.iter().enumerate() {
-                if line.start >= from && line.end <= to {
-                    split[index].hidden = true;
-                }
-            }
-            self.atomic.push(from..to);
-        }
-        let view = self.folds.view(self.focus.scope());
-        for region in &view.placeholders {
-            let (from, to) = (region.from as u32, region.to as u32);
-            let first = self.lines.partition_point(|line| line.end < from);
-            let Some(line) = self.lines.get(first) else { continue };
-            let local = from - line.start;
-            let end = line.end - line.start;
-            let decorations = &mut split[first];
-            decorations.replacements.retain(|r| r.to <= local);
-            decorations.replacements.push(live_preview::Replacement {
-                from: local,
-                to: end,
-                widget: Some(Widget::FoldPlaceholder { anchor: region.anchor as u32 }),
-            });
-            for index in first + 1..self.lines.len() {
-                let line = &self.lines[index];
-                if line.start > to {
-                    break;
-                }
-                split[index].hidden = true;
-            }
-            self.atomic.push(from..to);
-        }
-        self.atomic.sort_by_key(|r| r.start);
-        for control in &view.controls {
-            let anchor = control.region.anchor as u32;
-            let index = self.lines.partition_point(|line| line.end < anchor);
-            self.fold_controls
-                .entry(index)
-                .or_default()
-                .push((anchor, control.region.kind, control.collapsed));
-        }
-    }
-
     /// Live-preview decorations for a standalone Markdown snippet (a table
     /// cell, a callout's title or body), per line, cached by text.
     fn snippet(&mut self, text: &str) -> Rc<Vec<LineDecorations>> {
@@ -1651,242 +1496,6 @@ impl NoteEditor {
         }
         self.snippets.insert(text.to_owned(), result.clone());
         result
-    }
-
-    /// Tables and callouts drawn as widgets, as `tablePreview` and
-    /// `calloutPreview` decide: not inside a collapsed fold, not when a
-    /// non-empty selection overlaps them; a table shows its source after a
-    /// cell click while the caret stays inside it, a callout while the
-    /// focused caret is inside it.
-    /// `mathPreview`: formulas render unless the caret or selection
-    /// touches them while focused, or a table or callout owns them. A `$$`
-    /// block replaces its lines; inline formulas replace their source.
-    fn apply_math(&mut self, split: &mut [LineDecorations], focused: bool, width: Pixels, window: &mut Window) {
-        use std::hash::{Hash, Hasher};
-        let version = self.model.version();
-        if self.math_regions.0 != Some(version) {
-            self.math_regions = (Some(version), live_preview::math_regions(self.model.text(), self.model.tree()));
-        }
-        if self.math_regions.1.is_empty() || !self.math_switches.rendering {
-            return;
-        }
-        let text = self.model.text();
-        let tree = self.model.tree();
-        let owners: Vec<(usize, usize)> = note_model::table::table_models(text, tree)
-            .iter()
-            .map(|m| (m.from, m.to))
-            .chain(note_model::callouts::callout_models(text, tree).iter().map(|m| (m.from, m.to)))
-            .collect();
-        let selections = self.model.selections();
-        let regions = self.math_regions.1.clone();
-        for region in regions {
-            let touched = selections.iter().any(|s| {
-                if s.is_empty() { s.head >= region.from && s.head <= region.to } else { s.from() < region.to && s.to() > region.from }
-            });
-            if focused && touched
-                || owners.iter().any(|&(from, to)| region.from as usize >= from && region.to as usize <= to)
-            {
-                continue;
-            }
-            let first = self.lines.partition_point(|line| line.end < region.from);
-            let Some(decorations) = split.get(first) else { continue };
-            if decorations.hidden || decorations.block.is_some() {
-                continue;
-            }
-            // `.note-math .katex { font-size: 1.1em }` of the line's text: body
-            // size, or Reading view's scaled heading.
-            let scale = match (self.metrics.reading, decorations.style.heading) {
-                (true, Some(1)) => 2.,
-                (true, Some(2)) => 1.5,
-                (true, Some(3)) => 1.2,
-                (true, Some(5)) => 0.83,
-                (true, Some(6)) => 0.75,
-                _ => 1.,
-            };
-            let text_size = self.metrics.font_size * scale;
-            // Formulas take the line's colour (a heading's in headings).
-            let color = decorations.style.heading.map_or(self.theme.text, |level| self.theme.heading(level));
-            if region.block {
-                let layout = self.math_cache.layout_in(&region.source, true, text_size, color, Some(width), window);
-                let mut index = first + 1;
-                while index < self.lines.len() && self.lines[index].start <= region.to {
-                    split[index].hidden = true;
-                    index += 1;
-                }
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (&region.source, std::sync::Arc::as_ptr(&layout) as usize).hash(&mut hasher);
-                split[first].block = Some(Rc::new(super::blocks::BlockSpec {
-                    from: region.from,
-                    to: region.to,
-                    key: hasher.finish(),
-                    kind: super::blocks::BlockKind::Math { layout, text_size, caret: region.from + region.delimiter },
-                }));
-                self.atomic.push(region.from..region.to);
-                continue;
-            }
-            let line = self.lines[first].clone();
-            if region.to > line.end {
-                // A formula across lines stays source here.
-                continue;
-            }
-            let layout = self.math_cache.layout(&region.source, region.display, text_size, color, window);
-            let (from, to) = (region.from - line.start, region.to - line.start);
-            let decorations = &mut split[first];
-            decorations.replacements.retain(|r| r.to <= from || r.from >= to);
-            decorations.marks.retain(|m| m.to <= from || m.from >= to);
-            let at = decorations.replacements.partition_point(|r| r.from < from);
-            decorations.replacements.insert(
-                at,
-                live_preview::Replacement {
-                    from,
-                    to,
-                    widget: Some(Widget::Math { source: region.source.clone(), display: region.display }),
-                },
-            );
-            decorations.math.push((from, layout));
-            self.atomic.push(region.from..region.to);
-        }
-        self.atomic.sort_by_key(|r| r.start);
-    }
-
-    fn apply_blocks(&mut self, split: &mut [LineDecorations], focused: bool) {
-        use std::hash::{Hash, Hasher};
-        use super::blocks::{BlockKind, BlockSpec, CalloutSpec, TableSpec, callout_look};
-        let text = self.model.text().to_owned();
-        let selections = self.model.selections();
-        let head = self.model.main_selection().head;
-        if let Some(table) = self.revealed_table {
-            let still = note_model::table::table_models(&text, self.model.tree())
-                .iter()
-                .any(|m| m.from as u32 == table && head >= m.from as u32 && head <= m.to as u32);
-            if !still {
-                self.revealed_table = None;
-            }
-        }
-        let overlapped = |from: u32, to: u32| {
-            selections.iter().any(|s| !s.is_empty() && s.from() <= to && s.to() >= from)
-        };
-        let mut specs: Vec<BlockSpec> = Vec::new();
-        let tables = note_model::table::table_models(&text, self.model.tree());
-        for model in tables {
-            let (from, to) = (model.from as u32, model.to as u32);
-            if self.revealed_table == Some(from) || overlapped(from, to) {
-                continue;
-            }
-            let mut rows = Vec::new();
-            let mut cell_sources = Vec::new();
-            for row in &model.rows {
-                let mut cells = Vec::new();
-                let mut sources = Vec::new();
-                for cell in &row.cells {
-                    // Rendered inside a table, `\|` is a plain pipe (the
-                    // Electron editor renders a cell in a synthetic table).
-                    let shown = cell.text.replace("\\|", "|");
-                    let decorations = self.snippet(&shown).first().cloned().unwrap_or_default();
-                    cells.push((shown, decorations));
-                    let lead = text[cell.from..cell.to].len() - text[cell.from..cell.to].trim_start().len();
-                    sources.push((cell.from + lead) as u32);
-                }
-                rows.push(cells);
-                cell_sources.push(sources);
-            }
-            let active = self.cell.as_ref().filter(|c| c.table == from).map(|c| {
-                super::blocks::ActiveCell { row: c.row, column: c.column, value: c.value.clone() }
-            });
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            model.source.hash(&mut hasher);
-            if let Some(active) = &active {
-                (active.row, active.column, &active.value).hash(&mut hasher);
-            }
-            specs.push(BlockSpec {
-                from,
-                to,
-                key: hasher.finish(),
-                kind: BlockKind::Table(TableSpec { active, rows, align: model.align.clone(), cell_sources, read_only: false }),
-            });
-        }
-        let callouts = note_model::callouts::callout_models(&text, self.model.tree());
-        for model in callouts {
-            let (from, to) = (model.from as u32, model.to as u32);
-            if (focused && head >= from && head <= to) || overlapped(from, to) {
-                continue;
-            }
-            let blocks = note_model::callouts::callout_blocks(&text, self.model.tree(), model);
-            let Some(block) = blocks.first() else { continue };
-            let (rgb, icon) = callout_look(block.header.style, &block.header.kind);
-            let title = block
-                .title
-                .map(|(a, b)| text[a..b].to_owned())
-                .unwrap_or_else(|| block.header.title.clone());
-            // The body: its lines without the quote markers.
-            let mut body_text = String::new();
-            let mut starts = Vec::new();
-            if let Some(body_from) = block.body_from {
-                let mut pos = body_from;
-                while pos < block.to {
-                    let end = text[pos..].find('\n').map(|i| pos + i).unwrap_or(text.len()).min(block.to);
-                    let mut line = &text[pos..end];
-                    for _ in 0..=block.depth {
-                        let trimmed = line.trim_start_matches([' ']);
-                        if let Some(rest) = trimmed.strip_prefix('>') {
-                            line = rest.strip_prefix(' ').unwrap_or(rest);
-                        }
-                    }
-                    starts.push(pos as u32);
-                    body_text.push_str(line);
-                    body_text.push('\n');
-                    pos = end + 1;
-                }
-                body_text.pop();
-            }
-            let decorations = if body_text.is_empty() { Rc::new(Vec::new()) } else { self.snippet(&body_text) };
-            let body = split_lines(&body_text)
-                .into_iter()
-                .zip(decorations.iter().cloned())
-                .zip(starts.iter().copied())
-                .filter(|_| !body_text.is_empty())
-                .map(|((range, decorations), source)| {
-                    (body_text[range.start as usize..range.end as usize].to_owned(), decorations, source)
-                })
-                .collect();
-            let title_decorations = self.snippet(&title).first().cloned().unwrap_or_default();
-            // `^\s*>\s*`: the first line after its quote marker.
-            let first_line = &text[model.from..model.to];
-            let marker = first_line.len() - first_line.trim_start().trim_start_matches('>').trim_start_matches([' ', '\t']).len();
-            let title_from = (model.from + marker) as u32;
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            text[model.from..model.to].hash(&mut hasher);
-            specs.push(BlockSpec {
-                from,
-                to,
-                key: hasher.finish(),
-                kind: BlockKind::Callout(CalloutSpec {
-                    rgb,
-                    icon,
-                    title,
-                    title_decorations,
-                    title_from,
-                    foldable: !matches!(block.header.fold, note_model::callouts::CalloutFold::None),
-                    collapsed: matches!(block.header.fold, note_model::callouts::CalloutFold::Closed),
-                    body,
-                }),
-            });
-        }
-        for spec in specs {
-            let first = self.lines.partition_point(|line| line.end < spec.from);
-            let Some(decorations) = split.get(first) else { continue };
-            if decorations.hidden {
-                continue;
-            }
-            let mut index = first + 1;
-            while index < self.lines.len() && self.lines[index].start <= spec.to {
-                split[index].hidden = true;
-                index += 1;
-            }
-            self.atomic.push(spec.from..spec.to);
-            split[first].block = Some(Rc::new(spec));
-        }
-        self.atomic.sort_by_key(|r| r.start);
     }
 
     /// A block widget under a window point: what a click there does, and
@@ -1944,7 +1553,7 @@ impl NoteEditor {
             active.range = range;
         }
         if self.model.replace(change.from as u32..change.to as u32, &change.insert) {
-            self.model.take_applied();
+            self.settle_applied();
             self.decorated = None;
             self.changed(cx);
         } else {
@@ -2100,6 +1709,7 @@ impl NoteEditor {
     /// `collapsed` list: a caret the new folds hide moves to the region's
     /// visible line.
     fn set_folds(&mut self, anchors: Vec<usize>, cx: &mut Context<Self>) {
+        self.settle_applied();
         use note_model::folding::{FoldEffect, FoldTransaction};
         let head = self.model.main_selection().head as usize;
         let hidden = self
@@ -2111,7 +1721,7 @@ impl NoteEditor {
         self.folds.update(&FoldTransaction { doc: None, effects: &[FoldEffect::SetFolds(anchors)], selection: None });
         if let Some(from) = hidden {
             self.model.set_selection(Sel::caret(from as u32));
-            self.model.take_applied();
+            self.settle_applied();
         }
         self.decorated = None;
         cx.notify();
@@ -2299,6 +1909,7 @@ impl NoteEditor {
     /// Focuses the innermost item or section at `position`, or returns to
     /// the full note (`focusEditor`). Folds hiding the target open.
     fn focus_at(&mut self, position: Option<usize>, cx: &mut Context<Self>) {
+        self.settle_applied();
         let (state, caret) = note_model::focus::FocusState::focus_at(self.model.text(), self.model.tree(), position);
         let previous = self.focus.target().map(|t| t.anchor);
         self.focus = state;
@@ -2311,11 +1922,11 @@ impl NoteEditor {
                 selection: None,
             });
             self.model.set_selection(Sel::caret(anchor as u32));
-            self.model.take_applied();
+            self.settle_applied();
         } else if let Some(anchor) = previous {
             // Back to the note: keep the caret at the item that was focused.
             self.model.set_selection(Sel::caret(anchor as u32));
-            self.model.take_applied();
+            self.settle_applied();
         }
         self.scroll_y = px(0.);
         self.decorated = None;
@@ -2439,6 +2050,7 @@ impl NoteEditor {
     }
 
     fn toggle_fold(&mut self, anchor: u32, cx: &mut Context<Self>) {
+        self.settle_applied();
         let selection: Vec<(usize, usize)> = self
             .model
             .selections()
@@ -2447,86 +2059,10 @@ impl NoteEditor {
             .collect();
         if let Some(caret) = self.folds.toggle(anchor as usize, &selection) {
             self.model.set_selection(Sel::caret(caret as u32));
-            self.model.take_applied();
+            self.settle_applied();
         }
         self.decorated = None;
         cx.notify();
-    }
-
-    /// Syntax colours for fenced code blocks, in document offsets. As in the
-    /// Electron editor, blocks inside quotes and callouts stay plain, and a
-    /// language's grammar compiles off the UI thread the first time it is
-    /// needed (the block stays plain until then).
-    fn code_tokens(&mut self, cx: &mut Context<Self>) -> Vec<(u32, u32, code_highlight::TokenClass)> {
-        use std::hash::{Hash, Hasher};
-        let text = self.model.text();
-        let tree = self.model.tree();
-        let mut result = Vec::new();
-        let mut used = Vec::new();
-        for node in tree.iter() {
-            if !node.is(markdown::NodeKind::FencedCode)
-                || node.ancestors().any(|a| a.is(markdown::NodeKind::Blockquote))
-            {
-                continue;
-            }
-            let Some(info) = node.child(markdown::NodeKind::CodeInfo) else {
-                continue;
-            };
-            let Some(language) =
-                code_highlight::language_for_info(&text[info.from() as usize..info.to() as usize])
-            else {
-                continue;
-            };
-            if !language.is_loaded() {
-                if self.preloading.insert(language) {
-                    let task = cx.background_executor().spawn(async move { language.preload() });
-                    cx.spawn(async move |this, cx| {
-                        task.await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.decorated = None;
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }
-                continue;
-            }
-            // The code: after the opening fence line, before a closing fence.
-            let (from, to) = (node.from() as usize, node.to() as usize);
-            let body_start = text[from..to].find('\n').map(|i| from + i + 1).unwrap_or(to);
-            let last_line = text[..to].rfind('\n').map(|i| i + 1).unwrap_or(from);
-            let body_end = if last_line > body_start
-                && node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1
-            {
-                last_line.saturating_sub(1).max(body_start)
-            } else {
-                to
-            };
-            if body_end <= body_start {
-                continue;
-            }
-            let code = &text[body_start..body_end];
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            code.hash(&mut hasher);
-            let key = (language, hasher.finish());
-            let tokens = self
-                .token_cache
-                .entry(key)
-                .or_insert_with(|| Rc::new(code_highlight::highlight(&language, code)))
-                .clone();
-            used.push(key);
-            for (range, class) in tokens.iter() {
-                result.push((
-                    (body_start + range.start) as u32,
-                    (body_start + range.end) as u32,
-                    *class,
-                ));
-            }
-        }
-        if self.token_cache.len() > used.len() + 64 {
-            self.token_cache.retain(|key, _| used.contains(key));
-        }
-        result
     }
 
     /// Lays out lines whose text or decorations changed. Lines are compared
@@ -2572,14 +2108,16 @@ impl NoteEditor {
             let layout = match self.cache.get(&signature) {
                 Some(layout) => layout.clone(),
                 None => {
-                    let layout = Rc::new(layout::layout_line(
+                    let mut layout = layout::layout_line(
                         line_text,
                         decorations,
                         self.layout_width,
                         &self.theme,
                         self.metrics,
                         window,
-                    ));
+                    );
+                    layout.signature = signature;
+                    let layout = Rc::new(layout);
                     self.cache.insert(signature, layout.clone());
                     layout
                 }
@@ -2608,8 +2146,7 @@ impl NoteEditor {
         self.tops = tops;
         self.total_height = y;
         self.laid_out_lines = self.lines.clone();
-        self.laid_out_text.clear();
-        self.laid_out_text.push_str(text);
+        self.laid_out_text = self.model.text_arc();
         self.laid_out_width = self.layout_width;
         self.laid_out_valid = true;
     }
@@ -2796,10 +2333,9 @@ impl NoteEditor {
                     return;
                 }
                 let sel = this.model.main_selection();
-                let text = this.model.text();
-                let region = live_preview::math_regions(text, this.model.tree())
-                    .into_iter()
-                    .find(|m| sel.from() > m.from && sel.to() < m.to && !m.source.trim().is_empty());
+                let region = this
+                    .math_region_at(sel.from())
+                    .filter(|m| sel.from() > m.from && sel.to() < m.to && !m.source.trim().is_empty());
                 if let Some(region) = region {
                     // Laid out on the next frame, which has a window.
                     this.math_preview_pending = Some((region.source, region.display));
@@ -3065,7 +2601,7 @@ impl NoteEditor {
                     Widget::Math { .. } => {
                         // `MathWidget`'s mousedown: edit the formula.
                         let pos = self.source_at(event.position);
-                        if let Some(region) = self.math_regions.1.iter().find(|r| r.from <= pos && pos <= r.to) {
+                        if let Some(region) = self.math_region_at(pos) {
                             self.model.set_selection(Sel::caret(region.from + region.delimiter));
                             self.selection_changed(cx);
                         }

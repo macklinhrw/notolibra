@@ -61,6 +61,9 @@ pub struct Model {
     /// The focused bullet's or section's range (`focusBoundary`): typing and
     /// deleting outside it are refused, and selections stay inside it.
     focus_scope: Option<(usize, usize)>,
+    /// How the text changed since version `.0`, joined across transactions,
+    /// for a view that updates only what changed ([`Self::take_edit`]).
+    edit: Option<(u64, markdown::Edit)>,
 }
 
 impl Model {
@@ -73,6 +76,7 @@ impl Model {
             math: MathSettings::default(),
             snippet: None,
             focus_scope: None,
+            edit: None,
         }
     }
 
@@ -110,6 +114,23 @@ impl Model {
     /// Drains what transactions applied since the last call.
     pub fn take_applied(&mut self) -> Vec<(Vec<(usize, usize, usize)>, Option<Vec<usize>>)> {
         std::mem::take(&mut self.applied)
+    }
+
+    /// How the text changed since the version returned with it: the edits
+    /// since the last call, joined. `None` if it hasn't changed (a model
+    /// made by [`Self::replacing`] starts with none).
+    pub fn take_edit(&mut self) -> Option<(u64, markdown::Edit)> {
+        self.edit.take()
+    }
+
+    /// The text, shared.
+    pub fn text_arc(&self) -> std::sync::Arc<str> {
+        self.state.text_arc()
+    }
+
+    /// The tree, shared.
+    pub fn tree_arc(&self) -> std::sync::Arc<markdown::Tree> {
+        self.state.tree_arc()
     }
 
     /// The changes of the last transaction not yet taken, without draining.
@@ -243,6 +264,24 @@ impl Model {
                 |_, from_a, to_a, from_b, to_b, _| changes.push((from_a, to_a, to_b - from_b)),
                 false,
             );
+            let mut first: Option<usize> = None;
+            let mut last = (0, 0);
+            applied.changes.iter_changed_ranges(
+                |from_a, to_a, _, to_b| {
+                    first.get_or_insert(from_a);
+                    last = (to_a, to_b);
+                },
+                false,
+            );
+            // Text changed with no changed range can't be followed: the next
+            // `take_edit` starts over from this version.
+            self.edit = first.map(|from| {
+                let edit = markdown::Edit { from, old_to: last.0, new_to: last.1 };
+                match self.edit {
+                    Some((base, earlier)) => (base, earlier.then(edit)),
+                    None => (self.version, edit),
+                }
+            });
         }
         let heads = applied.selection.as_ref().map(|selection| {
             selection.ranges().iter().map(|range| range.head()).collect()

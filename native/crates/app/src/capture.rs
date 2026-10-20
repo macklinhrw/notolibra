@@ -468,6 +468,11 @@ pub async fn editor_test(
         .flatten();
     let Some(ns_window) = ns_window else { return };
     #[cfg(target_os = "macos")]
+    if let Some(steps) = std::env::var("NOTOLIBRA_EDITOR_FUZZ").ok().and_then(|s| s.parse::<usize>().ok()) {
+        editor_fuzz(editor, ns_window as *mut _, steps, cx).await;
+        return;
+    }
+    #[cfg(target_os = "macos")]
     if std::env::var_os("NOTOLIBRA_EDITOR_VIEW").is_some() {
         // Just show the note, unfocused (as a reference picture), in the view
         // `NOTOLIBRA_EDITOR_MODE` names (live, reading or source).
@@ -1508,6 +1513,9 @@ pub async fn editor_latency(
                 mac::post_key(ns_window, false, code, &text);
                 mac::draw_frame(ns_window);
                 samples.push(start.elapsed().as_secs_f64() * 1000.);
+                if *samples.last().unwrap_or(&0.) > 25. {
+                    log::info!("latency: slow keystroke {} ({:.1} ms)", samples.len(), samples.last().unwrap_or(&0.));
+                }
                 timer(35).await;
             }
             if round % 3 == 2 {
@@ -1585,6 +1593,132 @@ pub async fn editor_latency(
         );
         let _ = mac::save_window_png(ns_window, path);
     }
+}
+
+/// `NOTOLIBRA_EDITOR_FUZZ=<steps>` with `NOTOLIBRA_EDITOR_TEST`: random
+/// edits that change Markdown's structure (lists, quotes, fences, tables,
+/// headings, math, embeds, reminders), selections, typed keys, undo and
+/// redo, folds, bullet focus, view modes and outside edits, a frame after
+/// each. With `NOTOLIBRA_EDITOR_VERIFY=1` every partial refresh is checked
+/// against a full one (`editor::view::incremental`); the counts are logged.
+/// `NOTOLIBRA_EDITOR_FUZZ_SEED` varies the run.
+#[cfg(target_os = "macos")]
+async fn editor_fuzz(editor: Entity<crate::editor::NoteEditor>, ns_window: *mut objc2::runtime::AnyObject, steps: usize, cx: &mut AsyncApp) {
+    use crate::editor::ViewMode;
+    use editor_core::input::EditorCommand;
+    const PIECES: &[&str] = &[
+        "\n", "\n\n", "- ", "* ", "1. ", "> ", "> [!info] Title\n> body", "# ", "## ", "```", "```js\n", "~~~", "$$", "$$\n", "$x$", "|",
+        "| a | b |\n| - | - |\n| c | d |", "---", "===", "    ", "  ", "\t", "[", "]", "[[Note]]", "![[pic.png|200]]", "![[#^id]]",
+        "[a]: /url\n", "[a]", "<div>", "</div>", "`", "**", "_", "==", "~~", "\\", "[ ] ", "- [x] ", "#tag ", " ^id", "word", "text here",
+        "@reminder 2026-10-21 09:00 call", "é", "日本", "http://a.b ",
+    ];
+    let mut seed: u64 = std::env::var("NOTOLIBRA_EDITOR_FUZZ_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
+    let mut next = |n: usize| -> usize {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        if n == 0 { 0 } else { (seed % n as u64) as usize }
+    };
+    let boundary = |text: &str, mut at: usize| {
+        at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    let started = crate::editor::refresh_counts();
+    let mut kinds = [0usize; 10];
+    for step in 0..steps {
+        let text = cx.update(|cx| editor.read(cx).text().to_owned());
+        let len = text.len();
+        // `NOTOLIBRA_EDITOR_FUZZ_MIX=edits`: only edits, selections, keys,
+        // undo and outside edits (no folds, focus or modes, which decorate
+        // every line), to exercise partial refreshes.
+        let edits_only = std::env::var("NOTOLIBRA_EDITOR_FUZZ_MIX").as_deref() == Ok("edits");
+        let roll = next(100);
+        let roll = if edits_only && (75..=87).contains(&roll) { roll - 30 } else { roll };
+        let kind = match roll {
+            0..=41 => 0,
+            42..=55 => 1,
+            56..=65 => 2,
+            66..=71 => 3,
+            72..=74 => 4,
+            75..=80 => 5,
+            81..=84 => 6,
+            85..=87 => 7,
+            _ => 8,
+        };
+        kinds[kind] += 1;
+        match kind {
+            // Replace a stretch with Markdown pieces.
+            0 => {
+                let from = boundary(&text, next(len + 1));
+                let to = boundary(&text, from + [0, 0, 1, 3, 12, 60][next(6)]).max(from);
+                let insert: String = (0..next(4)).map(|_| PIECES[next(PIECES.len())]).collect();
+                log::trace!("fuzz: replace {from}..{to} with {insert:?}");
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.replace_range(from, to, &insert, cx)));
+            }
+            // Select: a caret, or a range.
+            1 => {
+                let a = boundary(&text, next(len + 1)) as u32;
+                let b = if next(3) == 0 { boundary(&text, next(len + 1)) as u32 } else { a };
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.select_for_test(a.min(b), a.max(b), cx)));
+            }
+            // Keys: a letter, space, Enter, Backspace, Tab, arrows.
+            2 => {
+                let (code, chars) = [(7u16, "x"), (49, " "), (36, "\r"), (51, "\u{7f}"), (48, "\t"), (123, "\u{F702}"), (124, "\u{F703}"), (125, "\u{F701}"), (126, "\u{F700}")][next(9)];
+                log::trace!("fuzz: key {code}");
+                mac::post_key(ns_window, true, code, chars);
+                mac::post_key(ns_window, false, code, chars);
+            }
+            3 => cx.update(|cx| editor.update(cx, |editor, cx| editor.exec_for_test(EditorCommand::Undo, cx))),
+            4 => cx.update(|cx| editor.update(cx, |editor, cx| editor.exec_for_test(EditorCommand::Redo, cx))),
+            // Fold or unfold somewhere.
+            5 => cx.update(|cx| {
+                editor.update(cx, |editor, cx| {
+                    let anchors = editor.fold_anchors_for_test();
+                    if !anchors.is_empty() {
+                        let anchor = anchors[next(anchors.len())];
+                        editor.toggle_fold_for_test(anchor, cx);
+                    }
+                })
+            }),
+            // Bullet focus on, elsewhere, or off.
+            6 => {
+                let at = (next(3) > 0).then(|| boundary(&text, next(len + 1)));
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.focus_at_for_test(at, cx)));
+            }
+            // Another view mode for a while.
+            7 => {
+                let mode = [ViewMode::Live, ViewMode::Live, ViewMode::Source, ViewMode::Reading][next(4)];
+                log::trace!("fuzz: mode {mode:?}");
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.set_mode(mode, cx)));
+            }
+            // An outside edit (the file changed on disk).
+            _ => {
+                let from = boundary(&text, next(len + 1));
+                let to = boundary(&text, from + next(20)).max(from);
+                let changed = format!("{}{}{}", &text[..from], PIECES[next(PIECES.len())], &text[to..]);
+                log::trace!("fuzz: outside edit {from}..{to}");
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.apply_external(&changed, cx)));
+            }
+        }
+        mac::draw_frame(ns_window);
+        log::trace!("fuzz: step {step}, kind {kind}");
+        if step % 50 == 49 {
+            // Let loads and timers run.
+            cx.background_executor().timer(Duration::from_millis(5)).await;
+            mac::draw_frame(ns_window);
+        }
+    }
+    let ended = crate::editor::refresh_counts();
+    log::info!(
+        "fuzz: {steps} steps {kinds:?}; refreshes {} partial, {} full; verified {}, mismatched {}",
+        ended.0 - started.0,
+        ended.1 - started.1,
+        ended.2 - started.2,
+        ended.3 - started.3
+    );
 }
 
 /// macOS virtual key code and characters for a typed character.

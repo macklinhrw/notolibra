@@ -52,7 +52,9 @@ fn opens_mention(c: char) -> bool {
     c.is_whitespace() || "([{>*_-".contains(c)
 }
 
-/// `literalRanges`: frontmatter, fenced code and inline code spans.
+/// `literalRanges`: frontmatter, fenced code and inline code spans. Kept
+/// as the reference [`extract_reminders_in`] is tested against.
+#[cfg(test)]
 fn literal_ranges(content: &str) -> Vec<(usize, usize)> {
     static FRONT: OnceLock<Regex> = OnceLock::new();
     static FENCE: OnceLock<Regex> = OnceLock::new();
@@ -85,8 +87,114 @@ fn literal_ranges(content: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
+fn front_matter() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)")
+}
+
+fn fence_open() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"^\s*(```|~~~)")
+}
+
+fn code_span() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(`+)[^`]*?\1")
+}
+
+/// For each line (split at `\n`), whether `literalRanges` makes all of it
+/// literal: frontmatter, or fenced code by its line-by-line fence rule
+/// (which runs from the top of the note, apart from the Markdown parse).
+/// Code spans, the rest of `literalRanges`, lie within a line.
+pub fn literal_lines(content: &str) -> Vec<bool> {
+    let front = match front_matter().find(content) {
+        Ok(Some(front)) => front.end(),
+        _ => 0,
+    };
+    let mut result = Vec::new();
+    let mut offset = 0;
+    let mut code: Option<String> = None;
+    for line in content.split('\n') {
+        let fenced = match &code {
+            Some(marker) => {
+                if line.trim().starts_with(marker.as_str()) {
+                    code = None;
+                }
+                true
+            }
+            None => match fence_open().captures(line) {
+                Ok(Some(fence)) => {
+                    code = Some(fence.get(1).unwrap().as_str().to_string());
+                    true
+                }
+                _ => false,
+            },
+        };
+        result.push(fenced || offset < front);
+        offset += line.len() + 1;
+    }
+    result
+}
+
 /// `extractReminders`: committed reminders outside code and frontmatter.
 pub fn extract_reminders(content: &str) -> Vec<NoteReminder> {
+    if !content.contains(REMINDER_PREFIX) {
+        return Vec::new();
+    }
+    let literal = literal_lines(content);
+    let starts: Vec<usize> = std::iter::once(0).chain(content.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    extract_reminders_in(content, 0, content.len(), &|start| literal[starts.partition_point(|s| *s < start)])
+}
+
+/// [`extract_reminders`] for the whole lines of `content[from..to]`, with
+/// each line's [`literal_lines`] state given by `literal(line_start)`: the
+/// same reminders for those lines, without reading the rest.
+pub fn extract_reminders_in(content: &str, from: usize, to: usize, literal: &dyn Fn(usize) -> bool) -> Vec<NoteReminder> {
+    if !content[from..to].contains(REMINDER_PREFIX) {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for caps in reminder_head().captures_iter(&content[from..to]).flatten() {
+        let head = caps.get(0).unwrap();
+        let (start, head_end) = (from + head.start(), from + head.end());
+        if start > 0 && !content[..start].chars().next_back().is_some_and(opens_mention) {
+            continue;
+        }
+        let line_start = content[..start].rfind('\n').map_or(0, |i| i + 1);
+        let end = content[start..].find('\n').map_or(content.len(), |i| start + i);
+        if literal(line_start)
+            || code_span()
+                .find_iter(&content[line_start..end])
+                .flatten()
+                .any(|span| start - line_start >= span.start() && start - line_start < span.end())
+        {
+            continue;
+        }
+        let mut rest = &content[head_end..end];
+        rest = rest.strip_suffix('\r').unwrap_or(rest);
+        let rest = match block_id().find(rest) {
+            Ok(Some(id)) => &rest[..id.start()],
+            _ => rest,
+        };
+        let (text, recurrence) = match rest.find('🔁') {
+            None => (rest.trim(), None),
+            Some(repeat) => (rest[..repeat].trim(), Some(rest[repeat + '🔁'.len_utf8()..].trim()).filter(|r| !r.is_empty())),
+        };
+        found.push(NoteReminder {
+            from: start,
+            to: head_end + rest.trim_end().len(),
+            date: caps.get(1).unwrap().as_str().to_string(),
+            time: caps.get(2).unwrap().as_str().to_string(),
+            text: text.to_string(),
+            recurrence: recurrence.map(str::to_string),
+        });
+    }
+    found
+}
+
+/// The original `extractReminders`, for testing [`extract_reminders`].
+#[cfg(test)]
+fn extract_reminders_reference(content: &str) -> Vec<NoteReminder> {
     if !content.contains(REMINDER_PREFIX) {
         return Vec::new();
     }
@@ -368,6 +476,39 @@ pub fn mention_rows(mention: &Mention, now: JsDate, all_day_time: &str) -> (Vec<
 
 #[cfg(test)]
 mod tests {
+
+    /// The split extraction finds what the original does, and any run of
+    /// whole lines finds those lines' reminders.
+    #[test]
+    fn line_ranges_match_the_original() {
+        let pieces = [
+            "@reminder 2026-09-27 20:58 Check", "@reminder 2026-09-27 20:58:40 x 🔁 every day", "@reminder 2026-09-27 25:00 bad", "```", "~~~", "  ```js",
+            "`code @reminder 2026-01-01 10:00 no`", "``", "---", "text", "(", "-", "x@reminder 2026-01-01 10:00 no", " ^id", "\r", "",
+        ];
+        let mut seed = 99u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for _ in 0..3000 {
+            let lines: Vec<String> = (0..1 + next(14))
+                .map(|_| (0..1 + next(3)).map(|_| pieces[next(pieces.len())]).collect::<Vec<_>>().join(if next(2) == 0 { " " } else { "" }))
+                .collect();
+            let text = lines.join("\n");
+            assert_eq!(extract_reminders(&text), extract_reminders_reference(&text), "{text:?}");
+            let literal = literal_lines(&text);
+            let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+            let a = next(starts.len());
+            let b = a + 1 + next(starts.len() - a);
+            let from = starts[a];
+            let to = starts.get(b).map_or(text.len(), |s| s - 1);
+            let in_range: Vec<NoteReminder> = extract_reminders(&text).into_iter().filter(|r| r.from >= from && r.from <= to).collect();
+            let found = extract_reminders_in(&text, from, to, &|start| literal[starts.partition_point(|s| *s < start)]);
+            assert_eq!(found, in_range, "{text:?} lines {a}..{b}");
+        }
+    }
     use super::*;
     use crate::js_date::Zone;
 

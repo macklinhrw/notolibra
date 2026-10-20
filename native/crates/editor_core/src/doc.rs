@@ -77,6 +77,12 @@ impl Document {
             .get_or_init(|| Arc::from(String::from(&self.rope)))
     }
 
+    /// The whole text, shared.
+    pub fn text_arc(&self) -> Arc<str> {
+        self.text();
+        self.text.get().expect("built").clone()
+    }
+
     /// The text between two offsets. Panics if they are out of range or not
     /// on character boundaries, as slicing a `str` does.
     pub fn slice(&self, from: usize, to: usize) -> &str {
