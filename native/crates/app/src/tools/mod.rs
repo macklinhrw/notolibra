@@ -153,6 +153,7 @@ pub enum ToolView {
     /// The browser's History and Web bookmarks (`crate::browsing`).
     History(Entity<crate::browsing::history_view::HistoryView>),
     WebBookmarks(Entity<crate::browsing::bookmarks_view::BookmarksView>),
+    BookmarksBrowser(Entity<crate::browsing::bookmarks_browser::BookmarksBrowser>),
 }
 
 impl ToolView {
@@ -166,6 +167,7 @@ impl ToolView {
             ToolView::Graph(v) => v.clone().into(),
             ToolView::History(v) => v.clone().into(),
             ToolView::WebBookmarks(v) => v.clone().into(),
+            ToolView::BookmarksBrowser(v) => v.clone().into(),
         }
     }
 
@@ -179,6 +181,7 @@ impl ToolView {
             ToolView::Graph(v) => v.update(cx, |v, cx| v.focus_stage(window, cx)),
             ToolView::History(v) => v.update(cx, |v, cx| v.focus_field(window, cx)),
             ToolView::WebBookmarks(v) => v.update(cx, |v, cx| v.focus_field(window, cx)),
+            ToolView::BookmarksBrowser(v) => window.focus(&v.read(cx).focus_handle.clone(), cx),
         }
     }
 }
@@ -195,6 +198,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("graph", "waypoints"),
     ("history", "clock-fading"),
     ("web-bookmarks", "bookmark"),
+    ("bookmarks-browser", "book-marked"),
 ];
 
 pub fn is_tool(kind: &str) -> bool {

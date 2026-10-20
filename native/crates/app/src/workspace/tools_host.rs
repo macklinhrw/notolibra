@@ -103,7 +103,7 @@ impl PaneWorkspace {
                 ToolView::Graph(view)
             }
             // The browser's History and Web bookmarks (`crate::browsing`).
-            "history" | "web-bookmarks" => match self.mount_browsing(id, &descriptor.kind, &state, window, cx) {
+            "history" | "web-bookmarks" | "bookmarks-browser" => match self.mount_browsing(id, &descriptor.kind, &state, window, cx) {
                 Some((view, mut more)) => {
                     subscriptions.append(&mut more);
                     view
@@ -292,7 +292,7 @@ impl PaneWorkspace {
         pane.state = state;
         let id = match kind {
             // Full-size applets open among the documents.
-            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "feeds" | "piano" => {
+            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" => {
                 let group = self.document_group(None).or_else(|| self.active_group());
                 if let Some(group) = &group {
                     self.show_group(group, cx);

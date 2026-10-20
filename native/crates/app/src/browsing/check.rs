@@ -288,6 +288,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     history_view(&run, &mut check, cx).await;
     import(&run, &mut check, cx).await;
     bookmarks_view(&run, &mut check, cx).await;
+    bookmarks_browser(&run, &mut check, cx).await;
     // Last: its note takes the document group's place.
     property_link(&run, &mut check, cx).await;
     let _ = std::fs::remove_dir_all(scratch_dir());
@@ -740,6 +741,52 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let _ = run.window.update(cx, |_, window, cx| window.close_dialog(cx));
     }
     run.frames(200, cx).await;
+}
+
+/// The Bookmarks Browser applet: every bookmark newest first, 50 to a page.
+/// Sixty older notes (2020) join the run's own, so there are two pages.
+async fn bookmarks_browser(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    use super::bookmarks_browser::PAGE;
+    let root = vault(run, cx);
+    let _ = std::fs::create_dir_all(root.join("Web bookmarks/Paged"));
+    let start = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap_or_default();
+    let paths: Vec<String> = (1..=60)
+        .map(|i| {
+            let path = format!("Web bookmarks/Paged/Paged {i:02}.md");
+            let date = (start + chrono::Days::new(i)).format("%Y-%m-%d");
+            let _ = std::fs::write(root.join(&path), format!("---\nurl: \"https://paged-{i}.example/\"\ndate: \"{date}\"\n---\n"));
+            path
+        })
+        .collect();
+    super::notes::touched(&paths);
+    let total = run.until(5_000, cx, |_, _| super::notes::index().is_some_and(|i| i.all().len() >= 60)).await;
+    let total = if total { super::notes::index().map_or(0, |i| i.all().len()) } else { 0 };
+    let opened = run.act(cx, |ws, window, cx| ws.open_tool("bookmarks-browser", serde_json::Map::new(), None, window, cx)).flatten().is_some();
+    let Some(ToolView::BookmarksBrowser(view)) = run.tool(cx, "bookmarks-browser") else {
+        check.ok("Applets → Bookmarks Browser opens", false, format!("opened {opened}"));
+        return;
+    };
+    run.until(5_000, cx, |_, cx| cx.update(|cx| !view.read(cx).loading_for_test())).await;
+    run.frames(200, cx).await;
+    run.shot("bookmarks-browser");
+    let (page, pages, first) = cx.update(|cx| view.read(cx).page_for_test());
+    // Newest first: the run's own (October 2026) before 2020's, those newest first.
+    let newest_first = first.first().is_some_and(|t| !t.starts_with("Paged")) && first.iter().filter(|t| t.starts_with("Paged")).take(2).eq(["Paged 60", "Paged 59"].iter());
+    check.ok("Bookmarks Browser lists every bookmark newest first, 50 to a page", page == 0 && pages == total.div_ceil(PAGE) && first.len() == PAGE && newest_first, format!("{total} notes; page {page} of {pages}: {first:?}"));
+    cx.update(|cx| view.update(cx, |view, cx| view.turn_for_test(true, cx)));
+    let (page, _, second) = cx.update(|cx| view.read(cx).page_for_test());
+    run.frames(200, cx).await;
+    run.shot("bookmarks-browser-older");
+    check.ok("Older shows the next page, the oldest last", page == 1 && second.len() == total - PAGE && second.last().map(String::as_str) == Some("Paged 01"), format!("page {page}: {second:?}"));
+    cx.update(|cx| view.update(cx, |view, cx| view.turn_for_test(false, cx)));
+    let (page, _, again) = cx.update(|cx| view.read(cx).page_for_test());
+    check.ok("Newer goes back", page == 0 && again == first, format!("page {page}"));
+    let local = page_url("a.html");
+    cx.update(|cx| view.update(cx, |view, cx| view.open_for_test("Local page", cx)));
+    let loaded = run.loaded(&local, cx).await;
+    check.ok("a click opens the bookmark's page", loaded, format!("{:?}", run.page(cx)));
+    let _ = std::fs::remove_dir_all(root.join("Web bookmarks/Paged"));
+    super::notes::touched(&paths);
 }
 
 async fn bookmarks_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {

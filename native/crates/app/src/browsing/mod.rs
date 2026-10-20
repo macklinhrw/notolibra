@@ -22,6 +22,7 @@
 //! See docs/browser-data.md.
 
 pub mod address;
+pub mod bookmarks_browser;
 pub mod bookmarks_view;
 #[cfg(target_os = "macos")]
 pub mod check;
@@ -87,6 +88,7 @@ pub fn init(support_dir: &Path, cx: &mut App) {
     import_dialog::init(cx);
     star::init(cx);
     address::init(cx);
+    bookmarks_browser::init(cx);
     cx.bind_keys([
         KeyBinding::new("cmd-shift-h", ShowHistory, None),
         KeyBinding::new("cmd-shift-o", ShowBookmarks, None),

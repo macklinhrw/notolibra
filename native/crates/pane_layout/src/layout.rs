@@ -96,6 +96,7 @@ impl PaneDescriptor {
             // The browser's (`browsing` in the app).
             "history" => "Web History".into(),
             "web-bookmarks" => "Web bookmarks".into(),
+            "bookmarks-browser" => "Bookmarks Browser".into(),
             "recent" => "Recent files".into(),
             "outline" => "Outline".into(),
             "calendar" => "Calendar".into(),

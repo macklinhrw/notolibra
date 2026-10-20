@@ -39,6 +39,12 @@ impl PaneWorkspace {
                 subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
                 ToolView::WebBookmarks(view)
             }
+            "bookmarks-browser" => {
+                let view = cx.new(|cx| browsing::bookmarks_browser::BookmarksBrowser::new(state, window, cx));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
+                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                ToolView::BookmarksBrowser(view)
+            }
             _ => return None,
         };
         Some((view, subscriptions))

@@ -104,6 +104,7 @@ pub const APPLETS: &[Applet] = &[
     Applet { id: "recent-references", name: "Recent references", description: "Notes and tags linked recently", category: Category::Explore, icon: "network", tone: Tone::Accent, action: Action::Tool { kind: "references", mode: Some("referenced") } },
     Applet { id: "piano", name: "Piano", description: "See what you play on a MIDI keyboard, and record it as plain text", category: Category::Explore, icon: "piano", tone: Tone::Green, action: Action::Tool { kind: "piano", mode: None } },
     Applet { id: "bookmarks", name: "Bookmarks", description: "Your saved notes and folders", category: Category::Explore, icon: "bookmark", tone: Tone::Warm, action: Action::Tool { kind: "bookmarks", mode: None } },
+    Applet { id: "bookmarks-browser", name: "Bookmarks Browser", description: "Your bookmarks, newest first, a page at a time", category: Category::Explore, icon: "book-marked", tone: Tone::Accent, action: Action::Tool { kind: "bookmarks-browser", mode: None } },
     Applet { id: "recent-history", name: "Recent history", description: "Recently opened files", category: Category::Explore, icon: "rotate-ccw-clock", tone: Tone::Green, action: Action::Tool { kind: "recent", mode: None } },
     Applet { id: "tasks", name: "Tasks", description: "Inbox, today, upcoming and projects, kept as Markdown", category: Category::Organize, icon: "list-todo", tone: Tone::Green, action: Action::Tool { kind: "tasks", mode: None } },
     Applet { id: "schedule", name: "Schedule", description: "Plan tasks on a day, week or month calendar", category: Category::Organize, icon: "calendar-clock", tone: Tone::Warm, action: Action::Tool { kind: "schedule", mode: None } },
@@ -164,7 +165,7 @@ mod tests {
         assert_eq!(names(find("nothing matches this", Category::All)), Vec::<&str>::new());
         assert_eq!(names(find("", Category::Notes)), ["New note", "Daily note", "Drawing", "Artboard", "Recent notes"]);
         // The notes' Bookmarks first; the browser's after it.
-        assert_eq!(names(find("bookmark", Category::All)), ["Bookmarks", "Web bookmarks", "Import from another browser"]);
+        assert_eq!(names(find("bookmark", Category::All)), ["Bookmarks", "Bookmarks Browser", "Web bookmarks", "Import from another browser"]);
         assert_eq!(names(find("history", Category::All))[0], "Web History");
         assert_eq!(names(find("recent", Category::All)), ["Recent notes", "Recent references", "Recent history"]);
         assert_eq!(names(find("", Category::System)), ["Code", "Terminal", "Import from another browser", "Open vault", "Settings"]);
