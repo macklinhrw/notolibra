@@ -5,14 +5,14 @@
 //!
 //! It is kept beside Files, though every bookmark is a note there too,
 //! because bookmark notes can be anywhere in the vault (a note about a page
-//! stars it), and here they open as pages: a click loads the page in the
-//! recent browser pane (⌘-click: a new tab), recorded as a bookmark visit.
+//! stars it), and here they open as pages: a click opens the page in a new
+//! tab, recorded as a bookmark visit.
 //!
 //! - Notes are grouped by folder, the bookmarks folder and its folders
 //!   first, each group's notes by name (as Files sorts them by default).
 //!   Groups fold; which are folded is the pane's state (`collapsed`).
 //! - The search field lists notes whose name, address or tags hold every word.
-//! - The context menu: Open page, Open in new tab, Open note, Edit…
+//! - The context menu: Open page, Open note, Edit…
 //!   (`star::BookmarkEditor` in a dialog) and Move to Trash.
 //! - It reads the in-memory index and follows its revision.
 
@@ -174,8 +174,8 @@ impl BookmarksView {
         self.load(cx);
     }
 
-    fn open_page(&mut self, note: &BookmarkNote, new_tab: bool, cx: &mut Context<Self>) {
-        cx.emit(BrowsingEvent::Open { url: note.url.clone(), transition: Transition::Bookmark, new_tab });
+    fn open_page(&mut self, note: &BookmarkNote, cx: &mut Context<Self>) {
+        cx.emit(BrowsingEvent::Open { url: note.url.clone(), transition: Transition::Bookmark });
     }
 
     /// The rows (a folder's label, or a note's name, with whether it's a
@@ -207,7 +207,7 @@ impl BookmarksView {
             _ => None,
         });
         if let Some(note) = note {
-            self.open_page(&note, false, cx);
+            self.open_page(&note, cx);
         }
     }
 
@@ -264,7 +264,7 @@ impl BookmarksView {
                         {
                             return;
                         }
-                        this.open_page(&click, event.modifiers().secondary(), cx);
+                        this.open_page(&click, cx);
                     }))
                     .child(icon)
                     .child(div().flex_shrink(1.).min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(note.title.clone()))
@@ -283,13 +283,10 @@ impl BookmarksView {
                     )
                     .context_menu(move |menu, _, _| {
                         let note = menu_note.clone();
-                        let (open, new_tab, open_note) = (entity.clone(), entity.clone(), entity.clone());
-                        let (n1, n2, n3, n4, n5) = (note.clone(), note.clone(), note.clone(), note.clone(), note.clone());
+                        let (open, open_note) = (entity.clone(), entity.clone());
+                        let (n1, n3, n4, n5) = (note.clone(), note.clone(), note.clone(), note.clone());
                         menu.item(PopupMenuItem::new("Open page").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
-                            let _ = open.update(cx, |this, cx| this.open_page(&n1, false, cx));
-                        }))
-                        .item(PopupMenuItem::new("Open in new tab").icon(icons::menu_icon("plus")).on_click(move |_, _, cx| {
-                            let _ = new_tab.update(cx, |this, cx| this.open_page(&n2, true, cx));
+                            let _ = open.update(cx, |this, cx| this.open_page(&n1, cx));
                         }))
                         .item(PopupMenuItem::new("Open note").icon(icons::menu_icon("file-text")).on_click(move |_, _, cx| {
                             let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n3.path.clone())));

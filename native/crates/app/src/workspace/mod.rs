@@ -1152,18 +1152,20 @@ impl PaneWorkspace {
         self.open_note(path, None, LinkOptions { keep, ..LinkOptions::default() }, None, false, window, cx);
     }
 
-    /// Opens a web address: in the most recently viewed browser pane, or a
-    /// new one beside the origin's group.
+    /// The most recently viewed browser pane.
+    fn recent_browser_pane(&self) -> Option<String> {
+        self.ordered_panes().into_iter().filter(|id| self.layout.panels[id].kind == "browser").max_by_key(|id| self.recency.rank(id))
+    }
+
+    /// Opens a web address from a link (notes, PDFs, books, feeds, chat): a
+    /// new tab in the most recently viewed browser pane's group, or a new
+    /// browser pane beside the origin's group. It never replaces an open
+    /// page (it did until October 20, 2026).
     pub fn open_url(&mut self, url: &str, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let browsers: Vec<String> = self.ordered_panes().into_iter().filter(|id| self.layout.panels[id].kind == "browser").collect();
-        if let Some(id) = browsers.iter().max_by_key(|id| self.recency.rank(id)).cloned() {
-            if !self.contents.contains_key(&id) {
-                self.mount(&id, window, cx);
-            }
-            if let Some(PaneContent::Browser(browser)) = self.contents.get(&id) {
-                browser.read(cx).navigate(url);
-            }
-            self.activate(&id, false, window, cx);
+        if let Some(group) = self.recent_browser_pane().and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone())) {
+            self.show_group(&group, cx);
+            self.add(PaneDescriptor::browser(url), Some(&group), None, false, window, cx);
+            self.persist();
             return;
         }
         let origin = from.and_then(|id| self.layout.group_of(id)).map(|g| g.id.clone()).or_else(|| self.active_group());

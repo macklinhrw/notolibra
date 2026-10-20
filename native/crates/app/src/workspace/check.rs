@@ -1045,6 +1045,17 @@ async fn web_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         (shown == Some(practice.clone()), browser)
     });
     check.ok("a web link opens a split and its note's group keeps the tab", state == (true, true), format!("{state:?}"));
+    // A second link opens a tab beside the first page, which keeps its own.
+    run.act(cx, |ws, window, cx| ws.open_url("data:text/html,<p>Second</p>", Some(&practice), window, cx));
+    run.settle(60, cx).await;
+    let tabs = run.read(cx, |ws, _| {
+        let browsers: Vec<String> = ws.ordered_panes().into_iter().filter(|id| ws.layout.panels[id].kind == "browser").collect();
+        let groups: std::collections::BTreeSet<String> = browsers.iter().filter_map(|id| ws.layout.group_of(id).map(|g| g.id.clone())).collect();
+        let first = ws.pane_showing_for_test("file:///tmp/notolibra-missing/REFRESHERS.md").is_some();
+        let second = ws.active_pane().is_some_and(|id| ws.layout.panels[&id].resource.as_deref() == Some("data:text/html,<p>Second</p>"));
+        (browsers.len(), groups.len(), first, second)
+    });
+    check.ok("a second web link opens a new tab beside the first page", tabs == (2, 1, true, true), format!("{tabs:?}"));
 }
 
 /// A new page stays hidden over the theme's surface until it has painted

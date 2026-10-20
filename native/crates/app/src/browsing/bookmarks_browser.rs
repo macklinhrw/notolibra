@@ -12,9 +12,8 @@
 //!   page is the pane's state (`page`). Newer and Older at the foot, and
 //!   ← → while the pane has focus.
 //! - **Rows:** the page's icon, the note's name and address, and its folder.
-//!   A click opens the page in the recent browser pane (⌘-click: a new tab),
-//!   recorded as a bookmark visit; the context menu opens the page, a new
-//!   tab, the note, or the bookmark editor.
+//!   A click opens the page in a new tab, recorded as a bookmark visit; the
+//!   context menu opens the page, the note, or the bookmark editor.
 //! - It reads the in-memory index and follows its revision, as Web
 //!   bookmarks does; file times and icons are read off the UI thread.
 
@@ -209,9 +208,9 @@ impl BookmarksBrowser {
         self.show_page(self.page + 1, cx);
     }
 
-    fn open(&mut self, index: usize, new_tab: bool, cx: &mut Context<Self>) {
+    fn open(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(entry) = self.entries.get(index) {
-            cx.emit(BrowsingEvent::Open { url: entry.note.url.clone(), transition: Transition::Bookmark, new_tab });
+            cx.emit(BrowsingEvent::Open { url: entry.note.url.clone(), transition: Transition::Bookmark });
         }
     }
 
@@ -238,7 +237,7 @@ impl BookmarksBrowser {
     /// A bookmark's click, by name, for verification runs.
     pub fn open_for_test(&mut self, title: &str, cx: &mut Context<Self>) {
         if let Some(index) = self.entries.iter().position(|e| e.note.title == title) {
-            self.open(index, false, cx);
+            self.open(index, cx);
         }
     }
 
@@ -287,7 +286,7 @@ impl BookmarksBrowser {
                 {
                     return;
                 }
-                this.open(entry_index, event.modifiers().secondary(), cx);
+                this.open(entry_index, cx);
             }))
             .child(icon)
             .child(
@@ -322,13 +321,10 @@ impl BookmarksBrowser {
                 )
             })
             .context_menu(move |menu, _, _| {
-                let (open, new_tab, open_note) = (entity.clone(), entity.clone(), entity.clone());
+                let (open, open_note) = (entity.clone(), entity.clone());
                 let (n1, n2) = (menu_note.clone(), menu_note.clone());
                 menu.item(PopupMenuItem::new("Open page").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
-                    let _ = open.update(cx, |this, cx| this.open(entry_index, false, cx));
-                }))
-                .item(PopupMenuItem::new("Open in new tab").icon(icons::menu_icon("plus")).on_click(move |_, _, cx| {
-                    let _ = new_tab.update(cx, |this, cx| this.open(entry_index, true, cx));
+                    let _ = open.update(cx, |this, cx| this.open(entry_index, cx));
                 }))
                 .item(PopupMenuItem::new("Open note").icon(icons::menu_icon("file-text")).on_click(move |_, _, cx| {
                     let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n1.path.clone())));

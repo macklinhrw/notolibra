@@ -51,8 +51,8 @@ actions!(browsing, [ShowHistory, ShowBookmarks, BookmarkPage, ImportBrowserData,
 /// `ToolEvent::State`, which saves their pane state).
 #[derive(Clone, Debug)]
 pub enum BrowsingEvent {
-    /// Opens an address in the recent browser pane, or a new tab.
-    Open { url: String, transition: Transition, new_tab: bool },
+    /// Opens an address in a new tab.
+    Open { url: String, transition: Transition },
     /// Opens a note (a bookmark's), by vault-relative path.
     OpenNote(String),
 }

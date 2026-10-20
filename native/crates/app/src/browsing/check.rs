@@ -567,11 +567,15 @@ async fn history_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("a deleted entry leaves History", urls.is_empty() && super::store().place(&b).ok().flatten().is_none(), format!("{urls:?}"));
     let _ = run.window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.search_for_test("", window, cx)));
     run.until(3_000, cx, |_, cx| cx.update(|cx| view.read(cx).urls_for_test().len() >= 3)).await;
-    // A click opens the page (here a page that isn't showing).
+    // A click opens the page (here a page that isn't showing) in a new tab,
+    // leaving the page that was showing.
     let c = page_url("c.html");
+    let tabs = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| ws.browser_tabs_for_test());
+    let before = tabs(run, cx);
     cx.update(|cx| view.update(cx, |view, cx| view.open_for_test(&c, cx)));
     let opened = run.loaded(&c, cx).await;
-    check.ok("a click in History opens the page", opened, format!("{:?}", run.page(cx)));
+    let after = tabs(run, cx);
+    check.ok("a click in History opens the page in a new tab", opened && after == before + 1, format!("{:?}; {before} tabs, then {after}", run.page(cx)));
     // Clear everything.
     super::submit(|store| {
         let _ = store.clear_history();

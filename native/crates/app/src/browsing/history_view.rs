@@ -5,8 +5,7 @@
 //! - A search field filters by words in the address or title (100 ms after
 //!   typing stops); the query is the pane's state.
 //! - Rows show the page's icon, title, address and time. A click opens the
-//!   page in the recent browser pane, ⌘-click in a new tab; the context
-//!   menu also deletes the page or forgets its whole site.
+//!   page in a new tab; the context menu also deletes the page or forgets its whole site.
 //! - Clear history… (and History → Clear Recent History…) removes the last
 //!   hour, today or everything.
 //! - Pages load 300 at a time as the list scrolls; queries run off the UI
@@ -173,9 +172,9 @@ impl HistoryView {
         self.rows = rows;
     }
 
-    fn open(&mut self, index: usize, new_tab: bool, cx: &mut Context<Self>) {
+    fn open(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(entry) = self.entries.get(index) {
-            cx.emit(BrowsingEvent::Open { url: entry.url.clone(), transition: Transition::Link, new_tab });
+            cx.emit(BrowsingEvent::Open { url: entry.url.clone(), transition: Transition::Link });
         }
     }
 
@@ -199,7 +198,7 @@ impl HistoryView {
     /// A row's click, for verification runs.
     pub fn open_for_test(&mut self, url: &str, cx: &mut Context<Self>) {
         if let Some(index) = self.entries.iter().position(|e| e.url == url) {
-            self.open(index, false, cx);
+            self.open(index, cx);
         }
     }
 
@@ -246,7 +245,7 @@ impl HistoryView {
                         {
                             return;
                         }
-                        this.open(entry_index, event.modifiers().secondary(), cx);
+                        this.open(entry_index, cx);
                     }))
                     .child(icon)
                     .child(
@@ -268,14 +267,11 @@ impl HistoryView {
                     )
                     .child(div().flex_none().text_size(px(12.)).text_color(pal.muted).group_hover(group, move |s| s.text_color(hover_text)).child(entry.last_visit.map(time_of_day).unwrap_or_default()))
                     .context_menu(move |menu, _, _| {
-                        let (open, new_tab) = (entity.clone(), entity.clone());
+                        let open = entity.clone();
                         let (delete_url, forget_host) = (url.clone(), host.clone());
                         let menu = menu
                             .item(PopupMenuItem::new("Open").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
-                                let _ = open.update(cx, |this, cx| this.open(entry_index, false, cx));
-                            }))
-                            .item(PopupMenuItem::new("Open in new tab").icon(icons::menu_icon("plus")).on_click(move |_, _, cx| {
-                                let _ = new_tab.update(cx, |this, cx| this.open(entry_index, true, cx));
+                                let _ = open.update(cx, |this, cx| this.open(entry_index, cx));
                             }))
                             .separator()
                             .item(PopupMenuItem::new("Delete page").icon(icons::menu_icon("trash")).on_click(move |_, _, _| {

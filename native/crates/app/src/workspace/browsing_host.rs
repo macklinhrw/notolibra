@@ -52,7 +52,7 @@ impl PaneWorkspace {
 
     fn browsing_event(&mut self, pane: &str, event: &BrowsingEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            BrowsingEvent::Open { url, transition, new_tab } => self.open_web(url, *transition, *new_tab, Some(pane), window, cx),
+            BrowsingEvent::Open { url, transition } => self.open_web(url, *transition, Some(pane), window, cx),
             BrowsingEvent::OpenNote(path) => {
                 let path = self.vault.join(path);
                 self.open_file(&path, true, window, cx);
@@ -60,27 +60,12 @@ impl PaneWorkspace {
         }
     }
 
-    /// Opens an address from History, Web bookmarks or the menus: in the
-    /// most recently viewed browser pane, or (`new_tab`) a new tab beside
-    /// it. The visit is recorded as `transition`.
-    pub fn open_web(&mut self, url: &str, transition: Transition, new_tab: bool, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens an address from History or the bookmark applets in a new tab,
+    /// as `open_url` does (they replaced the recent page until October 20,
+    /// 2026). The visit is recorded as `transition`.
+    pub fn open_web(&mut self, url: &str, transition: Transition, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         browsing::announce(url, transition);
-        if !new_tab {
-            self.open_url(url, from, window, cx);
-            return;
-        }
-        let browser_group = self
-            .ordered_panes()
-            .into_iter()
-            .filter(|id| self.layout.panels[id].kind == "browser")
-            .max_by_key(|id| self.recency.rank(id))
-            .and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone()));
-        let group = browser_group.or_else(|| self.document_group(from)).or_else(|| self.active_group());
-        if let Some(group) = &group {
-            self.show_group(group, cx);
-        }
-        self.add(PaneDescriptor::browser(url), group.as_deref(), None, false, window, cx);
-        self.persist();
+        self.open_url(url, from, window, cx);
     }
 
     /// A page `opener` opened in a new tab (`BrowserPaneEvent::OpenTab`):
@@ -123,6 +108,11 @@ impl PaneWorkspace {
     /// The browser tab opened at `url` (for checks).
     pub fn pane_showing_for_test(&self, url: &str) -> Option<String> {
         self.ordered_panes().into_iter().find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
+    }
+
+    /// The number of browser tabs (for checks).
+    pub fn browser_tabs_for_test(&self) -> usize {
+        self.ordered_panes().into_iter().filter(|id| self.layout.panels[id].kind == "browser").count()
     }
 
     /// The most recently viewed browser pane's view.
