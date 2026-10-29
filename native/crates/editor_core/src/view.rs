@@ -59,6 +59,8 @@ pub struct FocusTarget {
 /// A collapsed fold (`folding.ts` region whose anchor is collapsed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoldRegion {
+    /// The heading start or list item's marker that names the fold.
+    pub anchor: usize,
     pub from: usize,
     pub to: usize,
 }

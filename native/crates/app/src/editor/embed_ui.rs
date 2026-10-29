@@ -202,7 +202,7 @@ impl NoteEditor {
         self.embed_boxes().into_iter().find(|b| b.source.start == from)
     }
 
-    fn embed_under(&self, position: Point<Pixels>) -> Option<EmbedBox> {
+    pub(super) fn embed_under(&self, position: Point<Pixels>) -> Option<EmbedBox> {
         self.embed_boxes().into_iter().find(|b| b.host().contains(&position))
     }
 
@@ -519,6 +519,11 @@ impl NoteEditor {
     /// each drawn embed.
     pub fn embeds_for_test(&self) -> Vec<(Range<u32>, Bounds<Pixels>, Option<Bounds<Pixels>>)> {
         self.embed_boxes().into_iter().map(|b| (b.source.clone(), b.bounds, b.target())).collect()
+    }
+
+    /// For verification runs: why each embed that couldn't load failed.
+    pub fn embed_failures_for_test(&self) -> Vec<String> {
+        self.media.failures_for_test()
     }
 
     /// For verification runs: the hovered embed's source start.

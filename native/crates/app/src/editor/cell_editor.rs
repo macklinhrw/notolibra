@@ -119,6 +119,19 @@ impl CellEditor {
         true
     }
 
+    /// The word at `offset` (or the single other character there), for a
+    /// double click.
+    pub fn word_at(&self, offset: usize) -> Range<usize> {
+        let offset = offset.min(self.value.len());
+        for (index, word) in self.value.split_word_bound_indices() {
+            if index <= offset && offset < index + word.len() {
+                return index..index + word.len();
+            }
+        }
+        // At the end: the word before.
+        self.value.split_word_bound_indices().last().filter(|(i, w)| i + w.len() == offset && w.chars().any(char::is_alphanumeric)).map_or(offset..offset, |(i, w)| i..i + w.len())
+    }
+
     pub fn select_all(&mut self) {
         self.anchor = 0;
         self.head = self.value.len();
@@ -151,5 +164,13 @@ mod tests {
         cell.select_all();
         cell.replace(None, "a\nb");
         assert_eq!(cell.value, "a b");
+    }
+
+    #[test]
+    fn words_for_double_clicks() {
+        let cell = CellEditor::new(0, 1, 0, "DOI 10.1201/b10274; ISBN".into(), None);
+        assert_eq!(&cell.value[cell.word_at(1)], "DOI");
+        assert_eq!(&cell.value[cell.word_at(20)], "ISBN");
+        assert_eq!(&cell.value[cell.word_at(24)], "ISBN");
     }
 }

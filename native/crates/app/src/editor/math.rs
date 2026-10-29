@@ -172,6 +172,17 @@ pub struct MathCache {
     errors: ErrorStyle,
 }
 
+thread_local! {
+    /// Formulas typeset outside a note's own lines: chat messages, and
+    /// table cells and callouts in notes and chat (`blocks::typeset`).
+    static SHARED: std::cell::RefCell<MathCache> = std::cell::RefCell::new(MathCache::new());
+}
+
+/// Runs `f` with the shared formula cache.
+pub fn with_shared<R>(f: impl FnOnce(&mut MathCache) -> R) -> R {
+    SHARED.with(|cache| f(&mut cache.borrow_mut()))
+}
+
 impl MathCache {
     pub fn new() -> Self {
         Self::default()

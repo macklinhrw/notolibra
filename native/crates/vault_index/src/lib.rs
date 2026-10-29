@@ -682,10 +682,8 @@ impl VaultIndex {
                 }
             }
         }
-        let mut ranking = note_model::completion::CompletionRanking::default();
-        for note in &notes {
-            ranking.created.insert(note.path.clone(), note.created_ms());
-        }
+        let created = notes.iter().map(|note| (note.path.clone(), note.created_ms())).collect::<HashMap<_, _>>();
+        let ranking = note_model::completion::CompletionRanking { created: Arc::new(created), ..Default::default() };
         let options: Vec<TagOption> = order.into_iter().filter_map(|key| options.remove(&key)).collect();
         // Unique: one note has the title, no other file is called just
         // that (it would occupy the name nearby), and the name has no `/`,

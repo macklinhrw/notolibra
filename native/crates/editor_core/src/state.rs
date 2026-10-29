@@ -575,7 +575,7 @@ impl EditorState {
         // MarkdownEditor.tsx registers tableBoundary before emptyListPaste.
         let mut tr = tr;
         if self.config.live {
-            tr = crate::lists::empty_list_paste(self, tr);
+            tr = crate::lists::bare_marker_paste(self, tr);
             tr = crate::table_boundary::table_boundary(self, tr);
         }
         // Filtered once; applying it must not filter again.

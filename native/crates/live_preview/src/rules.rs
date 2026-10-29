@@ -473,9 +473,16 @@ fn visit(
         b.replace(from, end, None, true);
     }
     if kind == ListItem {
-        list_item(b, node, base_depth, focus_anchor);
+        list_item(b, node, base_depth, focus_anchor, !input.reading);
     }
-    if kind == ListMark {
+    // A bare marker being written (`-` with nothing after it, not even
+    // the separator) stays a plain `-` where the bullet would be, so the
+    // space that follows visibly makes the bullet (Macklin, October 20,
+    // 2026: "the space should never feel eaten"). Anything else typed
+    // there gets the separator itself (`editor_core::lists`).
+    if kind == ListMark && !input.reading && bare_marker(b, to) {
+        b.protected.push((from, to));
+    } else if kind == ListMark {
         let (line_from, line_to, _) = b.lines.at(from);
         let style = b.line_styles.entry(line_from).or_default();
         if style.list.is_none() {
@@ -554,11 +561,18 @@ fn visit(
     false
 }
 
-fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<u32>) {
+/// Whether the list marker ending at `to` ends its line: no separator,
+/// no text.
+fn bare_marker(b: &Builder, to: u32) -> bool {
+    to == b.lines.at(to).1
+}
+
+fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<u32>, literal_bare: bool) {
     use NodeKind::*;
     let Some(marker) = node.child(ListMark) else {
         return;
     };
+    let bare = literal_bare && bare_marker(b, marker.to());
     let (first_from, first_to, _) = b.lines.at(marker.from());
     if !b.slice(first_from, marker.from()).chars().all(char::is_whitespace) {
         return;
@@ -567,7 +581,10 @@ fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<
     let depth = depth.saturating_sub(base_depth);
     let marker_text = b.slice(marker.from(), marker.to());
     let task = is_task_rest(b.slice(marker.to(), b.lines.at(marker.to()).1));
-    let width = if task {
+    let width = if bare {
+        // The plain marker text starts where the bullet would be.
+        0.
+    } else if task {
         24.
     } else {
         // In f64, as JavaScript computes it (3 * 9.6 + 4 is 32.8, not 32.800003).

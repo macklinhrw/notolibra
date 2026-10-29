@@ -346,27 +346,17 @@ impl Model {
     }
 
     /// Typed text (not IME composition): the math aids, then pairing and
-    /// list repair apply.
+    /// list repair apply (`input::type_text`).
     pub fn insert(&mut self, text: &str) -> bool {
-        if let Some(edit) = math::input(&self.state, &self.math, text) {
-            return self.apply_math(edit);
-        }
-        match input::insert_text(&self.state, text) {
-            Some(tr) => self.apply(tr),
-            None => false,
-        }
+        let main = self.state.selection().main();
+        self.insert_in_range(main.from as u32..main.to as u32, text)
     }
 
-    /// Typed text replacing a range the platform names.
+    /// Typed text replacing a range the platform names (the math aids only
+    /// when it is the selection).
     pub fn insert_in_range(&mut self, range: Range<u32>, text: &str) -> bool {
-        let main = self.state.selection().main();
-        if (range.start as usize, range.end as usize) == (main.from, main.to)
-            && let Some(edit) = math::input(&self.state, &self.math, text)
-        {
-            return self.apply_math(edit);
-        }
-        match input::insert_text_in_range(&self.state, range.start as usize, range.end as usize, text) {
-            Some(tr) => self.apply(tr),
+        match input::type_text(&self.state, range.start as usize, range.end as usize, text, &self.math) {
+            Some(edit) => self.apply_math(edit),
             None => false,
         }
     }
@@ -440,7 +430,15 @@ impl Model {
     }
 
     /// Runs a key command. Returns `(handled, document changed)`.
-    pub fn command(&mut self, command: EditorCommand, view: &dyn ViewHooks) -> (bool, bool) {
+    /// `collapsed` and `focus` are the view's folds and bullet focus, which
+    /// list commands consult (where Enter puts a new item, what Tab may move).
+    pub fn command(
+        &mut self,
+        command: EditorCommand,
+        view: &dyn ViewHooks,
+        collapsed: &[editor_core::view::FoldRegion],
+        focus: Option<editor_core::view::FocusTarget>,
+    ) -> (bool, bool) {
         // The math keymap and snippet fields come first (`Prec.highest`).
         let field = |forward: bool, model: &Model| {
             let snippet = model.snippet.as_ref()?;
@@ -473,7 +471,7 @@ impl Model {
         if let Some(edit) = key.and_then(|key| math::key(&self.state, &self.math, key)) {
             return (true, self.apply_math(edit));
         }
-        let ctx = CommandContext::with_view(view);
+        let ctx = CommandContext { view, focus, collapsed_folds: collapsed };
         match input::run_command(&self.state, command, &ctx) {
             Some(tr) => (true, self.apply(tr)),
             None => (false, false),

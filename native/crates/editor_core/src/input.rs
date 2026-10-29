@@ -2,8 +2,10 @@
 //! commands, each resolved through the same chain of handlers, in the same
 //! precedence, as the Electron editor's CodeMirror extensions:
 //!
-//! - typed text: `markdownPairing`'s input handler, then `emptyListInput`
-//!   (live editor), then the default insert;
+//! - typed text: `markdownPairing`'s input handler, then the default
+//!   insert; the note editor's [`type_text`] runs the math aids first, and
+//!   in the live editor puts a bare list marker's separator before them
+//!   all (`emptyListInput`, [`lists::separator_first`]);
 //! - keys: `markdownPairing`'s and the live list keymap (both
 //!   `Prec.highest`, pairing first), then `@codemirror/lang-markdown`'s
 //!   keymap (`Prec.high`), then `indentWithTab`, then `defaultKeymap` and
@@ -17,10 +19,36 @@ use crate::commands as cmd;
 use crate::history;
 use crate::lists;
 use crate::markup;
+use crate::math::{MathEdit, MathSettings};
 use crate::pairing::{apply_markdown_pair, pairing_command};
 use crate::selection::EditorSelection;
 use crate::state::{EditorState, Transaction};
 use crate::view::CommandContext;
+
+/// Text typed in the note editor at `from..to` (the selection, or a range
+/// the platform names, e.g. autocorrect): the math aids when it is the
+/// selection, else [`insert_text_in_range`]. In the live editor, text
+/// typed right after a bare list marker goes after its separator, as if
+/// the space had been typed, whatever aid handles it; one undo step.
+pub fn type_text(state: &EditorState, from: usize, to: usize, text: &str, math: &MathSettings) -> Option<MathEdit> {
+    if state.config().live
+        && let Some((separator, separated)) = lists::separator_first(state, from, to, text)
+    {
+        let edit = type_aids(&separated, from + 1, to + 1, text, math)?;
+        return Some(MathEdit { tr: separator.merge(edit.tr, true), snippet: edit.snippet });
+    }
+    type_aids(state, from, to, text, math)
+}
+
+fn type_aids(state: &EditorState, from: usize, to: usize, text: &str, math: &MathSettings) -> Option<MathEdit> {
+    let main = state.selection().main();
+    if (from, to) == (main.from, main.to)
+        && let Some(edit) = crate::math::input(state, math, text)
+    {
+        return Some(edit);
+    }
+    insert_text_in_range(state, from, to, text).map(|tr| MathEdit { tr, snippet: None })
+}
 
 /// Text typed outside IME composition, replacing the selection.
 pub fn insert_text(state: &EditorState, text: &str) -> Option<Transaction> {
@@ -39,6 +67,11 @@ pub fn insert_text_in_range(
     to: usize,
     text: &str,
 ) -> Option<Transaction> {
+    if state.config().live
+        && let Some((separator, separated)) = lists::separator_first(state, from, to, text)
+    {
+        return insert_text_in_range(&separated, from + 1, to + 1, text).map(|tr| separator.merge(tr, true));
+    }
     if state.read_only() || text.is_empty() && from == to {
         return None;
     }
@@ -52,11 +85,6 @@ pub fn insert_text_in_range(
         && to == main.to
         && text.chars().count() == 1
         && let Some(tr) = crate::close_brackets::insert_bracket(state, text)
-    {
-        return Some(tr);
-    }
-    if state.config().live
-        && let Some(tr) = lists::empty_list_input(state, from, to, text)
     {
         return Some(tr);
     }
@@ -255,7 +283,13 @@ pub fn run_command(
             .and_then(|key| pairing_command(state, key))
             .or_else(|| if live { list() } else { None })
     };
+    // Front matter is YAML: no Markdown list or markup editing there.
+    let yaml = markup::in_front_matter(state, state.selection().main().from);
     match command {
+        Enter if yaml => markup::yaml_enter(state),
+        ShiftEnter if yaml => markup::insert_newline_and_indent(state, false),
+        Tab if yaml => cmd::indent_more(state),
+        ShiftTab if yaml => cmd::indent_less(state),
         Enter => first(Some("\n"), &|| lists::continue_list(state, ctx))
             // lang-markdown's own Enter (in the source editor; in the live one
             // it declines whenever continueList's fallback did).
@@ -265,10 +299,10 @@ pub fn run_command(
             .or_else(|| markup::insert_newline_and_indent(state, false)),
         InsertBlankLine => markup::insert_newline_and_indent(state, true),
         Tab => {
-            first(None, &|| lists::indent_list(state, false)).or_else(|| cmd::indent_more(state))
+            first(None, &|| lists::indent_list(state, false, ctx)).or_else(|| cmd::indent_more(state))
         }
         ShiftTab => {
-            first(None, &|| lists::indent_list(state, true)).or_else(|| cmd::indent_less(state))
+            first(None, &|| lists::indent_list(state, true, ctx)).or_else(|| cmd::indent_less(state))
         }
         IndentMore => cmd::indent_more(state),
         IndentLess => cmd::indent_less(state),

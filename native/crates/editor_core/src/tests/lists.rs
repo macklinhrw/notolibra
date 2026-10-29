@@ -45,11 +45,11 @@ fn delete(state: &EditorState) -> Option<Transaction> {
 }
 
 fn indent(state: &EditorState) -> Option<Transaction> {
-    indent_list(state, false)
+    indent_list(state, false, &CommandContext::default())
 }
 
 fn outdent(state: &EditorState) -> Option<Transaction> {
-    indent_list(state, true)
+    indent_list(state, true, &CommandContext::default())
 }
 
 // describe('persistent live list markers')
@@ -60,12 +60,13 @@ fn preserves_children_when_enter_at_a_parent_ending_is_followed_by_deleting_the_
         let doc = format!(
             "- Root\n{indent}- Parent\n{indent}{indent}- Child\n{indent}{indent}{indent}- Grandchild\n{indent}- Peer\n"
         );
+        // Logseq: a parent's new item is its first child.
         let entered = command(&doc, enter, doc.find("Parent").unwrap() + "Parent".len());
         assert_eq!(
             entered.doc,
             doc.replacen(
-                &format!("{indent}- Peer"),
-                &format!("{indent}- \n{indent}- Peer"),
+                &format!("{indent}{indent}- Child"),
+                &format!("{indent}{indent}- \n{indent}{indent}- Child"),
                 1
             ),
             "{indent:?}"
@@ -204,8 +205,11 @@ fn preserves_tab_indentation_when_continuing_a_nested_item() {
     assert_eq!(result.cursor, "- Parent\n\t- First\n\t- ".len());
 }
 
+/// Logseq: Enter on an empty item with siblings after it opens another
+/// empty sibling; on an empty last child it outdents to just after its
+/// parent; at the top level it ends the list.
 #[test]
-fn promotes_an_empty_item_after_its_parent_subtree_without_breaking_following_siblings() {
+fn an_empty_item_opens_a_sibling_outdents_or_ends_the_list() {
     for indent in ["  ", "    ", "\t"] {
         let i2 = indent.repeat(2);
         let i3 = indent.repeat(3);
@@ -216,25 +220,17 @@ fn promotes_an_empty_item_after_its_parent_subtree_without_breaking_following_si
         let first = command(&doc, enter, cursor);
         assert_eq!(
             first.doc,
-            format!(
-                "- Root\n{indent}- Branch\n{i2}- Leaf\n{i2}- Following\n{i3}- Descendant\n{indent}- \n{indent}- Other\n- Last"
-            ),
+            doc.replacen(&format!("{i2}- \n"), &format!("{i2}- \n{i2}- \n"), 1),
             "{indent:?}"
         );
-        let second = command(&first.doc, enter, first.cursor);
-        assert_eq!(
-            second.doc,
-            format!(
-                "- Root\n{indent}- Branch\n{i2}- Leaf\n{i2}- Following\n{i3}- Descendant\n{indent}- Other\n- \n- Last"
-            ),
-            "{indent:?}"
-        );
-        let third = command(&second.doc, enter, second.cursor);
-        assert_eq!(
-            third.doc,
-            second.doc.replacen("- \n- Last", "\n\n- Last", 1),
-            "{indent:?}"
-        );
+        assert_eq!(first.cursor, cursor + i2.len() + 3, "{indent:?}");
+        let last = format!("- Root\n{indent}- Branch\n{i2}- Leaf\n{i2}- ");
+        let outdented = command(&last, enter, last.len());
+        assert_eq!(outdented.doc, format!("- Root\n{indent}- Branch\n{i2}- Leaf\n{indent}- "), "{indent:?}");
+        let again = command(&outdented.doc, enter, outdented.cursor);
+        assert_eq!(again.doc, format!("- Root\n{indent}- Branch\n{i2}- Leaf\n- "), "{indent:?}");
+        let ended = command(&again.doc, enter, again.cursor);
+        assert_eq!(ended.doc, format!("- Root\n{indent}- Branch\n{i2}- Leaf\n\n"), "{indent:?}");
     }
 }
 
@@ -328,8 +324,11 @@ fn nests_under_the_actual_content_column_of() {
     }
 }
 
+/// Logseq left-trims the text that moves to the new item
+/// (`compute-fst-snd-block-text`); the first item keeps its spacing.
 #[test]
-fn preserves_existing_text_spacing_when_splitting_in_the_middle() {
+fn trims_the_moved_text_when_splitting_in_the_middle() {
     let split = command("-  First remaining", enter, 8);
-    assert_eq!(split.doc, "-  First\n-   remaining");
+    assert_eq!(split.doc, "-  First\n- remaining");
+    assert_eq!(split.cursor, 11);
 }

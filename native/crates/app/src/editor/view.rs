@@ -217,6 +217,8 @@ pub enum EditorEvent {
     Changed,
     /// A rendered link or tag was clicked.
     OpenLink { target: String, new_tab: bool },
+    /// Reveal in Files or Finder, from a link's or embed's right-click menu.
+    RevealLink { target: String, place: crate::file_actions::RevealIn },
     /// An action failed; the pane shows why (`runtime.error`).
     Error(String),
     /// `/drawing` chose a new drawing for `from..to` (the command's text): the pane creates
@@ -265,6 +267,15 @@ struct Drag {
     moved: bool,
     /// Mod-click added this range beside the others; dragging moves only it.
     add: bool,
+    /// The selections as the press left them, which decide what live
+    /// preview reveals until the button is released: revealing what the
+    /// drag covers would move the text under the pointer, so the drag's
+    /// next position would cover something else (an image embed collapsing
+    /// to its one-line source and back flickered on every move; Macklin,
+    /// October 22, 2026).
+    reveal: Vec<Sel>,
+    /// The main selection's head then.
+    reveal_head: u32,
 }
 
 pub struct NoteEditor {
@@ -323,11 +334,18 @@ pub struct NoteEditor {
     /// Shared by every note pane on the vault (`note_pane::catalog`).
     wiki_files: std::sync::Arc<Vec<note_model::completion::WikiFile>>,
     tags: Vec<note_model::tags::TagOption>,
+    /// Notes' creation times and the workspace's open notes, ranking the
+    /// `[[` and `#` suggestions as `completionRanking` does.
+    created: std::sync::Arc<std::collections::HashMap<String, f64>>,
+    open_notes: crate::note_pane::OpenNotes,
     /// The table whose source the user asked to see (by clicking a cell),
     /// while the caret stays inside it (`revealTable`).
     revealed_table: Option<u32>,
     /// A table cell being edited in place.
     cell: Option<super::cell_editor::CellEditor>,
+    /// A drag selecting in the edited cell: what the press selected (a
+    /// caret, or a double click's word), kept while dragging.
+    cell_drag: Option<std::ops::Range<usize>>,
     /// Decorations of Markdown snippets (cells, callout bodies) by text.
     snippets: HashMap<String, Rc<Vec<LineDecorations>>>,
     /// Loaded media for embeds (`super::media`).
@@ -375,6 +393,9 @@ pub struct NoteEditor {
     menu_target: Option<note_model::focus::FocusTarget>,
     /// Where that right-click was, for verification runs.
     menu_point: Option<Point<Pixels>>,
+    /// The file link or embed that right-click was on, as a link target
+    /// (its menu's Reveal in Files and Reveal in Finder).
+    menu_link: Option<String>,
     /// The menu's block position and selection end (`menu.position`,
     /// `menu.selectionTo`): the selection when there is one, else the click.
     menu_position: Option<(usize, Option<usize>)>,
@@ -388,6 +409,8 @@ pub struct NoteEditor {
     typed: bool,
     /// Rendered formulas.
     math_cache: super::math::MathCache,
+    /// Rendered Mermaid diagrams.
+    diagrams: super::diagram::DiagramCache,
     /// `mathEditPreview`: the formula being edited, typeset after a 180 ms
     /// pause and shown above the caret until the next edit or move.
     math_preview: Option<std::sync::Arc<super::math::MathLayout>>,
@@ -471,12 +494,15 @@ impl NoteEditor {
             completion: None,
             revealed_table: None,
             cell: None,
+            cell_drag: None,
             snippets: HashMap::new(),
             media: Default::default(),
             completion_focus: false,
             dismissed: None,
             wiki_files: Default::default(),
             tags: Vec::new(),
+            created: Default::default(),
+            open_notes: Default::default(),
             fold_controls: HashMap::new(),
             token_cache: HashMap::new(),
             preloading: Default::default(),
@@ -495,6 +521,7 @@ impl NoteEditor {
             hovered_guide: None,
             menu_target: None,
             menu_point: None,
+            menu_link: None,
             menu_position: None,
             visible_levels: 2,
             slash: None,
@@ -508,6 +535,7 @@ impl NoteEditor {
             typed: false,
             brackets: Vec::new(),
             math_cache: super::math::MathCache::new(),
+            diagrams: Default::default(),
             math_preview: None,
             _math_preview_timer: None,
             math_preview_pending: None,
@@ -525,7 +553,7 @@ impl NoteEditor {
             was_focused: false,
         };
         editor.apply_settings(cx);
-        editor.math_cache.set_error_style(super::math::ErrorStyle { body_family: editor.theme.body_family.clone(), warning: crate::appearance::colors(cx)[note_model::palette::Var::Warning] });
+        editor.math_cache.set_error_style(super::math::ErrorStyle { body_family: editor.theme.body_family.clone(), warning: ::ui::colors(cx).warning });
         editor
     }
 
@@ -597,7 +625,7 @@ impl NoteEditor {
     fn appearance_changed(&mut self, cx: &mut Context<Self>) {
         let theme = Theme::current(cx);
         let (metrics, measure) = (self.metrics, self.measure);
-        self.math_cache.set_error_style(super::math::ErrorStyle { body_family: theme.body_family.clone(), warning: crate::appearance::colors(cx)[note_model::palette::Var::Warning] });
+        self.math_cache.set_error_style(super::math::ErrorStyle { body_family: theme.body_family.clone(), warning: ::ui::colors(cx).warning });
         self.theme = theme;
         self.apply_settings(cx);
         log::debug!("editor: appearance changed (font {:?} -> {:?}, measure {measure:?} -> {:?})", metrics.font_size, self.metrics.font_size, self.measure);
@@ -663,9 +691,16 @@ impl NoteEditor {
         self.wiki_files = files;
     }
 
-    /// The vault's tags with their counts, for `#` completion.
-    pub fn set_tags(&mut self, tags: Vec<note_model::tags::TagOption>) {
+    /// The vault's tags with their counts, for `#` completion, and its
+    /// notes' creation times, for ranking both pickers.
+    pub fn set_tags(&mut self, tags: Vec<note_model::tags::TagOption>, created: std::sync::Arc<std::collections::HashMap<String, f64>>) {
         self.tags = tags;
+        self.created = created;
+    }
+
+    /// The workspace's open notes, ranked first in both pickers.
+    pub fn set_open_notes(&mut self, open: crate::note_pane::OpenNotes) {
+        self.open_notes = open;
     }
 
     /// Opens, updates or closes completion for the caret, as the pickers'
@@ -685,6 +720,7 @@ impl NoteEditor {
             &self.tags,
             self.dismissed.as_deref(),
             self.completion.as_ref(),
+            || note_model::completion::CompletionRanking { open: self.open_notes.borrow().clone(), created: self.created.clone() },
         );
         if next.is_none() && self.completion.is_none() {
             // A finished or abandoned query forgets its dismissal.
@@ -1331,6 +1367,28 @@ impl NoteEditor {
         (link, self.cell.is_some())
     }
 
+    /// Window points at the start and end of a drawn table cell's text, and
+    /// the text; for verification runs.
+    pub fn table_cell_points_for_test(&self, row: usize, column: usize) -> Option<(Point<Pixels>, Point<Pixels>, String)> {
+        self.layouts.iter().enumerate().find_map(|(index, layout)| {
+            let cell = layout.block.as_ref()?.cells.iter().find(|c| c.row == row && c.column == column)?;
+            let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
+            let text = table.rows.get(row)?.get(column)?.0.clone();
+            let origin = point(self.text_origin.x, self.text_origin.y + self.tops[index]) + cell.text_origin;
+            let at = |offset: u32| {
+                let (r, x) = cell.layout.caret(offset);
+                let r = &cell.layout.rows[r];
+                origin + point(x, r.y + r.height / 2.)
+            };
+            Some((at(0) + point(px(1.), px(0.)), at(text.len() as u32), text))
+        })
+    }
+
+    /// The edited cell's selected text; for verification runs.
+    pub fn cell_selection_for_test(&self) -> Option<String> {
+        self.cell.as_ref().map(|c| c.selected_text().to_owned())
+    }
+
     /// A window point on the first callout's title row and the offset a
     /// click there should put the caret at; for verification runs.
     pub fn callout_title_for_test(&self) -> Option<(Point<Pixels>, u32)> {
@@ -1353,6 +1411,12 @@ impl NoteEditor {
         self.selection_changed(cx);
         window.focus(&self.focus_handle, cx);
         Some(changed)
+    }
+
+    /// Where the caret is drawn (window coordinates), for verification runs.
+    pub fn caret_x_for_test(&self) -> Option<f32> {
+        let head = self.model.main_selection().head;
+        self.caret_rect(head).map(|(origin, _)| f32::from(origin.x))
     }
 
     pub fn place_caret_for_test(&mut self, pos: u32, cx: &mut Context<Self>) {
@@ -1490,7 +1554,9 @@ impl NoteEditor {
             &PreviewInput { selection: &[], focused: false, base_depth: 0, focus_anchor: None, embeds: true, reading: false },
         );
         let lines = split_lines(text);
-        let result = Rc::new(layout::split_decorations(&decorations, &lines));
+        let mut split = layout::split_decorations(&decorations, &lines);
+        super::blocks::snippet_formulas(text, &tree, &lines, &mut split);
+        let result = Rc::new(split);
         if self.snippets.len() > 512 {
             self.snippets.clear();
         }
@@ -1520,6 +1586,20 @@ impl NoteEditor {
         let block = self.layouts.get(index)?.block.as_ref()?;
         let local = point(position.x - self.text_origin.x, y - self.tops[index]);
         block.link_at(local).map(str::to_owned)
+    }
+
+    /// The offset in a drawn (not edited) table cell's text under a window
+    /// point: the offset into the cell's Markdown, as the cell editor holds it.
+    fn block_cell_offset_at(&self, position: Point<Pixels>, row: usize, column: usize) -> Option<usize> {
+        let y = position.y - self.text_origin.y;
+        let index = self.tops.partition_point(|top| *top <= y).checked_sub(1)?;
+        let block = self.layouts.get(index)?.block.as_ref()?;
+        let local = point(position.x - self.text_origin.x, y - self.tops[index]);
+        let cell = block.cells.iter().find(|c| c.row == row && c.column == column)?;
+        let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
+        let shown = &table.rows.get(row)?.get(column)?.0;
+        let raw = self.cell.as_ref().map(|c| c.value.as_str())?;
+        Some(super::blocks::cell_source_offset(shown, raw, cell.offset_at(local) as usize))
     }
 
     /// The table that starts at `from`.
@@ -1642,7 +1722,7 @@ impl NoteEditor {
             Undo | Redo | UndoSelection | RedoSelection => {
                 // The table's history is the note's (`history` in TableEditor).
                 let hooks = Hooks { lines: &self.lines, layouts: &self.layouts, atomic: &self.atomic };
-                let (_, changed) = self.model.command(command, &hooks);
+                let (_, changed) = self.model.command(command, &hooks, &[], None);
                 self.reload_cell();
                 if changed {
                     self.changed(cx);
@@ -1664,20 +1744,37 @@ impl NoteEditor {
     /// The offset in the edited cell's text under a window point inside its
     /// box, if there is one.
     fn editing_cell_offset_at(&self, position: Point<Pixels>) -> Option<usize> {
+        self.editing_cell_offset(position, false)
+    }
+
+    /// [`Self::editing_cell_offset_at`], or with `clamp` the nearest offset
+    /// to a point outside the box too (a drag that leaves the cell).
+    fn editing_cell_offset(&self, position: Point<Pixels>, clamp: bool) -> Option<usize> {
         let cell = self.cell.as_ref()?;
         let index = self.lines.partition_point(|line| line.end < cell.table);
         let editing = self.layouts.get(index)?.block.as_ref()?.editing.as_ref()?;
         let block = point(self.text_origin.x, self.text_origin.y + self.tops[index]);
         let bounds = Bounds::new(block + editing.cell.origin, editing.cell.size);
-        if !bounds.contains(&position) {
+        if !clamp && !bounds.contains(&position) {
             return None;
         }
         let origin = block + editing.text_origin;
-        let mut offset = (editing.layout.source_at(position.x - origin.x, position.y - origin.y) as usize).min(cell.value.len());
+        let x = (position.x - origin.x).max(px(0.));
+        let y = (position.y - origin.y).max(px(0.)).min((editing.layout.height - px(1.)).max(px(0.)));
+        let mut offset = (editing.layout.source_at(x, y) as usize).min(cell.value.len());
         while !cell.value.is_char_boundary(offset) {
             offset -= 1;
         }
         Some(offset)
+    }
+
+    /// The edited cell's text and where it starts (window coordinates),
+    /// painted over its box and selection.
+    fn cell_text(&self) -> Option<(Point<Pixels>, Rc<LineLayout>)> {
+        let cell = self.cell.as_ref()?;
+        let index = self.lines.partition_point(|line| line.end < cell.table);
+        let editing = self.layouts.get(index)?.block.as_ref()?.editing.as_ref()?;
+        Some((point(self.text_origin.x, self.text_origin.y + self.tops[index]) + editing.text_origin, editing.layout.clone()))
     }
 
     /// The active cell's caret and selection, window coordinates.
@@ -1731,7 +1828,9 @@ impl NoteEditor {
     /// builds: a bullet's anchor, else the source position under the pointer.
     fn context_at(&mut self, position: Point<Pixels>) {
         self.menu_point = Some(position);
-        let at = match self.widget_at(position) {
+        let widget = self.widget_at(position);
+        self.menu_link = self.file_link_at(position, widget.as_ref().map(|(w, _)| w));
+        let at = match widget {
             Some((Widget::Bullet { position, .. }, line_start)) => (line_start + position) as usize,
             _ => self.source_at(position) as usize,
         };
@@ -1740,6 +1839,21 @@ impl NoteEditor {
         let sel = self.model.main_selection();
         self.menu_position = Some(if sel.is_empty() { (at, None) } else { (sel.from() as usize, Some(sel.to() as usize)) });
         self.context_embed(position);
+    }
+
+    /// The link or embed at `position` (in a table or callout too), as a
+    /// link target, unless it's a web address: what Reveal in Files and
+    /// Reveal in Finder show.
+    fn file_link_at(&self, position: Point<Pixels>, widget: Option<&Widget>) -> Option<String> {
+        let link = match widget {
+            Some(Widget::Link { target, tag: None, .. }) => Some(target.clone()),
+            _ => self.block_link_at(position).or_else(|| {
+                let embed = self.embed_under(position)?;
+                let spec = &embed.view.spec;
+                Some(if spec.wiki { format!("brain-note:{}", note_model::rename::encode_uri_component(&spec.target)) } else { spec.target.clone() })
+            }),
+        };
+        link.filter(|target| !target.is_empty() && !crate::file_actions::is_web_link(target))
     }
 
     /// `BlockRuntime.copy`: the block at `position` (or the outermost blocks
@@ -1813,10 +1927,10 @@ impl NoteEditor {
     /// the Fold submenu.
     fn context_menu(
         editor: Entity<NoteEditor>,
-        menu: gpui_kit::component::menu::PopupMenu,
+        menu: ::ui::menu::PopupMenu,
         window: &mut Window,
-        cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu {
+        cx: &mut Context<::ui::menu::PopupMenu>,
+    ) -> ::ui::menu::PopupMenu {
         use gpui_kit::component::{Icon, menu::PopupMenuItem};
         use note_model::{focus::FocusKind, folding as f};
         type Action = Box<dyn Fn(&mut NoteEditor, &mut Window, &mut Context<NoteEditor>)>;
@@ -1838,7 +1952,21 @@ impl NoteEditor {
         let scope = focused.as_ref().map(|t| t.scope());
         const DOWN_UP: Option<&str> = Some("icons/chevrons-down-up.svg");
         const UP_DOWN: Option<&str> = Some("icons/chevrons-up-down.svg");
-        let mut menu = menu;
+        // Add to chat (⌘L): the selection, or the note, as a chip in the
+        // current chat. The workspace answers the action from the editor.
+        let mut menu = menu.action_context(this.focus_handle.clone());
+        if !this.note_path().is_empty() {
+            let label = if this.model.main_selection().is_empty() { "Add note to chat" } else { "Add selection to chat" };
+            menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::chat::AddToChat)).separator();
+        }
+        // A file link's or embed's place in Files and Finder (as chat's file chips offer).
+        if let Some(link) = this.menu_link.clone().filter(|_| !this.note_path().is_empty()) {
+            let editor = editor.clone();
+            menu = crate::file_actions::reveal_rows(menu, move |place, _, cx| {
+                editor.update(cx, |_, cx| cx.emit(EditorEvent::RevealLink { target: link.clone(), place }));
+            })
+            .separator();
+        }
         // `menu.embed`: resize mode, and Reset size for a sized embed.
         if let Some(sized) = this.embed_menu() {
             menu = menu.item(item("Resize", false, Some("icons/scaling.svg"), Box::new(|editor, _, cx| editor.start_embed_resize(cx))));
@@ -2186,12 +2314,19 @@ impl NoteEditor {
     /// the keystroke that changed its line starts at the line's new place.
     fn popups(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let mut popups = Vec::new();
+        // The caret's line at `pos`, for a popup `gap` away from it, below or
+        // above (`popup_place`).
+        let line_at = |pos: u32, gap: f32| {
+            let (caret, height) = self.caret_rect(pos)?;
+            Some(super::popup_place::Anchor {
+                x: self.text_origin.x + caret.x,
+                top: self.text_origin.y + caret.y,
+                height,
+                gap: px(gap),
+            })
+        };
         popups.extend(self.completion.as_ref().and_then(|completion| {
-            let (caret, height) = self.caret_rect(completion.anchor as u32)?;
-            let position = point(
-                self.text_origin.x + caret.x,
-                self.text_origin.y + caret.y + height + px(6.),
-            );
+            let position = line_at(completion.anchor as u32, 6.)?;
             let editor = cx.entity();
             Some(super::completion::render(completion, crate::appearance::colors(cx), position, move |index, _window, cx| {
                 editor.update(cx, |editor, cx| editor.accept_completion(index, cx));
@@ -2204,26 +2339,23 @@ impl NoteEditor {
             Some(super::math_preview::render(layout, crate::appearance::colors(cx), at))
         }).map(IntoElement::into_any_element));
         popups.extend(self.math_completion.as_ref().and_then(|(completion, selected)| {
-            let (caret, height) = self.caret_rect(completion.from as u32)?;
-            let position = point(self.text_origin.x + caret.x, self.text_origin.y + caret.y + height + px(2.));
+            let position = line_at(completion.from as u32, 2.)?;
             let editor = cx.entity();
             Some(super::math_completion::render(completion, crate::appearance::colors(cx), *selected, self.theme.mono_family.clone(), position, move |index, _window, cx| {
                 editor.update(cx, |editor, cx| editor.accept_math_completion(index, cx));
             }))
         }).map(IntoElement::into_any_element));
         popups.extend(self.slash.as_ref().and_then(|menu| {
-            // Below the query's end, 5px down (`position`).
-            let (caret, height) = self.caret_rect(menu.to as u32)?;
-            let position = point(self.text_origin.x + caret.x, self.text_origin.y + caret.y + height + px(5.));
+            // Below the query's end, 5px down (`position`), or above.
+            let position = line_at(menu.to as u32, 5.)?;
             let editor = cx.entity();
             Some(super::slash_menu::render(menu, crate::appearance::colors(cx), position, move |index, _window, cx| {
                 editor.update(cx, |editor, cx| editor.accept_slash(index, cx));
             }))
         }).map(IntoElement::into_any_element));
         popups.extend(self.mention.as_ref().and_then(|menu| {
-            // Below the caret, 5px down (`position`).
-            let (caret, height) = self.caret_rect(self.model.main_selection().head)?;
-            let position = point(self.text_origin.x + caret.x, self.text_origin.y + caret.y + height + px(5.));
+            // Below the caret, 5px down (`position`), or above.
+            let position = line_at(self.model.main_selection().head, 5.)?;
             let editor = cx.entity();
             let mention = menu.mention.clone();
             Some(super::reminder_menu::render(menu, crate::appearance::colors(cx), position, move |window, cx| {
@@ -2300,19 +2432,36 @@ impl NoteEditor {
             .map(|w| (w, line_start))
     }
 
-    /// The tag under a window point, if any.
+    /// The tag under a window point, if any: the point must be on the
+    /// tag's drawn text (its pill), not just nearest to it. A click past
+    /// the end of a line ending in a tag snaps to the tag's end; it once
+    /// opened the tag from anywhere in the rest of the line (October 20,
+    /// 2026).
     fn tag_at(&self, position: Point<Pixels>) -> Option<String> {
         let pos = self.source_at(position);
         let index = self.line_index(pos);
         let start = self.lines.get(index)?.start;
-        self.line_decorations.get(index)?.marks.iter().find_map(|mark| match &mark.style {
+        let (from, to, name) = self.line_decorations.get(index)?.marks.iter().find_map(|mark| match &mark.style {
             live_preview::MarkStyle::Tag { name }
                 if start + mark.from <= pos && pos <= start + mark.to =>
             {
-                Some(name.clone())
+                Some((mark.from, mark.to, name.clone()))
             }
             _ => None,
-        })
+        })?;
+        let layout = self.layouts.get(index)?;
+        let local_y = position.y - self.text_origin.y - self.tops[index];
+        let x = position.x - self.text_origin.x;
+        let row = layout.rows.iter().position(|row| local_y >= row.y && local_y < row.y + row.height)?;
+        let (first_row, first_x) = layout.caret(from);
+        let (last_row, last_x) = layout.caret(to);
+        // The pill's 2px clearance on either side counts.
+        let slack = px(2.);
+        let inside = row >= first_row
+            && row <= last_row
+            && (row != first_row || x >= first_x - slack)
+            && (row != last_row || x <= last_x + slack);
+        inside.then_some(name)
     }
 
     // ----- Editing ----------------------------------------------------------
@@ -2343,6 +2492,14 @@ impl NoteEditor {
                 }
             });
         }));
+    }
+
+    /// Pasted text at the selection.
+    pub(super) fn insert_pasted(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.marked = None;
+        if self.model.paste(text) {
+            self.changed(cx);
+        }
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
@@ -2396,7 +2553,8 @@ impl NoteEditor {
             layouts: &self.layouts,
             atomic: &self.atomic,
         };
-        let (handled, changed) = self.model.command(command, &hooks);
+        let (collapsed, focus) = self.command_context();
+        let (handled, changed) = self.model.command(command, &hooks, &collapsed, focus);
         if changed {
             self.changed(cx);
         } else if handled {
@@ -2407,6 +2565,19 @@ impl NoteEditor {
             self._search_subscription = None;
             cx.notify();
         }
+    }
+
+    /// The collapsed folds and bullet focus, as list commands take them.
+    fn command_context(&self) -> (Vec<editor_core::view::FoldRegion>, Option<editor_core::view::FocusTarget>) {
+        let collapsed = self
+            .folds
+            .regions()
+            .iter()
+            .filter(|region| self.folds.is_collapsed(region.anchor))
+            .map(|region| editor_core::view::FoldRegion { anchor: region.anchor, from: region.from, to: region.to })
+            .collect();
+        let focus = self.focus.target().map(|target| editor_core::view::FocusTarget { anchor: target.anchor, to: target.to });
+        (collapsed, focus)
     }
 
     // ----- Cursor blink -------------------------------------------------------
@@ -2491,9 +2662,22 @@ impl NoteEditor {
         // A click in the box of the cell being edited (which can reach over
         // the next cells) puts its caret there.
         if let Some(offset) = self.editing_cell_offset_at(event.position) {
+            // A double click selects a word, a triple click the cell; a drag
+            // from there selects (`cell_drag`).
             if let Some(cell) = self.cell.as_mut() {
-                cell.anchor = offset;
-                cell.head = offset;
+                let pressed = match event.click_count {
+                    0 | 1 => offset..offset,
+                    2 => cell.word_at(offset),
+                    _ => 0..cell.value.len(),
+                };
+                if event.modifiers.shift && event.click_count <= 1 {
+                    cell.head = offset;
+                    self.cell_drag = Some(cell.anchor..cell.anchor);
+                } else {
+                    cell.anchor = pressed.start;
+                    cell.head = pressed.end;
+                    self.cell_drag = Some(pressed);
+                }
             }
             self.pause_blink(cx);
             cx.notify();
@@ -2515,7 +2699,20 @@ impl NoteEditor {
                     if self.cell.as_ref().is_some_and(|c| c.table == from && c.row == row && c.column == column) {
                         return;
                     }
+                    // Editing starts with the caret where the cell was
+                    // pressed, and a drag from there selects.
                     self.activate_cell(from, row, column, cx);
+                    if let Some(offset) = self.block_cell_offset_at(event.position, row, column)
+                        && let Some(cell) = self.cell.as_mut()
+                    {
+                        let mut offset = offset.min(cell.value.len());
+                        while !cell.value.is_char_boundary(offset) {
+                            offset -= 1;
+                        }
+                        cell.anchor = offset;
+                        cell.head = offset;
+                        self.cell_drag = Some(offset..offset);
+                    }
                 }
                 Target::AddRow | Target::AddColumn => {
                     self.cell = None;
@@ -2633,7 +2830,8 @@ impl NoteEditor {
             }
             if !event.modifiers.alt && let Some(tag) = self.tag_at(event.position) {
                 cx.emit(EditorEvent::OpenLink {
-                    target: format!("brain-page:{tag}"),
+                    // `pageLink(tag.name)`, as Electron's tag click follows it.
+                    target: note_model::rename::page_link(&tag),
                     new_tab: event.modifiers.platform,
                 });
                 return;
@@ -2668,11 +2866,42 @@ impl NoteEditor {
             unit,
             moved: false,
             add,
+            reveal: self.model.selections(),
+            reveal_head: self.model.main_selection().head,
         });
         self.selection_changed(cx);
     }
 
+    /// The selections live preview reveals around: during a pointer drag,
+    /// those the press left ([`Drag::reveal`]).
+    pub(super) fn reveal_selections(&self) -> Vec<Sel> {
+        match &self.drag {
+            Some(drag) => drag.reveal.clone(),
+            None => self.model.selections(),
+        }
+    }
+
+    /// The main selection's head for revealing ([`Self::reveal_selections`]).
+    pub(super) fn reveal_head(&self) -> u32 {
+        self.drag.as_ref().map_or_else(|| self.model.main_selection().head, |drag| drag.reveal_head)
+    }
+
     fn mouse_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if let Some(pressed) = self.cell_drag.clone() {
+            if let Some(offset) = self.editing_cell_offset(position, true)
+                && let Some(cell) = self.cell.as_mut()
+            {
+                let extent = if pressed.is_empty() { offset..offset } else { cell.word_at(offset) };
+                let (anchor, head) = if extent.start < pressed.start { (pressed.end, extent.start) } else { (pressed.start, extent.end.max(pressed.end)) };
+                if (cell.anchor, cell.head) != (anchor, head) {
+                    cell.anchor = anchor;
+                    cell.head = head;
+                    self.pause_blink(cx);
+                    cx.notify();
+                }
+            }
+            return;
+        }
         let Some(mut drag) = self.drag.clone() else { return };
         if !drag.moved {
             let dx = f32::from(position.x - drag.origin.x);
@@ -2714,6 +2943,17 @@ impl NoteEditor {
         cx.notify();
     }
 
+    /// The scrollbar's track: its inset from the top and its length. A
+    /// compact editor keeps it within its padding, clear of its host's
+    /// rounded corners (the chat composer's 16 px ones; the corner guard).
+    fn thumb_track(&self) -> (Pixels, Pixels) {
+        let (top, bottom) = match self.compact {
+            Some(c) => (px(c.top.max(2.)), px(c.bottom.max(2.))),
+            None => (px(2.), px(2.)),
+        };
+        (top, (self.bounds.size.height - top - bottom).max(px(0.)))
+    }
+
     /// The scrollbar thumb's bounds (window coordinates), when the note is
     /// taller than the pane: 8px wide, 2px from the right edge, at least
     /// 32px long.
@@ -2723,10 +2963,10 @@ impl NoteEditor {
         if content <= viewport || viewport <= px(0.) {
             return None;
         }
-        let track = viewport - px(4.);
-        let length = (track * (viewport / content)).max(px(32.));
+        let (inset_top, track) = self.thumb_track();
+        let length = (track * (viewport / content)).max(px(32.)).min(track);
         let max_scroll = content - viewport;
-        let top = self.bounds.top() + px(2.) + (track - length) * (self.scroll_y / max_scroll);
+        let top = self.bounds.top() + inset_top + (track - length) * (self.scroll_y / max_scroll);
         Some(Bounds::new(
             point(self.bounds.right() - px(10.), top),
             size(px(8.), length),
@@ -2738,7 +2978,7 @@ impl NoteEditor {
             return;
         };
         let viewport = self.bounds.size.height;
-        let travel = (viewport - px(4.) - thumb.size.height).max(px(1.));
+        let travel = (self.thumb_track().1 - thumb.size.height).max(px(1.));
         let max_scroll = self.content_height() - viewport;
         self.scroll_y = px(0.);
         self.scroll_by(start_scroll + (y - start_y) * (max_scroll / travel));
@@ -3297,11 +3537,15 @@ impl Render for NoteEditor {
                     }
                     return;
                 }
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    this.marked = None;
-                    if this.model.paste(&text) {
-                        this.changed(cx);
-                    }
+                let Some(item) = crate::app_clipboard::read(cx) else { return };
+                // Images with no text (a screenshot, a marked area) are saved as attachments.
+                let pasted = crate::app_clipboard::pasted(&item);
+                if pasted.text.is_empty() && !pasted.images.is_empty() {
+                    this.paste_images(pasted.images, cx);
+                    return;
+                }
+                if let Some(text) = item.text() {
+                    this.insert_pasted(&text, cx);
                 }
             }))
             .child(EditorElement { editor: cx.entity() })
@@ -3310,7 +3554,7 @@ impl Render for NoteEditor {
         let element = if source {
             root.into_any_element()
         } else {
-            use gpui_kit::component::menu::ContextMenuExt as _;
+            use ::ui::menu::ContextMenuExt as _;
             root.context_menu(move |menu, window, cx| NoteEditor::context_menu(entity.clone(), menu, window, cx))
                 .into_any_element()
         };
@@ -3826,6 +4070,18 @@ impl Element for EditorElement {
             for (_, origin, layout) in &prepainted.lines {
                 paint_line_content(*origin, layout, &theme, window, cx);
             }
+            // The edited cell's box covers the note's selection: its own
+            // selection and text go over the box.
+            let cell_text = self.editor.read(cx).cell_text();
+            if let Some((origin, layout)) = cell_text {
+                for rect in &prepainted.selection {
+                    window.paint_quad(fill(*rect, theme.selection));
+                }
+                paint_line_content(origin, &layout, &theme, window, cx);
+                if !prepainted.selection.is_empty() {
+                    paint_selected_text(origin, &layout, &prepainted.selection, theme.selection_text, window, cx);
+                }
+            }
             // `::selection { color: var(--selection-text, var(--text)) }`.
             if !prepainted.selection.is_empty() {
                 for (_, origin, layout) in &prepainted.lines {
@@ -3910,7 +4166,11 @@ impl Element for EditorElement {
             move |_: &MouseUpEvent, phase, _window, cx| {
                 if phase == DispatchPhase::Capture {
                     editor.update(cx, |editor, cx| {
-                        editor.drag = None;
+                        // What the selection covers is revealed now.
+                        if editor.drag.take().is_some() {
+                            cx.notify();
+                        }
+                        editor.cell_drag = None;
                         editor.thumb_drag = None;
                         editor.embed_mouse_up(cx);
                     });

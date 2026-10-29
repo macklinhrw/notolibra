@@ -570,6 +570,48 @@ fn indent_string(state: &EditorState, mut cols: usize) -> String {
     result
 }
 
+/// Whether `at` is in the note's front matter (YAML, not Markdown): after
+/// the opening `---` and before the end of the closing one.
+pub fn in_front_matter(state: &EditorState, at: usize) -> bool {
+    crate::pairing::front_matter_len(state.text()).is_some_and(|len| at >= 4 && at < len)
+}
+
+/// Enter in front matter: a new line at the line's indentation, with
+/// `- ` again after a YAML list item; Enter on an empty item clears it,
+/// ending the list. Markdown's list continuation read a YAML list and the
+/// keys after it as one list item and moved them into the new item
+/// (Macklin, October 25, 2026: "pressing enter caused the next section to
+/// go under the bullet i just created").
+pub fn yaml_enter(state: &EditorState) -> Option<Transaction> {
+    if state.read_only() {
+        return None;
+    }
+    let tr = state.change_by_range(|state, range| {
+        let line = state.line_at(range.from);
+        let text = state.line_text(line);
+        let indent = leading_space(text);
+        let rest = &text[indent..];
+        let item = rest.starts_with("- ") || rest.trim_end() == "-";
+        if item && range.is_empty() && rest.trim_end() == "-" {
+            return RangeChange {
+                changes: state.changes([ChangeSpec::replace(line.from, line.to, "")]),
+                range: EditorSelection::cursor(line.from, 0),
+                effects: vec![],
+            };
+        }
+        let mut insert = format!("\n{}", &text[..indent]);
+        if item && range.from >= line.from + indent + 2 {
+            insert.push_str("- ");
+        }
+        RangeChange {
+            changes: state.changes([ChangeSpec::replace(range.from, range.to, insert.as_str())]),
+            range: EditorSelection::cursor(range.from + insert.len(), 0),
+            effects: vec![],
+        }
+    });
+    Some(tr.scroll().user_event("input"))
+}
+
 /// Port of `newlineAndIndent(atEof)` (`insertNewlineAndIndent`, and
 /// `insertBlankLine` with `at_eof`): a line break that keeps the line's
 /// indentation, since Markdown's indentation service returns `null`. HTML

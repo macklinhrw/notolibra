@@ -21,7 +21,7 @@ fn ranking() -> CompletionRanking {
             ("Rank oldest.md".to_string(), 2.0),
             ("Rank middle.md".to_string(), 3.0),
             ("Rank newest.md".to_string(), 4.0),
-        ]),
+        ]).into(),
     }
 }
 
@@ -124,7 +124,7 @@ fn sorts_missing_invalid_creation_dates_last_with_deterministic_ties() {
             ("B.md".to_string(), f64::NAN),
             ("C.md".to_string(), f64::INFINITY),
             ("D.md".to_string(), 5.0),
-        ]),
+        ]).into(),
     };
     let files = wiki_files(&["C.md", "B.md", "A.md", "D.md"]);
     let paths: Vec<&str> = match_wiki_files(&files, "", Some(&context))

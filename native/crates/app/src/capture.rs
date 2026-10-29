@@ -473,6 +473,163 @@ pub async fn editor_test(
         return;
     }
     #[cfg(target_os = "macos")]
+    if std::env::var_os("NOTOLIBRA_EDITOR_LIST_KEYS").is_some() {
+        // Bullets typed through real key events: the bare-marker separator
+        // and Logseq's Enter, Tab and Shift-Tab (editor_core's
+        // tests/bare_marker.rs and tests/outliner.rs have the rules).
+        // Each case: a document with `‸` for the caret, a fold to collapse
+        // first, the keys, and the text expected (`‸` for the caret), or
+        // with `~` a fragment the text must contain.
+        let w = ns_window as *mut _;
+        const SHIFT: usize = mac::SHIFT;
+        let big = format!("# Note\n\nSome text here.\n\n- one\n- two‸\n    - nested\n\nAfter.\n{}", "Paragraph line.\n\n".repeat(200));
+        let (dash, space, enter, tab, bracket) = ((27u16, "-", 0usize), (49, " ", 0), (36, "\r", 0), (48, "\t", 0), (33, "[", 0));
+        let shift_tab = (48u16, "\t", SHIFT);
+        let letter = |c: &'static str| (match c { "a" => 0u16, "b" => 11, _ => 8 }, c, 0usize);
+        let cases: Vec<(&str, String, Option<&str>, Vec<(u16, &str, usize)>, String)> = vec![
+            ("dash a", "‸".into(), None, vec![dash, letter("a")], "- a‸".into()),
+            ("dash space a", "‸".into(), None, vec![dash, space, letter("a")], "- a‸".into()),
+            ("dash [[", "‸".into(), None, vec![dash, bracket, bracket], "- [[‸]]".into()),
+            ("dash space [[", "‸".into(), None, vec![dash, space, bracket, bracket], "- [[‸]]".into()),
+            ("dash backtick", "‸".into(), None, vec![dash, (50, "`", 0)], "- `‸`".into()),
+            ("leaf: enter b", "- a‸\n- c".into(), None, vec![enter, letter("b")], "- a\n- b‸\n- c".into()),
+            ("parent: enter b is its first child", "- a‸\n  - c".into(), None, vec![enter, letter("b")], "- a\n  - b‸\n  - c".into()),
+            ("collapsed parent: enter b after its subtree", "- a‸\n  - c\n- d".into(), Some("a"), vec![enter, letter("b")], "- a\n  - c\n- b‸\n- d".into()),
+            ("split in a parent", "- ab‸c\n  - d".into(), None, vec![enter], "- ab\n  - ‸c\n  - d".into()),
+            ("start of text: item above", "- ‸ab".into(), None, vec![enter], "- \n- ‸ab".into()),
+            ("empty last child: enter outdents", "- a\n  - ‸".into(), None, vec![enter], "- a\n- ‸".into()),
+            ("empty child with siblings: new sibling", "- a\n  - ‸\n  - c".into(), None, vec![enter], "- a\n  - \n  - ‸\n  - c".into()),
+            ("empty top level: ends the list", "- a\n- ‸".into(), None, vec![enter], "- a\n\n‸".into()),
+            ("tab: last child of the item above", "- a\n  - x\n- b‸".into(), None, vec![tab], "- a\n  - x\n  - b‸".into()),
+            ("tab: first item stays", "- a‸\n- b".into(), None, vec![tab], "- a‸\n- b".into()),
+            ("tab into a collapsed item unfolds it", "- a\n  - x\n- b‸".into(), Some("a"), vec![tab, letter("c")], "- a\n  - x\n  - bc‸".into()),
+            ("shift-tab: following siblings become children", "- p\n  - a‸\n  - b".into(), None, vec![shift_tab], "- p\n- a‸\n  - b".into()),
+            ("enter then tab then shift-tab", "- a‸".into(), None, vec![enter, tab, letter("b"), enter, shift_tab, letter("c")], "- a\n  - b\n- c‸".into()),
+            ("numbers: enter renumbers", "1. a‸\n2. c".into(), None, vec![enter, letter("b")], "1. a\n2. b‸\n3. c".into()),
+            ("long note: parent's first child", big.clone(), None, vec![enter, letter("b")], "~- two\n    - b\n    - nested\n".into()),
+        ];
+        let (mut passed, mut failed) = (0, Vec::new());
+        for (label, doc, fold, keys, expected) in cases {
+            let caret = doc.find('‸').unwrap_or(doc.len());
+            let doc = doc.replace('‸', "");
+            cx.update(|cx| editor.update(cx, |editor, cx| editor.set_text(doc.clone(), cx)));
+            mac::draw_frame(w);
+            cx.update(|cx| editor.update(cx, |editor, cx| editor.select_for_test(caret as u32, caret as u32, cx)));
+            mac::draw_frame(w);
+            if let Some(fold) = fold {
+                let folded = cx.update(|cx| editor.update(cx, |editor, cx| editor.fold_for_test(fold, cx)));
+                mac::draw_frame(w);
+                if !folded {
+                    failed.push(format!("{label}: no fold {fold:?}"));
+                    continue;
+                }
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.select_for_test(caret as u32, caret as u32, cx)));
+                mac::draw_frame(w);
+            }
+            for (code, text, modifiers) in keys {
+                mac::post_key_with(w, code, text, modifiers);
+                mac::draw_frame(w);
+            }
+            timer(30).await;
+            let (mut text, head) = cx.update(|cx| {
+                let editor = editor.read(cx);
+                (editor.text().to_owned(), editor.selection().head as usize)
+            });
+            let mut ok = match expected.strip_prefix('~') {
+                Some(fragment) => text.contains(fragment),
+                None => {
+                    text.insert(head.min(text.len()), '‸');
+                    text == expected
+                }
+            };
+            if label.contains("unfolds") {
+                ok &= cx.update(|cx| editor.read(cx).collapsed_for_test("a")) == Some(false);
+            } else if let Some(fold) = fold {
+                ok &= cx.update(|cx| editor.read(cx).collapsed_for_test(fold)) == Some(true);
+            }
+            if ok {
+                passed += 1;
+                log::info!("list keys: PASS {label}");
+            } else {
+                let shown: String = text.chars().take(120).collect();
+                log::error!("list keys: FAIL {label}: {shown:?}, expected {expected:?}");
+                failed.push(label.to_string());
+            }
+        }
+        // A space after a bare `-` visibly makes the bullet: the `-` shows
+        // as itself, and the space moves the caret to the bullet's text.
+        cx.update(|cx| editor.update(cx, |editor, cx| editor.set_text(String::new(), cx)));
+        mac::draw_frame(w);
+        let mut xs = Vec::new();
+        for (code, text, modifiers) in [dash, space, letter("a")] {
+            mac::post_key_with(w, code, text, modifiers);
+            mac::draw_frame(w);
+            xs.push(cx.update(|cx| editor.read(cx).caret_x_for_test()).unwrap_or(0.));
+            if std::env::var_os("NOTOLIBRA_EDITOR_LIST_SHOTS").is_some() {
+                for _ in 0..3 {
+                    timer(200).await;
+                    cx.update(|cx| editor.update(cx, |_, cx| cx.notify()));
+                    mac::draw_frame(w);
+                }
+                let _ = mac::save_window_png(w, &path.with_extension(format!("{}.png", xs.len())));
+            }
+        }
+        let text = cx.update(|cx| editor.read(cx).text().to_owned());
+        mac::draw_frame(w);
+        if text == "- a" && xs[1] > xs[0] + 4. && xs[2] > xs[1] {
+            passed += 1;
+            log::info!("list keys: PASS the space after a bare dash moves the caret ({xs:?})");
+        } else {
+            log::error!("list keys: FAIL the space after a bare dash: {text:?}, caret x {xs:?}");
+            failed.push("space after a bare dash".into());
+        }
+        // The `[[` picker never covers the line being typed: below it near
+        // the top, above it at the bottom of the window.
+        if std::env::var_os("NOTOLIBRA_EDITOR_LIST_SHOTS").is_some() {
+            let long: String = (1..=80).map(|n| format!("- line {n}\n")).collect::<String>() + "- ";
+            for (name, doc, scroll) in [("popup-bottom", long.clone(), 100000.), ("popup-top", "- ".to_owned(), 0.)] {
+                cx.update(|cx| editor.update(cx, |editor, cx| editor.set_text(doc.clone(), cx)));
+                mac::draw_frame(w);
+                cx.update(|cx| editor.update(cx, |editor, cx| {
+                    editor.select_for_test(doc.len() as u32, doc.len() as u32, cx);
+                    editor.scroll_to_for_test(gpui::px(scroll), cx);
+                }));
+                for (code, text, modifiers) in [bracket, bracket, letter("a")] {
+                    mac::post_key_with(w, code, text, modifiers);
+                    mac::draw_frame(w);
+                }
+                for _ in 0..3 {
+                    timer(200).await;
+                    cx.update(|cx| editor.update(cx, |_, cx| cx.notify()));
+                    mac::draw_frame(w);
+                }
+                let _ = mac::save_window_png(w, &path.with_extension(format!("{name}.png")));
+            }
+        }
+        // Bullet focus: Enter in a focused leaf opens its first child, inside
+        // the focused branch.
+        cx.update(|cx| editor.update(cx, |editor, cx| editor.set_text("- a\n- b".into(), cx)));
+        mac::draw_frame(w);
+        let focused = cx.update(|cx| editor.update(cx, |editor, cx| editor.focus_for_test("a", cx)));
+        mac::draw_frame(w);
+        cx.update(|cx| editor.update(cx, |editor, cx| editor.select_for_test(3, 3, cx)));
+        mac::draw_frame(w);
+        for (code, text, modifiers) in [enter, letter("c")] {
+            mac::post_key_with(w, code, text, modifiers);
+            mac::draw_frame(w);
+        }
+        let text = cx.update(|cx| editor.read(cx).text().to_owned());
+        if focused && text == "- a\n  - c\n- b" {
+            passed += 1;
+            log::info!("list keys: PASS focused leaf: enter opens its first child");
+        } else {
+            log::error!("list keys: FAIL focused leaf: focused {focused}, {text:?}");
+            failed.push("focused leaf".into());
+        }
+        log::info!("list keys: {passed} passed, {} failed {failed:?}", failed.len());
+        return;
+    }
+    #[cfg(target_os = "macos")]
     if std::env::var_os("NOTOLIBRA_EDITOR_VIEW").is_some() {
         // Just show the note, unfocused (as a reference picture), in the view
         // `NOTOLIBRA_EDITOR_MODE` names (live, reading or source).
@@ -972,6 +1129,52 @@ pub async fn editor_test(
             }
             let (_, editing) = cx.update(|cx| editor.read(cx).table_link_for_test());
             log::info!("editor: table link: clicked {target:?}; opened {:?}; editing a cell: {editing}", opened.borrow());
+            return;
+        }
+        // `NOTOLIBRA_EDITOR_CELL_SELECT=1`: in the first table, a drag across
+        // a body cell's text selects it, and a double click selects a word.
+        if std::env::var_os("NOTOLIBRA_EDITOR_CELL_SELECT").is_some() {
+            let frames = || async {
+                for _ in 0..3 {
+                    mac::draw_frame(ns_window);
+                    timer(30).await;
+                }
+            };
+            let Some((from, to, text)) = cx.update(|cx| editor.read(cx).table_cell_points_for_test(1, 0)) else {
+                log::error!("editor: cell select: FAIL no table cell on screen");
+                return;
+            };
+            let f = |p: Point<Pixels>| (f64::from(f32::from(p.x)), f64::from(f32::from(p.y)));
+            let ((x0, y0), (x1, y1)) = (f(from), f(to));
+            mac::send_mouse(ns_window, mac::MouseKind::Down, x0, y0);
+            frames().await;
+            for step in 1..=4 {
+                let t = f64::from(step) / 4.;
+                mac::send_mouse(ns_window, mac::MouseKind::Dragged, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                frames().await;
+            }
+            mac::send_mouse(ns_window, mac::MouseKind::Up, x1, y1);
+            frames().await;
+            let selected = cx.update(|cx| editor.read(cx).cell_selection_for_test());
+            let verdict = if selected.as_deref() == Some(text.as_str()) { "PASS" } else { "FAIL" };
+            log::info!("editor: cell select: {verdict} a drag across a cell selects its text: {selected:?} (wanted {text:?})");
+            let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-cell-select.png"));
+            // A double click on the second body row's first word.
+            let Some((from, _, text)) = cx.update(|cx| editor.read(cx).table_cell_points_for_test(2, 0)) else {
+                log::error!("editor: cell select: FAIL no second body row");
+                return;
+            };
+            let word = text.split_whitespace().next().unwrap_or("").to_owned();
+            let (x, y) = f(from + point(px(3.), px(0.)));
+            for clicks in 1..=2 {
+                mac::send_mouse_clicks(ns_window, mac::MouseKind::Down, x, y, 0, clicks);
+                frames().await;
+                mac::send_mouse_clicks(ns_window, mac::MouseKind::Up, x, y, 0, clicks);
+                frames().await;
+            }
+            let selected = cx.update(|cx| editor.read(cx).cell_selection_for_test());
+            let verdict = if selected.as_deref() == Some(word.as_str()) { "PASS" } else { "FAIL" };
+            log::info!("editor: cell select: {verdict} a double click in a cell selects its word: {selected:?} (wanted {word:?})");
             return;
         }
         // `NOTOLIBRA_EDITOR_CALLOUT=1`: a click on the first callout's title

@@ -331,10 +331,10 @@ fn typing_groups_into_undo_steps_and_pairing_isolates() {
 fn list_enter_is_its_own_undo_step() {
     let (mut state, _clock) = clocked("- a‸\n  - child");
     key(&mut state, K::Enter);
-    assert_eq!(show(&state), "- a\n  - child\n- ‸");
+    assert_eq!(show(&state), "- a\n  - ‸\n  - child");
     typed(&mut state, "b");
     key(&mut state, K::Undo);
-    assert_eq!(show(&state), "- a\n  - child\n- ‸");
+    assert_eq!(show(&state), "- a\n  - ‸\n  - child");
     key(&mut state, K::Undo);
     assert_eq!(show(&state), "- a‸\n  - child");
 }
@@ -374,17 +374,20 @@ fn ime_composition_is_one_undo_step_without_pairing() {
     assert_eq!(show(&state), "ab‸");
 }
 
+/// Logseq: in a focused (zoomed) item, Enter keeps the new item in its
+/// branch, as its first child, even when the item has no children yet.
 #[test]
-fn enter_after_a_focused_parent_clears_focus() {
-    let mut state = live("- a‸\n  - child");
-    let ctx = CommandContext {
-        focus: Some(FocusTarget { anchor: 0, to: 13 }),
-        ..CommandContext::default()
-    };
-    let tr = run_command(&state, K::Enter, &ctx).unwrap();
-    assert!(tr.effects.contains(&crate::Effect::ClearFocus));
-    state.apply(tr);
-    assert_eq!(show(&state), "- a\n  - child\n- ‸");
+fn enter_in_a_focused_item_stays_in_its_branch() {
+    for (doc, expected) in [("- a‸\n  - child", "- a\n  - ‸\n  - child"), ("- a‸\n- b", "- a\n  - ‸\n- b")] {
+        let mut state = live(doc);
+        let ctx = CommandContext {
+            focus: Some(FocusTarget { anchor: 0, to: 3 }),
+            ..CommandContext::default()
+        };
+        let tr = run_command(&state, K::Enter, &ctx).unwrap();
+        state.apply(tr);
+        assert_eq!(show(&state), expected);
+    }
 }
 
 #[test]
@@ -460,4 +463,30 @@ fn platform_replacements_outside_the_selection_map_the_cursor() {
         s, 0, 3, "the"
     )));
     assert_eq!(show(&state), "the cat‸");
+}
+
+/// Enter in front matter edits YAML: the keys after a tag list stay where
+/// they are, in the source editor and the live one (Macklin, October 25,
+/// 2026: "pressing enter caused the next section to go under the bullet i
+/// just created").
+#[test]
+fn enter_in_front_matter_continues_the_yaml_list() {
+    let doc = "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note‸\naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n";
+    for mut state in [source(doc), live(doc)] {
+        assert!(key(&mut state, K::Enter));
+        assert_eq!(state.text(), "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - \naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n");
+        typed(&mut state, "teaching");
+        // Enter on the next, empty item clears it: the list ends.
+        assert!(key(&mut state, K::Enter));
+        assert!(key(&mut state, K::Enter));
+        assert_eq!(state.text(), "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - teaching\n\naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n");
+    }
+    // A key keeps its indentation; Tab indents rather than nesting a list.
+    let mut state = source("---\nmeta:\n  name: x‸\n---\n");
+    assert!(key(&mut state, K::Enter));
+    assert_eq!(state.text(), "---\nmeta:\n  name: x\n  \n---\n");
+    // After the front matter, Markdown lists continue as before.
+    let mut state = live("---\na: 1\n---\n- item‸\n");
+    assert!(key(&mut state, K::Enter));
+    assert_eq!(state.text(), "---\na: 1\n---\n- item\n- \n");
 }

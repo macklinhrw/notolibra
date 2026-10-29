@@ -57,7 +57,7 @@ impl BlockSpec {
                     *source = moved(*source);
                 }
             }
-            BlockKind::Math { caret, .. } => *caret = moved(*caret),
+            BlockKind::Math { caret, .. } | BlockKind::Diagram { caret, .. } => *caret = moved(*caret),
         }
     }
 }
@@ -70,6 +70,10 @@ pub enum BlockKind {
     /// surrounding text size, and where a click puts the caret (after the
     /// opening delimiter).
     Math { layout: std::sync::Arc<super::math::MathLayout>, text_size: Pixels, caret: u32 },
+    /// A fenced `mermaid` block's diagram (`super::diagram`): the image, its
+    /// size in points, and where a click puts the caret (the definition's
+    /// first line).
+    Diagram { image: std::sync::Arc<gpui::RenderImage>, natural: (f32, f32), caret: u32 },
 }
 
 /// The cell being edited in place: its text and selection.
@@ -157,6 +161,11 @@ pub enum Item {
         path: &'static str,
         color: Hsla,
     },
+    /// A raster image (a diagram) filling `bounds`.
+    Image {
+        bounds: Bounds<Pixels>,
+        image: std::sync::Arc<gpui::RenderImage>,
+    },
     /// A formula, painted with its baseline-left at `origin`.
     Math {
         origin: Point<Pixels>,
@@ -175,9 +184,47 @@ pub struct BlockLayout {
     /// click follows them rather than editing the cell, as `TableEditor`'s
     /// mousedown leaves `a` alone.
     pub links: Vec<(Bounds<Pixels>, String)>,
+    /// Table cells' drawn text (block-relative), so a press or drag inside
+    /// a cell can find the character under it (selecting and copying).
+    pub cells: Vec<CellText>,
+}
+
+/// A table cell's drawn text: its cell, where the text starts, and its
+/// layout (offsets into the cell's shown text, `TableSpec::rows`).
+#[derive(Clone, Debug)]
+pub struct CellText {
+    pub row: usize,
+    pub column: usize,
+    pub cell: Bounds<Pixels>,
+    pub text_origin: Point<Pixels>,
+    pub layout: Rc<LineLayout>,
+}
+
+impl CellText {
+    /// The offset in the cell's shown text under `point` (block-relative),
+    /// clamped into the cell.
+    pub fn offset_at(&self, point: Point<Pixels>) -> u32 {
+        let local = point - self.text_origin;
+        let x = local.x.max(px(0.));
+        let y = local.y.max(px(0.)).min((self.layout.height - px(1.)).max(px(0.)));
+        self.layout.source_at(x, y)
+    }
 }
 
 impl BlockLayout {
+    /// The table cell nearest `point` (block-relative): the one under it,
+    /// or in its row (or the nearest row) the nearest by column.
+    pub fn cell_near(&self, point: Point<Pixels>) -> Option<&CellText> {
+        if let Some(cell) = self.cells.iter().find(|c| c.cell.contains(&point)) {
+            return Some(cell);
+        }
+        let distance = |lo: Pixels, hi: Pixels, v: Pixels| if v < lo { lo - v } else if v > hi { v - hi } else { px(0.) };
+        self.cells.iter().min_by(|a, b| {
+            let key = |c: &CellText| (distance(c.cell.top(), c.cell.bottom(), point.y), distance(c.cell.left(), c.cell.right(), point.x));
+            key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
+        })
+    }
+
     /// The link under `point` (block-relative), if any.
     pub fn link_at(&self, point: Point<Pixels>) -> Option<&str> {
         self.links.iter().find(|(bounds, _)| bounds.contains(&point)).map(|(_, target)| target.as_str())
@@ -190,6 +237,32 @@ impl BlockLayout {
             .find(|(bounds, _)| bounds.contains(&point))
             .map(|(_, target)| *target)
     }
+}
+
+/// Where `shown` offset `offset` of a table cell falls in its source
+/// `raw` (which starts at the cell): a shown `|` is `\|` there.
+pub fn cell_source_offset(shown: &str, raw: &str, offset: usize) -> usize {
+    let mut at = 0;
+    for (index, c) in shown.char_indices() {
+        if index >= offset {
+            break;
+        }
+        at += if c == '|' && raw.get(at..).is_some_and(|r| r.starts_with("\\|")) { 2 } else { c.len_utf8() };
+    }
+    at.min(raw.len())
+}
+
+/// The inverse of [`cell_source_offset`]: the shown offset of source
+/// offset `source` (within the cell), clamped to the shown text.
+pub fn cell_shown_offset(shown: &str, raw: &str, source: usize) -> usize {
+    let mut at = 0;
+    for (index, c) in shown.char_indices() {
+        if at >= source {
+            return index;
+        }
+        at += if c == '|' && raw.get(at..).is_some_and(|r| r.starts_with("\\|")) { 2 } else { c.len_utf8() };
+    }
+    shown.len()
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
@@ -230,6 +303,50 @@ pub fn callout_look(style: &str, kind: &str) -> ((u8, u8, u8), &'static str) {
     (rgb, icon)
 }
 
+/// Formulas in a snippet (a table cell, a callout's title or body) as
+/// replacements on their lines, as `NoteEditor::apply_math` makes them on a
+/// note's own lines; [`typeset`] lays them out with the block. A `$$` block
+/// or a formula across lines stays source.
+pub fn snippet_formulas(text: &str, tree: &markdown::Tree, lines: &[std::ops::Range<u32>], split: &mut [LineDecorations]) {
+    for region in live_preview::math_regions(text, tree) {
+        let first = lines.partition_point(|line| line.end < region.from);
+        let (Some(line), Some(decorations)) = (lines.get(first), split.get_mut(first)) else { continue };
+        if region.block || region.to > line.end {
+            continue;
+        }
+        let (from, to) = (region.from - line.start, region.to - line.start);
+        decorations.replacements.retain(|r| r.to <= from || r.from >= to);
+        decorations.marks.retain(|m| m.to <= from || m.from >= to);
+        let at = decorations.replacements.partition_point(|r| r.from < from);
+        let widget = live_preview::Widget::Math { source: region.source, display: region.display };
+        decorations.replacements.insert(at, live_preview::Replacement { from, to, widget: Some(widget) });
+    }
+}
+
+/// `decorations` with their formulas ([`snippet_formulas`]) laid out for
+/// text of `text_size` in `color` (`.note-math .katex { font-size: 1.1em }`
+/// of the cell's or callout's text, in its colour).
+fn typeset(decorations: &LineDecorations, text_size: Pixels, color: Hsla, theme: &Theme, window: &mut Window) -> LineDecorations {
+    let mut decorations = decorations.clone();
+    let formulas: Vec<(u32, &str, bool)> = decorations
+        .replacements
+        .iter()
+        .filter_map(|r| match &r.widget {
+            Some(live_preview::Widget::Math { source, display }) => Some((r.from, source.as_str(), *display)),
+            _ => None,
+        })
+        .collect();
+    if formulas.is_empty() {
+        return decorations;
+    }
+    let math = super::math::with_shared(|cache| {
+        cache.set_error_style(super::math::ErrorStyle { body_family: theme.body_family.clone(), ..Default::default() });
+        formulas.into_iter().map(|(from, source, display)| (from, cache.layout(source, display, text_size, color, window))).collect()
+    });
+    decorations.math = math;
+    decorations
+}
+
 /// Lays out a block `width` wide.
 pub fn layout_block(
     spec: &BlockSpec,
@@ -251,6 +368,23 @@ pub fn layout_block(
                 targets: vec![(Bounds::new(point(px(0.), px(0.)), size(width, height)), Target::Source(*caret))],
                 editing: None,
                 links: Vec::new(),
+                cells: Vec::new(),
+            }
+        }
+        BlockKind::Diagram { image, natural, caret } => {
+            // Centred, at its own size or narrowed to the column.
+            let margin = px(super::diagram::MARGIN);
+            let scale = (f32::from(width) / natural.0).min(1.);
+            let shown = size(px(natural.0 * scale), px(natural.1 * scale));
+            let origin = point((width - shown.width) / 2., margin);
+            let height = shown.height + margin * 2.;
+            BlockLayout {
+                height,
+                items: vec![Item::Image { bounds: Bounds::new(origin, shown), image: image.clone() }],
+                targets: vec![(Bounds::new(origin, shown), Target::Source(*caret))],
+                editing: None,
+                links: Vec::new(),
+                cells: Vec::new(),
             }
         }
     }
@@ -271,9 +405,14 @@ fn layout_table(
         line_height: metrics.font_size * 0.95 * 1.5,
         ..metrics
     };
-    let columns = table.align.len().max(table.rows.iter().map(Vec::len).max().unwrap_or(0));
+    let rows: Vec<Vec<(String, LineDecorations)>> = table
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|(text, decorations)| (text.clone(), typeset(decorations, cell_metrics.font_size, theme.text, theme, window))).collect())
+        .collect();
+    let columns = table.align.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
     if columns == 0 {
-        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new() };
+        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new() };
     }
     // Natural column widths: the widest cell on one line, plus padding;
     // and minimum widths: the longest word, so short columns don't wrap
@@ -283,7 +422,7 @@ fn layout_table(
     let wide = px(100_000.);
     let mut natural = vec![px(48.); columns];
     let mut minimum = vec![px(48.); columns];
-    for (row_index, row) in table.rows.iter().enumerate() {
+    for (row_index, row) in rows.iter().enumerate() {
         for (column, (text, decorations)) in row.iter().enumerate() {
             // Measure as drawn: the header is semibold.
             let mut decorations = decorations.clone();
@@ -306,6 +445,12 @@ fn layout_table(
                 let word = layout::layout_line(word, &plain, wide, theme, cell_metrics, window);
                 let width = word.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
                 minimum[column] = minimum[column].max(width + px(24.) + px(1.));
+            }
+            // A formula doesn't break, so its column is at least as wide.
+            for fragment in line.rows.iter().flat_map(|r| r.fragments.iter()) {
+                if let layout::FragmentKind::Math(math) = &fragment.kind {
+                    minimum[column] = minimum[column].max(math.width + px(24.) + px(1.));
+                }
             }
         }
     }
@@ -361,10 +506,11 @@ fn layout_table(
     let mut targets = Vec::new();
     let mut active_cell = None;
     let mut links = Vec::new();
+    let mut cell_texts = Vec::new();
     let top = px(12.);
     let mut y = top;
     let table_width: Pixels = widths.iter().copied().fold(px(0.), |a, b| a + b);
-    for (row_index, row) in table.rows.iter().enumerate() {
+    for (row_index, row) in rows.iter().enumerate() {
         // Lay out the row's cells to find its height.
         let mut cells = Vec::with_capacity(columns);
         // Rows fit their text with 6px above and below (denser than the
@@ -446,6 +592,7 @@ fn layout_table(
             } else {
                 link_areas(&line, &decorations, text_origin, &mut links);
             }
+            cell_texts.push(CellText { row: row_index, column, cell, text_origin, layout: line.clone() });
             items.push(Item::Line {
                 origin: text_origin,
                 layout: line,
@@ -489,14 +636,14 @@ fn layout_table(
     }
     // The cell being edited, over the grid and the cells it reaches across.
     let editing = active_cell.map(|(cell, text_origin, layout, background)| {
+        // Its text is painted by the editor, over its selection.
         items.push(Item::Rect { bounds: cell, color: background, radius: px(0.) });
-        items.push(Item::Line { origin: text_origin, layout: layout.clone() });
         items.push(Item::Outline { bounds: cell, color: theme.link });
         EditingCell { cell, text_origin, layout }
     });
     if table.read_only {
         // `.chat-table`'s margin below.
-        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links };
+        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts };
     }
     // The tools under the grid (`.table-tools`: 12px, muted, 28px buttons
     // with 14px icons): Add row, Add column, Edit table source.
@@ -543,6 +690,7 @@ fn layout_table(
         targets,
         editing,
         links,
+        cells: cell_texts,
     }
 }
 
@@ -588,12 +736,13 @@ fn layout_callout(
         path: callout.icon,
         color,
     });
+    let title_decorations = typeset(&callout.title_decorations, metrics.font_size, color, theme, window);
     let title = Rc::new(layout::layout_line(
         &callout.title,
         &LineDecorations {
             strong: true,
             color: Some(color),
-            ..callout.title_decorations.clone()
+            ..title_decorations
         },
         inner_width - px(26.) - if callout.foldable { px(26.) } else { px(0.) },
         theme,
@@ -623,6 +772,7 @@ fn layout_callout(
     if !callout.collapsed && !callout.body.is_empty() {
         y += px(12.);
         for (text, decorations, source) in &callout.body {
+            let decorations = &typeset(decorations, metrics.font_size, theme.text, theme, window);
             let line = Rc::new(layout::layout_line(text, decorations, inner_width, theme, metrics, window));
             targets.push((
                 Bounds::new(point(panel_x, y), size(panel_width, line.height)),
@@ -650,6 +800,7 @@ fn layout_callout(
         targets,
         editing: None,
         links,
+        cells: Vec::new(),
     }
 }
 
@@ -687,6 +838,10 @@ pub fn paint_block(
                 super::view::paint_line_content(origin + *at, layout, theme, window, cx);
             }
             Item::Math { origin: at, layout } => super::math::paint(layout, origin + *at, window),
+            Item::Image { bounds, image } => {
+                let bounds = Bounds::new(origin + bounds.origin, bounds.size);
+                let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), image.clone(), 0, false);
+            }
             Item::Icon { bounds, path, color } => {
                 let _ = window.paint_svg(
                     Bounds::new(origin + bounds.origin, bounds.size),
@@ -698,5 +853,20 @@ pub fn paint_block(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cell_offsets_step_over_escaped_pipes() {
+        let (shown, raw) = ("a|b c", "a\\|b c | next");
+        assert_eq!(cell_source_offset(shown, raw, 1), 1);
+        assert_eq!(cell_source_offset(shown, raw, 2), 3);
+        assert_eq!(cell_source_offset(shown, raw, shown.len()), 6);
+        assert_eq!(cell_shown_offset(shown, raw, 3), 2);
+        assert_eq!(cell_shown_offset(shown, raw, 6), 5);
     }
 }

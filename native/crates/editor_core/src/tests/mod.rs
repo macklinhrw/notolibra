@@ -1,9 +1,11 @@
 //! Ported TypeScript tests (named after the originals) and editor-level
 //! tests of the input pipeline.
 
+mod bare_marker;
 mod editing;
 mod lists;
 mod markdown_pairs;
+mod outliner;
 mod table_boundary;
 
 use crate::{Config, EditorSelection, EditorState, Transaction};

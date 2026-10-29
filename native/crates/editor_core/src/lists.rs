@@ -1,6 +1,6 @@
 //! Port of `src/editor/list-commands.ts`: Markdown list editing for Enter,
 //! Shift-Enter, Tab, Shift-Tab, Backspace, Delete and Home, plus the repairs
-//! for typing or pasting at a bare list marker.
+//! for text put after a bare list marker.
 //!
 //! Bullet focus and folding are hooks: commands read
 //! [`CommandContext::focus`] and [`CommandContext::collapsed_folds`] and emit
@@ -12,7 +12,7 @@ use crate::change::{ChangeSet, ChangeSpec};
 use crate::doc::Line;
 use crate::markup::continue_markup;
 use crate::selection::EditorSelection;
-use crate::state::{EditorState, Effect, Isolate, Transaction};
+use crate::state::{EditorState, Isolate, Transaction};
 use crate::text::{
     blanks_end, checkbox_at, count_column, increment_first_number, increment_list_number, is_blank,
     js_space, leading_marker, trim, trim_end, uncheck_first_task,
@@ -164,125 +164,219 @@ pub fn markdown_enter(state: &EditorState) -> Option<Transaction> {
     Some(tr)
 }
 
-/// Port of `continueList` (Enter).
-pub fn continue_list(state: &EditorState, ctx: &CommandContext) -> Option<Transaction> {
-    let selection = state.selection();
-    if state.read_only() || selection.ranges().len() != 1 || !selection.main().is_empty() {
-        return None;
-    }
-    let position = selection.main().head();
-    let Some(item) = list_item(state, position) else {
-        return markdown_enter(state);
-    };
-    let line = state.line_at(position);
-    let line_text = state.line_text(line);
-    let item_text = state.line_text(item.line);
-    let Some(prefix_len) = item_prefix(item_text) else {
-        return markdown_enter(state);
-    };
-    let prefix = &item_text[..prefix_len];
-    let at_prefix_only = trim_end(line_text) == trim_end(prefix);
+/// A list item's child list (`BulletList` or `OrderedList`), if it has one.
+fn child_list<'t>(item: &ListItem<'t>) -> Option<Node<'t>> {
+    item.node.children().find(|node| matches!(node.kind(), NodeKind::BulletList | NodeKind::OrderedList))
+}
 
-    if let Some(first) = item.marker.next_sibling()
-        && first.next_sibling().is_some()
-        && position == to(first)
-        && !at_prefix_only
-    {
-        // Continue after the complete item, never between a parent and its children.
-        let end = state.line_at(to(item.node)).to;
-        let insert = format!("\n{}", next_prefix(prefix));
-        let focused = ctx
-            .focus
-            .is_some_and(|focus| focus.anchor == from(item.marker));
-        let tr = state
-            .update([ChangeSpec::insert(end, insert.as_str())])
-            .with_cursor(end + insert.len())
-            .with_effects(focused.then_some(Effect::ClearFocus))
-            .scroll()
-            .user_event("input")
-            .isolate(Isolate::Full);
-        return Some(tr);
-    }
+/// Where the item's own text ends: before its child list, without the
+/// newlines and blank lines in between.
+fn own_end(state: &EditorState, item: &ListItem<'_>, text_start: usize) -> usize {
+    let end = match child_list(item) {
+        Some(list) => state.line_at(from(list)).from,
+        None => to(item.node),
+    };
+    let end = end.max(text_start);
+    text_start + trim_end(state.slice(text_start, end)).len()
+}
 
-    if line.from == item.line.from
-        && at_prefix_only
-        && trim(state.slice_lenient(line.to, to(item.node))).is_empty()
+/// Whether the item's subtree is folded away.
+fn collapsed(ctx: &CommandContext, item: &ListItem<'_>) -> bool {
+    ctx.collapsed_folds.iter().any(|region| region.anchor == from(item.marker))
+}
+
+/// The line prefix of a fresh first child: the first child's own
+/// indentation and marker, or (with no children yet) the item's content
+/// column and its marker.
+fn child_prefix(state: &EditorState, item: &ListItem<'_>) -> String {
+    if let Some(first) = child_list(item).and_then(|list| list.child(NodeKind::ListItem))
+        && let Some(marker) = first.child(NodeKind::ListMark)
     {
-        let parent = item.node.parent().and_then(|list| list.parent());
-        let parent_marker = parent
-            .filter(|p| p.is(NodeKind::ListItem))
-            .and_then(|p| p.child(NodeKind::ListMark));
-        if let (Some(parent), Some(parent_marker)) = (parent, parent_marker) {
-            let parent_line = state.line_at(from(parent_marker));
-            let marker =
-                increment_first_number(state.slice(from(parent_marker), to(parent_marker)));
-            let next = format!(
-                "{}{marker} ",
-                state.slice(parent_line.from, from(parent_marker))
-            );
-            let end = state.line_at(to(parent)).to;
-            // Outdent after the whole parent branch. Leaving an empty ancestor
-            // above the remaining siblings reparents them or turns their
-            // indentation into code.
-            let moving = end > line.to;
-            let (changes, anchor) = if moving {
-                (
-                    vec![
-                        ChangeSpec::delete(line.from, line.to + 1),
-                        ChangeSpec::insert(end, format!("\n{next}")),
-                    ],
-                    end - (line.to + 1 - line.from) + 1 + next.len(),
-                )
-            } else {
-                (
-                    vec![ChangeSpec::replace(line.from, line.to, next.as_str())],
-                    line.from + next.len(),
-                )
-            };
-            let leave_focus = ctx
-                .focus
-                .is_some_and(|focus| end >= focus.to && from(parent_marker) <= focus.anchor);
-            let tr = state
-                .update(changes)
-                .with_cursor(anchor)
-                .scroll()
-                .user_event("input")
-                .isolate(Isolate::Full)
-                .with_effects(leave_focus.then_some(Effect::ClearFocus));
-            return Some(tr);
+        let line = state.line_at(from(marker));
+        return format!("{} ", state.slice(line.from, to(marker)));
+    }
+    let indent = list_content_indent(state, from(item.marker), to(item.marker)).max(0) as usize;
+    let own = state.slice(item.line.from, from(item.marker));
+    let marker = state.slice(from(item.marker), to(item.marker));
+    let marker = if marker.as_bytes()[0].is_ascii_digit() { "1." } else { marker };
+    format!("{own}{}{marker} ", " ".repeat(indent))
+}
+
+/// The number an ordered item's marker shows (`3` for `3.`).
+fn marker_number(state: &EditorState, marker: Node<'_>) -> Option<u64> {
+    let text = state.slice(from(marker), to(marker));
+    text[..text.len().saturating_sub(1)].parse().ok()
+}
+
+/// Renumbers ordered items from `first` on, so they count up from `next`
+/// after an item was inserted before them (CodeMirror's continuation does
+/// this too). Stops at the first item already numbered right.
+fn renumber_from(state: &EditorState, first: Option<Node<'_>>, mut next: u64) -> Vec<ChangeSpec> {
+    let mut changes = vec![];
+    let mut item = first;
+    while let Some(node) = item.filter(|n| n.is(NodeKind::ListItem)) {
+        let Some(marker) = node.child(NodeKind::ListMark) else { break };
+        let Some(number) = marker_number(state, marker) else { break };
+        if number == next {
+            break;
+        }
+        let delimiter = &state.slice(from(marker), to(marker))[number.to_string().len()..];
+        changes.push(ChangeSpec::replace(from(marker), to(marker), format!("{next}{delimiter}")));
+        next += 1;
+        item = node.next_sibling();
+    }
+    changes
+}
+
+/// Text moved into a new item: its continuation lines re-indented from the
+/// old item's content column to the new one's.
+fn reindent(text: &str, old_column: usize, new_column: usize) -> String {
+    let mut lines = text.split('\n');
+    let mut out = lines.next().unwrap_or("").to_owned();
+    for line in lines {
+        out.push('\n');
+        if !is_blank(line) {
+            let strip = blanks_end(line, 0).min(old_column);
+            out.push_str(&" ".repeat(new_column));
+            out.push_str(&line[strip..]);
         }
     }
+    out
+}
 
-    if line.from == item.line.from && at_prefix_only && from(item.marker) == line.from {
-        let insert =
-            if line.number > 1 && !trim(state.line_text(state.line(line.number - 1))).is_empty() {
-                "\n"
-            } else {
-                ""
-            };
-        let tr = state
-            .update([ChangeSpec::replace(line.from, line.to, insert)])
-            .with_cursor(line.from + insert.len())
-            .scroll()
-            .user_event("input");
-        return Some(tr);
+/// Enter in a list item, after Logseq's outliner (`keydown-new-block` and
+/// `insert-new-block!` in `frontend/handler/editor.cljs`, revision
+/// 50e184962fb5e28f20c0ec34013284ecd09db8db; behavior only, no code):
+///
+/// - The text after the caret (left-trimmed, as `compute-fst-snd-block-text`
+///   does; a selection is replaced) moves into a new item. An item with
+///   children that are showing gets it as its **first child**; a leaf, or
+///   an item whose children are folded away, gets it as the **next
+///   sibling** after its whole subtree. Children never change parent.
+/// - At the start of an item's text, an empty item opens **above** and the
+///   caret stays with the text.
+/// - An empty leaf: nested and the last child, it **outdents** (to just
+///   after its parent); nested with siblings after it, a new empty sibling
+///   opens below. A top-level empty item ends the list (in Logseq every
+///   line is a block; in a Markdown note Enter must still leave a list).
+/// - A focused item (bullet focus) keeps new items inside its branch: they
+///   become its first children, and it never outdents.
+///
+/// Tasks continue unchecked and numbers count up; extra spaces after a
+/// marker don't carry over.
+pub fn continue_list(state: &EditorState, ctx: &CommandContext) -> Option<Transaction> {
+    let selection = state.selection();
+    if state.read_only() || selection.ranges().len() != 1 {
+        return None;
     }
+    let main = selection.main();
+    let Some(item) = list_item(state, main.from) else {
+        return main.is_empty().then(|| markdown_enter(state)).flatten();
+    };
+    let item_text = state.line_text(item.line);
+    let Some(prefix_len) = item_prefix(item_text) else {
+        return main.is_empty().then(|| markdown_enter(state)).flatten();
+    };
+    let prefix = &item_text[..prefix_len];
+    let text_start = item.line.from + prefix_len;
+    let own_to = own_end(state, &item, text_start);
+    let (cut_from, cut_to) = (main.from.max(text_start), main.to.max(text_start));
+    // A selection reaching past the item's own text is left to the default.
+    if cut_to > own_to.max(text_start) && !is_blank(state.slice_lenient(own_to, cut_to)) {
+        return None;
+    }
+    let cut_to = cut_to.min(own_to.max(cut_from));
+    let before = state.slice(text_start, cut_from);
+    let after_raw = state.slice(cut_to, own_to.max(cut_to));
+    let after = after_raw.trim_start_matches(js_space);
+    let children = child_list(&item).is_some();
+    let focused = ctx.focus.is_some_and(|focus| focus.anchor == from(item.marker));
+    let parent = item.node.parent().and_then(|list| list.parent()).filter(|p| p.is(NodeKind::ListItem));
+    let parent_marker = parent.and_then(|p| p.child(NodeKind::ListMark));
+    let has_next = item.node.next_sibling().is_some_and(|n| n.is(NodeKind::ListItem));
+    let done = |tr: Transaction| Some(tr.scroll().user_event("input").isolate(Isolate::Full));
 
-    let tabbed_bullet = prefix[..blanks_end(prefix, 0)].contains('\t')
-        && matches!(
-            state.slice(from(item.marker), to(item.marker)),
-            "-" | "+" | "*"
+    // An empty leaf.
+    if is_blank(before) && is_blank(after) && !children && !focused {
+        let line_end = state.line_at(own_to.max(text_start)).to;
+        let outdent_allowed = parent_marker.is_some_and(|pm| !ctx.focus.is_some_and(|focus| focus.anchor == from(pm)));
+        if parent.is_some() && (has_next || !outdent_allowed) {
+            let insert = format!("\n{}", next_prefix(prefix));
+            let mut changes = vec![ChangeSpec::insert(line_end, insert.as_str())];
+            if let Some(number) = marker_number(state, item.marker) {
+                changes.extend(renumber_from(state, item.node.next_sibling(), number + 2));
+            }
+            return done(state.update(changes).with_cursor(line_end + insert.len()));
+        }
+        if let (Some(_), Some(parent_marker)) = (parent, parent_marker) {
+            // The last child: outdent in place, which puts it right after its parent.
+            let parent_line = state.line_at(from(parent_marker));
+            let marker = increment_first_number(state.slice(from(parent_marker), to(parent_marker)));
+            let next = format!("{}{marker} ", state.slice(parent_line.from, from(parent_marker)));
+            let line = item.line;
+            return done(state.update([ChangeSpec::replace(line.from, line_end.max(line.to), next.as_str())]).with_cursor(line.from + next.len()));
+        }
+        // A top-level empty item ends the list.
+        let line = item.line;
+        let insert = if line.number > 1 && !trim(state.line_text(state.line(line.number - 1))).is_empty() { "\n" } else { "" };
+        return Some(
+            state
+                .update([ChangeSpec::replace(line.from, line_end.max(line.to), insert)])
+                .with_cursor(line.from + insert.len())
+                .scroll()
+                .user_event("input"),
         );
-    if line.from != item.line.from || tabbed_bullet && !at_prefix_only {
-        let insert = format!("\n{}", next_prefix(prefix));
-        let tr = state
-            .update([ChangeSpec::insert(position, insert.as_str())])
-            .with_cursor(position + insert.len())
-            .scroll()
-            .user_event("input");
-        return Some(tr);
     }
-    markdown_enter(state)
+
+    // At the start of the text: an empty item above, the caret stays.
+    if is_blank(before) && !is_blank(after) && !focused {
+        // Its number is the item's own; the item keeps its text and spacing.
+        let above = format!("{} \n", trim_end(&uncheck_first_task(prefix)));
+        let mut changes = vec![ChangeSpec::insert(item.line.from, above.as_str())];
+        if cut_from < cut_to {
+            changes.push(ChangeSpec::delete(cut_from, cut_to));
+        }
+        if let Some(number) = marker_number(state, item.marker) {
+            changes.extend(renumber_from(state, Some(item.node), number + 1));
+        }
+        return done(state.update(changes).with_cursor(text_start + above.len()));
+    }
+
+    // Split: the rest of the text moves into the new item.
+    let old_column = text_start - item.line.from;
+    let first_child = focused || children && !collapsed(ctx, &item);
+    let (insert_at, new_prefix, trailing) = if first_child {
+        let new_prefix = child_prefix(state, &item);
+        match child_list(&item) {
+            Some(list) => (state.line_at(from(list)).from, new_prefix, true),
+            None => (own_to.max(cut_to), new_prefix, false),
+        }
+    } else {
+        (state.line_at(to(item.node).max(own_to)).to.max(own_to.max(cut_to)), next_prefix(prefix), false)
+    };
+    let moved = reindent(after, old_column, new_prefix.len());
+    let removed = own_to.max(cut_to) - cut_from;
+    let (text, caret) = if trailing {
+        (format!("{new_prefix}{moved}\n"), insert_at - removed + new_prefix.len())
+    } else {
+        (format!("\n{new_prefix}{moved}"), insert_at - removed + 1 + new_prefix.len())
+    };
+    let mut changes = if insert_at == own_to.max(cut_to) {
+        vec![ChangeSpec::replace(cut_from, insert_at, text.as_str())]
+    } else {
+        vec![ChangeSpec::delete(cut_from, own_to.max(cut_to)), ChangeSpec::insert(insert_at, text.as_str())]
+    };
+    // Ordered items after the new one count up past it.
+    let (following, number) = if first_child {
+        let first = child_list(&item).and_then(|list| list.child(NodeKind::ListItem));
+        (first, first.and_then(|f| f.child(NodeKind::ListMark)).and_then(|m| marker_number(state, m)).map(|n| n + 1))
+    } else {
+        (item.node.next_sibling(), marker_number(state, item.marker).map(|n| n + 2))
+    };
+    if let Some(number) = number {
+        changes.extend(renumber_from(state, following, number));
+    }
+    done(state.update(changes).with_cursor(caret))
 }
 
 /// Port of `listLineBreak` (Shift-Enter): a continuation line inside the
@@ -323,10 +417,24 @@ fn list_content_indent(state: &EditorState, marker_from: usize, marker_to: usize
         + if padding <= 4 { padding } else { 1 }
 }
 
-/// Port of `indentList` (Tab, and Shift-Tab with `outdent`): moves whole
-/// items with their children. Returns `None` outside lists so ordinary prose
-/// keeps the normal Tab binding.
-pub fn indent_list(state: &EditorState, outdent: bool) -> Option<Transaction> {
+/// Tab, and Shift-Tab with `outdent`: moves whole items with their
+/// children, as Logseq's outliner does (`indent-outdent-blocks` in
+/// `deps/outliner/src/logseq/outliner/core.cljs`, revision 50e18496;
+/// behavior only):
+///
+/// - Tab makes the item the **last child** of the item above it, which
+///   unfolds if it was collapsed (the caret is set again, and a caret
+///   inside a fold reveals it). The first item of a list stays put.
+/// - Shift-Tab is Logseq's default "direct" outdenting: the item moves to
+///   its parent's level, and the siblings that followed it become its
+///   children, after its own (in Markdown, outdenting in place does that;
+///   they are re-indented when the item's content column changes).
+/// - A focused item (bullet focus) is not moved, and nothing outdents out
+///   of its branch.
+///
+/// Returns `None` outside lists so ordinary prose keeps the normal Tab
+/// binding.
+pub fn indent_list(state: &EditorState, outdent: bool, ctx: &CommandContext) -> Option<Transaction> {
     if state.read_only() {
         return None;
     }
@@ -334,12 +442,17 @@ pub fn indent_list(state: &EditorState, outdent: bool) -> Option<Transaction> {
     for &range in state.selection().ranges() {
         selected.push((range, list_item(state, range.from)?));
     }
+    let single = selected.len() == 1;
     let mut lines: std::collections::BTreeMap<usize, ChangeSpec> = Default::default();
     for (range, item) in selected {
         let parent_item = item.node.parent().and_then(|list| list.parent());
         let parent_marker = parent_item
             .filter(|p| p.is(NodeKind::ListItem))
             .and_then(|p| p.child(NodeKind::ListMark));
+        let focus = ctx.focus.map(|focus| focus.anchor);
+        if focus == Some(from(item.marker)) || outdent && parent_marker.is_some_and(|pm| focus == Some(from(pm))) {
+            return Some(state.noop());
+        }
         let previous = item.node.prev_sibling();
         // Indenting needs an older sibling to become the parent. Do not turn
         // the first item into code.
@@ -387,65 +500,91 @@ pub fn indent_list(state: &EditorState, outdent: bool) -> Option<Transaction> {
             });
             position = line.to + 1;
         }
+        // Direct outdenting: the following siblings must land inside the
+        // outdented item's content column to become its children.
+        if outdent && single && parent_marker.is_some() {
+            let new_column = own_indent as usize - amount + list_content_indent(state, from(item.marker), to(item.marker)).max(0) as usize;
+            let sibling_indent = own_indent as usize;
+            let spaces = !state.slice(item.line.from, from(item.marker)).contains('\t');
+            if spaces && sibling_indent < new_column {
+                let shift = " ".repeat(new_column - sibling_indent);
+                let mut next = item.node.next_sibling();
+                while let Some(sibling) = next.filter(|n| n.is(NodeKind::ListItem)) {
+                    let mut position = state.line_at(from(sibling)).from;
+                    let end = to(sibling);
+                    while position <= end {
+                        let line = state.line_at(position);
+                        if line.from == end && line.from != state.line_at(from(sibling)).from {
+                            break;
+                        }
+                        if !is_blank(state.line_text(line)) {
+                            lines.entry(line.from).or_insert_with(|| ChangeSpec::insert(line.from, shift.clone()));
+                        }
+                        position = line.to + 1;
+                    }
+                    next = sibling.next_sibling();
+                }
+            }
+        }
     }
     if lines.is_empty() {
         return Some(state.noop());
     }
-    Some(
-        state
-            .update(lines.into_values())
-            .scroll()
-            .user_event("input.indent")
-            .isolate(Isolate::Full),
-    )
+    let tr = state.update(lines.into_values());
+    // The caret set again, not just mapped: a caret now inside a collapsed
+    // item (Tab into it) reveals it, as Logseq expands the new parent.
+    let selection = tr.new_selection(state.selection());
+    Some(tr.with_selection(selection).scroll().user_event("input.indent").isolate(Isolate::Full))
 }
 
-/// Port of `emptyListInput`: a bare Markdown marker is a valid empty item,
-/// but typing still needs a separator. `None` lets the input through.
-pub fn empty_list_input(
-    state: &EditorState,
-    from_pos: usize,
-    to_pos: usize,
-    text: &str,
-) -> Option<Transaction> {
-    if state.read_only() || from_pos != to_pos || text.is_empty() || text.contains(['\r', '\n']) {
-        return None;
+/// Whether text typed at `from..to` lands right after a bare Markdown
+/// marker (`-`, `1.`… with nothing after it) and so needs the marker's
+/// separator first. Whitespace supplies the separator itself, and hyphens
+/// after `-` stay source (`---`).
+fn needs_separator(state: &EditorState, from_pos: usize, to_pos: usize, text: &str, typed: bool) -> bool {
+    if state.read_only() || from_pos != to_pos || text.is_empty() || text.starts_with(js_space) {
+        return false;
     }
-    let item = list_item(state, from_pos)?;
-    let line_text = state.line_text(item.line);
-    if from_pos != item.line.to || !bare_marker(line_text) {
-        return None;
-    }
-    // Consecutive hyphens are source syntax (---), not the start of item text.
-    if text.starts_with([' ', '\t']) || trim(line_text) == "-" && text.bytes().all(|b| b == b'-') {
-        return None;
-    }
-    Some(
-        state
-            .update([ChangeSpec::insert(from_pos, format!(" {text}"))])
-            .with_cursor(from_pos + text.len() + 1)
-            .user_event("input.type"),
-    )
+    let Some(item) = list_item(state, from_pos) else { return false };
+    let line = state.line_text(item.line);
+    from_pos == item.line.to && bare_marker(line) && !(typed && trim(line) == "-" && text.chars().all(|c| c == '-'))
 }
 
-/// Port of `emptyListPaste`, a transaction filter: paste bypasses the input
-/// handler, so add the separator after a bare marker here. Only insertions
-/// at an actual bare marker are repaired; pasted whitespace, code,
-/// selections and each cursor stay independent.
-pub fn empty_list_paste(state: &EditorState, tr: Transaction) -> Transaction {
-    if !tr.is_user_event("input.paste") || state.read_only() {
+/// `emptyListInput`, for every typing aid: text typed at the caret right
+/// after a bare marker is handled as if the separator had been typed
+/// first. Returns the separator (a transaction without a user event, to
+/// merge in front of the key's) and the state it leaves, for the key's
+/// handlers to run on. Markdown pairing, closed brackets and the math aids
+/// each handle their keys before plain typing would, so the repair can't
+/// be one handler among them (`-` then `[` once made `-[]`, in Electron
+/// too); running them after the separator keeps what they record (pairs,
+/// snippets) where the text ends up.
+pub fn separator_first(state: &EditorState, from_pos: usize, to_pos: usize, text: &str) -> Option<(Transaction, EditorState)> {
+    let main = state.selection().main();
+    if state.selection().ranges().len() != 1 || !main.is_empty() || main.head() != from_pos {
+        return None;
+    }
+    if !needs_separator(state, from_pos, to_pos, text, true) {
+        return None;
+    }
+    let separator = state.update([ChangeSpec::insert(from_pos, " ")]).with_cursor(from_pos + 1);
+    let mut separated = state.clone();
+    separated.apply(separator.clone());
+    Some((separator, separated))
+}
+
+/// `emptyListPaste`, a transaction filter: paste and drop bypass the typing
+/// aids, so the separator after a bare marker is added here. Only
+/// insertions at an actual bare marker are repaired; pasted whitespace,
+/// code, selections and each cursor stay independent.
+pub fn bare_marker_paste(state: &EditorState, tr: Transaction) -> Transaction {
+    if !(tr.is_user_event("input.paste") || tr.is_user_event("input.drop")) || state.read_only() {
         return tr;
     }
     let mut separators = vec![];
     tr.changes.iter_changes(
         |_, from_a, to_a, inserted_from, _, text| {
-            if from_a != to_a || text.is_empty() || text.starts_with(js_space) {
-                return;
-            }
-            if let Some(item) = list_item(state, from_a)
-                && from_a == item.line.to
-                && bare_marker(state.line_text(item.line))
-            {
+            if needs_separator(state, from_a, to_a, text, false) {
                 separators.push(ChangeSpec::insert(inserted_from, " "));
             }
         },
@@ -556,7 +695,7 @@ pub fn list_backspace(state: &EditorState, ctx: &CommandContext) -> Option<Trans
         return None;
     }
     if from(item.marker) > item.line.from {
-        return indent_list(state, true);
+        return indent_list(state, true, ctx);
     }
     Some(
         state

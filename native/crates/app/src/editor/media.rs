@@ -180,6 +180,16 @@ pub struct MediaCache {
     pub(super) ui: super::embed_ui::EmbedUi,
 }
 
+impl MediaCache {
+    /// For verification runs: the messages of the loads that failed.
+    pub fn failures_for_test(&self) -> Vec<String> {
+        self.entries.values().filter_map(|c| match c.as_ref() {
+            Content::Failed(message) => Some(message.clone()),
+            _ => None,
+        }).collect()
+    }
+}
+
 /// A file's modification time and length.
 type Stamp = (std::time::SystemTime, u64);
 
@@ -932,24 +942,33 @@ fn safe_path(vault: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 /// Visible, non-link files called `name` anywhere in the vault: the vault
-/// index's catalog (a walk before its first scan).
-fn files_named(vault: &Path, name: &str) -> Vec<String> {
+/// index's catalog (a walk before its first scan). A file the catalog
+/// hasn't seen yet in `note`'s attachment folder counts too: an image
+/// pasted a moment ago is embedded by name before the index's next scan.
+fn files_named(vault: &Path, note: &str, name: &str) -> Vec<String> {
     let index = crate::index::of(vault);
     if index.ready() {
-        return index.catalog().named(name).to_vec();
+        let named = index.catalog().named(name).to_vec();
+        if !named.is_empty() {
+            return named;
+        }
+        let folder = crate::artboard::io::attachment_folder(vault, note);
+        let path = if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+        return safe_path(vault, &path).filter(|p| p.is_file()).map(|_| vec![path]).unwrap_or_default();
     }
     vault_index::catalog::walk(vault, "").into_iter().filter(|e| !e.folder && e.name() == name).map(|e| e.path).collect()
 }
 
 fn load_attachment(vault: &Path, note: &str, target: &str, svg: &SvgRenderer) -> (Content, usize, Vec<PathBuf>) {
     let is_file = |path: &str| safe_path(vault, path).is_some_and(|p| p.is_file());
-    let resolved = embeds::resolve_attachment(note, target, is_file, |name| files_named(vault, name));
+    let resolved = embeds::resolve_attachment(note, target, is_file, |name| files_named(vault, note, name));
     let (path, mime, kind) = match resolved {
         Ok(found) => found,
         Err(error) => {
-            // Watch where it would be, so adding it there loads it.
+            // Watch where it would be (the attachment folder too), so adding it there loads it.
             let folder = note.rsplit_once('/').map(|(folder, _)| folder).unwrap_or("");
-            let read = [format!("{folder}/{target}"), target.to_owned()]
+            let attachments = crate::artboard::io::attachment_folder(vault, note);
+            let read = [format!("{folder}/{target}"), target.to_owned(), format!("{attachments}/{target}")]
                 .iter()
                 .map(|path| path.trim_start_matches('/'))
                 .filter(|path| !path.split('/').any(|part| part == ".." || part.starts_with('.')))

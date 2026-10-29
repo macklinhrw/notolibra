@@ -12,6 +12,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use markdown::{NodeKind, Tree};
 
@@ -24,8 +25,9 @@ use crate::text::{encode_uri_char, js_trim, line_start};
 pub struct CompletionRanking {
     /// Vault-relative paths of open notes.
     pub open: HashSet<String>,
-    /// Creation times (any monotonic unit, e.g. ms since the epoch) by path.
-    pub created: HashMap<String, f64>,
+    /// Creation times (any monotonic unit, e.g. ms since the epoch) by path,
+    /// shared: one map for the vault, read by every picker.
+    pub created: Arc<HashMap<String, f64>>,
 }
 
 /// `compareCompletionContext(a, b, ranking)`: open before closed, then newer
@@ -329,7 +331,8 @@ pub fn picker_status(count: usize, loading: bool, error: Option<&str>) -> String
         }
         grouped.push(c);
     }
-    format!("{grouped} files · ↑↓ choose · Enter or Tab insert · Esc close")
+    let noun = if count == 1 { "file" } else { "files" };
+    format!("{grouped} {noun} · ↑↓ choose · Enter or Tab insert · Esc close")
 }
 
 /// The picker's identity for Escape (`signature`): once dismissed, it stays

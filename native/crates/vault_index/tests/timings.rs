@@ -93,7 +93,7 @@ mod before {
             .ok()
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0., |since| since.as_secs_f64() * 1000.);
-        ranking.created.insert(path.clone(), created);
+        std::sync::Arc::make_mut(&mut ranking.created).insert(path.clone(), created);
     }
     let tags = order
         .into_iter()
