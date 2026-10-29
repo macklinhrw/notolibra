@@ -44,6 +44,7 @@ Direct dependencies of note:
 | `quick-xml` 0.41 (feeds and OPML, `crates/feeds`), `html5ever` 0.27 with `markup5ever_rcdom` 0.3 (article HTML; the versions already in the tree) | MIT; MIT OR Apache-2.0 |
 | `encoding_rs` 0.8 (a feed's declared charset) | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | `coremidi` 0.9.2 and `coremidi-sys` 3.2 (the Piano applet's MIDI input, `crates/piano`) | MIT |
+| Merman 0.9.2 (`merman`, `merman-core`, `merman-render`, `dugong`, `dugong-graphlib`, `manatee`, `roughr-merman`; Mermaid diagrams, `crates/diagrams`) | MIT OR Apache-2.0 (`merman-unicode-linebreak`: Apache-2.0). Built without its ELK layout (`merman-elk-layered` is EPL-2.0) and math labels (OFL font data), so neither ships |
 | `blitz-dom` and `parley`, vendored with patches (`vendor/blitz-dom`, `vendor/parley`; vendor/README.md): hyphenation, small-caps synthesis, `text-wrap: pretty`, Chromium's generic font families. The modified files are marked "Notolibra patch" | MIT OR Apache-2.0 |
 
 ## NotolibraEngine (our Chromium build)

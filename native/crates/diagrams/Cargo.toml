@@ -1,0 +1,13 @@
+[package]
+name = "diagrams"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Mermaid diagrams to SVG with Merman (MIT OR Apache-2.0), the Rust Mermaid
+# engine Zed uses. ELK layouts (EPL-2.0) and math labels (OFL fonts) are left
+# out. See docs/diagrams.md.
+
+[dependencies]
+merman = { version = "=0.9.2", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape"] }
+serde_json = "1"

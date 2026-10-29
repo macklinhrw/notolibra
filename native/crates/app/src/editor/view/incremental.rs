@@ -198,6 +198,7 @@ impl NoteEditor {
         let version = self.model.version();
         let edit = self.model.take_edit();
         let applied = self.model.take_applied();
+        let height_before = self.total_height;
         let folds_changed = self.update_folds(applied);
         let text_changed = self.parsed_version != Some(version);
         let mut splice = None;
@@ -218,7 +219,7 @@ impl NoteEditor {
             self.parsed_version = Some(version);
             lap("parse", &mut marks);
         }
-        let selections = self.model.selections();
+        let selections = self.reveal_selections();
         let key = (version, selections.clone(), focused);
         // A load finished, the window's height (embeds' `70vh`) changed, or
         // waiting embeds came near the view.
@@ -292,6 +293,13 @@ impl NoteEditor {
             self.layout_width = width;
             self.relayout(window);
             lap("relayout", &mut marks);
+        }
+        // A compact editor's host sizes it to its content (the chat
+        // composer): told now, it grows on the next frame rather than
+        // drawing this text at the old height, scrolled, until something
+        // else redraws it.
+        if self.compact.is_some() && self.total_height != height_before {
+            cx.notify();
         }
         if !marks.is_empty() {
             log::debug!("refresh {:?}", marks);
@@ -527,7 +535,7 @@ impl NoteEditor {
         let (text, tree) = (self.model.text_arc(), self.model.tree_arc());
         let (text, tree) = (&*text, &*tree);
         let lines: Vec<Range<u32>> = self.lines[range.clone()].to_vec();
-        let selections = self.model.selections();
+        let selections = self.reveal_selections();
         let ranges: Vec<SelectionRange> = selections.iter().map(|s| SelectionRange { from: s.from(), to: s.to() }).collect();
         let decorations = match self.mode {
             ViewMode::Source => live_preview::Decorations::default(),
@@ -569,7 +577,8 @@ impl NoteEditor {
             self.apply_folds_in(range.clone(), &mut split, &mut atomic);
             let live = focused && self.mode == ViewMode::Live;
             self.apply_blocks_in(range.clone(), children.clone(), nodes.clone(), &mut split, live, &mut atomic);
-            self.apply_math_in(range.clone(), children, nodes, &mut split, live, width, window, &mut atomic);
+            self.apply_math_in(range.clone(), children, nodes.clone(), &mut split, live, width, window, &mut atomic);
+            self.apply_diagrams_in(range.clone(), nodes, &mut split, live, full, window, cx, &mut atomic);
             let viewport = f32::from(window.viewport_size().height);
             let scale = window.scale_factor();
             self.media.apply_lines(text, tree, &lines, range.start, &mut split, viewport * 0.7, scale, near, cx);
@@ -620,7 +629,7 @@ impl NoteEditor {
     fn update_revealed_table(&mut self) {
         let Some(table) = self.revealed_table else { return };
         let (text, tree) = (self.model.text(), self.model.tree());
-        let head = self.model.main_selection().head;
+        let head = self.reveal_head();
         let (children, _) = live_preview::block_children(tree, table, table);
         let still = note_model::table::table_models_in(text, tree, children)
             .iter()
@@ -694,8 +703,8 @@ impl NoteEditor {
         use crate::editor::blocks::{BlockKind, BlockSpec, CalloutSpec, TableSpec, callout_look};
         let (text, tree) = (self.model.text_arc(), self.model.tree_arc());
         let (text, tree) = (&*text, &*tree);
-        let selections = self.model.selections();
-        let head = self.model.main_selection().head;
+        let selections = self.reveal_selections();
+        let head = self.reveal_head();
         let overlapped = |from: u32, to: u32| {
             selections.iter().any(|s| !s.is_empty() && s.from() <= to && s.to() >= from)
         };
@@ -853,7 +862,7 @@ impl NoteEditor {
             .map(|m| (m.from, m.to))
             .chain(note_model::callouts::callout_models_in(text, tree, nodes).iter().map(|m| (m.from, m.to)))
             .collect();
-        let selections = self.model.selections();
+        let selections = self.reveal_selections();
         for region in regions {
             let touched = selections.iter().any(|s| {
                 if s.is_empty() { s.head >= region.from && s.head <= region.to } else { s.from() < region.to && s.to() > region.from }
@@ -924,6 +933,93 @@ impl NoteEditor {
             );
             decorations.math.push((from, layout));
             atomic.push(region.from..region.to);
+        }
+    }
+
+    /// Mermaid diagrams (`super::diagram`): a closed `mermaid` fence becomes
+    /// its diagram unless the caret or a selection touches it while focused.
+    /// A diagram not yet drawn renders off the UI thread, the fence staying
+    /// code until a refresh finds it ready. For lines `range`, whose
+    /// top-level blocks hold `nodes`.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_diagrams_in(
+        &mut self,
+        range: Range<usize>,
+        nodes: Range<usize>,
+        split: &mut [LineDecorations],
+        focused: bool,
+        full: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        atomic: &mut Vec<Range<u32>>,
+    ) {
+        use crate::editor::diagram::{self, Diagram, DiagramCache};
+        for image in self.diagrams.retired.drain(..) {
+            let _ = window.drop_image(image);
+        }
+        let fences = diagram::fences_in(self.model.text(), self.model.tree(), nodes);
+        let mut used = std::collections::HashSet::new();
+        if fences.is_empty() {
+            if full {
+                self.diagrams.trim(&used);
+            }
+            return;
+        }
+        let palette = diagram::palette(&self.theme);
+        let selections = self.reveal_selections();
+        for fence in fences {
+            let key = DiagramCache::key(&fence.source, &palette);
+            used.insert(key);
+            let touched = selections.iter().any(|s| {
+                if s.is_empty() { s.head >= fence.from && s.head <= fence.to } else { s.from() < fence.to && s.to() > fence.from }
+            });
+            if focused && touched {
+                continue;
+            }
+            let first = self.lines.partition_point(|line| line.end < fence.from);
+            if !range.contains(&first) {
+                debug_assert!(false, "diagram {}..{} outside lines {range:?}", fence.from, fence.to);
+                continue;
+            }
+            let decorations = &split[first - range.start];
+            if decorations.hidden || decorations.block.is_some() {
+                continue;
+            }
+            let Some(drawn) = self.diagrams.get(key) else {
+                if self.diagrams.start(key) {
+                    let (source, palette, svg) = (fence.source.clone(), palette.clone(), cx.svg_renderer());
+                    let task = cx.background_executor().spawn(async move { diagram::render(&source, &palette, &svg) });
+                    cx.spawn(async move |this, cx| {
+                        let drawn = task.await;
+                        let _ = this.update(cx, |this, cx| {
+                            if let Diagram::Failed(message) = &drawn {
+                                log::debug!("diagram: {message}");
+                            }
+                            this.diagrams.finish(key, drawn);
+                            this.decorated = None;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                continue;
+            };
+            let Diagram::Image { image, natural } = &*drawn else { continue };
+            let mut index = first + 1;
+            while index < range.end && self.lines[index].start <= fence.to {
+                split[index - range.start].hidden = true;
+                index += 1;
+            }
+            split[first - range.start].block = Some(Rc::new(crate::editor::blocks::BlockSpec::new(
+                fence.from,
+                fence.to,
+                key,
+                crate::editor::blocks::BlockKind::Diagram { image: image.clone(), natural: *natural, caret: fence.body },
+            )));
+            atomic.push(fence.from..fence.to);
+        }
+        if full {
+            self.diagrams.trim(&used);
         }
     }
 

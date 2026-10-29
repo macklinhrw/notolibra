@@ -56,6 +56,7 @@ pane_layout = { path = "../pane_layout" }
 epub = { path = "../epub" }
 epub_engine = { path = "../epub_engine" }
 math = { path = "../math" }
+diagrams = { path = "../diagrams" }
 # The Code applet: languages and editing rules, tree-sitter highlighting,
 # language servers (`crate::code`); the Terminal applet's shells (`crate::terminal`).
 code_model = { path = "../code_model" }
