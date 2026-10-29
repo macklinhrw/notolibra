@@ -120,6 +120,10 @@ impl PaneWorkspace {
             PaneEvent::Applet { kind, state } => {
                 self.open_tool(kind, state.clone(), None, window, cx);
             }
+            PaneEvent::AskChat { title, from, to, project } => {
+                let record = crate::chat::records::tasks_mention(title, from, to, project.as_deref());
+                self.add_to_chat(vec![record], Some(pane), window, cx);
+            }
         }
     }
 
@@ -141,6 +145,7 @@ impl PaneWorkspace {
                 OrganizeEvent::OpenApplet { kind, state } => {
                     this.open_tool(kind, state.clone(), None, window, cx);
                 }
+                OrganizeEvent::OpenChat(thread) => this.open_chat(thread, window, cx),
             });
             if !cx.has_global::<Links>() {
                 cx.set_global(Links::default());

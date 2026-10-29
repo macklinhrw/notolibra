@@ -23,6 +23,7 @@ mod backdrop;
 mod look;
 // Creating and finding applet notes (artboards, libraries).
 mod applet_notes;
+mod app_tools;
 // The clipboard behind a seam test runs replace (`app_clipboard::use_test_clipboard`).
 mod app_clipboard;
 // The Artboard applet (docs/artboard.md), hosted by note panes.
@@ -244,6 +245,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_DESIGN_TEST").is_some() {
                 // The Design system gallery's (an empty vault).
                 design_check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_AGENT_TOOLS_TEST").is_some() {
+                // The app tools' (linked notes, a bookmark note).
+                app_tools::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_ORGANIZE_TEST").is_some() {
                 // The Organize applets' (task notes dated around today).
                 organize::check::scratch_vault()
@@ -599,6 +603,15 @@ fn main() -> anyhow::Result<()> {
             // The Piano applet: see piano::check.
             cx.spawn(async move |cx| {
                 piano::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_AGENT_TOOLS_TEST").is_some()
+        {
+            // The app tools and the Agent tools screen: see app_tools::check.
+            cx.spawn(async move |cx| {
+                app_tools::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

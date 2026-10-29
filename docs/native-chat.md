@@ -537,6 +537,43 @@ Requested October 22, 2026 (Macklin: "support the full orchestration system that
   - The hidden `NOTOLIBRA_CHAT_TEST=claude` run passes 33 and `=all` passes 121.
   - Pictures: `native-chat-<agent-working|agent-done|agent-chat|background-waiting|codex-agent>.png`.
 
+### D14. The app tools catalogue
+
+Requested October 22, 2026 (Macklin: "we also should offer all the tools the original Electron app offered, for reading PDFs, ebooks, available tabs open and their contents, notes, getting note linked mentions/unlinked mentions, using the app's search, everything you could think of including stuff not in the original Electron app -- you should plan a good architecture for all these which will be throughout the future, and also make a screen where we can view all the available tools and their descriptions (developer screen)").
+
+**Layers.** Three, each knowing only the one below it:
+1. **Transport** (`chat_runtime::tools`, no gpui). `ToolHost` is what a session sees: specs, a call answered later through a `ToolReply` from any thread, and the work-log title of a call. `Tools` is a session's handle: the host plus the calling chat's id (`ToolContext`). Codex receives the specs as one `dynamicTools` namespace and calls `item/tool/call`; Claude lists them from our in-channel MCP server and calls `tools/call`. A result is text plus optional images (MCP `image` content, Codex `inputImage` data URLs), so a tool can return a rendered PDF page or a picture of a web page.
+2. **Registry** (`app/src/app_tools/mod.rs`). One `Tool` value per tool: name, category, effect, description, input schema, work-log titles, and its handler. The specs offered to the agents, the instructions' tool paragraphs, the work-log titles and the developer screen all read this list, so a tool is added in one place. The host (`app_tools::host`) brings each call to the UI thread, checks the chat's permission for the tool's effect, runs the handler, records the call for the developer screen, and answers.
+3. **Domains** (`app_tools/<domain>.rs`): workspace, notes, search, readers, web, tasks, app. A domain reads the app's live state on the UI thread (open tabs, unsaved drafts, reader positions, selections) and does slow work (index queries, PDF text, conversions) on a background thread. A handler is `fn(Call, &mut App) -> Task<ToolResult>`: `Task::ready` when the answer is at hand, a background task otherwise, so the UI thread is never held by a tool.
+
+**Effects and permission.** Every tool declares one:
+- **Reads**: allowed in every permission mode.
+- **Shows**: changes only what is on screen (opening a note or page); allowed in every mode.
+- **Changes**: writes to the vault or the app's data. Tasks tools are allowed in every mode, as in Electron (their changes have Undo in Tasks). Other changing tools (note edits, new notes) need Edit vault or Full access; in Ask first they refuse with a message the agent relays.
+
+Edits go through the open note's draft when a pane shows it (as Organize's `AppNotes` does), so the editor, autosave and conflict checks behave as for typing; the agent's own file tools bypass that and can collide with unsaved edits.
+
+**Naming.** `snake_case`, a verb first for actions (`read_note`, `search_vault`, `open_in_app`), a noun for state (`reader_state`). Arguments that name a note accept a vault path, a title or a `[[wiki link]]`, resolved as a click on the link would be. Tabs are named by the ids `list_tabs` returns. Electron's names stay as they were, so its instructions and stored chats still read right.
+
+**Budgets.** Every tool bounds its answer (characters, rows, pages) and says how to continue (`offset`, `page`), as Electron's reader tools do. Errors are answers with `success: false` and a hint (which tool to call, which argument is wrong), never protocol errors.
+
+**Growth.** With dozens of tools, the definitions cost context on every turn. Codex's `dynamicTools` take `deferLoading` (looked up on demand) and Claude Code defers MCP tools behind its tool search when they are many; the registry can mark rarely used tools deferred when that matters. First used October 28, 2026: `schedule_chat` and `manage_schedules` are `deferLoading` for Codex (Status, "chats agents start … and scheduled chat runs").
+
+**The developer screen** (Applets → System → Agent tools, the `agent-tools` pane kind): every tool by category with its effect, description and input schema; a runner that calls a tool with JSON arguments through the same host and shows the answer and time; and the last calls the chats made (chat, tool, arguments, time, result).
+
+**The catalogue** (✓ built October 22, 2026):
+
+| Category | Tools |
+| --- | --- |
+| Workspace | `list_tabs` (every open tab: kind, title, path or address, where it is, what is selected), `read_tab` (a tab's contents: a note's or code file's current text, unsaved edits included; a PDF's page; a book's passage; a web page as Markdown; a terminal's output) |
+| Notes | `read_note`, `note_info` (properties, tags, aliases, headings, outgoing links, dates), `linked_mentions`, `unlinked_mentions`, `resolve_link`, `list_notes` (a folder, by name or date), `list_tags`, `create_note`, `edit_note` |
+| Search | `search_vault` (the Search applet's ranking, filters and drafts) |
+| Readers (Electron's) | `reader_state`, `document_outline`, `read_pdf`, `read_book`, `search_document`, plus `view_pdf_page` (the page as an image) |
+| Web | `browser_history`, `browser_bookmarks`; the app's browser, with the user's sign-ins (October 22, 2026; `app_tools/browser.rs`): reads `page_links`, `find_in_page`, `page_elements` (numbered links, buttons and fields; frames' too, refs `f7:14`), `view_web_page` (a picture; `save` keeps it for a reply), `wait_for_page` (text, an element, an address or the load), `web_downloads`; shows `browse` (open or search, wait for the load, read as Markdown), `navigate_tab`, `scroll_page`; changes (refused in Ask first) `click_on_page` (a real click when nothing covers the element, in frames too), `type_on_page` (a real Enter for `submit`; `real_keys`), `press_key` (real key events), `answer_dialog`, `save_web_page`, `add_bookmark`, `download_file` (a file into the vault with the browser's session; Status, "October 22, 2026: browser tools after human-browser"); clicks travel the pointer and typing goes key by key at a person's pace, and acting calls on one tab take turns; a waiting JavaScript dialog is named in every answer and stops acting tools (Status, "October 22, 2026: browser tools after T3's preview browser"); acting in a page needs a tab the chat controls, and `request_tab` asks the user for theirs (Status, "October 22, 2026: tab ownership") |
+| Terminal | the app's visible terminal tabs, only when the user asks for one or points at one (October 22, 2026; `app_tools/terminal.rs`): reads `read_terminal` (lines by number, what runs), `wait_for_terminal` (text, the command finishing, quiet); shows `open_terminal` (beside the chat, without the keyboard; required `because`; its `command` is a change); changes (refused in Ask first) `run_in_terminal` (a command, waited on, its output), `send_terminal_keys` (keys for interactive programs), `close_terminal` (the chat's own terminals only); ownership, `request_tab` and `hand_over_tab` as for web tabs (Status, "October 22, 2026: terminal tools") |
+| Tasks (Electron's) | the ten Tasks tools, plus `list_reminders` |
+| App | `open_in_app` (a note, heading, PDF page or web address, in a tab beside the chat) |
+
 ## Performance targets
 
 | Scenario | Target | How it's checked |

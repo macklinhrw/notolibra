@@ -33,6 +33,8 @@ rquickjs = { version = "0.14", features = ["loader"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+# A cheap RNG for the agents' human pacing (`app_tools/browser/human.rs`).
+fastrand = "2"
 ureq = "3.4"
 markdown = { path = "../markdown" }
 live_preview = { path = "../live_preview" }

@@ -31,6 +31,11 @@ fn panes(cx: &App, path: &str) -> Vec<Entity<NotePane>> {
     cx.try_global::<NoteHost>().map(|host| (host.panes)(cx, path)).unwrap_or_default()
 }
 
+/// Whether a note pane shows `path`.
+pub fn is_open(cx: &App, path: &str) -> bool {
+    !panes(cx, path).is_empty()
+}
+
 pub fn drafts(cx: &App, folder: &str) -> Vec<(String, String)> {
     cx.try_global::<NoteHost>().map(|host| (host.drafts)(cx, folder)).unwrap_or_default()
 }

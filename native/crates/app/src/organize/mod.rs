@@ -18,6 +18,7 @@
 //! | [`timer`] | `src/timer/TimerPane.tsx`, `timer.css` |
 //! | [`settings`] | Settings → Notifications, Tasks and Pomodoro (`SettingsDialog.tsx`, `ProfileSettings.tsx`, `SyncSettings.tsx`) |
 
+pub mod agent;
 pub mod calendar;
 pub mod check;
 pub mod chime;

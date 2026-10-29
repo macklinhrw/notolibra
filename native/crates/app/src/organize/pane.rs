@@ -19,6 +19,9 @@ pub enum PaneEvent {
     Settings(&'static str),
     /// Opens an applet with state (`openTool`).
     Applet { kind: &'static str, state: Map<String, Value> },
+    /// Ask chat: a Tasks chip for days `from`–`to` (and a project, by
+    /// name) in the current chat (`tasksMention`).
+    AskChat { title: String, from: String, to: String, project: Option<String> },
 }
 
 /// What a notice's Undo does.
