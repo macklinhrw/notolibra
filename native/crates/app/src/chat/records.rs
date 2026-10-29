@@ -61,6 +61,23 @@ pub fn terminal_mention(terminal: &str, title: &str) -> ContextRecord {
     record(json!({ "kind": "terminal", "id": new_id("terminal"), "terminal": terminal, "title": title }))
 }
 
+/// A web page open in a browser tab (`tab`, its pane id), as a chip; its
+/// readable text is captured when it is attached (`capture_web_page`).
+pub fn web_page_mention(url: &str, title: &str, tab: &str) -> ContextRecord {
+    let title = if title.trim().is_empty() { url } else { title.trim() };
+    record(json!({ "kind": "web-page", "id": new_id("web-page"), "url": url, "title": title, "tab": tab }))
+}
+
+/// `tasksMention`: the Tasks applet's days `from`–`to` (and a project, by
+/// name), captured at send with the schedule and how to change it.
+pub fn tasks_mention(title: &str, from: &str, to: &str, project: Option<&str>) -> ContextRecord {
+    let mut value = json!({ "kind": "tasks", "id": new_id("tasks"), "title": title, "from": from, "to": to });
+    if let Some(project) = project {
+        value["project"] = json!(project);
+    }
+    record(value)
+}
+
 /// Chips name what was selected; whitespace-only selections are not context.
 fn clean(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n").trim_start_matches('\n').trim_end().to_owned()
@@ -91,6 +108,20 @@ pub fn pdf_selection(path: &str, page: u32, label: Option<&str>, text: &str, lin
         value["pageLabel"] = json!(label);
     }
     Some(record(value))
+}
+
+/// An area marked on a PDF page (`rect` in PDF points), with the text read
+/// inside it, which may be empty (a figure): a `pdf-selection` that knows
+/// its box. Its picture goes beside it as an image named `picture`.
+pub fn pdf_area(path: &str, page: u32, label: Option<&str>, text: &str, rect: [f64; 4], link: String, picture: &str) -> ContextRecord {
+    let mut value = json!({
+        "kind": "pdf-selection", "id": new_id("pdf-selection"), "path": path, "title": file_title(path), "text": clean(text), "page": page, "link": link,
+        "area": { "x0": rect[0], "y0": rect[1], "x1": rect[2], "y1": rect[3] }, "picture": picture,
+    });
+    if let Some(label) = label.filter(|l| !l.is_empty()) {
+        value["pageLabel"] = json!(label);
+    }
+    record(value)
 }
 
 /// `epubSelection`, its link the reader's highlight link for the passage.
@@ -205,6 +236,73 @@ pub fn capture_terminal(record: &mut ContextRecord, lines: Option<(Vec<String>, 
         capture["exited"] = json!(code);
     }
     record.fields.insert("capture".into(), capture);
+}
+
+/// A Tasks chip's capture: its days described for the agent.
+pub fn capture_tasks(record: &mut ContextRecord, text: String) {
+    record.fields.insert("capture".into(), json!({ "text": text }));
+}
+
+/// A web page's capture: its readable Markdown (at most 40,000 bytes) and
+/// what is selected on it, or why it couldn't be read.
+pub fn capture_web_page(record: &mut ContextRecord, page: Result<crate::save_page::PageText, String>) {
+    let capture = match page {
+        Ok(page) => {
+            let (shown, truncated) = cut(&page.markdown, MAX_CAPTURE);
+            if !page.title.trim().is_empty() {
+                record.fields.insert("title".into(), json!(page.title.trim()));
+            }
+            record.fields.insert("url".into(), json!(page.url));
+            let mut capture = json!({ "content": shown, "truncated": truncated });
+            if let Some(selection) = page.selection.filter(|s| !s.trim().is_empty()) {
+                capture["selection"] = json!(cut(&selection, MAX_CAPTURE).0);
+            }
+            capture
+        }
+        Err(error) => json!({ "error": error }),
+    };
+    record.fields.insert("capture".into(), capture);
+}
+
+/// Where a book's reader is, for the `@` menu: "chapter · p. 6/7 · 42%".
+pub fn book_place_label(info: &epub_engine::book::SpreadInfo) -> String {
+    let mut parts = Vec::new();
+    if !info.chapter.trim().is_empty() {
+        parts.push(info.chapter.trim().to_owned());
+    }
+    if info.pages > 0 {
+        parts.push(format!("p. {}/{}", info.page, info.pages));
+    }
+    parts.push(format!("{}%", (info.fraction * 100.).round() as i64));
+    parts.join(" · ")
+}
+
+/// A book chip mentioned while the book is open: the reader's place then
+/// (Macklin, October 22, 2026: "i should be able to mention the exact
+/// location/chapter i am on and overall reading progress"), and the book's
+/// own title. [`place_text`] adds the chapter's number and the page's text.
+pub fn place_in_book(record: &mut ContextRecord, title: &str, info: &epub_engine::book::SpreadInfo) {
+    if !title.trim().is_empty() {
+        record.fields.insert("title".into(), json!(title.trim()));
+    }
+    record.fields.insert(
+        "position".into(),
+        json!({ "cfi": info.cfi, "start": info.start, "end": info.end, "chapter": info.chapter.trim(), "page": info.page, "pages": info.pages, "fraction": info.fraction }),
+    );
+}
+
+/// The book chip's place, read from the book off the UI thread: the
+/// chapter's number in document_outline (of `chapters`), the character
+/// offset there (read_book's), and the text on screen.
+pub fn place_text(record: &mut ContextRecord, number: usize, chapters: usize, offset: usize, text: &str) {
+    let Some(Value::Object(position)) = record.fields.get_mut("position") else { return };
+    position.insert("chapterNumber".into(), json!(number));
+    position.insert("chapters".into(), json!(chapters));
+    position.insert("offset".into(), json!(offset));
+    let text = clean(text);
+    if !text.is_empty() {
+        position.insert("text".into(), json!(cut(&text, MAX_CAPTURE).0));
+    }
 }
 
 /// A document's capture: where the reader is.

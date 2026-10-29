@@ -14,6 +14,13 @@
 use crate::claude::ClaudeSession;
 use crate::codex::CodexSession;
 use crate::process::{self, Launch};
+use crate::tools::{ToolHost, Tools};
+
+mod delegation;
+mod extras;
+mod idle;
+mod schedules;
+
 use chat_model::*;
 use chat_store::{ThreadStore, notes::NoteSettings};
 use std::collections::HashMap;
@@ -110,10 +117,10 @@ enum Live {
 }
 
 impl Live {
-    fn start(provider: ProviderId, launch: &Launch, spec: &SessionSpec, sink: crate::codex::Sink) -> Result<Live, String> {
+    fn start(provider: ProviderId, launch: &Launch, spec: &SessionSpec, sink: crate::codex::Sink, tools: Tools) -> Result<Live, String> {
         match provider {
-            ProviderId::Codex => CodexSession::start(launch, spec, sink).map(Live::Codex),
-            ProviderId::Claude => ClaudeSession::start(launch, spec, sink).map(Live::Claude),
+            ProviderId::Codex => CodexSession::start(launch, spec, sink, tools).map(Live::Codex),
+            ProviderId::Claude => ClaudeSession::start(launch, spec, sink, tools).map(Live::Claude),
         }
     }
 
@@ -139,14 +146,14 @@ impl Live {
     }
 }
 
-fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>) -> SessionHandle {
+fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
     let name = format!("chat-session-{generation}");
     let _ = std::thread::Builder::new().name(name).spawn(move || {
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
         let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
-        let started = launch.and_then(|launch| Live::start(spec.provider, &launch, &spec, sink));
+        let started = launch.and_then(|launch| Live::start(spec.provider, &launch, &spec, sink, tools));
         let session = match started {
             Ok(session) => {
                 inbox.push(Item::Completed { id: start, result: EffectResult::Started(Ok(session.info().clone())) });
@@ -323,6 +330,10 @@ pub struct ChatService {
     checked: HashMap<ProviderId, Instant>,
     /// /usage's answer, for the banner.
     pub limits: Option<LimitsState>,
+    /// The app tools sessions are offered.
+    tools: Option<Arc<dyn ToolHost>>,
+    /// Search and usage-limit recovery (`extras`).
+    extras: extras::Extras,
 }
 
 impl ChatService {
@@ -350,7 +361,16 @@ impl ChatService {
             claude: ProviderStatus::checking(),
             checked: HashMap::new(),
             limits: None,
+            tools: None,
+            extras: Default::default(),
         })
+    }
+
+    /// Offers the app's tools, with the instructions' paragraphs about
+    /// them, to sessions started from now on.
+    pub fn set_tools(&mut self, tools: Arc<dyn ToolHost>, guide: &str) {
+        self.engine.set_tool_guide(Some(guide.into()));
+        self.tools = Some(tools);
     }
 
     pub fn engine(&self) -> &ChatEngine {
@@ -459,13 +479,30 @@ impl ChatService {
     }
 
     pub fn command(&mut self, command: Command) -> Update {
-        // Claude's auto-compact size is a launch flag: read before a session can start.
-        if matches!(command, Command::Send { .. } | Command::Prestart { .. } | Command::Compact { .. } | Command::Configure { .. } | Command::Queue { .. } | Command::Rewind { .. }) {
-            self.engine.set_auto_compact(NoteSettings::read(&self.vault).auto_compact);
+        // Claude's auto-compact size is a launch flag: read before a session
+        // can start; the title settings before a first message or a Regenerate.
+        if matches!(command, Command::Send { .. } | Command::Prestart { .. } | Command::Compact { .. } | Command::Configure { .. } | Command::Queue { .. } | Command::Rewind { .. } | Command::RegenerateTitle { .. } | Command::LimitReset { .. } | Command::LimitRecovery { .. }) {
+            let settings = NoteSettings::read(&self.vault);
+            self.engine.set_auto_compact(settings.auto_compact);
+            self.engine.set_titles(settings.titles(), settings.title_instructions);
         }
+        // A chat leaving memory keeps its place in the list, and is stored whole.
+        let unloading = match &command {
+            Command::Unload { thread } if self.engine.unloadable(thread) => self.engine.thread(thread).map(|t| (t.summary(), self.engine.snapshot(thread))),
+            _ => None,
+        };
         let outcome = self.engine.command(command);
         let mut update = Update::default();
         self.apply(outcome, &mut update);
+        if let Some((summary, record)) = unloading {
+            if let Some(record) = record.filter(|r| self.stored.contains(&r.meta.id) && self.store.has_journal(&r.meta.id)) {
+                let _ = self.persist.send(Job::Snapshot(Box::new(record)));
+            }
+            self.list.retain(|s| s.id != summary.id);
+            self.list.push(summary);
+        }
+        self.settle_delegations(&mut update);
+        self.flush_search(true);
         update
     }
 
@@ -498,6 +535,11 @@ impl ChatService {
                     continue;
                 }
                 Item::Limits(provider, result) => {
+                    // The reading becomes the engine's picture of the account too.
+                    if let Ok(limits) = &result {
+                        self.engine.set_limits(provider, chat_model::limits::AccountLimits::from_probe(limits, provider));
+                        update.limits = true;
+                    }
                     // A banner dismissed meanwhile stays dismissed.
                     if self.limits.is_some() {
                         self.limits = Some(match result {
@@ -511,6 +553,9 @@ impl ChatService {
             };
             self.apply(outcome, &mut update);
         }
+        self.run_after_load(&mut update);
+        self.settle_delegations(&mut update);
+        self.flush_search(false);
         if self.index_dirty && self.index_written.elapsed() > Duration::from_secs(1) {
             self.index_dirty = false;
             self.index_written = Instant::now();
@@ -525,9 +570,18 @@ impl ChatService {
         }
         for effect in outcome.effects {
             match effect {
-                Effect::StartSession { thread, generation, spec, id } => {
+                Effect::StartSession { thread, generation, mut spec, id } => {
+                    // Attached files are readable beside the vault; Auto needs a CLI that has it.
+                    let files = self.store.files_root();
+                    if std::fs::create_dir_all(&files).is_ok() {
+                        spec.read_dirs.push(files.to_string_lossy().into_owned());
+                    }
+                    if spec.provider == ProviderId::Claude {
+                        spec.settings.mode = chat_model::models::effective_mode(spec.settings.mode, ProviderId::Claude, self.claude.version.as_deref());
+                    }
                     let launch = resolve(spec.provider);
-                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone());
+                    let tools = Tools::new(self.tools.clone(), thread.clone());
+                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools);
                     if let Some(old) = self.sessions.insert(thread, handle) {
                         let _ = old.tx.send(Message::Shutdown);
                     }
@@ -546,6 +600,15 @@ impl ChatService {
                         for image in &mut input.images {
                             *image = folder.join(&*image).to_string_lossy().into_owned();
                         }
+                        // Other files: their paths, named in the text as T3 names them.
+                        let folder = self.store.files_dir(&thread);
+                        for file in input.files.iter_mut().filter(|f| !f.folder) {
+                            file.path = folder.join(&file.path).to_string_lossy().into_owned();
+                            if let Some(text) = &mut file.text {
+                                *text = folder.join(&*text).to_string_lossy().into_owned();
+                            }
+                        }
+                        input.text = chat_model::attachments::with_references(&input.text, &input.files);
                     }
                     let sent = self.sessions.get(&thread).filter(|h| h.generation == generation).is_some_and(|h| h.tx.send(Message::Call { id, call }).is_ok());
                     if !sent {
@@ -581,6 +644,24 @@ impl ChatService {
                         let _ = self.persist.send(Job::CutNote { record: Box::new(record), keep });
                     }
                 }
+                Effect::GenerateTitle { thread, id, mut request } => {
+                    let folder = self.store.images_dir(&thread);
+                    for image in &mut request.images {
+                        *image = folder.join(&*image).to_string_lossy().into_owned();
+                    }
+                    let inbox = self.inbox.clone();
+                    let _ = std::thread::Builder::new().name("chat-title".into()).spawn(move || {
+                        let started = Instant::now();
+                        let result = resolve(request.provider).and_then(|launch| crate::titles::generate(&launch, &request));
+                        let ms = started.elapsed().as_millis();
+                        match &result {
+                            Ok(title) => log::info!("chat {thread}: {} wrote a title in {ms} ms: {}", request.provider.name(), title.trim()),
+                            // The provisional title stays; nothing is shown.
+                            Err(error) => log::warn!("chat {thread}: no generated title after {ms} ms: {error}"),
+                        }
+                        inbox.push(Item::Completed { id, result: EffectResult::Title(result) });
+                    });
+                }
                 Effect::Delete { thread } => {
                     self.stored.remove(&thread);
                     self.list.retain(|s| s.id != thread);
@@ -589,6 +670,8 @@ impl ChatService {
                 }
             }
         }
+        self.note_search_changes(&outcome.changes);
+        self.note_delegations(&outcome.changes);
         update.changes.extend(outcome.changes);
     }
 

@@ -73,7 +73,7 @@ pub fn idle_with(service: &ChatService, thread: &str, replies: usize) -> bool {
 }
 
 pub fn queued(id: &str, text: &str) -> QueuedMessage {
-    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), compact: false }
+    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false }
 }
 
 pub fn log_of(path: &Path) -> Vec<serde_json::Value> {

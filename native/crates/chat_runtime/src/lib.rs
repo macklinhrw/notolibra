@@ -6,15 +6,21 @@
 //! - [`claude`]: the Claude Code driver (stream-json and its control
 //!   protocol, our MCP server in the same channel).
 //! - [`service`]: `ChatService`, the engine, store and sessions together.
+//! - [`tools`]: the app tools both drivers serve (`ToolHost`).
+//! - [`titles`]: generated chat titles, one short CLI run each.
 //!
 //! The `fake-codex` binary is a Rust port of `scripts/fake-codex.mjs`, and
 //! `fake-claude` plays Claude Code's protocol, for tests and the hidden chat
 //! check.
 
 pub mod claude;
+pub mod claude_skills;
 pub mod codex;
+pub mod limits;
 pub mod process;
 pub mod service;
+pub mod titles;
+pub mod tools;
 pub mod transport;
 
 pub use service::{ChatService, LimitsState, Update, Waker};

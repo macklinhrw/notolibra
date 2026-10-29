@@ -27,7 +27,7 @@ Macklin asked to "condense all the work once final answer is reached into a coll
 - **Minimap.** A tick for each of your messages sits left of the chat column. Ticks for turns on screen are bright. Hovering previews the message and its final answer, and clicking goes to that turn; arrows above and below step between turns. It needs a gutter beside the 720px column: always shown when there is one of 48px or more, shown on hover when the gutter is smaller, hidden in narrow panes and on touch screens.
 - **Links in new replies.** Claude still named vault files in code (`90-99 Health/log.md`, `Health Profile.md`), because Claude Code's own system prompt formats file paths as code, and that won over a rule appended at the end. Three changes:
   - The instruction is now a section that says it overrides that default and asks for vault-relative paths with a label, since names like today, log and curriculum repeat.
-  - Every message now ends with a one-line `<reply_format>` reminder.
+  - Every message now ends with a one-line `<reply_format>` reminder. It says it comes from the app and must not be repeated, and a reply that echoes it anyway has it removed when the reply completes (`instructions::strip_echoed_reminder`; October 22, 2026, after a reply about an attached web page ended with the reminder).
   - When a turn ends, any vault file its replies still name in code becomes a wiki link, by the same conversion as old chats.
 
 ### Vault files as wiki links, and a repeated Claude answer (October 1, 2026)
@@ -94,7 +94,7 @@ Macklin asked for the recent-chats popover to be replaced: an overlay "like a mo
   - **Waking.** Sending a message, or Codex asking for approval, wakes a settled chat.
   - **Pins.** Settling keeps the pin, so un-settling returns the chat to the top. Pinning a settled chat un-settles it.
 - **Menu.** Right-click a row, or press Shift-F10 or the menu key, for Pin/Unpin, Settle/Un-settle, Rename… and Delete chat. Double-click or F2 renames in place when the list is docked. Deleting keeps the conversation note.
-- **Not included.** T3's Snooze shelf, drag-to-reorder, archive and per-chat auto-settle opt-out.
+- **Not included.** T3's Snooze shelf, archive and per-chat auto-settle opt-out. Drag-to-reorder was added in the native app on October 22, 2026 (see [native chat](native-chat.md) → Status).
 - **Storage.** The lifecycle is stored with each chat as `pinnedAt`, `settled` (`settled` or `active`), `settledAt` and `unsettledAt`. When you last looked at each chat, for Done, is device state in local storage, like T3's `lastVisitedAt`. Automatic settling is worked out when the list is shown, so nothing is written when a chat goes quiet.
 
 ### Skills, commands, images, context and usage (September 29, 2026)
@@ -149,7 +149,7 @@ Each call appears in the work log with its answer expandable (“Read Deep Work,
 | **Edit vault** | `on-request`, workspace-write | Changes files in the vault without asking; asks for anything else |
 | **Full access** | `never`, full access | No prompts |
 
-Requests appear above the composer with Deny, Allow for this chat and Allow once. T3 Code maps its approval mode to Codex’s `untrusted` policy; with Codex 0.157.1 that asked before every `cat note.md`, which makes a notes assistant unusable, so Ask first uses a read-only sandbox instead (verified: reads ran without prompts, an append asked and a decline left the file unchanged). The shared draft/review workflow in the specification is not built yet, so in the edit modes Codex writes the working files directly; the file watcher and external-change protection handle those writes like any other editor’s.
+Requests appear above the composer with Deny, Allow for this chat and Allow once. T3 Code maps its approval mode to Codex’s `untrusted` policy; with Codex 0.157.1 that asked before every `cat note.md`, which makes a notes assistant unusable, so Ask first uses a read-only sandbox instead (verified: reads ran without prompts, an append asked and a decline left the file unchanged). The native chat keeps this Ask first and adds T3's Auto above Edit vault (Codex's `auto_review` reviewer, Claude Code's `auto` mode; [native-chat.md](native-chat.md), October 28, 2026). The shared draft/review workflow in the specification is not built yet, so in the edit modes Codex writes the working files directly; the file watcher and external-change protection handle those writes like any other editor’s.
 
 ## Architecture
 

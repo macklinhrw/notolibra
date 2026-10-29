@@ -20,6 +20,8 @@ pub struct RuntimeItem {
     pub paths: Option<Vec<String>>,
     pub tokens_before: Option<i64>,
     pub tokens_after: Option<i64>,
+    /// The web page an app tool call worked on (`ChatActivity::site`).
+    pub site: Option<String>,
 }
 
 impl RuntimeItem {
@@ -37,6 +39,7 @@ impl RuntimeItem {
             paths: None,
             tokens_before: None,
             tokens_after: None,
+            site: None,
         }
     }
 }
@@ -95,6 +98,10 @@ impl PendingRequest {
 pub enum RuntimeEvent {
     TurnStarted { turn: String },
     TurnCompleted { turn: String, state: TurnState, error: Option<String>, anchor: Option<String> },
+    /// Claude saved an entry of this turn to its session (its uuid): the
+    /// session has moved past where a rewind or fork started it, even if the
+    /// turn is then stopped, fails or the app quits.
+    Anchor { turn: String, anchor: String },
     Item { phase: Phase, turn: String, item: RuntimeItem },
     Delta { turn: String, item: String, stream: DeltaStream, text: String },
     RequestOpened(PendingRequest),
@@ -104,7 +111,41 @@ pub enum RuntimeEvent {
     Warning { message: String },
     /// Context use after the latest response.
     Usage { used: i64, max: Option<i64>, total: Option<i64> },
+    /// How long the prompt cache written by the turn's last request lives
+    /// (Claude's `cache_creation`: 1 h or 5 min), `None` when it wrote none
+    /// (a request served from cache reports no lifetime). Idle compaction.
+    PromptCache { ttl_ms: Option<i64> },
+    /// The account's rate limits as the provider reports them while it works.
+    Limits(crate::limits::LimitReport),
+    /// A usage limit stopped the turn under way: when it resets, if known.
+    LimitReached { resets_at: Option<Millis>, message: String },
     Exited { message: String },
+    /// A task's lifecycle: an agent, a workflow, a background command.
+    Task(TaskEvent),
+    /// Every piece of background work still running (replaces the last set).
+    Background(Vec<BackgroundTask>),
+    /// Something in a subagent's own conversation (an item or a delta), for its chat.
+    Child { task: String, event: Box<RuntimeEvent> },
+}
+
+/// A task's lifecycle (Claude's `task_started`, `task_progress`,
+/// `task_updated` and `task_notification`; Codex's collab agents).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TaskEvent {
+    Started {
+        task: String,
+        tool_use: Option<String>,
+        kind: TaskKind,
+        title: String,
+        agent_type: Option<String>,
+        prompt: Option<String>,
+        model: Option<String>,
+        background: bool,
+        depth: Option<i64>,
+    },
+    Progress { task: String, summary: Option<String>, last_tool: Option<String>, tool_uses: Option<i64>, tokens: Option<i64> },
+    Updated { task: String, status: Option<SubagentStatus>, background: Option<bool>, title: Option<String> },
+    Finished { task: String, status: SubagentStatus, summary: Option<String>, tool_uses: Option<i64>, tokens: Option<i64> },
 }
 
 /// How a session starts (D1's `SessionSpec`).
@@ -122,6 +163,10 @@ pub struct SessionSpec {
     pub instructions: String,
     /// Claude compacts by itself at this many tokens (`chatAutoCompact`); `None`: its default.
     pub auto_compact: Option<i64>,
+    /// Folders the agent may read beside the vault: the chat store's
+    /// attached files (Claude `--add-dir`, as T3 adds its attachments
+    /// folder). The engine leaves it empty; the service fills it in.
+    pub read_dirs: Vec<String>,
 }
 
 /// What a started session reports.
@@ -144,6 +189,26 @@ pub struct TurnInput {
     /// engine, absolute paths once the service has resolved them. Codex
     /// sends them as `localImage`; Claude reads them and sends base64.
     pub images: Vec<String>,
+    /// Other files and folders: named in the text by path (T3's
+    /// `[Attached file "…" is saved at: …]`, added by the service once the
+    /// paths are known), and PDFs marked `document` also as Claude
+    /// document blocks.
+    pub files: Vec<TurnFile>,
+}
+
+/// A file attached to a turn ([`crate::ChatFile`] as sent).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnFile {
+    pub name: String,
+    pub mime: String,
+    /// The file's name in the chat's file folder from the engine, its
+    /// absolute path once the service has resolved it; a folder's path.
+    pub path: String,
+    pub folder: bool,
+    /// Claude: also a document block (a PDF within the budget).
+    pub document: bool,
+    /// Text extracted from an office file: as `path`.
+    pub text: Option<String>,
 }
 
 /// A call into a live session.
@@ -164,6 +229,23 @@ pub enum ProviderCall {
     /// Codex drops this turn and every later one from its history
     /// (`thread/revert`); Claude rewinds by resuming at an entry instead.
     Revert { before_turn: String },
+    /// Stops a task: an agent or a background command (Claude `stop_task`,
+    /// Codex `turn/interrupt` on the agent's thread).
+    StopTask { task: String },
+}
+
+/// A one-shot run that names a chat (T3 Code's thread titles): the chat's
+/// own provider through its local CLI, with a small model, no tools and no
+/// saved session. The app shell runs it and reports [`EffectResult::Title`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TitleRequest {
+    pub provider: ProviderId,
+    pub prompt: String,
+    /// Pictures to look at: file names in the chat's image folder from the
+    /// engine, absolute paths once the service has resolved them (Codex only).
+    pub images: Vec<String>,
+    /// The run is stopped after this long and reported as failed.
+    pub timeout_ms: u64,
 }
 
 /// What a finished effect reports back.
@@ -179,6 +261,8 @@ pub enum EffectResult {
     Done(Result<(), String>),
     /// The note's path and how far it now goes.
     Note(Result<crate::types::ChatNote, String>),
+    /// A title run's answer, as the model wrote it (the engine sanitises it).
+    Title(Result<String, String>),
     /// The session went away before the call ran.
     Cancelled,
 }

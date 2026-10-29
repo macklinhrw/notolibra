@@ -96,8 +96,34 @@ pub fn claude_permission_mode(mode: RuntimeMode) -> &'static str {
     match mode {
         RuntimeMode::ApprovalRequired => "default",
         RuntimeMode::AutoAcceptEdits => "acceptEdits",
+        RuntimeMode::Auto => "auto",
         RuntimeMode::FullAccess => "bypassPermissions",
     }
+}
+
+/// The oldest CLIs that take Auto. Claude Code's `--permission-mode auto`
+/// stopped needing `--enable-auto-mode` in 2.1.111 (its changelog); Codex's
+/// `approvalsReviewer: "auto_review"` was checked in codex-cli 0.164.0's
+/// generated app-server schema (October 28, 2026), the oldest version
+/// checked, so older ones aren't offered it.
+pub const AUTO_SINCE: [(ProviderId, &str); 2] = [(ProviderId::Claude, "2.1.111"), (ProviderId::Codex, "0.164.0")];
+
+fn version_numbers(version: &str) -> Option<Vec<u32>> {
+    version.split_whitespace().next()?.split(['.', '-', '+']).take(3).map(|p| p.parse().ok()).collect()
+}
+
+/// Whether `provider`'s CLI at `version` takes Auto. An unknown version
+/// (not probed yet) counts as yes: the provider is asked and reports.
+pub fn auto_supported(provider: ProviderId, version: Option<&str>) -> bool {
+    let Some(found) = version.and_then(version_numbers) else { return true };
+    let since = AUTO_SINCE.iter().find(|(p, _)| *p == provider).and_then(|(_, v)| version_numbers(v)).unwrap_or_default();
+    found >= since
+}
+
+/// The mode a session really runs in: Auto falls back to Edit vault (the
+/// same freedom without the reviewer) where the CLI lacks it.
+pub fn effective_mode(mode: RuntimeMode, provider: ProviderId, version: Option<&str>) -> RuntimeMode {
+    if mode == RuntimeMode::Auto && !auto_supported(provider, version) { RuntimeMode::AutoAcceptEdits } else { mode }
 }
 
 /// `effortLabel`.
@@ -270,5 +296,27 @@ mod tests {
         let codex = ModelOption { id: "gpt".into(), efforts: vec!["low".into(), "xhigh".into()], default_effort: Some("low".into()), ..Default::default() };
         let codex = traits(ProviderId::Codex, &ChatSettings { effort: Some("xhigh".into()), ..Default::default() }, Some(&codex));
         assert_eq!((codex[0].label, traits_label(&codex)), ("Reasoning", "Extra high".to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod auto_tests {
+    use super::*;
+
+    #[test]
+    fn auto_is_offered_where_the_cli_has_it() {
+        assert_eq!(claude_permission_mode(RuntimeMode::Auto), "auto");
+        assert!(auto_supported(ProviderId::Claude, Some("2.1.311 (Claude Code)")));
+        assert!(auto_supported(ProviderId::Claude, Some("2.1.111")));
+        assert!(!auto_supported(ProviderId::Claude, Some("2.1.110")));
+        assert!(auto_supported(ProviderId::Codex, Some("0.164.0")));
+        assert!(auto_supported(ProviderId::Codex, Some("0.170.2")));
+        assert!(!auto_supported(ProviderId::Codex, Some("0.163.0")));
+        assert!(auto_supported(ProviderId::Codex, None));
+        assert_eq!(effective_mode(RuntimeMode::Auto, ProviderId::Codex, Some("0.160.0")), RuntimeMode::AutoAcceptEdits);
+        assert_eq!(effective_mode(RuntimeMode::Auto, ProviderId::Codex, Some("0.164.0")), RuntimeMode::Auto);
+        assert_eq!(effective_mode(RuntimeMode::FullAccess, ProviderId::Codex, Some("0.1.0")), RuntimeMode::FullAccess);
+        // Stored as T3 stores it.
+        assert_eq!(serde_json::to_value(RuntimeMode::Auto).unwrap(), serde_json::json!("auto"));
     }
 }

@@ -1,0 +1,333 @@
+//! The chat's keys (docs/native-chat.md, October 28, 2026; T3 Code
+//! `125b619`, behaviour only: `packages/shared/src/keybindings.ts`,
+//! `packages/contracts/src/keybindings.ts`, `apps/web/src/keybindings.ts`,
+//! `Sidebar.tsx` / `Sidebar.logic.ts`'s `resolveAdjacentThreadId`,
+//! `chat/composerShortcuts.ts`, `ChatComposer.tsx`'s `openControl`).
+//!
+//! All bound in the `ChatPane` context, so they work while the chat (its
+//! composer, timeline or list) has focus and nowhere else:
+//!
+//! | T3 command | T3 key | Here |
+//! |---|---|---|
+//! | `chat.new` | ⌘N | ⌘N (takes New note's key inside the chat, as Zed's agent panel does) |
+//! | `thread.previous` / `thread.next` | ⇧⌘[ / ⇧⌘] | the same (no app binding) |
+//! | `modelPicker.toggle` | ⇧⌘M | ⌥⌘/ (⇧⌘M maximizes the pane everywhere; Zed's model selector key) |
+//! | `composer.effort` | ⇧⌘E | the same: the traits menu, at the effort |
+//! | `composer.mode` | ⇧⌘A | the same: the permissions menu |
+//! | `thread.jump.1`–`9` | ⌘1–9 | ⌥⌘1–9 (⌘1–9 show the workspace's tabs) |
+//!
+//! T3 has no effort up/down keys. In the traits and permissions menus ↑↓
+//! move, ↵ chooses and Esc closes. Typing or pasting while the chat itself
+//! has focus (not one of its inputs: after a click in the timeline) goes
+//! to the composer, as T3's chat view does.
+
+use super::*;
+use gpui_kit::{KeyBinding, actions};
+
+actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer]);
+
+/// The keys as the tooltips show them.
+pub const NEW_CHAT: &str = "⌘N";
+pub const MODEL_PICKER: &str = "⌥⌘/";
+pub const EFFORT: &str = "⇧⌘E";
+pub const PERMISSIONS: &str = "⇧⌘A";
+
+pub fn init(cx: &mut App) {
+    let c = Some("ChatPane");
+    cx.bind_keys([
+        KeyBinding::new("cmd-n", NewChatKey, c),
+        // macOS reports ⇧⌘[ as `{`; both spellings are bound.
+        KeyBinding::new("cmd-shift-[", PreviousChat, c),
+        KeyBinding::new("cmd-{", PreviousChat, c),
+        KeyBinding::new("cmd-shift-]", NextChat, c),
+        KeyBinding::new("cmd-}", NextChat, c),
+        KeyBinding::new("alt-cmd-/", ToggleModelPicker, c),
+        KeyBinding::new("cmd-shift-e", OpenEffortMenu, c),
+        KeyBinding::new("cmd-shift-a", OpenPermissionsMenu, c),
+        KeyBinding::new("alt-cmd-1", JumpToChat1, c),
+        KeyBinding::new("alt-cmd-2", JumpToChat2, c),
+        KeyBinding::new("alt-cmd-3", JumpToChat3, c),
+        KeyBinding::new("alt-cmd-4", JumpToChat4, c),
+        KeyBinding::new("alt-cmd-5", JumpToChat5, c),
+        KeyBinding::new("alt-cmd-6", JumpToChat6, c),
+        KeyBinding::new("alt-cmd-7", JumpToChat7, c),
+        KeyBinding::new("alt-cmd-8", JumpToChat8, c),
+        KeyBinding::new("alt-cmd-9", JumpToChat9, c),
+        // Inputs inside the chat bind their own ⌘V, which wins there.
+        KeyBinding::new("cmd-v", PasteIntoComposer, c),
+    ]);
+}
+
+/// A row of the traits or permissions menu.
+pub(super) struct Choice {
+    pub heading: String,
+    pub id: SharedString,
+    pub label: String,
+    pub detail: Option<String>,
+    pub checked: bool,
+    pub patch: SettingsPatch,
+}
+
+impl ChatPane {
+    /// The modes this chat's provider takes: Auto only where its CLI has it.
+    pub(super) fn offered_modes(&self, cx: &App) -> Vec<RuntimeMode> {
+        let provider = self.settings(cx).provider();
+        let version = self.hub.read(cx).service.status(provider).version.clone();
+        RuntimeMode::ALL.into_iter().filter(|m| *m != RuntimeMode::Auto || chat_model::models::auto_supported(provider, version.as_deref())).collect()
+    }
+
+    /// The mode the chat runs in (Auto where the CLI lacks it is Edit vault).
+    fn shown_mode(&self, mode: RuntimeMode, cx: &App) -> RuntimeMode {
+        let provider = self.settings(cx).provider();
+        chat_model::models::effective_mode(mode, provider, self.hub.read(cx).service.status(provider).version.as_deref())
+    }
+
+    /// The open menu's rows, in order: the model's traits then permissions
+    /// (the traits menu), or permissions alone.
+    pub(super) fn menu_choices(&self, menu: Menu, cx: &App) -> Vec<Choice> {
+        let settings = self.settings(cx);
+        let mut choices = Vec::new();
+        if menu == Menu::Settings {
+            let models = &self.hub.read(cx).service.status(settings.provider()).models;
+            for t in chat_model::models::traits(settings.provider(), &settings, chat_model::models::chosen(&settings, models)) {
+                for choice in &t.options {
+                    choices.push(Choice {
+                        heading: t.label.to_string(),
+                        id: SharedString::from(format!("trait-{}-{}", t.label, choice.id)),
+                        label: choice.label.clone(),
+                        detail: choice.description.clone(),
+                        checked: t.value == choice.id,
+                        patch: t.patch(&choice.id),
+                    });
+                }
+            }
+        }
+        let current = self.shown_mode(settings.mode, cx);
+        for mode in self.offered_modes(cx) {
+            choices.push(Choice {
+                heading: "Permissions".into(),
+                id: SharedString::from(format!("mode-{}", mode.label())),
+                label: mode.label().into(),
+                detail: Some(mode.description().into()),
+                checked: current == mode,
+                patch: SettingsPatch { mode: Some(mode), ..Default::default() },
+            });
+        }
+        choices
+    }
+
+    /// Opens a menu (closing it if it is open), marking the row the key
+    /// is about: the effort's value, or the mode.
+    pub(super) fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        if self.menu == Some(menu) {
+            self.menu = None;
+            cx.notify();
+            return;
+        }
+        self.picker.update(cx, |picker, cx| picker.close(cx));
+        let choices = self.menu_choices(menu, cx);
+        let first = choices.first().map(|c| c.heading.clone());
+        let wanted = if menu == Menu::Permissions { Some("Permissions".to_owned()) } else { first };
+        self.composing.menu_highlight = choices.iter().position(|c| c.checked && Some(&c.heading) == wanted.as_ref()).or_else(|| choices.iter().position(|c| Some(&c.heading) == wanted.as_ref()));
+        self.menu = Some(menu);
+        cx.notify();
+    }
+
+    /// ↑↓ ↵ and Esc in an open menu.
+    fn controls_menu_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let modifiers = event.keystroke.modifiers;
+        if modifiers.platform || modifiers.control || modifiers.alt {
+            return false;
+        }
+        self.controls_menu_step(event.keystroke.key.as_str(), cx)
+    }
+
+    /// The menu's keys, from a key press or the composer's own actions for
+    /// them (bindings run before key listeners, so the composer's ↑↓↵ Esc
+    /// arrive as actions).
+    fn controls_menu_step(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.menu else { return false };
+        let count = self.menu_choices(menu, cx).len();
+        let at = self.composing.menu_highlight;
+        match key {
+            "up" if count > 0 => self.composing.menu_highlight = Some(at.map_or(count - 1, |i| (i + count - 1) % count)),
+            "down" if count > 0 => self.composing.menu_highlight = Some(at.map_or(0, |i| (i + 1) % count)),
+            "enter" => {
+                if let Some(choice) = at.and_then(|i| self.menu_choices(menu, cx).into_iter().nth(i)) {
+                    self.configure(choice.patch, cx);
+                } else {
+                    self.menu = None;
+                }
+            }
+            "escape" => self.menu = None,
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// The chats as the list orders them; with the chat shown, the one
+    /// before or after it (T3 doesn't wrap; from a new chat, ⇧⌘] is the
+    /// first and ⇧⌘[ the last).
+    fn step_chat(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.visible_chat_ids(cx);
+        let target = match self.thread.as_ref().filter(|id| self.record(cx).is_some_and(|r| !r.messages.is_empty()) || ids.contains(id)) {
+            None => if forward { ids.first() } else { ids.last() },
+            Some(current) => ids.iter().position(|id| id == current).and_then(|at| if forward { ids.get(at + 1) } else { at.checked_sub(1).and_then(|at| ids.get(at)) }),
+        };
+        if let Some(id) = target.cloned() {
+            self.show_chat(id, window, cx);
+        }
+    }
+
+    fn jump_to_chat(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.visible_chat_ids(cx).into_iter().nth(index) {
+            self.show_chat(id, window, cx);
+        }
+    }
+
+    fn show_chat(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.thread.as_deref() != Some(id.as_str()) {
+            self.open_thread(Some(id), cx);
+        }
+        self.focus(window, cx);
+    }
+
+    /// T3's chat view: a printable key while the chat itself has focus
+    /// (not its composer, find bar or list search) goes to the composer.
+    fn type_into_composer(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let modifiers = event.keystroke.modifiers;
+        if !self.focus_handle.is_focused(window) || modifiers.platform || modifiers.control || modifiers.alt || modifiers.function {
+            return;
+        }
+        let Some(text) = event.keystroke.key_char.clone().filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) else { return };
+        if self.subagent_of(cx) {
+            return;
+        }
+        cx.stop_propagation();
+        window.focus(&self.composer.focus_handle(cx), cx);
+        self.composer.update(cx, |editor, cx| {
+            let at = editor.text().len();
+            editor.replace_range(at, at, &text, cx);
+        });
+    }
+
+    /// ⌘V while the chat itself has focus pastes into the composer.
+    fn paste_into_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.subagent_of(cx) {
+            return;
+        }
+        window.focus(&self.composer.focus_handle(cx), cx);
+        cx.defer_in(window, |_, window, cx| window.dispatch_action(Box::new(crate::editor::view::Paste), cx));
+    }
+
+    /// An agent's chat has no composer (its bar takes the place).
+    fn subagent_of(&self, cx: &App) -> bool {
+        self.record(cx).is_some_and(|r| r.meta.subagent_of.is_some())
+    }
+
+    /// The pane root's listeners for the keys above.
+    pub(super) fn key_listeners(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let jump = |index: usize| move |this: &mut ChatPane, window: &mut Window, cx: &mut Context<ChatPane>| this.jump_to_chat(index, window, cx);
+        let (j1, j2, j3, j4, j5, j6, j7, j8, j9) = (jump(0), jump(1), jump(2), jump(3), jump(4), jump(5), jump(6), jump(7), jump(8));
+        root.on_action(cx.listener(|this, _: &NewChatKey, window, cx| this.new_chat(window, cx)))
+            .on_action(cx.listener(|this, _: &PreviousChat, window, cx| this.step_chat(false, window, cx)))
+            .on_action(cx.listener(|this, _: &NextChat, window, cx| this.step_chat(true, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleModelPicker, window, cx| this.toggle_picker(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenEffortMenu, _, cx| this.open_menu(Menu::Settings, cx)))
+            .on_action(cx.listener(|this, _: &OpenPermissionsMenu, _, cx| this.open_menu(Menu::Permissions, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat1, window, cx| j1(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat2, window, cx| j2(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat3, window, cx| j3(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat4, window, cx| j4(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat5, window, cx| j5(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat6, window, cx| j6(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat7, window, cx| j7(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat8, window, cx| j8(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &JumpToChat9, window, cx| j9(this, window, cx)))
+            .on_action(cx.listener(|this, _: &PasteIntoComposer, window, cx| this.paste_into_composer(window, cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if this.controls_menu_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::LineUp, _, cx| {
+                if this.controls_menu_step("up", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::LineDown, _, cx| {
+                if this.controls_menu_step("down", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::Enter, _, cx| {
+                if this.controls_menu_step("enter", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::SimplifySelection, _, cx| {
+                if this.controls_menu_step("escape", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.type_into_composer(event, window, cx)))
+    }
+
+    /// T3's permissions chip (`bd84b1781`): on the composer only while the
+    /// chat's permissions differ from Settings → Chat's for new chats; a
+    /// click opens the choices.
+    pub(super) fn permission_chip(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let mode = self.shown_mode(self.settings(cx).mode, cx);
+        if mode == self.shown_mode(super::super::model_picker::new_chat_mode(), cx) {
+            return None;
+        }
+        let icon = match mode {
+            RuntimeMode::ApprovalRequired => "lock",
+            RuntimeMode::AutoAcceptEdits => "pen-line",
+            RuntimeMode::Auto => "sparkles",
+            RuntimeMode::FullAccess => "shield-off",
+        };
+        let tip = format!("Permissions: {}. {}.", mode.label(), mode.description());
+        let open = self.menu == Some(Menu::Permissions);
+        let placed = self.composing.placed.clone();
+        Some(
+            div()
+                .id("chat-permissions")
+                .relative()
+                .child(canvas(move |bounds, _, _| { placed.borrow_mut().insert("permissions".into(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .h(px(28.))
+                .px(px(7.))
+                .rounded(px(7.))
+                .text_size(px(12.))
+                .whitespace_nowrap()
+                .text_color(pal.document_foreground)
+                .cursor_pointer()
+                .when(open, |d| d.bg(pal.hover))
+                .hover(move |s| s.bg(pal.hover))
+                .child(::ui::Icon::new(icon).size_px(px(13.)).color(pal.document_foreground))
+                .child(mode.label())
+                .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).shortcut(PERMISSIONS).build(window, cx))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+        )
+    }
+
+    /// The chat's permissions and the menu state (for the checks).
+    pub fn menu_for_test(&self, cx: &App) -> Option<(String, Vec<String>, Option<usize>)> {
+        let menu = self.menu?;
+        let rows = self.menu_choices(menu, cx).into_iter().map(|c| format!("{}:{}", c.heading, c.label)).collect();
+        Some((format!("{menu:?}"), rows, self.composing.menu_highlight))
+    }
+
+    pub fn permission_chip_for_test(&self, cx: &App) -> Option<RuntimeMode> {
+        let mode = self.shown_mode(self.settings(cx).mode, cx);
+        (mode != self.shown_mode(super::super::model_picker::new_chat_mode(), cx)).then_some(mode)
+    }
+
+    pub fn picker_open_for_test(&self, cx: &App) -> bool {
+        self.picker.read(cx).is_open()
+    }
+}

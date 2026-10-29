@@ -118,6 +118,92 @@ pub fn group_threads(threads: &[ThreadSummary], now: Millis, query: &str) -> Gro
     groups
 }
 
+/// The order you dragged chats into, within Pinned and the active chats
+/// (after T3 Code's sidebar, which keeps an order key per thread). Chats
+/// not in it keep their place above the arranged ones, so a newly pinned or
+/// new chat still comes first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ListOrder {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active: Vec<String>,
+}
+
+fn arrange(list: &mut Vec<ThreadSummary>, order: &[String]) {
+    if order.is_empty() {
+        return;
+    }
+    let rank = |id: &str| order.iter().position(|o| o == id);
+    // A stable sort: unarranged chats first, in their own order; then the arranged ones.
+    list.sort_by_key(|t| rank(&t.id).map_or(0, |r| r + 1));
+}
+
+/// `group_threads` with the order you dragged chats into.
+pub fn group_threads_ordered(threads: &[ThreadSummary], now: Millis, query: &str, order: &ListOrder) -> Groups {
+    let mut groups = group_threads(threads, now, query);
+    arrange(&mut groups.pinned, &order.pinned);
+    arrange(&mut groups.active, &order.active);
+    groups
+}
+
+/// Where a dragged chat can land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropVerb {
+    Pin,
+    Unpin,
+    Settle,
+    Unsettle,
+}
+
+impl DropVerb {
+    pub fn label(self) -> &'static str {
+        match self {
+            DropVerb::Pin => "Pin",
+            DropVerb::Unpin => "Unpin",
+            DropVerb::Settle => "Settle",
+            DropVerb::Unsettle => "Un-settle",
+        }
+    }
+}
+
+/// What dropping a chat from section `from` into `to` does to it (T3's
+/// `resolveSidebarDropVerb`); `None` within a section.
+pub fn drop_verb(from: Section, to: Section) -> Option<DropVerb> {
+    match (from, to) {
+        (a, b) if a == b => None,
+        (_, Section::Pinned) => Some(DropVerb::Pin),
+        (_, Section::Settled) => Some(DropVerb::Settle),
+        (Section::Pinned, Section::Active) => Some(DropVerb::Unpin),
+        (Section::Settled, Section::Active) => Some(DropVerb::Unsettle),
+        _ => None,
+    }
+}
+
+/// The organize actions a drop takes: Un-settle before Pin from the shelf,
+/// Unpin before Settle so a settled chat doesn't come back pinned.
+pub fn drop_actions(from: Section, to: Section, pinned: bool) -> Vec<OrganizeAction> {
+    match (from, to) {
+        (a, b) if a == b => Vec::new(),
+        (Section::Settled, Section::Pinned) => vec![OrganizeAction::Pin],
+        (_, Section::Pinned) => vec![OrganizeAction::Pin],
+        (_, Section::Settled) if pinned => vec![OrganizeAction::Unpin, OrganizeAction::Settle],
+        (_, Section::Settled) => vec![OrganizeAction::Settle],
+        (Section::Pinned, Section::Active) => vec![OrganizeAction::Unpin],
+        (Section::Settled, Section::Active) if pinned => vec![OrganizeAction::Unsettle, OrganizeAction::Unpin],
+        (Section::Settled, Section::Active) => vec![OrganizeAction::Unsettle],
+        _ => Vec::new(),
+    }
+}
+
+/// The order after `moved` lands at `index` of `section`'s chats as shown
+/// (the others in their shown order).
+pub fn reordered(shown: &[String], moved: &str, index: usize) -> Vec<String> {
+    let mut list: Vec<String> = shown.iter().filter(|id| *id != moved).cloned().collect();
+    list.insert(index.min(list.len()), moved.to_owned());
+    list
+}
+
 /// `previewText`: a message as one line of plain text.
 pub fn preview_text(markdown: &str) -> String {
     static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"```[^\n]*\n?").unwrap());
@@ -205,12 +291,43 @@ mod tests {
             running_since: None,
             waiting: false,
             provider: Default::default(),
+            parent: None,
+            background: 0,
+            agents_running: 0,
+            forked_from: None,
+            usage_limit: None,
+            origin: None,
             lifecycle: Lifecycle::default(),
         }
     }
 
     fn act(s: &ThreadSummary) -> Activity {
         activity_of(s)
+    }
+
+    #[test]
+    fn dragged_order_keeps_new_chats_first_and_drops_change_sections() {
+        let mut threads = vec![chat("a"), chat("b"), chat("c"), chat("d")];
+        for (i, t) in threads.iter_mut().enumerate() {
+            t.created_at = now() - (i as Millis + 1) * HOUR;
+        }
+        let natural: Vec<String> = group_threads(&threads, now(), "").active.iter().map(|t| t.id.clone()).collect();
+        assert_eq!(natural, ["a", "b", "c", "d"]);
+        let order = ListOrder { pinned: Vec::new(), active: reordered(&natural, "d", 0) };
+        assert_eq!(order.active, ["d", "a", "b", "c"]);
+        let ids = |g: &Groups| g.active.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&group_threads_ordered(&threads, now(), "", &order)), ["d", "a", "b", "c"]);
+        // A new chat isn't in the order: it comes first.
+        let mut new = chat("e");
+        new.created_at = now();
+        threads.push(new);
+        assert_eq!(ids(&group_threads_ordered(&threads, now(), "", &order)), ["e", "d", "a", "b", "c"]);
+        assert_eq!(drop_verb(Section::Active, Section::Pinned), Some(DropVerb::Pin));
+        assert_eq!(drop_verb(Section::Pinned, Section::Active), Some(DropVerb::Unpin));
+        assert_eq!(drop_verb(Section::Settled, Section::Active), Some(DropVerb::Unsettle));
+        assert_eq!(drop_verb(Section::Active, Section::Active), None);
+        assert_eq!(drop_actions(Section::Pinned, Section::Settled, true), [OrganizeAction::Unpin, OrganizeAction::Settle]);
+        assert_eq!(drop_actions(Section::Settled, Section::Pinned, false), [OrganizeAction::Pin]);
     }
 
     #[test]

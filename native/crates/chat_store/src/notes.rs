@@ -17,6 +17,14 @@ pub struct NoteSettings {
     /// `chatAutoCompact` (Settings → Chat): Claude compacts by itself at this
     /// many tokens; `None` (0 in the file): Claude's default.
     pub auto_compact: Option<i64>,
+    /// `chatGeneratedTitles` (Settings → Chat): new chats get a generated
+    /// title; `None` (not in the file): on.
+    pub generated_titles: Option<bool>,
+    /// `chatTitleInstructions`: the user's own instructions for generated titles.
+    pub title_instructions: Option<String>,
+    /// `chatIdleCompaction` (Settings → Chat, "Compact idle chats"); `None`
+    /// (not in the file): the default, When you return.
+    pub idle_compaction: Option<chat_model::IdleCompaction>,
 }
 
 impl NoteSettings {
@@ -28,7 +36,19 @@ impl NoteSettings {
         let folder = property("conversationsFolder").unwrap_or_default();
         let auto_compact = property("chatAutoCompact").and_then(|v| v.trim().parse::<i64>().ok()).filter(|t| (100_000..=1_000_000).contains(t));
         let daily = note_model::settings::read_settings(&text).ok().map(|s| s.periodic_notes.daily().clone());
-        NoteSettings { folder, daily, auto_compact }
+        let generated_titles = property("chatGeneratedTitles").and_then(|v| match v.trim() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        });
+        let title_instructions = property("chatTitleInstructions").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let idle_compaction = property("chatIdleCompaction").and_then(|v| chat_model::IdleCompaction::from_id(&v));
+        NoteSettings { folder, daily, auto_compact, generated_titles, title_instructions, idle_compaction }
+    }
+
+    /// Whether new chats get generated titles (on unless the file says no).
+    pub fn titles(&self) -> bool {
+        self.generated_titles.unwrap_or(true)
     }
 
     fn folder(&self) -> String {

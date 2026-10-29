@@ -6,14 +6,11 @@
 //! provider's status notice.
 //!
 //! The picker is a view of its own, so its search field's caret and edits
-//! don't redraw the chat (`tools::field`). It tells the pane what was chosen
+//! don't redraw the chat (`ui::TextInput`). It tells the pane what was chosen
 //! through [`PickerEvent`]; a chat with messages keeps its provider, so the
 //! other provider's models are shown but can't be chosen.
 
 use super::ChatHub;
-use crate::icons;
-use crate::tools::UI_FONT;
-use crate::tools::field::{self, Field, FieldKey};
 use chat_model::models::{Trait, TraitKind};
 use chat_model::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
@@ -64,7 +61,7 @@ pub fn trigger(provider: ProviderId, label: String, cx: &App) -> Stateful<Div> {
         .hover(move |s| s.bg(hover))
         .child(provider_icon(provider, 14., c[Var::NoteText]))
         .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(label))
-        .child(icons::icon("chevron-down", 13., muted))
+        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
 }
 
 /// The traits trigger (`.chat-traits-trigger`): the chosen values joined by
@@ -76,16 +73,16 @@ pub fn traits_trigger(traits: &[Trait], cx: &App) -> Stateful<Div> {
     let fast = traits.iter().any(|t| t.kind == TraitKind::Fast && t.value == "on");
     let base = div().id("chat-settings").flex().items_center().h(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(hover));
     if label.is_empty() && !fast {
-        return base.justify_center().w(px(28.)).child(icons::icon("sliders-horizontal", 16., muted));
+        return base.justify_center().w(px(28.)).child(::ui::Icon::new("sliders-horizontal").color(muted));
     }
     base.gap(px(4.))
         .px(px(7.))
         .text_size(px(12.))
         .text_color(muted)
         .whitespace_nowrap()
-        .when(fast, |d| d.child(svg().path(icons::filled_path("zap")).size(px(13.)).flex_none().text_color(warning)))
+        .when(fast, |d| d.child(::ui::Icon::filled("zap").size_px(px(13.)).color(warning)))
         .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(if label.is_empty() { "Settings".to_owned() } else { label }))
-        .child(icons::icon("chevron-down", 13., muted))
+        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
 }
 
 /// What the chat's provider needs from the user, above the composer: not
@@ -96,7 +93,7 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) 
     let (title, body) = match (status.state, provider) {
         (ProviderState::Ready, _) => {
             let message = status.message.clone()?;
-            return Some(div().mb(px(8.)).px(px(4.)).flex().items_start().gap(px(6.)).text_size(px(12.)).text_color(c[Var::NoteMuted]).child(icons::icon("info", 13., c[Var::NoteMuted])).child(div().flex_1().min_w_0().child(message)).into_any_element());
+            return Some(div().mb(px(8.)).px(px(4.)).flex().items_start().gap(px(6.)).text_size(px(12.)).text_color(c[Var::NoteMuted]).child(::ui::Icon::new("info").size_px(px(13.)).color(c[Var::NoteMuted])).child(div().flex_1().min_w_0().child(message)).into_any_element());
         }
         (ProviderState::Checking, ProviderId::Codex) => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::Claude) => ("Checking Claude Code…".to_owned(), "Looking for Claude Code on this computer.".to_owned()),
@@ -206,6 +203,37 @@ pub fn new_chat_model() -> (ProviderId, Option<String>) {
     new_chat_setting().or_else(|| read_choice(LAST_MODEL)).unwrap_or((ProviderId::Claude, None))
 }
 
+const NEW_CHAT_MODE: &str = "chat-new-chat-mode.json";
+
+/// Settings → Chat, "Permissions for new chats" (Macklin, October 21,
+/// 2026: "i should be able to set the default permission level, i.e., to
+/// full access, in settings then new chats will always use it"): the mode
+/// every new chat starts in, app-wide like the model, `"approval-required"`
+/// (Ask first) unless set.
+/// Read once per file: the composer's permissions chip asks every frame.
+static NEW_CHAT_MODE_READ: std::sync::Mutex<Option<(std::path::PathBuf, RuntimeMode)>> = std::sync::Mutex::new(None);
+
+pub fn new_chat_mode() -> RuntimeMode {
+    let file = super::store_root().join(NEW_CHAT_MODE);
+    let mut read = NEW_CHAT_MODE_READ.lock().unwrap();
+    if let Some((path, mode)) = read.as_ref().filter(|(path, _)| *path == file) {
+        let _ = path;
+        return *mode;
+    }
+    let mode = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    *read = Some((file, mode));
+    mode
+}
+
+pub fn set_new_chat_mode(mode: RuntimeMode) {
+    let file = super::store_root().join(NEW_CHAT_MODE);
+    *NEW_CHAT_MODE_READ.lock().unwrap() = Some((file.clone(), mode));
+    let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+    if let Err(error) = std::fs::write(&file, serde_json::to_vec(&mode).unwrap_or_default()) {
+        log::warn!("chat: could not save {NEW_CHAT_MODE}: {error}");
+    }
+}
+
 /// The setting's choices for the current vault's providers: Automatic, then
 /// each provider's models, labelled "Opus 5.5 · Claude".
 pub fn new_chat_choices(cx: &mut App) -> Vec<(Option<(ProviderId, String)>, String)> {
@@ -226,7 +254,7 @@ pub fn new_chat_choices(cx: &mut App) -> Vec<(Option<(ProviderId, String)>, Stri
 
 pub struct ModelPicker {
     hub: Entity<ChatHub>,
-    search: Entity<Field>,
+    search: Entity<ui::TextInput>,
     open: bool,
     query: String,
     section: Section,
@@ -245,7 +273,7 @@ impl ModelPicker {
         let weak = cx.entity().downgrade();
         let search = cx.new(|cx| {
             let changed = weak.clone();
-            let mut field = Field::new("Search models...", "", 13., window, cx, move |text, _, cx| {
+            let mut field = ui::TextInput::sized("Search models...", "", 13., window, cx, move |text, _, cx| {
                 let _ = changed.update(cx, |this, cx| {
                     this.query = text;
                     this.highlight = 0;
@@ -254,7 +282,7 @@ impl ModelPicker {
             });
             let keys = weak.clone();
             field.on_key(move |key, _, cx| keys.update(cx, |this, cx| this.key(key, cx)).unwrap_or(false));
-            field.set_color(crate::appearance::colors(cx)[Var::NoteText]);
+            field.set_color(::ui::colors(cx).document_foreground);
             field
         });
         ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), provider: ProviderId::Codex, model: None, locked: false }
@@ -275,7 +303,7 @@ impl ModelPicker {
         self.search.update(cx, |field, cx| field.set_text("", window, cx));
         let rows = self.rows(cx);
         self.highlight = rows.iter().position(|(p, m)| *p == provider && Some(&m.id) == self.current(cx).as_ref()).unwrap_or(0);
-        field::focus(&self.search, window, cx);
+        ui::focus_input(&self.search, window, cx);
         cx.notify();
     }
 
@@ -364,17 +392,17 @@ impl ModelPicker {
         &self.favorites
     }
 
-    fn key(&mut self, key: FieldKey, cx: &mut Context<Self>) -> bool {
+    fn key(&mut self, key: ui::InputKey, cx: &mut Context<Self>) -> bool {
         let count = self.rows(cx).len();
         match key {
-            FieldKey::Down | FieldKey::Up if count > 0 => {
-                let step = if key == FieldKey::Down { 1 } else { count - 1 };
+            ui::InputKey::Down | ui::InputKey::Up if count > 0 => {
+                let step = if key == ui::InputKey::Down { 1 } else { count - 1 };
                 self.highlight = (self.highlight + step) % count;
             }
-            FieldKey::Enter { .. } => {
+            ui::InputKey::Enter { .. } => {
                 self.pick(self.highlight, cx);
             }
-            FieldKey::Escape => {
+            ui::InputKey::Escape => {
                 self.open = false;
                 cx.emit(PickerEvent::Dismiss);
             }
@@ -392,7 +420,9 @@ impl Render for ModelPicker {
         }
         let (text, muted, border, hover, active, accent, warning, surface) = {
             let c = crate::appearance::colors(cx);
-            (c[Var::NoteText], c[Var::NoteMuted], c[Var::Border], c[Var::Hover], c[Var::ToolActiveSurface], c[Var::Accent], c[Var::Warning], c[Var::Pane])
+            // The floating material (`ui::Colors::floating_*`).
+            let u = ::ui::colors(cx);
+            (c[Var::NoteText], c[Var::NoteMuted], u.floating_edge(), u.floating_hover(), u.floating_selected(), c[Var::Accent], c[Var::Warning], u.floating())
         };
         let searching = !self.query.trim().is_empty();
         // The rail: favourites, then each provider.
@@ -423,10 +453,10 @@ impl Render for ModelPicker {
             .border_color(border)
             .child(
                 rail_button("chat-model-rail-favorites".into(), self.section == Section::Favorites && !searching, false)
-                    .child(svg().path(icons::filled_path("star")).size(px(18.)).flex_none().text_color(if self.section == Section::Favorites { text } else { muted }))
+                    .child(::ui::Icon::filled("star").size_px(px(18.)).color(if self.section == Section::Favorites { text } else { muted }))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.show_section(None, cx);
-                        field::focus(&this.search, window, cx);
+                        ui::focus_input(&this.search, window, cx);
                     })),
             )
             .child(div().w(px(22.)).h(px(1.)).my(px(2.)).bg(border));
@@ -438,12 +468,12 @@ impl Render for ModelPicker {
                     .child(provider_icon(provider, 18., if self.section == Section::Provider(provider) { text } else { muted }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.show_section(Some(provider), cx);
-                        field::focus(&this.search, window, cx);
+                        ui::focus_input(&this.search, window, cx);
                     })),
             );
         }
         // The search field and the list.
-        let search = div().flex_none().flex().items_center().gap(px(7.)).h(px(38.)).px(px(12.)).border_b_1().border_color(border).child(icons::icon("search", 14., muted)).child(self.search.clone());
+        let search = div().flex_none().flex().items_center().gap(px(7.)).h(px(38.)).px(px(12.)).border_b_1().border_color(border).child(::ui::Icon::new("search").size(::ui::IconSize::Sm).color(muted)).child(self.search.clone());
         let rows = self.rows(cx);
         let current = self.current(cx);
         let unavailable = match self.section {
@@ -503,7 +533,7 @@ impl Render for ModelPicker {
                             .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
                             .child(div().flex().items_center().gap(px(5.)).text_size(px(11.5)).text_color(muted).child(provider_icon(provider, 11., muted)).child(detail)),
                     )
-                    .when(selected, |d| d.child(icons::icon("check", 14., accent)))
+                    .when(selected, |d| d.child(::ui::Icon::new("check").size(::ui::IconSize::Sm).color(accent)))
                     .child(
                         div()
                             .id(SharedString::from(format!("chat-model-star-{index}")))
@@ -514,7 +544,7 @@ impl Render for ModelPicker {
                             .flex_none()
                             .cursor_pointer()
                             .when(!starred && !highlighted, |d| d.opacity(0.))
-                            .child(if starred { svg().path(icons::filled_path("star")).size(px(13.)).flex_none().text_color(warning) } else { icons::icon("star", 13., muted) })
+                            .child(if starred { ::ui::Icon::filled("star").size_px(px(13.)).color(warning) } else { ::ui::Icon::new("star").size_px(px(13.)).color(muted) })
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.toggle_favorite(provider, &id, cx);
@@ -537,7 +567,7 @@ impl Render for ModelPicker {
             .bg(surface)
             .shadow_lg()
             .text_size(px(13.))
-            .font_family(UI_FONT)
+            .font_family(::ui::FONT)
             .occlude()
             .child(rail)
             .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list))

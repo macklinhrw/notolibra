@@ -85,6 +85,7 @@ The ports keep the originals' behaviour, checked against them with golden tests.
 | `crates/code_model`, `crates/code_lsp`, `crates/code_syntax`, `crates/app/src/code` | The Electron app's Code applet (`src/code`, `electron/code`), itself Tessera, Macklin's own editor; no third-party code. Its find bar's behaviour follows VS Code's, reimplemented. | Notolibra's own |
 | `terminal_core::input` key and mouse encodings | xterm.js's `Keyboard.ts` and `WebLinksAddon` link pattern (behaviour and escape sequences), and its default ANSI palette (Tango) | MIT |
 | `canvas_core::freehand` | perfect-freehand 1.2.3 (Steve Ruiz) | MIT |
+| `chat_model::streaming` (`ready_len`) | T3 Code's `splitBufferedAssistantText` (`apps/server/src/orchestration-v2/assistantStreaming.ts`, upstream `1c8e79e`), Copyright (c) 2026 T3 Tools Inc. | MIT |
 | `feeds::turndown` | Turndown 7.2.4 (Dom Christie), with collapse-whitespace (Luc Thevenard) as Turndown embeds it | MIT |
 | `feeds::sanitize` element and attribute rules | DOMPurify 3.4.15 (Cure53 and contributors), lists and rules only | Apache-2.0 (DOMPurify is MPL-2.0 OR Apache-2.0) |
 | `feeds::parse`, `feeds::subscriptions`, `feeds::service`, `piano::model` | The Electron app's Feeds and Piano applets (`src/feeds`, `electron/feeds.ts`, `src/piano`); fast-xml-parser's text rules are reproduced, not its code | Notolibra's own |

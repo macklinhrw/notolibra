@@ -11,13 +11,13 @@
 //! A chat the agent can't rewind or fork here (a Claude reply from before
 //! anchors were kept) says so in the notice line instead.
 
-use super::{ChatPane, Pal};
-use crate::icons;
+use super::{ChatPane};
 use chat_model::*;
 use chat_model::Role;
-use gpui_kit::{prelude::FluentBuilder as _, *};
+use ::ui::StyledExt as _;
+use gpui_kit::*;
 
-fn meta_button(id: SharedString, icon: &'static str, hint: &'static str, pal: Pal) -> Stateful<Div> {
+fn meta_button(id: SharedString, icon: &'static str, hint: &'static str, pal: ::ui::Colors) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -28,14 +28,14 @@ fn meta_button(id: SharedString, icon: &'static str, hint: &'static str, pal: Pa
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .hover(move |s| s.bg(pal.hover))
-        .child(icons::icon(icon, 13., pal.muted))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(hint).build(window, cx))
+        .child(::ui::Icon::new(icon).size_px(px(13.)).color(pal.document_muted))
+        .tooltip(move |window, cx| ::ui::Tip::new(hint).build(window, cx))
 }
 
 impl ChatPane {
     /// The meta row's actions: Edit from here (a user message) and Fork from
     /// here (a user message, through its reply; and a finished reply).
-    pub(super) fn message_actions(&self, message: &ChatMessage, pal: Pal, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn message_actions(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(record) = self.record(cx) else { return Vec::new() };
         let busy = record.meta.status.busy();
         let turn_done = message.turn_id.as_ref().is_some_and(|t| record.turns.iter().any(|turn| &turn.id == t && turn.state != TurnState::Running));
@@ -52,6 +52,19 @@ impl ChatPane {
             let id = message.id.clone();
             let hint = if message.role == Role::User { "Fork from here: a new chat with the conversation through this message’s reply" } else { "Fork from here: a new chat with the conversation up to this reply" };
             actions.push(meta_button(format!("chat-fork-{}", message.id).into(), "git-fork", hint, pal).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.fork_from(&id, window, cx))).into_any_element());
+        }
+        // Copy link (T3's "Copy prompt link"): a link that opens this chat at this message.
+        if !message.is_streaming() {
+            let (thread, title, sent) = (record.meta.id.clone(), record.meta.title.clone(), message.clone());
+            actions.push(
+                meta_button(format!("chat-copy-link-{}", message.id).into(), "link", "Copy link: opens this chat at this message", pal)
+                    .relative()
+                    .child(super::probe::probe(format!("chat-copy-link-{}", message.id)))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        crate::chat::links::copy_message_link(&thread, &title, &sent, cx);
+                    }))
+                    .into_any_element(),
+            );
         }
         actions
     }
@@ -98,54 +111,34 @@ impl ChatPane {
     }
 
     /// Rewinding asks first: it can't be undone.
-    pub(super) fn render_rewind_card(&self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_rewind_card(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
         let id = self.rewinding.clone()?;
         let record = self.record(cx)?;
         let message = record.messages.iter().find(|m| m.id == id)?;
         let agent = record.provider().name();
         let plain = chat_model::context::plain_prompt(&message.text);
         let preview = if plain.chars().count() > 140 { format!("{}…", plain.chars().take(137).collect::<String>()) } else if plain.is_empty() { "Your message".into() } else { plain };
-        let button = |key: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(key)
-                .px(px(10.))
-                .py(px(5.))
-                .rounded(px(6.))
-                .border_1()
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| d.bg(pal.accent).border_color(pal.accent).text_color(pal.accent_ink))
-                .when(!primary, |d| d.bg(pal.surface).border_color(pal.control_border).text_color(pal.text).hover(move |s| s.bg(pal.hover)))
-                .child(label)
-        };
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .min_w_0()
+            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child("Rewind to before this message?"))
+            .child(div().text_color(pal.document_foreground).child(format!("“{preview}”")))
+            .child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(format!(
+                "It and everything after it leave this chat, its note and {agent}’s memory, and the message comes back to the composer to edit. Files {agent} changed stay as they are."
+            )));
         Some(
-            div()
-                .mb(px(8.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(pal.warning_border)
-                .bg(pal.warning_surface)
-                .text_size(px(13.))
-                .child(div().flex().items_center().gap(px(8.)).text_color(pal.text).child(icons::icon("rotate-ccw", 16., pal.warning)).child(div().font_weight(FontWeight::SEMIBOLD).child("Rewind to before this message?")))
-                .child(div().mt(px(6.)).text_color(pal.text).child(format!("“{preview}”")))
-                .child(div().mt(px(6.)).text_color(pal.muted).child(format!(
-                    "It and everything after it leave this chat, its note and {agent}’s memory, and the message comes back to the composer to edit. Files {agent} changed stay as they are."
-                )))
-                .child(
-                    div()
-                        .mt(px(10.))
-                        .flex()
-                        .justify_end()
-                        .gap(px(6.))
-                        .child(button("chat-rewind-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.rewinding = None;
-                            cx.notify();
-                        })))
-                        .child(button("chat-rewind-confirm", "Rewind", true).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.rewind_to(&id, cx)))),
-                )
-                .into_any_element(),
+            ::ui::Banner::new("chat-rewind")
+                .tone(::ui::Tone::Warning)
+                .spacious()
+                .icon(::ui::Icon::new("rotate-ccw").size_px(px(16.)).color(pal.warning))
+                .content(content)
+                .action(::ui::Button::new("chat-rewind-cancel").label("Cancel").outline().xsmall().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.rewinding = None;
+                    cx.notify();
+                })))
+                .action(::ui::Button::new("chat-rewind-confirm").label("Rewind").primary().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.rewind_to(&id, cx)))),
         )
     }
 }

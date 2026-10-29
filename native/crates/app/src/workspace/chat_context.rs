@@ -1,13 +1,14 @@
 //! What the Chat applet asks of the workspace for context (docs/native-chat.md,
 //! M3; Electron's `src/chat/capture.ts` and `bridge.ts`):
 //!
-//! - **`@` candidates:** open terminals, then the files open in tabs.
+//! - **`@` candidates:** web pages open in browser tabs (those on screen
+//!   first), open terminals, then the files open in tabs.
 //! - **Capture at send:** live references read the open view's current text
 //!   (unsaved edits included) or the file, a reader's location, a
 //!   terminal's recent output.
 //! - **⌘L (`AddToChat`):** the active pane's selection, or the document
 //!   itself, goes to the current chat as chips — from notes, PDFs, books,
-//!   code and terminals. The current chat is the last one used, else the
+//!   code, terminals and web pages. The current chat is the last one used, else the
 //!   first open one, else a new one beside the documents.
 
 use super::{PaneContent, PaneWorkspace};
@@ -16,37 +17,130 @@ use chat_model::ContextRecord;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 
+/// A web page open in a browser tab, for `@`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebPageSource {
+    /// The browser pane's id.
+    pub tab: String,
+    pub title: String,
+    pub url: String,
+    /// It is its group's active tab, in a group on screen.
+    pub visible: bool,
+}
+
 /// What `@` offers besides the vault's files.
 #[derive(Clone, Debug, Default)]
 pub struct MentionSources {
+    /// Web pages open in browser tabs, those on screen first.
+    pub pages: Vec<WebPageSource>,
     /// Open terminals: (terminal id, title).
     pub terminals: Vec<(String, String)>,
     /// Vault-relative paths of files open in tabs, most recently viewed first.
     pub open: Vec<String>,
+    /// The tab the user is on: of the tabs `@` lists, one on screen, the
+    /// one viewed last (Macklin, October 22, 2026: "the current tab i have
+    /// open/focused should go to top").
+    pub current: Option<CurrentTab>,
+    /// Where each open book's reader is: (path, "chapter · page · %").
+    pub places: Vec<(String, String)>,
 }
 
+/// The tab `@` lists first ([`MentionSources::current`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CurrentTab {
+    /// A browser pane's id.
+    Page(String),
+    /// A terminal's id.
+    Terminal(String),
+    /// A file's vault path.
+    File(String),
+}
+
+
+/// The name a PDF area's picture takes in chat (the area's record names it).
+const AREA_PICTURE: &str = "Marked area.png";
+
 impl PaneWorkspace {
-    /// Open terminals and open files, for the composer's `@` menu.
-    pub fn chat_mention_sources(&self) -> MentionSources {
+    /// Open web pages, terminals and files, for the composer's `@` menu.
+    pub fn chat_mention_sources(&self, cx: &App) -> MentionSources {
         let mut sources = MentionSources::default();
-        for id in self.ordered_panes() {
+        let visible: Vec<String> = self.layout.visible_groups().iter().filter_map(|g| g.active_view.clone()).collect();
+        // Most recently viewed first.
+        let mut panes = self.ordered_panes();
+        panes.sort_by_key(|id| std::cmp::Reverse(self.recency.rank(id)));
+        let mut current: Option<((bool, u64), CurrentTab)> = None;
+        for id in panes {
             let Some(pane) = self.pane(&id) else { continue };
-            match pane.kind.as_str() {
+            let tab = match pane.kind.as_str() {
+                "browser" => match self.web_page_of(&id, cx) {
+                    Some((url, title)) => {
+                        sources.pages.push(WebPageSource { visible: visible.contains(&id), tab: id.clone(), title, url });
+                        CurrentTab::Page(id.clone())
+                    }
+                    None => continue,
+                },
                 "terminal" => {
                     let (Some(terminal), title) = (pane.state.get("terminalId").and_then(Value::as_str), pane.state.get("label").and_then(Value::as_str).unwrap_or("Terminal")) else { continue };
                     sources.terminals.push((terminal.to_owned(), title.to_owned()));
+                    CurrentTab::Terminal(terminal.to_owned())
                 }
                 "note" | "pdf" | "epub" | "code" => {
-                    if let Some(path) = pane.resource.as_ref().filter(|p| records::mentionable(p))
-                        && !sources.open.contains(path)
-                    {
+                    let Some(path) = pane.resource.as_ref().filter(|p| records::mentionable(p)) else { continue };
+                    if !sources.open.contains(path) {
                         sources.open.push(path.clone());
+                        if let Some((_, info)) = self.book_place(path, cx) {
+                            sources.places.push((path.clone(), records::book_place_label(&info)));
+                        }
                     }
+                    CurrentTab::File(path.clone())
                 }
-                _ => {}
+                _ => continue,
+            };
+            let rank = (visible.contains(&id), self.recency.rank(&id));
+            if current.as_ref().is_none_or(|(best, _)| rank > *best) {
+                current = Some((rank, tab));
             }
         }
+        sources.pages.sort_by_key(|page| !page.visible);
+        sources.current = current.map(|(_, tab)| tab);
         sources
+    }
+
+    /// An open book's title and where its reader is.
+    pub fn book_place(&self, path: &str, cx: &App) -> Option<(String, epub_engine::book::SpreadInfo)> {
+        let Some(PaneContent::Epub(epub)) = self.pane_showing("epub", path) else { return None };
+        let epub = epub.read(cx);
+        Some((epub.title().to_string(), epub.current()?.info.clone()))
+    }
+
+    /// The web page a browser tab shows: (address, title); None for a new
+    /// tab or a page that isn't on the web.
+    pub fn web_page_of(&self, id: &str, cx: &App) -> Option<(String, String)> {
+        let Some(PaneContent::Browser(browser)) = self.contents.get(id) else { return None };
+        let state = browser.read(cx).page.lock().unwrap();
+        let url = state.url.clone();
+        if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
+            return None;
+        }
+        let title = if state.title.trim().is_empty() { self.title(id).title.to_string() } else { state.title.clone() };
+        Some((url, title))
+    }
+
+    /// The browser pane in tab `id` (for the checks).
+    pub fn browser_for_test(&self, id: &str) -> Option<Entity<crate::browser_pane::BrowserPane>> {
+        match self.contents.get(id) {
+            Some(PaneContent::Browser(browser)) => Some(browser.clone()),
+            _ => None,
+        }
+    }
+
+    /// Reads a web page chip's page: the tab `tab`, else a tab showing `url`.
+    pub fn read_web_page(&self, tab: &str, url: &str, cx: &App) -> Task<Result<crate::save_page::PageText, String>> {
+        let id = Some(tab.to_owned()).filter(|id| self.web_page_of(id, cx).is_some()).or_else(|| self.ordered_panes().into_iter().find(|id| self.web_page_of(id, cx).is_some_and(|(shown, _)| shown == url)));
+        match id.as_deref().and_then(|id| self.contents.get(id)) {
+            Some(PaneContent::Browser(browser)) => crate::save_page::read_page(browser.read(cx), cx),
+            _ => Task::ready(Err("its tab was closed".into())),
+        }
     }
 
     /// A terminal pane's scrollback (for the checks).
@@ -154,6 +248,11 @@ impl PaneWorkspace {
             }
             Some(PaneContent::Pdf(pdf)) if !path.is_empty() => {
                 let pdf = pdf.read(cx);
+                // A marked area first (its picture follows, `on_add_to_chat`).
+                if let Some((page, rect)) = pdf.marked_area() {
+                    let link = crate::pdf::links::source_link(&path, page, None, None, Some(rect), None);
+                    return vec![records::pdf_area(&path, page, pdf.label(page).as_deref(), &pdf.marked_area_text(), rect, link, AREA_PICTURE)];
+                }
                 let selected: Vec<ContextRecord> = pdf
                     .passages()
                     .iter()
@@ -170,6 +269,10 @@ impl PaneWorkspace {
                 let selected = epub.selection().filter(|s| !s.dragging).and_then(|s| records::epub_selection(&path, &epub.title(), &s.cfi, &s.chapter, &s.text));
                 vec![selected.unwrap_or_else(|| records::file_mention(&path))]
             }
+            Some(PaneContent::Browser(_)) => match self.web_page_of(id, cx) {
+                Some((url, title)) => vec![records::web_page_mention(&url, &title, id)],
+                None => Vec::new(),
+            },
             Some(PaneContent::Code(code)) if !path.is_empty() => {
                 let code = code.read(cx);
                 let selected = code.editor().zip(code.document()).and_then(|(editor, document)| {
@@ -194,7 +297,41 @@ impl PaneWorkspace {
             cx.propagate();
             return;
         }
-        self.add_to_chat(records, Some(&active), window, cx);
+        // A PDF's marked area: its picture, drawn off the UI thread, joins
+        // the chip in the same composer.
+        let picture = match self.contents.get(&active) {
+            Some(PaneContent::Pdf(pdf)) => pdf.read(cx).marked_area_picture(cx),
+            _ => None,
+        };
+        if !self.add_to_chat(records, Some(&active), window, cx) {
+            return;
+        }
+        if let (Some(picture), Some(chat)) = (picture, crate::chat::current_chat(cx)) {
+            let chat = chat.downgrade();
+            cx.spawn(async move |_, cx| {
+                let Some(png) = picture.await else {
+                    log::warn!("chat: the PDF area's picture could not be drawn");
+                    return;
+                };
+                let _ = chat.update(cx, |chat, cx| chat.add_images(vec![(AREA_PICTURE.into(), png)], cx));
+            })
+            .detach();
+        }
+    }
+
+    /// An area marked on a web page (`browser_pane::annotate`): the page as
+    /// a chip that knows the box, and the box's picture as an image.
+    pub(super) fn add_marked_area_to_chat(&mut self, id: &str, area: crate::browser_pane::MarkedArea, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((url, title)) = self.web_page_of(id, cx) else { return };
+        let mut record = records::web_page_mention(&url, &title, id);
+        let [x, y, width, height] = area.region.map(|v| v.round());
+        record.fields.insert("region".into(), serde_json::json!({ "x": x, "y": y, "width": width, "height": height }));
+        if !self.add_to_chat(vec![record], Some(id), window, cx) {
+            return;
+        }
+        if let Some(chat) = crate::chat::current_chat(cx) {
+            chat.update(cx, |chat, cx| chat.add_images(vec![("Marked area.png".into(), area.png)], cx));
+        }
     }
 
     /// Puts chips in the current chat's composer, opening a chat if none is open.
@@ -210,5 +347,65 @@ impl PaneWorkspace {
         let Some(view) = id.as_ref().and_then(|id| self.chat_view(id)) else { return false };
         view.update(cx, |chat, cx| chat.insert_records(records, window, cx));
         true
+    }
+}
+
+impl PaneWorkspace {
+    /// `workspaceState` (Electron's `src/chat/capture.ts`): what is open,
+    /// sent with each message as `<workspace_state>` while the chat pane
+    /// shares it — the vault, where new notes go, and the notes, PDFs,
+    /// books and code files open in tabs (most recently viewed first, at
+    /// most 30), which are on screen, a note's unsaved edits, a PDF's page
+    /// and a book's place. No document bodies; the same lines as Electron.
+    pub fn chat_workspace_state(&self, cx: &App) -> String {
+        let visible: Vec<String> = self.layout.visible_groups().iter().filter_map(|g| g.active_view.clone()).collect();
+        let mut panes = self.ordered_panes();
+        panes.sort_by_key(|id| std::cmp::Reverse(self.recency.rank(id)));
+        let mut tabs: Vec<(String, String, String)> = Vec::new();
+        for id in panes {
+            let Some(pane) = self.pane(&id) else { continue };
+            if !matches!(pane.kind.as_str(), "note" | "pdf" | "epub" | "code") {
+                continue;
+            }
+            let Some(path) = pane.resource.clone().filter(|p| !p.is_empty()) else { continue };
+            let detail = match (pane.kind.as_str(), self.contents.get(&id)) {
+                ("note", Some(PaneContent::Note(note))) => (if note.read(cx).chat_text(cx).is_some_and(|(_, dirty)| dirty) { "has edits being saved" } else { "" }).to_owned(),
+                ("note", _) => String::new(),
+                ("code", _) => "in the Code applet".into(),
+                ("pdf", Some(PaneContent::Pdf(pdf))) => format!("page {}", pdf.read(cx).page()),
+                ("pdf", _) => pane.state.get("page").and_then(Value::as_u64).map(|p| format!("page {p}")).unwrap_or_else(|| "not open".into()),
+                (_, Some(PaneContent::Epub(epub))) => match epub.read(cx).current() {
+                    Some(spread) => {
+                        let info = &spread.info;
+                        let chapter = if info.chapter.is_empty() { String::new() } else { format!("chapter “{}”, ", info.chapter) };
+                        format!("{chapter}{}% through the book", (info.fraction * 100.).round() as i64)
+                    }
+                    None => "not started".into(),
+                },
+                _ => "not started".into(),
+            };
+            let on_screen = if visible.contains(&id) { " [on screen]" } else { "" };
+            let detail = if detail.is_empty() { String::new() } else { format!(" ({detail})") };
+            tabs.push((pane.kind.clone(), path.clone(), format!("- {}: {path}{on_screen}{detail}", pane.kind)));
+            if tabs.len() == 30 {
+                break;
+            }
+        }
+        let name = self.vault.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let inbox = crate::appearance::settings(cx).inbox.clone();
+        let mut lines = vec![
+            format!("vault: {name} ({})", self.vault.display()),
+            format!("new notes default to: {}", if inbox.is_empty() { "the vault root" } else { inbox.as_str() }),
+        ];
+        if let Some((kind, path, _)) = tabs.first() {
+            lines.push(format!("most recently viewed: {kind} {path}"));
+        }
+        if tabs.is_empty() {
+            lines.push("open tabs: none".into());
+        } else {
+            lines.push("open tabs:".into());
+            lines.extend(tabs.into_iter().map(|(_, _, line)| line));
+        }
+        lines.join("\n")
     }
 }

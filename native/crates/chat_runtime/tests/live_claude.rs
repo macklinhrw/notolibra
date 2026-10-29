@@ -48,12 +48,13 @@ fn installed_claude_initializes_without_a_prompt() {
         resume: Some(uuid::Uuid::new_v4().to_string()),
         fork: None,
         resume_at: Some(uuid::Uuid::new_v4().to_string()),
-        instructions: instructions::developer_instructions(&vault.to_string_lossy(), false),
+        instructions: instructions::developer_instructions(&vault.to_string_lossy(), None),
         // Settings → Chat's size, through `--settings {"autoCompactWindow": …}`.
         auto_compact: Some(200_000),
+        read_dirs: Vec::new(),
     };
     let started = Instant::now();
-    let session = ClaudeSession::start(&launch, &spec, sink).expect("claude initializes");
+    let session = ClaudeSession::start(&launch, &spec, sink, chat_runtime::tools::Tools::none()).expect("claude initializes");
     let ready = started.elapsed();
     let version = session.version.clone().unwrap_or_default();
     println!("initialize in {:.0} ms (including the missing-session relaunch): Claude Code {version} (tested: {TESTED})", ready.as_secs_f64() * 1000.);
@@ -85,11 +86,7 @@ fn installed_claude_initializes_without_a_prompt() {
     assert!(usage["maxTokens"].as_i64().is_some_and(|m| m > 0));
     let mode = session.control(json!({ "subtype": "set_permission_mode", "mode": "acceptEdits" })).expect("set_permission_mode");
     assert_eq!(mode["mode"], "acceptEdits");
-    // Skills and /usage: both read-only, answered without a model call.
-    let reloaded = session.control(json!({ "subtype": "reload_skills" })).expect("reload_skills");
-    let skills = chat_runtime::claude::skills_of(&reloaded);
-    println!("reload_skills: {} skills ({:?}…)", skills.len(), skills.iter().take(4).map(|s| &s.name).collect::<Vec<_>>());
-    assert!(reloaded.get("skills").is_some_and(|s| s.is_array()));
+    // /usage: read-only, answered without a model call. (Skills are read from disk, `claude_skills`.)
     let usage = session.control(json!({ "subtype": "get_usage" })).expect("get_usage");
     println!("get_usage: rate limits {}, {:?}", usage["rate_limits_available"], chat_runtime::claude::limits_of(&usage, 0).map(|l| l.windows.len()));
     assert!(usage.get("rate_limits_available").is_some());

@@ -61,6 +61,26 @@ impl DefaultMode {
     }
 }
 
+/// How a reply is shown while it is written (`chatResponseStreaming`, T3
+/// Code's `responseStreamingMode`, whose default is the same).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResponseStreaming {
+    /// Each paragraph, list item or code block as soon as it is finished.
+    #[default]
+    Paragraph,
+    /// Nothing until the reply is finished.
+    Turn,
+}
+
+impl ResponseStreaming {
+    pub fn id(self) -> &'static str {
+        match self {
+            ResponseStreaming::Paragraph => "paragraph",
+            ResponseStreaming::Turn => "turn",
+        }
+    }
+}
+
 /// The math switches (`math*` in `src/shared/settings.ts`), all on by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathSwitches {
@@ -170,6 +190,17 @@ pub struct Settings {
     /// Settings → Chat, "Claude compacts at" (`chatAutoCompact`): 0 is
     /// Claude's default, else one of [`AUTO_COMPACT_CHOICES`] tokens.
     pub chat_auto_compact: u32,
+    /// Settings → Chat, "Tell me when a chat needs me" (`chatNotify`).
+    pub chat_notify: bool,
+    /// Settings → Chat, "Name new chats for me" (`chatGeneratedTitles`): a
+    /// new chat's title is generated from its first message (`chat_runtime::titles`).
+    pub chat_generated_titles: bool,
+    /// Settings → Chat, "While a reply is written" (`chatResponseStreaming`).
+    pub chat_response_streaming: ResponseStreaming,
+    /// Settings → Chat, "Compact idle chats" (`chatIdleCompaction`, T3 Code's
+    /// `idleCompaction`): `onReturn`, `beforeCacheExpires` or `off`; `None`
+    /// when unset (the app's default, `chat::idle_compact`).
+    pub chat_idle_compaction: Option<&'static str>,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -185,6 +216,12 @@ pub struct Settings {
     pub library_folder: String,
     /// `feedsFolder`: the Feeds applet's Subscriptions note and saved articles.
     pub feeds_folder: String,
+    /// `savedPagesFolder`: where the browser's Save page puts the notes it
+    /// makes (native/README.md, Saving web pages).
+    pub saved_pages_folder: String,
+    /// `savedPageImages`: Save page downloads a page's images into the vault
+    /// (an `attachments` folder beside the notes) instead of linking them.
+    pub saved_page_images: bool,
     /// `pianoFolder`: where the Piano applet saves recordings.
     pub piano_folder: String,
     /// Links and Files open code files in the Code applet (`openCodeInApplet`).
@@ -237,6 +274,10 @@ impl Default for Settings {
             pomodoro_long_break_every: 4.,
             unload_tabs_after: 30,
             chat_auto_compact: 0,
+            chat_response_streaming: ResponseStreaming::Paragraph,
+            chat_idle_compaction: None,
+            chat_notify: true,
+            chat_generated_titles: true,
             pomodoro_pause_between: false,
             pomodoro_log: true,
             pomodoro_widget: true,
@@ -247,6 +288,8 @@ impl Default for Settings {
             artboards_folder: "Artboards".into(),
             library_folder: "Library".into(),
             feeds_folder: "Feeds".into(),
+            saved_pages_folder: "Saved pages".into(),
+            saved_page_images: false,
             piano_folder: "Piano".into(),
             open_code_in_applet: true,
             ribbon: None,
@@ -265,6 +308,7 @@ impl Settings {
 /// The boolean keys and their fields.
 pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("readableWidth", |s| &mut s.readable_width),
+    ("savedPageImages", |s| &mut s.saved_page_images),
     ("calendarConfirmCreate", |s| &mut s.calendar_confirm_create),
     ("calendarNoteDots", |s| &mut s.calendar_note_dots),
     ("openCodeInApplet", |s| &mut s.open_code_in_applet),
@@ -294,6 +338,8 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("pomodoroWidget", |s| &mut s.pomodoro_widget),
     ("tasksLog", |s| &mut s.tasks_log),
     ("tasksSync", |s| &mut s.tasks_sync),
+    ("chatNotify", |s| &mut s.chat_notify),
+    ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
 ];
 
 impl Settings {
@@ -442,6 +488,7 @@ pub const TEXTS: &[(&str, fn(&mut Settings) -> &mut String)] = &[
     ("artboardsFolder", |s| &mut s.artboards_folder),
     ("libraryFolder", |s| &mut s.library_folder),
     ("feedsFolder", |s| &mut s.feeds_folder),
+    ("savedPagesFolder", |s| &mut s.saved_pages_folder),
     ("pianoFolder", |s| &mut s.piano_folder),
 ];
 
@@ -539,6 +586,21 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                 settings.unload_tabs_after = match scalar(node) {
                     Some(Value::Num(value)) if UNLOAD_CHOICES.iter().any(|choice| *choice as f64 == *value) => *value as u32,
                     _ => return Err("unloadTabsAfter must be 0, 15, 30, 60 or 240 minutes.".into()),
+                }
+            }
+            "chatResponseStreaming" => {
+                settings.chat_response_streaming = match text_value(node) {
+                    Some("paragraph") => ResponseStreaming::Paragraph,
+                    Some("turn") => ResponseStreaming::Turn,
+                    _ => return Err("chatResponseStreaming must be paragraph or turn.".into()),
+                }
+            }
+            "chatIdleCompaction" => {
+                settings.chat_idle_compaction = match text_value(node) {
+                    Some("onReturn") => Some("onReturn"),
+                    Some("beforeCacheExpires") => Some("beforeCacheExpires"),
+                    Some("off") => Some("off"),
+                    _ => return Err("chatIdleCompaction must be onReturn, beforeCacheExpires or off.".into()),
                 }
             }
             "chatAutoCompact" => {
@@ -786,6 +848,20 @@ mod tests {
         // CRLF files and quoted strings.
         let crlf = read_settings("---\r\ntheme: \"gruvbox\"\r\nfontSize: 12\r\n---\r\nbody\r\n").unwrap();
         assert_eq!((crlf.theme, crlf.font_size), (ThemeId::Gruvbox, 12.));
+    }
+
+    #[test]
+    fn reads_chat_response_streaming() {
+        assert_eq!(Settings::default().chat_response_streaming, ResponseStreaming::Paragraph);
+        assert_eq!(read_settings("---\nchatResponseStreaming: turn\n---\n").unwrap().chat_response_streaming, ResponseStreaming::Turn);
+        assert!(read_settings("---\nchatResponseStreaming: tokens\n---\n").unwrap_err().contains("chatResponseStreaming"));
+    }
+
+    #[test]
+    fn reads_chat_idle_compaction() {
+        assert_eq!(Settings::default().chat_idle_compaction, None);
+        assert_eq!(read_settings("---\nchatIdleCompaction: beforeCacheExpires\n---\n").unwrap().chat_idle_compaction, Some("beforeCacheExpires"));
+        assert_eq!(read_settings("---\nchatIdleCompaction: soon\n---\n").unwrap_err(), "chatIdleCompaction must be onReturn, beforeCacheExpires or off.");
     }
 
     #[test]

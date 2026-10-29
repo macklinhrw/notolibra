@@ -15,6 +15,8 @@
 mod atomic;
 pub mod import;
 pub mod notes;
+pub mod schedules;
+pub mod search;
 
 pub use atomic::{Revision, WriteError, read_revision, write_atomic};
 
@@ -125,6 +127,16 @@ impl ThreadStore {
         self.dir.join("images").join(file_id(id))
     }
 
+    /// Where a chat's attached files are copied (beside its images).
+    pub fn files_dir(&self, id: &str) -> PathBuf {
+        self.files_root().join(file_id(id))
+    }
+
+    /// Every chat's attached files: the folder agents may read.
+    pub fn files_root(&self) -> PathBuf {
+        self.dir.join("files")
+    }
+
     pub fn exists(&self, id: &str) -> bool {
         self.snapshot_path(id).exists()
     }
@@ -144,6 +156,23 @@ impl ThreadStore {
     /// The snapshot and journal replayed. Running turns are left as stored;
     /// the engine recovers them on insert.
     pub fn load(&self, id: &str) -> Result<ThreadRecord, StoreError> {
+        let (record, files) = self.read_files(id)?;
+        self.files.lock().unwrap().insert(id.to_owned(), files);
+        Ok(record)
+    }
+
+    /// [`Self::load`] for a reader beside the writer (the search index): it
+    /// leaves the store's own bookkeeping of the files alone.
+    pub fn read(&self, id: &str) -> Result<ThreadRecord, StoreError> {
+        self.read_files(id).map(|(record, _)| record)
+    }
+
+    /// When a chat's files last changed.
+    pub fn modified(&self, id: &str) -> Option<std::time::SystemTime> {
+        [self.snapshot_path(id), self.journal_path(id)].iter().filter_map(|p| fs::metadata(p).and_then(|m| m.modified()).ok()).max()
+    }
+
+    fn read_files(&self, id: &str) -> Result<(ThreadRecord, Files), StoreError> {
         let bytes = fs::read(self.snapshot_path(id))?;
         let snapshot: Snapshot<ThreadRecord> = serde_json::from_slice(&bytes).map_err(|e| StoreError::Damaged(e.to_string()))?;
         let mut record = snapshot.thread;
@@ -166,8 +195,7 @@ impl ThreadStore {
                 journal_len = 0;
             }
         }
-        self.files.lock().unwrap().insert(id.to_owned(), Files { generation: snapshot.generation, snapshot_len: bytes.len() as u64, journal_len });
-        Ok(record)
+        Ok((record, Files { generation: snapshot.generation, snapshot_len: bytes.len() as u64, journal_len }))
     }
 
     /// Writes the whole thread and starts a fresh journal.
@@ -292,6 +320,12 @@ impl ThreadStore {
             let _ = self.save_index(&list);
         }
         list
+    }
+
+    /// `index.json` as last written, nothing read again or rewritten (a
+    /// reader beside the service: the usage-limit check at launch).
+    pub fn indexed(&self) -> Vec<ThreadSummary> {
+        fs::read(self.index_path()).ok().and_then(|b| serde_json::from_slice::<Index>(&b).ok()).map(|i| i.threads).unwrap_or_default()
     }
 
     pub fn save_index(&self, threads: &[ThreadSummary]) -> io::Result<()> {

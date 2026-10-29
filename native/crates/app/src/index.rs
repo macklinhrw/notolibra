@@ -63,20 +63,7 @@ impl Index {
     /// `search(query, options)`, with unsaved drafts searched in place of
     /// their files (`useSearch`'s overlay).
     pub fn search_with_drafts(&self, query: &str, scope: &str, limit: usize, filters: note_model::search::SearchFilters, drafts: &[(String, String)]) -> note_model::search::SearchResults {
-        use note_model::search::{SearchIndex, SearchOptions, merge_results};
-        let exclude: Vec<String> = drafts.iter().map(|(path, _)| path.clone()).collect();
-        let disk = self.0.search(query, &SearchOptions { scope, exclude: &exclude, limit, filters });
-        if drafts.is_empty() {
-            return disk;
-        }
-        let mut overlay = SearchIndex::new();
-        for (path, text) in drafts {
-            let title = vault_index::catalog::title_of(path);
-            let aliases = note_model::rename::page_aliases(&note_model::references::knowledge_text(text));
-            overlay.update(path, &title, text, &aliases);
-        }
-        let local = overlay.search(query, &SearchOptions { scope, exclude: &[], limit, filters });
-        merge_results(disk, local, limit)
+        search_with_drafts(&self.0, query, scope, limit, filters, drafts)
     }
 
     /// The catalog as of the latest change event.
@@ -115,6 +102,26 @@ impl Index {
         self.0.flush();
         Refreshed { notes: self.0.stats().notes, elapsed_ms: started.elapsed().as_secs_f64() * 1000. }
     }
+}
+
+/// `search(query, options)` over `index`, with unsaved drafts searched in
+/// place of their files (`useSearch`'s overlay): the Search applet's and
+/// the chat's `search_vault`.
+pub fn search_with_drafts(index: &VaultIndex, query: &str, scope: &str, limit: usize, filters: note_model::search::SearchFilters, drafts: &[(String, String)]) -> note_model::search::SearchResults {
+    use note_model::search::{SearchIndex, SearchOptions, merge_results};
+    let exclude: Vec<String> = drafts.iter().map(|(path, _)| path.clone()).collect();
+    let disk = index.search(query, &SearchOptions { scope, exclude: &exclude, limit, filters });
+    if drafts.is_empty() {
+        return disk;
+    }
+    let mut overlay = SearchIndex::new();
+    for (path, text) in drafts {
+        let title = vault_index::catalog::title_of(path);
+        let aliases = note_model::rename::page_aliases(&note_model::references::knowledge_text(text));
+        overlay.update(path, &title, text, &aliases);
+    }
+    let local = overlay.search(query, &SearchOptions { scope, exclude: &[], limit, filters });
+    merge_results(disk, local, limit)
 }
 
 /// The index of one vault for gpui views: observe it, or subscribe to its

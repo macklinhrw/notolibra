@@ -15,28 +15,51 @@ use super::{ChatHub, HubUpdate};
 use crate::editor::NoteEditor;
 use crate::editor::theme::Theme;
 use crate::editor::view::Compact;
-use crate::icons;
-use crate::tools::UI_FONT;
 use chat_model::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use chat_model::Role;
-use note_model::palette::Var;
 use serde_json::{Map, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-use gpui_kit::component::tooltip::Tooltip;
+use ::ui::StyledExt as _;
 
+mod agents;
+mod attach;
+mod block_actions;
+mod chat_list;
+mod chat_search;
+mod cite;
+mod compact;
 mod composer_menu;
 mod context;
+mod delegates;
+mod drafts;
+mod find_bar;
+mod keys;
+mod limits;
+mod mention_chats;
 mod message_menu;
 mod meter;
+mod minimap;
+mod pictures;
+mod position;
+pub mod probe;
 mod queue;
+mod questions;
+mod reveal;
 mod select;
+mod share;
+mod status;
+mod tab_requests;
 mod work_log;
 pub use select::init as init_select;
+pub use find_bar::init as init_find;
+pub use keys::init as init_keys;
+pub use position::forget_positions_for_test;
+pub use status::pending_count;
 
 /// What the pane asks of the workspace.
 #[derive(Clone, Debug)]
@@ -47,6 +70,11 @@ pub enum ChatEvent {
     OpenNote(String),
     /// A link clicked in a message: a wiki link, vault path or web address.
     OpenLink { target: String, options: crate::workspace::LinkOptions },
+    /// Reveal in Files or Finder a file a step or a turn changed (a
+    /// vault-relative or absolute path): its right-click menu.
+    Reveal { path: String, place: crate::file_actions::RevealIn },
+    /// Reveal in Files or Finder the file a message's link goes to.
+    RevealLink { target: String, place: crate::file_actions::RevealIn },
 }
 
 impl EventEmitter<ChatEvent> for ChatPane {}
@@ -67,86 +95,44 @@ enum Row {
     Compaction(String, u64),
     /// A finished turn's changed files, with a version of them.
     Changes(String, u64),
+    /// What the chat is doing now, at the end (`status`): background work
+    /// and the queue, with a version of them.
+    Foot(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
-    Chats,
     /// The model's traits and permissions (`ModelControls`' "More chat settings").
     Settings,
+    /// Permissions alone: the composer's chip and ⇧⌘A (`keys`).
+    Permissions,
 }
 
 /// Colours the pane draws with (`chat.css`'s variables).
-#[derive(Clone, Copy)]
-struct Pal {
-    surface: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    secondary: Hsla,
-    border: Hsla,
-    control_border: Hsla,
-    sidebar: Hsla,
-    pane: Hsla,
-    hover: Hsla,
-    accent: Hsla,
-    accent_ink: Hsla,
-    danger: Hsla,
-    warning: Hsla,
-    warning_surface: Hsla,
-    warning_border: Hsla,
-    code: Hsla,
-    link: Hsla,
-    green: Hsla,
-    bubble: Hsla,
-    tool_active: Hsla,
-}
-
 fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     Rgba { r: a.r * t + b.r * (1. - t), g: a.g * t + b.g * (1. - t), b: a.b * t + b.b * (1. - t), a: a.a * t + b.a * (1. - t) }.into()
 }
 
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = crate::appearance::colors(cx);
-        let surface = c[Var::NoteSurface];
-        Pal {
-            surface,
-            text: c[Var::NoteText],
-            muted: c[Var::NoteMuted],
-            secondary: c[Var::NoteSecondary],
-            border: c[Var::Border],
-            control_border: c[Var::ControlBorder],
-            sidebar: c[Var::Sidebar],
-            pane: c[Var::Pane],
-            hover: c[Var::Hover],
-            accent: c[Var::Accent],
-            accent_ink: c[Var::AccentInk],
-            danger: c[Var::Danger],
-            warning: c[Var::Warning],
-            warning_surface: c[Var::WarningSurface],
-            warning_border: c[Var::WarningBorder],
-            code: c[Var::NoteCode],
-            link: c[Var::NoteLink],
-            green: c[Var::Green],
-            bubble: mix(c[Var::NoteText], surface, 0.09),
-            tool_active: c[Var::ToolActiveSurface],
-        }
-    }
+/// The user's message bubble: the note's text a step into its surface.
+fn bubble(pal: &::ui::Colors) -> Hsla {
+    mix(pal.document_foreground, pal.document, 0.09)
 }
 
 fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
 
-/// A new chat's settings: Settings → Chat's model for new chats, keeping
-/// the draft's permissions and, on the same model, its traits.
+/// A new chat's settings: Settings → Chat's model and permissions for new
+/// chats, keeping, on the same model, the draft's traits. (Until October
+/// 21, 2026 a new chat kept the draft's permissions.)
 fn new_chat_settings(draft: ChatSettings) -> ChatSettings {
     let (provider, model) = model_picker::new_chat_model();
+    let mode = model_picker::new_chat_mode();
     if draft.provider == Some(provider) && draft.model == model {
-        return draft;
+        return ChatSettings { mode, ..draft };
     }
-    ChatSettings { mode: draft.mode, provider: Some(provider), model, ..Default::default() }
+    ChatSettings { mode, provider: Some(provider), model, ..Default::default() }
 }
 
 pub struct ChatPane {
@@ -159,6 +145,11 @@ pub struct ChatPane {
     list: ListState,
     rows: Vec<Row>,
     docs: HashMap<String, Rc<RefCell<MessageDoc>>>,
+    /// What each reply being written shows so far, and when it was last
+    /// released ([`Self::shown`]).
+    released: HashMap<String, (usize, std::time::Instant)>,
+    /// Wakes the pane when held text is due ([`Self::shown`]).
+    release_timer: Option<Task<()>>,
     pub composer: Entity<NoteEditor>,
     /// The model dropup.
     pub picker: Entity<ModelPicker>,
@@ -166,6 +157,8 @@ pub struct ChatPane {
     prestarted: Option<Option<String>>,
     menu: Option<Menu>,
     error: Option<String>,
+    /// The error last closed; it stays hidden until another comes.
+    error_dismissed: Option<String>,
     theme: Rc<Theme>,
     width: Rc<Cell<f32>>,
     /// The pane's bounds in the window, as last drawn.
@@ -177,11 +170,36 @@ pub struct ChatPane {
     recall: Option<composer_menu::Recall>,
     meter: meter::MeterState,
     rewinding: Option<String>,
+    /// Whether the timeline shows its last row.
+    at_end: bool,
     work: work_log::WorkLog,
+    answering: questions::Answering,
+    drafts: drafts::Drafts,
+    /// Where each chat was left (`position`).
+    position: position::Restore,
+    chats: chat_list::ChatList,
+    details: agents::Details,
+    pub minimap: Entity<minimap::Minimap>,
+    /// The timeline's bounds as last drawn (the minimap sits in its gutter).
+    timeline_bounds: Rc<Cell<Bounds<Pixels>>>,
+    queue_view: queue::QueueView,
+    /// Find in chat (⌘F).
+    find: find_bar::FindState,
+    /// Searching messages across chats from the list; going to a message; Cite's comment.
+    list_search: chat_search::ListSearch,
+    reveal: reveal::Reveal,
+    citing: cite::Citing,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
     pub last_pump_rows: usize,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Drop for ChatPane {
+    fn drop(&mut self) {
+        self.write_drafts();
+        self.leave_position();
+    }
 }
 
 impl Focusable for ChatPane {
@@ -193,6 +211,9 @@ impl Focusable for ChatPane {
 impl ChatPane {
     pub fn new(vault: PathBuf, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
         let hub = super::hub(&vault, cx)?;
+        // Its chat stays in memory while it shows it (`unload`).
+        let view = cx.entity().downgrade();
+        hub.update(cx, |hub, _| hub.add_view(view));
         let composer = cx.new(|cx| {
             let mut editor = NoteEditor::new(String::new(), cx);
             editor.set_compact(Compact { top: 12., right: 14., bottom: 4., left: 14., font_size: 14., line_height: 14. * 1.55 }, cx);
@@ -202,10 +223,15 @@ impl ChatPane {
         let mut subscriptions = vec![cx.subscribe_in(&hub, window, |this, _, update: &HubUpdate, window, cx| this.hub_update(update, window, cx))];
         subscriptions.push(cx.observe(&composer, |this, _, cx| {
             this.composer_changed(cx);
+            this.draft_changed(cx);
             cx.notify();
         }));
         let composing = context::Composing::new(&composer, cx);
+        let chats = chat_list::ChatList::new(state, window, cx);
         subscriptions.push(cx.subscribe_in(&picker, window, |this, _, event: &PickerEvent, window, cx| this.picked(event, window, cx)));
+        // A request to act in a web tab shows on the composer (`tab_requests`).
+        let tab_control = crate::app_tools::tab_control::TabControl::entity(cx);
+        subscriptions.push(cx.observe(&tab_control, |_, _, cx| cx.notify()));
         let composer_focus = composer.focus_handle(cx);
         subscriptions.push(cx.on_focus_in(&composer_focus, window, |this, _, cx| this.prestart(cx)));
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
@@ -216,6 +242,28 @@ impl ChatPane {
         }));
         let list = ListState::new(0, ListAlignment::Top, px(2000.));
         list.set_follow_mode(FollowMode::Tail);
+        let me = cx.entity().downgrade();
+        let minimap = cx.new(|_| minimap::Minimap::new(list.clone(), me));
+        // "Scroll to end" shows while the last row is out of view; the
+        // minimap marks the turns on screen.
+        let pane = cx.entity().downgrade();
+        let map = minimap.downgrade();
+        list.set_scroll_handler(move |event, _, cx| {
+            let at_end = event.is_following_tail || event.visible_range.end >= event.count;
+            let pane = pane.clone();
+            let map = map.clone();
+            cx.defer(move |cx| {
+                let _ = map.update(cx, |_, cx| cx.notify());
+                let _ = pane.update(cx, |this, cx| {
+                    // Quote follows its selection as the list scrolls.
+                    if this.at_end != at_end || this.has_selection() {
+                        this.at_end = at_end;
+                        cx.notify();
+                    }
+                    this.position_scrolled(cx);
+                });
+            });
+        });
         let mut pane = ChatPane {
             vault,
             hub,
@@ -225,11 +273,14 @@ impl ChatPane {
             list,
             rows: Vec::new(),
             docs: HashMap::new(),
+            released: HashMap::new(),
+            release_timer: None,
             composer,
             picker,
             prestarted: None,
             menu: None,
             error: None,
+            error_dismissed: None,
             theme: Rc::new(Theme::current(cx)),
             width: Rc::new(Cell::new(600.)),
             bounds: Rc::new(Cell::new(Bounds::default())),
@@ -239,13 +290,29 @@ impl ChatPane {
             recall: None,
             meter: Default::default(),
             rewinding: None,
+            at_end: true,
             work: Default::default(),
+            answering: Default::default(),
+            drafts: Default::default(),
+            position: Default::default(),
+            chats,
+            details: Default::default(),
+            minimap,
+            timeline_bounds: Default::default(),
+            queue_view: Default::default(),
+            find: Default::default(),
+            list_search: Default::default(),
+            reveal: Default::default(),
+            citing: Default::default(),
             renders: 0,
             last_pump_rows: 0,
             _subscriptions: subscriptions,
         };
-        if let Some(id) = state.get("threadId").and_then(Value::as_str) {
-            pane.open_thread(Some(id.to_owned()), cx);
+        pane.restore_details(state);
+        pane.composing.unshared = state.get("chatWorkspace") == Some(&Value::Bool(false));
+        match state.get("threadId").and_then(Value::as_str) {
+            Some(id) => pane.open_thread(Some(id.to_owned()), cx),
+            None => pane.load_draft(cx),
         }
         Some(pane)
     }
@@ -268,12 +335,24 @@ impl ChatPane {
 
     /// Shows a chat (loading it if needed), or a new one.
     pub fn open_thread(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        // Each chat keeps its own unsent draft (unless the draft moves into
+        // the new chat being made for it).
+        if !self.drafts.carry {
+            self.leave_draft(cx);
+            self.forget_question();
+        }
+        if self.thread != id {
+            self.forget_find();
+        }
+        self.leave_position();
         self.thread = id.clone();
         self.docs.clear();
         self.work.clear();
+        self.recall_position();
         self.rows.clear();
         self.list.reset(0);
         self.list.set_follow_mode(FollowMode::Tail);
+        self.at_end = true;
         self.menu = None;
         self.error = None;
         if let Some(id) = &id {
@@ -294,6 +373,9 @@ impl ChatPane {
         state.insert("threadId".into(), self.thread.clone().map(Value::String).unwrap_or(Value::Null));
         cx.emit(ChatEvent::State(state));
         self.rebuild(cx);
+        self.load_draft(cx);
+        self.sync_question(cx);
+        self.mark_visited(cx);
         cx.notify();
     }
 
@@ -314,9 +396,16 @@ impl ChatPane {
                 self.rebuild(cx);
             }
             let mut structural = false;
+            if update.loaded.iter().any(|(id, _)| id == thread) || update.changes.iter().any(|change| match change {
+                ThreadChange::Timeline(id) | ThreadChange::Meta(id) => id == thread,
+                ThreadChange::Delta { thread: id, .. } => id == thread,
+                _ => false,
+            }) {
+                self.find_content_changed(cx);
+            }
             for change in &update.changes {
                 match change {
-                    ThreadChange::Timeline(id) | ThreadChange::Meta(id) | ThreadChange::Requests(id) if id == thread => structural = true,
+                    ThreadChange::Timeline(id) | ThreadChange::Meta(id) | ThreadChange::Requests(id) | ThreadChange::Queue(id) if id == thread => structural = true,
                     ThreadChange::Delta { thread: id, message } if id == thread => {
                         if !self.delta(message, cx) {
                             structural = true;
@@ -336,6 +425,13 @@ impl ChatPane {
         if !update.errors.is_empty() {
             self.error = update.errors.last().cloned();
         }
+        self.sync_question(cx);
+        if !update.loaded.is_empty() {
+            self.run_pending(cx);
+        }
+        if self.record(cx).is_some_and(|r| !r.meta.status.busy()) && update.changes.iter().any(|c| matches!(c, ThreadChange::Meta(id) if Some(id) == self.thread.as_ref())) {
+            self.mark_visited(cx);
+        }
         self.restore_held(cx);
         cx.notify();
     }
@@ -344,6 +440,11 @@ impl ChatPane {
     /// changed are measured again. `false` when it needs another row.
     fn delta(&mut self, message: &str, cx: &mut Context<Self>) -> bool {
         let Some(found) = self.record(cx).and_then(|r| r.messages.iter().rev().find(|m| m.id == message)).cloned() else { return true };
+        let found = self.shown(&found, cx);
+        if found.text.trim().is_empty() {
+            // Nothing released yet: no row to measure.
+            return !self.rows.iter().any(|r| matches!(r, Row::Assistant(m, _) if m == message));
+        }
         let Some(first) = self.rows.iter().position(|r| matches!(r, Row::Assistant(m, _) if m == message)) else { return false };
         let count = self.rows[first..].iter().take_while(|r| matches!(r, Row::Assistant(m, _) if m == message)).count();
         if super::markdown::chunks(&found.text) != count {
@@ -359,31 +460,45 @@ impl ChatPane {
 
     /// Derives the rows again and splices the list from the first that changed.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let rows = super::perf::time(|| super::perf::timed("derive", || self.record(cx).map(|r| work_log::derive_rows(r, &self.work)).unwrap_or_default()));
+        self.hold_position(cx);
+        let writing: Vec<ChatMessage> = self.record(cx).map(|r| r.messages.iter().filter(|m| m.role == Role::Assistant && m.is_streaming()).map(|m| (**m).clone()).collect()).unwrap_or_default();
+        let shown: HashMap<String, String> = writing.iter().map(|m| (m.id.clone(), self.shown(m, cx).text)).collect();
+        let mut rows = super::perf::time(|| super::perf::timed("derive", || self.record(cx).map(|r| work_log::derive_rows(r, &self.work, &shown)).unwrap_or_default()));
+        rows.extend(self.foot_version(cx).map(Row::Foot));
         let first = self.rows.iter().zip(&rows).position(|(a, b)| a != b).unwrap_or(self.rows.len().min(rows.len()));
         if first < self.rows.len() || rows.len() != self.rows.len() {
             self.list.splice(first..self.rows.len(), rows.len() - first);
             self.last_pump_rows = rows.len() - first;
         }
         self.rows = rows;
+        self.apply_position();
+        self.update_minimap(cx);
         let busy = self.record(cx).is_some_and(|r| r.meta.status.busy());
-        if busy && self.ticking.is_none() {
-            // "Working for 12s" counts up.
+        let live = busy || self.agents_live(cx);
+        if live && self.ticking.is_none() {
+            // "Working for 12s" and agents' times count up.
             self.ticking = Some(cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
                     let alive = this.update(cx, |this, cx| {
                         if let Some(ix) = this.rows.iter().position(|r| *r == Row::Working) {
                             this.list.remeasure_items(ix..ix + 1);
-                            cx.notify();
                         }
+                        // The background line's time.
+                        if let Some(ix) = this.rows.iter().position(|r| matches!(r, Row::Foot(_))) {
+                            this.list.remeasure_items(ix..ix + 1);
+                        }
+                        for ix in this.live_agent_rows(cx) {
+                            this.list.remeasure_items(ix..ix + 1);
+                        }
+                        cx.notify();
                     });
                     if alive.is_err() {
                         break;
                     }
                 }
             }));
-        } else if !busy {
+        } else if !live {
             self.ticking = None;
         }
     }
@@ -391,13 +506,22 @@ impl ChatPane {
     // ---- actions ----
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While a question waits, the composer holds its answer.
+        if self.answering() {
+            return self.advance_question(cx);
+        }
         let text = self.composer.read(cx).text().trim().to_owned();
         if text.is_empty() && !self.has_images() {
             return;
         }
-        // While a reply runs, the message waits behind it.
-        if self.record(cx).is_some_and(|r| r.meta.status.busy()) {
+        // While a reply runs, the message waits behind it; during the app's
+        // own compaction it goes now, past it (`engine::idle`).
+        if self.record(cx).is_some_and(|r| r.meta.status.busy()) && !self.quiet_compaction(cx) {
             return self.queue_composer(cx);
+        }
+        // A chat idle past its cache compacts first, unless kept (`meter`).
+        if self.compacts_first(cx) {
+            return self.compact_then_send(cx);
         }
         let thread = self.draft_thread(cx);
         let (context, images) = match self.take_context(&thread, &text, cx) {
@@ -407,8 +531,22 @@ impl ChatPane {
                 return;
             }
         };
+        let files = match self.take_files(&thread, cx) {
+            Ok(files) => files,
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        };
         let client_id = uuid::Uuid::new_v4().to_string();
-        let command = if images.is_empty() { Command::Send { thread, client_id, text, context, workspace: None } } else { Command::SendImages { thread, client_id, text, context, workspace: None, images } };
+        let workspace = self.workspace_state(cx);
+        let command = if !files.is_empty() {
+            Command::SendFiles { thread, client_id, text, context, workspace, images, files }
+        } else if images.is_empty() {
+            Command::Send { thread, client_id, text, context, workspace }
+        } else {
+            Command::SendImages { thread, client_id, text, context, workspace, images }
+        };
         let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
         if let Some(error) = update.errors.last() {
             self.error = Some(error.clone());
@@ -419,7 +557,10 @@ impl ChatPane {
         self.clear_context();
         super::set_current_chat(cx.entity().downgrade(), cx);
         self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
+        // The draft and its images' files are done with.
+        self.draft_changed(cx);
         self.list.set_follow_mode(FollowMode::Tail);
+        self.at_end = true;
         let _ = window;
         cx.notify();
     }
@@ -441,6 +582,8 @@ impl ChatPane {
             thinking: Some(draft.thinking),
         };
         self.hub.update(cx, |hub, cx| hub.command(Command::Create { id: id.clone(), settings: patch }, cx));
+        // The message being written moves with it.
+        self.drafts.carry = true;
         self.open_thread(Some(id.clone()), cx);
         id
     }
@@ -451,6 +594,10 @@ impl ChatPane {
     pub fn prestart(&mut self, cx: &mut Context<Self>) {
         // A chat still loading isn't a draft: its settings aren't known yet.
         let loading = self.thread.is_some() && self.record(cx).is_none();
+        // An agent's chat runs inside its parent's session, never one of its own.
+        if self.record(cx).is_some_and(|r| r.meta.subagent_of.is_some()) {
+            return;
+        }
         if loading || self.settings(cx).provider() != ProviderId::Claude || self.record(cx).is_some_and(|r| r.meta.status.busy()) {
             return;
         }
@@ -525,11 +672,122 @@ impl ChatPane {
         self.prestart(cx);
     }
 
+    /// The chat's own width, beside a docked list.
+    pub(super) fn content_width(&self) -> f32 {
+        let width = self.width.get();
+        if self.chats.docked_open && width >= chat_list::DOCK_WIDTH { width - chat_list::LIST_WIDTH } else { width }
+    }
+
+    /// The minimap's turns: each message you sent, and the reply's start.
+    fn update_minimap(&mut self, cx: &mut Context<Self>) {
+        let items: Vec<minimap::Item> = match self.record(cx) {
+            None => Vec::new(),
+            Some(record) => {
+                let text = |id: &str| record.messages.iter().find(|m| m.id == id).map(|m| chat_model::lifecycle::preview_text(&m.text));
+                let mut items = Vec::new();
+                for (row, entry) in self.rows.iter().enumerate() {
+                    if let Row::User(id) = entry {
+                        let user = text(id).filter(|t| !t.is_empty()).unwrap_or_else(|| "Your message".into());
+                        let reply = self.rows[row + 1..].iter().take_while(|r| !matches!(r, Row::User(_))).find_map(|r| match r {
+                            Row::Assistant(id, 0) => text(id).map(|t| t.chars().take(240).collect::<String>().into()),
+                            _ => None,
+                        });
+                        items.push(minimap::Item { row, user: user.into(), reply });
+                    }
+                }
+                items
+            }
+        };
+        self.minimap.update(cx, |map, cx| map.set_items(items, cx));
+    }
+
+    /// The minimap moved the timeline away from its end.
+    pub(super) fn left_end(&mut self, cx: &mut Context<Self>) {
+        self.at_end = false;
+        cx.notify();
+    }
+
+    /// Back to the newest row, following it again.
+    pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        self.list.set_follow_mode(FollowMode::Tail);
+        self.at_end = true;
+        cx.notify();
+    }
+
+    pub fn at_end(&self) -> bool {
+        self.at_end
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.composer.focus_handle(cx), cx);
     }
 
     // ---- rendering ----
+
+    /// `message` as the timeline shows it. A reply being written shows only
+    /// its finished blocks, released at most every 400 ms (Settings → Chat,
+    /// "While a reply is written"; T3 Code's default `paragraph` streaming),
+    /// or nothing until it ends (`turn`). The record keeps every token.
+    fn shown(&mut self, message: &ChatMessage, cx: &mut Context<Self>) -> ChatMessage {
+        use note_model::settings::ResponseStreaming;
+        if message.role != Role::Assistant || !message.is_streaming() {
+            self.released.remove(&message.id);
+            return message.clone();
+        }
+        let len = match crate::appearance::settings(cx).chat_response_streaming {
+            ResponseStreaming::Turn => 0,
+            ResponseStreaming::Paragraph => {
+                let ready = chat_model::streaming::ready_len(&message.text);
+                let now = std::time::Instant::now();
+                let interval = Duration::from_millis(chat_model::streaming::RELEASE_INTERVAL_MS);
+                match self.released.get(&message.id).copied() {
+                    Some((len, _)) if len == ready => len,
+                    // Released too recently: held, and shown when due.
+                    Some((len, at)) if now.duration_since(at) < interval => {
+                        self.wake_at(at + interval, message.id.clone(), cx);
+                        len
+                    }
+                    _ => {
+                        self.released.insert(message.id.clone(), (ready, now));
+                        ready
+                    }
+                }
+            }
+        };
+        let mut shown = message.clone();
+        shown.text.truncate(len.min(message.text.len()));
+        shown
+    }
+
+    /// The last reply's shown text and its whole text so far (for checks).
+    pub fn shown_reply_for_test(&self, cx: &App) -> Option<(String, String)> {
+        let message = self.record(cx)?.messages.iter().rev().find(|m| m.role == Role::Assistant)?.clone();
+        let shown = if message.is_streaming() {
+            let len = self.released.get(&message.id).map_or(0, |(len, _)| *len);
+            message.text[..len.min(message.text.len())].to_owned()
+        } else {
+            message.text.clone()
+        };
+        Some((shown, message.text.clone()))
+    }
+
+    /// Shows held text once it is due: the reply's rows are measured again.
+    fn wake_at(&mut self, at: std::time::Instant, message: String, cx: &mut Context<Self>) {
+        if self.release_timer.is_some() {
+            return;
+        }
+        let wait = at.saturating_duration_since(std::time::Instant::now());
+        self.release_timer = Some(cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                this.release_timer = None;
+                if !this.delta(&message, cx) {
+                    this.rebuild(cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
 
     fn doc(&mut self, message: &ChatMessage) -> Rc<RefCell<MessageDoc>> {
         let doc = self
@@ -547,9 +805,9 @@ impl ChatPane {
     }
 
     fn render_row(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let Some(row) = self.rows.get(ix).cloned() else { return div().into_any_element() };
-        let width = self.width.get();
+        let width = self.content_width();
         let column = (width - 40.).min(680.).max(120.);
         let body = match row {
             Row::User(id) => {
@@ -557,28 +815,48 @@ impl ChatPane {
                 let doc = self.doc(&message);
                 let max = (column * 0.85).min(560.) - 28.;
                 let group = SharedString::from(format!("chat-row-{}", message.id));
+                self.mark_doc(&message.id, &doc, cx);
                 let text = (!message.text.trim().is_empty()).then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
                 let images = self.message_images(&message, pal, cx);
+                let files = self.message_files(&message, pal, cx);
+                // A message sent into a running reply says so (T3's intent marker).
+                let steer = (message.steer == Some(true)).then(|| {
+                    let agent = self.record(cx).map(|r| r.provider().name()).unwrap_or("the agent");
+                    div()
+                        .id(SharedString::from(format!("chat-steer-{}", message.id)))
+                        .mr(px(4.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(12.))
+                        .text_color(pal.muted_foreground)
+                        .child(::ui::Icon::new("redo-2").size_px(px(12.)).color(pal.muted_foreground))
+                        .child("Steer")
+                        .tooltip(move |window, cx| ::ui::Tip::new(format!("Sent into the reply {agent} was writing")).build(window, cx))
+                });
                 div()
                     .group(group.clone())
                     .flex()
                     .flex_col()
                     .items_end()
                     .gap(px(2.))
-                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(pal.bubble).children(images).children(text))
+                    .children(steer)
+                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(bubble(&pal)).children(images).children(files).children(text))
                     // `.chat-meta`: time and actions on hover.
                     .child(self.meta_row(&message, group, pal, cx))
                     .into_any_element()
             }
             Row::Assistant(id, chunk) => {
                 let Some(message) = self.record(cx).and_then(|r| r.messages.iter().find(|m| m.id == id)).cloned() else { return div().into_any_element() };
+                let message = self.shown(&message, cx);
                 let doc = self.doc(&message);
+                self.mark_doc(&message.id, &doc, cx);
                 let width = px(column - 4.);
                 let start = chunk * super::markdown::CHUNK;
                 let last = chunk + 1 >= super::markdown::chunks(&message.text);
                 let end = if last { usize::MAX } else { start + super::markdown::CHUNK };
                 let group = SharedString::from(format!("chat-row-{}", message.id));
-                let text = self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), width).lines(start..end), cx);
+                let text = self.reply_body(&message.id, doc, start..end, width, cx);
                 let finished = !message.is_streaming();
                 div()
                     .group(group.clone())
@@ -593,6 +871,7 @@ impl ChatPane {
             Row::Fold { turn, label, expanded } => self.render_fold(&turn, &label, expanded, pal, cx),
             Row::Compaction(id, _) => self.render_compaction(&id, pal, cx),
             Row::Changes(turn, _) => self.render_changes(&turn, pal, cx),
+            Row::Foot(_) => self.render_foot(pal, cx),
         };
         // `.chat-timeline { max-width: 720px; padding: 12px 20px 20px; gap: 14px }`
         let top = if ix == 0 { 12. } else { 0. };
@@ -609,40 +888,26 @@ impl ChatPane {
             .into_any_element()
     }
 
-    fn render_header(&self, pal: Pal, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.record(cx).map(|r| r.meta.title.clone()).unwrap_or_else(|| "New chat".into());
         let note = self.record(cx).and_then(|r| r.meta.note.clone());
-        let button = |id: &'static str, icon: &str| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(28.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover))
-                .child(icons::icon(icon, 15., pal.muted))
-        };
+        let button = |id: &'static str, icon: &str, tip: &'static str| ::ui::Button::new(id).icon(icon).ghost().small().tooltip(tip);
+        let list_tip = if self.chat_list_shown() { "Hide chats" } else { "Show chats" };
         div()
             .flex()
             .items_center()
             .gap(px(2.))
-            .h(px(36.))
+            .h(px(40.))
             .flex_none()
-            .px(px(6.))
-            .child(button("chat-list", "panel-left").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.menu = if this.menu == Some(Menu::Chats) { None } else { Some(Menu::Chats) };
-                cx.notify();
-            })))
-            .child(div().flex_1().min_w_0().pl(px(4.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
-            .when_some(note, |d, note| {
-                d.child(button("chat-note", "file-text").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenNote(note.path.clone())))))
-            })
-            .child(button("chat-new", "message-square-plus").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
+            .px(px(8.))
+            .child(button("chat-list", "panel-left", list_tip).selected(self.chat_list_shown()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_chat_list(cx))))
+            .child(div().flex_1().min_w_0().pl(px(4.)).text_style(::ui::Type::BodyStrong).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
+            .when_some(note, |d, note| d.child(button("chat-note", "file-text", "Open the conversation note").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenNote(note.path.clone()))))))
+            .child(button("chat-details-toggle", "panel-right", "Agents and related chats").selected(self.details_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_details(cx))))
+            .child(::ui::Button::new("chat-new").icon("message-square-plus").ghost().small().tooltip_with(::ui::Tip::new("New chat").shortcut(keys::NEW_CHAT)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
     }
 
-    fn render_empty(&self, pal: Pal, cx: &App) -> impl IntoElement {
+    fn render_empty(&self, pal: ::ui::Colors, cx: &App) -> impl IntoElement {
         let agent = self.settings(cx).provider().name();
         div().flex_1().min_h_0().flex().justify_center().child(
             div()
@@ -653,8 +918,8 @@ impl ChatPane {
                 .flex_col()
                 .items_center()
                 .text_size(px(13.))
-                .text_color(pal.secondary)
-                .child(div().mb(px(8.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.text).child(format!("Think it through with {agent}")))
+                .text_color(pal.document_secondary)
+                .child(div().mb(px(8.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.document_foreground).child(format!("Think it through with {agent}")))
                 .child(div().text_center().child(format!("Ask about your notes. {agent} can read your vault and the files you mention."))),
         )
     }
@@ -664,86 +929,99 @@ impl ChatPane {
         model_picker::provider_notice(provider, self.hub.read(cx).service.status(provider), cx)
     }
 
-    fn render_approval(&self, approval: &ChatApproval, agent: &str, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
-        let title = match approval.kind {
-            ApprovalKind::Command => format!("{agent} wants to run a command"),
+    /// The first request waiting on the user, in a warning banner on the
+    /// composer (T3 Code's approval row): what it is, its command, access or
+    /// files, why, and the answers it accepts.
+    fn render_approval(&self, approval: &ChatApproval, waiting: usize, agent: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> ::ui::Banner {
+        let label = match approval.kind {
+            ApprovalKind::Command => "Command approval".to_owned(),
             ApprovalKind::App => format!("{agent} wants to use {}", approval.app.clone().unwrap_or_else(|| "an app".into())),
             ApprovalKind::Tool => format!("{agent} wants to: {}", approval.app.clone().unwrap_or_else(|| "use a tool".into())),
-            ApprovalKind::Permissions => format!("{agent} is asking for more access"),
+            ApprovalKind::Permissions => "Access approval".to_owned(),
             ApprovalKind::Question => format!("{agent} has a question"),
-            ApprovalKind::FileChange => {
-                let count = approval.files.as_ref().map(Vec::len);
-                format!("{agent} wants to change {}", match count {
-                    Some(1) => "a file".to_owned(),
-                    Some(n) => format!("{n} files"),
-                    None => "some files".into(),
-                })
-            }
+            ApprovalKind::FileChange => match approval.files.as_ref().map(Vec::len) {
+                Some(1) => "File change approval".to_owned(),
+                Some(n) => format!("Changes to {n} files"),
+                None => "File change approval".to_owned(),
+            },
         };
-        let mut card = div()
-            .mb(px(8.))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(pal.warning_border)
-            .bg(pal.warning_surface)
-            .text_size(px(13.))
-            .child(div().flex().items_center().gap(px(8.)).text_color(pal.text).child(icons::icon("shield-alert", 16., pal.warning)).child(div().font_weight(FontWeight::SEMIBOLD).child(title)));
         let app_message = approval.app.as_ref().map(|app| format!("Allow {agent} to use {app}?"));
-        if let Some(message) = approval.message.as_ref().filter(|m| Some(*m) != app_message.as_ref() && Some(m.as_str()) != approval.app.as_ref().map(|a| format!("Allow Codex to use {a}?")).as_deref()) {
-            card = card.child(div().mt(px(6.)).text_color(pal.muted).child(message.clone()));
-        }
-        if let Some(reason) = &approval.reason {
-            card = card.child(div().mt(px(6.)).text_color(pal.muted).child(reason.clone()));
-        }
-        let pre = |text: String| div().mt(px(8.)).px(px(10.)).py(px(8.)).rounded(px(6.)).bg(pal.code).font_family("Menlo").text_size(px(12.)).child(text);
-        if let Some(command) = &approval.command {
+        let message = approval.message.clone().filter(|m| Some(m) != app_message.as_ref() && Some(m.as_str()) != approval.app.as_ref().map(|a| format!("Allow Codex to use {a}?")).as_deref());
+        let detail = approval.command.as_ref().map(|command| {
             let shown = command.strip_prefix("/bin/zsh -lc ").or_else(|| command.strip_prefix("/bin/bash -lc ")).or_else(|| command.strip_prefix("/bin/sh -lc ")).unwrap_or(command);
-            let shown = shown.trim_matches(|c| c == '\'' || c == '"');
-            card = card.child(pre(shown.to_owned()));
+            shown.trim_matches(|c| c == '\'' || c == '"').to_owned()
+        });
+        let mono = |text: String, id: &str| div().id(SharedString::from(format!("{id}-{}", approval.request_id))).w_full().max_h(px(160.)).overflow_y_scroll().font_family(::ui::MONO).text_size(px(12.)).line_height(px(17.)).text_color(pal.document_foreground).child(text);
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(4.))
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_style(::ui::Type::Caption)
+                    .text_color(pal.muted_foreground)
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(label))
+                    .when(waiting > 1, |d| d.child(div().ml_auto().flex_none().tabular_nums().child(format!("1/{waiting}")))),
+            );
+        if let Some(message) = message {
+            content = content.child(div().text_color(pal.document_foreground).child(message));
+        }
+        if let Some(detail) = detail {
+            content = content.child(mono(detail, "approval-command"));
         }
         if let Some(permissions) = &approval.permissions {
-            card = card.child(pre(permissions.clone()));
+            content = content.child(mono(permissions.clone(), "approval-permissions"));
         }
         if let Some(files) = &approval.files {
-            let mut list = div().mt(px(8.)).flex().flex_col().font_family("Menlo").text_size(px(12.));
+            let mut list = div().flex().flex_col().w_full().font_family(::ui::MONO).text_size(px(12.)).line_height(px(17.));
             for file in files {
                 let kind = match file.kind {
                     FileChangeKind::Add => "new",
                     FileChangeKind::Delete => "delete",
                     FileChangeKind::Update => "edit",
                 };
-                list = list.child(div().flex().gap(px(8.)).child(file.path.clone()).child(div().text_color(pal.muted).font_family(UI_FONT).child(kind)));
+                list = list.child(div().flex().gap(px(8.)).min_w_0().child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(file.path.clone())).child(div().flex_none().text_color(pal.muted_foreground).font_family(::ui::FONT).child(kind)));
             }
-            card = card.child(list);
+            content = content.child(list);
         }
-        let mut footer = div().mt(px(10.)).flex().justify_end().flex_wrap().gap(px(6.));
-        for (index, choice) in approval.offered().into_iter().enumerate() {
-            let request = approval.request_id.clone();
-            let primary = choice == ApprovalDecision::Accept;
-            let id = SharedString::from(format!("approval-{}-{index}", approval.request_id));
-            footer = footer.child(
+        if let Some(reason) = &approval.reason {
+            content = content.child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(reason.clone()));
+        }
+        // Full access still asked: say why (T3 1f8530ec3's "Why am I being asked this?").
+        if self.settings(cx).mode == RuntimeMode::FullAccess && approval.kind != ApprovalKind::Question {
+            let why = format!("Full access skips approvals, but {agent} still stops for a few checks of its own that no setting skips, or for an ask rule in its own settings. Check the request and allow it if it’s what you expect.");
+            content = content.child(
                 div()
-                    .id(id)
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .when(primary, |d| d.bg(pal.accent).border_color(pal.accent).text_color(pal.accent_ink))
-                    .when(!primary, |d| d.bg(pal.surface).border_color(pal.control_border).text_color(pal.text).hover(move |s| s.bg(pal.hover)))
-                    .child(choice.label())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond(request.clone(), choice, cx))),
+                    .id(SharedString::from(format!("approval-why-{}", approval.request_id)))
+                    .text_style(::ui::Type::Caption)
+                    .text_color(pal.muted_foreground)
+                    .underline()
+                    .child("Why am I being asked this?")
+                    .tooltip(move |window, cx| ::ui::Tip::new(why.clone()).build(window, cx)),
             );
         }
-        card.child(footer).into_any_element()
+        let mut banner = ::ui::Banner::new(SharedString::from(format!("approval-{}", approval.request_id)))
+            .tone(::ui::Tone::Warning)
+            .spacious()
+            .icon(::ui::Icon::new("shield").size_px(px(16.)).color(pal.warning))
+            .content(content);
+        for (index, choice) in approval.offered().into_iter().enumerate() {
+            let request = approval.request_id.clone();
+            let id = SharedString::from(format!("approval-{}-{index}", approval.request_id));
+            let button = ::ui::Button::new(id).label(choice.label()).xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond(request.clone(), choice, cx)));
+            banner = banner.action(if choice == ApprovalDecision::Accept { button.primary() } else { button.outline() });
+        }
+        banner
     }
 
-    fn render_menu(&self, menu: Menu, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
-        let settings = self.settings(cx);
-        let models = self.hub.read(cx).service.status(settings.provider()).models.clone();
+    fn render_menu(&self, menu: Menu, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let option = |id: SharedString, label: String, detail: Option<String>, checked: bool| {
             div()
                 .id(id)
@@ -754,42 +1032,30 @@ impl ChatPane {
                 .py(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(pal.tool_active))
-                .child(div().w(px(14.)).pt(px(2.)).child(if checked { icons::icon("check", 13., pal.text).into_any_element() } else { div().into_any_element() }))
-                .child(div().flex().flex_col().min_w_0().child(div().text_color(pal.text).child(label)).when_some(detail, |d, detail| d.child(div().text_size(px(12.)).text_color(pal.muted).child(detail))))
+                .hover(move |s| s.bg(pal.selected))
+                .child(div().w(px(14.)).pt(px(2.)).child(if checked { ::ui::Icon::new("check").size_px(px(13.)).color(pal.document_foreground).into_any_element() } else { div().into_any_element() }))
+                .child(div().flex().flex_col().min_w_0().child(div().text_color(pal.document_foreground).child(label)).when_some(detail, |d, detail| d.child(div().text_size(px(12.)).text_color(pal.document_muted).child(detail))))
         };
-        let heading = |text: &str| div().px(px(8.)).py(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted).child(text.to_owned());
+        let heading = |text: &str| div().px(px(8.)).py(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.document_muted).child(text.to_owned());
         let mut body = div().flex().flex_col().gap(px(1.));
-        match menu {
-            Menu::Settings => {
-                // The chosen model's traits (T3 TraitsPicker), then permissions.
-                for t in chat_model::models::traits(settings.provider(), &settings, chat_model::models::chosen(&settings, &models)) {
-                    body = body.child(heading(t.label));
-                    for choice in t.options.clone() {
-                        let patch = t.patch(&choice.id);
-                        let id = SharedString::from(format!("trait-{}-{}", t.label, choice.id));
-                        body = body.child(option(id, choice.label.clone(), choice.description.clone(), t.value == choice.id).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.configure(patch.clone(), cx))));
-                    }
-                }
-                body = body.child(heading("Permissions"));
-                for mode in RuntimeMode::ALL {
-                    body = body.child(option(format!("mode-{}", mode.label()).into(), mode.label().into(), Some(mode.description().into()), settings.mode == mode).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.configure(SettingsPatch { mode: Some(mode), ..Default::default() }, cx),
-                    )));
-                }
+        // The chosen model's traits (T3 TraitsPicker), then permissions
+        // (Auto where the CLI has it); ↑↓ mark a row (`keys`).
+        let highlight = self.composing.menu_highlight;
+        let mut last: Option<String> = None;
+        for (index, choice) in self.menu_choices(menu, cx).into_iter().enumerate() {
+            if last.as_ref() != Some(&choice.heading) {
+                body = body.child(heading(&choice.heading));
+                last = Some(choice.heading.clone());
             }
-            Menu::Chats => {
-                body = body.child(heading("Chats"));
-                body = body.child(option("chat-menu-new".into(), "New chat".into(), None, self.thread.is_none()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))));
-                let now = now_ms();
-                for summary in self.hub.read(cx).service.summaries().into_iter().take(40) {
-                    let id = summary.id.clone();
-                    let detail = format!("{} · {}", chat_model::lifecycle::short_time(summary.last_activity_at, now), summary.preview);
-                    body = body.child(option(format!("chat-menu-{}", summary.id).into(), summary.title.clone(), Some(detail), self.thread.as_deref() == Some(summary.id.as_str())).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.open_thread(Some(id.clone()), cx),
-                    )));
-                }
-            }
+            let patch = choice.patch;
+            body = body.child(
+                option(choice.id, choice.label, choice.detail, choice.checked)
+                    .when(highlight == Some(index), |d| d.bg(pal.selected))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.configure(patch.clone(), cx))),
+            );
+        }
+        if menu == Menu::Settings {
+            body = body.child(self.share_section(pal, cx));
         }
         div()
             .id("chat-menu")
@@ -800,16 +1066,16 @@ impl ChatPane {
             .rounded(px(10.))
             .border_1()
             .border_color(pal.border)
-            .bg(pal.pane)
+            .bg(pal.surface)
             .shadow_lg()
             .text_size(px(13.))
-            .font_family(UI_FONT)
+            .font_family(::ui::FONT)
             .occlude()
             .child(body)
             .into_any_element()
     }
 
-    fn render_composer(&self, pal: Pal, busy: bool, focused: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_composer(&self, pal: ::ui::Colors, busy: bool, focused: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.settings(cx);
         let provider = settings.provider();
         let status = self.hub.read(cx).service.status(provider);
@@ -819,7 +1085,10 @@ impl ChatPane {
         let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
         let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
         let ready = status.state == ProviderState::Ready;
-        let send_button = div().flex().items_center().gap(px(2.)).children(self.render_meter(pal, cx)).child(self.render_send_buttons(pal, busy, empty, ready, cx));
+        let send_button = match self.render_question_actions(cx) {
+            Some(actions) => div().flex().items_center().gap(px(6.)).when(busy, |d| d.child(self.render_send_buttons(pal, busy, true, ready, cx))).child(actions),
+            None => div().flex().items_center().gap(px(2.)).children(self.render_compact_choice(pal, cx)).children(self.render_limit_indicator(pal, cx)).children(self.render_meter(pal, cx)).child(self.render_send_buttons(pal, busy, empty, ready, cx)),
+        };
         let editor = div()
             .id("chat-composer-editor")
             .h(px(editor_height))
@@ -832,6 +1101,16 @@ impl ChatPane {
                     this.send(window, cx);
                 }
             }))
+            .capture_action(cx.listener(|this, _: &crate::workspace::KeepOpen, _, cx| {
+                if this.steer_first(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if this.queue_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &crate::editor::view::ShiftEnter, _, cx| {
                 cx.stop_propagation();
                 this.composer.update(cx, |editor, cx| editor.newline(cx));
@@ -842,9 +1121,13 @@ impl ChatPane {
                 .absolute()
                 .top(px(12.))
                 .left(px(14.))
+                .right(px(14.))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
                 .text_size(px(14.))
-                .text_color(pal.muted)
-                .child("Ask about your notes (@ to attach one)")
+                .text_color(pal.document_muted)
+                .child(self.question_placeholder(cx).unwrap_or("Ask about your notes (@ to attach one)"))
         });
         div()
             .relative()
@@ -852,8 +1135,8 @@ impl ChatPane {
             .flex_col()
             .rounded(px(16.))
             .border_1()
-            .border_color(if focused { mix(pal.accent, pal.control_border, 0.55) } else { pal.control_border })
-            .bg(pal.sidebar)
+            .border_color(if focused { mix(pal.accent, pal.input, 0.55) } else { pal.input })
+            .bg(pal.surface_sunken)
             .shadow_md()
             .children(self.mention_menu(pal, cx))
             .children(self.draft_strip(pal, cx))
@@ -874,12 +1157,17 @@ impl ChatPane {
                             .gap(px(2.))
                             .min_w_0()
                             .child(self.context_buttons(pal, cx))
-                            .child(model_picker::trigger(provider, model_label, cx).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_picker(window, cx))))
-                            .child(model_picker::traits_trigger(&traits, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.picker.update(cx, |picker, cx| picker.close(cx));
-                                this.menu = if this.menu == Some(Menu::Settings) { None } else { Some(Menu::Settings) };
-                                cx.notify();
-                            }))),
+                            .child(
+                                model_picker::trigger(provider, model_label, cx)
+                                    .tooltip(|window, cx| ::ui::Tip::new("Model").shortcut(keys::MODEL_PICKER).build(window, cx))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_picker(window, cx))),
+                            )
+                            .child(
+                                model_picker::traits_trigger(&traits, cx)
+                                    .tooltip(|window, cx| ::ui::Tip::new("Effort and chat settings").shortcut(keys::EFFORT).build(window, cx))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Settings, cx))),
+                            )
+                            .children(self.permission_chip(pal, cx)),
                     )
                     .child(send_button),
             )
@@ -895,9 +1183,10 @@ impl Render for ChatPane {
 impl ChatPane {
     fn render_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         self.renders += 1;
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let record = self.record(cx).cloned();
-        let busy = record.as_ref().is_some_and(|r| r.meta.status.busy());
+        // The app's own compaction leaves the composer as it is: Send goes past it.
+        let busy = record.as_ref().is_some_and(|r| r.meta.status.busy()) && !self.quiet_compaction(cx);
         let loading = self.thread.as_ref().is_some_and(|id| self.hub.read(cx).service.is_loading(id));
         let measure = {
             let cell = self.width.clone();
@@ -923,7 +1212,14 @@ impl ChatPane {
             .size_full()
         };
         let timeline = if record.as_ref().is_some_and(|r| !r.messages.is_empty()) {
-            div().flex_1().min_h_0().child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx))).size_full()).into_any_element()
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(::ui::measure(self.timeline_bounds.clone()))
+                .child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx))).size_full())
+                .child(self.find_reveal_canvas())
+                .into_any_element()
         } else if loading {
             div().flex_1().into_any_element()
         } else {
@@ -931,17 +1227,49 @@ impl ChatPane {
         };
         let agent = record.as_ref().map(|r| r.provider().name()).unwrap_or("Codex");
         let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.clone()).unwrap_or_default();
-        let mut bottom = div().flex_none().px(px(16.)).pb(px(14.)).flex().justify_center();
+        let mut bottom = div().relative().flex_none().px(px(16.)).pb(px(14.)).flex().justify_center();
         let mut shell = div().relative().w_full().max_w(px(720.));
         if let Some(notice) = self.render_provider(cx) {
             shell = shell.child(notice);
         }
-        shell = shell.children(self.render_usage_banner(pal, cx)).children(self.render_resume_banner(pal, cx)).children(self.render_queue(pal, cx)).children(self.render_rewind_card(pal, cx));
-        for approval in &approvals {
-            shell = shell.child(self.render_approval(approval, agent, pal, cx));
+        // A drag of a queued message that ended elsewhere leaves no marks.
+        if !cx.has_active_drag() && (self.queue_view.drop.is_some() || self.queue_view.dragging.is_some()) {
+            self.queue_view.drop = None;
+            self.queue_view.dragging = None;
         }
-        if let Some(error) = record.as_ref().and_then(|r| r.meta.error.clone()).filter(|_| !busy).or(self.error.clone()) {
-            shell = shell.child(div().mb(px(8.)).px(px(4.)).text_size(px(12.)).text_color(pal.danger).child(error));
+        // The banners on the composer, top down; each after the first squares off under the one before.
+        let mut banners: Vec<::ui::Banner> = Vec::new();
+        banners.extend(self.render_usage_banner(pal, cx));
+        banners.extend(self.render_limit_banner(pal, cx));
+        banners.extend(self.render_cite_banner(pal, cx));
+        // Background work and the queue are at the timeline's end (`status`).
+        banners.extend(self.render_rewind_card(pal, cx));
+        banners.extend(self.render_tab_request(agent, pal, cx));
+        banners.extend(self.render_chat_ask(agent, pal, cx));
+        // One request at a time, as T3 shows them: an approval, else a question.
+        if let Some(approval) = approvals.first().filter(|a| a.kind != ApprovalKind::Question || self.pending_question(cx).is_none()) {
+            banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx));
+        } else if let Some(question) = self.render_question(cx) {
+            banners.push(question);
+        }
+        // An error closest to the composer (T3's error banner), until dismissed.
+        let error = self.error.clone().or_else(|| record.as_ref().and_then(|r| r.meta.error.clone()).filter(|_| !busy && !self.limit_banner_shown(cx))).filter(|e| self.error_dismissed.as_ref() != Some(e));
+        if let Some(error) = error {
+            let shown = error.clone();
+            banners.push(
+                ::ui::Banner::new("chat-error")
+                    .tone(::ui::Tone::Danger)
+                    .icon(::ui::Icon::new("circle-alert").size_px(px(12.)).color(pal.danger))
+                    .content(div().py(px(3.)).min_w_0().text_color(pal.foreground).child(shown))
+                    .on_dismiss("Dismiss", cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.error = None;
+                        this.error_dismissed = Some(error.clone());
+                        cx.notify();
+                    })),
+            );
+        }
+        for (index, banner) in banners.into_iter().enumerate() {
+            shell = shell.child(banner.stacked(index > 0));
         }
         let focused = self.composer.focus_handle(cx).is_focused(window);
         // An inactive window gets no focus events (hidden runs, or focus moved
@@ -951,8 +1279,12 @@ impl ChatPane {
             self.prestarted = Some(self.thread.clone());
             cx.defer_in(window, |this, _, cx| this.prestart(cx));
         }
-        shell = shell.child(self.render_composer(pal, busy, focused, cx));
-        if let Some(menu) = self.menu.filter(|m| *m != Menu::Chats) {
+        // An agent's chat is read only: its bar takes the composer's place.
+        shell = match self.render_subagent_bar(pal, cx) {
+            Some(bar) => shell.child(bar),
+            None => shell.child(self.render_composer(pal, busy, focused, cx)),
+        };
+        if let Some(menu) = self.menu {
             shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.render_menu(menu, pal, cx)));
         }
         if self.picker.read(cx).is_open() {
@@ -962,27 +1294,117 @@ impl ChatPane {
             shell = shell.child(div().absolute().bottom(px(64.)).right(px(4.)).child(popover));
         }
         bottom = bottom.child(shell);
+        // T3's ScrollToEndButton, over the timeline's foot. It belongs to the
+        // composer's area: the list draws above anything placed beside it.
+        if !self.at_end && record.as_ref().is_some_and(|r| !r.messages.is_empty()) {
+            // What waits at the end, out of view (T3: "Scroll to end · 2 queued").
+            let summary = self.foot_summary(cx);
+            bottom = bottom.child(
+                div().absolute().top(px(-34.)).left_0().right_0().flex().justify_center().child(
+                    ::ui::floating_surface(&pal).rounded_full().p(px(1.)).child(
+                        ::ui::Button::new("chat-scroll-to-end")
+                            .trailing_icon("chevron-down")
+                            .label(match summary {
+                                Some(summary) => format!("Scroll to end · {summary}"),
+                                None => "Scroll to end".to_owned(),
+                            })
+                            .ghost()
+                            .xsmall()
+                            .rounded_full()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scroll_to_end(cx))),
+                    ),
+                ),
+            );
+        }
+        let docked = self.chats.docked_open && self.width.get() >= chat_list::DOCK_WIDTH;
+        let drawer = self.chats.drawer_open && !docked && self.width.get() < chat_list::DOCK_WIDTH;
+        let main = div().relative().flex_1().min_w_0().h_full().flex().flex_col().child(self.render_header(pal, cx)).child(timeline).child(bottom);
+        // The details card, at the top right over the timeline (T3's right card).
+        // Below find's bar when it shows (T3 keeps the bar's height free).
+        let card_top = if self.find_open() { 46. + 44. } else { 46. };
+        let main = match self.render_details_card(pal, cx) {
+            Some(card) => main.child(div().absolute().top(px(card_top)).right(px(12.)).child(card)),
+            None => main,
+        };
+        let main = main.children(self.render_find_bar());
         let mut root = div()
             .id("chat-pane")
             .key_context("ChatPane")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::copy_selection))
+            .on_action(cx.listener(|this, _: &find_bar::FindInChat, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &find_bar::FindNextInChat, _, cx| this.find_step(1, cx)))
+            .on_action(cx.listener(|this, _: &find_bar::FindPreviousInChat, _, cx| this.find_step(-1, cx)))
+            // The composer's own ⌘F and ⌘G find in the chat instead.
+            .capture_action(cx.listener(|this, _: &crate::editor::view::OpenSearch, window, cx| {
+                cx.stop_propagation();
+                this.open_find(window, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::FindNext, _, cx| {
+                if this.find_open() {
+                    cx.stop_propagation();
+                    this.find_step(1, cx);
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::editor::view::FindPrevious, _, cx| {
+                if this.find_open() {
+                    cx.stop_propagation();
+                    this.find_step(-1, cx);
+                }
+            }))
+            .on_key_down(cx.listener(Self::question_key))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.chats.drawer_open {
+                    this.chats.drawer_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.press_elsewhere(cx)))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.select_up(event, cx)))
             .relative()
             .size_full()
             .flex()
-            .flex_col()
-            .bg(pal.surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .child(measure)
-            .child(self.render_header(pal, cx))
-            .child(timeline)
-            .child(bottom);
-        if self.menu == Some(Menu::Chats) {
-            root = root.child(div().absolute().top(px(36.)).left(px(6.)).child(self.render_menu(Menu::Chats, pal, cx)));
+            .flex_row()
+            .bg(pal.document)
+            .text_color(pal.document_foreground)
+            .font_family(::ui::FONT)
+            .child(measure);
+        root = self.key_listeners(root, cx);
+        if docked {
+            root = root.child(self.render_chat_list(pal, window, cx));
+        }
+        root = root.child(main);
+        // The minimap, over the timeline's left gutter (drawn after the list, above it).
+        let timeline = self.timeline_bounds.get();
+        let pane_bounds = self.bounds.get();
+        if record.as_ref().is_some_and(|r| !r.messages.is_empty()) && timeline.size.height > px(0.) {
+            let column = (self.content_width() - 40.).min(680.).max(120.);
+            let gutter = (f32::from(timeline.size.width) - column) / 2.;
+            let height = f32::from(timeline.size.height);
+            self.minimap.update(cx, |map, _| {
+                map.height = height;
+                map.persistent = gutter >= minimap::PERSISTENT_GUTTER;
+            });
+            root = root.child(div().absolute().left(timeline.left() - pane_bounds.left()).top(timeline.top() - pane_bounds.top()).child(self.minimap.clone()));
+        }
+        root = root.children(self.render_quote_button(cx));
+        // A message to go to, once its chat's rows exist (`reveal`).
+        if self.reveal_due(cx) {
+            cx.defer_in(window, |this, window, cx| this.apply_reveal(window, cx));
+        }
+        if drawer {
+            // Narrow panes: the list as a drawer over the chat, the rest dimmed.
+            root = root
+                .child(
+                    div().id("chat-list-backdrop").absolute().inset_0().bg(pal.backdrop()).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.chats.drawer_open = false;
+                        cx.notify();
+                    })),
+                )
+                .child(div().absolute().top_0().bottom_0().left_0().occlude().shadow_lg().child(self.render_chat_list(pal, window, cx)));
         }
         let _ = window;
         root

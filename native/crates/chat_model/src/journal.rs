@@ -110,7 +110,7 @@ mod tests {
     }
 
     fn message(id: &str, text: &str) -> ChatMessage {
-        ChatMessage { id: id.into(), role: Role::Assistant, text: text.into(), created_at: 2, turn_id: Some("turn".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None }
+        ChatMessage { id: id.into(), role: Role::Assistant, text: text.into(), created_at: 2, turn_id: Some("turn".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None, files: None }
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! so a newer Codex adding or changing unrelated fields can't drop events.
 
 use crate::process::{self, Launch, Process};
+use crate::tools::Tools;
 use crate::transport::{Connection, Incoming, RpcError};
 use chat_model::*;
 use serde_json::{Value, json};
@@ -23,13 +24,21 @@ pub type Sink = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
 pub fn thread_config(mode: RuntimeMode) -> (&'static str, &'static str, Value) {
     match mode {
         RuntimeMode::ApprovalRequired => ("on-request", "read-only", json!({ "type": "readOnly", "networkAccess": false })),
-        RuntimeMode::AutoAcceptEdits => (
+        // Auto works as Edit vault; its asks go to the reviewer (`reviewer`), as T3's `auto` does.
+        RuntimeMode::AutoAcceptEdits | RuntimeMode::Auto => (
             "on-request",
             "workspace-write",
             json!({ "type": "workspaceWrite", "writableRoots": [], "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false }),
         ),
         RuntimeMode::FullAccess => ("never", "danger-full-access", json!({ "type": "dangerFullAccess" })),
     }
+}
+
+/// Who answers Codex's approval requests: the user, or in Auto Codex's own
+/// reviewer subagent (`approvalsReviewer: "auto_review"`, T3's `auto`),
+/// which approves or denies by risk before anything reaches the user.
+pub fn reviewer(mode: RuntimeMode) -> &'static str {
+    if mode == RuntimeMode::Auto { "auto_review" } else { "user" }
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -170,9 +179,11 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             let tool = text(item, "tool").unwrap_or_else(|| "Tool call".into());
             let output: Vec<String> = list(item, "contentItems").iter().filter_map(|e| text(e, "text")).filter(|t| !t.is_empty()).collect();
             let status = if item.get("success") == Some(&Value::Bool(false)) { ActivityStatus::Failed } else { status };
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, tool);
+            let title = crate::tools::title(&tool, item.get("arguments").unwrap_or(&Value::Null), status == ActivityStatus::Running);
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, title);
             out.output = clip(Some(output.join("\n")).filter(|s| !s.is_empty()), 4000);
             out.paths = item.get("arguments").and_then(|a| text(a, "path")).map(|p| vec![p]);
+            out.site = crate::tools::site(&tool, item.get("arguments").unwrap_or(&Value::Null));
             out
         }
         "webSearch" => {
@@ -189,6 +200,25 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             let path = text(item, "path");
             let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), ActivityStatus::Completed, format!("Viewed {}", basename(path.as_deref().unwrap_or("image"))));
             out.paths = path.map(|p| vec![p]);
+            out
+        }
+        "collabAgentToolCall" => {
+            let agents = list(item, "receiverThreadIds").len().max(1);
+            let running = status == ActivityStatus::Running;
+            let some = |one: &str, many: &str| if agents == 1 { one.to_owned() } else { format!("{agents} {many}") };
+            let title = match text(item, "tool").as_deref() {
+                Some("spawnAgent") => format!("{} {}", if running { "Starting" } else { "Started" }, some("a subagent", "subagents")),
+                Some("wait") => if running { "Waiting for subagents".into() } else { "Waited for subagents".into() },
+                Some("sendInput" | "sendMessage" | "followupTask") => format!("Sent {}", some("a subagent a message", "subagents a message")),
+                Some("closeAgent") => format!("Closed {}", some("a subagent", "subagents")),
+                Some("interruptAgent") => format!("Stopped {}", some("a subagent", "subagents")),
+                Some("resumeAgent") => format!("Resumed {}", some("a subagent", "subagents")),
+                Some("listAgents") => "Listed subagents".into(),
+                _ => "Coordinated subagents".into(),
+            };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, title);
+            out.detail = text(item, "prompt").map(|p| p.lines().next().unwrap_or("").chars().take(200).collect());
+            out.output = clip(text(item, "prompt"), 4000);
             out
         }
         "contextCompaction" => {
@@ -368,6 +398,107 @@ struct State {
     active_turn: Option<String>,
     items: HashMap<String, RuntimeItem>,
     waiting: HashMap<String, Waiting>,
+    /// The chat's subagents (Codex threads whose parent is ours): each one's running turn.
+    children: HashMap<String, Option<String>>,
+    /// The app tools, offered as `dynamicTools`.
+    app_tools: Tools,
+    /// The account's rate limits as this session last saw them (merged; T3 c3f5e363e).
+    rate_limits: Option<Value>,
+}
+
+/// A collab agent's state (`CollabAgentStatus`).
+fn agent_status(status: &str) -> Option<SubagentStatus> {
+    Some(match status {
+        "pendingInit" => SubagentStatus::Pending,
+        "running" => SubagentStatus::Running,
+        "interrupted" | "shutdown" => SubagentStatus::Stopped,
+        "completed" => SubagentStatus::Completed,
+        "errored" => SubagentStatus::Failed,
+        _ => return None,
+    })
+}
+
+/// A `collabAgentToolCall` (T3's Codex subagents): agents it spawned, and
+/// what it says of each agent's state.
+fn collab_tasks(item: &Value, phase: Phase, sink: &Sink, state: &Mutex<State>) {
+    let id = text(item, "id").unwrap_or_default();
+    let receivers: Vec<String> = list(item, "receiverThreadIds").iter().filter_map(|r| r.as_str().map(str::to_owned)).collect();
+    // The spawn starts its agents once; its completion only reports their states.
+    let spawned = |receiver: &String| state.lock().unwrap().children.contains_key(receiver);
+    if text(item, "tool").as_deref() == Some("spawnAgent") && (phase == Phase::Started || receivers.iter().any(|r| !spawned(r))) {
+        let prompt = text(item, "prompt");
+        let title = prompt.as_deref().map(|p| p.lines().next().unwrap_or("").chars().take(80).collect::<String>()).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Subagent".into());
+        for receiver in receivers.iter().filter(|r| phase == Phase::Started || !spawned(r)) {
+            state.lock().unwrap().children.entry(receiver.clone()).or_insert(None);
+            sink(RuntimeEvent::Task(TaskEvent::Started {
+                task: receiver.clone(),
+                tool_use: Some(id.clone()),
+                kind: TaskKind::Agent,
+                title: title.clone(),
+                agent_type: None,
+                prompt: prompt.clone(),
+                model: text(item, "model"),
+                background: true,
+                depth: Some(1),
+            }));
+        }
+    }
+    if let Some(states) = item.get("agentsStates").and_then(Value::as_object) {
+        for (agent, agent_state) in states {
+            let Some(status) = text(agent_state, "status").and_then(|s| agent_status(&s)) else { continue };
+            let message = text(agent_state, "message");
+            if status.active() {
+                sink(RuntimeEvent::Task(TaskEvent::Updated { task: agent.clone(), status: Some(status), background: None, title: None }));
+                if message.is_some() {
+                    sink(RuntimeEvent::Task(TaskEvent::Progress { task: agent.clone(), summary: message, last_tool: None, tool_uses: None, tokens: None }));
+                }
+            } else {
+                sink(RuntimeEvent::Task(TaskEvent::Finished { task: agent.clone(), status, summary: message, tool_uses: None, tokens: None }));
+            }
+        }
+    }
+}
+
+/// A notification about one of the chat's subagents (its own Codex thread):
+/// its runs and its conversation, for its chat.
+fn child_notification(method: &str, params: &Value, child: &str, state: &Mutex<State>, sink: &Sink) {
+    let wrap = |event: RuntimeEvent| RuntimeEvent::Child { task: child.to_owned(), event: Box::new(event) };
+    match method {
+        "turn/started" => {
+            let turn = params.get("turn").and_then(|t| text(t, "id"));
+            state.lock().unwrap().children.insert(child.to_owned(), turn);
+            sink(RuntimeEvent::Task(TaskEvent::Updated { task: child.to_owned(), status: Some(SubagentStatus::Running), background: None, title: None }));
+        }
+        "turn/completed" => {
+            state.lock().unwrap().children.insert(child.to_owned(), None);
+            let turn = params.get("turn").cloned().unwrap_or(Value::Null);
+            let status = match turn.get("status").and_then(Value::as_str) {
+                Some("failed") => SubagentStatus::Failed,
+                Some("interrupted") => SubagentStatus::Stopped,
+                _ => SubagentStatus::Completed,
+            };
+            let summary = turn.get("error").and_then(|e| text(e, "message"));
+            sink(RuntimeEvent::Task(TaskEvent::Finished { task: child.to_owned(), status, summary, tool_uses: None, tokens: None }));
+        }
+        "item/started" | "item/completed" => {
+            let phase = if method == "item/started" { Phase::Started } else { Phase::Completed };
+            let Some(item) = params.get("item").and_then(|i| normalize_item(i, phase)) else { return };
+            sink(wrap(RuntimeEvent::Item { phase, turn: String::new(), item }));
+        }
+        "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/commandExecution/outputDelta" => {
+            let (Some(item), Some(delta)) = (text(params, "itemId"), text(params, "delta")) else { return };
+            if delta.is_empty() {
+                return;
+            }
+            let stream = match method {
+                "item/agentMessage/delta" => DeltaStream::AssistantText,
+                "item/reasoning/summaryTextDelta" => DeltaStream::ReasoningSummary,
+                _ => DeltaStream::CommandOutput,
+            };
+            sink(wrap(RuntimeEvent::Delta { turn: String::new(), item, stream, text: delta }));
+        }
+        _ => {}
+    }
 }
 
 pub struct CodexSession {
@@ -412,10 +543,10 @@ fn exit_reason(process: &Process) -> String {
 
 impl CodexSession {
     /// Starts `codex app-server` and opens the chat's thread (start, resume or fork).
-    pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink) -> Result<CodexSession, String> {
+    pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink, tools: Tools) -> Result<CodexSession, String> {
         let cwd = Path::new(&spec.cwd);
         let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
-        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new() }));
+        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None }));
         let process = spawned.process.clone();
         let reason_process = spawned.process.clone();
         let ended_sink = sink.clone();
@@ -446,17 +577,23 @@ impl CodexSession {
         };
         let initialized = initialize(&connection).map_err(fail)?;
         let version = version_of(&initialized);
-        let (approval, sandbox, _) = thread_config(spec.settings.mode);
-        let mut start = json!({ "cwd": spec.cwd, "approvalPolicy": approval, "sandbox": sandbox, "approvalsReviewer": "user", "developerInstructions": spec.instructions });
+        let mode = chat_model::models::effective_mode(spec.settings.mode, ProviderId::Codex, version.as_deref());
+        let (approval, sandbox, _) = thread_config(mode);
+        let mut start = json!({ "cwd": spec.cwd, "approvalPolicy": approval, "sandbox": sandbox, "approvalsReviewer": reviewer(mode), "developerInstructions": spec.instructions });
         if let Some(model) = &spec.settings.model {
             start["model"] = json!(model);
+        }
+        // Only a new thread takes tools; a resumed or forked one keeps its own.
+        let mut fresh_start = start.clone();
+        if let Some(dynamic) = tools.codex_dynamic_tools() {
+            fresh_start["dynamicTools"] = dynamic;
         }
         let opened = |result: Result<Value, RpcError>, resumed: bool| -> Result<(SessionInfo, bool), RpcError> {
             let value = result?;
             let id = value.get("thread").and_then(|t| text(t, "id")).ok_or(RpcError { code: -32700, message: "Codex answered without a thread.".into() })?;
             Ok((SessionInfo { provider_thread_id: id, resumed, model: text(&value, "model") }, resumed))
         };
-        let fresh = || opened(connection.request("thread/start", start.clone(), REQUEST_LIMIT), false);
+        let fresh = || opened(connection.request("thread/start", fresh_start.clone(), REQUEST_LIMIT), false);
         let result = if let Some(fork) = &spec.fork {
             let mut params = start.clone();
             params["threadId"] = json!(fork.provider_thread_id);
@@ -487,10 +624,11 @@ impl CodexSession {
     pub fn call(&self, call: ProviderCall) -> EffectResult {
         match call {
             ProviderCall::SendTurn(input) => {
-                let (approval, _, sandbox) = thread_config(input.mode);
+                let mode = chat_model::models::effective_mode(input.mode, ProviderId::Codex, self.version.as_deref());
+                let (approval, _, sandbox) = thread_config(mode);
                 let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
                 items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-                let mut params = json!({ "threadId": self.thread_id(), "input": items, "approvalPolicy": approval, "approvalsReviewer": "user", "sandboxPolicy": sandbox });
+                let mut params = json!({ "threadId": self.thread_id(), "input": items, "approvalPolicy": approval, "approvalsReviewer": reviewer(mode), "sandboxPolicy": sandbox });
                 if let Some(model) = input.model {
                     params["model"] = json!(model);
                 }
@@ -536,6 +674,14 @@ impl CodexSession {
             ProviderCall::Compact => EffectResult::Done(self.connection.request("thread/compact/start", json!({ "threadId": self.thread_id() }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
             // Codex reads permissions and the model with each turn.
             ProviderCall::SetMode(_) | ProviderCall::SetModel(_) => EffectResult::Done(Ok(())),
+            // A subagent is a thread of its own: its running turn is interrupted.
+            ProviderCall::StopTask { task } => {
+                let turn = self.state.lock().unwrap().children.get(&task).cloned().flatten();
+                match turn {
+                    Some(turn) => EffectResult::Done(self.connection.request("turn/interrupt", json!({ "threadId": task, "turnId": turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+                    None => EffectResult::Done(Ok(())),
+                }
+            }
         }
     }
 
@@ -594,13 +740,33 @@ fn new_id() -> String {
 fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Option<&Connection>) {
     match incoming {
         Incoming::Notification { method, params } => {
-            let ours = {
-                let state = state.lock().unwrap();
-                match (&state.thread, params.get("threadId").and_then(Value::as_str)) {
-                    (Some(current), Some(thread)) => current == thread,
-                    _ => true,
+            let (ours, child) = {
+                let mut state = state.lock().unwrap();
+                let thread = params.get("threadId").and_then(Value::as_str).map(str::to_owned);
+                // A subagent's thread announces its parent as it starts.
+                if method == "thread/started"
+                    && let Some(started) = params.get("thread")
+                    && let (Some(id), Some(parent)) = (text(started, "id"), text(started, "parentThreadId"))
+                    && state.thread.as_deref() == Some(parent.as_str())
+                {
+                    state.children.entry(id.clone()).or_insert(None);
+                    let title = text(started, "agentNickname").or_else(|| text(started, "agentRole"));
+                    drop(state);
+                    if let Some(title) = title {
+                        sink(RuntimeEvent::Task(TaskEvent::Updated { task: id, status: None, background: None, title: Some(title) }));
+                    }
+                    return;
+                }
+                match (&state.thread, thread) {
+                    (Some(current), Some(thread)) if *current == thread => (true, None),
+                    (Some(_), Some(thread)) if state.children.contains_key(&thread) => (false, Some(thread)),
+                    (Some(_), Some(_)) => (false, None),
+                    _ => (true, None),
                 }
             };
+            if let Some(child) = child {
+                return child_notification(&method, &params, &child, state, sink);
+            }
             if !ours {
                 return;
             }
@@ -626,13 +792,25 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                         _ => TurnState::Completed,
                     };
                     let error = turn.get("error").and_then(|e| text(e, "message"));
+                    // A turn that failed on a usage limit (its error says so too).
+                    if outcome == TurnState::Failed
+                        && let Some(failure) = turn.get("error").filter(|e| crate::limits::codex_limit_error(e))
+                    {
+                        let resets_at = crate::limits::codex_resets_at(state.lock().unwrap().rate_limits.as_ref());
+                        let message = text(failure, "message").unwrap_or_else(|| "Codex’s usage limit was reached.".into());
+                        sink(RuntimeEvent::LimitReached { resets_at, message });
+                    }
                     sink(RuntimeEvent::TurnCompleted { turn: id, state: outcome, error, anchor: None });
                 }
                 "item/started" | "item/completed" => {
                     let phase = if method == "item/started" { Phase::Started } else { Phase::Completed };
-                    let Some(item) = params.get("item").and_then(|i| normalize_item(i, phase)) else { return };
+                    let raw = params.get("item").cloned().unwrap_or(Value::Null);
+                    let Some(item) = normalize_item(&raw, phase) else { return };
                     state.lock().unwrap().items.insert(item.id.clone(), item.clone());
                     sink(RuntimeEvent::Item { phase, turn, item });
+                    if text(&raw, "type").as_deref() == Some("collabAgentToolCall") {
+                        collab_tasks(&raw, phase, sink, state);
+                    }
                 }
                 "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/commandExecution/outputDelta" => {
                     let (Some(item), Some(delta)) = (text(&params, "itemId"), text(&params, "delta")) else { return };
@@ -658,7 +836,30 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                 }
                 "error" => {
                     let Some(message) = params.get("error").and_then(|e| text(e, "message")) else { return };
-                    sink(RuntimeEvent::Error { message, will_retry: params.get("willRetry") == Some(&Value::Bool(true)) });
+                    let will_retry = params.get("willRetry") == Some(&Value::Bool(true));
+                    let error = params.get("error").cloned().unwrap_or(Value::Null);
+                    if !will_retry && crate::limits::codex_limit_error(&error) {
+                        let resets_at = crate::limits::codex_resets_at(state.lock().unwrap().rate_limits.as_ref());
+                        let message = text(&error, "additionalDetails").filter(|d| !d.trim().is_empty()).unwrap_or(message);
+                        sink(RuntimeEvent::LimitReached { resets_at, message });
+                        return;
+                    }
+                    sink(RuntimeEvent::Error { message, will_retry });
+                }
+                // Live limits (T3's `account/rateLimits/updated` handler).
+                "account/rateLimits/updated" => {
+                    let update = params.get("rateLimits").cloned().unwrap_or(Value::Null);
+                    let report = {
+                        let mut state = state.lock().unwrap();
+                        let previous = state.rate_limits.take();
+                        let merged = crate::limits::codex_merge(previous.as_ref(), &update);
+                        let report = crate::limits::codex_report(&merged, previous.as_ref());
+                        state.rate_limits = Some(merged);
+                        report
+                    };
+                    if let Some(report) = report {
+                        sink(RuntimeEvent::Limits(report));
+                    }
                 }
                 _ => {}
             }
@@ -731,7 +932,18 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                         wait(request, Answer::Question);
                     }
                 }
-                // App tools arrive in M3; until then Codex is offered none.
+                // An app tool answers later, from the app; the reader goes on.
+                "item/tool/call" => {
+                    let tools = state.lock().unwrap().app_tools.clone();
+                    let tool = text(&params, "tool").unwrap_or_default();
+                    let namespace = text(&params, "namespace");
+                    if !(namespace.as_deref().is_none_or(|n| n == chat_model::instructions::TOOL_NAMESPACE) && tools.offers(&tool)) {
+                        return connection.respond(&id, Err(RpcError { code: -32601, message: format!("Method not found: {}", namespace.map_or(tool.clone(), |n| format!("{n}.{tool}"))) }));
+                    }
+                    let connection = connection.clone();
+                    let args = params.get("arguments").cloned().filter(Value::is_object).unwrap_or(json!({}));
+                    tools.call(&tool, args, crate::tools::ToolReply::new(move |result| connection.respond(&id, Ok(result.codex()))));
+                }
                 _ => connection.respond(&id, Err(RpcError { code: -32601, message: format!("Method not found: {method}") })),
             }
         }
@@ -877,6 +1089,9 @@ mod tests {
         assert_eq!(thread_config(RuntimeMode::ApprovalRequired).1, "read-only");
         assert_eq!(thread_config(RuntimeMode::FullAccess).0, "never");
         assert_eq!(thread_config(RuntimeMode::FullAccess).1, "danger-full-access");
+        // Auto: Edit vault's sandbox, Codex's reviewer instead of the user.
+        assert_eq!(thread_config(RuntimeMode::Auto), thread_config(RuntimeMode::AutoAcceptEdits));
+        assert_eq!((reviewer(RuntimeMode::Auto), reviewer(RuntimeMode::AutoAcceptEdits), reviewer(RuntimeMode::FullAccess)), ("auto_review", "user", "user"));
     }
 
     #[test]

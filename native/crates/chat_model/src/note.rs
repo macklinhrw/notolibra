@@ -18,7 +18,7 @@ pub fn local_date(time: Millis) -> String {
     local(time).format("%Y-%m-%d").to_string()
 }
 
-fn local_time(time: Millis) -> String {
+pub fn local_time(time: Millis) -> String {
     local(time).format("%H:%M").to_string()
 }
 
@@ -86,8 +86,21 @@ fn source(record: &ContextRecord) -> String {
     match record.kind.as_str() {
         "pdf-selection" | "epub-selection" => citation_link(record),
         "terminal" | "terminal-selection" | "tasks" | "reply-selection" => format!("*{}*", label(record.text("title").unwrap_or(""))),
+        // Another chat: its conversation note, else a link the app opens.
+        "chat" => match record.text("note").filter(|n| !n.is_empty()) {
+            Some(note) => wiki(note, record.text("title").unwrap_or("")),
+            None => crate::links::markdown_link(record.text("title").unwrap_or(""), &crate::links::chat_href(record.text("thread").unwrap_or(""))),
+        },
+        // A citation: a link back to the passage in its chat.
+        "chat-quote" => crate::links::markdown_link(record.text("title").unwrap_or(""), &quote_href(record)),
         _ => wiki(record.text("path").unwrap_or(""), record.text("title").unwrap_or("")),
     }
+}
+
+/// A citation's back-link: its message, the passage's first line marked.
+pub fn quote_href(record: &ContextRecord) -> String {
+    let passage = crate::links::passage(record.text("text").unwrap_or(""));
+    crate::links::message_href(record.text("thread").unwrap_or(""), record.text("message").unwrap_or(""), Some(&passage))
 }
 
 fn line_scope(start: i64, end: i64) -> String {
@@ -127,9 +140,12 @@ fn user_section(message: &ChatMessage) -> String {
         let head = if images.len() == 1 { "Attached an image".to_owned() } else { format!("Attached {} images", images.len()) };
         blocks.push(format!("*{head}: {}*", names.join(", ")));
     }
+    if let Some(files) = message.files.as_ref().filter(|f| !f.is_empty()) {
+        blocks.push(format!("*{}*", crate::attachments::summary(files)));
+    }
     for record in records {
         let kind = record.kind.as_str();
-        if !matches!(kind, "note-selection" | "pdf-selection" | "epub-selection" | "terminal-selection" | "code-selection" | "reply-selection") {
+        if !matches!(kind, "note-selection" | "pdf-selection" | "epub-selection" | "terminal-selection" | "code-selection" | "reply-selection" | "chat-quote") {
             continue;
         }
         let body = if kind == "terminal-selection" || kind == "code-selection" {
@@ -138,7 +154,8 @@ fn user_section(message: &ChatMessage) -> String {
         } else {
             record.text("text").unwrap_or("").to_owned()
         };
-        blocks.push(format!("> [!quote] {}{}\n{}", source(record), scope(record), quoted(&body)));
+        let comment = record.text("comment").map(str::trim).filter(|c| !c.is_empty() && kind == "chat-quote").map(|c| format!("\n>\n{}", quoted(&format!("*Comment:* {c}")))).unwrap_or_default();
+        blocks.push(format!("> [!quote] {}{}\n{}{comment}", source(record), scope(record), quoted(&body)));
     }
     blocks.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join("\n\n")
 }

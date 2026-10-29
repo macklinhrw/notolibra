@@ -18,6 +18,7 @@ impl PaneWorkspace {
             pane.set_workspace(workspace);
             pane
         });
+        crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
         let pane = id.to_owned();
         let subscription = cx.subscribe_in(&view, window, move |this, _, event: &ChatEvent, window, cx| this.chat_event(&pane, event, window, cx));
         (PaneContent::Chat(view), vec![subscription])
@@ -33,6 +34,77 @@ impl PaneWorkspace {
         self.mount(id, window, cx);
         cx.notify();
         true
+    }
+
+    /// Whether a visible pane shows chat `thread` (notifications skip it).
+    pub fn shows_chat(&self, thread: &str, cx: &App) -> bool {
+        self.layout.visible_groups().iter().filter_map(|g| g.active_view.as_deref()).filter_map(|id| self.chat_view(id)).any(|view| view.read(cx).thread_id() == Some(thread))
+    }
+
+    /// Brings chat `thread` up: the pane showing it, else the chat pane
+    /// used last, else a new one.
+    pub fn open_chat(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let chats: Vec<String> = self.ordered_panes().into_iter().filter(|id| self.chat_view(id).is_some()).collect();
+        let showing = chats.iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(thread))).cloned();
+        let pane = showing.or_else(|| chats.iter().max_by_key(|id| self.recency.rank(id)).cloned());
+        match pane {
+            Some(id) => {
+                if let Some(view) = self.chat_view(&id) {
+                    let thread = thread.to_owned();
+                    view.update(cx, |view, cx| {
+                        if view.thread_id() != Some(thread.as_str()) {
+                            view.open_thread(Some(thread), cx);
+                        }
+                    });
+                }
+                self.activate(&id, false, window, cx);
+                self.focus_pane(&id, window, cx);
+            }
+            None => {
+                let mut state = serde_json::Map::new();
+                state.insert("threadId".into(), serde_json::Value::String(thread.to_owned()));
+                self.open_tool("chat", state, None, window, cx);
+            }
+        }
+    }
+
+    /// Follows a chat or message link (`brain-chat:`, `brain-chat-message:`,
+    /// from a chat, a note or the palette): the chat comes up as
+    /// [`Self::open_chat`] brings it, at the message, a cited passage marked.
+    /// A link naming only the message (Electron's) finds its chat through
+    /// the search index. `false`: not such a link.
+    pub fn open_chat_link(&mut self, href: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(link) = chat_model::links::parse(href) else { return false };
+        let (message, mark) = match &link {
+            chat_model::links::ChatLink::Chat { .. } => (None, None),
+            chat_model::links::ChatLink::Message { message, quote, .. } => (Some(message.clone()), quote.clone()),
+        };
+        match link.thread() {
+            Some(thread) => self.reveal_chat(thread, message, mark, window, cx),
+            None => {
+                let Some(index) = crate::chat::search::index(&self.vault, cx) else { return true };
+                let wanted = message.clone().unwrap_or_default();
+                let task = cx.background_executor().spawn(async move { index.locate_blocking(&wanted, std::time::Duration::from_secs(5)) });
+                cx.spawn_in(window, async move |this, cx| {
+                    let found = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| match found {
+                        Some(thread) => this.reveal_chat(&thread, message, mark, window, cx),
+                        None => this.show_status("That message isn't in any chat here.".to_owned(), cx),
+                    });
+                })
+                .detach();
+            }
+        }
+        true
+    }
+
+    fn reveal_chat(&mut self, thread: &str, message: Option<String>, mark: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_chat(thread, window, cx);
+        let showing = self.ordered_panes().into_iter().filter_map(|id| self.chat_view(&id)).find(|v| v.read(cx).thread_id() == Some(thread));
+        match showing {
+            Some(view) => view.update(cx, |view, cx| view.reveal(thread, message, mark, cx)),
+            None => self.show_status("That chat isn't here any more.".to_owned(), cx),
+        }
     }
 
     pub fn chat_view(&self, id: &str) -> Option<Entity<ChatPane>> {
@@ -90,12 +162,20 @@ impl PaneWorkspace {
             // the conversation note's do.
             ChatEvent::OpenLink { target, options } => {
                 let lower = target.to_ascii_lowercase();
-                if lower.starts_with("http://") || lower.starts_with("https://") {
+                if self.open_chat_link(target, window, cx) {
+                    // A chat or message link (`crate::chat::links`).
+                } else if lower.starts_with("http://") || lower.starts_with("https://") {
                     self.open_chat_web_link(target, options.background, pane, window, cx);
                 } else {
                     self.open_link("", target, *options, Some(pane), window, cx);
                 }
             }
+            // A file's place in Files or Finder, as a note's link menu shows it.
+            ChatEvent::Reveal { path, place } => {
+                let path = self.vault.join(path);
+                self.reveal_path(&path, *place, window, cx);
+            }
+            ChatEvent::RevealLink { target, place } => self.reveal_link("", target, *place, window, cx),
         }
     }
 }

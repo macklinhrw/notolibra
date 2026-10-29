@@ -14,11 +14,19 @@
 
 pub mod check;
 pub mod chips;
+pub mod find;
+pub mod idle_compact;
+pub mod limits;
+pub mod links;
 pub mod markdown;
 pub mod records;
+pub mod schedules_dialog;
+pub mod search;
 mod markdown_blocks;
 pub mod model_picker;
+pub mod notify;
 pub mod pane;
+pub mod unload;
 
 /// Main-thread time spent on chat work (pumping, rendering rows, Markdown
 /// updates, layout and paint), for the performance checks: the check reads
@@ -97,7 +105,13 @@ pub struct ChatHub {
     /// The Electron import's result, when it ran in this session.
     pub import: Option<chat_store::import::ImportReport>,
     pub import_error: Option<String>,
+    watch: notify::Watch,
+    /// The chat panes, for unloading chats none shows (`unload`).
+    views: unload::Views,
     _pump: Task<()>,
+    _sweep: Task<()>,
+    /// Usage-limit recovery's clock (`limits`).
+    _limits: Task<()>,
 }
 
 impl EventEmitter<HubUpdate> for ChatHub {}
@@ -129,6 +143,8 @@ fn electron_data() -> Option<PathBuf> {
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
     pane::init_select(cx);
+    pane::init_find(cx);
+    pane::init_keys(cx);
     // ⌘L from notes, PDFs, books, code and terminals (`AddToChat`, handled by the workspace).
     cx.bind_keys([KeyBinding::new("cmd-l", AddToChat, None)]);
     cx.on_app_quit(|cx| {
@@ -173,7 +189,12 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
             }
         }
     }
+    service.set_tools(crate::app_tools::host::host(vault.to_owned(), cx), &crate::app_tools::guide());
     service.probe();
+    // Searching every chat's messages: the service keeps the index current.
+    if let Some(index) = search::index(vault, cx) {
+        service.set_search(index);
+    }
     let hub = cx.new(|cx| {
         let pump = cx.spawn(async move |this: WeakEntity<ChatHub>, cx: &mut AsyncApp| {
             use futures::StreamExt as _;
@@ -183,6 +204,7 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
                     .update(cx, |hub, cx| {
                         let update = perf::time(|| perf::timed("pump", || hub.service.pump()));
                         if !update.changes.is_empty() || !update.errors.is_empty() || !update.loaded.is_empty() || update.status {
+                            hub.watch(&update, cx);
                             cx.emit(HubUpdate(Rc::new(update)));
                         }
                     })
@@ -192,10 +214,42 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
                 }
             }
         });
-        ChatHub { service, import, import_error, _pump: pump }
+        let sweep = unload::start(cx);
+        let limits = limits::start(cx);
+        // Idle compaction's clock (`idle_compact`); it ends with the hub.
+        idle_compact::start(cx).detach();
+        ChatHub { service, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits }
     });
     cx.global_mut::<Hubs>().0.insert(vault.to_owned(), hub.clone());
     Some(hub)
+}
+
+/// A chat's title, if its vault's hub has it loaded and it has one.
+pub fn chat_title(vault: &Path, chat: &str, cx: &App) -> Option<String> {
+    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.title.trim().to_owned()).filter(|t| !t.is_empty())
+}
+
+/// Whether a chat's turn is running, if its vault's hub has it loaded
+/// (`request_tab` waits only while it is).
+pub fn chat_busy(vault: &Path, chat: &str, cx: &App) -> Option<bool> {
+    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.status.busy())
+}
+
+/// A chat's permissions now, if its vault's hub has it loaded.
+pub fn chat_mode(vault: &Path, chat: &str, cx: &App) -> Option<chat_model::RuntimeMode> {
+    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.settings.mode)
+}
+
+/// The folder a chat's images are kept in (its sent images, and pictures
+/// the app tools save for its replies), if the chat exists.
+pub fn chat_images_dir(vault: &Path, chat: &str, cx: &App) -> Option<PathBuf> {
+    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    let hub = hub.read(cx);
+    hub.service.engine().thread(chat)?;
+    Some(hub.service.store().images_dir(chat))
 }
 
 /// Drops a vault's hub, as quitting does (verification runs; its service
@@ -207,6 +261,17 @@ pub fn forget_hub_for_test(vault: &Path, cx: &mut App) {
 impl ChatHub {
     /// Runs a command and tells the panes what changed.
     pub fn command(&mut self, command: chat_model::Command, cx: &mut Context<Self>) -> Rc<Update> {
+        // Stop ends the chat's requests to act in a web tab (`request_tab`).
+        if let chat_model::Command::Interrupt { thread } = &command
+            && let Some(control) = crate::app_tools::tab_control::TabControl::get(cx)
+        {
+            control.update(cx, |control, cx| control.stop_chat(thread, cx));
+        }
+        // …and its asks to message other chats (`app_tools::chats`).
+        if let chat_model::Command::Interrupt { thread } = &command {
+            let asks = crate::app_tools::chats::ChatAsks::entity(cx);
+            asks.update(cx, |asks, cx| asks.stop_chat(thread, cx));
+        }
         let update = Rc::new(self.service.command(command));
         cx.emit(HubUpdate(update.clone()));
         update

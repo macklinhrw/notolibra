@@ -792,6 +792,8 @@ Terminal from the new-tab popup opens another terminal, reported October 21, 202
 Terminal links open in the app's browser, requested October 21, 2026: Macklin asked, "clicking links in terminal opens my default zen browser-- but i want it to always open in the app browser applet". A web link clicked in a terminal now opens in the app's browser, where a note's web links open (a new tab beside the most recent page), instead of the system's default browser. This supersedes the Electron terminal's `openExternal` behaviour. Validate with the hidden `NOTOLIBRA_TERMINAL_TEST=1` run.
 
 Terminal emulator follows T3 Code (Ghostty), decided October 22, 2026: Macklin asked, "what terminal are we using-- why aren't we using ghostty sdk? what does t3code use…". The native Terminal applet used alacritty_terminal; T3 Code renders its terminals with Ghostty's libghostty-vt, and Macklin decided, "lets just copy the t3code approach". The applet now runs on libghostty-vt as T3 Code uses it: Ghostty's terminal, render state, selection, formatter, and key, mouse and paste encoders, with our own PTY and gpui drawing. Programs that turn on the Kitty keyboard protocol or SGR mouse reports get them, emoji sequences and combining marks take one cell group, and a restored terminal's old output can't send answers into the new shell. Ghostty is pinned at upstream `15ff186f` (T3's web pin needs a Zig that can't link on this macOS) and vendored prebuilt, so building the app needs no Zig. Shift+Enter and Ctrl+Enter now send Ghostty's sequences rather than a bare return. Validate with `cargo test -p terminal_core` and the hidden `NOTOLIBRA_TERMINAL_TEST=1` and `quit`/`relaunch` runs (native/README.md, Terminal applet).
+Permissions for new chats, requested October 21, 2026: Macklin asked, "i should be able to set the default permission level, i.e., to full access, in settings then new chats will always use it". Settings → Chat → Permissions for new chats offers Ask first (the default), Edit vault and Full access. Every new chat starts with the chosen level, including New chat after a draft's level was changed; a chat's own level can still be changed in its settings menu. It is saved for the app, not the vault, as Model for new chats is. This supersedes new chats keeping the previous draft's permissions. Validate with the hidden `NOTOLIBRA_CHAT_TEST=claude` run.
+
 A dragged tab shows as its icon, requested October 21, 2026: Macklin asked that a dragged tab "shrink to just the icon/a square so the tab text doesn't get in the way of me seeing the tabs im dragging it into". While a tab is dragged, the image under the pointer is the tab's icon (a page's favicon) in a small square centred on the pointer, instead of the whole tab with its title; dropped, the tab grows from it into its place. Validate with the hidden `NOTOLIBRA_PANES_TEST=strip-drag` run.
 
 Reveal any open file, requested October 21, 2026: Macklin reported that Reveal current file "is inconsistent, it should let me reveal any file i have open, like pdfs, epubs, regular notes, etc -- and should be last focused/eligable window". Files' current file (Reveal current file, auto-reveal and the selected row) is now the open file viewed last, of any kind the vault holds (notes, including drawings and artboards, PDFs, books and code files), in any group; focusing something that isn't a file, such as a web page or Files itself, keeps the last file. Until then only the note in the last note group counted. Validate with the hidden `NOTOLIBRA_EXPLORER_TEST=1` run.
@@ -1029,6 +1031,38 @@ Done October 22, 2026:
 
 See [Design system](design-system.md); validate with `cargo test -p ui`, the design-debt ratchet (`cargo test -p notolibra-native design_debt`) and `NOTOLIBRA_DESIGN_TEST=1`.
 
+Chat gaps and T3 Code's latest look, requested October 22, 2026: from a list of what the native chat still lacked, Macklin asked "I want to work on doing all this next, and getting closer to very latest t3chat look and feel (full latest repo)". Built against T3 Code `3b95e7831` (behaviour and look only; nothing ported):
+- Approvals, questions, the queue and notices are banners attached to the composer.
+- Questions show their options (1–9, multiple choice, a typed answer, Next/Submit, dismiss), and answers reach the agent.
+- The queue reorders by dragging, removes with ×, steers with ⇧⌘↩ and edits the last with ⌥↑.
+- Steered messages stay where they were sent, with "Continued for" folds after them.
+- The context meter no longer looks like a spinner.
+- Also added: Scroll to end, unsent drafts per chat that survive a restart, an image lightbox, Quote on a selection in a reply, a minimap, the docked chat list (drawer in narrow panes), and notifications with the chime ("Tell me when a chat needs me").
+- The note header's path no longer shows only its middle in a narrow pane.
+
+Engineering defaults, open for review:
+- ⇧⌘↩ steers only from the composer with something queued, and stays Keep open elsewhere.
+- Quote inserts a Markdown quote rather than T3's citation chip.
+- Done in the chat list needs a recorded visit, so old chats aren't marked.
+- Notifications use Organize's notification sink and settings.
+
+See [native chat](native-chat.md) → Status, October 22.
+
+Chat list spacing and dragging, requested October 22, 2026: Macklin asked to "work on the spacing/styling the the chat thread sidebar, clicking+holding to drag and reposition threads, etc -> better UX like t3code". The list now uses T3 Code's row metrics and status style, and a chat pressed and dragged moves among the rows: reordered within Pinned or Chats, pinned when dropped among pinned chats, settled on the Settled label, brought back off the shelf. This supersedes "drag-to-reorder" being left out of the September 29 chat list ([AI chat](ai-chat.md) → The chat list). Engineering defaults, open for review: the order is app-wide in the chat store (T3 keeps an order key per thread); new chats appear above the arranged ones; the Settled shelf keeps its own order (most recently settled first); there is no keyboard reordering yet. The same day Macklin found the first attempt fell short (text overlapping on hover, a drag with no animation or slot, spacing unchanged); the list was rebuilt from T3's own metrics and motion: three-line 78 px cards, no section headings except while dragging, the Settled shelf at the foot, a lifted row that follows the pointer while the others slide open a slot. See [native chat](native-chat.md) → Status, October 22.
+
+
+Subagents and background work, requested October 22, 2026: Macklin asked to "support to full orchestration system that the new t3code version is using: how it handles subagents, lineage display, agents list, etc in its right card; and how it displays background tasks, waiting status etc so there is no hidden information that is important". Built against T3 Code `3b95e7831` (behaviour and look only; nothing ported):
+- Each agent a chat launches (Claude Code's Task agents, Codex's collab agents) appears in the timeline where it was launched, with its status, title, progress or result and a running time, and opens its own chat.
+- An agent's chat shows its prompt, its words and its tools. It is read only: in the composer's place a bar shows its model, its status and time, "Runs on its own", and Open parent.
+- The details card (a header button, at the pane's top right) shows the chat's lineage: its parent, the chat it was forked from, its forks, its running agents (each with Stop), a folded list of previous agents, and the chat's background work.
+- Work left running when a reply ends (background commands, agents, workflows) shows on the composer ("Running: npm test", "Waiting on 2 subagents and 1 command") with Stop, and the chat shows as Waiting in the chat list. When the work finishes and Claude goes on by itself, its reply appears as an ordinary turn.
+
+Engineering defaults, open for review:
+- Agents' chats are left out of the chat list, get no conversation note in the vault, and are deleted with their parent.
+- Stop stops one task by id. The reply's own Stop leaves background agents running (Claude Code's per-task stop).
+- Whether the details card is open is remembered per pane.
+
+See [native chat](native-chat.md) → D13; validate with `cargo test -p chat_runtime --test orchestration` and the hidden `NOTOLIBRA_CHAT_TEST=claude` run.
 
 ⌘K palette redesign, October 22, 2026: Macklin chose the Daylight variant of the Lens mockups (`docs/design/launcher/r3-b-lens-daylight.html`; its dark equivalent is the Tonal variant) for the ⌘K palette. He also asked for a separate Open tabs mode with a workspace scope: "we also need a separate mode for viewing active tabs, either in the current workspace or all workspaces".
 

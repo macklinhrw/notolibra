@@ -19,15 +19,21 @@
 //!
 //! Nothing here touches files, processes, clocks or gpui.
 
+pub mod attachments;
 pub mod context;
+pub mod delegation;
 pub mod engine;
 pub mod events;
 pub mod instructions;
 pub mod journal;
 pub mod lifecycle;
+pub mod limits;
+pub mod links;
 pub mod models;
 pub mod note;
+pub mod schedules;
 pub mod skills;
+pub mod streaming;
 pub mod timeline;
 pub mod types;
 

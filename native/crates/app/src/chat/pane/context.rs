@@ -7,19 +7,28 @@
 //!   them stay here until the message is sent (deleting a chip and undoing
 //!   brings it back), and only those still referenced go, captured then.
 //! - **`@`**, typed after a space or at a line's start, or from the `@`
-//!   button: a menu of open terminals, open files, then the vault's notes,
-//!   PDFs, books and code files (up to 40), ↑↓ to move, ↵ or ⇥ to attach,
-//!   Esc to close.
-//! - **Images:** the image button, paste and drop; PNG, JPEG, GIF or WebP,
+//!   button: a menu of the tab the user is on (on screen, viewed last),
+//!   then web pages open in browser tabs (those on screen first), open
+//!   terminals, open files, then the vault's notes, PDFs, books and code
+//!   files (up to 40), ↑↓ to move, ↵ or ⇥ to attach, Esc to close.
+//! - **Books** open in a reader are attached at the reader's place: the
+//!   chapter, page in it and progress show on the row and the chip, and
+//!   the chapter's number, offset and the page's text are read from the
+//!   book off the UI thread (`place_books`).
+//! - **Web pages** are read when their chip is attached (Defuddle in the
+//!   page, `save_page::read_page`): the chip carries the page's readable
+//!   Markdown and selection as they were then (`capture_web_pages`).
+//! - **Images:** the attach button, paste and drop; PNG, JPEG, GIF or WebP,
 //!   8 of up to 20 MB each. They are written to the chat's image folder
 //!   (`images/<thread>/`) when the message is sent and travel as files.
+//!   Every other file and folder is attached too (`attach`).
 //! - **⌘L** puts chips at the caret (`insert_records`, from the workspace).
 //! - **`/` and `$`** open the same menu with commands and skills
 //!   (`composer_menu`).
 
 use super::*;
 use crate::chat::records;
-use crate::workspace::PaneWorkspace;
+use crate::workspace::{CurrentTab, PaneWorkspace};
 use chat_model::context::context_references;
 use note_model::completion::{WikiFile, match_wiki_files, wiki_files};
 use std::collections::HashMap;
@@ -37,7 +46,7 @@ pub struct ImageDraft {
     pub name: String,
     pub mime: &'static str,
     pub bytes: Arc<Vec<u8>>,
-    image: Arc<gpui_kit::Image>,
+    pub(super) image: Arc<gpui_kit::Image>,
 }
 
 /// What the menu is for: `@` attaches, `/` runs a command or skill, `$` names a skill.
@@ -59,10 +68,14 @@ struct Trigger {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum MenuItem {
+    Page(crate::workspace::WebPageSource),
     Terminal { terminal: String, title: String },
-    File { path: String, name: String, folder: String, open: bool },
+    /// `place`: where an open book's reader is, shown instead of the folder.
+    File { path: String, name: String, folder: String, open: bool, place: Option<String> },
     Command(super::composer_menu::SlashCommand),
     Skill(ChatSkill),
+    /// Another chat (T3's thread mention): `detail` its preview.
+    Chat { thread: String, title: String, detail: String },
 }
 
 #[derive(Clone, Copy)]
@@ -77,8 +90,14 @@ pub(super) enum MenuKey {
 pub(super) struct Composing {
     /// The records behind the composer's chips, by id.
     records: Rc<RefCell<HashMap<String, ContextRecord>>>,
-    images: Vec<ImageDraft>,
-    image_error: Option<String>,
+    pub(super) images: Vec<ImageDraft>,
+    /// Other files and folders (`attach`).
+    pub(super) files: Vec<super::attach::FileDraft>,
+    /// The row ↑↓ marks in the open traits or permissions menu (`keys`).
+    pub(super) menu_highlight: Option<usize>,
+    /// Where the permissions chip and file chips were drawn (for the checks' clicks).
+    pub(super) placed: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    pub(super) image_error: Option<String>,
     trigger: Option<Trigger>,
     /// The `@` whose menu Esc closed.
     dismissed: Option<usize>,
@@ -88,6 +107,8 @@ pub(super) struct Composing {
     catalog: Option<(usize, Arc<Vec<WikiFile>>)>,
     loading: bool,
     workspace: Option<WeakEntity<PaneWorkspace>>,
+    /// Share what's open is off for this pane (`share`).
+    pub(super) unshared: bool,
 }
 
 impl Composing {
@@ -103,7 +124,7 @@ impl Composing {
 }
 
 /// The image's type from its first bytes: PNG, JPEG, GIF or WebP.
-fn image_type(bytes: &[u8]) -> Option<(&'static str, &'static str, gpui_kit::ImageFormat)> {
+pub(super) fn image_type(bytes: &[u8]) -> Option<(&'static str, &'static str, gpui_kit::ImageFormat)> {
     if bytes.starts_with(b"\x89PNG") {
         Some(("image/png", "png", gpui_kit::ImageFormat::Png))
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -174,7 +195,7 @@ impl ChatPane {
         self.composing.workspace = Some(workspace);
     }
 
-    fn workspace(&self) -> Option<Entity<PaneWorkspace>> {
+    pub(super) fn workspace(&self) -> Option<Entity<PaneWorkspace>> {
         self.composing.workspace.as_ref().and_then(WeakEntity::upgrade)
     }
 
@@ -220,8 +241,14 @@ impl ChatPane {
         }
         self.load_catalog(cx);
         let query = trigger.query.to_lowercase();
-        let sources = self.workspace().map(|w| w.read(cx).chat_mention_sources()).unwrap_or_default();
+        let sources = self.workspace().map(|w| w.read(cx).chat_mention_sources(cx)).unwrap_or_default();
         let mut items = Vec::new();
+        // Web pages open in tabs first: @ attaches the page's readable text.
+        for page in sources.pages {
+            if query.is_empty() || format!("web page tab {} {}", page.title, page.url).to_lowercase().contains(&query) {
+                items.push(MenuItem::Page(page));
+            }
+        }
         // Open terminals first: @ attaches a terminal's recent output.
         for (terminal, title) in sources.terminals {
             if query.is_empty() || format!("terminal {title}").to_lowercase().contains(&query) {
@@ -237,7 +264,8 @@ impl ChatPane {
             let name = path.rsplit('/').next().unwrap_or(path);
             let name = name.strip_suffix(".md").unwrap_or(name).to_owned();
             let folder = path.rsplit_once('/').map(|(f, _)| f.to_owned()).unwrap_or_default();
-            items.push(MenuItem::File { path: path.to_owned(), name, folder, open });
+            let place = open.then(|| sources.places.iter().find(|(p, _)| p == path).map(|(_, place)| place.clone())).flatten();
+            items.push(MenuItem::File { path: path.to_owned(), name, folder, open, place });
         };
         for path in &sources.open {
             if query.is_empty() || format!("{} {path}", records::file_title(path)).to_lowercase().contains(&query) {
@@ -248,6 +276,19 @@ impl ChatPane {
             for file in match_wiki_files(files, &trigger.query, None) {
                 add(&mut items, &file.path, false);
             }
+        }
+        // Chats, after the files (`mention_chats`).
+        items.extend(self.mention_chats(&trigger.query, cx));
+        // The tab the user is on goes first, whatever it shows.
+        let current = items.iter().position(|item| match (item, &sources.current) {
+            (MenuItem::Page(page), Some(CurrentTab::Page(tab))) => page.tab == *tab,
+            (MenuItem::Terminal { terminal, .. }, Some(CurrentTab::Terminal(id))) => terminal == id,
+            (MenuItem::File { path, open: true, .. }, Some(CurrentTab::File(current))) => path == current,
+            _ => false,
+        });
+        if let Some(index) = current {
+            let item = items.remove(index);
+            items.insert(0, item);
         }
         self.composing.highlight = self.composing.highlight.min(items.len().saturating_sub(1));
         self.composing.items = items;
@@ -311,6 +352,8 @@ impl ChatPane {
         let record = match item {
             MenuItem::File { path, .. } => records::file_mention(&path),
             MenuItem::Terminal { terminal, title } => records::terminal_mention(&terminal, &title),
+            MenuItem::Page(page) => records::web_page_mention(&page.url, &page.title, &page.tab),
+            MenuItem::Chat { thread, title, .. } => self.chat_record(&thread, &title, cx),
             MenuItem::Skill(skill) => {
                 self.composer.update(cx, |editor, cx| editor.replace_range(trigger.from, trigger.to, &format!("${} ", skill.name), cx));
                 self.composing.trigger = None;
@@ -329,7 +372,10 @@ impl ChatPane {
                 return;
             }
         };
+        let mut record = record;
+        self.place_books(std::slice::from_mut(&mut record), cx);
         let link = chat_model::context::context_link(&record.kind, &record.id, &chat_model::context::record_label(&record));
+        self.capture_web_pages(std::slice::from_ref(&record), cx);
         self.composing.records.borrow_mut().insert(record.id.clone(), record);
         self.composer.update(cx, |editor, cx| editor.replace_range(trigger.from, trigger.to, &format!("{link} "), cx));
         self.composing.trigger = None;
@@ -338,11 +384,13 @@ impl ChatPane {
     }
 
     /// ⌘L: chips for `records` at the caret, the composer focused.
-    pub fn insert_records(&mut self, records: Vec<ContextRecord>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn insert_records(&mut self, mut records: Vec<ContextRecord>, window: &mut Window, cx: &mut Context<Self>) {
         if records.is_empty() {
             return;
         }
+        self.place_books(&mut records, cx);
         let links: Vec<String> = records.iter().map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r))).collect();
+        self.capture_web_pages(&records, cx);
         self.composing.records.borrow_mut().extend(records.into_iter().map(|r| (r.id.clone(), r)));
         self.composer.update(cx, |editor, cx| {
             let selection = editor.selection();
@@ -354,6 +402,53 @@ impl ChatPane {
         window.focus(&self.composer.focus_handle(cx), cx);
         super::super::set_current_chat(cx.entity().downgrade(), cx);
         cx.notify();
+    }
+
+    /// Book chips for books open in a reader take the reader's place now;
+    /// the chapter's number and the page's text are read from the book off
+    /// the UI thread and land in the record while the chip is in the composer.
+    fn place_books(&mut self, records: &mut [ContextRecord], cx: &mut Context<Self>) {
+        let Some(workspace) = self.workspace() else { return };
+        for record in records.iter_mut().filter(|r| r.kind == "document" && r.text("format") == Some("epub") && r.object("position").is_none()) {
+            let path = record.text("path").unwrap_or("").to_owned();
+            let Some((title, info)) = workspace.read(cx).book_place(&path, cx) else { continue };
+            records::place_in_book(record, &title, &info);
+            let (id, vault, captures) = (record.id.clone(), self.vault.clone(), self.composing.records.clone());
+            let task = cx.background_spawn(async move { crate::app_tools::readers::book_place(&vault, &path, &info.cfi, &info.start, &info.end) });
+            cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+                let Some((number, chapters, offset, text)) = task.await else { return };
+                let _ = this.update(cx, |_, cx| {
+                    if let Some(record) = captures.borrow_mut().get_mut(&id) {
+                        records::place_text(record, number, chapters, offset, &text);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Reads the pages behind new web page chips; each capture lands in its
+    /// record while the chip is still in the composer. The page is asked
+    /// for afterwards: ⌘L arrives here while the workspace is being updated.
+    fn capture_web_pages(&mut self, records: &[ContextRecord], cx: &mut Context<Self>) {
+        let Some(workspace) = self.workspace() else { return };
+        for record in records.iter().filter(|r| r.kind == "web-page" && r.object("capture").is_none()) {
+            let (id, tab, url) = (record.id.clone(), record.text("tab").unwrap_or("").to_owned(), record.text("url").unwrap_or("").to_owned());
+            let workspace = workspace.downgrade();
+            let captures = self.composing.records.clone();
+            cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+                let Ok(task) = workspace.read_with(cx, |workspace, cx| workspace.read_web_page(&tab, &url, cx)) else { return };
+                let page = task.await;
+                let _ = this.update(cx, |_, cx| {
+                    if let Some(record) = captures.borrow_mut().get_mut(&id) {
+                        records::capture_web_page(record, page);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
     }
 
     /// The `@` button: types `@` at the caret, opening the menu.
@@ -398,6 +493,7 @@ impl ChatPane {
             error = Some(format!("Attach up to {IMAGE_COUNT} images to a message."));
         }
         self.composing.image_error = error;
+        self.draft_changed(cx);
         cx.notify();
     }
 
@@ -424,19 +520,19 @@ impl ChatPane {
             self.add_images(pasted.images, cx);
             return true;
         }
-        let images: Vec<PathBuf> = pasted.files.into_iter().filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))).collect();
-        if images.is_empty() {
+        // Copied files (Finder's ⌘C) attach, whatever they are (`attach`).
+        if pasted.files.is_empty() {
             return false;
         }
-        self.add_image_files(&images, cx);
+        self.attach_paths(&pasted.files, cx);
         true
     }
 
     fn pick_images(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Attach".into()) });
         cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                let _ = this.update(cx, |this, cx| this.add_image_files(&paths, cx));
+                let _ = this.update(cx, |this, cx| this.attach_paths(&paths, cx));
             }
         })
         .detach();
@@ -445,6 +541,13 @@ impl ChatPane {
     /// The composer's draft: its images (for the checks).
     pub fn draft_images(&self) -> Vec<String> {
         self.composing.images.iter().map(|i| i.name.clone()).collect()
+    }
+
+    /// Empties the composer's images (for the checks).
+    pub fn clear_draft_images_for_test(&mut self, cx: &mut Context<Self>) {
+        self.composing.images.clear();
+        self.draft_changed(cx);
+        cx.notify();
     }
 
     pub fn image_error(&self) -> Option<String> {
@@ -458,10 +561,12 @@ impl ChatPane {
                 .items
                 .iter()
                 .map(|item| match item {
+                    MenuItem::Page(page) => format!("web:{}", page.url),
                     MenuItem::Terminal { title, .. } => format!("terminal:{title}"),
                     MenuItem::File { path, .. } => path.clone(),
                     MenuItem::Command(command) => format!("/{}", command.name),
                     MenuItem::Skill(skill) => format!("${}", skill.name),
+                    MenuItem::Chat { title, .. } => format!("chat:{title}"),
                 })
                 .collect()
         })
@@ -469,9 +574,18 @@ impl ChatPane {
 
     /// The records behind the composer's chips (for the checks).
     pub fn draft_records(&self, cx: &App) -> Vec<ContextRecord> {
-        let text = self.composer.read(cx).text();
+        self.records_for(self.composer.read(cx).text())
+    }
+
+    /// The records behind the chips in `text`.
+    pub(super) fn records_for(&self, text: &str) -> Vec<ContextRecord> {
         let records = self.composing.records.borrow();
         context_references(text).iter().filter_map(|r| records.get(&r.id).cloned()).collect()
+    }
+
+    /// Records for chips coming back (a saved draft's).
+    pub(super) fn add_records(&self, records: Vec<ContextRecord>) {
+        self.composing.records.borrow_mut().extend(records.into_iter().map(|r| (r.id.clone(), r)));
     }
 
     // ---- sending ----
@@ -493,10 +607,16 @@ impl ChatPane {
                 })
                 .collect()
         };
-        let captured = match self.workspace() {
+        let mut captured = match self.workspace() {
             Some(workspace) => workspace.read(cx).capture_chat_records(referenced, cx),
             None => referenced,
         };
+        // A Tasks chip takes the schedule, the guide and the planning rules.
+        for record in captured.iter_mut().filter(|r| r.kind == "tasks") {
+            let (from, to, project) = (record.text("from").unwrap_or("").to_owned(), record.text("to").unwrap_or("").to_owned(), record.text("project").map(str::to_owned));
+            let text = crate::organize::agent::describe(&from, &to, project.as_deref(), cx);
+            crate::chat::records::capture_tasks(record, text);
+        }
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let mut images = Vec::new();
         if !self.composing.images.is_empty() {
@@ -526,14 +646,16 @@ impl ChatPane {
         }
     }
 
+    /// Pictures or other files wait to go.
     pub(super) fn has_images(&self) -> bool {
-        !self.composing.images.is_empty()
+        !self.composing.images.is_empty() || !self.composing.files.is_empty()
     }
 
     /// The message went: the composer's records and images are done with.
     pub(super) fn clear_context(&mut self) {
         self.composing.records.borrow_mut().clear();
         self.composing.images.clear();
+        self.clear_files();
         self.composing.image_error = None;
         self.composing.trigger = None;
         self.composing.items.clear();
@@ -542,10 +664,9 @@ impl ChatPane {
     // ---- drawing ----
 
     /// The `@` and image buttons at the start of the composer's footer.
-    pub(super) fn context_buttons(&self, pal: Pal, cx: &mut Context<Self>) -> impl IntoElement {
-        let full = self.composing.images.len() >= IMAGE_COUNT;
+    pub(super) fn context_buttons(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |id: &'static str, icon: &'static str| {
-            div().id(id).flex().items_center().justify_center().size(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(pal.hover)).child(icons::icon(icon, 16., pal.muted))
+            div().id(id).flex().items_center().justify_center().size(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(pal.hover)).child(::ui::Icon::new(icon).color(pal.document_muted))
         };
         div()
             .flex()
@@ -553,41 +674,44 @@ impl ChatPane {
             .gap(px(2.))
             .child(
                 button("chat-attach-note", "at-sign")
-                    .tooltip(|window, cx| Tooltip::new("Attach a note").build(window, cx))
+                    .tooltip(|window, cx| ::ui::Tip::new("Attach a note").build(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.type_at(window, cx))),
             )
             .child(
-                button("chat-attach-images", "image-plus")
-                    .when(full, |d| d.opacity(0.4))
-                    .tooltip(|window, cx| Tooltip::new("Attach images").build(window, cx))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if !full {
-                            this.pick_images(cx);
-                        }
-                    })),
+                // Any file or folder (`attach`); pictures past the 8 are refused with a reason.
+                button("chat-attach-images", "paperclip")
+                    .tooltip(|window, cx| ::ui::Tip::new("Attach files or images").build(window, cx))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_images(cx))),
             )
     }
 
     /// The images waiting to go, and why one was refused.
-    pub(super) fn draft_strip(&self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.composing.images.is_empty() && self.composing.image_error.is_none() {
+    pub(super) fn draft_strip(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.composing.images.is_empty() && self.composing.image_error.is_none() && self.composing.files.is_empty() {
             return None;
         }
         let mut strip = div().flex().flex_wrap().gap(px(8.)).px(px(12.)).pt(px(10.));
-        for image in &self.composing.images {
+        let items: Vec<::ui::LightboxItem> = self.composing.images.iter().map(|image| ::ui::LightboxItem::new(image.image.clone(), image.name.clone())).collect();
+        for (index, image) in self.composing.images.iter().enumerate() {
             let id = image.id.clone();
             let group = SharedString::from(format!("chat-draft-image-{}", image.id));
+            let items = items.clone();
             strip = strip.child(
                 div()
+                    .id(SharedString::from(format!("chat-draft-image-{}", image.id)))
                     .group(group.clone())
+                    .cursor(CursorStyle::PointingHand)
+                    .on_click(move |_, window, cx| {
+                        ::ui::open_lightbox(items.clone(), index, window, cx);
+                    })
                     .relative()
                     .size(px(56.))
                     .rounded(px(9.))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(pal.control_border)
-                    .bg(pal.pane)
+                    .border_color(pal.input)
+                    .bg(pal.surface)
                     .child(img(image.image.clone()).size_full().object_fit(ObjectFit::Cover))
                     .child(
                         div()
@@ -604,23 +728,26 @@ impl ChatPane {
                             .opacity(0.)
                             .group_hover(group, |s| s.opacity(1.))
                             .cursor_pointer()
-                            .child(icons::icon("x", 12., gpui_kit::white()))
+                            .child(::ui::Icon::new("x").size(::ui::IconSize::Xs).color(gpui_kit::white()))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
                                 this.composing.images.retain(|i| i.id != id);
+                                this.draft_changed(cx);
                                 cx.notify();
                             })),
                     ),
             );
         }
         let error = self.composing.image_error.clone().map(|e| div().mx(px(14.)).mt(px(8.)).text_size(px(12.)).text_color(pal.danger).child(e));
-        Some(div().flex().flex_col().when(!self.composing.images.is_empty(), |d| d.child(strip)).children(error).into_any_element())
+        let files = self.draft_files_strip(pal, cx);
+        Some(div().flex().flex_col().when(!self.composing.images.is_empty(), |d| d.child(strip)).children(files).children(error).into_any_element())
     }
 
     /// The `@` menu over the composer (`.chat-mention-menu`).
-    pub(super) fn mention_menu(&self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn mention_menu(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let trigger = self.composing.trigger.as_ref().filter(|_| self.menu_open())?;
         let heading = match (trigger.kind, trigger.query.is_empty()) {
-            (TriggerKind::Mention, true) => "Attach a note, PDF, book, code file or terminal".to_owned(),
+            (TriggerKind::Mention, true) => "Attach a web page, note, PDF, book, code file or terminal".to_owned(),
             (TriggerKind::Mention, false) => format!("Notes matching “{}”", trigger.query),
             (TriggerKind::Skill, true) => "Use a skill".to_owned(),
             (TriggerKind::Skill, false) => format!("Skills matching “{}”", trigger.query),
@@ -633,11 +760,12 @@ impl ChatPane {
             let mut token = None;
             let mut unavailable = false;
             let (icon, name, detail, open) = match item {
+                MenuItem::Page(page) => ("globe", page.title.clone(), page.url.clone(), true),
                 MenuItem::Terminal { title, .. } => ("square-terminal", title.clone(), "Recent output, captured when you send".to_owned(), true),
-                MenuItem::File { path, name, folder, open } => {
+                MenuItem::File { path, name, folder, open, place } => {
                     let lower = path.to_ascii_lowercase();
-                    let icon = if lower.ends_with(".epub") { "book-open" } else if code_model::is_code_path(path) { "file-code-2" } else { "file-text" };
-                    (icon, name.clone(), folder.clone(), *open)
+                    let icon = if lower.ends_with(".epub") { "book-open" } else if code_model::is_code_path(path) { "file-code" } else { "file-text" };
+                    (icon, name.clone(), place.clone().unwrap_or_else(|| folder.clone()), *open)
                 }
                 MenuItem::Command(command) => {
                     unavailable = command.unavailable.is_some();
@@ -647,6 +775,7 @@ impl ChatPane {
                     token = Some(format!("${}", skill.name));
                     ("sparkles", chat_model::skills::skill_label(skill), skill.description.clone().unwrap_or_else(|| format!("${}", skill.name)), false)
                 }
+                MenuItem::Chat { title, detail, .. } => ("message-square", title.clone(), detail.clone(), false),
             };
             let chosen = item.clone();
             list = list.child(
@@ -660,13 +789,13 @@ impl ChatPane {
                     .px(px(8.))
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(pal.tool_active))
+                    .when(selected, |d| d.bg(pal.selected))
                     .when(unavailable, |d| d.opacity(0.55))
-                    .child(icons::icon(icon, 14., pal.muted))
-                    .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.text).child(name))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(pal.muted).child(detail))
+                    .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.document_muted))
+                    .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.document_foreground).child(name))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(pal.document_muted).child(detail))
                     .when(open, |d| d.child(div().flex_none().text_size(px(11.)).text_color(pal.accent).child("Open")))
-                    .when_some(token, |d, token| d.child(div().flex_none().font_family("Menlo").text_size(px(11.)).text_color(pal.muted).child(token)))
+                    .when_some(token, |d, token| d.child(div().flex_none().font_family("Menlo").text_size(px(11.)).text_color(pal.document_muted).child(token)))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {
@@ -696,11 +825,11 @@ impl ChatPane {
                 .rounded_t(px(12.))
                 .border_1()
                 .border_b_0()
-                .border_color(pal.control_border)
-                .bg(pal.pane)
+                .border_color(pal.input)
+                .bg(pal.surface)
                 .shadow_lg()
                 .text_size(px(13.))
-                .font_family(UI_FONT)
+                .font_family(::ui::FONT)
                 .child(
                     div()
                         .flex()
@@ -710,19 +839,19 @@ impl ChatPane {
                         .pt(px(7.))
                         .pb(px(5.))
                         .text_size(px(11.))
-                        .text_color(pal.muted)
+                        .text_color(pal.document_muted)
                         .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading))
                         .child(key("↑↓"))
                         .child(key("↵")),
                 )
-                .child(if self.composing.items.is_empty() { div().px(px(12.)).pt(px(8.)).pb(px(10.)).text_color(pal.muted).child(empty).into_any_element() } else { list.into_any_element() })
+                .child(if self.composing.items.is_empty() { div().px(px(12.)).pt(px(8.)).pb(px(10.)).text_color(pal.document_muted).child(empty).into_any_element() } else { list.into_any_element() })
                 .into_any_element(),
         )
     }
 
     /// The composer's keys and drops for context: the `@` menu's keys,
     /// pasted and dropped images.
-    pub(super) fn context_handlers(&self, editor: Stateful<Div>, pal: Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn context_handlers(&self, editor: Stateful<Div>, pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::editor::view::{LineDown, LineUp, Paste, SimplifySelection, Tab};
         fn on(this: &mut ChatPane, key: MenuKey, window: &mut Window, cx: &mut Context<ChatPane>) {
             // With no menu open, ↑ and ↓ walk through this chat's sent prompts.
@@ -746,44 +875,46 @@ impl ChatPane {
                 }
             }))
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(pal.accent))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                let (images, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.paths().iter().cloned().partition(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")));
-                if !images.is_empty() {
-                    this.add_image_files(&images, cx);
-                }
-                // Vault files dropped from the Finder become chips.
-                let vault = this.vault.clone();
-                let records: Vec<ContextRecord> = files.iter().filter_map(|p| p.strip_prefix(&vault).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).filter(|p| records::mentionable(p)).take(20).map(|p| records::file_mention(&p)).collect();
-                if !records.is_empty() {
-                    let links: Vec<String> = records.iter().map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r))).collect();
-                    this.composing.records.borrow_mut().extend(records.into_iter().map(|r| (r.id.clone(), r)));
-                    this.composer.update(cx, |editor, cx| {
-                        let at = editor.text().len();
-                        editor.replace_range(at, at, &format!("{} ", links.join(" ")), cx);
-                    });
-                }
-            }))
+            // Pictures, vault chips, and every other file or folder (`attach`); nothing is ignored.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.attach_paths(paths.paths(), cx)))
     }
 
     /// A sent message's images (`.chat-user-images`).
-    pub(super) fn message_images(&self, message: &ChatMessage, pal: Pal, cx: &App) -> Option<AnyElement> {
+    /// A sent message's images in the lightbox, from image `index`.
+    pub fn show_message_image(&self, message: &str, index: usize, window: &mut Window, cx: &mut App) -> Option<Entity<::ui::Lightbox>> {
+        let thread = self.thread.as_ref()?;
+        let images = self.record(cx)?.messages.iter().find(|m| m.id == message)?.images.clone()?;
+        let folder = self.hub.read(cx).service.store().images_dir(thread);
+        let items = images.iter().map(|image| ::ui::LightboxItem::new(folder.join(&image.file), image.name.clone())).collect();
+        Some(::ui::open_lightbox(items, index, window, cx))
+    }
+
+    pub(super) fn message_images(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let images = message.images.as_ref().filter(|i| !i.is_empty())?;
         let thread = self.thread.as_ref()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let single = images.len() == 1;
         let mut grid = div().flex().flex_wrap().gap(px(6.)).mb(px(6.)).when(single, |d| d.max_w(px(240.))).when(!single, |d| d.max_w(px(246.)));
-        for image in images {
+        // A click shows them large (T3's expanded image preview).
+        for (index, image) in images.iter().enumerate() {
             let (w, h) = if single { (240., 180.) } else { (120., 90.) };
+            let id = message.id.clone();
             grid = grid.child(
                 div()
+                    .id(SharedString::from(format!("chat-image-{}-{}", message.id, image.id)))
                     .w(px(w))
                     .h(px(h))
                     .rounded(px(10.))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(pal.control_border)
-                    .bg(pal.pane)
-                    .child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover)),
+                    .border_color(pal.input)
+                    .bg(pal.surface)
+                    .cursor(CursorStyle::PointingHand)
+                    .child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.show_message_image(&id, index, window, cx);
+                    })),
             );
         }
         Some(grid.into_any_element())

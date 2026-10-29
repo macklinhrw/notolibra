@@ -484,7 +484,7 @@ fn a_prestart_that_fails_or_restarts_never_claims_lost_history() {
 }
 
 fn queued(id: &str, text: &str) -> QueuedMessage {
-    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), compact: false }
+    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false }
 }
 
 fn calls(effects: &[Effect]) -> Vec<ProviderCall> {
@@ -542,6 +542,31 @@ fn follow_ups_queue_behind_the_reply_and_go_back_to_the_composer_on_stop() {
 }
 
 #[test]
+fn queued_follow_ups_reorder_and_the_new_order_sends() {
+    let mut h = Harness::new();
+    h.start("t");
+    let first = h.send("t", "u1", "One");
+    h.complete(first, EffectResult::Turn(Ok("turn-1".into())));
+    for (id, text) in [("q1", "Two"), ("q2", "Three"), ("q3", "Four")] {
+        h.command(Command::Queue { thread: "t".into(), item: queued(id, text) });
+    }
+    let order = |h: &Harness| h.record("t").meta.queued.iter().map(|q| q.id.clone()).collect::<Vec<_>>();
+    h.command(Command::Requeue { thread: "t".into(), id: "q3".into(), before: Some("q1".into()) });
+    assert_eq!(order(&h), ["q3", "q1", "q2"]);
+    h.command(Command::Requeue { thread: "t".into(), id: "q3".into(), before: None });
+    assert_eq!(order(&h), ["q1", "q2", "q3"]);
+    // Onto itself, or an unknown message: nothing moves.
+    h.command(Command::Requeue { thread: "t".into(), id: "q2".into(), before: Some("q2".into()) });
+    h.command(Command::Requeue { thread: "t".into(), id: "nope".into(), before: None });
+    assert_eq!(order(&h), ["q1", "q2", "q3"]);
+    h.command(Command::Requeue { thread: "t".into(), id: "q2".into(), before: Some("q1".into()) });
+    reply(&mut h, "t", "turn-1", &["Hi"]);
+    let effects = h.drain();
+    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::SendTurn(input) if input.text.starts_with("Three"))), "the first in the new order goes out");
+    h.check_journal("t");
+}
+
+#[test]
 fn a_saved_queue_comes_back_held_and_compaction_waits_for_the_reply() {
     let mut h = Harness::new();
     let mut record = {
@@ -563,9 +588,15 @@ fn a_saved_queue_comes_back_held_and_compaction_waits_for_the_reply() {
     reply(&mut h, "c", "turn-1", &["Hi"]);
     assert!(calls(&h.drain()).contains(&ProviderCall::Compact));
     h.ingest("c", vec![RuntimeEvent::TurnStarted { turn: "turn-c".into() }]);
-    // A steer into a compaction is refused.
+    // A steer into a compaction stops it and goes next (T3 ad068d7c9).
+    h.drain();
     h.command(Command::Steer { thread: "c".into(), item: queued("s1", "Now") });
-    assert_eq!(h.error.as_deref(), Some(COMPACTING));
+    assert_eq!(h.error, None);
+    assert!(calls(&h.drain()).contains(&ProviderCall::Interrupt));
+    assert_eq!(h.record("c").meta.queued[0].id, "s1");
+    h.ingest("c", vec![RuntimeEvent::TurnCompleted { turn: "turn-c".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    assert!(!h.engine.thread("c").unwrap().held, "the queue goes on");
+    assert!(calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(input) if input.text.starts_with("Now"))));
 }
 
 #[test]
@@ -658,4 +689,434 @@ fn forking_copies_the_conversation_through_a_turn() {
     h.engine.threads.get_mut("c").unwrap().record.turns[1].anchor = None;
     h.command(Command::Fork { thread: "c".into(), message: "u2".into(), id: "g".into() });
     assert!(h.error.as_deref().is_some_and(|e| e.contains("before forking was possible")));
+}
+
+/// A Claude chat rewound to before `v2`, with the next message sent: the
+/// new session resumes at `anchor-t1`, and `t3` is its running turn.
+fn rewound_and_resent(h: &mut Harness) {
+    claude(h, "c");
+    turn(h, "c", "v1", "One", "t1");
+    turn(h, "c", "v2", "Two", "t2");
+    h.command(Command::Rewind { thread: "c".into(), message: "v2".into() });
+    let turn = h.send("c", "v3", "The secret word is apricot. Then run sleep 60.");
+    h.complete(turn, EffectResult::Turn(Ok("t3".into())));
+    h.ingest("c", vec![RuntimeEvent::TurnStarted { turn: "t3".into() }]);
+    h.drain();
+}
+
+/// The next session's spec, after an effort change restarts the idle chat.
+fn restarted(h: &mut Harness, thread: &str) -> SessionSpec {
+    h.command(Command::Configure { thread: thread.into(), patch: SettingsPatch { effort: Some(Some("high".into())), ..Default::default() } });
+    starts(&h.drain()).pop().expect("a restart").1
+}
+
+#[test]
+fn a_stopped_reply_after_a_rewind_that_reached_claude_resumes_after_it() {
+    // T3 bc8d02ffd: the interrupted turn wrote to Claude's session, so the
+    // next session must not branch from the pre-rewind anchor again.
+    let mut h = Harness::new();
+    rewound_and_resent(&mut h);
+    assert_eq!(h.record("c").meta.start.as_ref().and_then(|s| s.resume_at.as_deref()), Some("anchor-t1"));
+    h.ingest("c", vec![
+        RuntimeEvent::Item { phase: Phase::Completed, turn: "t3".into(), item: assistant("m-t3", Some("Noted apricot. Running sleep.")) },
+        RuntimeEvent::TurnCompleted { turn: "t3".into(), state: TurnState::Interrupted, error: None, anchor: Some("e3".into()) },
+    ]);
+    assert_eq!(h.record("c").meta.start, None);
+    let spec = restarted(&mut h, "c");
+    assert_eq!((spec.resume.as_deref(), spec.resume_at.as_deref()), (Some("pt-c"), None));
+    h.check_journal("c");
+
+    // A failed one too.
+    let mut h = Harness::new();
+    rewound_and_resent(&mut h);
+    h.ingest("c", vec![RuntimeEvent::TurnCompleted { turn: "t3".into(), state: TurnState::Failed, error: Some("Overloaded".into()), anchor: Some("e3".into()) }]);
+    assert_eq!(restarted(&mut h, "c").resume_at, None);
+}
+
+#[test]
+fn a_reply_that_reached_claude_before_a_crash_or_quit_resumes_after_it() {
+    // Claude exits mid-reply after saving an entry: no TurnCompleted, but the
+    // anchor came as it was saved.
+    let mut h = Harness::new();
+    rewound_and_resent(&mut h);
+    h.ingest("c", vec![RuntimeEvent::Anchor { turn: "t3".into(), anchor: "e3".into() }, RuntimeEvent::Exited { message: "Claude exited (code 1)".into() }]);
+    assert_eq!(h.record("c").turns.last().map(|t| (t.state, t.anchor.as_deref())), Some((TurnState::Failed, Some("e3"))));
+    h.check_journal("c");
+    h.command(Command::Send { thread: "c".into(), client_id: "v4".into(), text: "What is the secret word?".into(), context: Vec::new(), workspace: None });
+    let spec = starts(&h.drain()).pop().expect("a new session").1;
+    assert_eq!((spec.resume.as_deref(), spec.resume_at.as_deref()), (Some("pt-c"), None));
+
+    // The app quits mid-reply: the stored chat comes back resuming after it.
+    let mut h = Harness::new();
+    rewound_and_resent(&mut h);
+    h.ingest("c", vec![RuntimeEvent::Anchor { turn: "t3".into(), anchor: "e3".into() }]);
+    let stored = h.stored["c"].clone();
+    assert_eq!((stored.meta.start.as_ref(), stored.turns.last().and_then(|t| t.anchor.as_deref())), (None, Some("e3")));
+    let mut h = Harness::new();
+    h.command(Command::Insert(Box::new(stored)));
+    assert_eq!(h.record("c").turns.last().map(|t| t.state), Some(TurnState::Interrupted));
+    h.command(Command::Send { thread: "c".into(), client_id: "v4".into(), text: "What is the secret word?".into(), context: Vec::new(), workspace: None });
+    let spec = starts(&h.drain()).pop().expect("a new session").1;
+    assert_eq!((spec.resume.as_deref(), spec.resume_at.as_deref()), (Some("pt-c"), None));
+}
+
+#[test]
+fn a_stopped_reply_after_a_rewind_that_saved_nothing_keeps_the_anchor() {
+    let mut h = Harness::new();
+    rewound_and_resent(&mut h);
+    h.ingest("c", vec![RuntimeEvent::TurnCompleted { turn: "t3".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    assert_eq!(h.record("c").meta.start.as_ref().and_then(|s| s.resume_at.as_deref()), Some("anchor-t1"));
+    let spec = restarted(&mut h, "c");
+    assert_eq!((spec.resume.as_deref(), spec.resume_at.as_deref()), (Some("pt-c"), Some("anchor-t1")));
+}
+
+#[test]
+fn a_fork_whose_first_reply_stopped_after_saving_resumes_its_own_session() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    turn(&mut h, "c", "u1", "One", "t1");
+    h.command(Command::Fork { thread: "c".into(), message: "u1".into(), id: "f".into() });
+    let turn = h.send("f", "u2", "Two");
+    h.complete(turn, EffectResult::Turn(Ok("f1".into())));
+    h.ingest("f", vec![
+        RuntimeEvent::TurnStarted { turn: "f1".into() },
+        RuntimeEvent::TurnCompleted { turn: "f1".into(), state: TurnState::Interrupted, error: None, anchor: Some("ef1".into()) },
+    ]);
+    // Forking again would lose f1; the forked session (`pt-f`) has it.
+    let spec = restarted(&mut h, "f");
+    assert_eq!((spec.fork, spec.resume.as_deref(), spec.resume_at), (None, Some("pt-f"), None));
+    // Stopped before saving anything, a fork still forks from the source next time.
+    h.command(Command::Fork { thread: "c".into(), message: "u1".into(), id: "g".into() });
+    let turn = h.send("g", "u3", "Three");
+    h.complete(turn, EffectResult::Turn(Ok("g1".into())));
+    h.ingest("g", vec![RuntimeEvent::TurnCompleted { turn: "g1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    let spec = restarted(&mut h, "g");
+    assert_eq!((spec.resume, spec.fork.map(|f| f.provider_thread_id)), (None, Some("pt-c".into())));
+}
+
+#[test]
+fn a_subagent_gets_its_own_chat_and_background_work_keeps_the_chat_waiting() {
+    let mut h = Harness::new();
+    h.start("t");
+    let first = h.send("t", "u1", "Research the garden");
+    h.complete(first, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![
+        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+        RuntimeEvent::Task(TaskEvent::Started { task: "task-a".into(), tool_use: Some("toolu_1".into()), kind: TaskKind::Agent, title: "Find sources".into(), agent_type: Some("general-purpose".into()), prompt: Some("Find three sources".into()), model: None, background: false, depth: Some(1) }),
+        // A background command doesn't make a chat.
+        RuntimeEvent::Task(TaskEvent::Started { task: "task-b".into(), tool_use: None, kind: TaskKind::Command, title: "npm test".into(), agent_type: None, prompt: None, model: None, background: true, depth: None }),
+    ]);
+    let agent = h.record("t").meta.subagents[0].clone();
+    assert_eq!(h.record("t").meta.subagents.len(), 1);
+    assert_eq!((agent.status, agent.title.as_str()), (SubagentStatus::Running, "Find sources"));
+    let child = agent.child.clone().expect("a chat for the agent");
+    assert_eq!(h.record(&child).meta.subagent_of, Some(SubagentOf { thread: "t".into(), task: "task-a".into() }));
+    assert_eq!(h.record(&child).messages[0].text, "Find three sources");
+    assert_eq!(h.engine.thread(&child).unwrap().summary().parent.as_deref(), Some("t"));
+    // Its conversation goes to its chat, keyed by the call that launched it.
+    h.ingest("t", vec![
+        RuntimeEvent::Child { task: "toolu_1".into(), event: Box::new(RuntimeEvent::Item { phase: Phase::Completed, turn: String::new(), item: assistant("c1", Some("Looking at the library.")) }) },
+        RuntimeEvent::Task(TaskEvent::Progress { task: "task-a".into(), summary: Some("Reading Garden.md".into()), last_tool: Some("Read".into()), tool_uses: Some(2), tokens: None }),
+        RuntimeEvent::Background(vec![BackgroundTask { id: "task-b".into(), kind: TaskKind::Command, description: "npm test".into() }]),
+    ]);
+    assert!(h.record(&child).messages.iter().any(|m| m.text == "Looking at the library."));
+    assert!(h.record("t").messages.iter().all(|m| m.text != "Looking at the library."), "it stays out of the parent");
+    assert_eq!(h.record("t").meta.subagents[0].progress.as_deref(), Some("Reading Garden.md"));
+    assert_eq!(h.engine.thread("t").unwrap().summary().background, 1);
+    assert_eq!(h.engine.thread("t").unwrap().summary().agents_running, 1);
+    // It finishes: its chat's turn ends and its result is kept.
+    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "task-a".into(), status: SubagentStatus::Completed, summary: Some("Three sources found.".into()), tool_uses: Some(5), tokens: Some(1200) })]);
+    let agent = h.record("t").meta.subagents[0].clone();
+    assert_eq!((agent.status, agent.result.as_deref(), agent.tool_uses), (SubagentStatus::Completed, Some("Three sources found."), Some(5)));
+    assert!(h.record(&child).turns.iter().all(|t| t.state == TurnState::Completed));
+    assert_eq!(h.record(&child).meta.status, ThreadStatus::Idle);
+    // Stop: each background task.
+    h.drain();
+    h.command(Command::StopBackground { thread: "t".into() });
+    let stops: Vec<_> = calls(&h.drain()).into_iter().filter_map(|c| match c { ProviderCall::StopTask { task } => Some(task), _ => None }).collect();
+    assert_eq!(stops, ["task-b"]);
+    // The session ends: its work with it.
+    h.ingest("t", vec![RuntimeEvent::Exited { message: "gone".into() }]);
+    assert_eq!(h.engine.thread("t").unwrap().summary().background, 0);
+    h.check_journal("t");
+    h.check_journal(&child);
+    // Deleting the chat deletes its agents' chats.
+    h.command(Command::Delete { thread: "t".into() });
+    assert!(h.engine.thread(&child).is_none());
+}
+
+// ---- generated titles (T3 Code's thread titles) ----
+
+fn titles(effects: &[Effect]) -> Vec<(EffectId, TitleRequest)> {
+    effects.iter().filter_map(|e| match e {
+        Effect::GenerateTitle { id, request, .. } => Some((*id, request.clone())),
+        _ => None,
+    }).collect()
+}
+
+fn note_writes(effects: &[Effect]) -> usize {
+    effects.iter().filter(|e| matches!(e, Effect::WriteNote { .. })).count()
+}
+
+fn titled() -> Harness {
+    let mut h = Harness::new();
+    h.engine.set_titles(true, Some("Prefer English.".into()));
+    h
+}
+
+/// The first message is the title until the generated one arrives; the
+/// first note waits for it, so the file is named by it.
+#[test]
+fn a_first_message_is_titled_beside_the_reply_and_the_note_waits_for_it() {
+    let mut h = titled();
+    h.start("t");
+    h.command(Command::Send { thread: "t".into(), client_id: "u1".into(), text: "How do I start a [Garden](brain-context://v1/note/n1) this spring?".into(), context: Vec::new(), workspace: None });
+    let effects = std::mem::take(&mut h.effects);
+    let requests = titles(&effects);
+    assert_eq!(requests.len(), 1);
+    let (title_id, request) = requests[0].clone();
+    assert_eq!((request.provider, request.timeout_ms, request.images.len()), (ProviderId::Codex, FIRST_TITLE_TIMEOUT_MS, 0));
+    assert!(request.prompt.contains("How do I start a Garden this spring?") && request.prompt.contains("Prefer English."), "{}", request.prompt);
+    // In parallel with the reply: the turn went out in the same outcome.
+    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+    assert_eq!(h.record("t").meta.title, "How do I start a Garden this spring?");
+    h.effects = effects;
+    let turn = h.drain().into_iter().find_map(|e| match e {
+        Effect::StartSession { id, .. } => {
+            h.complete(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })));
+            None
+        }
+        Effect::Provider { call: ProviderCall::SendTurn(_), id, .. } => Some(id),
+        _ => None,
+    });
+    h.complete(turn.unwrap(), EffectResult::Turn(Ok("turn-1".into())));
+    reply(&mut h, "t", "turn-1", &["Dig ", "first."]);
+    assert_eq!(note_writes(&h.drain()), 0, "the note waits for the title");
+    h.complete(title_id, EffectResult::Title(Ok("{\"title\":\"“Spring Garden Planning.”\"}".into())));
+    assert_eq!(h.record("t").meta.title, "Spring Garden Planning");
+    assert_eq!(note_writes(&h.drain()), 1);
+    assert!(h.engine.thread("t").unwrap().titling.is_none());
+    h.check_journal("t");
+}
+
+/// A rename while the title is generated wins, and the note no longer waits.
+#[test]
+fn a_rename_while_titling_wins() {
+    let mut h = titled();
+    h.start("t");
+    let turn = h.send("t", "u1", "Plan the week");
+    let title_id = h.engine.thread("t").unwrap().titling.as_ref().unwrap().effect;
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::Rename { thread: "t".into(), title: "My week".into() });
+    reply(&mut h, "t", "turn-1", &["Sure."]);
+    assert_eq!(note_writes(&h.drain()), 1, "a renamed chat's note doesn't wait");
+    h.complete(title_id, EffectResult::Title(Ok("Weekly Planning".into())));
+    assert_eq!(h.record("t").meta.title, "My week");
+    assert_eq!(note_writes(&h.drain()), 0);
+    h.check_journal("t");
+}
+
+/// A failed or empty title keeps the first message's words, and the note is
+/// written then (the service stops a run after 20 s, which reports a failure).
+#[test]
+fn a_failed_title_keeps_the_provisional_one() {
+    for answer in [Err("timed out".to_owned()), Ok("  \"New chat\"  ".to_owned()), Ok(String::new())] {
+        let mut h = titled();
+        h.start("t");
+        let turn = h.send("t", "u1", "Plan the week");
+        let title_id = h.engine.thread("t").unwrap().titling.as_ref().unwrap().effect;
+        h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+        reply(&mut h, "t", "turn-1", &["Sure."]);
+        assert_eq!(note_writes(&h.drain()), 0);
+        h.complete(title_id, EffectResult::Title(answer));
+        assert_eq!(h.record("t").meta.title, "Plan the week");
+        assert_eq!(note_writes(&h.drain()), 1);
+    }
+}
+
+/// Regenerate title: from the conversation and the current title; only the
+/// title changes (the note keeps its file name).
+#[test]
+fn regenerate_title_renames_the_chat_only() {
+    let mut h = titled();
+    h.start("t");
+    let turn = h.send("t", "u1", "Plan the week");
+    let first = h.engine.thread("t").unwrap().titling.as_ref().unwrap().effect;
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    reply(&mut h, "t", "turn-1", &["Monday: gym."]);
+    h.complete(first, EffectResult::Title(Ok("Weekly Plan".into())));
+    let note = h.drain().into_iter().find_map(|e| match e {
+        Effect::WriteNote { id, .. } => Some(id),
+        _ => None,
+    }).unwrap();
+    h.complete(note, EffectResult::Note(Ok(ChatNote { path: "Conversations/2026 Weekly Plan.md".into(), through: 2 })));
+    h.command(Command::RegenerateTitle { thread: "t".into() });
+    let requests = titles(&h.drain());
+    assert_eq!(requests.len(), 1);
+    let (id, request) = requests[0].clone();
+    assert_eq!(request.timeout_ms, RETITLE_TIMEOUT_MS);
+    assert!(request.prompt.contains("\"Weekly Plan\"") && request.prompt.contains("USER:\nPlan the week") && request.prompt.contains("ASSISTANT:\nMonday: gym."), "{}", request.prompt);
+    // A second Regenerate while one runs does nothing.
+    h.command(Command::RegenerateTitle { thread: "t".into() });
+    assert!(titles(&h.drain()).is_empty());
+    h.complete(id, EffectResult::Title(Ok("Gym-First Week Plan".into())));
+    assert_eq!(h.record("t").meta.title, "Gym-First Week Plan");
+    assert_eq!(h.record("t").meta.note.as_ref().unwrap().path, "Conversations/2026 Weekly Plan.md");
+    assert_eq!(note_writes(&h.drain()), 0);
+    h.check_journal("t");
+}
+
+/// Forks, imported chats, agents' chats and a setting turned off never
+/// generate; pictures go to Codex's run, and a Claude chat that starts with
+/// pictures alone keeps "Image".
+#[test]
+fn what_never_generates_a_title() {
+    // Off in Settings.
+    let mut h = Harness::new();
+    h.start("t");
+    h.send("t", "u1", "Hello");
+    assert!(h.engine.thread("t").unwrap().titling.is_none());
+    // A fork starts with messages: its sends aren't first messages.
+    let mut h = titled();
+    claude(&mut h, "c");
+    turn(&mut h, "c", "u1", "One", "t1");
+    let first = h.engine.thread("c").unwrap().titling.as_ref().unwrap().effect;
+    h.complete(first, EffectResult::Title(Ok("First".into())));
+    h.command(Command::Fork { thread: "c".into(), message: "u1".into(), id: "f".into() });
+    assert!(note_writes(&h.drain()) > 0, "a fork's note is written at once");
+    h.command(Command::Send { thread: "f".into(), client_id: "u3".into(), text: "Three".into(), context: Vec::new(), workspace: None });
+    assert!(titles(&h.drain()).is_empty() && h.engine.thread("f").unwrap().titling.is_none());
+    // An imported chat (inserted with its messages).
+    let mut record = h.engine.snapshot("c").unwrap();
+    record.meta.id = "imported".into();
+    h.command(Command::Insert(Box::new(record)));
+    h.command(Command::Send { thread: "imported".into(), client_id: "u9".into(), text: "More".into(), context: Vec::new(), workspace: None });
+    assert!(titles(&h.drain()).is_empty());
+    // Pictures alone: Claude keeps "Image"; Codex looks at them.
+    let image = ChatImage { id: "i1".into(), name: "shot.png".into(), mime: "image/png".into(), size: 4, file: "i1.png".into() };
+    claude(&mut h, "pic");
+    h.command(Command::SendImages { thread: "pic".into(), client_id: "p1".into(), text: String::new(), context: Vec::new(), workspace: None, images: vec![image.clone()] });
+    assert!(titles(&h.drain()).is_empty());
+    assert_eq!(h.record("pic").meta.title, "Image");
+    h.start("cx");
+    h.command(Command::SendImages { thread: "cx".into(), client_id: "p2".into(), text: String::new(), context: Vec::new(), workspace: None, images: vec![image] });
+    let requests = titles(&h.drain());
+    assert_eq!(requests[0].1.images, ["i1.png"]);
+    assert!(requests[0].1.prompt.contains("[1 attached image]"));
+}
+
+#[test]
+fn unload_lets_go_only_of_a_stored_settled_chat() {
+    let mut h = Harness::new();
+    let loaded = |h: &Harness| h.engine.thread("t").is_some();
+    let unload = |h: &mut Harness| h.command(Command::Unload { thread: "t".into() });
+    // A new chat isn't stored until its first message: unloading would lose it.
+    h.start("t");
+    unload(&mut h);
+    assert!(loaded(&h), "an unsaved chat stays");
+    // Running, and with a request waiting on the user.
+    let turn = h.send("t", "u1", "Hi");
+    unload(&mut h);
+    assert!(loaded(&h), "a reply about to start stays");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::RequestOpened(PendingRequest::new("r1", "turn-1", ApprovalKind::Command))]);
+    unload(&mut h);
+    assert!(loaded(&h), "a running chat stays");
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    // Its note is being written.
+    let note = h.drain().into_iter().find_map(|e| match e {
+        Effect::WriteNote { id, .. } => Some(id),
+        _ => None,
+    });
+    unload(&mut h);
+    assert!(loaded(&h), "a chat whose note is being written stays");
+    h.complete(note.expect("a note write"), EffectResult::Note(Ok(ChatNote { path: "Conversations/t.md".into(), through: i64::MAX })));
+    // Queued messages, background work, a running agent.
+    h.engine.threads.get_mut("t").unwrap().record.meta.queued.push(queued("q1", "Later"));
+    unload(&mut h);
+    assert!(loaded(&h), "a chat with queued messages stays");
+    h.engine.threads.get_mut("t").unwrap().record.meta.queued.clear();
+    h.engine.threads.get_mut("t").unwrap().background.push(BackgroundTask { id: "b1".into(), kind: TaskKind::Command, description: "npm test".into() });
+    unload(&mut h);
+    assert!(loaded(&h), "a chat with background work stays");
+    h.engine.threads.get_mut("t").unwrap().background.clear();
+    h.engine.threads.get_mut("t").unwrap().record.meta.status = ThreadStatus::Running;
+    unload(&mut h);
+    assert!(loaded(&h));
+    h.engine.threads.get_mut("t").unwrap().record.meta.status = ThreadStatus::Idle;
+    // Settled: it leaves memory and its session ends; the stored chat loads back as it was.
+    let snapshot = h.engine.snapshot("t").unwrap();
+    let generation = h.engine.session("t").unwrap();
+    h.drain();
+    unload(&mut h);
+    assert!(!loaded(&h));
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
+    h.command(Command::Insert(Box::new(snapshot.clone())));
+    assert_eq!(h.record("t").messages, snapshot.messages);
+    let turn = h.send("t", "u2", "Again");
+    h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
+    assert_eq!(h.record("t").meta.status, ThreadStatus::Running);
+}
+
+fn attached(id: &str, name: &str, mb: i64, pages: Option<u32>) -> ChatFile {
+    ChatFile { id: id.into(), name: name.into(), mime: crate::attachments::mime_for(name).into(), size: mb * 1024 * 1024, file: format!("{id}-{name}"), pages, ..Default::default() }
+}
+
+fn sent_turn(effects: &[Effect]) -> TurnInput {
+    calls(effects).into_iter().find_map(|c| match c {
+        ProviderCall::SendTurn(input) => Some(input),
+        _ => None,
+    }).expect("a turn")
+}
+
+#[test]
+fn files_go_with_the_message_and_claude_gets_pdfs_as_documents_within_the_budget() {
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    let folder = ChatFile { id: "f".into(), name: "Photos".into(), mime: "inode/directory".into(), folder: Some("/Users/m/Photos".into()), ..Default::default() };
+    let files = vec![attached("a", "Paper.pdf", 2, Some(60)), attached("b", "Letter.docx", 1, None), attached("c", "Scan.pdf", 1, None), folder.clone()];
+    h.command(Command::SendFiles { thread: "c".into(), client_id: "u1".into(), text: String::new(), context: Vec::new(), workspace: None, images: Vec::new(), files });
+    let effects = h.drain();
+    for (id, _) in starts(&effects) {
+        h.complete(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "s-1".into(), resumed: false, model: None })));
+    }
+    let input = sent_turn(&effects);
+    assert!(input.text.starts_with(crate::attachments::FILES_ONLY_PROMPT), "{}", input.text);
+    let shown: Vec<(&str, &str, bool, bool)> = input.files.iter().map(|f| (f.name.as_str(), f.path.as_str(), f.document, f.folder)).collect();
+    // A PDF whose pages weren't counted goes by path only; the folder by its path.
+    assert_eq!(shown, [("Paper.pdf", "a-Paper.pdf", true, false), ("Letter.docx", "b-Letter.docx", false, false), ("Scan.pdf", "c-Scan.pdf", false, false), ("Photos", "/Users/m/Photos", false, true)]);
+    let message = &h.record("c").messages[0];
+    assert_eq!(message.files.as_ref().map(|f| f.iter().map(|f| f.document).collect::<Vec<_>>()), Some(vec![Some(true), None, None, None]));
+    assert_eq!(h.record("c").meta.title, "Files");
+    let summary = h.engine.summaries().into_iter().find(|s| s.id == "c").map(|s| s.preview);
+    assert_eq!(summary.as_deref(), Some("4 files"));
+    // The conversation's earlier documents count: 60 + 50 pages is past 100.
+    let turn_id = provider_id(&effects, |c| matches!(c, ProviderCall::SendTurn(_)));
+    h.complete(turn_id, EffectResult::Turn(Ok("turn-1".into())));
+    reply(&mut h, "c", "turn-1", &["Read them."]);
+    h.drain();
+    h.command(Command::SendFiles { thread: "c".into(), client_id: "u2".into(), text: "And these".into(), context: Vec::new(), workspace: None, images: Vec::new(), files: vec![attached("d", "Long.pdf", 1, Some(50)), attached("e", "Short.pdf", 1, Some(40))] });
+    let input = sent_turn(&h.drain());
+    assert_eq!(input.files.iter().map(|f| f.document).collect::<Vec<_>>(), [false, true]);
+    assert!(input.text.starts_with("And these"), "{}", input.text);
+    h.check_journal("c");
+    // The conversation note names them.
+    let record = h.record("c");
+    let note = crate::note::conversation_turns(&record.messages.iter().map(|m| &**m).collect::<Vec<_>>(), &[], "/vault", 0, "Claude");
+    assert!(note.contains("*Attached 4 files: Paper.pdf, Letter.docx, Scan.pdf, Photos*") || note.contains("*Attached 4 files and folders: Paper.pdf, Letter.docx, Scan.pdf, Photos*"), "{note}");
+}
+
+#[test]
+fn codex_gets_files_by_path_only_and_queued_files_wait_with_their_message() {
+    let mut h = Harness::new();
+    h.start("t");
+    let first = h.send("t", "u1", "One");
+    h.complete(first, EffectResult::Turn(Ok("turn-1".into())));
+    let mut item = queued("q1", "Two");
+    item.files = vec![attached("a", "Paper.pdf", 2, Some(3))];
+    h.command(Command::Queue { thread: "t".into(), item });
+    reply(&mut h, "t", "turn-1", &["Hi"]);
+    let input = sent_turn(&h.drain());
+    assert_eq!(input.files.iter().map(|f| (f.path.as_str(), f.document)).collect::<Vec<_>>(), [("a-Paper.pdf", false)]);
+    assert_eq!(h.record("t").messages.iter().find(|m| m.id == "q1").and_then(|m| m.files.clone()).map(|f| f.len()), Some(1));
 }

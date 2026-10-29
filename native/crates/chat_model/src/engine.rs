@@ -36,16 +36,23 @@ pub struct EngineConfig {
     pub vault: String,
     /// Sessions kept alive while idle (Electron's cap).
     pub max_idle_sessions: usize,
-    /// The app tools are offered (M3).
-    pub tools: bool,
+    /// The app tools' paragraphs for the instructions, when tools are offered (D14).
+    pub tools: Option<std::sync::Arc<str>>,
     /// Claude compacts by itself at this many tokens (`chatAutoCompact`,
     /// Settings → Chat); `None`: its own default.
     pub auto_compact: Option<i64>,
+    /// A new chat's title is generated from its first message
+    /// (`chatGeneratedTitles`, Settings → Chat); off, it stays the message.
+    pub generated_titles: bool,
+    /// The user's own instructions for generated titles (`chatTitleInstructions`).
+    pub title_instructions: Option<String>,
+    /// When idle chats compact (`chatIdleCompaction`, `engine::idle`).
+    pub idle_compaction: IdleCompaction,
 }
 
 impl EngineConfig {
     pub fn new(vault: impl Into<String>) -> Self {
-        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: false, auto_compact: None }
+        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: None, auto_compact: None, generated_titles: false, title_instructions: None, idle_compaction: IdleCompaction::default() }
     }
 }
 
@@ -62,11 +69,61 @@ pub struct ThreadState {
     /// The queue goes back to the composer instead of sending (after a
     /// restart, a Stop or a failed reply); the view takes it with `Unqueue`.
     pub held: bool,
+    /// Background work still running (never persisted: it ends with the session).
+    pub background: Vec<BackgroundTask>,
+    /// A title being generated (never persisted).
+    pub titling: Option<Titling>,
+    /// Why the compaction asked for was started by the app itself (idle
+    /// compaction), until its turn starts.
+    pub auto: Option<TurnKind>,
+    /// A message is being sent past the compaction under way: it stops,
+    /// and the queue goes on rather than coming back to the composer.
+    pub skipping: bool,
+    /// When the prompt cache of the last reply expires, and its lifetime
+    /// (memory only: after a restart no chat compacts by itself, as in T3).
+    pub prompt_cache: Option<(Millis, Millis)>,
 }
+
+/// A title run under way for a chat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Titling {
+    pub effect: EffectId,
+    /// The title when the run started: the answer is used only while the
+    /// chat still has it (a rename meanwhile wins).
+    pub from: String,
+    /// The first message's run, which the first note write waits for.
+    pub first: bool,
+}
+
+/// How long a new chat's first note write waits for its generated title.
+pub const FIRST_TITLE_TIMEOUT_MS: u64 = 20_000;
+/// How long Regenerate title may take.
+pub const RETITLE_TIMEOUT_MS: u64 = 60_000;
 
 impl ThreadState {
     pub fn summary(&self) -> ThreadSummary {
-        ThreadSummary::of(&self.record, !self.approvals.is_empty())
+        let mut summary = ThreadSummary::of(&self.record, !self.approvals.is_empty());
+        summary.background = self.background.len();
+        // A compaction the app ran by itself is no news: the list keeps the
+        // reply before it (T3's quiet idle compaction).
+        if self.record.turns.last().is_some_and(|t| t.kind.is_some_and(TurnKind::is_automatic)) {
+            if self.quiet_compaction() {
+                summary.status = ThreadStatus::Idle;
+                summary.running_since = None;
+            }
+            summary.completed_at = self.record.turns.iter().rev().find(|t| !t.kind.is_some_and(TurnKind::is_automatic) && t.state != TurnState::Running).and_then(|t| t.completed_at);
+        }
+        summary
+    }
+
+    /// A compaction the app started by itself before the cache expired is
+    /// asked for or running: the chat isn't Working, and a message sent now
+    /// goes past it (`engine::idle`).
+    pub fn quiet_compaction(&self) -> bool {
+        match self.record.running_turn() {
+            Some(turn) => turn.kind == Some(TurnKind::CacheCompaction),
+            None => self.compacting && self.auto == Some(TurnKind::CacheCompaction),
+        }
     }
 
     fn activity(&self) -> lifecycle::Activity {
@@ -85,6 +142,11 @@ pub enum Command {
     /// `Send` with images, already stored in the chat's image folder
     /// (`images/<thread>/<file>`); the text may then be empty.
     SendImages { thread: ThreadId, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage> },
+    /// `Send` with other files too, already stored in the chat's file folder
+    /// (`files/<thread>/<file>`) or named by path (a folder); the text may
+    /// then be empty. Claude's PDFs are planned as documents here
+    /// (`attachments::plan_documents`).
+    SendFiles { thread: ThreadId, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage>, files: Vec<ChatFile> },
     Interrupt { thread: ThreadId },
     /// Starts a Claude chat's session before its first Send (D3: its 245 ms
     /// start is hidden behind the composer's focus or the provider's choice).
@@ -103,6 +165,8 @@ pub enum Command {
     Queue { thread: ThreadId, item: QueuedMessage },
     /// Takes a queued message back (to edit it, or a held queue to the composer).
     Unqueue { thread: ThreadId, id: String },
+    /// Moves a queued message before `before`, or to the end.
+    Requeue { thread: ThreadId, id: String, before: Option<String> },
     /// Sends a message into the running reply (`item.id` becomes the message id).
     Steer { thread: ThreadId, item: QueuedMessage },
     /// Steers with a queued message.
@@ -113,6 +177,32 @@ pub enum Command {
     /// "Fork from here": a new chat `id` with the conversation through this
     /// message's turn, the agent's history forked with it.
     Fork { thread: ThreadId, message: String, id: ThreadId },
+    /// Stops one of the chat's tasks: a subagent or a background command.
+    StopTask { thread: ThreadId, task: String },
+    /// Stops all the chat's background work (the banner's Stop).
+    StopBackground { thread: ThreadId },
+    /// Names the chat again from its conversation (the chat list's
+    /// Regenerate title). Only the title changes; its note keeps its name.
+    RegenerateTitle { thread: ThreadId },
+    /// The usage-limit banner's choices (T3's `limitRecovery`): resume at
+    /// reset, and snooze (settle) the chat until then. `None` leaves one as is.
+    LimitRecovery { thread: ThreadId, resume: Option<bool>, snooze: Option<bool> },
+    /// The reset of the limit that stopped the chat has passed (the app's
+    /// timer, at launch too): a snoozed chat wakes, and one set to resume
+    /// sends "Continue where you left off."
+    LimitReset { thread: ThreadId },
+    /// A compaction the app starts by itself (`engine::idle`):
+    /// `CacheCompaction` just before the prompt cache expires (checked again
+    /// as of `at`), `ReturnCompaction` before sending to a chat idle past it.
+    AutoCompact { thread: ThreadId, kind: TurnKind, at: Millis },
+    /// Marks a chat as started by another chat's agent, or run by a
+    /// schedule (`Some(None)` clears one; `engine::delegation`).
+    SetOrigin { thread: ThreadId, delegated: Option<Option<crate::delegation::DelegatedFrom>>, scheduled: Option<Option<crate::delegation::ScheduledBy>> },
+    /// The parent's record of a chat its agent started, added or replaced.
+    Delegated { thread: ThreadId, agent: Box<Subagent> },
+    /// A started chat changed: its parent's record follows, and its end
+    /// may wake the parent (`engine::delegation`).
+    Settle { thread: ThreadId },
 }
 
 /// What views need to redraw.
@@ -142,6 +232,8 @@ pub enum Effect {
     CutNote { thread: ThreadId, keep: usize },
     /// The chat's files go (its note stays).
     Delete { thread: ThreadId },
+    /// Generates a title with the chat's provider; reports [`EffectResult::Title`].
+    GenerateTitle { thread: ThreadId, id: EffectId, request: TitleRequest },
 }
 
 #[derive(Debug, Default)]
@@ -173,6 +265,7 @@ enum Pending {
     Note { thread: ThreadId },
     Steer { thread: ThreadId, item: QueuedMessage, turn: String },
     Rewind { thread: ThreadId, message: String },
+    Title { thread: ThreadId },
 }
 
 pub struct ChatEngine {
@@ -183,6 +276,10 @@ pub struct ChatEngine {
     pending: HashMap<EffectId, Pending>,
     /// One note write at a time per chat; another turn while one runs writes again after it.
     notes: HashMap<ThreadId, bool>,
+    /// New chats whose first note write waits for their generated title.
+    deferred_notes: std::collections::HashSet<ThreadId>,
+    /// Each provider's account limits as last reported (never stored).
+    limits: HashMap<ProviderId, crate::limits::AccountLimits>,
     next_effect: EffectId,
     next_generation: u64,
     counter: u64,
@@ -199,12 +296,29 @@ impl ChatEngine {
             sessions: HashMap::new(),
             pending: HashMap::new(),
             notes: HashMap::new(),
+            deferred_notes: Default::default(),
+            limits: HashMap::new(),
             next_effect: 1,
             next_generation: 1,
             counter: 0,
             last_now: 0,
             out: Outcome::default(),
         }
+    }
+
+    /// A provider's account limits, as its sessions or /usage last reported them.
+    pub fn limits(&self, provider: ProviderId) -> Option<&crate::limits::AccountLimits> {
+        self.limits.get(&provider)
+    }
+
+    /// /usage's reading of a provider's limits (it replaces what streamed in).
+    pub fn set_limits(&mut self, provider: ProviderId, limits: crate::limits::AccountLimits) {
+        self.limits.insert(provider, limits);
+    }
+
+    /// What a chat's last stop by a usage limit was, if any.
+    pub fn limit_stop(&self, thread: &str) -> Option<crate::limits::UsageLimitStop> {
+        self.threads.get(thread)?.record.meta.usage_limit()
     }
 
     pub fn config(&self) -> &EngineConfig {
@@ -311,9 +425,14 @@ impl ChatEngine {
         match command {
             Command::Create { id, settings } => return self.create(id, settings),
             Command::Insert(record) => return self.insert(*record),
-            Command::Send { thread, client_id, text, context, workspace } => return self.send(&thread, client_id, text, context, workspace, Vec::new()),
-            Command::SendImages { thread, client_id, text, context, workspace, images } => return self.send(&thread, client_id, text, context, workspace, images),
-            Command::Interrupt { thread } => return self.interrupt(&thread),
+            Command::Send { thread, client_id, text, context, workspace } => return self.send(&thread, client_id, text, context, workspace, Vec::new(), Vec::new()),
+            Command::SendImages { thread, client_id, text, context, workspace, images } => return self.send(&thread, client_id, text, context, workspace, images, Vec::new()),
+            Command::SendFiles { thread, client_id, text, context, workspace, images, files } => return self.send(&thread, client_id, text, context, workspace, images, files),
+            Command::Interrupt { thread } => {
+                // Chats it waits on in a tool call stop with it.
+                self.stop_waited(&thread);
+                return self.interrupt(&thread);
+            }
             Command::Prestart { thread } => {
                 if self.threads.get(&thread).is_some_and(|t| t.record.provider() == ProviderId::Claude && !t.record.meta.status.busy()) {
                     self.ensure_session(&thread);
@@ -327,7 +446,15 @@ impl ChatEngine {
                     && !clean.is_empty()
                 {
                     state.record.meta.title = clean;
+                    // The user's title wins: a title still being generated
+                    // is dropped, and the first note waits no longer.
+                    if let Some(titling) = state.titling.as_mut() {
+                        titling.first = false;
+                    }
                     self.meta_changed(&thread, true);
+                    if self.deferred_notes.remove(&thread) {
+                        self.write_note(&thread);
+                    }
                 }
             }
             Command::Organize { thread, action } => {
@@ -339,6 +466,15 @@ impl ChatEngine {
             }
             Command::Compact { thread } => return self.compact(&thread),
             Command::Delete { thread } => {
+                // Its agents' chats go with it (chats its agent started stay in the list).
+                let children: Vec<String> = self.threads.get(&thread).map(|t| t.record.meta.subagents.iter().filter(|a| !a.is_chat()).filter_map(|a| a.child.clone()).collect()).unwrap_or_default();
+                for child in children {
+                    if self.threads.remove(&child).is_some() {
+                        self.out.effects.push(Effect::Delete { thread: child.clone() });
+                        self.changed(ThreadChange::Removed(child));
+                    }
+                }
+                self.deferred_notes.remove(&thread);
                 if self.threads.remove(&thread).is_some() {
                     self.retire(&thread);
                     self.out.effects.push(Effect::Delete { thread: thread.clone() });
@@ -346,7 +482,7 @@ impl ChatEngine {
                 }
             }
             Command::Unload { thread } => {
-                if self.threads.get(&thread).is_some_and(|t| !t.record.meta.status.busy() && t.approvals.is_empty()) {
+                if self.unloadable(&thread) {
                     self.retire(&thread);
                     self.threads.remove(&thread);
                 }
@@ -374,13 +510,25 @@ impl ChatEngine {
                     }
                 }
             }
+            Command::Requeue { thread, id, before } => {
+                if let Some(state) = self.threads.get_mut(&thread)
+                    && let Some(at) = state.record.meta.queued.iter().position(|q| q.id == id)
+                    && before.as_ref() != Some(&id)
+                {
+                    let item = state.record.meta.queued.remove(at);
+                    let to = before.and_then(|b| state.record.meta.queued.iter().position(|q| q.id == b)).unwrap_or(state.record.meta.queued.len());
+                    let moved = to != at;
+                    state.record.meta.queued.insert(to, item);
+                    if moved {
+                        self.meta_changed(&thread, true);
+                        self.changed(ThreadChange::Queue(thread));
+                    }
+                }
+            }
             Command::Steer { thread, item } => return self.steer(&thread, item),
             Command::SteerQueued { thread, id } => {
                 let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
                 let Some(at) = state.record.meta.queued.iter().position(|q| q.id == id) else { return self.take() };
-                if state.record.running_turn().is_some_and(|t| t.kind == Some(TurnKind::Compaction)) {
-                    return Outcome::fail(COMPACTING);
-                }
                 let item = state.record.meta.queued.remove(at);
                 self.meta_changed(&thread, true);
                 self.changed(ThreadChange::Queue(thread.clone()));
@@ -389,6 +537,23 @@ impl ChatEngine {
             }
             Command::Rewind { thread, message } => return self.rewind(&thread, &message),
             Command::Fork { thread, message, id } => return self.fork(&thread, &message, id),
+            Command::StopTask { thread, task } => {
+                if self.stop_delegated(&thread, &task) {
+                    return self.take();
+                }
+                return self.stop_tasks(&thread, vec![task]);
+            }
+            Command::StopBackground { thread } => {
+                let tasks: Vec<String> = self.threads.get(&thread).map(|t| t.background.iter().map(|b| b.id.clone()).collect()).unwrap_or_default();
+                return self.stop_tasks(&thread, tasks);
+            }
+            Command::RegenerateTitle { thread } => return self.regenerate_title(&thread),
+            Command::LimitRecovery { thread, resume, snooze } => self.limit_recovery(&thread, resume, snooze),
+            Command::LimitReset { thread } => self.limit_reset(&thread),
+            Command::AutoCompact { thread, kind, at } => return self.auto_compact(&thread, kind, at),
+            Command::SetOrigin { thread, delegated, scheduled } => self.set_origin(&thread, delegated, scheduled),
+            Command::Delegated { thread, agent } => self.delegated(&thread, *agent),
+            Command::Settle { thread } => self.settle(&thread),
         }
         self.take()
     }
@@ -412,11 +577,13 @@ impl ChatEngine {
             forked_from: None,
             links_migrated: true,
             queued: Vec::new(),
+            subagents: Vec::new(),
+            subagent_of: None,
             lifecycle: Lifecycle::default(),
             extra: Default::default(),
         };
         let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
         self.changed(ThreadChange::Meta(id));
         self.take()
     }
@@ -430,7 +597,7 @@ impl ChatEngine {
         let needs_note = record.meta.note.is_none() && !record.messages.is_empty();
         // A queue saved before the app closed comes back to the composer; it never sends by itself.
         let held = !record.meta.queued.is_empty();
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
         if let Some(mut entries) = recovered {
             entries.push(JournalEntry::Meta { meta: self.threads[&id].record.meta.clone() });
             self.journal(&id, entries, true);
@@ -443,18 +610,30 @@ impl ChatEngine {
         self.take()
     }
 
-    fn send(&mut self, thread: &str, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage>) -> Outcome {
+    #[allow(clippy::too_many_arguments)]
+    fn send(&mut self, thread: &str, client_id: String, text: String, context: Vec<ContextRecord>, workspace: Option<String>, images: Vec<ChatImage>, mut files: Vec<ChatFile>) -> Outcome {
         let now = self.now();
         let Some(state) = self.threads.get_mut(thread) else { return Outcome::fail("This chat no longer exists.") };
         if state.record.messages.iter().any(|m| m.id == client_id) {
             return self.take();
         }
         let agent = state.record.provider().name();
+        // A message sent during the app's own compaction goes past it (T3 ad068d7c9).
+        if state.quiet_compaction() {
+            let item = QueuedMessage { id: client_id, text, context, workspace, images, files, compact: false };
+            return self.skip_compaction(thread, item);
+        }
         if state.record.meta.status.busy() {
             return Outcome::fail(format!("{agent} is still replying. Stop it or wait before sending another message."));
         }
-        if text.trim().is_empty() && images.is_empty() {
+        if text.trim().is_empty() && images.is_empty() && files.is_empty() {
             return Outcome::fail("Write a message first.");
+        }
+        // Claude reads PDFs as documents while the conversation's budget lasts.
+        if state.record.provider() == ProviderId::Claude {
+            crate::attachments::plan_documents(state.record.messages.iter().flat_map(|m| m.files.iter().flatten()), &mut files);
+        } else {
+            files.iter_mut().for_each(|f| f.document = None);
         }
         let message = ChatMessage {
             id: client_id.clone(),
@@ -467,14 +646,22 @@ impl ChatEngine {
             context: Some(context.clone()),
             workspace: workspace.clone(),
             images: (!images.is_empty()).then(|| images.clone()),
+            files: (!files.is_empty()).then(|| files.clone()),
         };
+        let first = state.record.messages.is_empty();
         // Sending is real activity: a settled chat wakes.
         state.record.meta.lifecycle = lifecycle::wake(&state.record.meta.lifecycle, state.activity(), now);
         state.record.meta.status = ThreadStatus::Starting;
         state.record.meta.error = None;
+        // A message sent by hand (or the resume itself) ends a limit's schedule.
+        state.record.meta.set_usage_limit(None);
         if state.record.messages.is_empty() {
             state.record.meta.title = if !text.trim().is_empty() {
                 instructions::title_from(&text)
+            } else if images.is_empty() && files.len() == 1 {
+                files[0].name.clone()
+            } else if images.is_empty() {
+                "Files".to_owned()
             } else if images.len() == 1 {
                 "Image".to_owned()
             } else {
@@ -488,17 +675,112 @@ impl ChatEngine {
         self.changed(ThreadChange::Meta(thread.to_owned()));
         self.changed(ThreadChange::Timeline(thread.to_owned()));
         let generation = self.ensure_session(thread);
+        let body = if text.trim().is_empty() && images.is_empty() && !files.is_empty() { crate::attachments::FILES_ONLY_PROMPT } else { &text };
         let input = TurnInput {
-            text: instructions::turn_text(&text, &context, workspace.as_deref(), !images.is_empty()),
+            text: instructions::turn_text(body, &context, workspace.as_deref(), !images.is_empty()),
             mode: settings.mode,
             model: turn_model(&settings),
             effort: settings.effort.clone(),
             // File names in the chat's image folder; the service makes them paths.
             images: images.iter().map(|image| image.file.clone()).collect(),
+            files: files.iter().map(crate::attachments::turn_file).collect(),
         };
         let id = self.effect_id(Pending::Send { thread: thread.to_owned(), message: client_id });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SendTurn(input), id });
+        if first {
+            self.first_title(thread, &text, &images);
+        }
         self.take()
+    }
+
+    /// A new chat's first message keeps its words as a provisional title
+    /// while a title is generated beside the reply (T3 Code's initial
+    /// thread title). Forks, agents' chats and imported chats never come
+    /// here: they start with messages. Claude's one-shot run reads text
+    /// only, so a Claude chat that starts with pictures alone keeps "Image".
+    fn first_title(&mut self, thread: &str, text: &str, images: &[ChatImage]) {
+        if !self.config.generated_titles {
+            return;
+        }
+        let Some(state) = self.threads.get(thread) else { return };
+        let meta = &state.record.meta;
+        if meta.forked_from.is_some() || meta.subagent_of.is_some() {
+            return;
+        }
+        let provider = meta.settings.provider();
+        let message = crate::context::plain_prompt(text);
+        let files: Vec<String> = if provider == ProviderId::Codex { images.iter().map(|image| image.file.clone()).collect() } else { Vec::new() };
+        if message.trim().is_empty() && files.is_empty() {
+            return;
+        }
+        let prompt = instructions::title_prompt(&message, images.len(), self.config.title_instructions.as_deref());
+        let from = meta.title.clone();
+        self.start_title(thread, TitleRequest { provider, prompt, images: files, timeout_ms: FIRST_TITLE_TIMEOUT_MS }, from, true);
+    }
+
+    fn start_title(&mut self, thread: &str, request: TitleRequest, from: String, first: bool) {
+        let id = self.effect_id(Pending::Title { thread: thread.to_owned() });
+        if let Some(state) = self.threads.get_mut(thread) {
+            state.titling = Some(Titling { effect: id, from, first });
+        }
+        self.out.effects.push(Effect::GenerateTitle { thread: thread.to_owned(), id, request });
+        self.changed(ThreadChange::Meta(thread.to_owned()));
+    }
+
+    /// Regenerate title: the conversation so far, with the title it has.
+    fn regenerate_title(&mut self, thread: &str) -> Outcome {
+        let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
+        if state.titling.is_some() || state.record.meta.subagent_of.is_some() {
+            return self.take();
+        }
+        let messages: Vec<(bool, String)> = state
+            .record
+            .messages
+            .iter()
+            .filter(|m| !m.is_streaming())
+            .map(|m| match m.role {
+                Role::User => (true, crate::context::plain_prompt(&m.text)),
+                Role::Assistant => (false, m.text.clone()),
+            })
+            .collect();
+        if messages.iter().all(|(_, text)| text.trim().is_empty()) {
+            return Outcome::fail("Send a message before generating a title.");
+        }
+        let from = state.record.meta.title.clone();
+        let provider = state.record.provider();
+        let prompt = instructions::retitle_prompt(&from, &instructions::title_conversation(&messages), self.config.title_instructions.as_deref());
+        self.start_title(thread, TitleRequest { provider, prompt, images: Vec::new(), timeout_ms: RETITLE_TIMEOUT_MS }, from, false);
+        self.take()
+    }
+
+    /// Whether new chats generate their titles, and the user's instructions for them.
+    pub fn set_titles(&mut self, generated: bool, instructions: Option<String>) {
+        self.config.generated_titles = generated;
+        self.config.title_instructions = instructions;
+    }
+
+    /// A title run ended: the title is used if the chat still has the one it
+    /// started from; then a first note that waited for it is written.
+    fn title_done(&mut self, thread: &str, effect: EffectId, result: EffectResult) {
+        let Some(state) = self.threads.get_mut(thread) else {
+            self.deferred_notes.remove(thread);
+            return;
+        };
+        let Some(titling) = state.titling.take_if(|t| t.effect == effect) else { return };
+        let title = match &result {
+            EffectResult::Title(Ok(raw)) => instructions::sanitize_title(raw),
+            _ => None,
+        };
+        match title {
+            Some(title) if state.record.meta.title == titling.from && title != titling.from => {
+                state.record.meta.title = title;
+                self.meta_changed(thread, true);
+            }
+            _ => self.changed(ThreadChange::Meta(thread.to_owned())),
+        }
+        if self.deferred_notes.remove(thread) {
+            self.write_note(thread);
+        }
     }
 
     /// What a live session was started with that it cannot change later; a
@@ -516,6 +798,11 @@ impl ChatEngine {
             ProviderId::Codex => Self::session_key(settings),
             ProviderId::Claude => format!("{}:{:?}", Self::session_key(settings), self.config.auto_compact),
         }
+    }
+
+    /// The app tools' instructions for sessions started from now on.
+    pub fn set_tool_guide(&mut self, guide: Option<std::sync::Arc<str>>) {
+        self.config.tools = guide;
     }
 
     pub fn set_auto_compact(&mut self, tokens: Option<i64>) {
@@ -559,8 +846,9 @@ impl ChatEngine {
             resume: if fork.is_some() || !history { None } else { meta.provider_thread_id.clone() },
             resume_at: meta.start.as_ref().and_then(|s| s.resume_at.clone()),
             fork,
-            instructions: instructions::developer_instructions(&self.config.vault, self.config.tools),
+            instructions: instructions::developer_instructions(&self.config.vault, self.config.tools.as_deref()),
             auto_compact: self.config.auto_compact.filter(|_| meta.settings.provider() == ProviderId::Claude),
+            read_dirs: Vec::new(),
         };
         let generation = self.next_generation;
         self.next_generation += 1;
@@ -655,6 +943,11 @@ impl ChatEngine {
     }
 
     fn compact(&mut self, thread: &str) -> Outcome {
+        self.compact_as(thread, None)
+    }
+
+    /// `compact`, started by the app itself when `auto` is given.
+    fn compact_as(&mut self, thread: &str, auto: Option<TurnKind>) -> Outcome {
         let Some(state) = self.threads.get_mut(thread) else { return self.take() };
         if state.record.meta.provider_thread_id.is_none() || state.record.messages.is_empty() {
             return Outcome::fail("Start a conversation before compacting this chat.");
@@ -664,13 +957,14 @@ impl ChatEngine {
             if !state.record.meta.queued.iter().any(|q| q.compact) {
                 let id = self.unique("compact");
                 let state = self.threads.get_mut(thread).unwrap();
-                state.record.meta.queued.push(QueuedMessage { id, text: String::new(), context: Vec::new(), workspace: None, images: Vec::new(), compact: true });
+                state.record.meta.queued.push(QueuedMessage { id, text: String::new(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: true });
                 self.meta_changed(thread, true);
                 self.changed(ThreadChange::Queue(thread.to_owned()));
             }
             return self.take();
         }
         state.compacting = true;
+        state.auto = auto;
         let generation = self.ensure_session(thread);
         let id = self.effect_id(Pending::Compact { thread: thread.to_owned() });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Compact, id });
@@ -680,13 +974,14 @@ impl ChatEngine {
     /// Sends the first queued follow-up (or compaction) when the chat is free.
     fn drain(&mut self, thread: &str) {
         let Some(state) = self.threads.get_mut(thread) else { return };
-        if state.record.meta.status.busy() || state.held || state.record.meta.queued.is_empty() {
+        // A compaction asked for and not yet started counts as under way.
+        if state.record.meta.status.busy() || state.compacting || state.held || state.record.meta.queued.is_empty() {
             return;
         }
         let item = state.record.meta.queued.remove(0);
         self.meta_changed(thread, true);
         self.changed(ThreadChange::Queue(thread.to_owned()));
-        let outcome = if item.compact { self.compact(thread) } else { self.send(thread, item.id, item.text, item.context, item.workspace, item.images) };
+        let outcome = if item.compact { self.compact(thread) } else { self.send(thread, item.id, item.text, item.context, item.workspace, item.images, item.files) };
         self.absorb(outcome);
     }
 
@@ -695,21 +990,24 @@ impl ChatEngine {
     fn steer(&mut self, thread: &str, item: QueuedMessage) -> Outcome {
         let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
         let Some(turn) = state.record.running_turn().cloned().filter(|_| state.record.meta.status.busy()) else {
-            let outcome = self.send(thread, item.id, item.text, item.context, item.workspace, item.images);
+            let outcome = self.send(thread, item.id, item.text, item.context, item.workspace, item.images, item.files);
             return outcome;
         };
-        // A compaction runs as a turn of its own; the message waits for it (T3 refuses this steer too).
-        if turn.kind == Some(TurnKind::Compaction) {
-            return Outcome::fail(COMPACTING);
+        // A compaction can't take a steer: it stops, and the message goes next (T3 ad068d7c9).
+        if turn.is_compaction() {
+            return self.skip_compaction(thread, item);
         }
         let Some(generation) = self.sessions.get(thread).map(|b| b.generation) else { return Outcome::fail("This reply is no longer running.") };
         let settings = state.record.meta.settings.clone();
+        let body = if item.text.trim().is_empty() && item.images.is_empty() && !item.files.is_empty() { crate::attachments::FILES_ONLY_PROMPT } else { &item.text };
         let input = TurnInput {
-            text: instructions::turn_text(&item.text, &item.context, item.workspace.as_deref(), !item.images.is_empty()),
+            text: instructions::turn_text(body, &item.context, item.workspace.as_deref(), !item.images.is_empty()),
             mode: settings.mode,
             model: turn_model(&settings),
             effort: settings.effort.clone(),
             images: item.images.iter().map(|image| image.file.clone()).collect(),
+            // A steered message's PDFs go by path (no document budget is planned for it).
+            files: item.files.iter().map(|f| crate::events::TurnFile { document: false, ..crate::attachments::turn_file(f) }).collect(),
         };
         let id = self.effect_id(Pending::Steer { thread: thread.to_owned(), item, turn: turn.id });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Steer(input), id });
@@ -854,7 +1152,7 @@ impl ChatEngine {
             turns,
         };
         let entries = vec![JournalEntry::Meta { meta: record.meta.clone() }];
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
         // Its first journal line stores it whole; its note is written now, from the conversation it starts with.
         self.journal(&id, entries, true);
         self.write_note(&id);
@@ -864,6 +1162,16 @@ impl ChatEngine {
     }
 
     fn write_note(&mut self, thread: &str) {
+        // A subagent's chat has no note: its work shows in its parent's.
+        if self.threads.get(thread).is_some_and(|t| t.record.meta.subagent_of.is_some()) {
+            return;
+        }
+        // A new chat's note is created once its title is settled (generated,
+        // failed or timed out), so the file is named by it; never renamed after.
+        if self.threads.get(thread).is_some_and(|t| t.record.meta.note.is_none() && t.titling.as_ref().is_some_and(|t| t.first)) {
+            self.deferred_notes.insert(thread.to_owned());
+            return;
+        }
         match self.notes.get_mut(thread) {
             Some(again) => *again = true,
             None => {
@@ -879,6 +1187,7 @@ impl ChatEngine {
     pub fn completed(&mut self, effect: EffectId, result: EffectResult) -> Outcome {
         let Some(pending) = self.pending.remove(&effect) else { return self.take() };
         match (pending, result) {
+            (Pending::Title { thread }, result) => self.title_done(&thread, effect, result),
             (Pending::Note { thread }, EffectResult::Cancelled) => {
                 self.notes.remove(&thread);
             }
@@ -947,6 +1256,7 @@ impl ChatEngine {
                         context: Some(item.context),
                         workspace: item.workspace,
                         images: (!item.images.is_empty()).then_some(item.images),
+                        files: (!item.files.is_empty()).then_some(item.files),
                     };
                     if self.threads.contains_key(&thread) {
                         self.set_message(&thread, message, true);
@@ -985,8 +1295,11 @@ impl ChatEngine {
             (Pending::Compact { thread }, EffectResult::Done(Err(error))) => {
                 if let Some(state) = self.threads.get_mut(&thread) {
                     state.compacting = false;
+                    state.auto = None;
+                    state.skipping = false;
                 }
                 self.fail_thread(&thread, &error);
+                self.drain(&thread);
             }
             (Pending::Note { thread }, EffectResult::Note(result)) => {
                 let again = self.notes.remove(&thread).unwrap_or(false);
@@ -1026,11 +1339,14 @@ impl ChatEngine {
             RuntimeEvent::TurnStarted { turn } => {
                 let state = self.threads.get_mut(thread).unwrap();
                 let compaction = std::mem::take(&mut state.compacting);
+                let kind = if compaction { Some(state.auto.take().unwrap_or(TurnKind::Compaction)) } else { None };
+                // A new reply writes a new cache; until it says how long, nothing is due.
+                state.prompt_cache = None;
                 state.record.meta.status = ThreadStatus::Running;
                 state.record.meta.error = None;
                 let mut entries = Vec::new();
                 if !state.record.turns.iter().any(|t| t.id == turn) {
-                    let t = ChatTurn { id: turn, started_at: now, completed_at: None, state: TurnState::Running, error: None, kind: compaction.then_some(TurnKind::Compaction), anchor: None };
+                    let t = ChatTurn { id: turn, started_at: now, completed_at: None, state: TurnState::Running, error: None, kind, anchor: None };
                     state.record.turns.push(t.clone());
                     entries.push(JournalEntry::Turn { turn: t });
                 }
@@ -1038,6 +1354,10 @@ impl ChatEngine {
                 self.journal(thread, entries, false);
                 self.changed(ThreadChange::Meta(thread.to_owned()));
                 self.changed(ThreadChange::Timeline(thread.to_owned()));
+                // A message sent before the compaction started: it stops now.
+                if compaction && self.threads[thread].skipping {
+                    self.interrupt_compaction(thread);
+                }
             }
             RuntimeEvent::Item { phase, turn, item } => self.item(thread, &turn, item, phase),
             RuntimeEvent::Delta { turn, item, stream, text } => self.delta(thread, &turn, &item, stream, &text),
@@ -1070,6 +1390,22 @@ impl ChatEngine {
                 self.changed(ThreadChange::Requests(thread.to_owned()));
             }
             RuntimeEvent::TurnCompleted { turn, state: outcome, error, anchor } => self.turn_completed(thread, &turn, outcome, error, anchor),
+            RuntimeEvent::Anchor { turn, anchor } => {
+                let state = self.threads.get_mut(thread).unwrap();
+                let mut entries = Vec::new();
+                if let Some(t) = state.record.turns.iter_mut().find(|t| t.id == turn)
+                    && t.anchor.as_deref() != Some(anchor.as_str())
+                {
+                    t.anchor = Some(anchor);
+                    entries.push(JournalEntry::Turn { turn: t.clone() });
+                }
+                let moved = self.moved_on(thread);
+                if moved {
+                    entries.push(self.touch(thread).unwrap());
+                    self.changed(ThreadChange::Meta(thread.to_owned()));
+                }
+                self.journal(thread, entries, moved);
+            }
             RuntimeEvent::Error { message, will_retry } => {
                 if will_retry {
                     let last = self.threads[thread].record.turns.last().map(|t| t.id.clone()).unwrap_or_default();
@@ -1082,6 +1418,39 @@ impl ChatEngine {
             RuntimeEvent::Warning { message } => {
                 let id = self.unique("notice");
                 self.upsert_activity(thread, id, None, ActivityKind::Notice, ActivityStatus::Completed, message, |_| {});
+            }
+            RuntimeEvent::PromptCache { ttl_ms } => {
+                let state = self.threads.get_mut(thread).unwrap();
+                state.prompt_cache = ttl_ms.filter(|t| *t > 0).map(|ttl| (now + ttl, ttl));
+            }
+            RuntimeEvent::Limits(report) => {
+                let provider = self.threads[thread].record.provider();
+                self.limits.entry(provider).or_default().merge(&report, now);
+                self.changed(ThreadChange::Meta(thread.to_owned()));
+            }
+            RuntimeEvent::LimitReached { resets_at, message } => {
+                let state = self.threads.get_mut(thread).unwrap();
+                let turn = state.record.running_turn().map(|t| t.id.clone());
+                let previous = state.record.meta.usage_limit().filter(|p| p.turn == turn && turn.is_some());
+                if let Some(mut previous) = previous {
+                    // The same turn's limit again (Claude repeats it per blocked
+                    // response): it keeps its choices, and learns the reset if it lacked one.
+                    if resets_at.is_some() && previous.resets_at != resets_at {
+                        previous.resets_at = resets_at;
+                        state.record.meta.set_usage_limit(Some(previous));
+                        self.meta_changed(thread, true);
+                    }
+                } else {
+                    let stop = crate::limits::UsageLimitStop { resets_at, at: now, message: message.clone(), turn, resume: false, snooze: false };
+                    state.record.meta.set_usage_limit(Some(stop));
+                    let provider = state.record.provider();
+                    let limits = self.limits.entry(provider).or_default();
+                    limits.reached = true;
+                    limits.checked_at = now;
+                    let id = self.unique("limit");
+                    self.upsert_activity(thread, id, None, ActivityKind::Error, ActivityStatus::Failed, message, |_| {});
+                    self.meta_changed(thread, true);
+                }
             }
             RuntimeEvent::Usage { used, max, total } => {
                 let state = self.threads.get(thread).unwrap();
@@ -1107,8 +1476,283 @@ impl ChatEngine {
                 if self.threads[thread].record.meta.status.busy() {
                     self.fail_thread(thread, &message);
                 }
+                // The session's background work and agents end with it.
+                self.end_tasks(thread, SubagentStatus::Stopped);
+            }
+            RuntimeEvent::Task(event) => self.task(thread, event),
+            RuntimeEvent::Background(tasks) => {
+                let state = self.threads.get_mut(thread).unwrap();
+                if state.background != tasks {
+                    state.background = tasks;
+                    state.version += 1;
+                    self.changed(ThreadChange::Meta(thread.to_owned()));
+                }
+            }
+            RuntimeEvent::Child { task, event } => {
+                let Some((child, turn)) = self.child_of(thread, &task) else { return };
+                match *event {
+                    RuntimeEvent::Item { phase, item, .. } => self.item(&child, &turn, item, phase),
+                    RuntimeEvent::Delta { item, stream, text, .. } => self.delta(&child, &turn, &item, stream, &text),
+                    _ => {}
+                }
             }
         }
+    }
+
+    // ---- orchestration: subagents, their chats, background work ----
+
+    /// A task's lifecycle: the chat's record of its agents, and each agent's chat.
+    fn task(&mut self, thread: &str, event: TaskEvent) {
+        let now = self.now();
+        match event {
+            TaskEvent::Started { task, tool_use, kind, title, agent_type, prompt, model, background, depth } => {
+                if !kind.is_agent() {
+                    return;
+                }
+                let turn = self.threads[thread].record.turns.iter().rev().find(|t| t.state == TurnState::Running).map(|t| t.id.clone());
+                let state = self.threads.get_mut(thread).unwrap();
+                let found = state.record.meta.subagents.iter().position(|a| a.id == task || (tool_use.is_some() && a.tool_use == tool_use) || a.tool_use.as_deref() == Some(task.as_str()));
+                let agent = match found {
+                    Some(at) => {
+                        let agent = &mut state.record.meta.subagents[at];
+                        // A lazily made record (its messages came first) takes the real id.
+                        agent.id = task.clone();
+                        agent.tool_use = tool_use.or(agent.tool_use.take());
+                        agent.kind = kind;
+                        if !title.is_empty() {
+                            agent.title = title;
+                        }
+                        agent.agent_type = agent_type.or(agent.agent_type.take());
+                        agent.prompt = prompt.or(agent.prompt.take());
+                        agent.model = model.or(agent.model.take());
+                        agent.background = background;
+                        agent.depth = depth.or(agent.depth);
+                        // Claude resumes a finished subagent under the same id.
+                        if !agent.status.active() {
+                            agent.status = SubagentStatus::Running;
+                            agent.started_at = now;
+                            agent.completed_at = None;
+                            agent.result = None;
+                        }
+                        agent.clone()
+                    }
+                    None => {
+                        let agent = Subagent {
+                            id: task.clone(),
+                            tool_use,
+                            child: None,
+                            kind,
+                            title: if title.is_empty() { "Subagent".into() } else { title },
+                            agent_type,
+                            prompt,
+                            model,
+                            status: SubagentStatus::Running,
+                            background,
+                            started_at: now,
+                            turn,
+                            depth,
+                            ..Default::default()
+                        };
+                        state.record.meta.subagents.push(agent.clone());
+                        agent
+                    }
+                };
+                self.agent_chat(thread, &agent);
+                self.meta_changed(thread, true);
+            }
+            TaskEvent::Progress { task, summary, last_tool, tool_uses, tokens } => {
+                if let Some(agent) = self.agent_mut(thread, &task) {
+                    if summary.is_some() {
+                        agent.progress = summary.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                    }
+                    agent.last_tool = last_tool.or(agent.last_tool.take());
+                    agent.tool_uses = tool_uses.or(agent.tool_uses);
+                    agent.tokens = tokens.or(agent.tokens);
+                    self.meta_changed(thread, false);
+                }
+            }
+            TaskEvent::Updated { task, status, background, title } => {
+                let Some(agent) = self.agent_mut(thread, &task) else { return };
+                if let Some(background) = background {
+                    agent.background = background;
+                }
+                if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
+                    agent.title = title;
+                }
+                let ended = status.filter(|s| !s.active());
+                if let Some(status) = status {
+                    agent.status = status;
+                }
+                self.meta_changed(thread, true);
+                if let Some(status) = ended {
+                    self.finish_agent(thread, &task, status, None);
+                }
+            }
+            TaskEvent::Finished { task, status, summary, tool_uses, tokens } => {
+                if let Some(agent) = self.agent_mut(thread, &task) {
+                    agent.tool_uses = tool_uses.or(agent.tool_uses);
+                    agent.tokens = tokens.or(agent.tokens);
+                }
+                self.finish_agent(thread, &task, status, summary);
+            }
+        }
+    }
+
+    fn agent_mut(&mut self, thread: &str, task: &str) -> Option<&mut Subagent> {
+        self.threads.get_mut(thread)?.record.meta.subagents.iter_mut().find(|a| a.id == task || a.tool_use.as_deref() == Some(task))
+    }
+
+    /// An agent's work ended: its record, and its chat's turn.
+    fn finish_agent(&mut self, thread: &str, task: &str, status: SubagentStatus, summary: Option<String>) {
+        let now = self.now();
+        let Some(agent) = self.agent_mut(thread, task) else { return };
+        agent.status = status;
+        agent.completed_at = Some(now);
+        if let Some(summary) = summary.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+            agent.result = Some(summary);
+        }
+        let (child, id) = (agent.child.clone(), agent.id.clone());
+        self.meta_changed(thread, true);
+        let Some(child) = child.filter(|c| self.threads.contains_key(c)) else { return };
+        let state = self.threads.get_mut(&child).unwrap();
+        state.record.meta.status = if status == SubagentStatus::Failed { ThreadStatus::Error } else { ThreadStatus::Idle };
+        let mut entries = Vec::new();
+        for turn in state.record.turns.iter_mut().filter(|t| t.state == TurnState::Running) {
+            turn.state = match status {
+                SubagentStatus::Failed => TurnState::Failed,
+                SubagentStatus::Stopped => TurnState::Interrupted,
+                _ => TurnState::Completed,
+            };
+            turn.completed_at = Some(now);
+            entries.push(JournalEntry::Turn { turn: turn.clone() });
+        }
+        // Streaming messages are done.
+        for message in state.record.messages.iter_mut().filter(|m| m.is_streaming()) {
+            let mut done = (**message).clone();
+            done.streaming = Some(false);
+            entries.push(JournalEntry::Message { message: done.clone() });
+            *message = Arc::new(done);
+        }
+        let _ = id;
+        entries.extend(self.touch(&child));
+        self.journal(&child, entries, true);
+        self.changed(ThreadChange::Meta(child.clone()));
+        self.changed(ThreadChange::Timeline(child));
+    }
+
+    /// The chat of a subagent: made when it starts, its prompt first.
+    fn agent_chat(&mut self, thread: &str, agent: &Subagent) {
+        let now = self.now();
+        let existing = agent.child.clone().filter(|c| self.threads.contains_key(c));
+        let child = match existing {
+            Some(child) => child,
+            None => {
+                let safe: String = agent.id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+                let child = format!("{thread}--{safe}");
+                if !self.threads.contains_key(&child) {
+                    let parent = &self.threads[thread].record;
+                    let mut settings = parent.meta.settings.clone();
+                    if agent.model.is_some() {
+                        settings.model = agent.model.clone();
+                    }
+                    let meta = ThreadMeta {
+                        id: child.clone(),
+                        vault: self.config.vault.clone(),
+                        title: agent.title.clone(),
+                        created_at: now,
+                        updated_at: now,
+                        settings,
+                        provider_thread_id: None,
+                        status: ThreadStatus::Running,
+                        error: None,
+                        note: None,
+                        usage: None,
+                        start: None,
+                        forked_from: None,
+                        links_migrated: true,
+                        queued: Vec::new(),
+                        subagents: Vec::new(),
+                        subagent_of: Some(SubagentOf { thread: thread.to_owned(), task: agent.id.clone() }),
+                        lifecycle: Lifecycle::default(),
+                        extra: Default::default(),
+                    };
+                    let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
+                    self.threads.insert(child.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
+                }
+                if let Some(a) = self.agent_mut(thread, &agent.id) {
+                    a.child = Some(child.clone());
+                }
+                child
+            }
+        };
+        // A run: the prompt it was given, and a turn its work belongs to.
+        let state = self.threads.get_mut(&child).unwrap();
+        state.record.meta.status = ThreadStatus::Running;
+        state.record.meta.title = agent.title.clone();
+        let mut entries = Vec::new();
+        if let Some(prompt) = agent.prompt.clone().filter(|p| !p.trim().is_empty()) {
+            let id = format!("prompt:{}:{}", agent.id, agent.started_at);
+            if !state.record.messages.iter().any(|m| m.id == id) {
+                let message = ChatMessage { id, role: Role::User, text: prompt, created_at: now, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
+                state.record.messages.push(Arc::new(message.clone()));
+                entries.push(JournalEntry::Message { message });
+            }
+        }
+        if !state.record.turns.iter().any(|t| t.id == agent.id && t.state == TurnState::Running) {
+            state.record.turns.retain(|t| t.id != agent.id || t.state != TurnState::Running);
+            let turn = ChatTurn { id: agent.id.clone(), started_at: now, completed_at: None, state: TurnState::Running, error: None, kind: None, anchor: None };
+            state.record.turns.push(turn.clone());
+            entries.push(JournalEntry::Turn { turn });
+        }
+        entries.extend(self.touch(&child));
+        self.journal(&child, entries, true);
+        self.changed(ThreadChange::Meta(child.clone()));
+        self.changed(ThreadChange::Timeline(child));
+    }
+
+    /// The chat of the agent behind `task` (its id or the call that
+    /// launched it) and its turn there; one is made if its messages came first.
+    fn child_of(&mut self, thread: &str, task: &str) -> Option<(String, String)> {
+        let known = self.threads.get(thread)?.record.meta.subagents.iter().find(|a| a.id == task || a.tool_use.as_deref() == Some(task)).cloned();
+        let agent = match known {
+            Some(agent) => agent,
+            None => {
+                self.task(thread, TaskEvent::Started { task: task.to_owned(), tool_use: Some(task.to_owned()), kind: TaskKind::Agent, title: String::new(), agent_type: None, prompt: None, model: None, background: false, depth: None });
+                self.threads.get(thread)?.record.meta.subagents.iter().find(|a| a.id == task).cloned()?
+            }
+        };
+        if agent.child.as_ref().is_none_or(|c| !self.threads.contains_key(c)) {
+            self.agent_chat(thread, &agent);
+        }
+        let child = self.threads.get(thread)?.record.meta.subagents.iter().find(|a| a.id == agent.id).and_then(|a| a.child.clone())?;
+        Some((child, agent.id))
+    }
+
+    /// The session ended: its agents and background work with it.
+    fn end_tasks(&mut self, thread: &str, status: SubagentStatus) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        state.background.clear();
+        // Chats its agent started run in sessions of their own.
+        let running: Vec<String> = state.record.meta.subagents.iter().filter(|a| a.status.active() && !a.is_chat()).map(|a| a.id.clone()).collect();
+        for task in running {
+            self.finish_agent(thread, &task, status, None);
+        }
+        self.changed(ThreadChange::Meta(thread.to_owned()));
+    }
+
+    /// Stop: each task the session still runs.
+    fn stop_tasks(&mut self, thread: &str, tasks: Vec<String>) -> Outcome {
+        let Some(book) = self.sessions.get(thread) else {
+            // No session: nothing runs any more.
+            self.end_tasks(thread, SubagentStatus::Stopped);
+            return self.take();
+        };
+        let generation = book.generation;
+        for task in tasks {
+            let id = self.effect_id(Pending::Other);
+            self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::StopTask { task }, id });
+        }
+        self.take()
     }
 
     fn upsert_activity(&mut self, thread: &str, id: String, turn: Option<String>, kind: ActivityKind, status: ActivityStatus, title: String, extra: impl FnOnce(&mut ChatActivity)) {
@@ -1132,6 +1776,7 @@ impl ChatEngine {
                 paths: None,
                 tokens_before: None,
                 tokens_after: None,
+                site: None,
             },
         };
         if turn.is_some() {
@@ -1173,6 +1818,11 @@ impl ChatEngine {
                 Phase::Completed => item.text.or_else(|| existing.as_ref().map(|m| m.text.clone())).unwrap_or_default(),
                 Phase::Started => existing.as_ref().map(|m| m.text.clone()).or(item.text).unwrap_or_default(),
             };
+            // The per-message reminder never belongs in a reply.
+            let text = match phase {
+                Phase::Completed => crate::instructions::strip_echoed_reminder(&text).unwrap_or(text),
+                Phase::Started => text,
+            };
             let message = ChatMessage {
                 id,
                 role: Role::Assistant,
@@ -1184,6 +1834,7 @@ impl ChatEngine {
                 context: None,
                 workspace: None,
                 images: None,
+                files: None,
             };
             self.set_message(thread, message, phase == Phase::Completed);
             return;
@@ -1207,7 +1858,7 @@ impl ChatEngine {
             tokens_before = tokens_before.or(existing.and_then(|a| a.tokens_before)).or(state.record.meta.usage.as_ref().map(|u| u.used));
             title = compaction_title(item.status, tokens_before, item.tokens_after, &item.title);
         }
-        let RuntimeItem { id, status, detail, output, exit_code, files, tokens_after, .. } = item;
+        let RuntimeItem { id, status, detail, output, exit_code, files, tokens_after, site, .. } = item;
         self.upsert_activity(thread, id, turn_id, kind, status, title, |a| {
             // `{ ...existing, ...activity }`: absent fields keep what was there.
             if detail.is_some() {
@@ -1230,6 +1881,9 @@ impl ChatEngine {
             }
             if tokens_after.is_some() {
                 a.tokens_after = tokens_after;
+            }
+            if site.is_some() {
+                a.site = site;
             }
         });
     }
@@ -1259,6 +1913,7 @@ impl ChatEngine {
                             context: None,
                             workspace: None,
                             images: None,
+                            files: None,
                         };
                         self.set_message(thread, message, false);
                     }
@@ -1298,8 +1953,23 @@ impl ChatEngine {
         };
         state.record.meta.error = (outcome == TurnState::Failed).then(|| error.clone().unwrap_or_else(|| format!("{agent} could not finish this reply.")));
         state.approvals.clear();
-        // A reply in the new session means it saved its history.
-        if outcome == TurnState::Completed {
+        let skipped = std::mem::take(&mut state.skipping);
+        let kind = state.record.turns.iter().find(|t| t.id == turn).and_then(|t| t.kind);
+        // Idle compaction's clock (`engine::idle`): Claude said how long its
+        // cache lives (`PromptCache`); Codex's lives about 30 minutes. A
+        // compaction is never followed by another.
+        if kind.is_some_and(TurnKind::is_compaction) || outcome != TurnState::Completed {
+            state.prompt_cache = None;
+        } else if state.record.provider() == ProviderId::Codex {
+            state.prompt_cache = Some((now + idle::CODEX_CACHE_MS, idle::CODEX_CACHE_MS));
+        }
+        // A reply in the new session means it saved its history; so does a
+        // stopped or failed one that left an anchor (T3 bc8d02ffd).
+        // A reply that finished went through: no limit stopped it.
+        if outcome == TurnState::Completed && state.record.meta.usage_limit().is_some_and(|stop| stop.turn.as_deref() == Some(turn)) {
+            state.record.meta.set_usage_limit(None);
+        }
+        if outcome == TurnState::Completed || anchor.is_some() {
             state.record.meta.start = None;
         }
         let mut entries = Vec::new();
@@ -1324,12 +1994,22 @@ impl ChatEngine {
         }
         for a in &mut state.record.activities {
             if a.turn_id.as_deref() == Some(turn) && a.status == ActivityStatus::Running {
-                Arc::make_mut(a).status = if outcome == TurnState::Completed { ActivityStatus::Completed } else { ActivityStatus::Failed };
+                let activity = Arc::make_mut(a);
+                activity.status = if outcome == TurnState::Completed { ActivityStatus::Completed } else { ActivityStatus::Failed };
+                // A compaction stopped part way says so, not "Compacting" (T3).
+                if activity.kind == ActivityKind::Compaction && outcome != TurnState::Completed {
+                    activity.title = match outcome {
+                        TurnState::Failed => "Context compaction failed".into(),
+                        _ if skipped => "Compaction skipped to send your message".into(),
+                        _ => "Context compaction stopped".into(),
+                    };
+                }
                 entries.push(JournalEntry::Activity { activity: (**a).clone() });
             }
         }
-        // A stopped or failed reply hands the queue back to the composer.
-        if outcome != TurnState::Completed && !state.record.meta.queued.is_empty() {
+        // A stopped or failed reply hands the queue back to the composer;
+        // a compaction stopped to send a message sends it.
+        if outcome != TurnState::Completed && !state.record.meta.queued.is_empty() && !skipped {
             state.held = true;
         }
         entries.push(self.touch(thread).unwrap());
@@ -1341,6 +2021,51 @@ impl ChatEngine {
         self.write_note(thread);
         // Queued follow-ups go out when the reply ends (T3 queued follow-up).
         self.drain(thread);
+    }
+
+    /// Whether a chat may leave memory (`Unload`): only one that is stored
+    /// and settled. Not while a reply, a compaction, a session start or any
+    /// other effect for it runs, nor with requests waiting on the user,
+    /// queued messages, background work, agents running (its own, or its
+    /// parent's agent it is the chat of), a title or a note being written.
+    pub fn unloadable(&self, thread: &str) -> bool {
+        let Some(state) = self.threads.get(thread) else { return false };
+        let record = &state.record;
+        let stored = !(record.messages.is_empty() && record.turns.is_empty());
+        let settled = !record.meta.status.busy()
+            && state.approvals.is_empty()
+            && record.meta.queued.is_empty()
+            && state.background.is_empty()
+            && !state.compacting
+            && state.titling.is_none()
+            && !record.meta.subagents.iter().any(|a| a.status.active())
+            // A compaction is due before the cache expires: it stays to run it.
+            && self.idle_window(thread, self.clock.now()).is_none();
+        let agent_running = record.meta.subagent_of.as_ref().is_some_and(|of| {
+            self.threads.get(&of.thread).is_some_and(|p| p.record.meta.subagents.iter().any(|a| a.id == of.task && a.status.active()))
+        });
+        let effects = self.notes.contains_key(thread)
+            || self.deferred_notes.contains(thread)
+            || self.pending.values().any(|p| match p {
+                Pending::Start { thread: t, .. }
+                | Pending::Send { thread: t, .. }
+                | Pending::Respond { thread: t }
+                | Pending::Compact { thread: t }
+                | Pending::Note { thread: t }
+                | Pending::Steer { thread: t, .. }
+                | Pending::Rewind { thread: t, .. }
+                | Pending::Title { thread: t } => t == thread,
+                Pending::Other => false,
+            });
+        stored && settled && !agent_running && !effects
+    }
+
+    /// The session saved an entry past where a rewind or fork started it:
+    /// the next one resumes its latest entry instead of starting there again
+    /// (T3 bc8d02ffd). A turn stopped before Claude saved anything keeps the
+    /// start. True when the start was cleared.
+    fn moved_on(&mut self, thread: &str) -> bool {
+        self.threads.get_mut(thread).is_some_and(|state| state.record.meta.start.take().is_some())
     }
 
     fn fail_thread(&mut self, thread: &str, message: &str) {
@@ -1390,6 +2115,7 @@ impl ChatEngine {
             paths: None,
             tokens_before: None,
             tokens_after: None,
+            site: None,
         };
         state.record.activities.push(Arc::new(error.clone()));
         entries.push(JournalEntry::Activity { activity: error });
@@ -1404,13 +2130,65 @@ impl ChatEngine {
         }
     }
 
+    /// Resume at reset and snooze until reset, as the banner sets them.
+    fn limit_recovery(&mut self, thread: &str, resume: Option<bool>, snooze: Option<bool>) {
+        let now = self.now();
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        let Some(mut stop) = state.record.meta.usage_limit() else { return };
+        if !stop.schedulable() {
+            self.out.error = Some("The limit's reset time isn't known, so it can't be scheduled. Send again once it resets.".into());
+            return;
+        }
+        let passed = stop.resets_at.is_some_and(|at| at <= now);
+        if let Some(resume) = resume {
+            stop.resume = resume;
+        }
+        if let Some(snooze) = snooze {
+            // T3: a reset that has passed can't be snoozed until.
+            if snooze && passed {
+                self.out.error = Some("The limit has reset already. Send again to carry on.".into());
+                return;
+            }
+            stop.snooze = snooze;
+            let action = if snooze { OrganizeAction::Settle } else { OrganizeAction::Unsettle };
+            state.record.meta.lifecycle = lifecycle::organize(&state.record.meta.lifecycle, state.activity(), action, now);
+        }
+        state.record.meta.set_usage_limit(Some(stop));
+        self.meta_changed(thread, true);
+        // Set after the reset already passed: it happens now.
+        if passed {
+            self.limit_reset(thread);
+        }
+    }
+
+    /// The reset passed: wake a snoozed chat; resume one set to.
+    fn limit_reset(&mut self, thread: &str) {
+        let now = self.now();
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        let Some(stop) = state.record.meta.usage_limit() else { return };
+        if !stop.due(now) {
+            return;
+        }
+        if stop.snooze {
+            state.record.meta.lifecycle = lifecycle::organize(&state.record.meta.lifecycle, state.activity(), OrganizeAction::Unsettle, now);
+        }
+        let busy = state.record.meta.status.busy();
+        state.record.meta.set_usage_limit(None);
+        self.meta_changed(thread, true);
+        if stop.resume && !busy {
+            // One resume per stop: the id makes a second delivery a no-op.
+            let client_id = format!("limit-resume:{}:{}", stop.turn.as_deref().unwrap_or("turn"), stop.resets_at.unwrap_or(0));
+            let outcome = self.command(Command::Send { thread: thread.to_owned(), client_id, text: crate::limits::RESUME_TEXT.into(), context: Vec::new(), workspace: None });
+            self.absorb(outcome);
+        }
+    }
+
     /// Summaries of loaded chats, for merging into the stored list.
     pub fn summaries(&self) -> Vec<ThreadSummary> {
         self.threads.values().filter(|t| !t.record.messages.is_empty()).map(ThreadState::summary).collect()
     }
 }
 
-const COMPACTING: &str = "Wait for the context compaction to finish; your message will send after it.";
 
 /// `turnsBefore`: the turns a rewind keeps, those before `turn` (all of them
 /// for a message that never started one).
@@ -1466,5 +2244,15 @@ pub fn compaction_title(status: ActivityStatus, before: Option<i64>, after: Opti
     }
 }
 
+mod delegation;
+mod idle;
+pub use idle::{CLAUDE_FALLBACK_CACHE_MS, CODEX_CACHE_MS, IDLE_LEAD_MS};
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_idle;
+#[cfg(test)]
+mod tests_limits;
+#[cfg(test)]
+mod tests_delegation;

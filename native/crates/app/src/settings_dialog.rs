@@ -94,7 +94,7 @@ impl Category {
             Category::Notifications => "Due tasks and reminders from your notes.",
             Category::Tasks => "The completion log, and syncing tasks with Macklin Life.",
             Category::Pomodoro => "Focus sessions, breaks and the focus log.",
-            Category::Chat => "The model new chats start on, and when Claude compacts a long conversation.",
+            Category::Chat => "The model and permissions new chats start with, and when Claude compacts a long conversation.",
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
             Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
@@ -153,6 +153,8 @@ pub enum Control {
     /// Chat's model for new chats (`crate::chat::model_picker::new_chat_choices`):
     /// a select whose models come from the providers.
     ChatModel,
+    /// Chat's permissions for new chats (`crate::chat::model_picker::new_chat_mode`).
+    ChatMode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -227,6 +229,32 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
         description: "The model a new chat starts on. Automatic uses the model you last chose or sent with, and Claude’s default before that.".into(),
         control: Control::ChatModel,
     });
+    rows.push(Row {
+        id: "chatNewChatMode",
+        category: Chat,
+        title: "Permissions for new chats",
+        description: "What a new chat may do without asking. A chat’s own permissions can still be changed in its settings menu.".into(),
+        control: Control::ChatMode,
+    });
+    rows.push(toggle("chatNotify", Chat, "chatNotify", "Tell me when a chat needs me", "A notification and the chime when a reply finishes or fails, or the agent waits for you, while that chat isn't on screen. They follow the Notifications settings.", settings));
+    // `chatGeneratedTitles` (the chat runtime reads it when a new chat's first message is sent).
+    rows.push(toggle("chatGeneratedTitles", Chat, "chatGeneratedTitles", "Name new chats for me", "The chat's agent writes a short title from your first message, with its small model, while it replies. The title also names the conversation note. Off, a chat is named by the start of its first message.", settings));
+    // `chatResponseStreaming` (`chat::pane`, T3 Code's `responseStreamingMode`).
+    rows.push(Row {
+        id: "chatResponseStreaming",
+        category: Chat,
+        title: "While a reply is written",
+        description: match settings.chat_response_streaming {
+            note_model::settings::ResponseStreaming::Paragraph => "Each paragraph, list item or code block appears as soon as it is complete.",
+            note_model::settings::ResponseStreaming::Turn => "The reply appears once the agent finishes its turn.",
+        }
+        .into(),
+        control: Control::Select {
+            key: "chatResponseStreaming",
+            options: vec![("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")],
+            current: settings.chat_response_streaming.id(),
+        },
+    });
     // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
     rows.push(Row {
         id: "chatAutoCompact",
@@ -255,6 +283,18 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
                 1_000_000 => "1000000",
                 _ => "0",
             },
+        },
+    });
+    // `chatIdleCompaction` (`crate::chat::idle_compact`, T3 Code's `idleCompaction`).
+    rows.push(Row {
+        id: "chatIdleCompaction",
+        category: Chat,
+        title: "Compact idle chats",
+        description: "A chat over 200k tokens left idle loses its prompt cache (after an hour with Claude, about half an hour with Codex), and your next message then reads it all again at full price. When you return, that message compacts first; a choice beside Send keeps the full history instead. Before the cache expires also compacts it by itself, quietly, just before then.".into(),
+        control: Control::Select {
+            key: "chatIdleCompaction",
+            options: vec![("onReturn", "When you return"), ("beforeCacheExpires", "Before the cache expires (beta)"), ("off", "Never")],
+            current: crate::chat::idle_compact::mode_of(settings.chat_idle_compaction).id(),
         },
     });
     // `unloadTabsAfter` (`crate::workspace::lifecycle`).
@@ -723,6 +763,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "theme") => settings.theme.id() == *id,
             (SettingValue::Id(id), "fontFamily") => settings.font_family.id() == *id,
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
+            (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,
         };
@@ -835,6 +876,20 @@ impl SettingsDialog {
                 let items = choices.iter().map(|(choice, label)| (SharedString::from(label.clone()), *choice == current)).collect();
                 self.select("chatNewChatModel", label.into(), items, move |ix, _, cx| {
                     crate::chat::model_picker::set_new_chat_setting(choices[ix].0.clone());
+                    entity.update(cx, |this, cx| {
+                        this.error = None;
+                        this.saved = true;
+                        cx.notify();
+                    });
+                })
+            }
+            Control::ChatMode => {
+                let current = crate::chat::model_picker::new_chat_mode();
+                let modes = chat_model::RuntimeMode::ALL;
+                let entity = cx.entity();
+                let items = modes.iter().map(|mode| (SharedString::from(mode.label()), *mode == current)).collect();
+                self.select("chatNewChatMode", current.label().into(), items, move |ix, _, cx| {
+                    crate::chat::model_picker::set_new_chat_mode(modes[ix]);
                     entity.update(cx, |this, cx| {
                         this.error = None;
                         this.saved = true;

@@ -1,0 +1,169 @@
+//! The toolbars on a reply's code blocks and tables (T3 Code's
+//! `MarkdownCodeBlock` and `MarkdownTable`, read at 125b619; behaviour
+//! only): built from `crates/ui` buttons, menus and tooltips, flat, over the
+//! block's top right while it is hovered (`chat::markdown` draws and places
+//! them; see `markdown_actions.rs`).
+//!
+//! - Code: Wrap (a toggle; lines wrap by default, as before) and Copy (the
+//!   code, a check for 1.2 s).
+//! - Tables: Copy, with a menu: Copy as Markdown, Copy as CSV.
+//!
+//! "Run in terminal" is left out: the chat's terminals belong to the agent
+//! (`app_tools`), and running a reply's shell block needs its own confirm
+//! and target-terminal design.
+
+use super::*;
+use crate::chat::markdown::{ActionBlock, ActionKind, BlockActions, ToolbarState};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use std::rc::Weak;
+
+/// How long Copy shows its check (T3's 1.2 s).
+const COPIED_FOR: Duration = Duration::from_millis(1200);
+
+/// What a copy button copies.
+#[derive(Clone, Copy)]
+enum Copy {
+    Code,
+    Markdown,
+    Csv,
+}
+
+impl ChatPane {
+    /// A reply's block actions: its toolbars, and drawing it again when
+    /// they change.
+    pub(super) fn reply_actions(&self, message: &str, doc: &Rc<RefCell<MessageDoc>>, cx: &mut Context<Self>) -> Rc<BlockActions> {
+        let pane = cx.entity().downgrade();
+        let id: SharedString = message.to_owned().into();
+        let weak = Rc::downgrade(doc);
+        let changed = {
+            let (pane, id) = (pane.clone(), id.clone());
+            Box::new(move |_: &mut Window, cx: &mut App| {
+                let _ = pane.update(cx, |this, cx| {
+                    this.repaint_reply(&id);
+                    cx.notify();
+                });
+            })
+        };
+        let toolbar = Box::new(move |block: &ActionBlock, state: ToolbarState, _: &mut Window, cx: &mut App| -> AnyElement { toolbar(&pane, &id, &weak, block, state, cx) });
+        Rc::new(BlockActions { toolbar, changed })
+    }
+
+    /// Draws a reply's rows again (its block toolbars or a block's wrap changed).
+    fn repaint_reply(&self, message: &str) {
+        let is = |row: &Row| matches!(row, Row::Assistant(id, _) if id == message);
+        if let Some(first) = self.rows.iter().position(is) {
+            let count = self.rows[first..].iter().take_while(|r| is(r)).count();
+            self.list.remeasure_items(first..first + count);
+        }
+    }
+
+    fn copy_block(&mut self, message: SharedString, doc: Rc<RefCell<MessageDoc>>, from: u32, what: Copy, cx: &mut Context<Self>) {
+        let text = {
+            let doc = doc.borrow();
+            match what {
+                Copy::Code => doc.code_text(from),
+                Copy::Markdown => doc.table_markdown(from),
+                Copy::Csv => doc.table_csv(from),
+            }
+        };
+        let Some(text) = text else { return };
+        crate::app_clipboard::write_text(text, cx);
+        doc.borrow_mut().set_copied(Some(from));
+        self.repaint_reply(&message);
+        cx.notify();
+        let weak = Rc::downgrade(&doc);
+        cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(doc) = weak.upgrade()
+                    && doc.borrow().copied_block() == Some(from)
+                {
+                    doc.borrow_mut().set_copied(None);
+                    this.repaint_reply(&message);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn toggle_block_wrap(&mut self, message: &str, doc: &Rc<RefCell<MessageDoc>>, from: u32, cx: &mut Context<Self>) {
+        doc.borrow_mut().toggle_wrap(from);
+        self.repaint_reply(message);
+        cx.notify();
+    }
+}
+
+fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCell<MessageDoc>>, block: &ActionBlock, state: ToolbarState, cx: &mut App) -> AnyElement {
+    let pal = *::ui::colors(cx);
+    let from = block.from;
+    let key = |name: &str| SharedString::from(format!("chat-{name}-{message}-{from}"));
+    let copy = |what: Copy| {
+        let (pane, message, doc) = (pane.clone(), message.clone(), doc.clone());
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            let Some(doc) = doc.upgrade() else { return };
+            let message = message.clone();
+            let _ = pane.update(cx, |this, cx| this.copy_block(message, doc, from, what, cx));
+        }
+    };
+    let copy_icon = if state.copied { "check" } else { "copy" };
+    let bar = div()
+        .id(key("block-tools"))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(px(6.))
+        .bg(pal.background)
+        .border_1()
+        .border_color(pal.border)
+        // A press here never starts a selection in the reply.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .cursor_default();
+    match block.kind {
+        ActionKind::Code => {
+            let wrap = {
+                let (pane, message, doc) = (pane.clone(), message.clone(), doc.clone());
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let Some(doc) = doc.upgrade() else { return };
+                    let _ = pane.update(cx, |this, cx| this.toggle_block_wrap(&message, &doc, from, cx));
+                }
+            };
+            bar.child(
+                ::ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap),
+            )
+            .child(::ui::Button::new(key("code-copy")).icon(copy_icon).ghost().xsmall().tooltip(if state.copied { "Copied" } else { "Copy code" }).on_click(copy(Copy::Code)))
+            .into_any_element()
+        }
+        ActionKind::Table => {
+            let (markdown, csv) = (copy(Copy::Markdown), copy(Copy::Csv));
+            let held = {
+                let (pane, message, doc) = (pane.clone(), message.clone(), doc.clone());
+                move |open: &bool, _: &mut Window, cx: &mut App| {
+                    let Some(doc) = doc.upgrade() else { return };
+                    doc.borrow_mut().set_held(open.then_some(from));
+                    let _ = pane.update(cx, |this, cx| {
+                        this.repaint_reply(&message);
+                        cx.notify();
+                    });
+                }
+            };
+            let markdown = Rc::new(markdown);
+            let csv = Rc::new(csv);
+            bar.child(
+                ::ui::Button::new(key("table-copy"))
+                    .icon(copy_icon)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(if state.copied { "Copied" } else { "Copy table" })
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                        let (markdown, csv) = (markdown.clone(), csv.clone());
+                        menu.item(PopupMenuItem::new("Copy as Markdown").icon(::ui::menu::icon("file-text")).on_click(move |event, window, cx| markdown(event, window, cx)))
+                            .item(PopupMenuItem::new("Copy as CSV").icon(::ui::menu::icon("sheet")).on_click(move |event, window, cx| csv(event, window, cx)))
+                    })
+                    .on_open_change(held),
+            )
+            .into_any_element()
+        }
+    }
+}

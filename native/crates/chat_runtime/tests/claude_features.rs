@@ -26,11 +26,16 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     std::fs::create_dir_all(&vault).unwrap();
     use_fakes(&root);
     let log = root.join("claude.jsonl");
+    for (name, header) in [("brain", "description: Works with the vault's notes"), ("dataviz", "description: Charts and graphs\ndisable-model-invocation: true")] {
+        let folder = root.join("cli-config/claude/skills").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), format!("---\n{header}\n---\n")).unwrap();
+    }
     let mut service = ChatService::open(&vault, &root.join("support"), Arc::new(|| {})).unwrap();
     service.probe();
     wait(&mut service, "the probe", |s| s.claude.state != ProviderState::Checking);
     let skills: Vec<&str> = service.claude.skills.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(skills, ["brain", "dataviz"], "skills from reload_skills");
+    assert_eq!(skills, ["brain", "dataviz"], "skills from SKILL.md folders, user-only ones too");
     claude_chat(&mut service, CHAT);
 
     // A `$skill` reaches Claude as `/skill …` starting the last text block.

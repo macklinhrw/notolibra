@@ -181,6 +181,17 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
             by_turn.entry(turn).or_default().push(index);
         }
     }
+    // Messages you steered each turn with, in time order (by item index).
+    let mut steers: FxMap<&str, Vec<usize>> = FxMap::default();
+    for (index, item) in items.iter().enumerate() {
+        if let Item::Message(m) = item
+            && m.role == Role::User
+            && m.steer == Some(true)
+            && let Some(turn) = m.turn_id.as_deref()
+        {
+            steers.entry(turn).or_default().push(index);
+        }
+    }
     let empty = Vec::new();
     for (index, turn) in record.turns.iter().enumerate() {
         if turn.state == TurnState::Running || (live && index + 1 == record.turns.len()) {
@@ -198,32 +209,64 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         let end = terminal.unwrap_or(group.len());
         // One ordinary step after the answer joins the fold; more, or a failure, stay below it.
         let trailing: Vec<usize> = (0..group.len()).filter(|&i| i > end && !group[i].reasoning()).collect();
-        let mut fold: Vec<usize> = Vec::new();
-        for (i, item) in group.iter().enumerate() {
+        let folded = |i: usize| {
+            let item = group[i];
             if Some(i) == terminal || item.activity().is_some_and(|a| a.kind == ActivityKind::Error) || item.compaction() {
-                continue;
+                return false;
             }
-            if i < end || item.reasoning() || (trailing.len() == 1 && trailing[0] == i && !item.failed()) {
-                fold.push(i);
+            i < end || item.reasoning() || (trailing.len() == 1 && trailing[0] == i && !item.failed())
+        };
+        // A steer splits the turn (T3): the work before it folds behind
+        // "Worked for" (the whole turn's time); the work after each steer
+        // folds behind its own "Continued for", below the steer, so the
+        // message stays where it was sent.
+        let turn_steers = steers.get(turn.id.as_str()).unwrap_or(&empty);
+        let mut starts: Vec<(usize, Option<usize>)> = vec![(0, None)];
+        for &steer in turn_steers {
+            let start = indices.iter().position(|&i| i > steer).unwrap_or(group.len());
+            // Back-to-back steers split once, after the last of them.
+            if starts.last().is_some_and(|(at, s)| *at == start && s.is_some()) {
+                starts.pop();
             }
-        }
-        // Thinking or a compaction alone isn't worth a fold: it would hide nothing else.
-        if !fold.iter().any(|&i| !group[i].reasoning() && !group[i].notice()) {
-            continue;
+            starts.push((start, Some(steer)));
         }
         let last = group.last().expect("a fold has items");
         let ended = turn.completed_at.unwrap_or_else(|| last.activity().map(|a| a.updated_at).unwrap_or_else(|| last.at()));
-        let duration = format_duration(ended - turn.started_at);
-        let open = expanded.contains(&turn.id);
-        let label = if turn.state == TurnState::Interrupted { format!("You stopped after {duration}") } else { format!("Worked for {duration}") };
-        folds[indices[fold[0]]] = Some(Entry::Fold { turn: turn.id.clone(), label, expanded: open });
-        if !open {
-            for &i in &fold {
-                hidden[indices[i]] = true;
+        for (segment, &(start, steer)) in starts.iter().enumerate() {
+            let stop = starts.get(segment + 1).map(|(at, _)| *at).unwrap_or(group.len());
+            let fold: Vec<usize> = (start..stop).filter(|&i| folded(i)).collect();
+            // Thinking or a compaction alone isn't worth a fold: it would hide nothing else.
+            if !fold.iter().any(|&i| !group[i].reasoning() && !group[i].notice()) {
+                continue;
+            }
+            let (key, label) = match steer {
+                None => {
+                    let duration = format_duration(ended - turn.started_at);
+                    let label = if turn.state == TurnState::Interrupted { format!("You stopped after {duration}") } else { format!("Worked for {duration}") };
+                    (turn.id.clone(), label)
+                }
+                Some(steer) => {
+                    let id = match items[steer] {
+                        Item::Message(m) => m.id.as_str(),
+                        Item::Activity(a) => a.id.as_str(),
+                    };
+                    let segment_end = (start..stop).map(|i| group[i].activity().map(|a| a.updated_at).unwrap_or_else(|| group[i].at())).max().unwrap_or(items[steer].at());
+                    (format!("{}:steer:{id}", turn.id), format!("Continued for {}", format_duration(segment_end - items[steer].at())))
+                }
+            };
+            let open = expanded.contains(&key);
+            folds[indices[fold[0]]] = Some(Entry::Fold { turn: key, label, expanded: open });
+            if !open {
+                for &i in &fold {
+                    hidden[indices[i]] = true;
+                }
             }
         }
     }
-    let last_user = if live { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
+    // A compaction running owns the Working row ("Compacting for 12s") at the
+    // end, and its divider shows once it ends (T3 0345e852e, 3ef161007).
+    let compacting = live && record.running_turn().is_some_and(ChatTurn::is_compaction);
+    let last_user = if live && !compacting { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
     // Each finished turn's changed files follow its answer (its last reply), or its last step when it has none.
     let mut changes: Vec<Option<Entry>> = vec![None; items.len()];
     for turn in &record.turns {
@@ -245,7 +288,7 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         }
     }
     let mut entries: Vec<Entry> = Vec::new();
-    if live && last_user.is_none() {
+    if live && last_user.is_none() && !compacting {
         entries.push(Entry::Working);
     }
     for (index, item) in items.iter().enumerate() {
@@ -255,6 +298,7 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         if !hidden[index] {
             match item {
                 Item::Message(m) => entries.push(Entry::Message(m.id.clone())),
+                Item::Activity(a) if a.kind == ActivityKind::Compaction && compacting && a.status == ActivityStatus::Running => {}
                 Item::Activity(a) if a.kind == ActivityKind::Compaction => entries.push(Entry::Compaction(a.id.clone())),
                 Item::Activity(a) => match entries.last_mut() {
                     Some(Entry::Work(ids)) => ids.push(a.id.clone()),
@@ -268,6 +312,9 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         if Some(index) == last_user {
             entries.push(Entry::Working);
         }
+    }
+    if compacting {
+        entries.push(Entry::Working);
     }
     entries
 }
@@ -287,6 +334,15 @@ pub fn display_command(command: &str) -> String {
         }
     }
     rest.to_owned()
+}
+
+/// A step's detail as one line for its row: its first line with text,
+/// trimmed, and `…` when more follows (a heredoc's script, a multi-line
+/// command). The row opens to show it whole.
+pub fn one_line(text: &str) -> String {
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or("").to_owned();
+    if lines.next().is_some() { format!("{first} …") } else { first }
 }
 
 /// `relativePath`: a vault path for display and opening, vault-relative inside the vault.
@@ -340,7 +396,7 @@ mod tests {
     use std::sync::Arc;
 
     fn message(id: &str, role: Role, text: &str, created_at: Millis, turn: Option<&str>) -> Arc<ChatMessage> {
-        Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: turn.map(Into::into), streaming: None, steer: None, context: None, workspace: None, images: None })
+        Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: turn.map(Into::into), streaming: None, steer: None, context: None, workspace: None, images: None, files: None })
     }
 
     fn activity(id: &str, created_at: Millis) -> ChatActivity {
@@ -359,6 +415,7 @@ mod tests {
             paths: None,
             tokens_before: None,
             tokens_after: None,
+            site: None,
         }
     }
 
@@ -416,6 +473,19 @@ mod tests {
     }
 
     #[test]
+    fn a_steer_stays_where_it_was_sent_and_the_work_after_it_folds_below_it() {
+        let mut record = thread(vec![activity("a", 3_000), activity("b", 6_000)], TurnState::Completed, ThreadStatus::Idle);
+        let steer = Arc::new(ChatMessage { steer: Some(true), turn_id: Some("t".into()), ..(*message("s", Role::User, "Shorter", 5_000, None)).clone() });
+        record.messages.push(steer);
+        assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "fold:Continued for 4.0s", "r"]);
+        let open: HashSet<String> = ["t:steer:s".to_owned()].into();
+        assert_eq!(shape(&timeline_entries(&record, &open)), ["u", "fold:Worked for 2m 19s", "s", "fold:Continued for 4.0s (open)", "work:b", "r"]);
+        // Nothing worked on after the steer but the answer: no second fold.
+        record.activities.retain(|a| a.id != "b");
+        assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "r"]);
+    }
+
+    #[test]
     fn a_running_turn_stays_open_under_working() {
         assert_eq!(entries(&thread(vec![activity("a", 3_000)], TurnState::Running, ThreadStatus::Running)), ["u", "working", "c", "work:a", "r"]);
     }
@@ -465,6 +535,13 @@ mod tests {
             })),
         ];
         assert_eq!(entries(&record), ["u", "fold:Worked for 8ms", "a", "changes", "compaction"]);
+        // While it runs, one "Compacting for" row at the end stands in for its divider.
+        record.meta.status = ThreadStatus::Running;
+        record.turns[1].state = TurnState::Running;
+        record.turns[1].completed_at = None;
+        record.turns[1].kind = Some(TurnKind::CacheCompaction);
+        Arc::make_mut(&mut record.activities[1]).status = ActivityStatus::Running;
+        assert_eq!(entries(&record), ["u", "fold:Worked for 8ms", "a", "changes", "working"]);
     }
 
     /// A 1,000-turn chat (seven steps and two replies a turn), timed.
@@ -512,6 +589,9 @@ mod tests {
         assert_eq!(path_title("Read Garden and 2 more", &paths(&["Garden.md", "a.md", "b.md"])), "Read");
         assert_eq!(display_command("/bin/zsh -lc 'ls Ideas'"), "ls Ideas");
         assert_eq!(display_command("git status"), "git status");
+        let heredoc = "/bin/zsh -lc 'cd /tmp && cat > q.py <<EOF\nimport json\nprint(1)\nEOF'";
+        assert_eq!(one_line(&display_command(heredoc)), "cd /tmp && cat > q.py <<EOF …");
+        assert_eq!(one_line("\n  ls Ideas  \n"), "ls Ideas");
         assert_eq!(relative_path("/v", "/v/Ideas/Garden.md"), "Ideas/Garden.md");
         assert_eq!(relative_path("/v", "/elsewhere/x.md"), "/elsewhere/x.md");
         assert!(is_folder("Ideas") && is_folder("/v/Ideas/") && !is_folder("Ideas/Garden.md") && !is_folder("a.epub"));

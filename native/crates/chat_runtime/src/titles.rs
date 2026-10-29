@@ -1,0 +1,239 @@
+//! Generated chat titles (docs/native-chat.md, "Generated titles"): one
+//! short run of the chat's own provider through its local CLI login, after
+//! T3 Code's thread titles (`apps/server/src/textGeneration`, read at
+//! 125b619; behaviour only, nothing copied).
+//!
+//! - **Claude Code:** `claude -p` with a JSON schema for the answer, a small
+//!   model (`haiku`), no tools, no slash commands, no MCP servers, hooks
+//!   off and no saved session, in an empty folder of its own.
+//! - **Codex:** `codex exec --ephemeral` with a small model at low effort,
+//!   read-only, plugins, apps and the user's MCP servers off, the answer's
+//!   schema in a file and the last message written to another.
+//!
+//! The prompt goes in on stdin. A run that outlives its timeout is stopped
+//! (its whole process group) and reported as failed; the engine then keeps
+//! the provisional title.
+
+use crate::process::{Launch, login_path};
+use chat_model::{ProviderId, TitleRequest};
+use serde_json::Value;
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+/// Claude's small, fast model (an alias the CLI resolves to the current Haiku).
+pub const CLAUDE_TITLE_MODEL: &str = "haiku";
+/// Codex's small model for text generation (T3 Code's default) and its effort.
+pub const CODEX_TITLE_MODEL: &str = "gpt-6-luna";
+pub const CODEX_TITLE_EFFORT: &str = "low";
+
+const SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
+
+/// Runs the title request with `launch` (the provider's CLI); the model's
+/// answer, raw (the engine sanitises it).
+pub fn generate(launch: &Launch, request: &TitleRequest) -> Result<String, String> {
+    let folder = Scratch::new()?;
+    let limit = Duration::from_millis(request.timeout_ms);
+    match request.provider {
+        ProviderId::Claude => claude(launch, request, &folder.0, limit),
+        ProviderId::Codex => codex(launch, request, &folder.0, limit),
+    }
+}
+
+/// An empty folder for one run, removed after it.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Scratch, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!("notolibra-title-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make a folder for the title run: {e}"))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn claude(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) -> Result<String, String> {
+    let args = [
+        "-p",
+        "--output-format",
+        "json",
+        "--json-schema",
+        SCHEMA,
+        "--model",
+        CLAUDE_TITLE_MODEL,
+        "--tools",
+        "",
+        "--disable-slash-commands",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+        "--no-session-persistence",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ];
+    let env = [("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")];
+    let output = run(launch, &args, cwd, &env, &request.prompt, limit)?;
+    let stdout = output.stdout.trim();
+    let parsed: Option<Value> = serde_json::from_str(stdout).ok();
+    // One result object, or (with --verbose) every message with the result last.
+    let result = match &parsed {
+        Some(Value::Array(messages)) => messages.iter().rev().find(|m| m.get("type").and_then(Value::as_str) == Some("result")).cloned(),
+        Some(object) => Some(object.clone()),
+        None => None,
+    };
+    if !output.success || result.as_ref().is_some_and(|r| r.get("is_error") == Some(&Value::Bool(true))) {
+        let detail = result.as_ref().and_then(|r| r.get("result")).and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
+        return Err(format!("Claude Code could not write a title: {}", detail.unwrap_or_else(|| output.detail())));
+    }
+    let result = result.ok_or_else(|| "Claude Code answered in an unexpected format.".to_owned())?;
+    if let Some(title) = result.get("structured_output").and_then(|s| s.get("title")).and_then(Value::as_str) {
+        return Ok(title.to_owned());
+    }
+    result.get("result").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "Claude Code gave no title.".to_owned())
+}
+
+fn codex(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) -> Result<String, String> {
+    let started = Instant::now();
+    let schema = cwd.join("schema.json");
+    let answer = cwd.join("answer.json");
+    std::fs::write(&schema, SCHEMA).map_err(|e| e.to_string())?;
+    std::fs::write(&answer, "").map_err(|e| e.to_string())?;
+    // A user's MCP server could act on the prompt: those enabled are turned
+    // off by name (Codex merges `mcp_servers={}` rather than replacing it).
+    let servers = codex_mcp_servers(launch, cwd, Duration::from_secs(10).min(limit));
+    let off = (!servers.is_empty())
+        .then(|| format!("mcp_servers={{{}}}", servers.iter().map(|name| format!("{}={{enabled=false}}", serde_json::to_string(name).unwrap_or_default())).collect::<Vec<_>>().join(",")));
+    let effort = format!("model_reasoning_effort=\"{CODEX_TITLE_EFFORT}\"");
+    let mut args: Vec<&str> = vec!["exec", "--config", "features.plugins=false", "--config", "features.apps=false"];
+    if let Some(off) = &off {
+        args.extend(["--config", off.as_str()]);
+    }
+    let (schema_path, answer_path) = (schema.to_string_lossy().into_owned(), answer.to_string_lossy().into_owned());
+    args.extend([
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "--model",
+        CODEX_TITLE_MODEL,
+        "--config",
+        effort.as_str(),
+        "--output-schema",
+        schema_path.as_str(),
+        "--output-last-message",
+        answer_path.as_str(),
+    ]);
+    for image in &request.images {
+        args.extend(["--image", image.as_str()]);
+    }
+    args.push("-");
+    let output = run(launch, &args, cwd, &[], &request.prompt, limit.saturating_sub(started.elapsed()))?;
+    if !output.success {
+        return Err(format!("Codex could not write a title: {}", output.detail()));
+    }
+    let text = std::fs::read_to_string(&answer).map_err(|e| format!("Codex's answer could not be read: {e}"))?;
+    if text.trim().is_empty() {
+        return Err("Codex gave no title.".into());
+    }
+    Ok(text)
+}
+
+/// The MCP servers Codex would start, enabled ones only (`codex mcp list
+/// --json`); none when that fails or is slow.
+fn codex_mcp_servers(launch: &Launch, cwd: &Path, limit: Duration) -> Vec<String> {
+    let args = ["--config", "features.plugins=false", "--config", "features.apps=false", "mcp", "list", "--json"];
+    let Ok(output) = run(launch, &args, cwd, &[], "", limit) else { return Vec::new() };
+    if !output.success {
+        log::warn!("chat titles: `codex mcp list` failed; the title run keeps Codex's MCP servers");
+        return Vec::new();
+    }
+    let Ok(Value::Array(servers)) = serde_json::from_str::<Value>(output.stdout.trim()) else { return Vec::new() };
+    servers.iter().filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true)).filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned)).collect()
+}
+
+struct Output {
+    success: bool,
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl Output {
+    fn detail(&self) -> String {
+        let text = if self.stderr.trim().is_empty() { self.stdout.trim() } else { self.stderr.trim() };
+        // The last lines say what went wrong.
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let tail = lines[lines.len().saturating_sub(3)..].join(" ");
+        if tail.is_empty() { format!("it stopped with code {}", self.code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())) } else { tail.chars().take(400).collect() }
+    }
+}
+
+/// Runs `launch args` in `cwd` in its own process group with `input` on
+/// stdin; stops the group after `limit`.
+fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: &str, limit: Duration) -> Result<Output, String> {
+    let mut command = Command::new(&launch.program);
+    command
+        .args(&launch.args)
+        .args(args)
+        .current_dir(cwd)
+        .env("PATH", login_path())
+        .env_remove("ELECTRON_RUN_AS_NODE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let mut child = command.spawn().map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    let pid = child.id() as i32;
+    let mut stdin = child.stdin.take();
+    let input = input.to_owned();
+    let writer = std::thread::spawn(move || {
+        if let Some(stdin) = stdin.as_mut() {
+            let _ = stdin.write_all(input.as_bytes());
+        }
+        // Dropping stdin closes it: the CLI reads to its end.
+    });
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_string(&mut text);
+            }
+            text
+        })
+    };
+    let stdout = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                unsafe { libc::kill(-pid, libc::SIGTERM) };
+                let grace = Instant::now();
+                while grace.elapsed() < Duration::from_secs(1) && matches!(child.try_wait(), Ok(None)) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+                let _ = child.wait();
+                let _ = writer.join();
+                return Err(format!("The title run took longer than {} s and was stopped.", limit.as_secs()));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    let _ = writer.join();
+    Ok(Output { success: status.success(), code: status.code(), stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+}

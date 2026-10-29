@@ -37,7 +37,7 @@ fn journal_replays_over_the_snapshot_and_stops_at_a_torn_line() {
     let store = ThreadStore::open(&root, "/vault").unwrap();
     let mut record: ThreadRecord = serde_json::from_value(electron_thread("t1", "/vault")).unwrap();
     store.snapshot(&record).unwrap();
-    let message = ChatMessage { id: "assistant:m3".into(), role: Role::Assistant, text: "Str".into(), created_at: 5, turn_id: Some("turn-2".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None };
+    let message = ChatMessage { id: "assistant:m3".into(), role: Role::Assistant, text: "Str".into(), created_at: 5, turn_id: Some("turn-2".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None, files: None };
     let entries = vec![JournalEntry::Message { message: message.clone() }, JournalEntry::Append { id: "assistant:m3".into(), text: "eam".into() }];
     store.append("t1", &entries, true).unwrap();
     for entry in &entries {
@@ -169,7 +169,7 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     record.meta.note = Some(note.clone());
 
     // The next turn appends.
-    let later = ChatMessage { id: "u2".into(), role: Role::User, text: "And then?".into(), created_at: note.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None };
+    let later = ChatMessage { id: "u2".into(), role: Role::User, text: "And then?".into(), created_at: note.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
     record.messages.push(Arc::new(later));
     let next = notes::write_note(&vault_dir, &record, &settings).unwrap();
     let appended = fs::read_to_string(vault_dir.join(&next.path)).unwrap();
@@ -180,7 +180,7 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     fs::create_dir_all(vault_dir.join("Archive")).unwrap();
     let moved = format!("Archive/{}", next.path.rsplit('/').next().unwrap());
     fs::rename(vault_dir.join(&next.path), vault_dir.join(&moved)).unwrap();
-    let more = ChatMessage { id: "u3".into(), role: Role::User, text: "Third".into(), created_at: next.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None };
+    let more = ChatMessage { id: "u3".into(), role: Role::User, text: "Third".into(), created_at: next.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
     record.messages.push(Arc::new(more));
     let followed = notes::write_note(&vault_dir, &record, &settings).unwrap();
     assert_eq!(followed.path, moved);

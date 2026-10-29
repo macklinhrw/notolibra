@@ -5,14 +5,23 @@
 //!
 //! Keywords: RUN COMMAND asks command approval, WRITE FILE file-change
 //! approval, USE APP MCP consent the way Computer Use does, ASK ME a
-//! question; SLOW streams until interrupted or steered; FAIL fails the turn;
-//! PAUSE waits 1.5 s; READ FILES reads two notes; THREAD TURNS lists what
+//! question; `TOOL name {json}` calls an app tool and quotes its reply;
+//! SLOW streams until interrupted or steered; BLOCKS streams a paragraph,
+//! a list and a long paragraph word by word; FAIL fails the turn;
+//! PAUSE waits 1.5 s; READ FILES reads two notes; SPAWN AGENT starts a
+//! collab subagent (`collabAgentToolCall` spawnAgent) whose own thread runs
+//! a turn and reports back; THREAD TURNS lists what
 //! the thread remembers. New here: `SPEED=<tokens/s>` streams a long
 //! Markdown reply (`WORDS=<n>`, default 5,000) for the performance checks.
+//! `CONTEXT=<tokens>` reports that much context after the turn;
+//! `thread/compact/start` compacts (`FAKE_CODEX_COMPACT_MS`), stopped by
+//! `turn/interrupt`.
 //!
 //! `thread/revert` and `thread/fork` change what THREAD TURNS remembers;
 //! with `FAKE_CODEX_HOME` set, thread histories are kept there so another
 //! process (a forked chat's) can resume or fork them.
+//!
+//! `exec` answers a title run (generated chat titles; see [`exec`]).
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -82,7 +91,8 @@ impl Fake {
     fn log(&self, entry: Value) {
         if let Ok(path) = std::env::var("FAKE_CODEX_LOG") {
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                let _ = writeln!(file, "{entry}");
+                // One write per line: chats run their own fake at once.
+                let _ = file.write_all(format!("{entry}\n").as_bytes());
             }
         }
     }
@@ -139,6 +149,22 @@ impl Fake {
         if prompt.contains("FAIL") {
             return self.done(&thread, &turn, "failed");
         }
+        // Usage limits as codex-cli 0.164.0 reports them (`account/rateLimits/updated`,
+        // `ErrorNotification` with `codexErrorInfo`): `LIMITWARN` nears the 5-hour
+        // limit; `LIMITHIT=<s>` reaches it, resetting in s seconds.
+        let epoch = now_ms() / 1000;
+        let window = |used: u64, resets: u64| json!({ "usedPercent": used, "windowDurationMins": 300, "resetsAt": resets });
+        let weekly = json!({ "usedPercent": 22, "windowDurationMins": 10080, "resetsAt": epoch + 400_000 });
+        if prompt.contains("LIMITWARN") {
+            self.notify("account/rateLimits/updated", json!({ "rateLimits": { "limitId": "codex", "limitName": null, "normalModelSlug": null, "primary": window(86, epoch + 7200), "secondary": weekly, "credits": null, "individualLimit": null, "spendControlReached": null, "planType": "plus", "rateLimitReachedType": null } }));
+        }
+        if let Some(seconds) = keyword_number(&prompt, "LIMITHIT=") {
+            self.notify("account/rateLimits/updated", json!({ "rateLimits": { "limitId": "codex", "limitName": null, "normalModelSlug": null, "primary": window(100, epoch + seconds), "secondary": weekly, "credits": null, "individualLimit": null, "spendControlReached": null, "planType": "plus", "rateLimitReachedType": "primary" } }));
+            let error = json!({ "message": "You've hit your usage limit. Try again later.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null, "misalignment": null });
+            self.notify("error", json!({ "error": error, "willRetry": false, "threadId": thread, "turnId": turn }));
+            self.state.lock().unwrap().active = None;
+            return self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }));
+        }
         if prompt.contains("PAUSE") {
             sleep(1500);
         }
@@ -189,6 +215,44 @@ impl Fake {
             done["exitCode"] = json!(0);
             self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": done }));
         }
+        if prompt.contains("SPAWN AGENT") {
+            let child = format!("agent-{turn}");
+            let call = format!("collab-{turn}");
+            let spawn = |status: &str, states: Value| json!({ "type": "collabAgentToolCall", "id": call, "tool": "spawnAgent", "status": status, "senderThreadId": thread,
+                "receiverThreadIds": [child], "prompt": "Check the garden notes for broken links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": states });
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": spawn("inProgress", json!({ child.clone(): { "status": "pendingInit", "message": null } })) }));
+            self.notify("thread/started", json!({ "thread": { "id": child, "parentThreadId": thread, "agentNickname": "Darwin", "agentRole": "explorer", "preview": "", "ephemeral": false } }));
+            let child_turn = format!("{child}-t1");
+            self.notify("turn/started", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }));
+            self.agent(&child, &child_turn, &format!("msg-{child}-1"), "Checking the garden notes for broken links.", 8);
+            let read = json!({ "type": "commandExecution", "id": format!("read-{child}"), "command": "/bin/zsh -lc 'cat Ideas/Garden.md'", "cwd": "/vault", "status": "completed",
+                "commandActions": [{ "type": "read", "command": "cat Ideas/Garden.md", "name": "Garden.md", "path": "Ideas/Garden.md" }], "aggregatedOutput": "# Garden\n", "exitCode": 0 });
+            self.notify("item/completed", json!({ "threadId": child, "turnId": child_turn, "item": read }));
+            sleep(1500);
+            self.agent(&child, &child_turn, &format!("msg-{child}-2"), "No broken links in Garden.md.", 8);
+            self.notify("turn/completed", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }));
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": spawn("completed", json!({ child.clone(): { "status": "completed", "message": "No broken links in Garden.md." } })) }));
+            self.agent(&thread, &turn, &format!("msg-{turn}-spawn"), "Darwin found no broken links.", 8);
+        }
+        // `REPLY WITH <text>` replies with the rest of that line, as given.
+        if let Some(at) = prompt.find("REPLY WITH ") {
+            let text = prompt[at + "REPLY WITH ".len()..].lines().next().unwrap_or("").to_owned();
+            self.agent(&thread, &turn, &format!("msg-{turn}-reply"), &text, 8);
+        }
+        // `TOOL name {"json":"args"}` calls an app tool and quotes its reply.
+        for (tool, args) in tool_calls(&prompt) {
+            let item = json!({ "type": "dynamicToolCall", "id": format!("tool-{turn}-{tool}"), "namespace": "second_brain", "tool": tool, "arguments": args, "status": "inProgress", "contentItems": null, "success": null });
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item }));
+            let result = self.request("item/tool/call", json!({ "threadId": thread, "turnId": turn, "callId": item["id"], "namespace": "second_brain", "tool": tool, "arguments": args }));
+            let success = result["success"] == json!(true);
+            let mut done = item.clone();
+            done["status"] = json!(if success { "completed" } else { "failed" });
+            done["contentItems"] = result["contentItems"].clone();
+            done["success"] = json!(success);
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": done }));
+            self.log(json!({ "method": "tool-result", "tool": tool, "result": result }));
+            self.agent(&thread, &turn, &format!("msg-{turn}-{tool}"), &format!("Tool {tool} {}.", if success { "answered" } else { "failed" }), 8);
+        }
         if prompt.contains("ASK ME") {
             let answer = self.request("item/tool/requestUserInput", json!({ "threadId": thread, "turnId": turn, "itemId": format!("ask-{turn}"), "isBlocking": true, "questions": [
                 { "id": "tone", "header": "Tone", "question": "Which tone should the summary take?", "isOther": true, "isSecret": false, "options": [{ "label": "Formal", "description": "For sharing" }, { "label": "Casual", "description": "For yourself" }] }] }));
@@ -229,6 +293,12 @@ impl Fake {
             let persist = answer["_meta"]["persist"].as_str().map(|p| format!(" {p}")).unwrap_or_default();
             self.agent(&thread, &turn, &format!("msg-{turn}-app"), &format!("App answer: {}{persist}.", answer["action"].as_str().unwrap_or("none")), 8);
         }
+        if prompt.contains("BLOCKS") {
+            // A paragraph, a tight list and a long paragraph, word by word.
+            let text = format!("Intro paragraph one.\n\n- item one\n- item two\n\nA final paragraph {}ends here.", "that streams slowly ".repeat(12));
+            self.agent(&thread, &turn, &format!("msg-{turn}-blocks"), &text, 40);
+            return self.done(&thread, &turn, "completed");
+        }
         if prompt.contains("SLOW") {
             for _ in 0..400 {
                 let (interrupted, steered) = self.active_flags();
@@ -249,6 +319,10 @@ impl Fake {
         let tokens = {
             let mut state = self.state.lock().unwrap();
             state.tokens += 12000 + full.len() as i64;
+            // `CONTEXT=<tokens>`: the context in use after this turn.
+            if let Some(context) = keyword_number(&full, "CONTEXT=") {
+                state.tokens = context as i64;
+            }
             state.tokens
         };
         self.notify("thread/tokenUsage/updated", json!({ "threadId": thread, "turnId": turn, "tokenUsage": { "total": { "totalTokens": tokens * 2 }, "last": { "totalTokens": tokens }, "modelContextWindow": 200000 } }));
@@ -256,15 +330,43 @@ impl Fake {
     }
 
     fn compaction(&self, thread: String, turn: String) {
+        self.state.lock().unwrap().active = Some(Active { thread: thread.clone(), turn: turn.clone(), ..Default::default() });
         self.notify("turn/started", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }));
         let item = json!({ "type": "contextCompaction", "id": format!("compact-{turn}") });
         self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item }));
-        sleep(std::env::var("FAKE_CODEX_COMPACT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(40));
+        // `turn/interrupt` stops it (a message sent past it).
+        let mut left: u64 = std::env::var("FAKE_CODEX_COMPACT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        while left > 0 && !self.active_flags().0 {
+            sleep(left.min(20));
+            left = left.saturating_sub(20);
+        }
+        if self.active_flags().0 {
+            return self.done(&thread, &turn, "interrupted");
+        }
+        self.state.lock().unwrap().active = None;
         self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": item }));
         self.state.lock().unwrap().tokens = 3000;
         self.notify("thread/tokenUsage/updated", json!({ "threadId": thread, "turnId": turn, "tokenUsage": { "total": { "totalTokens": 90000 }, "last": { "totalTokens": 3000 }, "modelContextWindow": 200000 } }));
         self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "completed", "error": null } }));
     }
+}
+
+/// `TOOL name {json}` calls in a prompt, in order.
+fn tool_calls(prompt: &str) -> Vec<(String, Value)> {
+    let mut calls = Vec::new();
+    let mut rest = prompt;
+    while let Some(at) = rest.find("TOOL ") {
+        rest = &rest[at + 5..];
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let after = &rest[name.len()..];
+        let Some(json) = after.strip_prefix(' ').filter(|j| j.starts_with('{')) else { continue };
+        if let Some(Ok(args)) = serde_json::Deserializer::from_str(json).into_iter::<Value>().next()
+            && !name.is_empty()
+        {
+            calls.push((name, args));
+        }
+    }
+    calls
 }
 
 fn keyword_number(prompt: &str, key: &str) -> Option<u64> {
@@ -305,7 +407,43 @@ fn long_reply(words: usize) -> String {
     out
 }
 
+/// `codex exec … --output-last-message <file> -` (a title run): the prompt
+/// from stdin, the answer `{"title": …}` with the prompt's last
+/// `TITLE[words]` written to the file. `TITLEDELAY` waits 3 s first and
+/// `TITLEBROKEN` fails. `codex mcp list --json` lists no servers.
+fn exec(args: &[String]) {
+    let mut prompt = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut prompt);
+    if let Ok(path) = std::env::var("FAKE_CODEX_LOG")
+        && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        let _ = file.write_all(format!("{}\n", json!({ "method": "exec", "args": args, "cwd": std::env::current_dir().ok(), "prompt": prompt })).as_bytes());
+    }
+    if prompt.contains("TITLEDELAY") {
+        std::thread::sleep(Duration::from_millis(3000));
+    }
+    if prompt.contains("TITLEBROKEN") {
+        eprintln!("ERROR: the model is unavailable");
+        std::process::exit(1);
+    }
+    let title = prompt.rmatch_indices("TITLE[").find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned())).unwrap_or_default();
+    let out = args.iter().position(|a| a == "--output-last-message" || a == "-o").and_then(|i| args.get(i + 1));
+    if let Some(out) = out {
+        let _ = std::fs::write(out, json!({ "title": title }).to_string());
+    }
+    println!("{}", json!({ "title": title }));
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("exec") {
+        exec(&args);
+        return;
+    }
+    if args.iter().any(|a| a == "mcp") {
+        println!("[]");
+        return;
+    }
     if std::env::args().nth(1).as_deref() != Some("app-server") {
         eprintln!("usage: fake-codex app-server");
         std::process::exit(2);
@@ -332,7 +470,8 @@ fn main() {
         let reply = |result: Value| fake.send(json!({ "id": id, "result": result }));
         let fail = |code: i64, message: String| fake.send(json!({ "id": id, "error": { "code": code, "message": message } }));
         match method.as_str() {
-            "initialize" => reply(json!({ "userAgent": "fake_codex/0.0.1 (test)", "codexHome": "/tmp", "platformFamily": "unix", "platformOs": "macos" })),
+            // `FAKE_CODEX_VERSION` stands in for a newer CLI (Auto needs 0.164.0).
+            "initialize" => reply(json!({ "userAgent": format!("fake_codex/{} (test)", std::env::var("FAKE_CODEX_VERSION").unwrap_or_else(|_| "0.0.1".into())), "codexHome": "/tmp", "platformFamily": "unix", "platformOs": "macos" })),
             "initialized" => {}
             "account/read" => reply(json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": false })),
             "model/list" => reply(json!({ "nextCursor": null, "data": [

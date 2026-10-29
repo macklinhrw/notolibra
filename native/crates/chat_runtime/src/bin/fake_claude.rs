@@ -11,11 +11,22 @@
 //! Keywords (those of `scripts/fake-claude-sdk.mjs`): RUN BASH asks to run
 //! a Bash command (not in bypassPermissions, like the CLI); RUN TWICE asks
 //! twice; ASK ME asks through AskUserQuestion; USE APP asks an MCP
-//! elicitation; READ FILE reads Welcome.md; EDIT NOTE asks to Edit
+//! elicitation; `TOOL name {json}` calls the host's app tool (permission,
+//! then `tools/call`); READ FILE reads Welcome.md; EDIT NOTE asks to Edit
 //! `Ideas/Videos.md` (after RUN BASH's command, if both) and writes it,
 //! adding lines with em dashes; FAIL fails the turn; SLOW
 //! streams until interrupted; THREAD TURNS lists the turns the session
-//! remembers; `/compact` compacts (120k → 8k tokens); `SPEED=<tokens/s>`
+//! remembers; SUBAGENT runs a Task subagent with its own conversation
+//! (`parent_tool_use_id`), its `task_started`, `task_progress` and
+//! `task_notification`; AWAY AGENT starts a background agent that reports
+//! progress and finishes 2.5 s after the reply; BACKGROUND starts a
+//! background command that finishes 2.5 s after the reply
+//! (`FAKE_CLAUDE_BACKGROUND_MS`; `background_tasks_changed`), after which
+//! Claude replies by itself, unless `stop_task` stops it first;
+//! `/compact` compacts (120k → 8k tokens; `FAKE_CLAUDE_COMPACT_MS`, stopped
+//! by an interrupt); `CONTEXT=<tokens>` makes the session report that much
+//! context until it compacts; responses write an hour-long prompt cache
+//! (`cache_creation`); `SPEED=<tokens/s>`
 //! streams a long reply (`WORDS=<n>`, default 5,000). A message with
 //! `priority: "next"` steers the running turn (SLOW ends with "Steered by
 //! …"), or runs as the next turn when none runs. A last text block starting
@@ -23,11 +34,16 @@
 //! `reload_skills` and `get_context_usage` answer from fixed data and the
 //! session's turns.
 //!
-//! Sessions are saved after each turn in `FAKE_CLAUDE_HOME` (unless
+//! Sessions are saved after each turn (a stopped one too, once it wrote an
+//! entry) in `FAKE_CLAUDE_HOME` (unless
 //! `--no-session-persistence`), so `--resume`, `--resume-session-at` and
 //! `--fork-session` work across processes; resuming one that isn't there
 //! fails as the CLI does ("No conversation found"). `FAKE_CLAUDE_REJECT=<flag>`
 //! makes it reject a flag; `FAKE_CLAUDE_VERSION` sets its version.
+//!
+//! With `--json-schema` it is a title run (generated chat titles): it reads
+//! the prompt from stdin and answers with the prompt's last `TITLE[words]`
+//! (`TITLEDELAY` waits 3 s first, `TITLEBROKEN` fails), logged as `title`.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -51,8 +67,11 @@ const VALUED: &[&str] = &[
     "--session-id",
     "--resume",
     "--resume-session-at",
+    "--json-schema",
+    "--tools",
+    "--add-dir",
 ];
-const SWITCHES: &[&str] = &["-p", "--print", "--verbose", "--include-partial-messages", "--allow-dangerously-skip-permissions", "--fork-session", "--no-session-persistence", "--strict-mcp-config"];
+const SWITCHES: &[&str] = &["-p", "--print", "--verbose", "--include-partial-messages", "--allow-dangerously-skip-permissions", "--fork-session", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"];
 
 #[derive(Clone, Debug, Default)]
 struct Options {
@@ -82,11 +101,17 @@ struct State {
     /// (first line of the prompt, uuid of the turn's last entry)
     turns: Vec<(String, String)>,
     last: String,
+    /// `last` when the running turn began: a stopped turn that moved it is saved.
+    turn_start: String,
     init_sent: bool,
     mcp: Option<(String, Vec<String>)>,
     /// A turn is running (a steer joins it rather than waiting).
     running: bool,
     steered: Option<String>,
+    /// Tasks `stop_task` stopped.
+    stopped: Vec<String>,
+    /// `CONTEXT=<tokens>`: the context `get_context_usage` reports until a compaction.
+    context: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -131,8 +156,32 @@ fn log(entry: Value) {
     if let Ok(path) = std::env::var("FAKE_CLAUDE_LOG")
         && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
     {
-        let _ = writeln!(file, "{entry}");
+        // One write per line: the reader and turn threads log at once.
+        let _ = file.write_all(format!("{entry}\n").as_bytes());
     }
+}
+
+/// `TOOL name {json}` calls in a prompt, in order.
+fn tool_calls(prompt: &str) -> Vec<(String, Value)> {
+    let mut calls = Vec::new();
+    let mut rest = prompt;
+    while let Some(at) = rest.find("TOOL ") {
+        rest = &rest[at + 5..];
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let after = &rest[name.len()..];
+        let Some(json) = after.strip_prefix(' ').filter(|j| j.starts_with('{')) else { continue };
+        if let Some(Ok(args)) = serde_json::Deserializer::from_str(json).into_iter::<Value>().next()
+            && !name.is_empty()
+        {
+            calls.push((name, args));
+        }
+    }
+    calls
+}
+
+/// How long background work runs (`FAKE_CLAUDE_BACKGROUND_MS`, 2.5 s).
+fn background_ms() -> u64 {
+    std::env::var("FAKE_CLAUDE_BACKGROUND_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500)
 }
 
 fn keyword_number(prompt: &str, key: &str) -> Option<u64> {
@@ -158,6 +207,14 @@ impl Fake {
         if kind == "assistant" || kind == "user" || message["subtype"] == "compact_boundary" {
             self.state.lock().unwrap().last = id;
         }
+        self.send(message);
+    }
+
+    /// A subagent's message: its parent is the Task call that launched it.
+    fn emit_child(&self, mut message: Value, parent: &str) {
+        message["session_id"] = json!(self.session);
+        message["parent_tool_use_id"] = json!(parent);
+        message["uuid"] = json!(uuid());
         self.send(message);
     }
 
@@ -214,7 +271,7 @@ impl Fake {
     fn result(&self, success: bool, reply: &str, errors: &[&str]) {
         let model = self.model();
         let window = if model.ends_with("[1m]") { 1_000_000 } else { 200_000 };
-        let usage = json!({ "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000 });
+        let usage = json!({ "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000, "cache_creation": { "ephemeral_1h_input_tokens": 120, "ephemeral_5m_input_tokens": 0 } });
         self.emit(json!({ "type": "result", "subtype": if success { "success" } else { "error_during_execution" }, "is_error": !success, "result": reply, "errors": errors,
             "usage": usage, "modelUsage": { model: { "contextWindow": window } } }));
     }
@@ -264,7 +321,7 @@ impl Fake {
             }
         }
         self.stream(json!({ "type": "content_block_stop", "index": index }));
-        self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }], "usage": { "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000 } } }));
+        self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }], "usage": { "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000, "cache_creation": { "ephemeral_1h_input_tokens": 120, "ephemeral_5m_input_tokens": 0 } } } }));
         sent
     }
 
@@ -285,13 +342,16 @@ impl Fake {
         };
         // Images as Claude takes them: base64 blocks, logged by type and size.
         let images: Vec<Value> = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "image").map(|b| json!({ "media_type": b["source"]["media_type"], "type": b["source"]["type"], "bytes": b["source"]["data"].as_str().map(str::len) })).collect()).unwrap_or_default();
-        log(json!({ "type": "message", "text": text.chars().take(400).collect::<String>(), "uuid": message["uuid"], "priority": message["priority"], "images": images, "model": self.model() }));
+        // PDFs as Claude takes them: document blocks, logged by type and size.
+        let documents: Vec<Value> = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "document").map(|b| json!({ "media_type": b["source"]["media_type"], "type": b["source"]["type"], "bytes": b["source"]["data"].as_str().map(str::len) })).collect()).unwrap_or_default();
+        log(json!({ "type": "message", "text": text.chars().take(400).collect::<String>(), "full": text, "uuid": message["uuid"], "priority": message["priority"], "images": images, "documents": documents, "model": self.model() }));
         // Keywords count in the user's own words, not in attached context.
         let prompt = text.split("\n\n<vault_context").next().unwrap_or("").to_owned();
         let first: String = prompt.lines().next().unwrap_or("").chars().take(120).collect();
         {
             let mut state = self.state.lock().unwrap();
             state.interrupted = false;
+            state.turn_start = state.last.clone();
             if !state.init_sent {
                 state.init_sent = true;
                 let mcp: Vec<Value> = state.mcp.iter().map(|(status, _)| json!({ "name": "second-brain", "status": status })).collect();
@@ -302,15 +362,45 @@ impl Fake {
         }
         if text.trim() == "/compact" {
             self.emit(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
-            sleep(std::env::var("FAKE_CLAUDE_COMPACT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60));
+            // Stops when interrupted, as the CLI does (a message sent past it).
+            let mut left: u64 = std::env::var("FAKE_CLAUDE_COMPACT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+            while left > 0 && !self.interrupted() {
+                sleep(left.min(25));
+                left = left.saturating_sub(25);
+            }
+            if self.interrupted() {
+                self.emit(json!({ "type": "system", "subtype": "status", "status": null }));
+                self.result(false, "", &["Request interrupted by user"]);
+                return;
+            }
+            self.state.lock().unwrap().context = None;
             self.emit(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 120000, "post_tokens": 8000 } }));
             self.emit(json!({ "type": "system", "subtype": "status", "status": null, "compact_result": "success" }));
             self.remember("/compact");
             self.result(true, "", &[]);
             return;
         }
+        if let Some(tokens) = keyword_number(&prompt, "CONTEXT=") {
+            self.state.lock().unwrap().context = Some(tokens as i64);
+        }
         if prompt.contains("FAIL") {
             self.result(false, "", &["The fake model failed on purpose."]);
+            return;
+        }
+        // Usage limits as Claude Code 2.1.311 reports them (`SDKRateLimitEvent`):
+        // `LIMITWARN` nears the 5-hour limit; `LIMITHIT=<s>` reaches it, resetting in s seconds.
+        let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if prompt.contains("LIMITWARN") {
+            self.emit(json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.86, "resetsAt": epoch + 7200, "surpassedThreshold": 0.8 }, "uuid": short() }));
+        } else {
+            self.emit(json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "allowed" }, "uuid": short() }));
+        }
+        if let Some(seconds) = keyword_number(&prompt, "LIMITHIT=") {
+            let info = json!({ "status": "rejected", "rateLimitType": "five_hour", "utilization": 1.0, "resetsAt": epoch + seconds, "overageStatus": "rejected", "isUsingOverage": false });
+            self.emit(json!({ "type": "rate_limit_event", "rate_limit_info": info, "uuid": short() }));
+            let text = json!({ "type": "text", "text": "You've hit your limit · resets soon" });
+            self.emit(json!({ "type": "assistant", "error": "rate_limit", "api_error_params": { "rate_limit_info": info }, "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [text] } }));
+            self.result(false, "You've hit your limit · resets soon", &[]);
             return;
         }
         let memory = if prompt.contains("THREAD TURNS") {
@@ -343,6 +433,25 @@ impl Fake {
                 "requested_schema": { "type": "object", "properties": {} } }));
             log(json!({ "type": "elicitation", "answer": answer }));
             reply.push_str(&format!(" App answer: {}.", answer["action"].as_str().unwrap_or("none")));
+        }
+        // `TOOL name {json}` calls the host's app tool as the CLI does: permission, then `tools/call`.
+        for (name, args) in tool_calls(&prompt) {
+            let full = format!("mcp__second-brain__{name}");
+            let tool = json!({ "type": "tool_use", "id": format!("toolu_{}", short()), "name": full, "input": args });
+            self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [tool] } }));
+            let permission = self.request(json!({ "subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tool["id"] }));
+            let allowed = permission["behavior"] == "allow";
+            let called = if allowed {
+                self.request(json!({ "subtype": "mcp_message", "server_name": "second-brain", "message": { "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": args } } }))
+            } else {
+                Value::Null
+            };
+            let result = &called["mcp_response"]["result"];
+            let text = result["content"][0]["text"].as_str().unwrap_or("").to_owned();
+            let failed = !allowed || result["isError"] == json!(true);
+            log(json!({ "type": "tool-result", "tool": name, "allowed": allowed, "text": text, "isError": failed }));
+            self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool["id"], "content": text, "is_error": failed }] } }));
+            reply.push_str(&format!(" Tool {name} {}.", if failed { "failed" } else { "answered" }));
         }
         if prompt.contains("READ FILE") {
             let tool = json!({ "type": "tool_use", "id": format!("toolu_{}", short()), "name": "Read", "input": { "file_path": format!("{}/Welcome.md", std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default()) } });
@@ -388,7 +497,7 @@ impl Fake {
                 }
                 let input = json!({ "command": format!("ls Ideas {round}"), "description": "List the Ideas folder" });
                 let tool = json!({ "type": "tool_use", "id": format!("toolu_{}", short()), "name": "Bash", "input": input });
-                self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [tool], "usage": { "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000 } } }));
+                self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [tool], "usage": { "input_tokens": 900, "output_tokens": 40, "cache_read_input_tokens": 9000, "cache_creation": { "ephemeral_1h_input_tokens": 120, "ephemeral_5m_input_tokens": 0 } } } }));
                 // The CLI asks only outside bypassPermissions.
                 let mode = self.state.lock().unwrap().mode.clone();
                 let answer = if mode == "bypassPermissions" {
@@ -429,11 +538,132 @@ impl Fake {
                 said = self.say(if written { "I added parts 2 and 3." } else { "You declined the edit." }, 5, false, false);
             }
         }
+        if prompt.contains("SUBAGENT") && !self.interrupted() {
+            said = self.subagent();
+        }
+        if prompt.contains("BACKGROUND") && !self.interrupted() {
+            said = self.background();
+        }
+        if prompt.contains("AWAY AGENT") && !self.interrupted() {
+            said = self.away_agent();
+        }
         self.finish(&prompt, &said);
+    }
+
+    /// A Task subagent: launched, working in its own conversation, finished.
+    fn subagent(&self) -> String {
+        let tool = format!("toolu_{}", short());
+        let task = format!("task_{}", short());
+        let input = json!({ "description": "Find garden sources", "prompt": "Find three sources about gardening in the vault.", "subagent_type": "general-purpose" });
+        self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": tool, "name": "Task", "input": input }] } }));
+        self.emit(json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": tool, "description": "Find garden sources", "subagent_type": "general-purpose",
+            "prompt": "Find three sources about gardening in the vault.", "task_type": "local_agent", "is_backgrounded": false, "spawn_depth": 1 }));
+        self.emit_child(json!({ "type": "assistant", "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [{ "type": "text", "text": "I’ll look through the garden notes." }] } }), &tool);
+        let read = format!("toolu_{}", short());
+        self.emit_child(json!({ "type": "assistant", "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": read, "name": "Read", "input": { "file_path": "Welcome.md" } }] } }), &tool);
+        sleep(300);
+        self.emit_child(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": read, "content": "# Welcome" }] } }), &tool);
+        self.emit(json!({ "type": "system", "subtype": "task_progress", "task_id": task, "tool_use_id": tool, "description": "Find garden sources", "summary": "Reading Welcome.md", "last_tool_name": "Read",
+            "usage": { "total_tokens": 1200, "tool_uses": 1, "duration_ms": 600 } }));
+        // Long enough to be seen working.
+        for _ in 0..60 {
+            if self.interrupted() || self.state.lock().unwrap().stopped.contains(&task) {
+                break;
+            }
+            sleep(25);
+        }
+        let stopped = self.state.lock().unwrap().stopped.contains(&task);
+        if !stopped {
+            self.emit_child(json!({ "type": "assistant", "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [{ "type": "text", "text": "Found three sources: Garden.md, Welcome.md and the Ideas folder." }] } }), &tool);
+        }
+        let status = if stopped { "stopped" } else { "completed" };
+        let summary = if stopped { "Stopped." } else { "Found three sources." };
+        self.emit(json!({ "type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": tool, "status": status, "summary": summary, "output_file": "",
+            "usage": { "total_tokens": 2400, "tool_uses": 2, "duration_ms": 1800 } }));
+        self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": summary }] } }));
+        self.say(if stopped { "The subagent was stopped." } else { "The subagent found three sources." }, 5, false, false)
+    }
+
+    /// A background agent (`run_in_background`): the reply ends while it
+    /// works, reporting progress, for `FAKE_CLAUDE_BACKGROUND_MS` (2.5 s).
+    fn away_agent(&self) -> String {
+        let tool = format!("toolu_{}", short());
+        let task = format!("task_{}", short());
+        let input = json!({ "description": "Survey the garden notes", "prompt": "Survey every garden note and list the open questions.", "subagent_type": "general-purpose", "run_in_background": true });
+        self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": tool, "name": "Task", "input": input }] } }));
+        self.emit(json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": tool, "description": "Survey the garden notes", "subagent_type": "general-purpose",
+            "prompt": "Survey every garden note and list the open questions.", "task_type": "local_agent", "is_backgrounded": true, "spawn_depth": 1 }));
+        self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": format!("Async agent launched with ID: {task}") }] } }));
+        let worker = self.clone();
+        std::thread::spawn(move || {
+            let steps = ["Reading Garden.md", "Reading Welcome.md", "Comparing the open questions"];
+            let total = background_ms();
+            for (index, step) in steps.iter().enumerate() {
+                if worker.state.lock().unwrap().stopped.contains(&task) {
+                    break;
+                }
+                worker.emit(json!({ "type": "system", "subtype": "task_progress", "task_id": task, "tool_use_id": tool, "description": "Survey the garden notes", "summary": step, "last_tool_name": "Read",
+                    "usage": { "total_tokens": 1200 * (index + 1), "tool_uses": index + 1, "duration_ms": 600 } }));
+                for _ in 0..(total / 25 / steps.len() as u64) {
+                    if worker.state.lock().unwrap().stopped.contains(&task) {
+                        break;
+                    }
+                    sleep(25);
+                }
+            }
+            let stopped = worker.state.lock().unwrap().stopped.contains(&task);
+            worker.emit(json!({ "type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": tool, "status": if stopped { "stopped" } else { "completed" },
+                "summary": if stopped { "Stopped." } else { "Listed four open questions." }, "output_file": "" }));
+        });
+        self.say("An agent is surveying the garden in the background.", 5, false, false)
+    }
+
+    /// A background command: the reply ends while it runs; when it
+    /// finishes, Claude goes on by itself.
+    fn background(&self) -> String {
+        let tool = format!("toolu_{}", short());
+        let task = format!("bash_{}", short());
+        self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": tool, "name": "Bash", "input": { "command": "npm test", "run_in_background": true, "description": "Run the tests" } }] } }));
+        self.emit(json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": tool, "description": "npm test", "task_type": "local_bash", "is_backgrounded": true }));
+        self.emit(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "task_id": task, "task_type": "local_bash", "description": "npm test" }] }));
+        self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": format!("Command running in background with ID: {task}") }] } }));
+        let worker = self.clone();
+        std::thread::spawn(move || {
+            for _ in 0..background_ms() / 25 {
+                if worker.state.lock().unwrap().stopped.contains(&task) {
+                    break;
+                }
+                sleep(25);
+            }
+            let stopped = worker.state.lock().unwrap().stopped.contains(&task);
+            worker.emit(json!({ "type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": tool, "status": if stopped { "stopped" } else { "completed" },
+                "summary": if stopped { "npm test was stopped" } else { "npm test exited with code 0" }, "output_file": "" }));
+            worker.emit(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [] }));
+            if stopped {
+                return;
+            }
+            // Claude takes the result as a turn of its own.
+            while worker.state.lock().unwrap().running {
+                sleep(25);
+            }
+            worker.state.lock().unwrap().running = true;
+            let said = worker.say("The tests passed.", 5, false, false);
+            worker.result(true, &said, &[]);
+            worker.state.lock().unwrap().running = false;
+        });
+        self.say("The tests are running in the background.", 5, false, false)
     }
 
     fn finish(&self, prompt: &str, reply: &str) {
         if self.interrupted() {
+            // The CLI saves entries as they come: a stopped reply that wrote any stays in the session.
+            let wrote = {
+                let state = self.state.lock().unwrap();
+                state.last != state.turn_start
+            };
+            if wrote {
+                self.remember(prompt);
+            }
             self.result(false, "", &["Request interrupted by user"]);
         } else {
             self.remember(prompt);
@@ -482,10 +712,11 @@ impl Fake {
                 // 18,181 tokens before any message, as 2.1.302 reports, 12,000 a remembered
                 // turn, and 8,000 left by a compaction.
                 let turns = self.state.lock().unwrap().turns.clone();
-                let used = match turns.iter().rposition(|(prompt, _)| prompt == "/compact") {
+                let context = self.state.lock().unwrap().context;
+                let used = if let Some(context) = context { context } else { match turns.iter().rposition(|(prompt, _)| prompt == "/compact") {
                     Some(at) => 8_000 + 12_000 * (turns.len() - at - 1) as i64,
                     None => 18_181 + 12_000 * turns.len() as i64,
-                };
+                } };
                 self.reply(request_id, json!({ "categories": [], "totalTokens": used, "maxTokens": window, "rawMaxTokens": window, "percentage": used * 100 / window, "model": self.model() }));
             }
             "get_usage" => {
@@ -521,6 +752,11 @@ impl Fake {
                 }
                 self.reply(request_id, json!({ "still_queued": [] }));
             }
+            "stop_task" => {
+                let task = request["task_id"].as_str().unwrap_or("").to_owned();
+                self.state.lock().unwrap().stopped.push(task);
+                self.reply(request_id, json!({}));
+            }
             other => self.send(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": format!("Unsupported control request: {other}") } })),
         }
     }
@@ -551,6 +787,29 @@ fn long_reply(words: usize) -> String {
     out
 }
 
+/// A title run (`-p --output-format json --json-schema …`, the prompt on
+/// stdin): answers with the last `TITLE[words]` in the prompt (none: an
+/// empty title); TITLEDELAY first waits 3 s, TITLEBROKEN fails as the CLI does.
+fn title_run(args: &[String]) {
+    let mut prompt = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut prompt);
+    log(json!({ "type": "title", "args": args, "cwd": std::env::current_dir().ok(), "prompt": prompt }));
+    if prompt.contains("TITLEDELAY") {
+        std::thread::sleep(Duration::from_millis(3000));
+    }
+    if prompt.contains("TITLEBROKEN") {
+        println!("{}", json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "The model is unavailable." }));
+        std::process::exit(1);
+    }
+    let title = fake_title(&prompt);
+    println!("{}", json!({ "type": "result", "subtype": "success", "is_error": false, "result": json!({ "title": title }).to_string(), "structured_output": { "title": title } }));
+}
+
+/// The last `TITLE[…]` in a title prompt.
+fn fake_title(prompt: &str) -> String {
+    prompt.rmatch_indices("TITLE[").find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned())).unwrap_or_default()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options::default();
@@ -571,12 +830,16 @@ fn main() {
             i += 1;
         }
     }
+    if options.get("--json-schema").is_some() {
+        title_run(&args);
+        return;
+    }
     let fork = options.has("--fork-session");
     let session = match (options.get("--resume"), fork) {
         (Some(_), true) | (None, _) => options.get("--session-id").map(str::to_owned).unwrap_or_else(uuid),
         (Some(resume), false) => resume.to_owned(),
     };
-    log(json!({ "type": "launch", "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"),
+    log(json!({ "type": "launch", "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"), "addDir": options.get("--add-dir"),
         "settings": options.get("--settings"), "resume": options.get("--resume"), "resumeSessionAt": options.get("--resume-session-at"), "forkSession": fork,
         "append": options.get("--append-system-prompt").is_some(), "cwd": std::env::current_dir().ok() }));
     let mut turns = Vec::new();

@@ -7,11 +7,9 @@
 
 use crate::editor::blocks::{BlockKind, BlockSpec, CalloutSpec, TableSpec, callout_look};
 use crate::editor::layout::{self, LineDecorations, Metrics};
-use crate::editor::math::MathCache;
 use crate::editor::theme::Theme;
 use gpui_kit::gpui::{Pixels, Window};
 use live_preview::Widget;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -31,7 +29,9 @@ impl Snippets {
         let tree = markdown::parse(text);
         let decorations = live_preview::preview_decorations(text, &tree, &live_preview::PreviewInput::default());
         let lines = crate::editor::view::split_lines(text);
-        let result = Rc::new(layout::split_decorations(&decorations, &lines));
+        let mut split = layout::split_decorations(&decorations, &lines);
+        crate::editor::blocks::snippet_formulas(text, &tree, &lines, &mut split);
+        let result = Rc::new(split);
         if self.0.len() > 512 {
             self.0.clear();
         }
@@ -190,11 +190,6 @@ pub fn formulas(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], split: 
     result
 }
 
-thread_local! {
-    /// Formulas typeset for messages, shared by every chat.
-    static MATH: RefCell<MathCache> = RefCell::new(MathCache::new());
-}
-
 /// A line's decorations with its formulas typeset, `width` wide.
 pub fn with_formulas(decorations: &LineDecorations, formulas: &[Formula], width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> LineDecorations {
     let mut decorations = decorations.clone();
@@ -209,8 +204,8 @@ pub fn with_formulas(decorations: &LineDecorations, formulas: &[Formula], width:
     };
     let text_size = metrics.font_size * scale;
     let color = decorations.style.heading.map_or(theme.text, |level| theme.heading(level));
-    MATH.with(|math| {
-        let mut math = math.borrow_mut();
+    crate::editor::math::with_shared(|math| {
+        math.set_error_style(crate::editor::math::ErrorStyle { body_family: theme.body_family.clone(), ..Default::default() });
         for formula in formulas {
             if let Some((from, to, caret)) = formula.block {
                 let layout = math.layout_in(&formula.source, true, text_size, color, Some(width), window);
