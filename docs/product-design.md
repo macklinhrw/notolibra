@@ -1011,4 +1011,24 @@ Done October 22, 2026:
 
 See [Design system](design-system.md); validate with `cargo test -p ui`, the design-debt ratchet (`cargo test -p notolibra-native design_debt`) and `NOTOLIBRA_DESIGN_TEST=1`.
 
+
+⌘K palette redesign, October 22, 2026: Macklin chose the Daylight variant of the Lens mockups (`docs/design/launcher/r3-b-lens-daylight.html`; its dark equivalent is the Tonal variant) for the ⌘K palette. He also asked for a separate Open tabs mode with a workspace scope: "we also need a separate mode for viewing active tabs, either in the current workspace or all workspaces".
+
+The native palette now has:
+- **Search (⌘K):** the query with a scope chip whose menu keeps Refine (match case, whole words, exact phrase), and kinds with counts (All, Pages, Blocks, Drawings, Web, Applets; Tab and ⇧Tab). All groups and caps the results under a Top hit, with Show all rows. A preview of the selection is read off the UI thread; drawings show only their cached preview image. Today comes first when nothing is typed.
+- **Open tabs (⇧⌘K):** This workspace or All workspaces. All workspaces groups by workspace (the shown one first), then by pane. Enter on another workspace's tab switches to that workspace first. Only workspaces already loaded or prepared are listed; the rest are named as not loaded yet.
+
+The existing keys, shortcuts and session memory stay. The docked Search pane is unchanged.
+
+Engineering defaults open for Macklin's review:
+- the group caps in All (6 pages, 4 drawings, 20 blocks, 4 web pages, 4 applets);
+- the Top hit is the best page, else the best drawing;
+- Escape closes rather than first clearing the query;
+- ⌘1–⌘9 open the first nine rows;
+- This workspace lists its tabs flat in matching order, without pane headings;
+- the Today dashboard shows only the daily note (with the tasks written in it) and the Pomodoro. Continue reading and Last recording are left out: the app keeps no cheap state for them yet.
+
+See [search](search.md) → The ⌘K palette: Lens.
+
+Same day, Macklin's follow-ups: the palette **follows the app theme** (asked whether Daylight should always be light, a new light app theme, or follow the theme, Macklin chose following the theme), so today's dark themes show the dark layout. And **no glow effects**, here or anywhere in the app: the coloured blur behind the preview, the halo on the lens tile and the coloured shadow under the selection were removed (design-system.md → Corners and shadows). Then: "daylight should match the theme colors, not have its own theme". The separate Daylight palette is gone, and kinds of rows take the theme's accent, warning, info and success colours. And note previews render as live preview, read-only ("don't do reading view, do live preview render, but with no editing"), instead of plain block text.
 App launcher on the ribbon, the same day (native app; Macklin: "also add a app launcher trigger button for the ribbon if you haven't already"). A new ribbon action, **App launcher** (Lucide `layout-grid`, the Applets popup's own icon), opens the applet launcher popup, as ⌘T does with New tabs open set to Applets, whatever that setting is; nothing opens until an applet is chosen. It is the native app's own ribbon id (`launcher`), as Minimized tabs is: shown after Search in the default ribbon, and in a vault with its own ribbon layout added at the end, to be moved in Settings → Ribbon. Validate with `NOTOLIBRA_RIBBON_TEST=1` and `cargo test -p note_model ribbon`.

@@ -3258,6 +3258,37 @@ pub(crate) mod mac {
     pub const CMD: usize = 1 << 20;
     /// NSEventModifierFlagShift.
     pub const SHIFT: usize = 1 << 17;
+    /// NSEventModifierFlagOption.
+    pub const ALT: usize = 1 << 19;
+    /// NSEventModifierFlagControl.
+    pub const CTRL: usize = 1 << 18;
+
+    /// A modifier key pressed or released alone (NSEventTypeFlagsChanged):
+    /// `modifiers` are the flags now held, `key_code` the key (58 is left ⌥).
+    pub fn post_flags(ns_window: *mut AnyObject, key_code: u16, modifiers: usize) {
+        // SAFETY: AppKit calls on the main thread with a live window.
+        unsafe {
+            let number: isize = msg_send![ns_window, windowNumber];
+            let text = objc2_foundation::NSString::from_str("");
+            let event: *mut AnyObject = msg_send![
+                objc2::class!(NSEvent),
+                keyEventWithType: 12usize,
+                location: NSPoint::new(0., 0.),
+                modifierFlags: modifiers,
+                timestamp: 0f64,
+                windowNumber: number,
+                context: std::ptr::null::<AnyObject>(),
+                characters: &*text,
+                charactersIgnoringModifiers: &*text,
+                isARepeat: false,
+                keyCode: key_code
+            ];
+            if !event.is_null() {
+                let _: () = msg_send![ns_window, sendEvent: event];
+            }
+        }
+    }
+
 
     /// A key press and release with modifier flags (for example `CMD`).
     pub fn post_key_with(ns_window: *mut AnyObject, key_code: u16, characters: &str, modifiers: usize) {

@@ -24,9 +24,12 @@
 
 pub mod activity;
 pub mod calendar;
-pub mod field;
 pub mod index;
+pub mod lens;
+pub mod lens_chrome;
+pub mod lens_model;
 pub mod leveldb;
+pub mod open_tabs;
 pub mod outline;
 pub mod palette;
 pub mod prefs;
@@ -36,10 +39,8 @@ pub mod search;
 #[cfg(target_os = "macos")]
 pub mod check;
 
-use crate::appearance::colors;
 use crate::workspace::LinkOptions;
 use gpui_kit::*;
-use note_model::palette::Var;
 use serde_json::{Map, Value};
 
 /// Key bindings and the palette's window layer.
@@ -49,63 +50,7 @@ pub fn init(cx: &mut App) {
     calendar::init(cx);
 }
 
-/// The UI font (`-apple-system` in `:root`).
-pub const UI_FONT: &str = ".SystemUIFont";
 
-/// The theme roles the tool panes draw with, named after the CSS variables.
-#[derive(Clone, Copy)]
-pub struct Pal {
-    pub window: Hsla,
-    pub sidebar: Hsla,
-    pub pane: Hsla,
-    pub note_surface: Hsla,
-    pub hover: Hsla,
-    pub hover_text: Hsla,
-    pub border: Hsla,
-    pub control_border: Hsla,
-    pub text: Hsla,
-    pub muted: Hsla,
-    pub accent: Hsla,
-    pub accent_soft: Hsla,
-    pub note_link: Hsla,
-    pub warning: Hsla,
-    pub list_hover: Hsla,
-    pub list_hover_text: Hsla,
-    pub tool_active: Hsla,
-    pub tool_active_text: Hsla,
-    pub tool_hover: Hsla,
-    pub tool_hover_text: Hsla,
-    pub quiet_hover: Hsla,
-}
-
-impl Pal {
-    pub fn new(cx: &App) -> Pal {
-        let c = colors(cx);
-        Pal {
-            window: c[Var::Window],
-            sidebar: c[Var::Sidebar],
-            pane: c[Var::Pane],
-            note_surface: c[Var::NoteSurface],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
-            border: c[Var::Border],
-            control_border: c[Var::ControlBorder],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            accent: c[Var::Accent],
-            accent_soft: c[Var::AccentSoft],
-            note_link: c[Var::NoteLink],
-            warning: c[Var::Warning],
-            list_hover: c[Var::ListHover],
-            list_hover_text: c[Var::ListHoverText],
-            tool_active: c[Var::ToolActiveSurface],
-            tool_active_text: c[Var::ToolActiveText],
-            tool_hover: c[Var::ToolHover],
-            tool_hover_text: c[Var::ToolHoverText],
-            quiet_hover: c[Var::QuietHover],
-        }
-    }
-}
 
 /// What a tool pane asks of its host.
 #[derive(Clone, Debug)]
@@ -127,8 +72,14 @@ pub enum ToolEvent {
     Periodic { kind: note_model::creation::PeriodKind, day: String },
     /// `workspace.create(title)`: a page in the inbox, opened kept.
     CreatePage(String),
-    /// Activates an open tab (`activateTab`).
-    ActivateTab(String),
+    /// Activates an open tab (`activateTab`): pane `pane` of workspace
+    /// `workspace` (pane ids can repeat across workspaces), switching to
+    /// that workspace first when it isn't shown.
+    ActivateTab { workspace: String, pane: String },
+    /// Opens a web address in a new tab (the palette's Web results).
+    OpenUrl(String),
+    /// Launches an applet by its id (`launcher::applets`).
+    Launch(&'static str),
     /// The palette closed.
     Close,
 }
@@ -139,6 +90,8 @@ impl EventEmitter<ToolEvent> for activity::ActivityPane {}
 impl EventEmitter<ToolEvent> for outline::OutlinePane {}
 impl EventEmitter<ToolEvent> for calendar::CalendarPane {}
 impl EventEmitter<ToolEvent> for palette::SearchPalette {}
+impl EventEmitter<ToolEvent> for lens::LensSearch {}
+impl EventEmitter<ToolEvent> for open_tabs::OpenTabsView {}
 
 /// A mounted tool pane.
 #[derive(Clone)]

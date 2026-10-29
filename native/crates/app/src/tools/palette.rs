@@ -1,323 +1,34 @@
-//! The ⌘K palette (`SearchDialog.tsx`): All notes (the search view) and
-//! Open tabs (`OpenTabsView.tsx`, `matchOpenTabs` in `open-tabs.ts`),
-//! switched with the destination buttons or the shortcuts: ⌘K and ⇧⌘K open
-//! a scope, the other's shortcut switches to it, and the current scope's
-//! closes the palette (0.2.137).
+//! The ⌘K palette (`SearchDialog.tsx`), in the Minimal direction Macklin
+//! chose on October 22, 2026 (after docs/design/launcher/r5-c-minimal.html,
+//! as one column): one panel with two modes, search (⌘K; `lens`) and open
+//! tabs (⇧⌘K; `open_tabs`), switched by the Tabs toggle at the field's
+//! right, by ⇧⌘K, or by typing "!t ". ⌘K closes the palette from search
+//! and goes back to it from tabs.
 //!
-//! It is drawn over the whole window as a root plugin's overlay (above the
-//! browser page), 700 × 640 at most, 10% from the top, over `#0007`. The
-//! palette's query and filters last for the vault's session.
+//! - **Frame:** about 640 × 480 (wider by the Refine section while it is
+//!   open), clamped to the window and centred, with 12 px corners, a hairline rim and a large soft shadow, over a scrim.
+//! - **Entrance:** the panel fades in at its resting place while a faint
+//!   rim and the shadow contract onto it from 14 px outside (180 ms, ease
+//!   out), as `DialogEntrance::Settle` does for dialogs; reduced motion
+//!   shows it at rest.
+//! - **Tap ⌥** (alone) to show the selection's whole preview over the
+//!   panel, and again (or Escape, or a click outside it) to close it (both
+//!   modes). While it shows, it takes all input (the focus, keys and
+//!   clicks); the search waits.
+//! - **Keys** inside it: Tab and ⇧Tab cycle the kinds (search) or the scope
+//!   (tabs); ⌘1–⌘9 open a row.
+//! - It is drawn over the whole window as a root plugin's overlay (above
+//!   browser pages). Checks can draw it in another palette (a light theme)
+//!   with [`set_colors`].
 
-use super::field::{Field, FieldKey};
-use super::search::SearchView;
-use super::{Pal, ToolEvent, UI_FONT};
-use crate::block_picker::{DIALOG_BACKDROP, DIALOG_SHADOW};
-use crate::icons;
+use super::ToolEvent;
+use super::lens::LensSearch;
+use super::lens_chrome::{self as chrome, Look};
+pub use super::open_tabs::{OpenTab, OpenTabsView, Scope, TabList, TabSource, WorkspaceInfo};
 use gpui_kit::base::{Root, RootPlugin};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::rc::Rc;
 
-actions!(tools, [SearchNotes, SearchTabs]);
-
-/// `OpenTab`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct OpenTab {
-    pub id: String,
-    pub title: String,
-    pub path: Option<String>,
-    pub kind: String,
-    /// 1-based pane (group) number.
-    pub pane: usize,
-    pub hidden: bool,
-    pub active: bool,
-    /// Session viewing recency: larger is more recent.
-    pub viewed: u64,
-}
-
-/// `matchOpenTabs(tabs, query)`: title matches before path matches, then
-/// the current tab, viewing recency, pane and title.
-pub fn match_open_tabs(tabs: &[OpenTab], query: &str) -> Vec<OpenTab> {
-    let needle = query.trim().to_lowercase();
-    let terms: Vec<&str> = needle.split_whitespace().collect();
-    let score = |tab: &OpenTab| -> Option<u8> {
-        if needle.is_empty() {
-            return Some(0);
-        }
-        let title = tab.title.to_lowercase();
-        let full = format!("{title} {} {} pane {}", tab.path.as_deref().unwrap_or(""), tab.kind, tab.pane).to_lowercase();
-        if title == needle {
-            return Some(0);
-        }
-        if title.starts_with(&needle) {
-            return Some(1);
-        }
-        if title.contains(&needle) {
-            return Some(2);
-        }
-        if terms.iter().all(|term| full.contains(term)) {
-            return Some(3);
-        }
-        if terms.len() == 1 {
-            let mut wanted = needle.chars().peekable();
-            for c in title.chars() {
-                if wanted.peek() == Some(&c) {
-                    wanted.next();
-                }
-            }
-            if wanted.peek().is_none() {
-                return Some(4);
-            }
-        }
-        None
-    };
-    let mut hits: Vec<(u8, &OpenTab)> = tabs.iter().filter_map(|tab| score(tab).map(|s| (s, tab))).collect();
-    hits.sort_by(|(sa, a), (sb, b)| {
-        sa.cmp(sb)
-            .then(b.active.cmp(&a.active))
-            .then(b.viewed.cmp(&a.viewed))
-            .then(a.pane.cmp(&b.pane))
-            .then_with(|| note_model::locale_compare(&a.title, &b.title))
-    });
-    hits.into_iter().map(|(_, tab)| tab.clone()).collect()
-}
-
-const TAB_ROW: f32 = 66.;
-
-/// The open tabs, read from the workspace when the list changes.
-pub type TabSource = Rc<dyn Fn(&App) -> Vec<OpenTab>>;
-
-/// `OpenTabsView`.
-pub struct OpenTabsView {
-    field: Entity<Field>,
-    query: String,
-    tabs: Vec<OpenTab>,
-    source: TabSource,
-    selected: usize,
-    hovered: Option<usize>,
-    scroll: UniformListScrollHandle,
-    parent: WeakEntity<SearchPalette>,
-}
-
-impl OpenTabsView {
-    fn new(source: TabSource, tabs: Vec<OpenTab>, parent: WeakEntity<SearchPalette>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let weak = cx.entity().downgrade();
-        let field = cx.new(|cx| {
-            let changed = weak.clone();
-            let mut field = Field::new("Search open tabs across all panes…", "", 14., window, cx, move |text, _, cx| {
-                let _ = changed.update(cx, |this, cx| {
-                    this.query = text;
-                    this.selected = 0;
-                    this.scroll.scroll_to_item(0, ScrollStrategy::Top);
-                    cx.notify();
-                });
-            });
-            let keys = weak.clone();
-            field.on_key(move |key, _, cx| keys.update(cx, |this, cx| this.key(key, cx)).unwrap_or(false));
-            field
-        });
-        OpenTabsView { field, query: String::new(), tabs, source, selected: 0, hovered: None, scroll: UniformListScrollHandle::new(), parent }
-    }
-
-    /// Reads the workspace's tabs again, after the current update (the
-    /// workspace may be the one updating).
-    pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        let source = self.source.clone();
-        cx.spawn(async move |this, cx| {
-            let tabs = cx.update(|cx| source(cx));
-            let _ = this.update(cx, |this, cx| {
-                this.tabs = tabs;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn hits(&self) -> Vec<OpenTab> {
-        match_open_tabs(&self.tabs, &self.query)
-    }
-
-    fn key(&mut self, key: FieldKey, cx: &mut Context<Self>) -> bool {
-        let count = self.hits().len();
-        let mut step = |delta: isize| {
-            if count > 0 {
-                self.selected = (self.selected.min(count - 1) as isize + delta).clamp(0, count as isize - 1) as usize;
-                self.scroll.scroll_to_item(self.selected, ScrollStrategy::Nearest);
-            }
-        };
-        match key {
-            FieldKey::Down => step(1),
-            FieldKey::Up => step(-1),
-            FieldKey::PageDown => step(6),
-            FieldKey::PageUp => step(-6),
-            FieldKey::Enter { .. } => {
-                if let Some(tab) = self.hits().get(self.selected) {
-                    let id = tab.id.clone();
-                    let _ = self.parent.update(cx, |_, cx| cx.emit(ToolEvent::ActivateTab(id)));
-                }
-            }
-            FieldKey::Escape => {
-                let _ = self.parent.update(cx, |_, cx| cx.emit(ToolEvent::Close));
-            }
-        }
-        cx.notify();
-        true
-    }
-
-    pub fn rows_for_test(&self) -> Vec<(String, String)> {
-        self.hits().into_iter().map(|t| (t.id, t.title)).collect()
-    }
-
-    pub fn type_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.set_text(text, window, cx));
-        self.query = text.to_owned();
-        self.selected = 0;
-        cx.notify();
-    }
-}
-
-impl Render for OpenTabsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let hits = Rc::new(self.hits());
-        let focused = self.field.read(cx).is_focused(window, cx);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
-        let total = self.tabs.len();
-        let summary = if self.query.trim().is_empty() { format!("{total} open tabs · Recently viewed first") } else { format!("{} of {total} open tabs", hits.len()) };
-        let clear = (!self.query.is_empty()).then(|| {
-            icons::button("tabs-clear", "x", icons::DEFAULT, 24., pal.muted).p(px(4.)).tooltip("Clear tab search").on_click(cx.listener(|this, _, window, cx| {
-                this.type_query("", window, cx);
-                super::field::focus(&this.field, window, cx);
-            }))
-        });
-        let parent = self.parent.clone();
-        let input = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .p(px(12.))
-            .border_b_1()
-            .border_color(if focused { pal.note_link } else { pal.border })
-            .child(icons::icon("search", 18., pal.muted))
-            .child(div().flex_1().min_w_0().py(px(5.)).child(self.field.clone()))
-            .children(clear)
-            .child(
-                div()
-                    .id("tabs-close")
-                    .px(px(5.))
-                    .py(px(2.))
-                    .border_1()
-                    .border_color(pal.border)
-                    .rounded(px(6.))
-                    .text_size(px(11.))
-                    .text_color(pal.muted)
-                    .cursor_pointer()
-                    .child("Esc")
-                    .on_click(move |_, _, cx| {
-                        let _ = parent.update(cx, |_, cx| cx.emit(ToolEvent::Close));
-                    }),
-            );
-        let entity = cx.entity();
-        let list_hits = hits.clone();
-        let list = uniform_list("open-tabs", hits.len(), move |range, _, cx| {
-            let hits = list_hits.clone();
-            entity.update(cx, |this, cx| {
-                let pal = Pal::new(cx);
-                range.map(|index| this.row(index, &hits[index], &pal, cx)).collect::<Vec<_>>()
-            })
-        })
-        .track_scroll(&self.scroll)
-        .size_full();
-        let empty = hits.is_empty().then(|| {
-            div().absolute().top_0().left(px(6.)).p(px(12.)).text_size(px(13.)).text_color(pal.muted).child(if self.query.is_empty() { "No tabs are open." } else { "No open tabs match your search." })
-        });
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .bg(pal.sidebar)
-            .child(input)
-            .child(div().px(px(14.)).py(px(8.)).text_size(px(12.)).text_color(pal.muted).child(summary))
-            .child(div().relative().flex_1().min_h_0().px(px(6.)).child(list).children(empty))
-            .child(div().px(px(14.)).py(px(8.)).text_size(px(11.)).text_color(pal.muted).border_t_1().border_color(pal.border).child("↑↓ choose · Enter switch to tab · Esc cancel"))
-    }
-}
-
-impl OpenTabsView {
-    fn row(&self, index: usize, tab: &OpenTab, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
-        let selected = index == self.selected;
-        let hovered = self.hovered == Some(index);
-        let (background, text, secondary) = if hovered {
-            (Some(pal.list_hover), pal.list_hover_text, pal.list_hover_text)
-        } else if selected {
-            (Some(pal.tool_active), pal.tool_active_text, pal.tool_active_text)
-        } else {
-            (None, pal.text, pal.muted)
-        };
-        let icon = super::icon(&tab.kind).unwrap_or(match tab.kind.as_str() {
-            "note" | "pdf" => "file-text",
-            "files" => "files",
-            "browser" => "globe",
-            "launcher" => "layout-grid",
-            "epub" => "book-open",
-            "ebooks" => "library",
-            _ => "panel-top",
-        });
-        let path = tab.path.clone().unwrap_or_else(|| if tab.kind == "launcher" { "Empty tab".into() } else { "Workspace view".into() });
-        let id = tab.id.clone();
-        let parent = self.parent.clone();
-        div()
-            .id(("open-tab", index))
-            .h(px(TAB_ROW))
-            .w_full()
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .p(px(10.))
-            .border_1()
-            .border_color(if selected { pal.control_border } else { gpui_kit::transparent_black() })
-            .rounded(px(5.))
-            .overflow_hidden()
-            .when_some(background, |row, bg| row.bg(bg))
-            .text_color(text)
-            .cursor_pointer()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                let next = if *hovered { Some(index) } else if this.hovered == Some(index) { None } else { this.hovered };
-                if next != this.hovered {
-                    this.hovered = next;
-                    cx.notify();
-                }
-            }))
-            .on_click(move |_, _, cx| {
-                let id = id.clone();
-                let _ = parent.update(cx, |_, cx| cx.emit(ToolEvent::ActivateTab(id)));
-            })
-            .child(div().mt(px(3.)).flex_none().child(icons::icon(icon, 15., secondary)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().child(tab.title.clone()))
-                    .child(div().text_size(px(11.)).text_color(secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(path)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .mt(px(3.))
-                    .text_size(px(10.))
-                    .line_height(px(18.))
-                    .text_color(secondary)
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .child(format!("Pane {}", tab.pane))
-                    .when(tab.hidden, |d| d.child("Hidden"))
-                    .when(!tab.hidden && tab.active, |d| d.child("Current")),
-            )
-            .into_any_element()
-    }
-}
+actions!(tools, [SearchNotes, SearchTabs, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -328,51 +39,58 @@ pub enum Mode {
 /// `SearchDialog`.
 pub struct SearchPalette {
     pub mode: Mode,
-    pub search: Entity<SearchView>,
+    pub search: Entity<LensSearch>,
     pub tabs: Entity<OpenTabsView>,
     focus_handle: FocusHandle,
+    /// The settle's clock (a slow first frame doesn't skip it).
+    opened: ui::motion::Clock,
+    /// ⌥ is down, and so far alone (no key or other modifier with it): its
+    /// release toggles the preview.
+    alt_down: bool,
+    alt_alone: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SearchPalette {
-    pub fn new(mode: Mode, search: Entity<SearchView>, source: TabSource, tabs: Vec<OpenTab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let weak = cx.entity().downgrade();
-        let tabs = cx.new(|cx| OpenTabsView::new(source, tabs, weak, window, cx));
-        let forward = cx.subscribe(&search, |_, _, event: &ToolEvent, cx| cx.emit(event.clone()));
-        SearchPalette { mode, search, tabs, focus_handle: cx.focus_handle(), _subscriptions: vec![forward] }
+    pub fn new(mode: Mode, search: Entity<LensSearch>, tabs: Entity<OpenTabsView>, cx: &mut Context<Self>) -> Self {
+        let subscriptions = vec![cx.subscribe(&search, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())), cx.subscribe(&tabs, |_, _, event: &ToolEvent, cx| cx.emit(event.clone()))];
+        // "!t " typed in search: to Open tabs, the rest as its query.
+        let palette = cx.entity().downgrade();
+        search.update(cx, |search, _| {
+            search.on_tabs = Some(std::rc::Rc::new(move |rest, window, cx| {
+                let _ = palette.update(cx, |palette, cx| {
+                    palette.set_mode(Mode::Tabs, window, cx);
+                    let field = palette.tabs.read(cx).field();
+                    field.update(cx, |field, cx| field.set_text(&rest, window, cx));
+                });
+            }));
+        });
+        // Refine widens the panel: draw again as it changes.
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.observe(&search, |_, _, cx| cx.notify()));
+        SearchPalette { mode, search, tabs, focus_handle: cx.focus_handle(), opened: ui::motion::Clock::start(), alt_down: false, alt_alone: false, _subscriptions: subscriptions }
     }
 
-    /// Focuses the current scope's field.
+    /// Focuses the current mode's field.
     pub fn focus_entity(palette: &Entity<SearchPalette>, window: &mut Window, cx: &mut App) {
-        let (mode, search, tabs) = {
-            let p = palette.read(cx);
-            (p.mode, p.search.clone(), p.tabs.clone())
-        };
-        match mode {
-            Mode::All => search.update(cx, |s, cx| s.focus_input(window, cx)),
-            Mode::Tabs => {
-                let field = tabs.read(cx).field.clone();
-                super::field::focus(&field, window, cx);
-            }
-        }
+        let field = palette.read(cx).field(cx);
+        ui::focus_input(&field, window, cx);
     }
 
-    fn focus(&self, window: &mut Window, cx: &mut App) {
+    fn field(&self, cx: &App) -> Entity<ui::TextInput> {
         match self.mode {
-            Mode::All => self.search.update(cx, |s, cx| s.focus_input(window, cx)),
-            Mode::Tabs => {
-                let field = self.tabs.read(cx).field.clone();
-                super::field::focus(&field, window, cx);
-            }
+            Mode::All => self.search.read(cx).field(),
+            Mode::Tabs => self.tabs.read(cx).field(),
         }
     }
 
-    /// A shortcut for `mode`: switches to it, or closes when already there.
+    /// A shortcut for `mode`: switches to it. Already there, ⌘K closes the
+    /// palette and ⇧⌘K (the Tabs toggle) goes back to search.
     pub fn shortcut(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == mode {
-            cx.emit(ToolEvent::Close);
-        } else {
-            self.set_mode(mode, window, cx);
+        match (self.mode == mode, mode) {
+            (false, _) => self.set_mode(mode, window, cx),
+            (true, Mode::Tabs) => self.set_mode(Mode::All, window, cx),
+            (true, Mode::All) => cx.emit(ToolEvent::Close),
         }
     }
 
@@ -381,46 +99,79 @@ impl SearchPalette {
         if mode == Mode::Tabs {
             self.tabs.update(cx, |tabs, cx| tabs.refresh(cx));
         }
-        self.focus(window, cx);
+        let field = self.field(cx);
+        ui::focus_input(&field, window, cx);
         cx.notify();
+    }
+
+    /// The current mode's preview over the panel, on or off.
+    fn set_peek(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::All => self.search.update(cx, |s, cx| s.set_peek(on, window, cx)),
+            Mode::Tabs => self.tabs.update(cx, |t, cx| t.set_peek(on, window, cx)),
+        }
+    }
+
+    fn peeking(&self, cx: &App) -> bool {
+        match self.mode {
+            Mode::All => self.search.read(cx).peeking(),
+            Mode::Tabs => self.tabs.read(cx).peeking(),
+        }
+    }
+
+    /// A tap of ⌥ alone (pressed and released with nothing between)
+    /// toggles the preview; ⌥ used with a key or another modifier doesn't.
+    fn modifiers_changed(&mut self, event: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = event.modifiers;
+        let others = m.platform || m.control || m.shift || m.function;
+        if m.alt && !self.alt_down {
+            self.alt_alone = !others;
+        } else if m.alt && others {
+            self.alt_alone = false;
+        }
+        if !m.alt && self.alt_down && self.alt_alone {
+            let on = !self.peeking(cx);
+            self.set_peek(on, window, cx);
+        }
+        if !m.alt {
+            self.alt_alone = false;
+        }
+        self.alt_down = m.alt;
+    }
+
+    fn cycle(&mut self, step: isize, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::All => self.search.update(cx, |s, cx| s.cycle_kind(step, cx)),
+            Mode::Tabs => self.tabs.update(cx, |t, cx| t.cycle_scope(cx)),
+        }
+    }
+
+    fn open_nth(&mut self, n: usize, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::All => self.search.update(cx, |s, cx| s.open_nth(n, cx)),
+            Mode::Tabs => self.tabs.update(cx, |t, cx| t.open_nth(n, cx)),
+        }
     }
 }
 
 impl Render for SearchPalette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let c = *ui::colors(cx);
+        let look = Look::of(&c);
         let viewport = window.viewport_size();
-        let width = px(700.).min(viewport.width - px(40.));
-        let height = px(640.).min(viewport.height - px(100.));
-        let destination = |id: &'static str, label: &'static str, key: &'static str, mode: Mode, cx: &mut Context<Self>| {
-            let pressed = self.mode == mode;
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(6.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(pressed, |b| b.bg(pal.tool_active).text_color(pal.tool_active_text))
-                .when(!pressed, |b| b.text_color(pal.muted).hover(|s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .child(label)
-                // `kbd`: a 1 px `--control-border` chip, 1 px × 4 px padding.
-                .child(div().px(px(4.)).py(px(1.)).border_1().border_color(pal.control_border).rounded(px(4.)).text_size(px(11.)).line_height(relative(1.5)).text_color(pal.muted).child(key))
-                .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
-        };
-        let destinations = div()
-            .flex()
-            .gap(px(4.))
-            .px(px(12.))
-            .py(px(8.))
-            .border_b_1()
-            .border_color(pal.border)
-            .bg(pal.sidebar)
-            .child(destination("palette-all", "All notes", "⌘K", Mode::All, cx))
-            .child(destination("palette-tabs", "Open tabs", "⌘⇧K", Mode::Tabs, cx));
+        // One column; Refine widens it by its section, easing.
+        let refine = if self.mode == Mode::All { self.search.read(cx).refine_width() } else { 0. };
+        if self.mode == Mode::All && self.search.read(cx).refine_moving() {
+            window.request_animation_frame();
+        }
+        let width = px((chrome::PANEL_WIDTH + refine).min(f32::from(viewport.width) - 48.));
+        let height = px(chrome::PANEL_HEIGHT).min(viewport.height - px(48.));
+        // The settle: 0 → 1 over 180 ms.
+        let t = if crate::workspace::motion::reduce_motion() { 1. } else { self.opened.seconds() / chrome::SETTLE.as_secs_f32() };
+        let settle = chrome::ease_out(t);
+        if t < 1. {
+            window.request_animation_frame();
+        }
         let body: AnyView = match self.mode {
             Mode::All => self.search.clone().into(),
             Mode::Tabs => self.tabs.clone().into(),
@@ -429,42 +180,100 @@ impl Render for SearchPalette {
             .id("search-dialog")
             .key_context("SearchPalette")
             .track_focus(&self.focus_handle)
+            .relative()
             .w(width)
             .h(height)
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(pal.pane)
+            .rounded(px(12.))
+            .bg(look.panel)
             .border_1()
-            .border_color(pal.control_border)
-            .rounded(px(9.))
-            .shadow(vec![BoxShadow::new(px(0.), px(18.), rgba(DIALOG_SHADOW).into()).blur_radius(px(70.))])
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
+            .border_color(c.floating_edge())
+            // A shadow fills the panel's whole rectangle, so a translucent
+            // panel would show its own dark shadow, not what is under it.
+            .shadow(if ui::dialog_opacity() >= 0.999 { ui::tint::floating_shadow(&c, 1. - settle) } else { Vec::new() })
+            // At the floating panes' opacity, blurred beneath as one is
+            // (`ui::dialog`).
+            .opacity(settle * ui::dialog_opacity())
+            .text_color(look.fg)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| this.shortcut(Mode::All, window, cx)))
             .on_action(cx.listener(|this, _: &SearchTabs, window, cx| this.shortcut(Mode::Tabs, window, cx)))
-            .child(destinations)
+            .on_action(cx.listener(|this, _: &NextKind, _, cx| this.cycle(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousKind, _, cx| this.cycle(-1, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult1, _, cx| this.open_nth(0, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult2, _, cx| this.open_nth(1, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult3, _, cx| this.open_nth(2, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult4, _, cx| this.open_nth(3, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult5, _, cx| this.open_nth(4, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult6, _, cx| this.open_nth(5, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult7, _, cx| this.open_nth(6, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult8, _, cx| this.open_nth(7, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult9, _, cx| this.open_nth(8, cx)))
+            .child(ui::modal_frame(FRAME, px(12.)))
             .child(div().flex_1().min_h_0().child(body));
+        // The rim contracting onto the panel's edge as it fades.
+        let reach = 14. * (1. - settle);
+        let rim = (settle < 1.).then(|| {
+            div().absolute().top(px(-reach)).left(px(-reach)).right(px(-reach)).bottom(px(-reach)).rounded(px(22. + reach)).border_1().border_color(c.foreground.opacity(look.a(0.22, 0.18) * (1. - settle)))
+        });
+        let scrim = ui::modal_scrim(&c).opacity(look.a(0.45, 1.) * settle);
+        // ⌥ held: the preview, larger than the panel, over it.
+        let peek_width = 780f32.min(f32::from(viewport.width) - 64.);
+        let peek_height = 820f32.min(f32::from(viewport.height) - 96.);
+        let peek = match self.mode {
+            Mode::All => self.search.update(cx, |s, cx| s.render_peek(peek_width, peek_height, cx)),
+            Mode::Tabs => self.tabs.update(cx, |t, cx| t.render_peek(peek_width, peek_height, cx)),
+        };
+        let settling = match self.mode {
+            Mode::All => self.search.read(cx).peek_busy(),
+            Mode::Tabs => self.tabs.read(cx).peek_busy(),
+        };
+        if settling {
+            window.request_animation_frame();
+        }
         div()
             .id("search-dialog-backdrop")
             .occlude()
             .w(viewport.width)
             .h(viewport.height)
-            .bg(rgba(DIALOG_BACKDROP))
+            .bg(scrim)
             .flex()
             .justify_center()
-            .items_start()
-            .pt(viewport.height * 0.1)
+            .items_center()
+            .font_family(ui::FONT)
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ToolEvent::Close)))
-            .child(panel)
+            // Tapping ⌥ alone toggles the selection's whole preview over the
+            // panel. Here, above both, so the tap reaches it while the
+            // preview holds the focus.
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, window, cx| this.modifiers_changed(event, window, cx)))
+            // Any key while ⌥ is down makes it part of a shortcut or a
+            // character (⌥A types å), not a tap.
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| this.alt_alone = false))
+            .child(div().relative().child(panel).children(rim))
+            // The preview takes every click too: one outside it closes the
+            // preview, not the palette, and none reaches the panel.
+            .children(peek.map(|sheet| {
+                div().id("palette-peek-layer").absolute().inset_0().occlude().flex().justify_center().items_center().child(sheet).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.set_peek(false, window, cx);
+                    }),
+                )
+            }))
     }
 }
+
+/// The key the panel reports its place under (`ui::modal_frame`).
+pub const FRAME: &str = "search-palette";
 
 /// The window's palette, if open.
 pub struct PaletteLayer {
     pub palette: Option<Entity<SearchPalette>>,
+    /// Colours to draw the palette in instead of the theme's (checks).
+    pub colors: Option<ui::Colors>,
 }
 
 impl RootPlugin for PaletteLayer {}
@@ -472,11 +281,20 @@ impl RootPlugin for PaletteLayer {}
 impl Render for PaletteLayer {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
-        div().children(self.palette.clone().map(|palette| deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(palette))).with_priority(3)))
+        let colors = self.colors;
+        div().children(self.palette.clone().map(|palette| {
+            let content = div().w(viewport.width).h(viewport.height).child(palette);
+            let content = match colors {
+                Some(colors) => ui::themed(colors, content).into_any_element(),
+                None => content.into_any_element(),
+            };
+            deferred(anchored().position(point(px(0.), px(0.))).child(content)).with_priority(3)
+        }))
     }
 }
 
-/// Mounts the palette's layer over every window and binds ⌘K and ⇧⌘K.
+/// Mounts the palette's layer over every window and binds ⌘K, ⇧⌘K and the
+/// keys inside it.
 pub fn register(cx: &mut App) {
     Root::register_plugin(cx, |_, cx| {
         cx.observe_global::<crate::appearance::Appearance>(|layer: &mut PaletteLayer, cx| {
@@ -485,9 +303,24 @@ pub fn register(cx: &mut App) {
             }
         })
         .detach();
-        PaletteLayer { palette: None }
+        PaletteLayer { palette: None, colors: None }
     });
-    cx.bind_keys([KeyBinding::new("cmd-k", SearchNotes, None), KeyBinding::new("cmd-shift-k", SearchTabs, None)]);
+    let c = Some("SearchPalette");
+    cx.bind_keys([
+        KeyBinding::new("cmd-k", SearchNotes, None),
+        KeyBinding::new("cmd-shift-k", SearchTabs, None),
+        KeyBinding::new("tab", NextKind, c),
+        KeyBinding::new("shift-tab", PreviousKind, c),
+        KeyBinding::new("cmd-1", OpenResult1, c),
+        KeyBinding::new("cmd-2", OpenResult2, c),
+        KeyBinding::new("cmd-3", OpenResult3, c),
+        KeyBinding::new("cmd-4", OpenResult4, c),
+        KeyBinding::new("cmd-5", OpenResult5, c),
+        KeyBinding::new("cmd-6", OpenResult6, c),
+        KeyBinding::new("cmd-7", OpenResult7, c),
+        KeyBinding::new("cmd-8", OpenResult8, c),
+        KeyBinding::new("cmd-9", OpenResult9, c),
+    ]);
 }
 
 pub fn layer(window: &Window, cx: &App) -> Option<Entity<PaletteLayer>> {
@@ -499,38 +332,26 @@ pub fn current(window: &Window, cx: &App) -> Option<Entity<SearchPalette>> {
     layer(window, cx).and_then(|layer| layer.read(cx).palette.clone())
 }
 
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: gpui's `test` attribute would replace the standard one.
-    use super::{OpenTab, match_open_tabs};
-
-    fn tab(id: &str, title: &str, viewed: u64, path: Option<&str>) -> OpenTab {
-        OpenTab { id: id.into(), title: title.into(), path: path.map(str::to_owned), kind: "note".into(), pane: 1, hidden: false, active: false, viewed }
-    }
-
-    fn ids(tabs: Vec<OpenTab>) -> Vec<String> {
-        tabs.into_iter().map(|t| t.id).collect()
-    }
-
-    #[test]
-    fn orders_empty_queries_by_recency_and_keeps_duplicates() {
-        let mut b = tab("b", "Same", 3, None);
-        b.pane = 2;
-        b.hidden = true;
-        let tabs = vec![tab("a", "Same", 1, None), b, tab("c", "Other", 2, None)];
-        assert_eq!(ids(match_open_tabs(&tabs, "")), ["b", "c", "a"]);
-        assert_eq!(ids(match_open_tabs(&tabs, "same")), ["b", "a"]);
-    }
-
-    #[test]
-    fn prefers_exact_and_prefix_titles_over_paths_with_terms_and_abbreviations() {
-        let tabs = vec![tab("a", "Planning", 1, Some("Work/Planning.md")), tab("b", "Plan", 0, None), tab("c", "Other", 4, Some("Plan/Other.md")), tab("d", "Project launch notes", 3, None)];
-        assert_eq!(ids(match_open_tabs(&tabs, "plan")), ["b", "a", "c", "d"]);
-        assert_eq!(match_open_tabs(&tabs, "work planning")[0].id, "a");
-        assert_eq!(match_open_tabs(&tabs, "pln")[0].id, "d");
-        assert!(match_open_tabs(&tabs, "absent").is_empty());
-        let mut second = tabs[0].clone();
-        second.pane = 2;
-        assert_eq!(match_open_tabs(&[second], "pane 2")[0].id, "a");
+/// Draws the palette in `colors` instead of the theme's (`None` restores
+/// the theme), for checks that picture it in each theme.
+pub fn set_colors(colors: Option<ui::Colors>, window: &mut Window, cx: &mut App) {
+    if let Some(layer) = layer(window, cx) {
+        let palette = layer.update(cx, |layer, cx| {
+            layer.colors = colors;
+            cx.notify();
+            layer.palette.clone()
+        });
+        // Views draw again only when told: each of the palette's.
+        if let Some(palette) = palette {
+            palette.update(cx, |palette, cx| {
+                cx.notify();
+                let (search, tabs) = (palette.search.clone(), palette.tabs.clone());
+                for field in [search.read(cx).field(), tabs.read(cx).field()] {
+                    field.update(cx, |_, cx| cx.notify());
+                }
+                search.update(cx, |_, cx| cx.notify());
+                tabs.update(cx, |_, cx| cx.notify());
+            });
+        }
     }
 }

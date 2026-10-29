@@ -7,8 +7,11 @@
 //!
 //! - `1` or `all`: Search (from the launcher, typed with real keys, ranking,
 //!   arrows and Enter to a block's offset, filters, folder scope, an unsaved
-//!   draft, Create page), the ⌘K palette (both scopes, the shortcuts,
-//!   Escape, a tab chosen with Enter), Bookmarks and Recent files (read from
+//!   draft, Create page), the ⌘K palette (Today and its dashboard, typed
+//!   results grouped with previews, ↓, Tab and ⇧Tab through the kinds, both
+//!   modes, the shortcuts, Escape, a tab chosen with Enter; Open tabs in All
+//!   workspaces with a second workspace and Enter on its tab; pictures in
+//!   the theme and in the Daylight palette), Bookmarks and Recent files (read from
 //!   only (the default), this app's changes replayed over a change made
 //!   there, then the opt-in write-back to the scratch database under /tmp),
 //!   Recent notes and References (sorting, modes, filter, pages, a tag page
@@ -400,6 +403,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         restore(&run, &mut check, cx).await;
     } else if step == "latency-base" {
         latency_base(&run, cx).await;
+    } else if step == "rename-latency" {
+        rename_latency(&run, cx).await;
     } else {
         functional(&run, &mut check, cx).await;
     }
@@ -426,7 +431,7 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.act(cx, |ws, window, cx| ws.activate(&outline_tab, false, window, cx));
     run.frames(200, cx).await;
 
-    // Search from the launcher: ⌘T, "search", Enter.
+    // Search from the launcher popup: ⌘T, "search", Enter.
     run.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
     run.key(17, "t", mac::CMD);
     run.frames(100, cx).await;
@@ -436,7 +441,7 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let (searched, kind_after, _) = run.active(cx);
     let shown_search = run.read(cx, |ws, _| ws.active_of_kind("search"));
-    check.ok("the Search applet takes its launcher's tab", kind == "launcher" && kind_after == "search" && searched == launcher && shown_search.as_deref() == Some(searched.as_str()), format!("{kind} → {kind_after}"));
+    check.ok("the Search applet opens from the launcher popup as a new tab", kind == "note" && kind_after == "search" && searched != launcher && shown_search.as_deref() == Some(searched.as_str()), format!("{kind} → {kind_after}"));
     let indexed = wait_index(run, cx).await;
     check.ok("the vault index finishes its first scan", indexed.is_some(), "timed out");
     let Some(search) = run.search(cx) else {
@@ -551,37 +556,188 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(40, "k", mac::CMD);
     run.frames(150, cx).await;
     check.ok("⌘K opens the palette on All notes", run.palette_open(cx) == Some(super::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
+    let lens = |run: &Run, cx: &mut AsyncApp| run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten();
+    // Nothing typed: recent notes, then applets (no Today since October 22, 2026).
+    if let Some(view) = lens(run, cx) {
+        run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).rows_for_test().first().is_some_and(|r| r.0 == "page"))).await;
+        let rows = cx.update(|cx| view.read(cx).rows_for_test());
+        check.ok("the empty palette lists recent notes, then applets, and no Today", rows.first().is_some_and(|r| r.0 == "page") && rows.iter().any(|r| r.0 == "applet") && !rows.iter().any(|r| r.0 == "today"), format!("{rows:?}"));
+    }
+    run.frames(300, cx).await;
+    run.shot("lens-today", cx);
     run.type_text("topic");
-    let palette_search = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten();
+    let palette_search = lens(run, cx);
     if let Some(view) = &palette_search {
         run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
     }
-    let rows = palette_search.as_ref().map(|v| cx.update(|cx| v.update(cx, |s, cx| s.rows_for_test(cx)))).unwrap_or_default();
+    let rows = palette_search.as_ref().map(|v| cx.update(|cx| v.read(cx).rows_for_test())).unwrap_or_default();
     check.ok("the palette searches as you type", rows.first().is_some_and(|r| r.2 == "Topic"), format!("{rows:?}"));
-    run.frames(100, cx).await;
+    check.ok("the palette groups pages and blocks", rows.iter().any(|r| r.0 == "block"), format!("{rows:?}"));
+    if let Some(view) = &palette_search {
+        run.key(125, "\u{F701}", 0);
+        run.frames(60, cx).await;
+        let place = cx.update(|cx| view.read(cx).selection_for_test().0);
+        check.ok("↓ moves the selection to the next row", place == 1, place);
+        run.key(126, "\u{F700}", 0);
+        run.frames(260, cx).await;
+    }
     run.shot("palette", cx);
+    // Tapping ⌥ toggles the selection's whole preview over the palette;
+    // while it shows, keys go to it and not to the search.
+    if let Some(view) = &palette_search {
+        let tap = |run: &Run| {
+            mac::post_flags(run.ns(), 58, mac::ALT);
+            mac::post_flags(run.ns(), 58, 0);
+            run.draw();
+        };
+        tap(run);
+        run.frames(60, cx).await;
+        let shown = cx.update(|cx| view.read(cx).peeking());
+        let loaded = run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).selection_for_test().1)).await.is_some();
+        check.ok("tapping ⌥ shows the selection's preview over the palette", shown && loaded, format!("{shown} {loaded}"));
+        run.frames(200, cx).await;
+        run.shot("palette-peek", cx);
+        let before = cx.update(|cx| (view.read(cx).query().to_owned(), view.read(cx).selection_for_test().0));
+        run.type_text("x");
+        run.key(125, "\u{F701}", 0);
+        run.frames(60, cx).await;
+        let after = cx.update(|cx| (view.read(cx).query().to_owned(), view.read(cx).selection_for_test().0));
+        check.ok("while it shows, keys go to the preview, not the search", before == after && cx.update(|cx| view.read(cx).peeking()), format!("{before:?} {after:?}"));
+        tap(run);
+        run.frames(60, cx).await;
+        let hidden = cx.update(|cx| !view.read(cx).peeking());
+        check.ok("tapping ⌥ again closes it", hidden, "still shown");
+        // ⌥ used with a key (⌥↑, at the top already) isn't a tap.
+        mac::post_flags(run.ns(), 58, mac::ALT);
+        run.key(126, "\u{F700}", mac::ALT);
+        mac::post_flags(run.ns(), 58, 0);
+        run.draw();
+        run.frames(60, cx).await;
+        let typed = cx.update(|cx| view.read(cx).peeking());
+        check.ok("⌥ with a key doesn't open it", !typed, "opened");
+        run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
+    }
+    // The palette in every theme: it takes the theme's colours, none of its own.
+    for index in 0.. {
+        let Some((name, colors)) = crate::app_theme::theme_colors(index) else { break };
+        run.with_window(cx, |window, cx| super::palette::set_colors(Some(colors), window, cx));
+        run.frames(200, cx).await;
+        run.shot(&format!("lens-theme-{}", name.to_lowercase().replace(' ', "-")), cx);
+    }
+    run.with_window(cx, |window, cx| super::palette::set_colors(None, window, cx));
+    run.frames(200, cx).await;
+    run.shot("lens-dark", cx);
+    // Refine: its section widens the panel; closed, the filters stay and a
+    // chip clears them.
+    if let Some(view) = &palette_search {
+        let panel_width = |run: &Run, cx: &mut AsyncApp| run.with_window(cx, |_, cx| view.read(cx).refine_width()).unwrap_or(0.);
+        cx.update(|cx| view.update(cx, |v, cx| v.toggle_refine(cx)));
+        run.frames(300, cx).await;
+        check.ok("Refine opens its section, widening the panel", (panel_width(run, cx) - super::lens_chrome::REFINE_WIDTH).abs() < 0.5, panel_width(run, cx));
+        cx.update(|cx| view.update(cx, |v, cx| {
+            let mut f = v.filters();
+            f.whole_word = true;
+            v.set_filters(f, cx);
+        }));
+        run.frames(200, cx).await;
+        run.shot("palette-refine", cx);
+        cx.update(|cx| view.update(cx, |v, cx| v.toggle_refine(cx)));
+        run.frames(300, cx).await;
+        let kept = cx.update(|cx| view.read(cx).filters().whole_word);
+        check.ok("Refine closes and its filters still apply", panel_width(run, cx) < 0.5 && kept, format!("{} {kept}", panel_width(run, cx)));
+        run.shot("palette-refined", cx);
+        cx.update(|cx| view.update(cx, |v, cx| v.clear_refinements(cx)));
+        run.frames(100, cx).await;
+        let cleared = cx.update(|cx| !view.read(cx).filters().whole_word && view.read(cx).kind() == super::lens_model::Kind::All);
+        check.ok("the chip's ✕ clears the filters", cleared, "still filtered");
+        run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
+    }
+    // Motion, frame by frame (`NOTOLIBRA_LENS_MOTION=1`, with
+    // `NOTOLIBRA_MOTION_SCALE=10` to slow it): the glide with its shortcut,
+    // the kind bar's slide, and counts changing under the indicator.
+    if std::env::var_os("NOTOLIBRA_LENS_MOTION").is_some() {
+        let scale = ui::motion::scale();
+        let step = (30. * scale) as u64;
+        run.key(125, "\u{F701}", 0);
+        for frame in 0..7 {
+            run.shot(&format!("motion-glide-{frame}"), cx);
+            run.frames(step, cx).await;
+        }
+        // Fast down presses: previews swap without a blank or half-built sheet.
+        for frame in 0..8 {
+            run.key(125, "\u{F701}", 0);
+            run.frames(step / 2, cx).await;
+            run.shot(&format!("motion-previews-{frame}"), cx);
+        }
+        for _ in 0..9 {
+            run.key(126, "\u{F700}", 0);
+            run.frames(step / 3, cx).await;
+        }
+        run.frames(step * 8, cx).await;
+        run.key(48, "\t", 0);
+        for frame in 0..7 {
+            run.shot(&format!("motion-kinds-{frame}"), cx);
+            run.frames(step, cx).await;
+        }
+        run.key(48, "\t", mac::SHIFT);
+        run.frames(step * 8, cx).await;
+        run.type_text("s");
+        for frame in 0..4 {
+            run.shot(&format!("motion-counts-{frame}"), cx);
+            run.frames(step, cx).await;
+        }
+        run.key(51, "\u{7f}", 0);
+        run.frames(step * 8, cx).await;
+        run.key(126, "\u{F700}", 0);
+        run.frames(step * 8, cx).await;
+    }
+    // Tab and ⇧Tab cycle the kinds.
+    let kind = |run: &Run, cx: &mut AsyncApp| lens(run, cx).map(|v| cx.update(|cx| v.read(cx).kind()));
+    run.key(48, "\t", 0);
+    run.frames(80, cx).await;
+    check.ok("Tab shows the next kind", kind(run, cx) == Some(super::lens_model::Kind::Pages), format!("{:?}", kind(run, cx)));
+    if let Some(view) = &palette_search {
+        run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
+        let rows = cx.update(|cx| view.read(cx).rows_for_test());
+        check.ok("a kind lists only its rows", !rows.is_empty() && rows.iter().all(|r| r.0 == "page"), format!("{rows:?}"));
+    }
+    run.key(48, "\t", mac::SHIFT);
+    run.frames(80, cx).await;
+    check.ok("⇧Tab goes back", kind(run, cx) == Some(super::lens_model::Kind::All), format!("{:?}", kind(run, cx)));
     run.key(53, "\u{1b}", 0);
     run.frames(100, cx).await;
     check.ok("Escape closes the palette", run.palette_open(cx).is_none(), "still open");
     run.key(40, "k", mac::CMD | mac::SHIFT);
     run.frames(150, cx).await;
     check.ok("⇧⌘K opens Open tabs", run.palette_open(cx) == Some(super::palette::Mode::Tabs), format!("{:?}", run.palette_open(cx)));
-    run.frames(80, cx).await;
+    run.frames(200, cx).await;
     run.shot("palette-tabs", cx);
+    // ⇧⌘K is the Tabs toggle's shortcut: there, back to search.
+    run.key(40, "k", mac::CMD | mac::SHIFT);
+    run.frames(80, cx).await;
+    check.ok("⇧⌘K there goes back to search", run.palette_open(cx) == Some(super::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
+    run.key(40, "k", mac::CMD | mac::SHIFT);
+    run.frames(80, cx).await;
     run.key(40, "k", mac::CMD);
     run.frames(80, cx).await;
     check.ok("⌘K there switches to All notes", run.palette_open(cx) == Some(super::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
-    let remembered = palette_search.is_some() && run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.read(cx).query().to_owned())).flatten().as_deref() == Some("topic");
-    check.ok("the palette keeps its query for the session", remembered, "query lost");
+    // Escape closed it above: opened again, the search starts empty.
+    let query = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| (p.read(cx).search.read(cx).query().to_owned(), p.read(cx).search.read(cx).filters().count()))).flatten();
+    check.ok("closing and opening the palette clears the search", query == Some((String::new(), 0)), format!("{query:?}"));
     run.key(40, "k", mac::CMD);
     run.frames(80, cx).await;
     check.ok("⌘K on All notes closes it", run.palette_open(cx).is_none(), "still open");
-    run.key(40, "k", mac::CMD | mac::SHIFT);
+    // "!t " at the start of the search switches to Open tabs with the rest.
+    run.key(40, "k", mac::CMD);
     run.frames(100, cx).await;
-    run.type_text("welcome");
-    run.frames(60, cx).await;
+    run.key(0, "a", mac::CMD);
+    // "!" is ⇧1 (`type_text` types letters and spaces only).
+    run.key(18, "!", mac::SHIFT);
+    run.type_text("t welcome");
+    run.frames(100, cx).await;
+    check.ok("typing “!t ” switches to Open tabs", run.palette_open(cx) == Some(super::palette::Mode::Tabs), format!("{:?}", run.palette_open(cx)));
     let tab_rows = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).tabs.read(cx).rows_for_test())).flatten().unwrap_or_default();
-    check.ok("Open tabs filters as you type", tab_rows.first().is_some_and(|r| r.1 == "Welcome"), format!("{tab_rows:?}"));
+    check.ok("Open tabs filters with the rest of “!t ”", tab_rows.first().is_some_and(|r| r.1 == "Welcome"), format!("{tab_rows:?}"));
     run.key(36, "\r", 0);
     run.frames(200, cx).await;
     let (id, _, resource) = run.active(cx);
@@ -589,16 +745,18 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // A note chosen on All notes opens (closing first once dropped the open).
     run.key(40, "k", mac::CMD);
     run.frames(150, cx).await;
-    // The palette kept "topic" from before.
-    if let Some(view) = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten() {
+    // The search was cleared by "!t ": search "topic" again.
+    run.type_text("topic");
+    if let Some(view) = lens(run, cx) {
         run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).ready_for_test())).await;
-        let rows = cx.update(|cx| view.update(cx, |s, cx| (s.query().to_owned(), s.rows_for_test(cx))));
+        let rows = cx.update(|cx| (view.read(cx).query().to_owned(), view.read(cx).rows_for_test()));
         log::info!("tools: palette before Enter {rows:?}");
     }
     run.key(36, "\r", 0);
     run.frames(200, cx).await;
     let (_, kind, resource) = run.active(cx);
     check.ok("Enter on All notes opens the note", run.palette_open(cx).is_none() && kind == "note" && resource.as_deref() == Some("Topic.md"), format!("{kind} {resource:?}"));
+    palette_workspaces(run, check, cx).await;
 
     saved(run, check, cx).await;
     activity(run, check, cx).await;
@@ -614,6 +772,63 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let missing: Vec<&str> = kinds.iter().copied().filter(|k| !text.contains(&format!("\"{k}\""))).collect();
     check.ok("the layout saves every tool", missing.is_empty(), format!("missing {missing:?}"));
     check.ok("the layout saves their state", text.contains("\"searchFilters\"") && text.contains("\"month\"") && text.contains("\"level\""), "state keys missing");
+}
+
+/// Open tabs across workspaces: a second workspace with a note open,
+/// listed under its name in All workspaces, and Enter there switching to
+/// it and showing the tab. The first workspace shows again after.
+async fn palette_workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let home = run.read(cx, |ws, _| ws.active_workspace().id.clone());
+    let research = run.act(cx, |ws, window, cx| ws.create_workspace("Research", "📚", window, cx)).flatten().unwrap_or_default();
+    run.frames(200, cx).await;
+    let pane = run.open_note(cx, "Course/Japanese.md").unwrap_or_default();
+    run.frames(200, cx).await;
+    // A web page beside it, for the picture: its favicon and address.
+    run.act(cx, |ws, window, cx| ws.open_url("https://en.wikipedia.org/wiki/Japanese_language?useskin=vector#History", None, window, cx));
+    run.frames(900, cx).await;
+    run.act(cx, |ws, window, cx| ws.switch_workspace(&home, window, cx));
+    run.frames(200, cx).await;
+    check.ok("a second workspace with a note, the first shown again", !research.is_empty() && !pane.is_empty() && run.read(cx, |ws, _| ws.active_workspace().id.clone()) == home, format!("{research} {pane}"));
+    run.key(40, "k", mac::CMD | mac::SHIFT);
+    run.frames(150, cx).await;
+    let tabs = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).tabs.clone())).flatten();
+    let Some(tabs) = tabs else {
+        check.ok("⇧⌘K opens Open tabs", false, "no palette");
+        return;
+    };
+    // The scope from before is This workspace: the other's tab isn't listed.
+    let mine = cx.update(|cx| tabs.read(cx).tabs_for_test());
+    check.ok("This workspace lists only its tabs", !mine.is_empty() && mine.iter().all(|t| t.0 == home), format!("{mine:?}"));
+    run.key(48, "\t", 0);
+    run.frames(120, cx).await;
+    let scope = cx.update(|cx| tabs.read(cx).scope());
+    let lines = cx.update(|cx| tabs.read(cx).lines_for_test());
+    let headings: Vec<(String, bool)> = lines.iter().filter_map(|l| match l {
+        super::open_tabs::TabLine::Workspace { name, current, .. } => Some((name.clone(), *current)),
+        _ => None,
+    }).collect();
+    check.ok("Tab shows All workspaces, grouped, the shown one first", scope == super::open_tabs::Scope::All && headings.len() == 2 && headings[0].1 && headings[1].0 == "Research", format!("{scope:?} {headings:?}"));
+    let theirs = cx.update(|cx| tabs.read(cx).tabs_for_test()).into_iter().any(|t| t.0 == research && t.1 == pane && t.2 == "Japanese");
+    check.ok("the other workspace's note is listed by (workspace, pane)", theirs, "missing");
+    // Filtered, for the picture: matches marked in titles and places.
+    run.type_text("japan");
+    run.frames(200, cx).await;
+    run.shot("palette-tabs-query", cx);
+    for _ in 0..5 {
+        run.key(51, "\u{7f}", 0);
+    }
+    run.frames(150, cx).await;
+    let chosen = run.with_window(cx, |_, cx| tabs.update(cx, |t, cx| t.select_for_test(&research, &pane, cx))).unwrap_or(false);
+    run.frames(300, cx).await;
+    run.shot("palette-tabs-all", cx);
+    run.key(36, "\r", 0);
+    run.frames(300, cx).await;
+    let (id, _, resource) = run.active(cx);
+    let now = run.read(cx, |ws, _| ws.active_workspace().id.clone());
+    check.ok("Enter on another workspace's tab switches there and shows it", chosen && run.palette_open(cx).is_none() && now == research && id == pane && resource.as_deref() == Some("Course/Japanese.md"), format!("{now} {id} {resource:?}"));
+    // Back to the first workspace for the remaining checks.
+    run.act(cx, |ws, window, cx| ws.switch_workspace(&home, window, cx));
+    run.frames(200, cx).await;
 }
 
 async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -1015,6 +1230,71 @@ async fn latency_base(run: &Run, cx: &mut AsyncApp) {
     unsafe { std::env::set_var("NOTOLIBRA_EDITOR_FILE", vault.join("Long.md")) };
     let capture = run.dir.join(format!("{}-latency-base.png", run.stem));
     crate::capture::editor_latency(note, run.window, &capture, cx).await;
+}
+
+/// Typing right after renaming the open note (Macklin, October 28, 2026:
+/// renaming a note and editing while it saves "occasionally" lags). Opens
+/// `NOTOLIBRA_RENAME_NOTE` (default `Notes 3/Other 3.md`, the large vault's
+/// typical note), types, renames it, and keeps typing every 35 ms for three
+/// seconds. Logs each keystroke's work (key to drawn frame) and the main
+/// thread's stalls between keystrokes (how late each one starts).
+async fn rename_latency(run: &Run, cx: &mut AsyncApp) {
+    let note_path = std::env::var("NOTOLIBRA_RENAME_NOTE").unwrap_or_else(|_| "Notes 3/Other 3.md".into());
+    let Some(id) = run.open_note(cx, &note_path) else {
+        log::error!("rename latency: cannot open {note_path}");
+        return;
+    };
+    run.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
+    run.frames(1500, cx).await;
+    let Some(note) = run.read(cx, |ws, _| ws.note_view(&id)) else { return };
+    let editor = cx.update(|cx| note.read(cx).editor());
+    run.with_window(cx, |window, cx| {
+        let handle = editor.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        editor.update(cx, |editor, cx| editor.place_caret_for_test(editor.text().find('\n').unwrap_or(0) as u32, cx));
+    });
+    run.frames(300, cx).await;
+    let xs_before = cx.update(|cx| editor.read(cx).text().matches('x').count());
+    let stem = std::path::Path::new(&note_path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let type_for = async |label: &str, keys: usize, cx: &mut AsyncApp| {
+        let (mut work, mut late) = (Vec::new(), Vec::new());
+        let mut next = Instant::now();
+        for k in 0..keys {
+            let start = Instant::now();
+            late.push(start.saturating_duration_since(next).as_secs_f64() * 1000.);
+            run.type_text(if k % 6 == 5 { " " } else { "x" });
+            work.push(start.elapsed().as_secs_f64() * 1000.);
+            next = start + Duration::from_millis(35);
+            let left = next.saturating_duration_since(Instant::now());
+            run.wait(left.as_millis() as u64, cx).await;
+        }
+        let summary = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            let pct = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+            format!("p50 {:.1} p95 {:.1} max {:.1} ms", pct(0.5), pct(0.95), pct(1.))
+        };
+        let worst: Vec<String> = late.iter().enumerate().filter(|(_, l)| **l > 20.).map(|(i, l)| format!("#{i} +{l:.0}")).collect();
+        log::info!("rename latency: {label}: {keys} keys; work {}; stalls {}; stalled keys {worst:?}", summary(&mut work), summary(&mut late));
+    };
+    type_for("before", 30, cx).await;
+    let renamed = format!("{stem} renamed");
+    let started = Instant::now();
+    run.with_window(cx, |window, cx| note.update(cx, |note, cx| note.rename_for_test(&renamed, window, cx)));
+    log::info!("rename latency: rename call {:.1} ms", started.elapsed().as_secs_f64() * 1000.);
+    run.draw();
+    // The first keystrokes land while the rename runs.
+    type_for("after", 90, cx).await;
+    log::info!("rename latency: still renaming after the keys: {}", cx.update(|cx| note.read(cx).renaming_for_test()));
+    type_for("later", 30, cx).await;
+    run.wait(2500, cx).await;
+    let moved = run.vault.join(&note_path).with_file_name(format!("{renamed}.md"));
+    let text = cx.update(|cx| editor.read(cx).text().to_owned());
+    let saved = std::fs::read_to_string(&moved).unwrap_or_default();
+    log::info!(
+        "rename latency: old file gone {}, every keystroke saved to the new file {}",
+        !run.vault.join(&note_path).exists(),
+        saved.ends_with(&text) && text.matches('x').count() == xs_before + 150 - 25,
+    );
 }
 
 /// The first of two runs: every tool open with state to restore.

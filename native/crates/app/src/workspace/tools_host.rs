@@ -19,7 +19,8 @@
 use super::{LinkOptions, PaneContent, PaneWorkspace};
 use crate::tools::calendar::CalendarPane;
 use crate::tools::outline::OutlinePane;
-use crate::tools::palette::{self, Mode, OpenTab, SearchPalette};
+use crate::tools::lens::LensSearch;
+use crate::tools::palette::{self, Mode, OpenTab, OpenTabsView, Scope, SearchPalette, TabList, WorkspaceInfo};
 use crate::tools::saved::{SavedEvent, SavedPane, Which};
 use crate::tools::search::SearchView;
 use crate::tools::{ToolEvent, ToolView, activity::ActivityPane, prefs};
@@ -30,7 +31,9 @@ use serde_json::{Map, Value};
 use std::rc::Rc;
 use vault_ops::creation::{CreateKind, CreateRequest};
 
-/// The palette's query and filters, kept for the vault's session.
+/// The palette's tab scope, kept for the vault's session. (Its query, kind
+/// and filters were kept too until October 22, 2026; the search now starts
+/// empty each time.)
 #[derive(Default)]
 struct PaletteMemory {
     vault: std::path::PathBuf,
@@ -278,7 +281,7 @@ impl PaneWorkspace {
             self.patch_tool(&existing, &state, window, cx);
             let group = self.layout.group_of(&existing).map(|g| g.id.clone());
             if let Some(group) = &group {
-                if self.maximized.as_ref().is_some_and(|m| m != group) {
+                if self.hidden_by_maximize(group) {
                     self.maximized = None;
                 }
                 if !self.show_group(group, cx) {
@@ -292,7 +295,7 @@ impl PaneWorkspace {
         pane.state = state;
         let id = match kind {
             // Full-size applets open among the documents.
-            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" => {
+            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" | "design-system" | "agent-tools" => {
                 let group = self.document_group(None).or_else(|| self.active_group());
                 if let Some(group) = &group {
                     self.show_group(group, cx);
@@ -419,9 +422,25 @@ impl PaneWorkspace {
                 self.create_note(request, Some(pane.to_owned()), None, window, cx);
             }
             ToolEvent::CreatePage(title) => self.create_page(title, Some(pane), window, cx),
-            ToolEvent::ActivateTab(id) => {
+            ToolEvent::ActivateTab { workspace, pane } => {
                 self.close_palette(window, cx);
-                self.reveal_tab(id, window, cx);
+                // A tab in another workspace: that workspace shows first.
+                if *workspace != self.spaces.model.active && !self.switch_workspace(workspace, window, cx) {
+                    return;
+                }
+                self.reveal_tab(pane, window, cx);
+            }
+            ToolEvent::OpenUrl(url) => {
+                // The palette's chats open as links to them (`brain-chat:`).
+                if !self.open_chat_link(url, window, cx) {
+                    self.open_web(url, browser_data::Transition::Typed, Some(pane), window, cx);
+                }
+            }
+            ToolEvent::Launch(id) => {
+                if let Some(applet) = crate::launcher::applets::APPLETS.iter().find(|a| a.id == *id) {
+                    crate::launcher::recent::used(applet.id, cx);
+                    self.launch_into(None, applet.action, window, cx);
+                }
             }
             ToolEvent::Close => self.close_palette(window, cx),
         }
@@ -458,18 +477,10 @@ impl PaneWorkspace {
         cx.spawn_in(window, async move |this, cx| {
             let (result, raw) = task.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(destination) => match destination.vault_path() {
-                    Some(path) => {
-                        let path = this.vault.join(path);
-                        // A heading or block fragment is shown, as a note's link shows it.
-                        let target = match &destination {
-                            vault_index::links::Destination::Note { fragment, .. } if !fragment.is_empty() => Some(super::notes::NoteTarget::Fragment(fragment.clone())),
-                            _ => None,
-                        };
-                        this.open_note_at(&path, origin.as_deref(), options, target, false, window, cx);
-                    }
-                    None => log::info!("tools: {raw} is not a vault page"),
-                },
+                // As a note's link opens (a heading or block fragment shown).
+                Ok(destination) => {
+                    this.follow_destination(destination, origin.as_deref(), options, window, cx);
+                }
                 Err(error) if error.code == "NOT_FOUND" => match crate::index::create_referenced_page(&this.vault, &raw) {
                     Ok(Some(path)) => {
                         let relative = path.strip_prefix(&this.vault).unwrap_or(&path).to_string_lossy().into_owned();
@@ -523,38 +534,38 @@ impl PaneWorkspace {
     /// `activateTab(id)`: an open tab, its group shown and un-maximized.
     fn reveal_tab(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(group) = self.layout.group_of(id).map(|g| g.id.clone()) else { return };
-        if self.maximized.as_ref().is_some_and(|m| m != &group) {
+        if self.hidden_by_maximize(&group) {
             self.maximized = None;
         }
         self.show_group(&group, cx);
         self.activate(id, true, window, cx);
     }
 
-    /// The tabs the palette's Open tabs lists.
-    fn open_tabs(&self) -> Vec<OpenTab> {
-        let active = self.active_pane();
-        let active = active.as_deref();
-        self.layout
-            .groups()
-            .iter()
-            .enumerate()
-            .flat_map(|(index, group)| {
-                let hidden = !self.is_group_visible(&group.id);
-                group.views.iter().filter_map(move |id| {
-                    let pane = self.layout.panels.get(id)?;
-                    Some(OpenTab {
-                        id: id.clone(),
-                        title: self.title(id).title.to_string(),
-                        path: pane.is_file().then(|| pane.resource.clone()).flatten(),
-                        kind: pane.kind.clone(),
-                        pane: index + 1,
-                        hidden,
-                        active: active == Some(id.as_str()),
-                        viewed: self.recency.rank(id),
-                    })
-                })
-            })
-            .collect()
+    /// The tabs the palette's Open tabs lists: every workspace whose tabs
+    /// are known (shown, visited or prepared), without reading a file.
+    fn open_tabs(&self) -> TabList {
+        let mut list = TabList::default();
+        for (entry, tabs) in self.every_workspace_tabs() {
+            let current = entry.id == self.spaces.model.active;
+            list.workspaces.push(WorkspaceInfo { id: entry.id.clone(), name: entry.name.clone(), mark: entry.mark(), current, loaded: tabs.is_some() });
+            for tab in tabs.into_iter().flatten() {
+                list.tabs.push(OpenTab {
+                    id: tab.pane,
+                    workspace: entry.id.clone(),
+                    title: tab.title,
+                    path: tab.resource,
+                    kind: tab.kind,
+                    pane: tab.group,
+                    hidden: tab.hidden,
+                    active: tab.active,
+                    unloaded: !tab.built,
+                    viewed: tab.viewed,
+                    dirty: tab.dirty,
+                    favicon: tab.favicon,
+                });
+            }
+        }
+        list
     }
 
     /// ⌘K and ⇧⌘K from the workspace: opens the palette in that scope.
@@ -568,12 +579,14 @@ impl PaneWorkspace {
         let vault = self.vault.clone();
         let remembered = cx.try_global::<PaletteMemory>().filter(|m| m.vault == vault).map(|m| m.state.clone()).unwrap_or_default();
         let drafts = self.drafts_source(cx);
-        let search = cx.new(|cx| SearchView::new(vault, &remembered, true, window, cx));
-        search.update(cx, |search, _| search.set_drafts(drafts));
+        let search = cx.new(|cx| LensSearch::new(vault.clone(), &remembered, window, cx));
+        search.update(cx, |search, cx| search.set_drafts(drafts, cx));
         let workspace = cx.entity().downgrade();
         let source: palette::TabSource = Rc::new(move |cx: &App| workspace.upgrade().map(|w| w.read(cx).open_tabs()).unwrap_or_default());
-        let tabs = self.open_tabs();
-        let entity = cx.new(|cx| SearchPalette::new(mode, search, source, tabs, window, cx));
+        let scope = Scope::from_id(remembered.get("tabScope").and_then(Value::as_str).unwrap_or(""));
+        let list = self.open_tabs();
+        let tabs = cx.new(|cx| OpenTabsView::new(vault.clone(), source, list, scope, window, cx));
+        let entity = cx.new(|cx| SearchPalette::new(mode, search, tabs, cx));
         let origin = self.active_pane().unwrap_or_default();
         let subscription = cx.subscribe_in(&entity, window, move |this, _, event: &ToolEvent, window, cx| this.tool_event(&origin, event, window, cx));
         // Held by the palette's layer through the subscription's lifetime.
@@ -586,8 +599,8 @@ impl PaneWorkspace {
         log::info!("tools: palette opened ({mode:?})");
     }
 
-    /// Closes the palette, keeping its query and filters for the session,
-    /// and gives focus back to the active pane.
+    /// Closes the palette, keeping only its tab scope for the session, and
+    /// gives focus back to the active pane.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(layer) = palette::layer(window, cx) else { return };
         let Some(open) = layer.update(cx, |layer, cx| {
@@ -596,13 +609,18 @@ impl PaneWorkspace {
         }) else {
             return;
         };
-        let search = open.read(cx).search.read(cx);
+        // The search starts empty each time it opens (Macklin, October 22,
+        // 2026: "closing then re-opening the search should clear its
+        // query/state"); only the tab scope is kept.
         let mut state = Map::new();
-        state.insert("query".into(), Value::String(search.query().to_owned()));
-        state.insert("searchFilters".into(), search.filters().to_json());
+        let scope = open.read(cx).tabs.read(cx).scope();
+        state.insert("tabScope".into(), Value::String(scope.id().to_owned()));
         let vault = self.vault.clone();
         cx.set_global(PaletteMemory { vault, state });
         PALETTE_SUBSCRIPTION.with(|cell| *cell.borrow_mut() = None);
+        // Its blur goes with it.
+        ::ui::forget_modal_frame(palette::FRAME, window, cx);
+        cx.notify();
         if let Some(active) = self.active_pane() {
             self.focus_pane(&active, window, cx);
         } else {
