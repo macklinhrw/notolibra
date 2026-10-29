@@ -80,6 +80,17 @@ impl PaneWorkspace {
         self.persist();
     }
 
+    /// A page from the address bar Applets → Web page opened: in place of
+    /// that launcher (a new tab if it has closed), as a typed visit.
+    pub fn open_typed_in_place(&mut self, url: &str, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.layout.panels.contains_key(pane) {
+            self.open_typed_tab(url, None, window, cx);
+            return;
+        }
+        browsing::announce(url, Transition::Typed);
+        self.replace_pane(pane, PaneDescriptor::browser(url), window, cx);
+    }
+
     /// A page `opener` opened in a new tab (`BrowserPaneEvent::OpenTab`):
     /// a tab right after it, as in Chrome, shown unless it opens behind
     /// (⌘-click, Open Link in New Tab). Tabs opened behind one after another
@@ -87,7 +98,12 @@ impl PaneWorkspace {
     pub(super) fn open_opened_tab(&mut self, opener: &str, opened: &OpenedTab, window: &mut Window, cx: &mut Context<Self>) {
         let url = if opened.url.is_empty() { "about:blank" } else { opened.url.as_str() };
         let group = self.layout.group_of(opener).map(|g| g.id.clone());
+        // Opened from a chat's tab, or by its action in a tab it was granted: the chat's (`tab_control`).
+        let chat = self.opened_tab_chat(opener, cx);
         let id = self.add(PaneDescriptor::browser(url), group.as_deref(), None, opened.background, window, cx);
+        if let Some(chat) = chat.as_deref() {
+            self.give_web_tab(&id, chat, cx);
+        }
         if let Some(group) = group.as_deref()
             && let Some(mut views) = self.layout.group(group).map(|g| g.views.clone())
             && let Some(from) = views.iter().position(|view| view == opener)

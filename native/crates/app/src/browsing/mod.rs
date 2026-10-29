@@ -34,7 +34,6 @@ pub mod notes;
 pub mod recorder;
 pub mod settings;
 pub mod star;
-pub mod ui;
 
 use browser_data::Store;
 use browser_data::history::Transition;
@@ -89,6 +88,7 @@ pub fn init(support_dir: &Path, cx: &mut App) {
     star::init(cx);
     address::init(cx);
     bookmarks_browser::init(cx);
+    crate::browser_pane::init(cx);
     cx.bind_keys([
         KeyBinding::new("cmd-shift-h", ShowHistory, None),
         KeyBinding::new("cmd-shift-o", ShowBookmarks, None),
@@ -214,17 +214,69 @@ pub fn time_of_day(ms: i64) -> String {
     note_model::calendar::clock(local.hour() as i64, local.minute() as i64, None)
 }
 
+thread_local! {
+    static ICONS: std::cell::RefCell<HashMap<i64, Option<std::sync::Arc<gpui_kit::Image>>>> = Default::default();
+}
+
+fn png_image(png: Option<Vec<u8>>) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    png.map(|png| std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png)))
+}
+
 /// A favicon from the store as an image gpui can draw, cached by id.
 pub fn icon_image(id: i64) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    ICONS.with(|icons| icons.borrow_mut().entry(id).or_insert_with(|| png_image(store().icon(id).ok().flatten())).clone())
+}
+
+/// A favicon's ink: the mean luminance (0 black – 1 white) of its visible
+/// pixels, weighted by their alpha; `None` when it can't be read or is
+/// blank. Read once per image. A dark mark (GitHub's) vanishes on a dark
+/// theme's tile, a light one on a light theme's (`icon_backing`).
+pub fn icon_ink(icon: &gpui_kit::Image) -> Option<f32> {
     thread_local! {
-        static ICONS: std::cell::RefCell<HashMap<i64, Option<std::sync::Arc<gpui_kit::Image>>>> = Default::default();
+        static INK: std::cell::RefCell<HashMap<u64, Option<f32>>> = Default::default();
     }
+    INK.with(|ink| {
+        *ink.borrow_mut().entry(icon.id).or_insert_with(|| {
+            let bitmap = image_cache::decode::decode_bytes(&icon.bytes, image_cache::decode::Size::Fit(32)).ok()?;
+            let (mut weight, mut sum) = (0f32, 0f32);
+            for px in bitmap.bgra.chunks_exact(4) {
+                let a = px[3] as f32 / 255.;
+                if a < 0.12 {
+                    continue;
+                }
+                let luminance = (0.0722 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.2126 * px[2] as f32) / 255.;
+                weight += a;
+                sum += a * luminance;
+            }
+            (weight > 0.).then(|| sum / weight)
+        })
+    })
+}
+
+/// The fill to put behind a favicon so it reads on `c`'s surfaces: a light
+/// tile (the text colour over the fill) for a dark mark on a dark theme,
+/// a dark one for a light mark on a light theme; else `None`, the quiet
+/// tile (Macklin, October 29, 2026: GitHub's icons were "very low contrast
+/// given the colors").
+pub fn icon_backing(icon: &gpui_kit::Image, c: &ui::Colors) -> Option<gpui_kit::Hsla> {
+    let ink = icon_ink(icon)?;
+    let light_theme = ui::tint::is_light(c);
+    if !light_theme && ink < 0.3 {
+        Some(ui::mix(c.floating(), c.foreground, 0.8))
+    } else if light_theme && ink > 0.8 {
+        Some(ui::mix(c.floating(), c.foreground, 0.75))
+    } else {
+        None
+    }
+}
+
+/// Caches favicons read off the main thread, so `icon_image` finds them.
+pub fn cache_icons(found: Vec<(i64, Option<Vec<u8>>)>) {
     ICONS.with(|icons| {
-        icons
-            .borrow_mut()
-            .entry(id)
-            .or_insert_with(|| store().icon(id).ok().flatten().map(|png| std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png))))
-            .clone()
+        let mut icons = icons.borrow_mut();
+        for (id, png) in found {
+            icons.entry(id).or_insert_with(|| png_image(png));
+        }
     })
 }
 
@@ -257,12 +309,48 @@ pub fn stored_page_icon(url: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
     icon_image(id)
 }
 
+/// The title history keeps for a page address (an unloaded or not yet
+/// loaded tab's that never saved one), looked up once per address.
+pub fn stored_page_title(url: &str) -> Option<String> {
+    thread_local! {
+        static TITLES: std::cell::RefCell<HashMap<String, Option<String>>> = Default::default();
+    }
+    TITLES.with(|titles| {
+        titles.borrow_mut().entry(url.to_owned()).or_insert_with(|| store().place(url).ok().flatten().map(|entry| entry.title).filter(|t| !t.trim().is_empty())).clone()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` attribute would replace the standard one.
     use super::{announce, day_label, take_announcement};
     use browser_data::history::Transition;
     use chrono::TimeZone as _;
+
+    /// A 16 × 16 favicon of one colour, with a clear border.
+    fn favicon(shade: u8) -> gpui_kit::Image {
+        let mut rgba = vec![0u8; 16 * 16 * 4];
+        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % 16, i / 16);
+            if (2..14).contains(&x) && (2..14).contains(&y) {
+                px.copy_from_slice(&[shade, shade, shade, 255]);
+            }
+        }
+        let png = image_cache::decode::encode_png(&image_cache::Bitmap::from_rgba(16, 16, rgba)).unwrap();
+        gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png)
+    }
+
+    #[test]
+    fn a_dark_favicon_gets_a_light_backing_on_a_dark_theme() {
+        let dark = ui::Colors::default();
+        let black = favicon(10);
+        let white = favicon(245);
+        assert!(super::icon_ink(&black).is_some_and(|ink| ink < 0.1));
+        assert!(super::icon_ink(&white).is_some_and(|ink| ink > 0.9));
+        let backing = super::icon_backing(&black, &dark).expect("a backing");
+        assert!(backing.l > dark.floating().l + 0.3, "{backing:?}");
+        assert_eq!(super::icon_backing(&white, &dark), None);
+    }
 
     #[test]
     fn announcements_are_taken_once() {

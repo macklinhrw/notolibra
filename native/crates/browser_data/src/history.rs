@@ -389,7 +389,7 @@ impl Store {
 
     /// An icon's PNG bytes.
     pub fn icon(&self, id: i64) -> Result<Option<Vec<u8>>> {
-        Ok(self.lock().query_row("SELECT png FROM icons WHERE id = ?1", [id], |row| row.get(0)).optional()?)
+        Ok(self.read().query_row("SELECT png FROM icons WHERE id = ?1", [id], |row| row.get(0)).optional()?)
     }
 }
 

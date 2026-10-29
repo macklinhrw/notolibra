@@ -8,7 +8,8 @@
 //! runs in the page through `COSMETIC_SCRIPT`. uBlock Origin's redirect files
 //! replace matched requests where its rules ask for them, and its
 //! scriptlets go into each frame as it loads, before the page's own scripts
-//! ([`scriptlet_script`]).
+//! ([`scriptlet_script`]), with TwitchAdSolutions' `vaft` for Twitch's stream
+//! ads ([`TWITCH_RULES`]).
 
 use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
 use std::{
@@ -50,6 +51,31 @@ const LISTS: &[(&str, &str)] = &[
         "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
     ),
 ];
+
+/// Twitch's stream ads: TwitchAdSolutions' `vaft` (ryanbr's fork, MIT,
+/// pinned in `assets/twitch-ad-solutions`; Macklin, October 22, 2026), run as
+/// uBlock Origin users run it: the scriptlet `twitch-videoad.js` and this
+/// rule. It goes into twitch.tv's frames before the page's scripts, so it
+/// can wrap the player's worker and `fetch`; the site's ad-block switch turns
+/// it off with the rest.
+const TWITCH_RULES: &str = "twitch.tv##+js(twitch-videoad)";
+const VAFT: &str = include_str!("../assets/twitch-ad-solutions/vaft-ublock-origin.js");
+
+/// `vaft` as a scriptlet resource. The file is in uBlock Origin's resource
+/// format: a `<name> <mime>` line, then the script.
+fn twitch_resource() -> adblock::resources::Resource {
+    use adblock::resources::{MimeType, Resource, ResourceType};
+    use base64::Engine as _;
+    let body = VAFT.split_once('\n').map_or(VAFT, |(_, body)| body);
+    Resource {
+        content: base64::engine::general_purpose::STANDARD.encode(body),
+        name: "twitch-videoad.js".into(),
+        aliases: Vec::new(),
+        kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+        dependencies: Vec::new(),
+        permission: Default::default(),
+    }
+}
 
 /// uBlock Origin's lists say "Expires: 4–5 days".
 pub const LIST_MAX_AGE: Duration = Duration::from_secs(4 * 24 * 60 * 60);
@@ -111,6 +137,8 @@ pub fn start(dir: PathBuf, settings_dir: &std::path::Path, test_rules: Option<St
                 })
                 .collect();
             let mut lists = lists;
+            let fetched = lists.len();
+            lists.push(("notolibra-twitch", TWITCH_RULES.to_owned()));
             if let Some(rules) = test_rules {
                 lists.push(("ublock-test", rules));
             }
@@ -134,27 +162,28 @@ pub fn start(dir: PathBuf, settings_dir: &std::path::Path, test_rules: Option<St
             // the first time (about 85 downloads) and are added after.
             *state.engine.write().unwrap() = Some(Arc::new(build()));
             log::info!(
-                "ad blocking ready: {} of {} lists in {:?}",
-                lists.len(),
+                "ad blocking ready: {fetched} of {} lists in {:?}",
                 LISTS.len(),
                 started.elapsed()
             );
-            let ubo = match crate::ubo_resources::load(&dir) {
-                Ok(ubo) => ubo,
+            // Without uBlock Origin's resources, Twitch's scriptlet still runs.
+            let (tag, mut resources) = match crate::ubo_resources::load(&dir) {
+                Ok(ubo) => {
+                    let mut engine = build();
+                    engine.use_resources(ubo.redirects.iter().cloned());
+                    *state.engine.write().unwrap() = Some(Arc::new(engine));
+                    (ubo.tag, ubo.scriptlets)
+                }
                 Err(error) => {
                     log::warn!("uBlock Origin resources unavailable: {error:#}");
-                    SCRIPTLETS_READY.store(true, Ordering::Release);
-                    return;
+                    ("unavailable".to_owned(), Vec::new())
                 }
             };
-            let mut engine = build();
-            engine.use_resources(ubo.redirects.iter().cloned());
-            *state.engine.write().unwrap() = Some(Arc::new(engine));
-            let (rules, scriptlets) = scriptlet_engine(&lists, options, &ubo.scriptlets);
+            resources.push(twitch_resource());
+            let (rules, scriptlets) = scriptlet_engine(&lists, options, &resources);
             *state.scriptlets.write().unwrap() = Some(Arc::new(scriptlets));
             log::info!(
-                "scriptlets ready: {rules} rules, uBlock Origin {}, in {:?}",
-                ubo.tag,
+                "scriptlets ready: {rules} rules, uBlock Origin {tag}, in {:?}",
                 started.elapsed()
             );
             SCRIPTLETS_READY.store(true, Ordering::Release);
@@ -440,3 +469,22 @@ const COSMETIC_SCRIPT: &str = r#"(() => {
   };
   whenRoot(start);
 })();"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `twitch.tv##+js(twitch-videoad)` puts `vaft` into twitch.tv's frames,
+    /// and nowhere else.
+    #[test]
+    fn twitch_gets_vaft() {
+        let (rules, engine) = scriptlet_engine(&[("notolibra-twitch", TWITCH_RULES.to_owned())], |_| ParseOptions::default(), &[twitch_resource()]);
+        assert_eq!(rules, 1);
+        for url in ["https://www.twitch.tv/somechannel", "https://player.twitch.tv/?channel=x"] {
+            let script = engine.url_cosmetic_resources(url).injected_script;
+            assert!(script.contains("/(^|\\.)twitch\\.tv$/.test(document.location.hostname)"), "{url}: {}", &script[..script.len().min(200)]);
+            assert!(!script.contains("twitch-videoad.js text/javascript"), "the resource line is not part of the script");
+        }
+        assert!(engine.url_cosmetic_resources("https://example.com/").injected_script.trim().is_empty());
+    }
+}

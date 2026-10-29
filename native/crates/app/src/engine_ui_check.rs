@@ -58,6 +58,7 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
         "/favicon" => ("200 OK", html("<title>favicon</title><link rel=icon href=/icon.png><p>icon</p>"), vec![]),
         "/icon.png" => ("200 OK", String::new(), vec![("Content-Type", "image/png".into())]),
         "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
+        "/tab" => ("200 OK", html("<title>tab</title><input id=a onfocus=\"document.title='tab:a'\" style='position:absolute;left:40px;top:40px;width:200px;height:36px'><input id=b onfocus=\"document.title='tab:b'\" style='position:absolute;left:40px;top:120px;width:200px;height:36px'>"), vec![]),
         // A page on 127.0.0.1 holding a frame from localhost, another site,
         // so it renders in another process (site isolation). The frame
         // posts what happens in it; the page shows it as its title.
@@ -478,6 +479,24 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             log::info!("engine-ui: <select> not answered; menu still open: {:?}", cx.update(|cx| browser.read(cx).requests_for_test()));
         }
         check.expect("<select> answered from the menu", chosen && title() == "select:beta", title());
+        // Clicked again while open, the select closes its menu and it stays
+        // closed (`select_closed`; Macklin, October 27, 2026).
+        click(100., 58.);
+        let reopened = wait_for!(3000, cx.update(|cx| browser.read(cx).requests_for_test().1));
+        timer(200).await;
+        click(100., 58.);
+        let mut seen = false;
+        for _ in 0..40 {
+            timer(25).await;
+            draw();
+            seen |= cx.update(|cx| browser.read(cx).requests_for_test().1);
+        }
+        let open_now = cx.update(|cx| browser.read(cx).requests_for_test().1);
+        check.expect("<select> clicked again closes its menu, without opening it again", reopened && !open_now, format!("opened {reopened}, seen open after {seen}, open at the end {open_now}"));
+        if open_now {
+            mac::post_key_with(ns, 53, "\u{1b}", 0);
+            timer(200).await;
+        }
     }
 
     // 3. The context menu: data, drawn by gpui; Escape declines it.
@@ -857,6 +876,17 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let scrolled = wait_for!(3000, title() == "frame-scroll:true");
     check.expect("the wheel scrolls a cross-site frame", scrolled, title());
     picture("cross-site-frame");
+
+    // Tab and Shift-Tab move between a page's fields, not the app's
+    // controls (October 21, 2026: the window's own Tab took them).
+    load!("/tab", "tab");
+    click(140., 58.);
+    let first = wait_for!(3000, title() == "tab:a");
+    mac::post_key_with(ns, 48, "\t", 0);
+    let next = wait_for!(3000, title() == "tab:b");
+    mac::post_key_with(ns, 48, "\t", mac::SHIFT);
+    let back = wait_for!(3000, title() == "tab:a");
+    check.expect("Tab and Shift-Tab move between a page's fields", first && next && back, format!("{first} {next} {back}: {}", title()));
 
     // 11d. A range input dragged by its thumb, with real AppKit drags paced
     // as a mouse reports them (a player's volume slider, over its

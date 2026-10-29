@@ -51,7 +51,7 @@ impl Store {
         }
         values.push((CANDIDATES.max(limit) as i64).into());
         sql.push_str(&format!(" ORDER BY p.frecency DESC LIMIT ?{}", values.len()));
-        let connection = self.lock();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(&sql)?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
             Ok((

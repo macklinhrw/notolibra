@@ -150,6 +150,25 @@ pub struct WheelInput {
     pub modifiers: gpui_kit::Modifiers,
 }
 
+/// A trackpad pinch over the page, as Chrome sends it: begin, updates by a
+/// scale factor, end.
+#[derive(Clone, Copy, Debug)]
+pub struct PinchInput {
+    pub x: f32,
+    pub y: f32,
+    pub phase: PinchPhase,
+    /// For an update: the factor to scale by (1.1 is 10% larger).
+    pub scale: f32,
+    pub modifiers: gpui_kit::Modifiers,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinchPhase {
+    Begin,
+    Update,
+    End,
+}
+
 /// A key event for the page, as AppKit describes it.
 #[derive(Clone, Debug)]
 pub struct KeyInput {
@@ -216,6 +235,8 @@ pub trait Page: Send + Sync {
     fn set_focus(&self, focused: bool);
     fn send_mouse(&self, event: &MouseInput);
     fn send_wheel(&self, event: &WheelInput);
+    /// A trackpad pinch: the page zooms as in Chrome.
+    fn send_pinch(&self, _event: &PinchInput) {}
     fn send_key(&self, event: &KeyInput);
     fn edit(&self, command: EditCommand);
     /// Closes the page for good.
@@ -253,7 +274,24 @@ pub trait Page: Send + Sync {
     /// arrive in `PageState::find`.
     fn find(&self, _text: &str, _forward: bool, _next: bool) {}
     fn stop_finding(&self) {}
+    /// Runs `script` in the main frame's isolated app world (the page's
+    /// DOM, none of its scripts or their globals) and gives its result, as
+    /// JSON, to `done` on the main thread. Main thread.
+    fn evaluate(&self, _script: &str, done: EvalDone) {
+        done(Err("This page can't run the app's scripts.".into()));
+    }
+    /// [`Page::evaluate`] in the frame `id` (`FrameInfo::id`) names, its own
+    /// isolated app world: child frames too, cross-origin ones included. A
+    /// script's promise isn't awaited (its completion value is the result).
+    /// Main thread.
+    fn evaluate_in_frame(&self, _id: &str, _script: &str, done: EvalDone) {
+        done(Err("This page can't run the app's scripts in its frames.".into()));
+    }
 }
+
+/// What `Page::evaluate` hands back: the script's result as JSON, or why
+/// there is none.
+pub type EvalDone = Box<dyn FnOnce(Result<String, String>) + Send>;
 
 /// An entry of a menu the page asked for (`<select>` lists and context menus).
 #[derive(Clone, Debug)]
@@ -430,6 +468,8 @@ pub struct PageState {
     /// The pointer is over the page (its last pointer event was a move, not
     /// a leave): the engine's cursor changes then apply at once.
     pub pointer_inside: bool,
+    /// A trackpad pinch the page has been told began and not yet ended.
+    pub pinching: bool,
     /// Interface the page asked for, oldest first (`PageRequestKind`).
     pub requests: Vec<PageRequest>,
     /// Requests the engine withdrew while the pane may be showing them.
@@ -528,11 +568,18 @@ pub fn downloads_revision() -> u64 {
     DOWNLOADS_REVISION.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// Adds a download, or updates the one with its id.
+/// Adds a download, or updates the one with its id. A download that just
+/// finished gets macOS's quarantine mark, as a browser's downloads do
+/// (`file_actions::quarantine_download`).
 pub fn record_download(entry: DownloadEntry) {
     let mut downloads = DOWNLOADS.lock().unwrap();
-    match downloads.iter_mut().find(|download| download.id == entry.id) {
-        Some(download) => *download = entry,
+    let previous = downloads.iter().position(|download| download.id == entry.id);
+    let was_complete = previous.is_some_and(|index| downloads[index].state == DownloadState::Complete);
+    if entry.state == DownloadState::Complete && !was_complete {
+        crate::file_actions::quarantine_download(&entry.path, &entry.url);
+    }
+    match previous {
+        Some(index) => downloads[index] = entry,
         None => downloads.push(entry),
     }
     DOWNLOADS_REVISION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
@@ -578,6 +625,17 @@ pub fn open_pages() -> Vec<PageHandle> {
         .filter_map(|page| page.lock().unwrap().page.clone())
         .filter(|page| page.is_valid())
         .collect()
+}
+
+/// The icon an open page on `host` shows (PNG) and the icon's address, if
+/// one does: the chat's work log draws it for calls on that site.
+pub fn live_icon(host: &str) -> Option<(String, Arc<Vec<u8>>)> {
+    let pages: Vec<SharedPage> = PAGES.lock().unwrap().iter().filter_map(|page| page.upgrade()).collect();
+    pages.iter().find_map(|page| {
+        let state = page.lock().unwrap();
+        let icon = state.favicon.clone()?;
+        (browser_data::url::host(&state.url) == host).then(|| (state.favicon_url.clone(), icon))
+    })
 }
 
 /// The page's root scroller, in CSS pixels.
@@ -812,6 +870,15 @@ fn hide_elements(handle: &PageHandle, frame: &str, frame_url: &str, top_url: &st
 /// `source_frame` is the frame that logged it, when the engine says
 /// (always, on NotolibraEngine); Dark Reader's fetches are answered there.
 pub fn console_message(page: &SharedPage, handle: &PageHandle, message: &str, source_frame: Option<&str>) -> bool {
+    // `NOTOLIBRA_PAGE_CONSOLE=<text>`: pages' console messages holding
+    // `<text>` go to the app's log (to watch a page script, such as Twitch's
+    // `[AD DEBUG]` lines from `vaft`).
+    static WATCH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    if let Some(watch) = WATCH.get_or_init(|| std::env::var("NOTOLIBRA_PAGE_CONSOLE").ok().filter(|w| !w.is_empty()))
+        && message.contains(watch.as_str())
+    {
+        log::info!("page console: {}", message.chars().take(300).collect::<String>());
+    }
     if let Some(report) = message.strip_prefix(crate::ad_block::COSMETIC_MESSAGE) {
         // Classes and ids new to the main frame: hide those generic rules match.
         let mut lines = report.split('\n');

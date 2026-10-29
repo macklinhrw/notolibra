@@ -218,7 +218,10 @@ typedef enum ne_eval_reason {
   NE_EVAL_TEST = 2,                   /* hidden checks only */
 } ne_eval_reason;
 
-/* `result_json` is the JSON of the completion value, or NULL on error. */
+/* `result_json` is the JSON of the completion value, or NULL on error. `done`
+ * is called exactly once: NE_OK with the result, or NE_ERR_GONE when the
+ * frame or its renderer goes away before the script runs. A page whose main
+ * thread is busy answers only when it frees up. */
 typedef void (*ne_eval_fn)(void* user_data, ne_status status,
                            const char* result_json);
 NE_EXPORT void ne_tab_eval(ne_tab* tab, ne_string_view script,

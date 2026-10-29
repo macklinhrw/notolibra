@@ -110,6 +110,10 @@ pub async fn after_page_load(
         wheel_test(browser, window, cx).await;
         return;
     }
+    if std::env::var_os("NOTOLIBRA_PINCH_TEST").is_some() {
+        pinch_test(browser, window, cx).await;
+        return;
+    }
     #[cfg(target_os = "macos")]
     if std::env::var_os("NOTOLIBRA_HOVER_TEST").is_some() {
         crate::hover_check::run(browser, window, cx).await;
@@ -2227,6 +2231,63 @@ async fn wheel_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
     log::info!("frame gaps over 20 ms: {}", long.join(", "));
 }
 
+/// Pinches over the page as a trackpad does (through the window's dispatch,
+/// as AppKit's magnify events arrive) and checks it zooms as in Chrome: the
+/// page hears ctrl+wheel first, then its visual viewport zooms in, and back.
+async fn pinch_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &mut AsyncApp) {
+    let executor = cx.background_executor().clone();
+    let timer = |ms| executor.timer(Duration::from_millis(ms));
+    let Some((x, y)) = cx.update(|cx| browser.read(cx).page_origin()) else {
+        log::error!("pinch: FAIL no page");
+        return;
+    };
+    let at = point(px(x + 200.), px(y + 200.));
+    let read = async |cx: &mut AsyncApp| {
+        let task = cx.update(|cx| browser.read(cx).evaluate("JSON.stringify([visualViewport.scale, Number(document.title) || 0])", Duration::from_secs(3), cx));
+        task.await.unwrap_or_else(|error| format!("error {error}"))
+    };
+    cx.update(|cx| browser.read(cx).run_script("document.title = '0'; addEventListener('wheel', e => { if (e.ctrlKey) document.title = String(Number(document.title) + 1) }, { passive: true })"));
+    timer(300).await;
+    let before = read(cx).await;
+    // Real AppKit magnify events through the window, or gpui's dispatch.
+    let native = std::env::var_os("NOTOLIBRA_PINCH_NATIVE").is_some();
+    let mut pinch = async |deltas: &[f32], cx: &mut AsyncApp| {
+        let mut phases = vec![TouchPhase::Started];
+        phases.extend(deltas.iter().map(|_| TouchPhase::Moved));
+        phases.push(TouchPhase::Ended);
+        for (index, phase) in phases.into_iter().enumerate() {
+            let delta = if phase == TouchPhase::Moved { deltas[index - 1] } else { 0. };
+            if native {
+                let appkit_phase = match phase {
+                    TouchPhase::Started => 1,
+                    TouchPhase::Moved => 2,
+                    TouchPhase::Ended | TouchPhase::Cancelled => 4,
+                };
+                let kind = mac::ns_window_of(window, cx).map(|ns| mac::send_magnify(ns, f64::from(f32::from(at.x)), f64::from(f32::from(at.y)), f64::from(delta), appkit_phase));
+                if index == 0 {
+                    log::info!("pinch: AppKit made event type {kind:?}");
+                }
+            } else {
+                let event = PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers: Modifiers::default(), phase });
+                let _ = window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
+            }
+            timer(16).await;
+        }
+        timer(500).await;
+    };
+    pinch(&[0.1; 12], cx).await;
+    let zoomed = read(cx).await;
+    pinch(&[-0.1; 30], cx).await;
+    let back = read(cx).await;
+    let scale = |s: &str| s.trim_matches('"').trim_start_matches('[').split(',').next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.);
+    let wheels = |s: &str| s.trim_matches('"').trim_end_matches(']').rsplit(',').next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let pass = |ok: bool| if ok { "PASS" } else { "FAIL" };
+    log::info!("pinch: before {before}, pinched open {zoomed}, pinched closed {back}");
+    log::info!("pinch: {} the page hears ctrl+wheel", pass(wheels(&zoomed) > 0));
+    log::info!("pinch: {} pinching open zooms the page in", pass(scale(&zoomed) > 1.5));
+    log::info!("pinch: {} pinching closed zooms it back out", pass((scale(&back) - 1.).abs() < 0.01));
+}
+
 async fn scroll_test(
     browser: Entity<BrowserPane>,
     window: AnyWindowHandle,
@@ -3289,6 +3350,52 @@ pub(crate) mod mac {
         }
     }
 
+    /// A trackpad magnify (pinch) event at window-content point (`x`, `y`,
+    /// origin top-left), sent through the window as AppKit delivers one.
+    /// `phase` is the gesture phase: 1 began, 2 changed, 4 ended. Returns the event's
+    /// type as AppKit made it (30 is magnify).
+    pub fn send_magnify(ns_window: *mut AnyObject, x: f64, y: f64, magnification: f64, phase: u32) -> usize {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventCreate(source: *const c_void) -> *mut c_void;
+            fn CGEventSetType(event: *mut c_void, kind: u32);
+            fn CGEventSetLocation(event: *mut c_void, point: NSPoint);
+            fn CGEventSetIntegerValueField(event: *mut c_void, field: u32, value: i64);
+            fn CGEventSetDoubleValueField(event: *mut c_void, field: u32, value: f64);
+            fn CFRelease(object: *mut c_void);
+        }
+        // SAFETY: AppKit and Core Graphics on the main thread, a live window.
+        unsafe {
+            let content: *mut AnyObject = msg_send![ns_window, contentView];
+            let bounds: objc2_foundation::NSRect = msg_send![content, bounds];
+            let in_window = NSPoint::new(x, bounds.size.height - y);
+            let on_screen: NSPoint = msg_send![ns_window, convertPointToScreen: in_window];
+            let screens: *mut AnyObject = msg_send![objc2::class!(NSScreen), screens];
+            let main: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+            let frame: objc2_foundation::NSRect = msg_send![main, frame];
+            let event = CGEventCreate(std::ptr::null());
+            // kCGSEventGesture with a zoom HID type: AppKit's magnify.
+            CGEventSetType(event, 29);
+            // AppKit gives a window-less event's screen point as its
+            // location in the window, so the point is the window's.
+            let _ = on_screen;
+            CGEventSetLocation(event, NSPoint::new(in_window.x, frame.size.height - in_window.y));
+            CGEventSetIntegerValueField(event, 110, 8);
+            CGEventSetDoubleValueField(event, 113, magnification);
+            CGEventSetIntegerValueField(event, 132, i64::from(phase));
+            let number: isize = msg_send![ns_window, windowNumber];
+            CGEventSetIntegerValueField(event, 91, number as i64);
+            CGEventSetIntegerValueField(event, 92, number as i64);
+            let ns_event: *mut AnyObject = msg_send![objc2::class!(NSEvent), eventWithCGEvent: event];
+            CFRelease(event);
+            if ns_event.is_null() {
+                return 0;
+            }
+            let kind: usize = msg_send![ns_event, type];
+            let _: () = msg_send![ns_window, sendEvent: ns_event];
+            kind
+        }
+    }
 
     /// A key press and release with modifier flags (for example `CMD`).
     pub fn post_key_with(ns_window: *mut AnyObject, key_code: u16, characters: &str, modifiers: usize) {

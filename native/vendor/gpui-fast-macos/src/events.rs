@@ -239,7 +239,10 @@ pub(crate) unsafe fn platform_input_from_native(
                     NSEventPhase::NSEventPhaseMayBegin | NSEventPhase::NSEventPhaseBegan => {
                         TouchPhase::Started
                     }
-                    NSEventPhase::NSEventPhaseEnded => TouchPhase::Ended,
+                    // Notolibra patch: a cancelled pinch ends too.
+                    NSEventPhase::NSEventPhaseEnded | NSEventPhase::NSEventPhaseCancelled => {
+                        TouchPhase::Ended
+                    }
                     _ => TouchPhase::Moved,
                 };
 

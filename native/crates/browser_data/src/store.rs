@@ -25,9 +25,14 @@
 //!   through this process's store, so a view can refresh when it moved
 //!   without being told.
 //! - **Threads.** One connection behind a mutex; every call is short.
-//!   Call from background threads where the UI shouldn't wait.
+//!   Call from background threads where the UI shouldn't wait. Lookups
+//!   made while typing (address-bar suggestions and their favicons) use a
+//!   second, read-only connection (`read`), so they never wait on writes;
+//!   WAL lets it read beside the writer. Settings are kept in memory, so
+//!   reading one never waits on the database.
 
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{Connection, OpenFlags, params};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -242,6 +247,10 @@ pub struct Change {
 
 struct Inner {
     connection: Mutex<Connection>,
+    /// The read-only connection (`read`); none in memory.
+    reader: Option<Mutex<Connection>>,
+    /// The `meta` settings, read at open and kept current by `set_setting`.
+    settings: Mutex<HashMap<String, String>>,
     path: Option<PathBuf>,
     revision: AtomicU64,
 }
@@ -275,7 +284,19 @@ impl Store {
         }
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&mut connection)?;
-        Ok(Store { inner: Arc::new(Inner { connection: Mutex::new(connection), path, revision: AtomicU64::new(0) }) })
+        let settings = {
+            let mut statement = connection.prepare("SELECT key, value FROM meta")?;
+            statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<HashMap<String, String>>>()?
+        };
+        let reader = match &path {
+            Some(path) => {
+                let reader = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+                reader.busy_timeout(std::time::Duration::from_secs(5))?;
+                Some(Mutex::new(reader))
+            }
+            None => None,
+        };
+        Ok(Store { inner: Arc::new(Inner { connection: Mutex::new(connection), reader, settings: Mutex::new(settings), path, revision: AtomicU64::new(0) }) })
     }
 
     /// The database file, unless it's in memory.
@@ -285,6 +306,14 @@ impl Store {
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.inner.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The read-only connection, else (in memory) the one connection.
+    pub(crate) fn read(&self) -> MutexGuard<'_, Connection> {
+        match &self.inner.reader {
+            Some(reader) => reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+            None => self.lock(),
+        }
     }
 
     /// Counts changes made through this store since it opened.
@@ -315,11 +344,12 @@ impl Store {
 
     /// A setting (`meta`), if set.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.lock().query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| row.get(0)).optional()?)
+        Ok(self.inner.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(key).cloned())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.lock().execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
+        self.inner.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.to_owned(), value.to_owned());
         Ok(())
     }
 
@@ -399,6 +429,36 @@ mod tests {
         drop(store);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.setting("k").unwrap().as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn settings_and_suggestions_never_wait_on_a_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join(FILE_NAME)).unwrap();
+        store.set_setting("search-engine", "duckduckgo").unwrap();
+        let held = store.clone();
+        let (locked, wait) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let _connection = held.lock();
+            locked.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        });
+        wait.recv().unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(store.setting("search-engine").unwrap().as_deref(), Some("duckduckgo"));
+        store.suggest("a", 5).unwrap();
+        assert!(started.elapsed().as_millis() < 100, "{:?}", started.elapsed());
+        writer.join().unwrap();
+    }
+
+    #[test]
+    fn the_read_connection_sees_each_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join(FILE_NAME)).unwrap();
+        assert!(store.inner.reader.is_some());
+        let visit = crate::history::Visit { url: "https://a.example/".into(), title: Some("A".into()), time: 1_792_000_000_000, transition: crate::history::Transition::Typed };
+        store.record_visit(&visit).unwrap();
+        assert_eq!(store.suggest("a.ex", 5).unwrap().len(), 1);
     }
 
     #[test]

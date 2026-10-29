@@ -233,6 +233,8 @@ pub const NE_INPUT_WHEEL: ne_input_kind = 5;
 pub const NE_INPUT_KEY_DOWN: ne_input_kind = 6;
 pub const NE_INPUT_KEY_UP: ne_input_kind = 7;
 pub const NE_INPUT_CHAR: ne_input_kind = 8;
+/// A trackpad pinch: `phase` 1 begin, 2 update by the factor in `delta_x`, 3 end.
+pub const NE_INPUT_PINCH: ne_input_kind = 9;
 
 pub const NE_MODIFIER_SHIFT: u32 = 1;
 pub const NE_MODIFIER_CONTROL: u32 = 2;

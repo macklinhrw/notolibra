@@ -9,15 +9,13 @@
 
 use crate::browser_engine::{
     self, Answer, DialogKind, FileMode, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, PageHandle, PageRequestKind,
-    PageState, SharedPage, WheelInput,
+    PageState, PinchInput, PinchPhase, SharedPage, WheelInput,
 };
-use crate::icons;
 use crate::osr::SharedSink;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
+    ActiveTheme as _, WindowExt as _,
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     popover::Popover,
     v_flex,
@@ -25,9 +23,12 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::sync::{Arc, Mutex};
 
+mod annotate;
+pub(crate) mod agent_control;
 mod covers;
 mod downloads;
 
+pub use annotate::{MarkOrigin, MarkTarget, MarkedArea, mark_source};
 pub use covers::save_to_vault;
 
 /// How long a new page may go without reporting content before it shows.
@@ -47,6 +48,14 @@ pub enum BrowserPaneEvent {
     /// The PDF view's Save to vault: copy `file` (the PDF cache's) into the
     /// vault as `name` (`covers`).
     SaveToVault { file: std::path::PathBuf, name: String },
+    /// Save page made the note at this vault path (`save_page`).
+    PageSaved(String),
+    /// Open the note at this vault path (a saved page's button).
+    OpenNote(String),
+    /// A message for the window's status line.
+    Status(SharedString),
+    /// An area marked for the chat (`annotate`).
+    MarkedArea(MarkedArea),
 }
 
 impl EventEmitter<BrowserPaneEvent> for BrowserPane {}
@@ -57,6 +66,9 @@ pub struct BrowserPane {
     pub(crate) page: SharedPage,
     initial_url: String,
     surface: Option<NativePage>,
+    /// The entity naming the page's surface in the floating panes' stack,
+    /// once it has one (`workspace::pane_layers`).
+    stacked: Option<EntityId>,
     /// Where Chromium's frames are shown, and the page geometry the engine asks for.
     sink: SharedSink,
     /// GPUI focus for the page itself: keyboard input goes to Chromium while focused.
@@ -79,9 +91,12 @@ pub struct BrowserPane {
     /// hovers around the viewport's doesn't make the page flip widths.
     scrollbar_column: bool,
     scrollbar_change: Option<(bool, std::time::Instant)>,
-    /// While the pane workspace moves this pane: the page as last drawn and
-    /// its size, painted in place of the live page (`freeze`).
-    frozen: Option<(std::sync::Arc<RenderImage>, Size<Pixels>)>,
+    /// While the pane workspace moves or covers this pane (`freeze`): the
+    /// page as last drawn and its size, painted in place of the live page;
+    /// `Some(None)` before the page has drawn a frame (its background shows).
+    frozen: Option<Option<(std::sync::Arc<RenderImage>, Size<Pixels>)>>,
+    /// An area being marked for the chat, over the frozen page (`annotate`).
+    annotation: Option<annotate::Annotation>,
     /// The toolbar's dark-mode popover and whether it's open.
     dark_panel: Entity<crate::dark_mode_popover::DarkModePanel>,
     dark_open: bool,
@@ -91,8 +106,15 @@ pub struct BrowserPane {
     tab_icon_url: String,
     /// A `<select>` list or context menu the page asked for, drawn by gpui.
     page_menu: Option<PageMenu>,
+    /// A `<select>` menu a press outside closed, where it was and when: the
+    /// page asks for it again when that press was on the select itself, and
+    /// that request is declined, so a second click closes it (`ui::press`).
+    select_closed: Option<(Point<Pixels>, std::time::Instant)>,
     /// The page request a gpui dialog shows (permission, sign-in, certificate).
     shown_request: Option<u64>,
+    /// The JavaScript dialog a gpui dialog shows, until answered (by the
+    /// user, or an agent's `answer_dialog`).
+    shown_dialog: Option<ShownDialog>,
     /// The input method's marked text in the page (UTF-16 range), while composing.
     ime_marked: Option<std::ops::Range<usize>>,
     /// History: the page's visits (`browsing::recorder`).
@@ -111,6 +133,9 @@ pub struct BrowserPane {
     /// shows (1 all, 0 none) while the workspace moves into or out of it,
     /// and `toolbar_height` its height when it all shows.
     zen: bool,
+    /// Its pane is translucent (`crate::look`): nothing is painted under the
+    /// live page, which fades with the pane, so the two don't add up.
+    translucent: bool,
     chrome: f32,
     toolbar_height: Rc<std::cell::Cell<f32>>,
     /// The ⋯ button's bounds, for checks.
@@ -128,6 +153,8 @@ pub struct BrowserPane {
     downloads_panel: Entity<downloads::DownloadsPanel>,
     downloads_open: bool,
     downloads_revision: u64,
+    /// Save page (`save_page`): saving, or the note the address became.
+    pub(crate) save_state: crate::save_page::SaveState,
 }
 
 /// A menu the page asked for, open over it.
@@ -136,6 +163,8 @@ struct PageMenu {
     menu: Entity<PopupMenu>,
     /// Window coordinates of its top-left corner.
     position: Point<Pixels>,
+    /// A `<select>`'s own box, in window coordinates (its trigger).
+    select: Option<Bounds<Pixels>>,
     answer: Rc<RefCell<Answer<Option<i32>>>>,
     _dismissed: Subscription,
 }
@@ -208,6 +237,8 @@ impl BrowserPane {
             page,
             initial_url: url.to_string(),
             surface: None,
+            stacked: None,
+            translucent: false,
             sink: Default::default(),
             page_focus: cx.focus_handle(),
             page_focused: false,
@@ -218,17 +249,21 @@ impl BrowserPane {
             scrollbar_column: false,
             scrollbar_change: None,
             frozen: None,
+            annotation: None,
             dark_panel,
             dark_open: false,
             title: "New tab".into(),
             tab_icon_url: String::new(),
             page_menu: None,
+            select_closed: None,
             shown_request: None,
+            shown_dialog: None,
             ime_marked: None,
             recorder: Default::default(),
             suggestions: Default::default(),
             star_editor,
             star_open: false,
+            save_state: Default::default(),
             bookmarked: None,
             bookmark_revision: 0,
             zen: false,
@@ -425,8 +460,10 @@ impl BrowserPane {
         }
     }
 
-    /// Places the page in `bounds` (window coordinates), creating it on first use.
-    fn layout_page(&mut self, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, window: &mut Window) {
+    /// Places the page in `bounds` (window coordinates), creating it on first
+    /// use. `this` is the pane's entity, which names its page in the floating
+    /// panes' stack (`workspace::pane_layers`).
+    fn layout_page(&mut self, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, this: EntityId, window: &mut Window) {
         // The page spans the whole pane; the pane divider's grab area over
         // its left edge keeps the pointer through the surface's input insets
         // (`create_native_page`). Snap to whole points: the surface, the size
@@ -449,6 +486,8 @@ impl BrowserPane {
             match create_native_page(window, self.page.clone(), self.sink.clone()) {
                 Ok(page) => {
                     self.sink.lock().unwrap().surface_view = page.surface_view;
+                    crate::workspace::pane_layers::page_created(window, this, page.surface.id());
+                    self.stacked = Some(this);
                     self.surface = Some(page);
                     self.created = Some(std::time::Instant::now());
                 }
@@ -531,6 +570,17 @@ impl BrowserPane {
     }
 
     fn show_next_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Answered (by the user's buttons) or withdrawn by the engine: the
+        // gpui dialog showing it goes.
+        if let Some(shown) = &self.shown_dialog {
+            let withdrawn = shown.info.request.is_some_and(|id| self.page.lock().unwrap().withdrawn.contains(&id));
+            if shown.answer.borrow().is_none() || withdrawn {
+                if withdrawn && shown.answer.borrow_mut().take().is_some() {
+                    window.close_dialog(cx);
+                }
+                self.shown_dialog = None;
+            }
+        }
         let dialog = {
             let mut state = self.page.lock().unwrap();
             if state.dialogs.is_empty() {
@@ -555,50 +605,111 @@ impl BrowserPane {
                 dialog.default_text.clone(),
             )
         };
+        let request = answer.borrow().as_ref().and_then(|dialog| dialog.request);
+        self.shown_dialog = Some(ShownDialog {
+            info: DialogInfo { kind, message: message.clone(), default_text: default_text.clone(), origin: origin.clone(), request },
+            answer: answer.clone(),
+        });
         let input = (kind == DialogKind::Prompt)
             .then(|| cx.new(|cx| InputState::new(window, cx).default_value(default_text)));
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let ok_answer = answer.clone();
-            let cancel_answer = answer.clone();
-            let close_answer = answer.clone();
-            let ok_input = input.clone();
-            let description = v_flex()
-                .gap_2()
-                .child(message.clone())
-                .when_some(input.clone(), |body, input| body.child(Input::new(&input)));
-            let dialog = dialog
-                .title(format!("{} says", host_of(&origin)))
-                .description(description)
-                .on_ok(move |_, _, cx| {
-                    let text = ok_input
-                        .as_ref()
-                        .map(|input| input.read(cx).value().to_string());
-                    if let Some(dialog) = ok_answer.borrow_mut().take() {
-                        dialog.answer(true, text.as_deref());
-                    }
-                    true
-                })
-                .on_cancel(move |_, _, _| {
-                    if let Some(dialog) = cancel_answer.borrow_mut().take() {
-                        dialog.answer(false, None);
-                    }
-                    true
-                })
-                .on_close(move |_, _, _| {
-                    if let Some(dialog) = close_answer.borrow_mut().take() {
-                        dialog.answer(false, None);
-                    }
-                });
-            if kind == DialogKind::Alert {
-                dialog
-            } else {
-                dialog.confirm()
+        let (ok_answer, cancel_answer, close_answer) = (answer.clone(), answer.clone(), answer.clone());
+        let (ok_input, body_input) = (input.clone(), input.clone());
+        let mut question = ::ui::Confirm::new("page-dialog", format!("{} says", host_of(&origin)))
+            .description(message)
+            .on_cancel(move |_, _| {
+                if let Some(dialog) = cancel_answer.borrow_mut().take() {
+                    dialog.answer(false, None);
+                }
+            })
+            .on_close(move |_, _| {
+                if let Some(dialog) = close_answer.borrow_mut().take() {
+                    dialog.answer(false, None);
+                }
+            });
+        if let Some(input) = body_input {
+            question = question.body(move |_, _| ::ui::TextField::new(&input).into_any_element());
+        }
+        if kind == DialogKind::Alert {
+            question = question.alert();
+        }
+        ::ui::confirm(window, cx, question, move |_, cx| {
+            let text = ok_input.as_ref().map(|input| input.read(cx).value().to_string());
+            if let Some(dialog) = ok_answer.borrow_mut().take() {
+                dialog.answer(true, text.as_deref());
             }
         });
     }
 }
 
 use std::{cell::RefCell, rc::Rc};
+
+/// A JavaScript dialog the page waits on (alert, confirm, prompt), as the
+/// app tools describe it (`app_tools::browser`).
+#[derive(Clone, Debug)]
+pub struct DialogInfo {
+    pub kind: DialogKind,
+    pub message: String,
+    pub default_text: String,
+    pub origin: String,
+    request: Option<u64>,
+}
+
+impl DialogInfo {
+    #[cfg(test)]
+    pub fn for_test(kind: DialogKind, message: &str, default_text: &str, origin: &str) -> DialogInfo {
+        DialogInfo { kind, message: message.into(), default_text: default_text.into(), origin: origin.into(), request: None }
+    }
+}
+
+/// The dialog a gpui dialog shows, and its one answer (taken by whichever
+/// answers first: the dialog's buttons or `answer_dialog`).
+struct ShownDialog {
+    info: DialogInfo,
+    answer: Rc<RefCell<Option<browser_engine::PendingDialog>>>,
+}
+
+impl BrowserPane {
+    /// The dialog the page waits on: the one shown, else the first queued.
+    pub fn pending_dialog(&self) -> Option<DialogInfo> {
+        if let Some(shown) = self.shown_dialog.as_ref().filter(|shown| shown.answer.borrow().is_some()) {
+            return Some(shown.info.clone());
+        }
+        let state = self.page.lock().unwrap();
+        state.dialogs.first().map(|dialog| DialogInfo { kind: dialog.kind, message: dialog.message.clone(), default_text: dialog.default_text.clone(), origin: dialog.origin.clone(), request: dialog.request })
+    }
+
+    /// Answers the dialog the page waits on as its buttons would (`text`:
+    /// a prompt's answer, else its default), closing the gpui dialog that
+    /// shows it; the dialog answered, if there was one.
+    pub fn answer_dialog(&mut self, accept: bool, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<DialogInfo> {
+        let answer = |dialog: browser_engine::PendingDialog| {
+            let text = (dialog.kind == DialogKind::Prompt && accept).then(|| text.map(str::to_owned).unwrap_or_else(|| dialog.default_text.clone()));
+            dialog.answer(accept, text.as_deref());
+        };
+        if let Some(shown) = self.shown_dialog.take() {
+            let dialog = shown.answer.borrow_mut().take();
+            if let Some(dialog) = dialog {
+                answer(dialog);
+                window.close_dialog(cx);
+                self.page.lock().unwrap().dirty = true;
+                cx.notify();
+                return Some(shown.info);
+            }
+        }
+        let dialog = {
+            let mut state = self.page.lock().unwrap();
+            if state.dialogs.is_empty() {
+                return None;
+            }
+            state.dirty = true;
+            state.dialogs.remove(0)
+        };
+        let info = DialogInfo { kind: dialog.kind, message: dialog.message.clone(), default_text: dialog.default_text.clone(), origin: dialog.origin.clone(), request: dialog.request };
+        answer(dialog);
+        cx.notify();
+        Some(info)
+    }
+}
 
 fn create_native_page(
     window: &mut Window,
@@ -732,6 +843,28 @@ fn forward_pointer(input: &PlatformInput, page: &SharedPage, sink: &SharedSink) 
                 modifiers: wheel.modifiers,
             });
         }
+        PlatformInput::Pinch(pinch) => {
+            // Begun at its first change (AppKit's may-begin and began both
+            // arrive as Started), so every begin the page hears ends.
+            let pinch_input = |phase, scale| PinchInput {
+                x: f32::from(pinch.position.x) - origin.0,
+                y: f32::from(pinch.position.y) - origin.1,
+                phase,
+                scale,
+                modifiers: pinch.modifiers,
+            };
+            let mut page = page.lock().unwrap();
+            match pinch.phase {
+                TouchPhase::Moved if pinch.delta != 0. => {
+                    if !std::mem::replace(&mut page.pinching, true) {
+                        handle.send_pinch(&pinch_input(PinchPhase::Begin, 1.));
+                    }
+                    handle.send_pinch(&pinch_input(PinchPhase::Update, 1. + pinch.delta));
+                }
+                TouchPhase::Ended if std::mem::take(&mut page.pinching) => handle.send_pinch(&pinch_input(PinchPhase::End, 1.)),
+                _ => {}
+            }
+        }
         _ => {}
     }
 }
@@ -747,7 +880,7 @@ const SCROLLBAR_HIDE_AFTER: std::time::Duration = std::time::Duration::from_mill
 
 /// Half the pane divider's grab area (the workspace's 4 pt sash, centred on
 /// the pane's edge): the page's input inset at its left edge.
-const DIVIDER_CLEARANCE: Pixels = px(2.);
+pub(crate) const DIVIDER_CLEARANCE: Pixels = px(2.);
 
 pub(crate) fn normalize_url(text: &str) -> String {
     let text = text.trim();
@@ -859,13 +992,11 @@ impl Render for BrowserPane {
                 .update(cx, |input, cx| input.set_value(url.clone(), window, cx));
         }
 
-        // The note header's `--muted` icon buttons.
-        let muted = crate::appearance::colors(cx)[note_model::palette::Var::Muted];
         let entity = cx.entity();
         // The address field's bounds place its suggestions (`browsing::address`).
         let field_bounds = self.suggestions.field_bounds.clone();
         let starred = self.bookmarked.as_ref().is_some_and(|(shown, bookmarked)| *shown == url && *bookmarked);
-        let accent = crate::appearance::colors(cx)[note_model::palette::Var::Accent];
+        let accent = ::ui::colors(cx).accent;
         // Zen mode slides the toolbar up out of the pane, clipped (`chrome`),
         // and leaves it out once it has gone.
         let (chrome, toolbar_height) = (self.chrome, self.toolbar_height.clone());
@@ -892,12 +1023,10 @@ impl Render for BrowserPane {
                         });
                     })
                     .trigger(
-                        Button::new("downloads-button")
-                            .ghost()
+                        ::ui::Button::new("downloads-button")
+                            .leading(::ui::Icon::new("download").when(attention, |icon| icon.color(accent)))
+                            .quiet()
                             .small()
-                            .text_color(if attention { accent } else { muted })
-                            .icon(icons::menu_icon("download"))
-                            .icon_size(px(icons::NAV))
                             .when_some(percent, |button, percent| button.label(format!("{percent}%")))
                             .tooltip("Downloads"),
                     )
@@ -908,6 +1037,9 @@ impl Render for BrowserPane {
             .track_focus(&self.focus_handle)
             .key_context("BrowserPane")
             .on_action(cx.listener(|this, _: &crate::browsing::BookmarkPage, window, cx| this.star(window, cx)))
+            .on_action(cx.listener(|this, _: &PageTab, window, cx| this.page_tab(false, window, cx)))
+            .on_action(cx.listener(|this, _: &PageBacktab, window, cx| this.page_tab(true, window, cx)))
+            .on_action(cx.listener(|this, _: &SavePage, _, cx| this.save_page(cx)))
             .size_full()
             .when(chrome > 0., |pane| pane.child(
                 div().flex_none().overflow_hidden().when(chrome < 1., |clip| clip.h(px(toolbar_height.get() - hidden))).child(
@@ -917,24 +1049,24 @@ impl Render for BrowserPane {
                     .p_1()
                     .items_center()
                     .border_b_1()
-                    .border_color(cx.theme().border)
+                    .border_color(::ui::colors(cx).border)
                     .when(chrome >= 1., |toolbar| {
                         toolbar.child(canvas(move |bounds, _, _| toolbar_height.set(f32::from(bounds.size.height)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                     })
                     .child(
                         // The note header's metrics (`.note-navigation`, `.editor-actions`):
                         // the Electron app has no browser pane to measure.
-                        icons::button("back", "chevron-left", icons::NAV, icons::boxes::NOTE_NAV, muted)
+                        ::ui::Button::new("back").icon("chevron-left").quiet().small()
                             .disabled(!can_back)
                             .on_click(cx.listener(Self::go_back)),
                     )
                     .child(
-                        icons::button("forward", "chevron-right", icons::NAV, icons::boxes::NOTE_NAV, muted)
+                        ::ui::Button::new("forward").icon("chevron-right").quiet().small()
                             .disabled(!can_forward)
                             .on_click(cx.listener(Self::go_forward)),
                     )
                     .child(
-                        icons::button("reload", if loading { "loader" } else { "redo" }, icons::NAV, icons::boxes::NOTE_NAV, muted)
+                        ::ui::Button::new("reload").icon(if loading { "loader" } else { "redo" }).quiet().small()
                             .on_click(cx.listener(Self::reload)),
                     )
                     .child(
@@ -955,9 +1087,30 @@ impl Render for BrowserPane {
                                     cx.stop_propagation();
                                 }
                             }))
-                            .child(Input::new(&self.address).small())
+                            .child(::ui::TextField::new(&self.address).small().leading(::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" }).size(::ui::IconSize::Xs)))
                             .child(canvas(move |bounds, _, _| field_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
                     )
+                    .child({
+                        // Mark an area of the page for the chat (`annotate`).
+                        let marking = self.annotating();
+                        ::ui::Button::new("annotate-page")
+                            .leading(::ui::Icon::new("square-dashed-mouse-pointer").when(marking, |icon| icon.color(accent)))
+                            .quiet()
+                            .small()
+                            .tooltip(if marking { "Cancel marking" } else { "Mark an area for the chat or a note" })
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_annotation(window, cx)))
+                    })
+                    .child({
+                        // Save page (⌘⇧S): the page as a note (`save_page`).
+                        let (icon, tip) = self.save_button_state(&url);
+                        let saved = icon == "file-check";
+                        ::ui::Button::new("save-page")
+                            .leading(::ui::Icon::new(icon).when(saved, |icon| icon.color(accent)))
+                            .quiet()
+                            .small()
+                            .tooltip_with(::ui::Tip::new(tip).shortcut("⇧⌘S"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_page(cx)))
+                    })
                     .child({
                         // Bookmark the page (⌘D), or edit its bookmark (`browsing::star`).
                         let editor = self.star_editor.clone();
@@ -969,23 +1122,19 @@ impl Render for BrowserPane {
                                 pane.update(cx, |pane, cx| pane.star_open_changed(*open, window, cx));
                             })
                             .trigger(
-                                Button::new("bookmark-star-button")
-                                    .ghost()
+                                ::ui::Button::new("bookmark-star-button")
+                                    .leading(if starred { ::ui::Icon::filled("star").color(accent) } else { ::ui::Icon::new("star") })
+                                    .quiet()
                                     .small()
-                                    .text_color(if starred { accent } else { muted })
-                                    .icon(icons::menu_icon("star"))
-                                    .icon_size(px(icons::NAV))
-                                    .tooltip(if starred { "Edit this bookmark (⌘D)" } else { "Bookmark this page (⌘D)" }),
+                                    .tooltip_with(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }).shortcut("⌘D")),
                             )
                             .content(move |_, _, _| editor.clone())
                     })
                     .child(
-                        Button::new("ad-block")
-                            .ghost()
+                        ::ui::Button::new("ad-block")
+                            .icon(if blocking { "shield-check" } else { "shield-off" })
+                            .quiet()
                             .small()
-                            .text_color(muted)
-                            .icon(icons::menu_icon(if blocking { "shield-check" } else { "shield-off" }))
-                            .icon_size(px(icons::NAV))
                             .when(blocking && blocked > 0, |button| {
                                 button.label(blocked.to_string())
                             })
@@ -1010,12 +1159,10 @@ impl Render for BrowserPane {
                                 });
                             })
                             .trigger(
-                                Button::new("dark-mode-button")
-                                    .ghost()
+                                ::ui::Button::new("dark-mode-button")
+                                    .icon(if dark { "moon" } else if dark_detected { "sun-moon" } else { "sun" })
+                                    .quiet()
                                     .small()
-                                    .text_color(muted)
-                                    .icon(icons::menu_icon(if dark { "moon" } else if dark_detected { "sun-moon" } else { "sun" }))
-                                    .icon_size(px(icons::NAV))
                                     .tooltip(if dark {
                                         "Dark mode is on for this page"
                                     } else if dark_detected {
@@ -1031,7 +1178,7 @@ impl Render for BrowserPane {
                         div()
                             .relative()
                             .child(
-                                icons::button("more", "ellipsis", icons::PANE, icons::boxes::NOTE_ACTIONS, muted)
+                                ::ui::Button::new("more").icon("ellipsis").quiet().small()
                                     .dropdown_menu_with_anchor(Anchor::TopRight, {
                                         let pane = entity.clone();
                                         // The page, Zen mode, then the browser's
@@ -1039,28 +1186,38 @@ impl Render for BrowserPane {
                                         // holds them (the toolbar has the rest).
                                         move |menu, _, _| {
                                             let reload = pane.clone();
-                                            menu.item(PopupMenuItem::new("Reload").icon(icons::menu_icon("rotate-cw")).on_click(move |_, _, cx| {
+                                            menu.item(PopupMenuItem::new("Reload").icon(::ui::menu::icon("rotate-cw")).on_click(move |_, _, cx| {
                                                 if let Some(page) = reload.read(cx).page() {
                                                     page.reload();
                                                 }
                                             }))
-                                            .menu_with_icon("Zen mode", icons::menu_icon("fullscreen"), Box::new(crate::workspace::ToggleZenMode))
+                                            .item(PopupMenuItem::new("Save page as note").icon(::ui::menu::icon("file-down")).on_click({
+                                                let pane = pane.clone();
+                                                move |_, _, cx| pane.update(cx, |pane, cx| pane.save_page(cx))
+                                            }))
+                                            .item(PopupMenuItem::new("Mark area").icon(::ui::menu::icon("square-dashed-mouse-pointer")).on_click({
+                                                let pane = pane.clone();
+                                                move |_, window, cx| pane.update(cx, |pane, cx| pane.toggle_annotation(window, cx))
+                                            }))
+                                            .menu_with_icon("Zen mode", ::ui::menu::icon("fullscreen"), Box::new(crate::workspace::ToggleZenMode))
                                             .separator()
-                                            .menu_with_icon("History", icons::menu_icon("clock-fading"), Box::new(crate::browsing::ShowHistory))
-                                            .menu_with_icon("Web bookmarks", icons::menu_icon("bookmark"), Box::new(crate::browsing::ShowBookmarks))
+                                            .menu_with_icon("History", ::ui::menu::icon("clock-fading"), Box::new(crate::browsing::ShowHistory))
+                                            .menu_with_icon("Web bookmarks", ::ui::menu::icon("bookmark"), Box::new(crate::browsing::ShowBookmarks))
                                         }
                                     }),
                             )
                             .child(canvas(move |bounds, _, _| more_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
                     ),
             )))
+            // Which chat may act in the tab, if any (`agent_control`).
+            .children(agent_control::strip(None, false, cx))
             .child(match self.render_cover(cx) {
                 // A PDF the page opened, or the crashed page, over the page.
                 Some(cover) => h_flex().flex_1().size_full().child(div().flex_1().h_full().child(cover)),
                 None => h_flex()
                     .flex_1()
                     .size_full()
-                    .child(div().flex_1().h_full().child(PageElement { pane: entity }))
+                    .child(div().relative().flex_1().h_full().child(PageElement { pane: entity }).children(self.render_annotation(cx)))
                     .children(scrollbar),
             })
             .children(self.render_suggestions(cx))
@@ -1272,6 +1429,49 @@ impl BrowserPane {
             page.run_script(script);
         }
     }
+
+    /// Runs `script` in the main frame's isolated app world
+    /// (`Page::evaluate`: the page's DOM, none of its scripts or globals)
+    /// and gives its result as JSON, or why there is none: no page, an
+    /// error in the script, or no answer within `timeout` (a renderer whose
+    /// main thread is busy answers only when it frees up). The UI thread
+    /// only sends it.
+    pub fn evaluate(&self, script: &str, timeout: std::time::Duration, cx: &App) -> Task<Result<String, String>> {
+        self.evaluate_in_frame(None, script, timeout, cx)
+    }
+
+    /// [`Self::evaluate`] in a frame of the page (`Page::frames`'s id;
+    /// `None`: the main frame), in that frame's own isolated app world.
+    pub fn evaluate_in_frame(&self, frame: Option<&str>, script: &str, timeout: std::time::Duration, cx: &App) -> Task<Result<String, String>> {
+        let Some(page) = self.page() else { return Task::ready(Err("This tab has no page loaded.".into())) };
+        let (send, receive) = futures::channel::oneshot::channel::<Result<String, String>>();
+        let done: browser_engine::EvalDone = Box::new(move |result| drop(send.send(result)));
+        match frame {
+            Some(frame) => page.evaluate_in_frame(frame, script, done),
+            None => page.evaluate(script, done),
+        }
+        let timer = cx.background_executor().timer(timeout);
+        cx.background_spawn(async move {
+            match futures::future::select(receive, timer).await {
+                futures::future::Either::Left((answer, _)) => answer.unwrap_or_else(|_| Err("The page went away.".into())),
+                futures::future::Either::Right(_) => Err(format!("The page didn’t answer within {} s: it is busy or has stopped responding.", timeout.as_secs())),
+            }
+        })
+    }
+
+    /// The page as last drawn, BGRA rows at full resolution, and the
+    /// display's scale (pixels per point); None before it has drawn.
+    pub fn frame_pixels(&self) -> Option<(Vec<u8>, usize, usize, f32)> {
+        let sink = self.sink.lock().unwrap();
+        let scale = sink.scale.max(1.);
+        sink.snapshot(1).map(|(bgra, width, height)| (bgra, width, height, scale))
+    }
+
+    /// Whether the page shows in the window now: laid out, and revealed
+    /// once it painted.
+    pub fn page_shown(&self) -> bool {
+        self.revealed && self.last_geometry.is_some()
+    }
 }
 
 /// Lays out the native page under GPUI's layout and keeps input for it.
@@ -1331,7 +1531,7 @@ impl Element for PageElement {
         // A frozen page keeps its size and its surface stays hidden.
         if self.pane.read(cx).frozen.is_none() {
             self.pane
-                .update(cx, |pane, _| pane.layout_page(bounds, clip, window));
+                .update(cx, |pane, cx| pane.layout_page(bounds, clip, cx.entity_id(), window));
         }
         let visible = bounds.intersect(&clip);
         // The page covers this area; GPUI content below it must not take its input.
@@ -1360,16 +1560,20 @@ impl Element for PageElement {
             // The document's own background colour, as its script reports it,
             // never a frame pixel (a video at the page's edge would tint it).
             let background = pane.page.lock().unwrap().page_background.filter(|_| pane.revealed);
-            let color = background.map_or(crate::appearance::colors(cx)[note_model::palette::Var::NoteSurface], |[r, g, b]| {
+            let color = background.map_or(::ui::colors(cx).document, |[r, g, b]| {
                 gpui_kit::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into()
             });
-            window.paint_quad(fill(bounds, color));
-            if let Some((image, size)) = self.pane.read(cx).frozen.clone() {
+            // A translucent pane's live page shows alone: a fill beneath it
+            // would show through it twice.
+            if !(pane.translucent && pane.revealed && pane.frozen.is_none()) {
+                window.paint_quad(fill(bounds, color));
+            }
+            if let Some(Some((image, size))) = self.pane.read(cx).frozen.clone() {
                 // Beyond the frozen frame, the theme's surface, never white;
                 // growing into Zen mode, the page's own background, which it
                 // fills once it lays out there.
                 if !(pane.zen && background.is_some()) {
-                    window.paint_quad(fill(bounds, crate::appearance::colors(cx)[note_model::palette::Var::NoteSurface]));
+                    window.paint_quad(fill(bounds, ::ui::colors(cx).document));
                 }
                 // Pinned top-left at its own size, clipped to the page area.
                 let _ = window.paint_image(bounds, Bounds::new(bounds.origin, size), Corners::default(), image, 0, false);
@@ -1417,10 +1621,15 @@ impl Element for PageElement {
         }
         let focus_on_click = page_focus.clone();
         let pressed = self.pane.downgrade();
+        let this = self.pane.entity_id();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-            if phase == DispatchPhase::Capture && bounds.contains(&event.position) {
+            // Not through a floating pane over the page (`workspace::pane_layers`).
+            if phase == DispatchPhase::Capture && bounds.contains(&event.position) && !crate::workspace::pane_layers::covers(this, event.position) {
                 window.focus(&focus_on_click, cx);
-                let _ = pressed.update(cx, |_, cx| cx.emit(BrowserPaneEvent::Pressed));
+                let _ = pressed.update(cx, |pane, cx| {
+                    pane.page_pressed(event.position, cx);
+                    cx.emit(BrowserPaneEvent::Pressed)
+                });
             }
         });
         // Keys go to Chromium while the page has focus. Registered every frame:
@@ -1455,7 +1664,33 @@ pub enum KeyPhase {
     Modifiers,
 }
 
+actions!(browser_pane, [PageTab, PageBacktab, SavePage]);
+
+/// Tab and Shift-Tab, bound here so a focused page gets them (its next
+/// field) before the window's own Tab (the next control) does: bindings
+/// run before the page's key listener (October 21, 2026).
+pub fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", PageTab, Some("BrowserPane")),
+        KeyBinding::new("shift-tab", PageBacktab, Some("BrowserPane")),
+        // Save page (`save_page`).
+        KeyBinding::new("cmd-shift-s", SavePage, Some("BrowserPane")),
+    ]);
+}
+
 impl BrowserPane {
+    /// Tab to the focused page; elsewhere in the pane (its toolbar), the
+    /// window's own Tab.
+    fn page_tab(&mut self, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.page_focus.is_focused(window) {
+            cx.propagate();
+            return;
+        }
+        if let Ok(keystroke) = Keystroke::parse(if shift { "shift-tab" } else { "tab" }) {
+            self.forward_key(KeyPhase::Down, Some(&keystroke));
+        }
+    }
+
     /// Sends a key event to Chromium. Standard editing shortcuts go to the
     /// page's edit commands.
     fn forward_key(&self, phase: KeyPhase, keystroke: Option<&Keystroke>) {
@@ -1496,6 +1731,66 @@ impl BrowserPane {
             }
             page.send_key(&input);
         }
+    }
+
+    /// Presses `keystroke` on the page as real key events, down then up
+    /// (trusted, as a typed key is), whichever element has focus there;
+    /// ⌘C, ⌘V and the like as the page's edit commands. For the app tools'
+    /// `press_key`. Whether the key could be sent.
+    pub fn press_keystroke(&self, keystroke: &Keystroke) -> bool {
+        let Some(page) = self.page() else { return false };
+        #[cfg(target_os = "macos")]
+        {
+            use browser_engine::{EditCommand, KeyKind, key_flags};
+            let Some(down) = platform::keystroke_input(KeyPhase::Down, keystroke) else { return false };
+            if down.flags & key_flags::COMMAND != 0 {
+                let shift = down.flags & key_flags::SHIFT != 0;
+                let command = match char::from_u32(down.unmodified as u32).unwrap_or('\0') {
+                    'c' => Some(EditCommand::Copy),
+                    'x' => Some(EditCommand::Cut),
+                    'v' => Some(EditCommand::Paste),
+                    'a' => Some(EditCommand::SelectAll),
+                    'z' if shift => Some(EditCommand::Redo),
+                    'z' => Some(EditCommand::Undo),
+                    _ => None,
+                };
+                if let Some(command) = command {
+                    page.edit(command);
+                    return true;
+                }
+            }
+            page.send_key(&down);
+            page.send_key(&browser_engine::KeyInput { kind: KeyKind::Up, ..down });
+            true
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (page, keystroke);
+            false
+        }
+    }
+
+    /// Types one character as the keyboard does: its key goes down
+    /// (inserting nothing itself), the character arrives as typed text,
+    /// the key comes up, as typing through the input method path sends it
+    /// (`forward_key`). A character without a key (`keystroke` None, or
+    /// one the layout lacks: é, emoji) arrives as typed text alone. For
+    /// the app tools' typing (`app_tools/browser/human.rs`).
+    pub fn type_character(&self, keystroke: Option<&Keystroke>, character: char) {
+        let Some(page) = self.page() else { return };
+        #[cfg(target_os = "macos")]
+        {
+            use browser_engine::KeyKind;
+            if let Some(mut down) = keystroke.and_then(|k| platform::keystroke_input(KeyPhase::Down, k)) {
+                down.no_char = true;
+                page.send_key(&down);
+                page.send_text(&character.to_string());
+                page.send_key(&browser_engine::KeyInput { kind: KeyKind::Up, ..down });
+                return;
+            }
+        }
+        let _ = keystroke;
+        page.send_text(&character.to_string());
     }
 }
 
@@ -1573,7 +1868,7 @@ mod platform {
 
     /// The same, built from GPUI's keystroke when AppKit's current event isn't
     /// the key (events sent straight to the window, as background tests do).
-    fn keystroke_input(
+    pub(super) fn keystroke_input(
         phase: super::KeyPhase,
         keystroke: &gpui_kit::Keystroke,
     ) -> Option<KeyInput> {
@@ -1742,17 +2037,32 @@ impl BrowserPane {
     /// pinned top-left over the page's background and clipped to the pane,
     /// and the live page neither resizes nor shows until `freeze(false)`,
     /// which lays it out once at the final size. Never blank.
+    /// Whether its pane is translucent (see the field).
+    pub fn set_translucent(&mut self, translucent: bool, cx: &mut Context<Self>) {
+        if self.translucent != translucent {
+            self.translucent = translucent;
+            cx.notify();
+        }
+    }
+
     pub fn freeze(&mut self, frozen: bool, cx: &mut Context<Self>) {
         if frozen == self.frozen.is_some() {
             return;
         }
         if frozen {
-            let Some(snapshot) = self.snapshot() else { return };
-            self.frozen = Some(snapshot);
+            // A page with a surface but no frame yet is frozen all the same:
+            // live, its surface would show over whatever covers the pane. A
+            // page not yet created has nothing to hide; it's made once laid out.
+            if self.surface.is_none() {
+                return;
+            }
+            self.frozen = Some(self.snapshot());
             self.hide_page();
         } else {
             self.frozen = None;
             self.last_geometry = None;
+            // The live page would cover a mark under way.
+            self.annotation = None;
         }
         cx.notify();
     }
@@ -1774,6 +2084,9 @@ impl BrowserPane {
     /// ends the browser.
     pub fn close_page(&mut self) {
         self.hide_page();
+        if let Some(this) = self.stacked.take() {
+            crate::workspace::pane_layers::page_closed(this);
+        }
         self.web_pdf = None;
         if let Some(page) = self.page() {
             page.close();
@@ -1861,7 +2174,20 @@ impl BrowserPane {
             PageRequestKind::Select { anchor: (x, y, width, height), entries, selected, answer } => {
                 let origin = self.page_origin().unwrap_or((0., 0.));
                 let position = point(px(origin.0 + x), px(origin.1 + y + height));
-                self.open_page_menu(id, entries, Some(selected), Some(width), position, answer, window, cx);
+                // Asked again by the press that just closed it: it stays closed.
+                if let Some((at, when)) = self.select_closed.take()
+                    && when.elapsed() < std::time::Duration::from_millis(600)
+                    && (at.x - position.x).abs() < px(1.)
+                    && (at.y - position.y).abs() < px(1.)
+                {
+                    log::info!("select menu: the press that closed it leaves it closed");
+                    let mut answer = answer;
+                    answer.send(None);
+                    cx.notify();
+                    return;
+                }
+                let select = Bounds::new(point(px(origin.0 + x), px(origin.1 + y)), size(px(width), px(height)));
+                self.open_page_menu(id, entries, Some(selected), Some(width), position, Some(select), answer, window, cx);
             }
             PageRequestKind::ContextMenu { at: (x, y), entries, link, media, answer } => {
                 let origin = self.page_origin().unwrap_or((0., 0.));
@@ -1882,26 +2208,15 @@ impl BrowserPane {
                         browser_engine::update(&page, |state| state.opened.push(OpenedTab { url, tab: None, background: true }));
                     }
                 });
-                self.open_page_menu(id, entries, None, None, position, answer, window, cx);
+                self.open_page_menu(id, entries, None, None, position, None, answer, window, cx);
             }
             PageRequestKind::Permission { origin, what, answer } => {
                 let host = host_of(&origin);
                 let what = permission_label(&what);
-                self.request_dialog(id, window, cx, answer, move |dialog, answer| {
+                self.request_dialog(id, window, cx, answer, move |question, answer| {
                     let (allow, block) = (answer.clone(), answer);
-                    dialog
-                        .title(format!("{host} wants to {what}"))
-                        .ok_text("Allow")
-                        .cancel_text("Block")
-                        .confirm()
-                        .on_ok(move |_, _, _| {
-                            allow.borrow_mut().send(Some((true, true)));
-                            true
-                        })
-                        .on_cancel(move |_, _, _| {
-                            block.borrow_mut().send(Some((false, true)));
-                            true
-                        })
+                    let question = question.title(format!("{host} wants to {what}")).confirm("Allow").cancel("Block").on_cancel(move |_, _| block.borrow_mut().send(Some((false, true))));
+                    (question, Box::new(move |_: &mut Window, _: &mut App| allow.borrow_mut().send(Some((true, true)))))
                 });
             }
             PageRequestKind::Auth { origin, realm, answer } => {
@@ -1914,54 +2229,49 @@ impl BrowserPane {
                     let focus = first.read(cx).focus_handle(cx);
                     window.focus(&focus, cx);
                 });
-                self.request_dialog(id, window, cx, answer, move |dialog, answer| {
+                self.request_dialog(id, window, cx, answer, move |question, answer| {
                     let (user, password) = (user.clone(), password.clone());
-                    let fields = v_flex()
-                        .gap_2()
-                        .when(!realm.is_empty(), |body| body.child(format!("“{realm}”")))
-                        .child(Input::new(&user))
-                        .child(Input::new(&password));
-                    dialog
-                        .title(format!("Sign in to {host}"))
-                        .description(fields)
-                        .ok_text("Sign In")
-                        .confirm()
-                        .on_ok(move |_, _, cx| {
+                    let (fields_user, fields_password, realm) = (user.clone(), password.clone(), realm.clone());
+                    let question = question.title(format!("Sign in to {host}")).confirm("Sign In").body(move |_, _| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .when(!realm.is_empty(), |body| body.child(format!("“{realm}”")))
+                            .child(::ui::TextField::new(&fields_user).leading_icon("user"))
+                            .child(::ui::TextField::new(&fields_password).leading_icon("key-round"))
+                            .into_any_element()
+                    });
+                    (
+                        question,
+                        Box::new(move |_: &mut Window, cx: &mut App| {
                             let credentials = (user.read(cx).value().to_string(), password.read(cx).value().to_string());
                             answer.borrow_mut().send(Some(Some(credentials)));
-                            true
-                        })
+                        }),
+                    )
                 });
             }
             PageRequestKind::Certificate { url, error, can_proceed, answer } => {
                 let host = host_of(&url);
-                self.request_dialog(id, window, cx, answer, move |dialog, answer| {
+                self.request_dialog(id, window, cx, answer, move |question, answer| {
                     let proceed = answer.clone();
-                    let dialog = dialog
+                    let question = question
                         .title("Your connection isn’t private")
-                        .description(format!(
-                            "{host}’s certificate isn’t trusted ({error}). Someone may be trying to read what you send it."
-                        ))
-                        .ok_text("Back to safety")
-                        .on_ok(move |_, _, _| {
-                            answer.borrow_mut().send(Some(false));
-                            true
-                        });
-                    if can_proceed {
-                        dialog.cancel_text(format!("Continue to {host}")).confirm().on_cancel(move |_, _, _| {
-                            proceed.borrow_mut().send(Some(true));
-                            true
-                        })
+                        .description(format!("{host}’s certificate isn’t trusted ({error}). Someone may be trying to read what you send it."))
+                        .confirm("Back to safety");
+                    let question = if can_proceed {
+                        question.cancel(format!("Continue to {host}")).on_cancel(move |_, _| proceed.borrow_mut().send(Some(true)))
                     } else {
-                        dialog
-                    }
+                        question.alert()
+                    };
+                    (question, Box::new(move |_: &mut Window, _: &mut App| answer.borrow_mut().send(Some(false))))
                 });
             }
             PageRequestKind::FileChooser { mode, accept, default_name, answer } => {
                 self.choose_files(mode, &accept, &default_name, answer, cx);
             }
             PageRequestKind::Download { file_name, url, total, mut answer } => {
-                let path = download_path(&file_name);
+                let path = claimed_download(&url, &file_name).unwrap_or_else(|| download_path(&file_name));
                 log::info!("download: {url} ({total:?} bytes) to {}", path.display());
                 answer.send(Some(Some(path)));
             }
@@ -1972,6 +2282,21 @@ impl BrowserPane {
     /// Opens a page menu: `<select>`'s items (with the selected one checked)
     /// or the context menu's commands.
     #[allow(clippy::too_many_arguments)]
+    /// A press on the page. On the `<select>` whose menu is open, it closes
+    /// the menu and the page's request to open it again is declined: the
+    /// select toggles (`select_closed`; Macklin, October 27, 2026). The
+    /// menu's own outside-press test reads the window's last pointer
+    /// position, which over the page can still be inside the menu.
+    fn page_pressed(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(menu) = &self.page_menu else { return };
+        if !menu.select.is_some_and(|select| select.contains(&position)) {
+            return;
+        }
+        self.select_closed = Some((menu.position, std::time::Instant::now()));
+        // Declined as a dismissal is (its subscription).
+        menu.menu.update(cx, |_, cx| cx.emit(DismissEvent));
+    }
+
     fn open_page_menu(
         &mut self,
         id: u64,
@@ -1979,6 +2304,7 @@ impl BrowserPane {
         selected: Option<i32>,
         min_width: Option<f32>,
         position: Point<Pixels>,
+        select: Option<Bounds<Pixels>>,
         answer: Answer<Option<i32>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2010,7 +2336,11 @@ impl BrowserPane {
         });
         menu.focus_handle(cx).focus(window, cx);
         let declined = answer.clone();
-        let dismissed = cx.subscribe_in(&menu, window, move |this, _, _: &DismissEvent, _, cx| {
+        let is_select = select.is_some();
+        let dismissed = cx.subscribe_in(&menu, window, move |this, menu, _: &DismissEvent, _, cx| {
+            if is_select && menu.read(cx).closed_by_press().is_some() {
+                this.select_closed = Some((position, std::time::Instant::now()));
+            }
             // Closed without a choice (Escape, a click elsewhere): declined.
             declined.borrow_mut().send(None);
             this.page_menu = None;
@@ -2018,7 +2348,7 @@ impl BrowserPane {
             this.page.lock().unwrap().dirty = true;
             cx.notify();
         });
-        self.page_menu = Some(PageMenu { id, menu, position, answer, _dismissed: dismissed });
+        self.page_menu = Some(PageMenu { id, menu, position, select, answer, _dismissed: dismissed });
     }
 
     /// Chooses `command` in the open page menu, as a click on its item
@@ -2039,27 +2369,25 @@ impl BrowserPane {
         window: &mut Window,
         cx: &mut Context<Self>,
         answer: Answer<T>,
-        build: impl Fn(gpui_kit::component::dialog::AlertDialog, Rc<RefCell<Answer<T>>>) -> gpui_kit::component::dialog::AlertDialog
-        + 'static,
+        build: impl FnOnce(::ui::Confirm, Rc<RefCell<Answer<T>>>) -> (::ui::Confirm, Box<dyn Fn(&mut Window, &mut App)>),
     ) {
         self.shown_request = Some(id);
         let answer = Rc::new(RefCell::new(answer));
         let pane = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let closed = answer.clone();
-            let pane = pane.clone();
-            build(dialog, answer.clone()).on_close(move |_, _, cx| {
-                closed.borrow_mut().send(None);
-                if let Some(pane) = pane.upgrade() {
-                    pane.update(cx, |pane, _| {
-                        if pane.shown_request == Some(id) {
-                            pane.shown_request = None;
-                        }
-                        pane.page.lock().unwrap().dirty = true;
-                    });
-                }
-            })
+        let closed = answer.clone();
+        let (question, on_confirm) = build(::ui::Confirm::new(format!("page-request-{id}"), ""), answer);
+        let question = question.on_close(move |_, cx| {
+            closed.borrow_mut().send(None);
+            if let Some(pane) = pane.upgrade() {
+                pane.update(cx, |pane, _| {
+                    if pane.shown_request == Some(id) {
+                        pane.shown_request = None;
+                    }
+                    pane.page.lock().unwrap().dirty = true;
+                });
+            }
         });
+        ::ui::confirm(window, cx, question, move |window, cx| on_confirm(window, cx));
     }
 
     /// Files for the page: the system's open or save panel. Verification
@@ -2124,6 +2452,46 @@ fn dirs_downloads() -> PathBuf {
     std::env::var_os("NOTOLIBRA_DOWNLOAD_DIR").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads")
     })
+}
+
+/// A download the app tools asked the engine for (`download_file`, when a
+/// page can't fetch the file itself): the engine's next download of `url`
+/// (or, when no claim names its address, as after a redirect, the only
+/// claim made in the last 20 s) is saved in `folder` instead of the
+/// downloads folder, and `saved` gets its path.
+struct DownloadClaim {
+    url: String,
+    folder: PathBuf,
+    made: std::time::Instant,
+    saved: Arc<Mutex<Option<PathBuf>>>,
+}
+
+static CLAIMS: Mutex<Vec<DownloadClaim>> = Mutex::new(Vec::new());
+
+/// How long a claim waits for its download.
+const CLAIM_LIFE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Claims the next download of `url` for `folder`; the slot gets the
+/// saved file's path when the engine starts saving it.
+pub fn claim_download(url: &str, folder: PathBuf) -> Arc<Mutex<Option<PathBuf>>> {
+    let saved = Arc::new(Mutex::new(None));
+    let mut claims = CLAIMS.lock().unwrap();
+    claims.retain(|claim| claim.made.elapsed() < CLAIM_LIFE);
+    claims.push(DownloadClaim { url: url.to_owned(), folder, made: std::time::Instant::now(), saved: saved.clone() });
+    saved
+}
+
+/// Where a claimed download of `url` goes, taking its claim.
+fn claimed_download(url: &str, file_name: &str) -> Option<PathBuf> {
+    let mut claims = CLAIMS.lock().unwrap();
+    claims.retain(|claim| claim.made.elapsed() < CLAIM_LIFE);
+    let index = claims.iter().position(|claim| claim.url == url).or_else(|| (claims.len() == 1).then_some(0))?;
+    let claim = claims.remove(index);
+    let _ = std::fs::create_dir_all(&claim.folder);
+    let name = std::path::Path::new(file_name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "download".into());
+    let path = claim.folder.join(name);
+    *claim.saved.lock().unwrap() = Some(path.clone());
+    Some(path)
 }
 
 /// Where a download is saved: its name in the downloads folder, numbered

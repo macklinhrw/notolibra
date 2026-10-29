@@ -21,7 +21,7 @@
 
 use crate::browser_engine::{
     self, Answer, DialogKind, DownloadState, DownloadStatus, EditCommand, FileMode, FrameInfo, HostOptions, KeyInput,
-    KeyKind, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, Page, PageHandle, PageRequest, PageRequestKind,
+    KeyKind, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, Page, PageHandle, PinchInput, PinchPhase, PageRequest, PageRequestKind,
     PendingDialog, SharedPage, WheelInput, key_flags, update,
 };
 use engine_sys::*;
@@ -173,6 +173,8 @@ pub fn initialize(options: HostOptions, engine_root: &Path, cx: &mut gpui_kit::A
     let status = unsafe { (api.ne_app_attach_run_loop)(app) };
     anyhow::ensure!(status == NE_OK, "ne_app_attach_run_loop failed ({status})");
     log::info!("NotolibraEngine started in {:.0} ms, attached to the run loop", started.elapsed().as_secs_f64() * 1000.);
+    // Chromium's stack dump replaced the crash record's signal handlers.
+    crate::crash_log::take_back_signals();
     APP.store(app as usize, Ordering::Release);
     let delegate = ne_ui_delegate {
         size: size_of::<ne_ui_delegate>(),
@@ -210,6 +212,7 @@ pub fn initialize(options: HostOptions, engine_root: &Path, cx: &mut gpui_kit::A
             }
         });
         log::info!("NotolibraEngine: profile ready");
+        crate::crash_log::take_back_signals();
         READY.store(true, Ordering::Release);
     }
     // SAFETY: live app; the name is borrowed for the call.
@@ -581,6 +584,40 @@ impl Page for NotolibraPage {
         }
     }
 
+    fn evaluate(&self, script: &str, done: crate::browser_engine::EvalDone) {
+        self.evaluate_in_frame("0", script, done);
+    }
+
+    fn evaluate_in_frame(&self, id: &str, script: &str, done: crate::browser_engine::EvalDone) {
+        debug_assert!(on_main_thread());
+        let Ok(frame) = id.parse::<ne_frame_id>() else {
+            done(Err(format!("There is no frame {id}.")));
+            return;
+        };
+        let (Some(api), Some(tab)) = (api(), self.tab()) else {
+            done(Err("The page has closed.".into()));
+            return;
+        };
+        unsafe extern "C" fn finished(user_data: *mut c_void, status: ne_status, json: *const c_char) {
+            // SAFETY: `user_data` is the box made below, given back exactly once.
+            let done = unsafe { Box::from_raw(user_data as *mut crate::browser_engine::EvalDone) };
+            let result = if status == NE_OK && !json.is_null() {
+                // SAFETY: a NUL-terminated string valid during the call.
+                Ok(unsafe { std::ffi::CStr::from_ptr(json) }.to_string_lossy().into_owned())
+            } else if status == NE_ERR_GONE {
+                Err("The page (or its frame) went away before it answered.".into())
+            } else {
+                Err(format!("The page couldn't run the script ({status})."))
+            };
+            done(result);
+        }
+        let user_data = Box::into_raw(Box::new(done)) as *mut c_void;
+        // SAFETY: a live tab on the main thread; the engine calls `finished`
+        // exactly once with `user_data` (NE_ERR_GONE if the frame or its
+        // renderer goes away first).
+        unsafe { (api.ne_tab_eval_in_frame)(tab, frame, ne_string_view::new(script), NE_WORLD_APP, Some(finished), user_data) };
+    }
+
     fn frames(&self) -> Vec<FrameInfo> {
         let (Some(api), Some(tab)) = (api(), self.tab()) else { return Vec::new() };
         unsafe extern "C" fn collect(user_data: *mut c_void, frame: ne_frame_id, url: ne_string_view, is_main: bool) {
@@ -664,6 +701,25 @@ impl Page for NotolibraPage {
             precise: input.precise,
             phase: input.phase,
             momentum_phase: input.momentum_phase,
+            ..Default::default()
+        };
+        // SAFETY: a live tab; the event is valid for the call.
+        unsafe { (api.ne_tab_send_input)(tab, &event) };
+    }
+
+    fn send_pinch(&self, input: &PinchInput) {
+        let (Some(api), Some(tab)) = (api(), self.tab()) else { return };
+        let event = ne_input_event {
+            kind: NE_INPUT_PINCH,
+            modifiers: modifiers(&input.modifiers),
+            x: input.x as f64,
+            y: input.y as f64,
+            delta_x: input.scale as f64,
+            phase: match input.phase {
+                PinchPhase::Begin => 1,
+                PinchPhase::Update => 2,
+                PinchPhase::End => 3,
+            },
             ..Default::default()
         };
         // SAFETY: a live tab; the event is valid for the call.
