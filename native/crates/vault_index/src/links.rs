@@ -58,13 +58,49 @@ fn fail<T>(message: impl Into<String>, code: &'static str) -> Result<T, LinkErro
 const INVALID: &str = "This link has an invalid address.";
 
 /// `externalProtocols` (`src/shared/links.ts`): only these leave the app.
-pub const EXTERNAL_PROTOCOLS: [&str; 7] = ["http:", "https:", "mailto:", "tel:", "obsidian:", "zotero:", "anki:"];
+/// `brain-chat:` and `brain-chat-message:` are the app's own links to chats
+/// and their messages (`chat_model::links`); the workspace opens them.
+pub const EXTERNAL_PROTOCOLS: [&str; 9] = ["http:", "https:", "mailto:", "tel:", "obsidian:", "zotero:", "anki:", "brain-chat:", "brain-chat-message:"];
+
+/// How the app opens a file that is not a note, PDF, book or code file:
+/// web pages and pictures in a tab of the app's browser; sound, video and
+/// office documents in the system's app for them (Macklin, October 25,
+/// 2026: "sound files should not open in the applet browser, but in the
+/// system default"). Notes' links, chat and Files all open files this way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileOpener {
+    Browser,
+    System,
+}
+
+/// Files a browser tab shows.
+const BROWSER_FILES: [&str; 12] = ["html", "htm", "txt", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"];
+
+/// Documents the system's app opens: never programs, scripts or archives.
+/// Video is here too: the app's browser has no H.264 or AAC.
+const SYSTEM_FILES: [&str; 35] = [
+    "mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "aif", "aiff", "caf", "mid", "midi", "mp4", "m4v", "mov", "webm", "mkv", "avi", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
+    "odp", "rtf", "pages", "numbers", "key", "csv", "heic", "tiff",
+];
+
+/// How a file other than a note, PDF, book or code file opens, by its
+/// name's extension; `None` for programs and unknown types.
+pub fn file_opener(name: &str) -> Option<FileOpener> {
+    let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let (_, ext) = name.rsplit_once('.')?;
+    if BROWSER_FILES.contains(&ext) {
+        Some(FileOpener::Browser)
+    } else if SYSTEM_FILES.contains(&ext) {
+        Some(FileOpener::System)
+    } else {
+        None
+    }
+}
 
 /// `nativeFile`'s documents: a note link opens these, never programs.
-const DOCUMENTS: [&str; 27] = [
-    "pdf", "md", "txt", "html", "htm", "mp3", "m4a", "wav", "ogg", "flac", "mp4", "mov", "webm", "png", "jpg", "jpeg", "gif", "webp", "svg", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-    "csv",
-];
+fn is_openable(name: &str) -> bool {
+    has_extension(name, "md") || has_extension(name, "pdf") || has_extension(name, "epub") || file_opener(name).is_some()
+}
 
 /// `/^([a-z][a-z\d+.-]*:)/i`, lowercased.
 fn protocol(text: &str) -> Option<String> {
@@ -141,8 +177,7 @@ fn native_file(path: &Path, folder: bool, hash: &str, search: &str) -> Result<De
     let refused = if folder {
         name.ends_with(".app") || name.ends_with(".bundle")
     } else {
-        let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-        !name.contains('.') || !DOCUMENTS.contains(&ext)
+        !is_openable(&name)
     };
     if refused {
         return fail("This file type cannot be opened from a note.", "LINK");

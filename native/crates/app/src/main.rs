@@ -58,6 +58,8 @@ mod hover_check;
 mod epub;
 mod explorer;
 mod feeds;
+// Opening files in the system's app, Finder, and the Reveal rows (`file_actions`).
+mod file_actions;
 // The Vault graph applet (`graph::GraphPane`).
 mod graph;
 mod icons;

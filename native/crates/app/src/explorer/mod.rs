@@ -20,7 +20,9 @@
 //!   to moved files are rewritten. Operations run on a background thread.
 //! - **Reveal.** The toolbar's Reveal current file expands the active
 //!   file's folders, selects it and centres it; `autoRevealFiles` (off by
-//!   default) does that whenever the note pane opens another file.
+//!   default) does that whenever the active file changes. The active file
+//!   is the workspace's open file viewed last, of any kind (a note, PDF,
+//!   book or code file; `PaneWorkspace::active_file_path`).
 //! - **Live updates.** The tree is the vault index's catalog
 //!   (`crate::index`): a change the index reports (Finder, the Electron
 //!   app, another view) is applied keeping expansion, selection and scroll.
@@ -679,6 +681,11 @@ impl Explorer {
         cx.notify();
     }
 
+    /// The selected paths, for verification runs.
+    pub fn selection_for_test(&self) -> Vec<String> {
+        self.selection.clone()
+    }
+
     fn reveal_active(&mut self, cx: &mut Context<Self>) {
         if let Some(active) = self.active.clone() {
             self.reveal(&active, cx);
@@ -886,12 +893,17 @@ impl Explorer {
             return;
         }
         let (title, detail) = if paths.len() == 1 {
-            (format!("Move “{}” to Trash?", base_name(&paths[0])), format!("{}\n\nYou can restore this file from the system Trash.", paths[0]))
+            // The folder only when there is one: the title names the file.
+            let place = paths[0].rsplit_once('/').map(|(folder, _)| format!("In {folder}\n\n")).unwrap_or_default();
+            (format!("Move “{}” to Trash?", base_name(&paths[0])), format!("{place}You can restore this file from the system Trash."))
         } else {
-            (
-                format!("Move {} items to Trash?", paths.len()),
-                format!("{}\n\nYou can restore these items from the system Trash.", paths.join("\n")),
-            )
+            // A long selection lists the first few, not a wall of paths.
+            const SHOWN: usize = 6;
+            let mut list = paths.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n");
+            if paths.len() > SHOWN {
+                list.push_str(&format!("\nand {} more", paths.len() - SHOWN));
+            }
+            (format!("Move {} items to Trash?", paths.len()), format!("{list}\n\nYou can restore these items from the system Trash."))
         };
         let explorer = cx.entity().downgrade();
         view::trash_dialog(window, cx, title, detail, move |window, cx| {

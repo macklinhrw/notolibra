@@ -43,14 +43,19 @@ pub enum NotePaneEvent {
     OpenNote { path: PathBuf, offset: Option<usize>, fragment: Option<String>, options: crate::workspace::LinkOptions },
     /// Go back (-1) or forward (1) in the pane group's history.
     Navigate(i32),
-    /// Open a book (an absolute path) at a link's fragment (a highlight's
-    /// or bookmark's CFI, or a book href; `crate::epub`).
-    OpenBook { path: PathBuf, fragment: String, options: crate::workspace::LinkOptions },
-    /// Open a PDF (an absolute path) at a link's fragment
-    /// (`#page=…&selection=…`; `crate::pdf`).
-    OpenPdf { path: PathBuf, fragment: String, options: crate::workspace::LinkOptions },
-    /// Show a vault path in Files (an applet's Reveal in Files).
+    /// Open where a followed link resolved to, as chat's links open
+    /// (`PaneWorkspace::follow_destination`): a note, PDF, book or code
+    /// file at the link's fragment, a page or picture in the browser, a
+    /// sound, video or office file in the system's app.
+    Follow { destination: vault_index::links::Destination, options: crate::workspace::LinkOptions },
+    /// Show a vault path in Files (Reveal in Files, the note's or an applet's).
     Reveal(String),
+    /// Reveal in Files or Finder the file a link in this note (`from`, its
+    /// vault path) goes to (the link's right-click menu).
+    RevealLink { from: String, target: String, place: crate::file_actions::RevealIn },
+    /// Delete note moved this vault path to the Trash: the workspace
+    /// closes every tab showing it, as after Files' Move to Trash.
+    Trashed(String),
 }
 
 impl EventEmitter<NotePaneEvent> for NotePane {}
@@ -80,6 +85,11 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("cmd-s", SaveNote, Some("NotePane"))]);
 }
 
+/// The vault-relative paths of every note tab in a workspace, inactive tabs
+/// too (`completionRanking`'s `open`): the workspace keeps it current, and
+/// `[[` and `#` suggestions put these notes first.
+pub type OpenNotes = std::rc::Rc<std::cell::RefCell<std::collections::HashSet<String>>>;
+
 pub struct NotePane {
     focus_handle: FocusHandle,
     vault: PathBuf,
@@ -101,6 +111,8 @@ pub struct NotePane {
     /// The file changed on disk while there were unsaved edits: saving
     /// stops until the user reloads or keeps their version.
     conflict: bool,
+    /// A rename running off the UI thread: saving waits for it.
+    renaming: Option<Renaming>,
     /// The title and Properties, drawn above the editor's text.
     properties: Entity<NoteProperties>,
     /// The note's frontmatter (its text before the body, LF) while the
@@ -147,6 +159,10 @@ impl NotePane {
                 crate::index::DraftsChanged::bump(cx);
             }
             EditorEvent::OpenLink { target, .. } => this.follow_link(target, window, cx),
+            EditorEvent::RevealLink { target, place } => {
+                let from = this.open.as_ref().map(|path| this.relative(path)).unwrap_or_default();
+                cx.emit(NotePaneEvent::RevealLink { from, target: target.clone(), place: *place });
+            }
             EditorEvent::Error(message) => {
                 this.status = message.clone().into();
                 cx.notify();
@@ -188,6 +204,7 @@ impl NotePane {
             disk_text: String::new(),
             crlf: false,
             conflict: false,
+            renaming: None,
             properties,
             prefix: String::new(),
             // `defaultMode`: the view a newly opened pane starts in.
@@ -261,9 +278,10 @@ impl NotePane {
         let (editor, properties) = (self.editor.clone(), self.properties.clone());
         cx.spawn(async move |_, cx| {
             let (tags, ranking) = task.await;
+            let created = ranking.created.clone();
             let _ = cx.update(|cx| {
                 properties.update(cx, |properties, _| properties.set_tags(tags.clone(), ranking));
-                editor.update(cx, |editor, _| editor.set_tags(tags));
+                editor.update(cx, |editor, _| editor.set_tags(tags, created));
             });
         })
         .detach();
@@ -287,6 +305,12 @@ impl NotePane {
         if change.initial || change.resolver || !change.changed.is_empty() || !change.removed.is_empty() {
             self.index_tags(cx);
         }
+    }
+
+    /// The workspace's open notes, for ranking suggestions.
+    pub fn set_open_notes(&mut self, open: OpenNotes, cx: &mut Context<Self>) {
+        self.properties.update(cx, |properties, _| properties.set_open_notes(open.clone()));
+        self.editor.update(cx, |editor, _| editor.set_open_notes(open));
     }
 
     /// Opens a note by path, for verification runs.
@@ -353,13 +377,18 @@ impl NotePane {
             return;
         }
         // Never overwrite a change made on disk since we last read or wrote.
-        if std::fs::read_to_string(&path).is_ok_and(|disk| disk != self.disk_text) {
+        if self.renaming.is_none() && std::fs::read_to_string(&path).is_ok_and(|disk| disk != self.disk_text) {
             self.conflict = true;
             self.status = "This note changed on disk. Your edits are kept but not saved: reload or keep your version from the ⋯ menu.".into();
             cx.notify();
             return;
         }
         let encoded = if self.crlf { text.replace('\n', "\r\n") } else { text.clone() };
+        if let Some(renaming) = &mut self.renaming {
+            // The file is moving: `finish_rename` saves to its new path.
+            renaming.pending = Some(encoded);
+            return;
+        }
         match std::fs::write(&path, &encoded) {
             Ok(()) => {
                 self.disk_text = encoded;
@@ -382,12 +411,25 @@ impl NotePane {
         let pane = cx.entity();
         // Cancel is the default button (the explorer's dialog).
         let detail = format!("{relative}\n\nYou can restore this file from the system Trash.");
-        crate::explorer::trash_dialog(window, cx, format!("Move “{name}” to Trash?"), detail, move |window, cx| {
-            pane.update(cx, |pane, cx| pane.delete_open(window, cx));
+        crate::explorer::trash_dialog(window, cx, format!("Move “{name}” to Trash?"), detail, move |_, cx| {
+            pane.update(cx, |pane, cx| pane.delete_open(cx));
         });
     }
 
-    fn delete_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// "Copy path": the open note's vault-relative or absolute path.
+    fn copy_path(&mut self, absolute: bool, cx: &mut Context<Self>) {
+        let Some(path) = self.open.as_ref() else { return };
+        let text = if absolute { path.to_string_lossy().into_owned() } else { self.relative(path) };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+    }
+
+    /// "Reveal in Files": opens Files with the note selected.
+    fn reveal_in_files(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.open.as_ref() else { return };
+        cx.emit(NotePaneEvent::Reveal(self.relative(path)));
+    }
+
+    fn delete_open(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.open.clone() else { return };
         if self.conflict {
             self.status = "Reload the changed note before deleting it.".into();
@@ -405,23 +447,17 @@ impl NotePane {
             cx.notify();
             return;
         }
-        // The next note in path order, from the index's catalog (the
-        // trashed one goes from it once the watcher's change arrives).
-        let relative = self.relative(&path);
-        let notes: Vec<String> = self.index.read(cx).index.catalog_now().map(|c| c.notes().map(|e| e.path.clone()).collect()).unwrap_or_default();
-        let at = notes.iter().position(|p| *p == relative).unwrap_or(0);
-        let next = notes.iter().enumerate().filter(|(i, p)| *i != at && **p != relative).min_by_key(|(i, _)| i.abs_diff(at)).map(|(_, p)| self.vault.join(p));
-        self.index.read(cx).index.touched([relative]);
+        let relative = self.relative(&path).replace('\\', "/");
+        self.index.read(cx).index.touched([relative.clone()]);
         self.open = None;
         self.status = SharedString::default();
-        match next {
-            Some(next) => self.open_file(next, window, cx),
-            None => {
-                self.saved_text.clear();
-                self.disk_text.clear();
-                self.editor.update(cx, |editor, cx| editor.set_text(String::new(), cx));
-            }
-        }
+        self.saved_text.clear();
+        self.disk_text.clear();
+        self.editor.update(cx, |editor, cx| editor.set_text(String::new(), cx));
+        // The workspace closes this tab and any other showing the note.
+        // (Until October 22, 2026 the view opened the nearest note in path
+        // order instead, one the user hadn't asked for.)
+        cx.emit(NotePaneEvent::Trashed(relative));
         cx.notify();
     }
 
@@ -429,6 +465,10 @@ impl NotePane {
     /// edits, otherwise marks a conflict (as the Electron app does, it never
     /// silently overwrites either side).
     fn check_disk(&mut self, cx: &mut Context<Self>) {
+        // A rename moves and rewrites the file; `finish_rename` reads it.
+        if self.renaming.is_some() {
+            return;
+        }
         let Some(path) = self.open.clone() else { return };
         let Ok(raw) = std::fs::read_to_string(&path) else { return };
         if raw == self.disk_text {
@@ -475,8 +515,10 @@ impl NotePane {
     /// Follows a clicked link as the Electron app does (`vault.link`): the
     /// vault index resolves it (`resolveLink`'s rules: the page resolver
     /// for wiki links, then path candidates, unique suffixes and file
-    /// names), and the workspace opens the note, PDF, book or code file;
-    /// web links and other documents go to the browser pane. An unresolved
+    /// names), and the workspace opens it as chat's links open
+    /// (`follow_destination`): notes, PDFs, books and code files in their
+    /// applets, web links, pages and pictures in the browser, sound, video
+    /// and office files in the system's app. An unresolved
     /// wiki or tag link creates its page in the inbox (`createReferencedPage`);
     /// an ambiguous one says so. Before the index's first scan the answer
     /// waits for it (briefly) off the UI thread, so a link never creates a
@@ -500,13 +542,8 @@ impl NotePane {
     }
 
     fn open_destination(&mut self, result: Result<vault_index::links::Destination, vault_index::links::LinkError>, raw: &str, options: crate::workspace::LinkOptions, cx: &mut Context<Self>) {
-        use vault_index::links::Destination;
         match result {
-            Ok(Destination::Note { path, fragment }) => cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(path), offset: None, fragment: Some(fragment).filter(|f| !f.is_empty()), options }),
-            Ok(Destination::Code { path, .. }) => cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(path), offset: None, fragment: None, options }),
-            Ok(Destination::Pdf { path, fragment }) => cx.emit(NotePaneEvent::OpenPdf { path: self.vault.join(path), fragment, options }),
-            Ok(Destination::Epub { path, fragment }) => cx.emit(NotePaneEvent::OpenBook { path: self.vault.join(path), fragment, options }),
-            Ok(Destination::External { url }) | Ok(Destination::File { url, .. }) => cx.emit(NotePaneEvent::OpenUrl(url)),
+            Ok(destination) => cx.emit(NotePaneEvent::Follow { destination, options }),
             Err(error) if error.code == "NOT_FOUND" && self.index.read(cx).ready() => match crate::index::create_referenced_page(&self.vault, raw) {
                 Ok(Some(created)) => {
                     self.index.read(cx).index.touched([self.relative(&created)]);
@@ -608,6 +645,95 @@ impl NotePane {
 }
 
 /// `VaultError` messages from `electron/vault-rename.ts`.
+const RENAME_BUSY: &str = "This note is being renamed. Try again in a moment.";
+
+/// A rename in progress (`NotePane::rename`).
+struct Renaming {
+    /// What saving asked to write while it ran (the file's text, encoded).
+    pending: Option<String>,
+}
+
+/// A checked rename, run off the UI thread.
+struct RenamePlan {
+    root: PathBuf,
+    index: vault_index::VaultIndex,
+    from_path: PathBuf,
+    to_path: PathBuf,
+    /// Vault-relative.
+    from: String,
+    to: String,
+    case_only: bool,
+}
+
+impl RenamePlan {
+    /// Rewrites the links to the note, then moves it: the linking notes
+    /// come from the vault index's link targets (only they are read),
+    /// resolved as `moveFile` resolves them. Returns each rewritten note's
+    /// path and text before and after.
+    fn run(&self) -> Result<Vec<(String, String, String)>, String> {
+        let RenamePlan { root, index, from_path, to_path, from, to, case_only } = self;
+        let paths = std::collections::HashMap::from([(from.clone(), to.clone())]);
+        let source = match index.rename_candidates(&paths) {
+            Some(candidates) => vault_ops::links::LinkSource { resolver: index.rename_resolver(), candidates },
+            None => vault_ops::links::scan_source(root, &paths),
+        };
+        let read = |note: &str| vault_ops::links::read_note(root, note);
+        let changes: Vec<(String, String, String)> = vault_ops::links::plan_rewrites(root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
+            .into_iter()
+            .map(|r| (r.note, r.before, r.after))
+            .collect();
+        // Check the whole plan before changing any file.
+        for (file, before, _) in &changes {
+            if std::fs::read_to_string(root.join(file)).ok().as_deref() != Some(before.as_str()) {
+                return Err(RENAME_CONFLICT.into());
+            }
+        }
+        let mut written: Vec<(String, String, String)> = Vec::new();
+        let result = (|| -> Result<(), String> {
+            for (file, before, after) in &changes {
+                std::fs::write(root.join(file), after).map_err(|e| format!("Rename failed: {e}"))?;
+                written.push((file.clone(), before.clone(), after.clone()));
+            }
+            if *case_only {
+                std::fs::rename(from_path, to_path).map_err(|e| format!("Rename failed: {e}"))?;
+            } else {
+                // `link()` reserves the destination exclusively; `rename()`
+                // alone could replace a file that appeared meanwhile.
+                std::fs::hard_link(from_path, to_path).map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::AlreadyExists { RENAME_EXISTS.to_owned() } else { format!("Rename failed: {error}") }
+                })?;
+                if let Err(error) = std::fs::remove_file(from_path) {
+                    let _ = std::fs::remove_file(to_path);
+                    return Err(format!("Rename failed: {error}"));
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            // Restore the link rewrites, never overwriting a newer change.
+            let mut failures = Vec::new();
+            for (file, before, after) in written.iter().rev() {
+                let path = root.join(file);
+                if std::fs::read_to_string(&path).ok().as_deref() == Some(after.as_str()) {
+                    if std::fs::write(&path, before).is_err() {
+                        failures.push(file.clone());
+                    }
+                } else {
+                    failures.push(file.clone());
+                }
+            }
+            if !failures.is_empty() {
+                return Err(format!(
+                    "Rename failed. External changes prevented restoring links in: {}. Review these notes; no external content was overwritten.",
+                    failures.join(", ")
+                ));
+            }
+            return Err(error);
+        }
+        Ok(changes)
+    }
+}
+
 const RENAME_EXISTS: &str = "A file with this name already exists in this folder. Choose another name.";
 const RENAME_CONFLICT: &str =
     "A note changed outside the editor. Reload its disk version before renaming. Your edits are still here.";
@@ -740,20 +866,49 @@ impl NotePane {
     /// vault, as `renameNote` and `moveFile` (`electron/vault-rename.ts`)
     /// do: the plan is checked before any file changes, link rewrites are
     /// written before the move, and a failure restores what was written.
+    ///
+    /// The title commits when the field loses focus, usually to a click in
+    /// the text, so the user is typing while it runs: finding the linking
+    /// notes, planning and writing run off the UI thread (October 28, 2026;
+    /// on the UI thread a note with 303 backlinks froze typing for 70 ms).
+    /// Until it finishes the pane neither saves to nor reloads from the old
+    /// path; edits made meanwhile are saved to the new one.
     fn rename(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.try_rename(title, cx) {
-            Ok(Some(to)) => {
-                self.status = SharedString::default();
-                cx.notify();
-                self.mentions.open(Some(self.relative(&to)), window, cx, |pane| &mut pane.mentions);
-            }
-            Ok(None) => self.properties.update(cx, |properties, cx| properties.reset_title(cx)),
-            Err(message) => self.properties.update(cx, |properties, cx| properties.rename_failed(message, cx)),
-        }
+        let plan = match self.prepare_rename(title, cx) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => return self.properties.update(cx, |properties, cx| properties.reset_title(cx)),
+            Err(message) => return self.properties.update(cx, |properties, cx| properties.rename_failed(message, cx)),
+        };
+        self.renaming = Some(Renaming { pending: None });
+        let task = cx.background_executor().spawn(async move {
+            let started = Instant::now();
+            let result = plan.run();
+            (plan, result, started.elapsed())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (plan, result, took) = task.await;
+            let _ = this.update_in(cx, |this, window, cx| this.finish_rename(plan, result, took, window, cx));
+        })
+        .detach();
     }
 
-    fn try_rename(&mut self, title: &str, cx: &mut Context<Self>) -> Result<Option<PathBuf>, String> {
+    /// Renames as committing the title field does (verification runs).
+    pub fn rename_for_test(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.rename(title, window, cx);
+    }
+
+    /// Whether a rename is still running (verification runs).
+    pub fn renaming_for_test(&self) -> bool {
+        self.renaming.is_some()
+    }
+
+    /// The checks that need the pane, on the UI thread: the name, unsaved
+    /// edits saved first, and the destination free.
+    fn prepare_rename(&mut self, title: &str, cx: &mut Context<Self>) -> Result<Option<RenamePlan>, String> {
         use note_model::rename::rename_title;
+        if self.renaming.is_some() {
+            return Err(RENAME_BUSY.into());
+        }
         let Some(from_path) = self.open.clone() else { return Err("No note is open.".into()) };
         let name = rename_title(title)?;
         let extension = from_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "md".into());
@@ -784,85 +939,78 @@ impl NotePane {
                 return Err(RENAME_EXISTS.into());
             }
         }
-        // Which notes link here, from the vault index's link targets (only
-        // they are read), resolved as `moveFile` resolves them.
         let index = self.index.read(cx).index.0.clone();
-        let paths = std::collections::HashMap::from([(from.clone(), to.clone())]);
-        let source = match index.rename_candidates(&paths) {
-            Some(candidates) => vault_ops::links::LinkSource { resolver: index.rename_resolver(), candidates },
-            None => vault_ops::links::scan_source(&root, &paths),
+        Ok(Some(RenamePlan { root, index, from_path, to_path, from, to, case_only }))
+    }
+
+    /// The rename is done (or failed): the index follows the move and the
+    /// rewritten notes, and the pane follows the file if it still shows it.
+    fn finish_rename(
+        &mut self,
+        plan: RenamePlan,
+        result: Result<Vec<(String, String, String)>, String>,
+        took: std::time::Duration,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pending = self.renaming.take().and_then(|renaming| renaming.pending);
+        let changes = match result {
+            Ok(changes) => changes,
+            Err(message) => {
+                self.properties.update(cx, |properties, cx| properties.rename_failed(message, cx));
+                // Edits made meanwhile go to the file that's still there.
+                if pending.is_some() || self.open.as_ref() == Some(&plan.from_path) {
+                    self.save_now(cx);
+                }
+                return;
+            }
         };
-        let read = |note: &str| vault_ops::links::read_note(&root, note);
-        let changes: Vec<(String, String, String)> = vault_ops::links::plan_rewrites(&root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
-            .into_iter()
-            .map(|r| (r.note, r.before, r.after))
-            .collect();
-        // Check the whole plan before changing any file.
-        for (file, before, _) in &changes {
-            if std::fs::read_to_string(root.join(file)).ok().as_deref() != Some(before.as_str()) {
-                return Err(RENAME_CONFLICT.into());
-            }
-        }
-        let mut written: Vec<(String, String, String)> = Vec::new();
-        let result = (|| -> Result<(), String> {
-            for (file, before, after) in &changes {
-                std::fs::write(root.join(file), after).map_err(|e| format!("Rename failed: {e}"))?;
-                written.push((file.clone(), before.clone(), after.clone()));
-            }
-            if case_only {
-                std::fs::rename(&from_path, &to_path).map_err(|e| format!("Rename failed: {e}"))?;
-            } else {
-                // `link()` reserves the destination exclusively; `rename()`
-                // alone could replace a file that appeared meanwhile.
-                std::fs::hard_link(&from_path, &to_path).map_err(|error| {
-                    if error.kind() == std::io::ErrorKind::AlreadyExists { RENAME_EXISTS.to_owned() } else { format!("Rename failed: {error}") }
-                })?;
-                if let Err(error) = std::fs::remove_file(&from_path) {
-                    let _ = std::fs::remove_file(&to_path);
-                    return Err(format!("Rename failed: {error}"));
-                }
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            // Restore the link rewrites, never overwriting a newer change.
-            let mut failures = Vec::new();
-            for (file, before, after) in written.iter().rev() {
-                let path = root.join(file);
-                if std::fs::read_to_string(&path).ok().as_deref() == Some(after.as_str()) {
-                    if std::fs::write(&path, before).is_err() {
-                        failures.push(file.clone());
-                    }
-                } else {
-                    failures.push(file.clone());
-                }
-            }
-            if !failures.is_empty() {
-                return Err(format!(
-                    "Rename failed. External changes prevented restoring links in: {}. Review these notes; no external content was overwritten.",
-                    failures.join(", ")
-                ));
-            }
-            return Err(error);
-        }
-        // The index follows the move and the rewritten notes now; the pane
-        // follows the file.
+        let RenamePlan { index, from, to, to_path, from_path, .. } = plan;
+        log::info!("note: renamed {from} to {to}, {} links rewritten, in {:.1} ms (off the UI thread)", changes.len(), took.as_secs_f64() * 1000.);
         index.moved(&[(from.clone(), to.clone())]);
         index.touched(changes.iter().map(|(file, _, _)| if *file == from { to.clone() } else { file.clone() }));
+        if self.open.as_ref() != Some(&from_path) {
+            // The pane moved on meanwhile: what it saved for this note goes
+            // to its new file, unless that changed since the move.
+            if let Some(text) = pending {
+                let expected = changes.iter().find(|(file, _, _)| *file == from).map(|(_, _, after)| after.clone());
+                let disk = std::fs::read_to_string(&to_path).ok();
+                if expected.is_none() || disk == expected {
+                    if let Err(error) = std::fs::write(&to_path, text) {
+                        log::warn!("note: cannot save the edits made while renaming to {to}: {error}");
+                    }
+                    index.touched([to.clone()]);
+                } else {
+                    log::warn!("note: {to} changed during the rename; the edits made meanwhile were not saved");
+                }
+            }
+            return;
+        }
         self.open = Some(to_path.clone());
         let (vault, note) = (self.vault.clone(), self.relative(&to_path));
         self.editor.update(cx, |editor, _| editor.set_media_source(vault, note));
         self.applet_moved(cx);
         self.update_catalog(cx);
         if let Ok(raw) = std::fs::read_to_string(&to_path) {
-            self.crlf = raw.contains("\r\n");
             let text = raw.replace("\r\n", "\n");
-            self.disk_text = raw;
-            self.layout(&text, false, cx);
+            if text != self.saved_text && self.text(cx) == self.saved_text {
+                // Its own links were rewritten, and nothing was typed since.
+                self.crlf = raw.contains("\r\n");
+                self.layout(&text, false, cx);
+            } else if text != self.saved_text {
+                log::warn!("note: {to}'s links to itself were rewritten while it was edited; the edits win");
+            }
             self.saved_text = text;
+            self.disk_text = raw;
         }
         self.index_tags(cx);
-        Ok(Some(to_path))
+        self.status = SharedString::default();
+        // Edits made while it ran.
+        if self.text(cx) != self.saved_text {
+            self.save_now(cx);
+        }
+        cx.notify();
+        self.mentions.open(Some(self.relative(&to_path)), window, cx, |pane| &mut pane.mentions);
     }
 }
 
@@ -894,6 +1042,9 @@ impl Focusable for NotePane {
     }
 }
 
+/// The width of each side of the note toolbar, around the centred path.
+pub(crate) const NAV_WIDTH: f32 = 56.;
+
 impl NotePane {
     /// The note toolbar (`.editor-toolbar`): the note's path, and the
     /// actions menu with the View choices.
@@ -914,30 +1065,42 @@ impl NotePane {
         h_flex()
             .h(px(36.))
             .flex_shrink_0()
+            .w_full()
             .px(px(16.))
             .justify_between()
             .items_center()
             // `.editor-toolbar` on the note surface; `.note-breadcrumb` in `--muted`.
-            .bg(crate::appearance::colors(cx)[note_model::palette::Var::NoteSurface])
+            .bg(::ui::colors(cx).document)
             // `.note-navigation`, the centred `.note-breadcrumb` (11px,
             // `--muted`) and `.editor-actions`, in `.pane-content`'s
-            // 116px | 1fr | 116px grid.
+            // 116px | 1fr | 116px grid, here as wide as the back and forward
+            // buttons so the path keeps its room in a narrow pane.
             .child(self.render_history(cx))
+            // The path truncates at its end; centred and cut at both ends it
+            // showed only its middle in a narrow pane ("om" for Welcome.md).
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .px(px(8.))
                     .flex()
                     .justify_center()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(px(11.))
-                    .text_color(crate::appearance::colors(cx)[note_model::palette::Var::Muted])
-                    .child(path),
+                    .child(
+                        div()
+                            .id("note-path")
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(11.))
+                            .text_color(::ui::colors(cx).muted_foreground)
+                            .child(path.clone())
+                            .tooltip(move |window, cx| ::ui::Tip::new(path.clone()).build(window, cx)),
+                    ),
             )
-            .child(div().w(px(116.)).flex_none().flex().justify_end().child(
+            .child(div().w(px(NAV_WIDTH)).flex_none().flex().justify_end().child(
                 // `.editor-actions`: a 26px button with the 15px pane icon.
-                crate::icons::button("note-actions", "ellipsis", crate::icons::PANE, crate::icons::boxes::NOTE_ACTIONS, crate::appearance::colors(cx)[note_model::palette::Var::Muted])
+                ::ui::Button::new("note-actions").icon("ellipsis").quiet()
                     .dropdown_menu(move |menu, window, cx| {
                         // `NoteActionItems`: the views in a submenu, saving,
                         // and deleting apart.
@@ -975,6 +1138,25 @@ impl NotePane {
                                 .disabled(!dirty)
                                 .on_click(move |_, _, cx| save.update(cx, |pane, cx| pane.save_now(cx))),
                         );
+                        // Files' Copy path and Reveal, for the open note.
+                        let (copy, reveal) = (pane.clone(), pane.clone());
+                        let menu = menu
+                            .separator()
+                            .submenu_with_icon(Some(::ui::menu::icon("copy")), "Copy path", window, cx, move |menu, _, _| {
+                                let (relative, absolute) = (copy.clone(), copy.clone());
+                                menu.item(PopupMenuItem::new("Vault-relative path").disabled(!has_note).on_click(move |_, _, cx| {
+                                    relative.update(cx, |pane, cx| pane.copy_path(false, cx));
+                                }))
+                                .item(PopupMenuItem::new("Absolute path").disabled(!has_note).on_click(move |_, _, cx| {
+                                    absolute.update(cx, |pane, cx| pane.copy_path(true, cx));
+                                }))
+                            })
+                            .item(
+                                PopupMenuItem::new("Reveal in Files")
+                                    .icon(::ui::menu::icon("folder-open"))
+                                    .disabled(!has_note)
+                                    .on_click(move |_, _, cx| reveal.update(cx, |pane, cx| pane.reveal_in_files(cx))),
+                            );
                         let delete = pane.clone();
                         let menu = menu.separator().item(
                             PopupMenuItem::new("Delete note")
@@ -1004,12 +1186,12 @@ impl NotePane {
     /// warning colour on its tinted surface, the alert icon, the message and
     /// a dismiss button. Successes say nothing, so there is no status bar.
     fn render_problem(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        use note_model::palette::Var;
+        
         if self.status.is_empty() {
             return None;
         }
-        let colors = crate::appearance::colors(cx);
-        let (warning, surface, hover) = (colors[Var::Warning], colors[Var::WarningSurface], colors[Var::Hover]);
+        let colors = ::ui::colors(cx);
+        let (warning, surface, hover) = (colors.warning, colors.warning_surface, colors.hover);
         Some(
             h_flex()
                 .flex_shrink_0()
@@ -1019,7 +1201,7 @@ impl NotePane {
                 .bg(surface)
                 .text_color(warning)
                 .text_size(px(12.))
-                .child(crate::icons::icon("circle-alert", crate::icons::DEFAULT, warning))
+                .child(::ui::Icon::new("circle-alert").color(warning))
                 .child(div().flex_1().min_w_0().child(self.status.clone()))
                 .child(
                     div()
@@ -1032,7 +1214,7 @@ impl NotePane {
                         .rounded(px(6.))
                         .cursor_pointer()
                         .hover(move |style| style.bg(hover))
-                        .child(crate::icons::icon("x", crate::icons::DEFAULT, warning))
+                        .child(::ui::Icon::new("x").color(warning))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.status = SharedString::default();
                             cx.notify();

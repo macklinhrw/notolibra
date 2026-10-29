@@ -386,6 +386,50 @@ pub async fn run(
     }
     let (rows, selection) = cx.update(|cx| (explorer.read(cx).visible_paths(), explorer.read(cx).selection.clone()));
     t.check("reveal expands and selects", hidden && rows.contains(&"Projects/Alpha/Plan.md".to_owned()) && selection == ["Projects/Alpha/Plan.md"], format!("{selection:?}"));
+    // Any open file reveals, not only notes: the one viewed last (Macklin,
+    // October 21, 2026: "it should let me reveal any file i have open, like
+    // pdfs, epubs, regular notes, etc -- and should be last focused/eligable
+    // window").
+    let pane_of = |relative: &str, cx: &mut AsyncApp| cx.update(|cx| {
+        let w = panes.read(cx);
+        w.ordered_panes().into_iter().find(|id| w.pane(id).is_some_and(|p| p.resource.as_deref() == Some(relative)))
+    });
+    let mut revealed = Vec::new();
+    for relative in ["Reading notes/Book.pdf", "Paper.epub", "Projects/Alpha/Plan.md"] {
+        match pane_of(relative, cx) {
+            Some(id) => {
+                let _ = window.update(cx, |_, window, cx| panes.update(cx, |ws, cx| ws.activate(&id, true, window, cx)));
+            }
+            None => open_note(root.join(relative), cx),
+        }
+        for _ in 0..3 {
+            frame();
+            timer(30).await;
+        }
+        let _ = cx.update(|cx| explorer.update(cx, |e, cx| e.collapse_all(false, cx)));
+        let _ = cx.update(|cx| explorer.update(cx, |e, cx| e.reveal_active(cx)));
+        frame();
+        let selection = cx.update(|cx| explorer.read(cx).selection.clone());
+        revealed.push(selection.first().cloned().unwrap_or_default());
+    }
+    // Focusing a pane that isn't a file (Files itself) keeps the last file.
+    let files_pane = cx.update(|cx| {
+        let w = panes.read(cx);
+        w.ordered_panes().into_iter().find(|id| w.pane(id).is_some_and(|p| p.kind == "files"))
+    });
+    if let Some(id) = files_pane {
+        let _ = window.update(cx, |_, window, cx| panes.update(cx, |ws, cx| ws.activate(&id, true, window, cx)));
+    }
+    frame();
+    let _ = cx.update(|cx| explorer.update(cx, |e, cx| e.collapse_all(false, cx)));
+    let _ = cx.update(|cx| explorer.update(cx, |e, cx| e.reveal_active(cx)));
+    frame();
+    revealed.push(cx.update(|cx| explorer.read(cx).selection.first().cloned().unwrap_or_default()));
+    t.check(
+        "reveal finds the open file viewed last: a PDF, a book, a note, and still the note with Files focused",
+        revealed == ["Reading notes/Book.pdf", "Paper.epub", "Projects/Alpha/Plan.md", "Projects/Alpha/Plan.md"],
+        format!("{revealed:?}"),
+    );
     // Auto-reveal is off by default: opening another note leaves the tree alone.
     let _ = cx.update(|cx| explorer.update(cx, |e, cx| e.collapse_all(false, cx)));
     open_note(root.join("Archive/Inside.md"), cx);

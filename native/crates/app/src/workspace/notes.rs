@@ -86,7 +86,10 @@ impl PaneWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<String> {
-        let relative = path.strip_prefix(&self.vault).ok()?.to_string_lossy().replace('\\', "/");
+        // A file outside the vault opens as its type opens (`open_other_file`).
+        let Ok(relative) = path.strip_prefix(&self.vault).map(|r| r.to_string_lossy().replace('\\', "/")) else {
+            return self.open_other_file(path, from, window, cx);
+        };
         // Captured at departure, before a preview can show another note.
         if !options.background && !options.side {
             self.save_departing_viewport(from, cx);
@@ -108,9 +111,7 @@ impl PaneWorkspace {
             return self.open_code_file(&relative, from, options, traversing, window, cx);
         }
         if !vault_ops::paths::is_markdown(&relative) {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.show_status(format!("{name}: only Markdown notes open in the native prototype so far"), cx);
-            return None;
+            return self.open_other_file(path, from, window, cx);
         }
         let keep = options.keep || options.side;
         // A new tab's launcher turns into what it opens (`replaceable`).
@@ -128,7 +129,7 @@ impl PaneWorkspace {
         let group = self.document_group(from);
         if !options.background
             && let Some(group) = &group
-            && self.maximized.as_ref().is_some_and(|m| m != group)
+            && self.hidden_by_maximize(group)
         {
             self.maximized = None;
         }
@@ -213,6 +214,90 @@ impl PaneWorkspace {
         }
         self.sync_history(cx);
         Some(shown)
+    }
+
+    /// A file that isn't a note, PDF, book or code file, as
+    /// `vault_index::links::file_opener` says: a web page or picture in a
+    /// browser tab, a sound, video or office document in the system's app.
+    /// A folder shows in Files (in the vault) or Finder. Returns the browser
+    /// pane a page opened in.
+    pub(super) fn open_other_file(&mut self, path: &Path, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        use vault_index::links::FileOpener;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if path.is_dir() {
+            self.reveal_path(path, crate::file_actions::RevealIn::Files, window, cx);
+            return None;
+        }
+        match vault_index::links::file_opener(&name) {
+            Some(FileOpener::Browser) => Some(self.open_page(&vault_index::links::file_url(path, "", ""), from, window, cx)),
+            Some(FileOpener::System) => {
+                log::info!("files: {name} opens in the system's app");
+                if let Err(error) = crate::file_actions::open_with_system(path) {
+                    self.show_status(format!("Could not open {name}: {error}"), cx);
+                }
+                None
+            }
+            None => {
+                self.show_status(format!("{name}: this file type doesn't open from the app (Reveal in Finder shows it)"), cx);
+                None
+            }
+        }
+    }
+
+    /// Opens where a link resolved to (`vault_index::links::Destination`):
+    /// notes' links, chat's and the tools' all come here, so a file opens
+    /// the same way from each. Returns the pane shown, if any.
+    pub fn follow_destination(&mut self, destination: vault_index::links::Destination, from: Option<&str>, options: super::LinkOptions, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        use vault_index::links::Destination;
+        match destination {
+            Destination::External { url } => {
+                self.open_url(&url, from, window, cx);
+                None
+            }
+            Destination::File { path, .. } => self.open_note_at(&path, from, options, None, false, window, cx),
+            Destination::Note { path, fragment } | Destination::Pdf { path, fragment } | Destination::Epub { path, fragment } | Destination::Code { path, fragment } => {
+                let target = Some(fragment).filter(|f| !f.is_empty()).map(NoteTarget::Fragment);
+                self.open_note_at(&self.vault.join(path), from, options, target, false, window, cx)
+            }
+        }
+    }
+
+    /// Shows a file in Files (a vault file) or Finder.
+    pub fn reveal_path(&mut self, path: &Path, place: crate::file_actions::RevealIn, window: &mut Window, cx: &mut Context<Self>) {
+        let relative = path.strip_prefix(&self.vault).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+        match (place, relative) {
+            (crate::file_actions::RevealIn::Files, Some(relative)) => self.reveal_in_files(&relative, window, cx),
+            (crate::file_actions::RevealIn::Files, None) => self.show_status(format!("{} is outside the vault, so it isn't in Files", path.display()), cx),
+            (crate::file_actions::RevealIn::Finder, _) => {
+                if let Err(error) = crate::file_actions::reveal_in_finder(path) {
+                    self.show_status(format!("Could not reveal in Finder: {error}"), cx);
+                }
+            }
+        }
+    }
+
+    /// Reveals the file a link written in `from` (vault path; empty for the
+    /// vault's root) goes to, resolved as following it would.
+    pub fn reveal_link(&mut self, from: &str, target: &str, place: crate::file_actions::RevealIn, window: &mut Window, cx: &mut Context<Self>) {
+        let index = crate::index::of(&self.vault);
+        let (from, raw) = (from.to_owned(), target.to_owned());
+        let task = cx.background_executor().spawn(async move { index.link(&from, &raw) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                use vault_index::links::Destination;
+                match result {
+                    Ok(Destination::File { path, .. }) => this.reveal_path(&path, place, window, cx),
+                    Ok(Destination::External { .. }) => this.show_status("A web address has no file to reveal", cx),
+                    Ok(destination) => {
+                        let path = this.vault.join(destination.vault_path().unwrap_or_default());
+                        this.reveal_path(&path, place, window, cx);
+                    }
+                    Err(error) => this.show_status(error.message, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     /// The fragment a pane now shows, for its visits: a new or reused view
@@ -428,6 +513,8 @@ fn clone_content(content: &PaneContent) -> PaneContent {
         PaneContent::Feeds(view) => PaneContent::Feeds(view.clone()),
         PaneContent::Chat(view) => PaneContent::Chat(view.clone()),
         PaneContent::Piano(view) => PaneContent::Piano(view.clone()),
+        PaneContent::Design(view) => PaneContent::Design(view.clone()),
+        PaneContent::AgentTools(view) => PaneContent::AgentTools(view.clone()),
         PaneContent::Missing => PaneContent::Missing,
         PaneContent::Unavailable => PaneContent::Unavailable,
     }
