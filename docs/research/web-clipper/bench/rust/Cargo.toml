@@ -1,0 +1,25 @@
+[package]
+name = "wcxb-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Rust extractors over the WCXB test split (docs/research/web-clipper).
+[dependencies]
+dom_smoothie = "0.18"
+rs-trafilatura = "0.2"
+trafilatura = "0.5"
+flate2 = "1"
+serde_json = "1"
+htmd = "0.5"
+html-to-markdown-rs = "3"
+fast_html2md = "0.0.63"
+mdka = "3"
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+web_note = { path = "../../../../../native/crates/web_note" }
+
+[profile.release]
+debug = false
+
+[workspace]

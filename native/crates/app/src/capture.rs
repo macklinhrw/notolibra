@@ -4,7 +4,7 @@
 
 use crate::browser_pane::BrowserPane;
 use gpui_kit::*;
-use std::{path::PathBuf, time::Duration};
+use std::{path::{Path, PathBuf}, time::Duration};
 
 #[cfg(target_os = "macos")]
 pub mod screen_guard;
@@ -53,6 +53,19 @@ pub async fn after_page_load(
         }
     }
     timer(1500).await;
+    if let Some(list) = std::env::var_os("NOTOLIBRA_SAVE_PAGES") {
+        let out = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        let frame = move || {
+            if let Some(ns) = ns {
+                mac::draw_frame(ns as *mut _);
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let frame = || {};
+        crate::save_page_runs::run(browser, Path::new(&list), &out, frame, cx).await;
+        return;
+    }
     if std::env::var_os("NOTOLIBRA_INPUT_TEST").is_some() {
         input_test(browser, window, &path, cx).await;
         return;

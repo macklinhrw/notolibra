@@ -1,0 +1,19 @@
+[package]
+name = "web_note"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Saving a web page as a note (native/README.md, Saving web pages): the
+# Markdown of the content Defuddle extracts in the page, written for the
+# vault's own Markdown, and the note around it. No gpui
+# (docs/research/web-clipper/README.md for the choice).
+
+[dependencies]
+# The page's HTML into a DOM (MIT/Apache-2.0; the versions already in the tree).
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+# WHATWG URLs, to make links and images absolute (MIT/Apache-2.0).
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

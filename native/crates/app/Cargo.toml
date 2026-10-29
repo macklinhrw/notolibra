@@ -92,6 +92,8 @@ canvas_core = { path = "../canvas_core" }
 drawing = { path = "../drawing" }
 # The Feeds applet's parsing, articles and feed service (`crate::feeds`).
 feeds = { path = "../feeds" }
+# Saving a web page as a note: Defuddle's HTML to the vault's Markdown (`crate::save_page`).
+web_note = { path = "../web_note" }
 # The Piano applet's model and CoreMIDI input (`crate::piano`).
 piano = { path = "../piano" }
 # Feed addresses and the Discover screen's patterns (MIT/Apache-2.0; already in the tree).

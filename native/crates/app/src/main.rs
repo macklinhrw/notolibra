@@ -83,6 +83,8 @@ mod design_check;
 mod design_debt;
 mod properties;
 mod reference_index;
+mod save_page;
+mod save_page_runs;
 mod settings_dialog;
 mod terminal;
 mod tools;

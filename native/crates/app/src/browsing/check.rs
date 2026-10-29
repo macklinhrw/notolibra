@@ -54,8 +54,13 @@ fn page_url(name: &str) -> String {
     format!("http://127.0.0.1:{}/{name}", PORT.get().copied().unwrap_or(0))
 }
 
-/// Serves `pages` over HTTP on a local port, for the run's lifetime.
-fn serve(pages: PathBuf) -> std::io::Result<u16> {
+/// Serves `pages` over HTTP on a local port, for the run's lifetime. For
+/// the app tools' downloads (`app_tools/check/human.rs`): a page named
+/// `signin…` sets the cookie `notolibra_check=signed-in-<pid>` (this run's,
+/// so a profile kept from an earlier run isn't signed in), files under
+/// `private/` are served only with it (403 without), and files under
+/// `attach/` come as attachments.
+pub(crate) fn serve(pages: PathBuf) -> std::io::Result<u16> {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
@@ -69,11 +74,44 @@ fn serve(pages: PathBuf) -> std::io::Result<u16> {
                     return;
                 }
                 let path = line.split_whitespace().nth(1).unwrap_or("/").split(['?', '#']).next().unwrap_or("/").trim_start_matches('/').to_owned();
+                let mut cookie = String::new();
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':')
+                        && name.trim().eq_ignore_ascii_case("cookie")
+                    {
+                        cookie = value.trim().to_owned();
+                    }
+                }
                 let mut writer = &stream;
+                let signed_in = format!("notolibra_check=signed-in-{}", std::process::id());
+                if path.starts_with("private/") && !cookie.split(';').any(|c| c.trim() == signed_in) {
+                    let body = "<!doctype html><title>Sign in</title><p>Sign in first.</p>";
+                    let _ = write!(writer, "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    return;
+                }
                 match (!path.contains("..")).then(|| std::fs::read(pages.join(&path))).and_then(Result::ok) {
                     Some(body) => {
-                        let kind = if path.ends_with(".png") { "image/png" } else { "text/html; charset=utf-8" };
-                        let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let name = path.rsplit('/').next().unwrap_or_default();
+                        let kind = match name.rsplit_once('.').map(|(_, ext)| ext) {
+                            Some("png") => "image/png",
+                            Some("pdf") => "application/pdf",
+                            Some("epub") => "application/epub+zip",
+                            None if path.starts_with("private/") => "application/octet-stream",
+                            _ if path.starts_with("attach/") => "application/octet-stream",
+                            _ => "text/html; charset=utf-8",
+                        };
+                        let mut extra = String::new();
+                        if name.starts_with("signin") {
+                            extra.push_str(&format!("Set-Cookie: {signed_in}; Path=/\r\n"));
+                        }
+                        if path.starts_with("attach/") {
+                            extra.push_str(&format!("Content-Disposition: attachment; filename=\"{name}\"\r\n"));
+                        }
+                        let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n", body.len());
                         let _ = writer.write_all(&body);
                     }
                     None => {
@@ -85,6 +123,58 @@ fn serve(pages: PathBuf) -> std::io::Result<u16> {
     });
     Ok(port)
 }
+
+/// An article with headings, code, a table, math, a footnote and an image,
+/// text that must stay text (`#rust`, `$5`, `[[…]]`), and a site's clutter
+/// around it (navigation, a sidebar ad, a cookie notice, a footer).
+const ARTICLE: &str = r##"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Writing Fast Parsers in Rust – The Example Blog</title>
+<meta name="author" content="Ada Lovelace"><meta property="og:site_name" content="The Example Blog">
+<meta property="article:published_time" content="2026-09-14T09:30:00Z"><meta name="description" content="How we made our parser fast.">
+</head><body>
+<nav class="site-nav"><a href="/">Home</a> <a href="/about">About</a> <a href="/archive">Archive</a> <a href="/subscribe">Subscribe to the newsletter</a></nav>
+<div class="cookie-banner">We use cookies to improve your experience. Accept all cookies</div>
+<div class="layout"><aside class="sidebar"><div class="ad">Buy the premium plan today, limited offer</div><h3>Popular posts</h3><ul><li><a href="/p1">Ten tips</a></li><li><a href="/p2">Another list</a></li></ul></aside>
+<main><article><h1>Writing Fast Parsers in Rust</h1><p class="byline">By Ada Lovelace</p>
+<p>Parsing is everywhere: config files, logs, and protocols. This post shows how we made ours <strong>ten times faster</strong> without unsafe code, and what it cost. The #rust community helped, and the whole thing cost $5 and $10 in cloud credits, nothing like [[a wiki link]].</p>
+<p>We start from the naive approach and measure every change, because guessing about performance is the fastest way to waste a week of work on the wrong problem.</p>
+<h2>The naive version</h2>
+<p>Our first parser allocated a string for every token<sup id="fnref:1"><a href="#fn:1">1</a></sup>, which looked like this:</p>
+<pre><code class="language-rust">fn tokens(input: &amp;str) -&gt; Vec&lt;String&gt; {
+    input.split_whitespace().map(str::to_owned).collect()
+}</code></pre>
+<p>Its cost grows with <math><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">n^2</annotation></semantics></math> in the worst case, which the benchmark below shows clearly once inputs grow past a few megabytes.</p>
+<h2>Results</h2>
+<table><thead><tr><th>Version</th><th>Time</th></tr></thead><tbody><tr><td>Naive</td><td>120 ms</td></tr><tr><td>Borrowed</td><td>12 ms</td></tr></tbody></table>
+<figure><img src="photo.png" width="600" height="400" alt="A chart of the results"><figcaption>Ten times faster.</figcaption></figure>
+<p>Borrowing slices instead of allocating made the difference, and the code got shorter too, which is the best kind of optimisation there is.</p>
+<div class="footnotes"><ol><li id="fn:1"><p>One allocation per token adds up quickly. <a href="#fnref:1">↩</a></p></li></ol></div>
+</article></main></div>
+<footer class="site-footer"><p>© 2026 The Example Blog. All rights reserved. Privacy policy</p></footer>
+</body></html>"##;
+
+/// A stats page with little prose, read as drawn (`save_page_step`): label
+/// and value columns, a small grid, a row of icons with the options not
+/// chosen dimmed, a skill order whose empty boxes place its numbers,
+/// matchup cards, a paywall's blurred teaser, and a table split into a
+/// frozen column and the rest, inside a tablist (as ESPN draws one).
+const STATS: &str = r##"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Champion Stats</title>
+<style>
+body { font: 14px sans-serif; margin: 20px } .row { display: flex; gap: 16px; margin: 8px 0 } .col { display: flex; flex-direction: column; gap: 4px }
+.grid { display: grid; grid-template-columns: 60px 60px; gap: 4px } .icons { display: flex; gap: 4px } .icons img { width: 24px; height: 24px }
+.off { opacity: .3; filter: grayscale(1) } .cell { width: 24px; height: 20px; text-align: center } .card { display: flex; flex-direction: column; width: 120px }
+.teaser { filter: blur(4px) } table { border-collapse: collapse } td, th { padding: 2px 6px }
+</style></head><body>
+<h1>Twisted Fate</h1>
+<div class="row"><div class="col"><span>Win Rate</span><span>52.07%</span></div><div class="col"><span>Pick Rate</span><span>5.07%</span></div><div class="col"><span>Ban Rate</span><span>1.61%</span></div></div>
+<div class="grid"><span style="grid-column: span 2">PS Score</span><span>26.20</span><span>54.07</span><span>26.21</span><span>53.56</span></div>
+<p>Main Rune</p><div class="col"><div class="icons"><img src="chosen.png" alt="Arcane Comet"><img class="off" src="unchosen.png" alt="Summon Aery"></div><div class="icons"><img class="off" src="unchosen.png" alt="Phase Rush"><img src="chosen.png" alt="Manaflow Band"></div></div>
+<div class="row" style="gap: 2px"><div class="col"><div class="cell">Q</div><div class="cell">W</div><div class="cell">E</div></div><div class="col"><div class="cell"></div><div class="cell">1</div><div class="cell"></div></div><div class="col"><div class="cell">2</div><div class="cell"></div><div class="cell"></div></div><div class="col"><div class="cell"></div><div class="cell"></div><div class="cell">3</div></div></div>
+<h2>Hard Matchup</h2>
+<div class="row" style="flex-direction: column"><a class="card" href="fizz.html"><span>Fizz</span><span>228 games</span><span>39.47%</span></a><a class="card" href="veigar.html"><span>Veigar</span><span>127 games</span><span>46.46%</span></a><a class="card" href="xerath.html"><span>Xerath</span><span>189 games</span><span>47.09%</span></a></div>
+<div class="teaser"><p>Members only: secret build order</p></div>
+<div role="tablist"><h2>Standings</h2><div class="row" style="gap: 0"><table><tr><th>Team</th></tr><tr><td>Pacers</td></tr><tr><td>Raptors</td></tr></table><table><tr><th>W</th><th>L</th></tr><tr><td>10</td><td>2</td></tr><tr><td>7</td><td>5</td></tr></table></div></div>
+</body></html>"##;
 
 const OLDER_NOTE: &str = "---\nurl: \"https://older.example/\"\ndate: \"2026-10-18\"\ntags:\n  - reading\n---\nMy own text.\n";
 const CLIPPED_NOTE: &str = "---\nurl: \"https://clipped.example/\"\ntags: []\n---\n";
@@ -109,6 +199,13 @@ pub fn scratch_vault() -> PathBuf {
     }
     let _ = std::fs::write(pages.join("icon.html"), "<!doctype html><title>Icon page</title><link rel=icon href=icon.png><h1>Icon page</h1>");
     let _ = std::fs::write(pages.join("icon.png"), crate::engine_ui_check::ICON_PNG);
+    // Save page (`save_page_step`): an article inside a site's clutter.
+    let _ = std::fs::write(pages.join("photo.png"), crate::engine_ui_check::ICON_PNG);
+    let _ = std::fs::write(pages.join("article.html"), ARTICLE);
+    let _ = std::fs::write(pages.join("stats.html"), STATS);
+    for name in ["chosen.png", "unchosen.png"] {
+        let _ = std::fs::write(pages.join(name), crate::engine_ui_check::ICON_PNG);
+    }
     match serve(pages) {
         Ok(port) => {
             let _ = PORT.set(port);
@@ -289,6 +386,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     import(&run, &mut check, cx).await;
     bookmarks_view(&run, &mut check, cx).await;
     bookmarks_browser(&run, &mut check, cx).await;
+    save_page_step(&run, &mut check, cx).await;
     // Last: its note takes the document group's place.
     property_link(&run, &mut check, cx).await;
     let _ = std::fs::remove_dir_all(scratch_dir());
@@ -830,4 +928,149 @@ async fn bookmarks_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.loaded(&a, cx).await;
     let last = transitions(&a).last().copied();
     check.ok("a bookmark opened from the pane is a bookmark visit", last == Some(Transition::Bookmark), format!("{:?}", transitions(&a)));
+}
+
+/// The Markdown notes in `Saved pages`, by name.
+fn saved_pages(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("Saved pages")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".md")).collect();
+    names.sort();
+    names
+}
+
+/// Save page (`crate::save_page`): ⌘⇧S turns the article into a note in
+/// `Saved pages` (Defuddle in the page, the Markdown off the UI thread);
+/// the button then opens it; a selection saves just that; with
+/// `savedPageImages`, images come into the vault.
+async fn save_page_step(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let url = page_url("article.html");
+    let root = vault(run, cx);
+    run.with_browser(cx, |pane, _, _| pane.navigate(&url));
+    run.loaded(&url, cx).await;
+    run.frames(300, cx).await;
+    run.with_browser(cx, |pane, window, cx| {
+        let focus = pane.page_focus_for_test();
+        window.focus(&focus, cx);
+    });
+    run.frames(50, cx).await;
+    // ⌘⇧S, and how long the UI thread is held.
+    let started = std::time::Instant::now();
+    run.key(1, "s", mac::CMD | mac::SHIFT);
+    let pressed = started.elapsed().as_secs_f64() * 1000.;
+    let saved = run.until(10_000, cx, |_, _| !saved_pages(&root).is_empty()).await;
+    run.frames(100, cx).await;
+    let names = saved_pages(&root);
+    let note = names.first().map(|n| std::fs::read_to_string(root.join("Saved pages").join(n)).unwrap_or_default()).unwrap_or_default();
+    log::info!("browsing: saved page {names:?}:\n{note}");
+    check.ok(
+        "⌘⇧S saves the page as a note in Saved pages, with its properties",
+        saved
+            && names.first().is_some_and(|n| n == "Writing Fast Parsers in Rust.md")
+            // The vault's new-note properties first, then the page's.
+            && note.starts_with("---\ndate: \"")
+            && note.contains(&format!("related:\n  - \"[[{}]]\"\nsource: \"{url}\"\nauthor: \"Ada Lovelace\"\npublished: \"2026-09-14\"\nsite: \"The Example Blog\"\ndescription: \"How we made our parser fast.\"\n---\nParsing is everywhere", chrono::Local::now().format("%Y-%m-%d"))),
+        format!("{names:?}"),
+    );
+    let structure = [
+        "## The naive version",
+        "**ten times faster**",
+        "```rust\nfn tokens(input: &str) -> Vec<String> {\n    input.split_whitespace().map(str::to_owned).collect()\n}\n```",
+        "| Version | Time |\n| --- | --- |\n| Naive | 120 ms |\n| Borrowed | 12 ms |",
+        "$n^2$",
+        "[^1]",
+        "[^1]: One allocation per token adds up quickly.",
+        &format!("![A chart of the results]({})", page_url("photo.png")),
+        "*Ten times faster.*",
+    ];
+    let missing: Vec<&str> = structure.iter().copied().filter(|s| !note.contains(s)).collect();
+    check.ok("its headings, emphasis, code, table, math, footnote, image and caption come through", missing.is_empty(), format!("missing {missing:?}"));
+    let escaped = ["\\#rust", "\\$5 and \\$10", "\\[\\[a wiki link\\]\\]"];
+    let unescaped: Vec<&str> = escaped.iter().copied().filter(|s| !note.contains(s)).collect();
+    let clutter: Vec<&str> = ["Subscribe to the newsletter", "Accept all cookies", "premium plan", "Popular posts", "All rights reserved"].into_iter().filter(|s| note.contains(s)).collect();
+    check.ok("the vault's syntax in its text stays text, and the site's clutter is left out", unescaped.is_empty() && clutter.is_empty(), format!("unescaped {unescaped:?}, clutter {clutter:?}"));
+    let times = crate::save_page::LAST_TIMES.lock().unwrap().clone().unwrap_or_default();
+    check.ok(
+        "saving holds the UI thread briefly; the page answers and the note is written quickly",
+        pressed < 50. && times.page_ms < 3000. && times.write_ms < 200.,
+        format!("press {pressed:.1} ms, page {:.0} ms (Defuddle {:.0} ms), write {:.1} ms", times.page_ms, times.defuddle_ms, times.write_ms),
+    );
+    run.shot("save-page");
+    // The button now opens the note, in a tab beside the page.
+    run.with_browser(cx, |pane, _, cx| pane.save_page(cx));
+    let opened = run.until(5_000, cx, |run, cx| run.read(cx, |ws, _| ws.active_pane().and_then(|p| ws.pane(&p).and_then(|d| d.resource.clone())).is_some_and(|r| r.starts_with("Saved pages/")))).await;
+    check.ok("pressed again, Save page opens the note", opened, "not opened");
+    if let Some(note_pane) = run.read(cx, |ws, _| ws.active_pane()) {
+        run.act(cx, |ws, window, cx| ws.close(&note_pane, window, cx));
+    }
+    run.frames(200, cx).await;
+    // A selection: just that paragraph.
+    run.with_browser(cx, |pane, _, _| {
+        if let Some(page) = pane.page() {
+            page.run_script("const p = document.querySelectorAll('article p')[2]; const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r);");
+        }
+    });
+    run.frames(300, cx).await;
+    run.with_browser(cx, |pane, _, cx| {
+        pane.save_state = Default::default();
+        pane.save_page(cx);
+    });
+    let second = run.until(10_000, cx, |_, _| saved_pages(&root).len() >= 2).await;
+    let names = saved_pages(&root);
+    let selection = std::fs::read_to_string(root.join("Saved pages/Writing Fast Parsers in Rust 2.md")).unwrap_or_default();
+    let body = selection.split("\n---\n").nth(1).unwrap_or_default().trim().to_owned();
+    check.ok(
+        "with a selection, just the selection is saved (the name taken gets 2)",
+        second && body.starts_with("We start from the naive approach") && !body.contains("Results") && !body.contains("```"),
+        format!("{names:?} {body:?}"),
+    );
+    // Images into the vault.
+    let _ = cx.update(|cx| crate::appearance::save("savedPageImages", note_model::settings::SettingValue::Bool(true), cx));
+    run.frames(300, cx).await;
+    run.with_browser(cx, |pane, _, _| {
+        if let Some(page) = pane.page() {
+            page.run_script("getSelection().removeAllRanges();");
+        }
+    });
+    run.frames(100, cx).await;
+    run.with_browser(cx, |pane, _, cx| {
+        pane.save_state = Default::default();
+        pane.save_page(cx);
+    });
+    let third = run.until(10_000, cx, |_, _| saved_pages(&root).len() >= 3).await;
+    let with_images = std::fs::read_to_string(root.join("Saved pages/Writing Fast Parsers in Rust 3.md")).unwrap_or_default();
+    let image = root.join("Saved pages/attachments/Writing Fast Parsers in Rust 3 1.png");
+    let image = if image.exists() { image } else { root.join("Saved pages/attachments/Writing Fast Parsers in Rust 1.png") };
+    let embedded = with_images.lines().find(|l| l.starts_with("![[")).unwrap_or_default().to_owned();
+    check.ok(
+        "with Save images on, the image is downloaded into Saved pages/attachments and embedded",
+        third && image.exists() && std::fs::read(&image).ok().as_deref() == Some(crate::engine_ui_check::ICON_PNG) && embedded.starts_with("![[Saved pages/attachments/") && embedded.ends_with(".png]]"),
+        format!("{embedded:?} {}", image.display()),
+    );
+    let _ = cx.update(|cx| crate::appearance::save("savedPageImages", note_model::settings::SettingValue::Bool(false), cx));
+    run.frames(200, cx).await;
+
+    // A stats page (little prose) is saved as drawn.
+    let url = page_url("stats.html");
+    run.with_browser(cx, |pane, _, _| pane.navigate(&url));
+    run.loaded(&url, cx).await;
+    run.frames(300, cx).await;
+    run.with_browser(cx, |pane, _, cx| {
+        pane.save_state = Default::default();
+        pane.save_page(cx);
+    });
+    let stats_path = root.join("Saved pages/Champion Stats.md");
+    let saved = run.until(10_000, cx, |_, _| stats_path.exists()).await;
+    let stats = std::fs::read_to_string(&stats_path).unwrap_or_default();
+    log::info!("browsing: saved stats page:\n{stats}");
+    let expected: [String; 5] = [
+        "| Win Rate | Pick Rate | Ban Rate |\n| --- | --- | --- |\n| 52.07% | 5.07% | 1.61% |".into(),
+        "PS Score\n\n26.20 · 54.07\n\n26.21 · 53.56".into(),
+        "| Q |  | 2 |  |\n| W | 1 |  |  |\n| E |  |  | 3 |".into(),
+        format!("- [Fizz · 228 games · 39.47%]({})", page_url("fizz.html")),
+        "| Team | W | L |\n| --- | --- | --- |\n| Pacers | 10 | 2 |\n| Raptors | 7 | 5 |".into(),
+    ];
+    let missing: Vec<&str> = expected.iter().map(String::as_str).filter(|e| !stats.contains(e)).collect();
+    check.ok("a stats page is saved as drawn: label/value tables, grid rows, a skill order, cards, a split table joined", saved && missing.is_empty(), format!("missing {missing:?}"));
+    let chosen = stats.contains(&format!("![Arcane Comet]({})", page_url("chosen.png"))) && stats.contains("![Manaflow Band]");
+    let left_out = ["Summon Aery", "Phase Rush", "secret build order"].into_iter().filter(|t| stats.contains(t)).collect::<Vec<_>>();
+    check.ok("its chosen icons stay as pictures; dimmed options and a blurred teaser are left out", chosen && left_out.is_empty(), format!("chosen {chosen}, kept {left_out:?}"));
 }

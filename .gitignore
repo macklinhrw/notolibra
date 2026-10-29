@@ -21,3 +21,5 @@ scripts/teardowns/**/__pycache__/
 # The MTGA engine v2 and its worktrees are their own git repositories
 scripts/teardowns/mtga/engine2/
 scripts/teardowns/mtga/engine2-wt-*/
+# Web clipper research: downloaded pages, npm and cargo builds, outputs (docs/research/web-clipper/README.md)
+docs/research/web-clipper/data/

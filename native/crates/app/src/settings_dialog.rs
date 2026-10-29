@@ -311,6 +311,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
     rows.push(toggle("extensions", Files, "showMarkdownExtensions", "Show Markdown extensions", "Display .md endings in the file sidebar.", settings));
     rows.push(toggle("auto-reveal", Files, "autoRevealFiles", "Auto-reveal current file", "Expand folders and scroll to notes when you open them. When off, use Reveal current file to locate a note.", settings));
     rows.push(toggle("icons", Files, "showMarkdownIcons", "Show Markdown file icons", "Display icons beside Markdown files. Other file types keep their icons.", settings));
+    rows.push(toggle(
+        "savedPageImages",
+        Files,
+        "savedPageImages",
+        "Save images with saved pages",
+        "The browser’s Save page downloads a page’s images into the vault, in an attachments folder beside the notes, so they last. When off, notes link to the images on the web.",
+        settings,
+    ));
     // Native only, and app-wide: off, the Electron app's lists are read and
     // this app's changes stay here (`crate::tools::prefs`).
     rows.push(Row {
