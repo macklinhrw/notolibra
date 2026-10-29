@@ -8,11 +8,10 @@
 //! the floating notifications and the Schedule agree with it.
 
 use super::{PaneWorkspace, Ribbon};
-use crate::icons;
 use crate::organize::clock;
 use crate::organize::service::Organize;
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
+use ui::prelude::*;
 use organize::notify::{NotificationItem, Source, when_label};
 use std::collections::HashSet;
 
@@ -121,43 +120,9 @@ impl Focusable for BellPanel {
     }
 }
 
-/// A small text button (`.notification-actions button`, `.notification-header button`).
-fn small_button(id: impl Into<ElementId>, label: &str, icon: Option<&str>, background: Option<Hsla>, color: Hsla, hover: Hsla) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(6.))
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .text_color(color)
-        .cursor_pointer()
-        .when_some(background, |b, bg| b.bg(bg))
-        .hover(move |s| s.bg(hover))
-        .when_some(icon, |b, icon| b.child(icons::icon(icon, 13., color)))
-        .child(label.to_owned())
-}
-
 impl Render for BellPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx);
-        let (pane, border, control_border, text, muted, accent, danger, hover, list_hover, list_hover_text, warning, warning_surface) = (
-            c[Var::Pane],
-            c[Var::Border],
-            c[Var::ControlBorder],
-            c[Var::Text],
-            c[Var::Muted],
-            c[Var::Accent],
-            c[Var::Danger],
-            c[Var::Hover],
-            c[Var::ListHover],
-            c[Var::ListHoverText],
-            c[Var::Warning],
-            c[Var::WarningSurface],
-        );
+        let c = *ui::colors(cx);
         let Some(organize) = Organize::current(cx) else { return div().into_any_element() };
         let (view, all_day, system_error) = organize.update(cx, |o, _| (o.notification_view(), o.settings.all_day_reminder_time.clone(), o.system_error.clone()));
         let now = clock::now_ms();
@@ -166,50 +131,35 @@ impl Render for BellPanel {
         let header = div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .pt(px(12.))
-            .pr(px(12.))
-            .pb(px(10.))
+            .h(px(48.))
             .pl(px(16.))
+            .pr(px(10.))
             .border_b_1()
-            .border_color(border)
-            .child(div().flex_1().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Notifications"))
-            .when(!view.arrived.is_empty(), |h| h.child(small_button("bell-clear-all", "Clear all", None, None, muted, hover).py(px(4.)).on_click(cx.listener(|this, _, _, cx| this.dismiss_all(cx)))));
+            .border_color(c.border)
+            .child(div().flex_1().text_style(Type::Title).child("Notifications"))
+            .when(!view.arrived.is_empty(), |h| h.child(Button::new("bell-clear-all").label("Clear all").ghost().small().on_click(cx.listener(|this, _, _, cx| this.dismiss_all(cx)))));
         let mut list = div().id("bell-scroll").flex().flex_col().min_h_0().overflow_y_scroll();
         if let Some(error) = system_error {
             list = list.child(
-                div()
-                    .flex()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .border_b_1()
-                    .border_color(border)
-                    .bg(warning_surface)
-                    .child(div().mt(px(2.)).child(icons::icon("circle-alert", 16., warning)))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(div().text_size(px(12.)).line_height(px(12. * 1.45)).child(format!("Your Mac didn’t show the last notification. {error}")))
-                            .child(small_button("bell-system-settings", "Open System Settings", None, Some(hover), text, hover).on_click(|_, _, cx| cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension"))),
-                    ),
+                Callout::new(format!("Your Mac didn’t show the last notification. {error}"))
+                    .tone(Tone::Warning)
+                    .flush()
+                    .action(Button::new("bell-system-settings").label("Open System Settings").outline().xsmall().on_click(|_, _, cx| cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension"))),
             );
         }
         if view.arrived.is_empty() {
-            list = list.child(div().px(px(16.)).py(px(28.)).text_color(muted).flex().justify_center().child("You’re all caught up."));
+            list = list.child(EmptyState::new("You’re all caught up").icon("bell").description("Reminders and due tasks show here as they arrive.").py(px(28.)));
         }
         for arrived in &view.arrived {
             let item = arrived.item.clone();
             let task = item.source == Source::Task;
-            let tone = if task { danger } else { accent };
+            let tone = if task { Tone::Danger } else { Tone::Accent };
             let fresh = self.fresh.contains(&item.id);
             let snoozing = self.snoozing.as_deref() == Some(item.id.as_str());
             let id = item.id.clone();
             let detail = format!("{} · {}{}", when_label(arrived.at, now, zone), if task { "Task" } else { "Reminder" }, if item.detail.is_empty() { String::new() } else { format!(" · {}", item.detail) });
             let mut actions = div().flex().flex_wrap().gap(px(4.)).mt(px(4.)).child(
-                small_button(SharedString::from(format!("bell-complete-{id}")), if task { "Complete" } else { "Done" }, Some("check"), Some(hover), text, hover).on_click(cx.listener({
+                Button::new(SharedString::from(format!("bell-complete-{id}"))).label(if task { "Complete" } else { "Done" }).icon("check").secondary().xsmall().on_click(cx.listener({
                     let item = item.clone();
                     move |this, _, _, cx| this.complete(&item, cx)
                 })),
@@ -218,11 +168,11 @@ impl Render for BellPanel {
                 let tomorrow = organize::time::local_time(&organize::format::add_days(&clock::today(), 1), &all_day, zone).unwrap_or(now + 86_400_000);
                 for (label, until) in [("10 min", now + 10 * 60_000), ("1 hour", now + 60 * 60_000), ("Tomorrow", tomorrow)] {
                     let id = id.clone();
-                    actions = actions.child(small_button(SharedString::from(format!("bell-snooze-{label}-{id}")), label, None, Some(hover), text, hover).on_click(cx.listener(move |this, _, _, cx| this.snooze(&id, until, cx))));
+                    actions = actions.child(Button::new(SharedString::from(format!("bell-snooze-{label}-{id}"))).label(label).secondary().xsmall().on_click(cx.listener(move |this, _, _, cx| this.snooze(&id, until, cx))));
                 }
             } else {
                 let id = id.clone();
-                actions = actions.child(small_button(SharedString::from(format!("bell-snooze-{id}")), "Snooze", Some("alarm-clock"), Some(hover), text, hover).on_click(cx.listener(move |this, _, _, cx| {
+                actions = actions.child(Button::new(SharedString::from(format!("bell-snooze-{id}"))).label("Snooze").icon("alarm-clock").secondary().xsmall().on_click(cx.listener(move |this, _, _, cx| {
                     this.snoozing = Some(id.clone());
                     cx.notify();
                 })));
@@ -237,69 +187,43 @@ impl Render for BellPanel {
                     .pb(px(10.))
                     .pl(px(14.))
                     .border_b_1()
-                    .border_color(border)
-                    .when(fresh, |row| row.bg(accent.opacity(0.07)))
-                    .child(div().flex_none().mt(px(1.)).size(px(22.)).rounded_full().flex().items_center().justify_center().bg(tone.opacity(0.14)).child(icons::icon(if task { "circle-check" } else { "bell" }, 14., tone)))
+                    .border_color(c.border)
+                    .when(fresh, |row| row.bg(c.accent.opacity(0.07)))
+                    .child(IconTile::new(if task { "circle-check" } else { "bell" }).tone(tone).round().box_size(px(24.)).icon_size(IconSize::Sm).mt(px(1.)))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("bell-title-{id}")))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .line_height(px(13. * 1.35))
+                                    .text_style(Type::BodyStrong)
                                     .cursor_pointer()
-                                    .hover(move |s| s.text_color(accent))
+                                    .hover(move |s| s.text_color(c.accent))
                                     .child(organize::task::display_title(&item.title))
                                     .on_click(cx.listener({
                                         let item = item.clone();
                                         move |this, _, window, cx| this.open(&item, window, cx)
                                     })),
                             )
-                            .child(div().text_size(px(12.)).text_color(muted).child(detail))
+                            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(detail))
                             .child(actions),
                     )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("bell-dismiss-{id}")))
-                            .flex_none()
-                            .size(px(24.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(hover))
-                            .child(icons::icon("x", icons::DEFAULT, muted))
-                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Dismiss").build(window, cx))
-                            .on_click(cx.listener(move |this, _, _, cx| this.dismiss(&id, cx))),
-                    ),
+                    .child(Button::new(SharedString::from(format!("bell-dismiss-{id}"))).icon("x").quiet().small().tooltip("Dismiss").on_click(cx.listener(move |this, _, _, cx| this.dismiss(&id, cx)))),
             );
         }
         let upcoming: Vec<(NotificationItem, i64)> = view.upcoming.iter().filter(|(_, at)| *at < now + 7 * 86_400_000).take(5).cloned().collect();
         if !upcoming.is_empty() {
-            let mut section = div().flex().flex_col().pt(px(8.)).px(px(8.)).pb(px(10.)).child(div().mx(px(6.)).my(px(4.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child("Upcoming"));
+            let mut section = div().flex().flex_col().gap(px(1.)).pt(px(8.)).px(px(6.)).pb(px(8.)).child(SectionHeader::new("Upcoming").overline().px(px(8.)).pb(px(4.)));
             for (item, at) in upcoming {
                 let task = item.source == Source::Task;
-                let tone = if task { danger } else { accent };
-                let when = when_label(at, now, zone);
                 section = section.child(
-                    div()
-                        .id(SharedString::from(format!("bell-upcoming-{}", item.id)))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .p(px(6.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(list_hover).text_color(list_hover_text))
-                        .child(div().flex_none().size(px(20.)).rounded_full().opacity(0.75).flex().items_center().justify_center().bg(tone.opacity(0.14)).child(icons::icon(if task { "circle-check" } else { "bell" }, 14., tone)))
-                        .child(div().flex_1().min_w_0().truncate().child(organize::task::display_title(&item.title)))
-                        .child(div().flex_none().text_size(px(12.)).text_color(muted).child(when))
+                    ListItem::new(SharedString::from(format!("bell-upcoming-{}", item.id)), organize::task::display_title(&item.title))
+                        .leading(Icon::new(if task { "circle-check" } else { "bell" }).color(if task { c.danger } else { c.accent }))
+                        .trailing(when_label(at, now, zone))
                         .on_click(cx.listener(move |this, _, window, cx| this.open(&item, window, cx))),
                 );
             }
@@ -309,21 +233,6 @@ impl Render for BellPanel {
             .id("bell-panel")
             .relative()
             .track_focus(&self.focus)
-            .w(px(380.))
-            .max_h(height)
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(8.))
-            .bg(pane)
-            .border_1()
-            .border_color(control_border)
-            .shadow(vec![BoxShadow::new(px(0.), px(7.), rgba(0x00000055).into()).blur_radius(px(24.))])
-            .text_color(text)
-            .text_size(px(13.))
-            .line_height(px(19.5))
-            .font_family(".SystemUIFont")
-            .occlude()
             // A press elsewhere closes it; the bell's own press toggles it (`activate`).
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 let on_bell = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("notifications", cx).is_some_and(|b| b.contains(&event.position)));
@@ -331,8 +240,7 @@ impl Render for BellPanel {
                     this.close(cx);
                 }
             }))
-            .child(header)
-            .child(list)
+            .child(Panel::popover().p_0().w(px(380.)).max_h(height).overflow_hidden().child(header).child(list))
             .child({
                 let drawn = self.drawn.clone();
                 canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full()

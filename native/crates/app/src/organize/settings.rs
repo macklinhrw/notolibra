@@ -6,8 +6,7 @@
 
 use super::service::{Organize, SyncState};
 use super::sink::Posted;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::settings::{PomodoroProfile, SettingValue};
@@ -106,20 +105,20 @@ pub fn control(id: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     }
 }
 
-fn colors(cx: &App) -> super::ui::Pal {
-    super::ui::Pal::new(cx)
+fn colors(cx: &App) -> ::ui::Colors {
+    *::ui::colors(cx)
 }
 
 /// The dialog's `button`: 13 px on `--hover`, 6 px by 12 px, dimmed when disabled.
 struct SmallButton {
-    pal: super::ui::Pal,
+    pal: ::ui::Colors,
     id: ElementId,
     label: &'static str,
     icon: Option<&'static str>,
     disabled: bool,
 }
 
-fn small_button(pal: super::ui::Pal, id: impl Into<ElementId>, label: &'static str) -> SmallButton {
+fn small_button(pal: ::ui::Colors, id: impl Into<ElementId>, label: &'static str) -> SmallButton {
     SmallButton { pal, id: id.into(), label, icon: None, disabled: false }
 }
 
@@ -148,10 +147,10 @@ impl SmallButton {
             .rounded(px(6.))
             .bg(pal.hover)
             .text_size(px(13.))
-            .text_color(if disabled { pal.muted } else { pal.text })
+            .text_color(if disabled { pal.muted_foreground } else { pal.foreground })
             .when(disabled, |d| d.opacity(0.6))
             .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(pal.tool_hover)))
-            .children(self.icon.map(|icon| crate::icons::icon(icon, 14., pal.text)))
+            .children(self.icon.map(|icon| ::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.foreground)))
             .child(self.label)
             .when(!disabled, |d| d.on_click(handler))
     }
@@ -167,10 +166,10 @@ fn toggle(key: &'static str, value: bool, cx: &App) -> impl IntoElement {
         .p(px(2.))
         .border_1()
         .rounded(px(12.))
-        .border_color(if value { c.accent } else { c.control_border })
+        .border_color(if value { c.accent } else { c.input })
         .bg(if value { c.accent } else { c.hover })
         .cursor_pointer()
-        .child(div().size(px(15.)).rounded_full().bg(if value { c.accent_ink } else { c.text }).when(value, |knob| knob.ml(px(13.))))
+        .child(div().size(px(15.)).rounded_full().bg(if value { c.accent_foreground } else { c.foreground }).when(value, |knob| knob.ml(px(13.))))
         .on_click(move |_, _, cx| save(key, SettingValue::Bool(!value), cx))
 }
 
@@ -194,7 +193,7 @@ fn test_control(cx: &mut App) -> AnyElement {
     let state = forms(cx).test.clone();
     let status = match &state {
         TestState::Failed(error) => Some((error.clone(), c.danger)),
-        TestState::Sent => Some(("Sent. No banner? macOS is delivering Notolibra’s notifications quietly to Notification Center. In System Settings, allow them and choose Banners or Alerts, and check that no Focus is on.".to_owned(), c.muted)),
+        TestState::Sent => Some(("Sent. No banner? macOS is delivering Notolibra’s notifications quietly to Notification Center. In System Settings, allow them and choose Banners or Alerts, and check that no Focus is on.".to_owned(), c.muted_foreground)),
         TestState::Idle => None,
     };
     div()
@@ -237,9 +236,8 @@ fn field(cx: &mut App, window: &mut Window, value: &str, placeholder: &'static s
     })
 }
 
-fn boxed(input: &Entity<InputState>, width: f32, cx: &App) -> Div {
-    let c = colors(cx);
-    div().w(px(width)).px(px(10.)).py(px(8.)).rounded(px(6.)).border_1().border_color(c.control_border).bg(c.window).child(Input::new(input).appearance(false).with_size(Size::XSmall).px_0().text_size(px(13.)))
+fn boxed(input: &Entity<InputState>, width: f32, _: &App) -> ::ui::TextField {
+    ::ui::TextField::new(input).w(px(width))
 }
 
 /// All-day time: `HH:MM`, saved when it reads as a time.
@@ -366,7 +364,7 @@ fn sync_control(window: &mut Window, cx: &mut App) -> AnyElement {
                 .items_center()
                 .gap(px(8.))
                 .text_size(px(12.))
-                .text_color(c.muted)
+                .text_color(c.muted_foreground)
                 .child(div().flex_1().child(line))
                 .when(settings.tasks_sync, |d| {
                     d.child(small_button(c, "organize-sync-now", "Sync now").disabled(syncing).on_click(|_, _, cx| {
@@ -500,7 +498,7 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
     let c = colors(cx);
     let fields: Vec<(String, Entity<InputState>, [Entity<InputState>; 3])> = forms(cx).profiles.as_ref().map(|(_, f)| f.iter().map(|f| (f.id.clone(), f.name.clone(), f.minutes.clone())).collect()).unwrap_or_default();
     let only = profiles.len() == 1;
-    let head = |text: &'static str| div().text_size(px(11.5)).text_color(c.muted).child(text);
+    let head = |text: &'static str| div().text_size(px(11.5)).text_color(c.muted_foreground).child(text);
     let mut grid = div().w_full().flex().flex_col().gap(px(6.)).child(
         div()
             .flex()
@@ -521,7 +519,7 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
             .size(px(16.))
             .rounded_full()
             .border_1()
-            .border_color(if in_use { c.accent } else { c.control_border })
+            .border_color(if in_use { c.accent } else { c.input })
             .flex()
             .items_center()
             .justify_center()
@@ -541,8 +539,8 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
             .rounded(px(6.))
             .when(only, |d| d.opacity(0.4))
             .when(!only, |d| d.cursor_pointer().hover(|s| s.bg(c.hover)))
-            .tooltip(super::ui::tip(if only { "Keep at least one profile" } else { "Delete profile" }))
-            .child(crate::icons::icon("trash", 16., c.muted))
+            .tooltip(::ui::tip(if only { "Keep at least one profile" } else { "Delete profile" }))
+            .child(::ui::Icon::new("trash").color(c.muted_foreground))
             .when(!only, |d| {
                 d.on_click(move |_, _, cx| {
                     let (profiles, active) = current_profiles(cx);
@@ -558,7 +556,7 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
                 .gap(px(10.))
                 .child(div().w(px(18.)).child(radio))
                 .child(boxed(&name, 120., cx).flex_1().min_w(px(120.)))
-                .children(minutes.iter().map(|input| div().w(px(88.)).flex().items_center().gap(px(4.)).child(boxed(input, 64., cx)).child(div().text_size(px(12.)).text_color(c.muted).child("min"))))
+                .children(minutes.iter().map(|input| div().w(px(88.)).flex().items_center().gap(px(4.)).child(boxed(input, 64., cx)).child(div().text_size(px(12.)).text_color(c.muted_foreground).child("min"))))
                 .child(delete),
         );
         let _ = profile;
@@ -571,7 +569,7 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex_col()
         .items_start()
         .gap(px(10.))
-        .text_color(c.text)
+        .text_color(c.foreground)
         .child(grid)
         .child(small_button(c, "organize-profile-add", "Add profile").icon("plus").disabled(full).on_click(|_, _, cx| {
             let (mut profiles, active) = current_profiles(cx);

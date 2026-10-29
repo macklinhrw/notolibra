@@ -13,18 +13,16 @@
 //! controls, the keys and the wheel of `Viewer.tsx`; other files show their
 //! system preview and an Open button.
 
-use gpui_kit::component::Selectable as _;
 use super::{LibraryModel, LibraryView, ModelEvent};
 use crate::images::{Affine, GpuTextures, Placement, level_resident, mips, paint_level};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{h_flex, v_flex, Disableable as _};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image_cache::Lookup;
 use library::controller::ViewPatch;
 use library::model::{FileKind, LibraryItem, file_kind, item_path};
 use library::viewer::{FitMode, PRESETS, ScrollAction, View, ViewerCommand, ViewerPreferences, ViewerSession, WheelInput};
-use note_model::palette::Var;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -507,7 +505,7 @@ impl Focusable for LibraryViewer {
 
 impl Render for LibraryViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let Some(item) = self.item.clone() else { return div().into_any_element() };
         let order = self.order(cx);
         let index = order.iter().position(|id| *id == item.id).unwrap_or(0);
@@ -515,12 +513,12 @@ impl Render for LibraryViewer {
         let zoom = (self.current.zoom * 100.).round();
         let navigator = self.preferences.navigator;
         // `.library-viewer-bar button.icon-button`: 28 px, #ddd.
-        let button = |id: &'static str, icon: &'static str, tip: &str| crate::icons::button(id, icon, 15., 28., gpui_kit::rgb(0xdddddd)).tooltip(tip.to_owned());
+        let button = |id: &'static str, icon: &'static str, tip: &str| ::ui::Button::new(id).icon(icon).quiet().tooltip(tip.to_owned());
         let this = cx.entity();
         let zoom_menu = {
             let this = this.clone();
-            div().id("library-viewer-zoom").min_w(px(52.)).h(px(28.)).px(px(6.)).rounded(px(6.)).flex().items_center().justify_center().text_size(px(12.)).text_color(colors[Var::Muted]).child(format!("{zoom}%"))
-                .child(crate::icons::button("library-viewer-zoom-menu", "chevron-down", 11., 18., colors[Var::Muted]).dropdown_menu(move |menu, _, _| {
+            div().id("library-viewer-zoom").min_w(px(52.)).h(px(28.)).px(px(6.)).rounded(px(6.)).flex().items_center().justify_center().text_size(px(12.)).text_color(colors.muted_foreground).child(format!("{zoom}%"))
+                .child(::ui::Button::new("library-viewer-zoom-menu").icon("chevron-down").quiet().xsmall().dropdown_menu(move |menu, _, _| {
                     let mut menu = menu;
                     for preset in PRESETS {
                         let this = this.clone();
@@ -564,10 +562,10 @@ impl Render for LibraryViewer {
             .text_size(px(12.))
             .child(button("library-viewer-close", "x", "Back to grid (Esc)").on_click(cx.listener(|v, _, _, cx| v.close(cx))))
             .child(button("library-viewer-previous", "chevron-left", "Previous (←)").disabled(index == 0).on_click(cx.listener(|v, _, _, cx| v.step(-1, cx))))
-            .child(div().min_w(px(56.)).flex().justify_center().text_color(gpui_kit::rgb(0xaaaaaa)).child(format!("{} / {}", index + 1, order.len())))
+            .child(div().min_w(px(56.)).flex().justify_center().text_color(::ui::colors(cx).media().muted_foreground).child(format!("{} / {}", index + 1, order.len())))
             .child(button("library-viewer-next", "chevron-right", "Next (→)").disabled(index + 1 >= order.len()).on_click(cx.listener(|v, _, _, cx| v.step(1, cx))))
-            .child(div().ml(px(6.)).min_w_0().overflow_hidden().whitespace_nowrap().text_size(px(13.)).font_weight(FontWeight::BOLD).child(item.name.clone()))
-            .children(item.w.zip(item.h).map(|(w, h)| div().whitespace_nowrap().text_color(gpui_kit::rgb(0xaaaaaa)).child(format!("{w} × {h}"))))
+            .child(div().ml(px(6.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).font_weight(FontWeight::BOLD).child(item.name.clone()))
+            .children(item.w.zip(item.h).map(|(w, h)| div().whitespace_nowrap().text_color(::ui::colors(cx).media().muted_foreground).child(format!("{w} × {h}"))))
             .child(div().flex_1())
             .when(image, |d| {
                 d.child(button("library-viewer-rotate", "rotate-cw", "Rotate (⇧R)").on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Rotate, cx))))
@@ -598,25 +596,17 @@ impl Render for LibraryViewer {
                 .child(div().w(px(320.)).child(super::inspector::preview(absolute, path.clone(), 320., self.owner)))
                 .child(
                     // `.library-file button`: dark text on a light button.
-                    h_flex()
-                        .id("library-viewer-open")
-                        .gap(px(6.))
-                        .px(px(12.))
-                        .py(px(6.))
-                        .rounded(px(7.))
-                        .bg(gpui_kit::rgb(0xeeeeee))
-                        .text_color(gpui_kit::rgb(0x222222))
-                        .text_size(px(13.))
-                        .cursor_pointer()
-                        .child(crate::icons::icon("external-link", 14., gpui_kit::rgb(0x222222)))
-                        .child(format!("Open {}", item.ext.to_uppercase()))
+                    ::ui::Button::new("library-viewer-open")
+                        .label(format!("Open {}", item.ext.to_uppercase()))
+                        .icon("external-link")
+                        .primary()
                         .on_click(move |_, _, cx| {
                             let _ = view.update(cx, |v, cx| v.follow(&path, cx));
                         }),
                 )
                 .into_any_element()
         };
-        div()
+        let viewer = div()
             .id("library-viewer")
             .key_context("LibraryViewer")
             .track_focus(&self.focus)
@@ -632,8 +622,9 @@ impl Render for LibraryViewer {
                 }
             }))
             .child(bar)
-            .child(div().flex_1().min_h_0().relative().child(stage))
-            .into_any_element()
+            .child(div().flex_1().min_h_0().relative().child(stage));
+        // Its controls are drawn for the dark stage, in every theme.
+        ::ui::themed(::ui::colors(cx).media(), viewer).into_any_element()
     }
 }
 
@@ -641,7 +632,7 @@ impl LibraryViewer {
     /// Video (its frames as a surface, at most 96% of the stage) or audio (its
     /// system preview), with the media controls under it.
     #[cfg(target_os = "macos")]
-    fn media_stage(&mut self, item: &LibraryItem, colors: &crate::appearance::Colors, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn media_stage(&mut self, item: &LibraryItem, colors: &::ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let kind = file_kind(&item.ext);
         if !matches!(kind, FileKind::Video | FileKind::Audio) {
             return None;
@@ -673,7 +664,7 @@ impl LibraryViewer {
             .items_center()
             .cursor_pointer()
             .child(
-                div().relative().w_full().h(px(4.)).rounded(px(2.)).bg(colors[Var::Text].opacity(0.18)).child(div().absolute().left_0().top_0().h_full().w(relative(fraction as f32)).rounded(px(2.)).bg(colors[Var::Accent])).child(
+                div().relative().w_full().h(px(4.)).rounded(px(2.)).bg(colors.foreground.opacity(0.18)).child(div().absolute().left_0().top_0().h_full().w(relative(fraction as f32)).rounded(px(2.)).bg(colors.accent)).child(
                     canvas(move |bounds, _, _| bar.set(bounds), |_, _, _, _| {}).absolute().inset_0(),
                 ),
             )
@@ -685,7 +676,7 @@ impl LibraryViewer {
                     cx.notify();
                 }
             }));
-        let button = |id: &'static str, icon: &'static str, tip: &'static str| crate::icons::button(id, icon, 15., 30., colors[Var::Muted]).tooltip(tip.to_owned());
+        let button = |id: &'static str, icon: &'static str, tip: &'static str| ::ui::Button::new(id).icon(icon).quiet().tooltip(tip.to_owned());
         let video = kind == FileKind::Video;
         let controls = h_flex()
             .id("library-media-controls")
@@ -695,11 +686,11 @@ impl LibraryViewer {
             .px(px(8.))
             .py(px(4.))
             .rounded(px(8.))
-            .bg(colors[Var::Pane])
+            .bg(colors.surface)
             .border_1()
-            .border_color(colors[Var::Border])
+            .border_color(colors.border)
             .child(button("library-media-play", if playing { "pause" } else { "play" }, if playing { "Pause (Space)" } else { "Play (Space)" }).on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::PlayPause, cx))))
-            .child(div().text_size(px(12.)).text_color(colors[Var::Muted]).whitespace_nowrap().child(format!("{} / {}", super::player::clock(position), super::player::clock(duration))))
+            .child(div().text_size(px(12.)).text_color(colors.muted_foreground).whitespace_nowrap().child(format!("{} / {}", super::player::clock(position), super::player::clock(duration))))
             .child(track)
             .child(button("library-media-mute", if muted { "volume-x" } else { "volume-2" }, if muted { "Unmute (M)" } else { "Mute (M)" }).on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Mute, cx))));
         // `.library-audio`: the preview with the controls under it; video fills the stage.
@@ -712,7 +703,7 @@ impl LibraryViewer {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn media_stage(&mut self, _: &LibraryItem, _: &crate::appearance::Colors, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
+    fn media_stage(&mut self, _: &LibraryItem, _: &::ui::Colors, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
         None
     }
 }
@@ -785,8 +776,8 @@ impl Element for Stage {
             let (sw, sh) = v.stage_size();
             (item.clone(), v.current, v.size, v.rotation, v.flipped, v.gray, v.preferences.navigator, v.owner, v.model.read(cx).absolute(&item.src), library::viewer::larger(v.current, w, h, sw, sh))
         };
-        let colors = crate::appearance::colors(cx).clone();
-        window.paint_quad(fill(bounds, colors[Var::NoteSurface]));
+        let colors = *::ui::colors(cx);
+        window.paint_quad(fill(bounds, colors.document));
         // Image pixels to window points: centre, then offset, turn, mirror and scale.
         let (cx0, cy0) = (f64::from(bounds.origin.x + bounds.size.width / 2.) + view.x, f64::from(bounds.origin.y + bounds.size.height / 2.) + view.y);
         let angle = (rotation as f64).to_radians();
@@ -821,7 +812,7 @@ impl Element for Stage {
             let ((mw, mh), (rx, ry, rw, rh)) = library::viewer::navigator(view, w, h, f64::from(bounds.size.width), f64::from(bounds.size.height));
             let origin = point(bounds.origin.x + bounds.size.width - px(mw as f32 + 16.), bounds.origin.y + bounds.size.height - px(mh as f32 + 16.));
             let frame = Bounds { origin, size: gpui_kit::size(px(mw as f32), px(mh as f32)) };
-            window.paint_quad(quad(Bounds { origin: point(origin.x - px(4.), origin.y - px(4.)), size: gpui_kit::size(frame.size.width + px(8.), frame.size.height + px(8.)) }, px(8.), colors[Var::Pane], px(1.), colors[Var::Border], BorderStyle::Solid));
+            window.paint_quad(quad(Bounds { origin: point(origin.x - px(4.), origin.y - px(4.)), size: gpui_kit::size(frame.size.width + px(8.), frame.size.height + px(8.)) }, px(8.), colors.surface, px(1.), colors.border, BorderStyle::Solid));
             if let Lookup::Ready { level, .. } = mips().get(&path, 160. / size.0.max(size.1), false) {
                 let scale = mw / w;
                 let (a, b, c, d) = (cos * flip * scale, sin * flip * scale, -sin * scale, cos * scale);
@@ -830,7 +821,7 @@ impl Element for Stage {
                 paint_level(&level, &Placement { natural: size, crop: [0., 0., size.0, size.1], to_window: small, opacity: 1., grayscale: gray, nearest: false }, frame, owner, window, cx);
             }
             let shown = Bounds { origin: point(origin.x + px(rx as f32), origin.y + px(ry as f32)), size: gpui_kit::size(px(rw as f32), px(rh as f32)) };
-            window.paint_quad(quad(shown, px(0.), transparent_black(), px(1.5), colors[Var::Accent], BorderStyle::Solid));
+            window.paint_quad(quad(shown, px(0.), transparent_black(), px(1.5), colors.accent, BorderStyle::Solid));
             (frame, w, h)
         });
         let _ = item;

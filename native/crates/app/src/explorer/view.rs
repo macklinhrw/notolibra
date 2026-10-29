@@ -7,16 +7,12 @@
 //! `--tool-hover` for the drop destination, `--border` for indent guides).
 
 use super::*;
-use crate::appearance::colors;
-use crate::icons::{self, menu_icon};
 use gpui_kit::component::{
-    Disableable as _,
-    button::{Button, ButtonVariants as _},
-    input::{Escape as InputEscape, Input},
+    input::Escape as InputEscape,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui_kit::prelude::FluentBuilder as _;
-use note_model::palette::Var;
+use ui::StyledExt as _;
 
 /// `@pierre/trees` compact rows.
 pub const ROW_HEIGHT: f32 = 24.;
@@ -27,7 +23,7 @@ const ROW_INSET_RIGHT: f32 = 16.5;
 const ROW_PADDING: f32 = 6.4;
 /// Each level's indent (spacing cell, guide and gap).
 const INDENT: f32 = 18.6;
-const ICON: f32 = icons::DEFAULT;
+const ICON: f32 = 16.;
 const ICON_GAP: f32 = 5.;
 const ROW_RADIUS: f32 = 4.8;
 
@@ -36,27 +32,6 @@ const ROW_RADIUS: f32 = 4.8;
 fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     Rgba { r: a.r * p + b.r * (1. - p), g: a.g * p + b.g * (1. - p), b: a.b * p + b.b * (1. - p), a: a.a * p + b.a * (1. - p) }.into()
-}
-
-/// The drag image: the row's name, or how many items move.
-pub struct DragGhost {
-    label: SharedString,
-}
-
-impl Render for DragGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = colors(cx);
-        div()
-            .px(px(12.))
-            .py(px(8.))
-            .text_size(px(12.))
-            .font_family(".SystemUIFont")
-            .text_color(c[Var::Text])
-            .bg(c[Var::Sidebar])
-            .border_1()
-            .border_color(c[Var::Border])
-            .child(self.label.clone())
-    }
 }
 
 impl Explorer {
@@ -74,7 +49,7 @@ impl Explorer {
     fn render_row(&self, row: usize, explorer: &Entity<Self>, cx: &App) -> AnyElement {
         let Some(&index) = self.rows.get(row) else { return div().into_any_element() };
         let entry = &self.tree.entries[index];
-        let c = colors(cx);
+        let c = ::ui::colors(cx);
         let path = entry.path.clone();
         let depth = entry.depth();
         let selected = self.selection.iter().any(|p| *p == path);
@@ -89,38 +64,38 @@ impl Explorer {
             None
         };
         // `--trees-fg-muted` sits a little below `--muted`.
-        let icon_color = if selected { c[Var::ToolActiveText] } else { mix(c[Var::Muted], c[Var::Sidebar], 0.8) };
+        let icon_color = if selected { c.selected_foreground } else { mix(c.muted_foreground, c.surface_sunken, 0.8) };
         // `[data-item-context-hover]`: the row whose menu is open shows the
         // hover text colour, on its selected surface if selected.
         let context_hover = self.menu_open.as_deref() == Some(path.as_str());
         let text = if drop {
-            c[Var::ToolHoverText]
+            c.tool_hover_foreground
         } else if context_hover {
-            c[Var::ListHoverText]
+            c.list_hover_foreground
         } else if selected {
-            c[Var::ToolActiveText]
+            c.selected_foreground
         } else {
-            c[Var::Muted]
+            c.muted_foreground
         };
         let background = if selected {
-            Some(c[Var::ToolActiveSurface])
+            Some(c.selected)
         } else if drop {
-            Some(c[Var::ToolHover])
+            Some(c.tool_hover)
         } else if context_hover {
-            Some(c[Var::ListHover])
+            Some(c.list_hover)
         } else {
             None
         };
         // Hierarchy guides under each ancestor's chevron, while the pointer
         // is over the tree (`[data-item-section='spacing-item']`).
         let guides = (self.tree_hovered && depth > 1).then(|| {
-            let guide = c[Var::Border].opacity(0.75);
+            let guide = c.border.opacity(0.75);
             (1..depth).map(move |level| {
                 div().absolute().top_0().bottom_0().left(px(ROW_PADDING + ICON / 2. - 0.5 + INDENT * (level - 1) as f32)).w(px(1.)).bg(guide)
             })
         });
         let label = self.row_label(entry);
-        let (hover_bg, hover_text) = (c[Var::ListHover], c[Var::ListHoverText]);
+        let (hover_bg, hover_text) = (c.list_hover, c.list_hover_foreground);
         let click_path = path.clone();
         let menu_path = path.clone();
         let drag = self.drag_payload(&path);
@@ -136,7 +111,7 @@ impl Explorer {
             .flex()
             .items_center()
             .rounded(px(ROW_RADIUS))
-            .text_size(px(12.))
+            .text_style(::ui::Type::Small)
             .text_color(text)
             .when_some(background, |row, bg| row.bg(bg))
             // Hover: `--list-hover` behind unselected rows; every row takes
@@ -156,7 +131,7 @@ impl Explorer {
                         .justify_center()
                         .flex_shrink_0()
                         .mr(px(ICON_GAP))
-                        .child(icons::icon(name, ICON, icon_color)),
+                        .child(::ui::Icon::new(name).color(icon_color)),
                 )
             })
             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
@@ -180,22 +155,15 @@ impl Explorer {
                     this.menu_target = Some(menu_path.clone());
                 });
             })
-            .on_drag(drag, move |_, _, _, cx| cx.new(|_| DragGhost { label: ghost.clone().into() }));
+            .on_drag(drag, move |_, _, _, cx| cx.new(|_| ::ui::DragGhost::new("file-text", ghost.clone())));
         // The list lays items out edge to edge; the row box sits inset.
         div().pl(px(ROW_INSET_LEFT)).pr(px(ROW_INSET_RIGHT)).child(row).into_any_element()
     }
 
-    fn icon_button(&self, id: &'static str, icon: &'static str, tooltip: SharedString, enabled: bool, cx: &App) -> Button {
-        let c = colors(cx);
-        let color = if id == "explorer-reveal" && self.settings.auto_reveal_files { c[Var::Text] } else { c[Var::Muted] };
-        Button::new(id)
-            .ghost()
-            .size(px(crate::icons::boxes::EXPLORER_TOOL))
-            .p(px(5.))
-            .rounded(px(6.))
-            .disabled(!enabled)
-            .tooltip(tooltip)
-            .child(icons::icon(icon, icons::DEFAULT, color).when(!enabled, |svg| svg.opacity(0.5)))
+    fn icon_button(&self, id: &'static str, icon: &'static str, tooltip: impl Into<::ui::Tip>, enabled: bool, _: &App) -> ::ui::Button {
+        // Auto-reveal on shows the reveal button pressed.
+        let on = id == "explorer-reveal" && self.settings.auto_reveal_files;
+        ::ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).selected(on).tooltip_with(tooltip.into())
     }
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -222,32 +190,32 @@ impl Explorer {
         };
         let reveal_menu = sort_menu.clone();
         let reveal_entity = entity.clone();
-        h_flex_center()
-            // `.explorer-toolbar { flex-wrap: wrap }`: a narrow Files pane
-            // wraps the buttons rather than clipping them.
+        // Create, history, view. A narrow Files pane wraps the buttons
+        // rather than clipping them.
+        ::ui::Toolbar::new()
+            .justify_center()
             .flex_wrap()
-            .gap(px(5.))
+            .h_auto()
             .pt(px(8.))
-            .pb(px(6.))
-            .px(px(4.))
-            .flex_shrink_0()
-            .child(self.icon_button("explorer-new-note", "file-plus-corner", "New note in selected folder (⌘N)".into(), !busy, cx).on_click(
+            .pb(px(4.))
+            .child(self.icon_button("explorer-new-note", "file-plus-corner", ::ui::Tip::new("New note in selected folder").shortcut("⌘N"), !busy, cx).on_click(
                 cx.listener(|this, _, window, cx| {
                     let folder = this.current_folder();
                     this.start_form(Form::NewNote { folder }, window, cx)
                 }),
             ))
-            .child(self.icon_button("explorer-new-folder", "folder-plus", "New folder".into(), !busy, cx).on_click(cx.listener(
+            .child(self.icon_button("explorer-new-folder", "folder-plus", ::ui::Tip::new("New folder"), !busy, cx).on_click(cx.listener(
                 |this, _, window, cx| {
                     let parent = this.current_folder();
                     this.start_form(Form::NewFolder { parent }, window, cx)
                 },
             )))
+            .separator()
             .child(
                 self.icon_button(
                     "explorer-undo",
                     "undo-2",
-                    undo.as_ref().map_or("Undo file operation".into(), |label| format!("Undo {label} (⌘Z)").into()),
+                    ::ui::Tip::new(undo.as_ref().map_or("Undo file operation".to_owned(), |label| format!("Undo {label}"))).shortcut("⌘Z"),
                     !busy && undo.is_some(),
                     cx,
                 )
@@ -257,14 +225,15 @@ impl Explorer {
                 self.icon_button(
                     "explorer-redo",
                     "redo-2",
-                    redo.as_ref().map_or("Redo file operation".into(), |label| format!("Redo {label} (⇧⌘Z)").into()),
+                    ::ui::Tip::new(redo.as_ref().map_or("Redo file operation".to_owned(), |label| format!("Redo {label}"))).shortcut("⇧⌘Z"),
                     !busy && redo.is_some(),
                     cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.redo(window, cx))),
             )
+            .separator()
             .child(
-                self.icon_button("explorer-sort", "arrow-down-a-z", "Change sort order".into(), true, cx)
+                self.icon_button("explorer-sort", "arrow-down-a-z", ::ui::Tip::new("Change sort order"), true, cx)
                     .dropdown_menu(move |menu, _, _| sort_menu(menu, sort_entity.clone())),
             )
             .child(
@@ -274,7 +243,7 @@ impl Explorer {
                         self.icon_button(
                             "explorer-reveal",
                             "locate-fixed",
-                            "Reveal current file · right-click for auto-reveal".into(),
+                            ::ui::Tip::new("Reveal current file").detail("Right-click for auto-reveal"),
                             self.active.is_some(),
                             cx,
                         )
@@ -282,7 +251,7 @@ impl Explorer {
                     ),
             )
             .child(
-                self.icon_button("explorer-collapse", "chevrons-down-up", "Collapse all · ⌥-click to expand all".into(), true, cx)
+                self.icon_button("explorer-collapse", "chevrons-down-up", ::ui::Tip::new("Collapse all").detail("⌥-click to expand all"), true, cx)
                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.collapse_all(event.modifiers().alt, cx))),
             )
     }
@@ -291,7 +260,7 @@ impl Explorer {
     /// confirm/cancel buttons; failures show below.
     fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (form, input) = self.form.clone()?;
-        let c = colors(cx);
+        let c = ::ui::colors(cx);
         let count = |paths: &[String]| if paths.len() > 1 { format!("{} items", paths.len()) } else { base_name(&paths[0]).to_owned() };
         let caption = match &form {
             Form::Rename { path } => format!("Rename {}", base_name(path)),
@@ -304,7 +273,7 @@ impl Explorer {
         let destinations = matches!(form, Form::Move { .. }).then(|| {
             let folders: Vec<String> = self.tree.folders().map(|f| f.path.clone()).collect();
             let entity = cx.entity();
-            Button::new("explorer-destinations").ghost().size(px(24.)).p(px(3.)).tooltip("Choose a folder").child(icons::icon("folder-open", icons::DEFAULT, c[Var::Muted])).dropdown_menu(
+            ::ui::Button::new("explorer-destinations").icon("folder-open").quiet().small().tooltip("Choose a folder").dropdown_menu(
                 move |menu, _, _| {
                     let mut menu = menu.scrollable(true).max_h(px(320.));
                     for folder in std::iter::once(String::new()).chain(folders.iter().cloned()) {
@@ -331,41 +300,17 @@ impl Explorer {
                 .pb(px(12.))
                 .flex_shrink_0()
                 .on_action(cx.listener(|this, _: &InputEscape, window, cx| this.cancel_form(window, cx)))
-                .child(div().mb(px(6.)).text_size(px(10.)).text_color(c[Var::Muted]).child(caption))
-                .child(
+                .child(div().mb(px(6.)).text_style(::ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(caption))
+                .child({
+                    let _ = window;
                     h_flex_center()
-                        .gap(px(3.))
-                        .child({
-                            let focused = input.read(cx).focus_handle(cx).is_focused(window);
-                            field(&input, focused, c).flex_1().min_w_0().h(px(26.)).child(
-                                Input::new(&input).appearance(false).px(px(4.)).text_size(px(12.)).disabled(self.busy),
-                            )
-                        })
+                        .gap(px(2.))
+                        .child(::ui::TextField::new(&input).small().disabled(self.busy).flex_1().min_w_0())
                         .children(destinations)
-                        .child(
-                            Button::new("explorer-form-ok")
-                                .ghost()
-                                .size(px(24.))
-                                .p(px(3.))
-                                .tooltip(confirm_label)
-                                .disabled(self.busy)
-                                .child(icons::icon("check", icons::DEFAULT, c[Var::Muted]))
-                                .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),
-                        )
-                        .child(
-                            Button::new("explorer-form-cancel")
-                                .ghost()
-                                .size(px(24.))
-                                .p(px(3.))
-                                .tooltip("Cancel")
-                                .disabled(self.busy)
-                                .child(icons::icon("x", icons::DEFAULT, c[Var::Muted]))
-                                .on_click(cx.listener(|this, _, window, cx| this.cancel_form(window, cx))),
-                        ),
-                )
-                .when_some(self.form_error.clone(), |form, error| {
-                    form.child(div().mt(px(4.)).text_size(px(11.)).text_color(colors(cx)[Var::Warning]).child(error))
+                        .child(::ui::Button::new("explorer-form-ok").icon("check").quiet().small().tooltip(confirm_label).disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))))
+                        .child(::ui::Button::new("explorer-form-cancel").icon("x").quiet().small().tooltip("Cancel").disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.cancel_form(window, cx))))
                 })
+                .when_some(self.form_error.clone(), |form, error| form.child(div().mt(px(6.)).child(::ui::Callout::new(error).tone(::ui::Tone::Warning))))
                 .into_any_element(),
         )
     }
@@ -491,16 +436,14 @@ pub struct FilterField {
 
 impl Render for FilterField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = colors(cx);
-        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
-        field(&self.state, focused, c)
+        let _ = window;
+        div()
             // Escape clears the filter.
             .on_action(cx.listener(|this, _: &InputEscape, window, cx| this.state.update(cx, |state, cx| state.set_value("", window, cx))))
             .mx(px(8.))
             .mt(px(5.))
             .mb(px(8.))
-            .h(px(30.))
-            .child(Input::new(&self.state).appearance(false).px(px(7.)).text_size(px(12.)).aria_label("Filter files"))
+            .child(::ui::TextField::new(&self.state).leading_icon("search").cleanable())
     }
 }
 
@@ -509,37 +452,7 @@ impl Render for FilterField {
 /// and Escape cancel) and Move to Trash beside it, as macOS lays out
 /// `showMessageBox`'s `['Cancel', 'Move to Trash']` with `defaultId: 0`.
 pub fn trash_dialog(window: &mut Window, cx: &mut App, title: String, detail: String, confirm: impl Fn(&mut Window, &mut App) + 'static) {
-    use gpui_kit::component::{WindowExt as _, dialog::DialogFooter};
-    let confirm = Rc::new(confirm);
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let confirm = confirm.clone();
-        let footer = DialogFooter::new()
-            .child(Button::new("trash-confirm").label("Move to Trash").on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                confirm(window, cx);
-            }))
-            .child(Button::new("trash-cancel").label("Cancel").primary().on_click(|_, window, cx| window.close_dialog(cx)));
-        alert
-            .title(title.clone())
-            .description(detail.clone())
-            .footer(footer)
-            // Enter confirms the dialog's default action: here, Cancel.
-            .on_ok(|_, _, _| true)
-    });
-}
-
-/// The CSS `input` box: `--window` behind, a `--border` outline that turns
-/// the accent while focused, 6 px corners, 12 px text.
-fn field(_: &Entity<InputState>, focused: bool, c: &crate::appearance::Colors) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .bg(c[Var::Window])
-        .border_1()
-        .border_color(if focused { c[Var::Accent] } else { c[Var::Border] })
-        .rounded(px(6.))
-        .text_size(px(12.))
+    ::ui::confirm(window, cx, ::ui::Confirm::new("trash", title).description(detail).confirm("Move to Trash").cancel("Cancel").danger().default_cancel(), confirm);
 }
 
 fn h_flex_center() -> Div {
@@ -548,7 +461,7 @@ fn h_flex_center() -> Div {
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = colors(cx).clone();
+        let c = ::ui::colors(cx);
         let entity = cx.entity();
         // A drag that ended outside the tree leaves no highlight behind.
         if !cx.has_active_drag() && (self.drag.target.is_some() || self.drag.spring.is_some()) {
@@ -579,7 +492,7 @@ impl Render for Explorer {
             .relative()
             .flex_1()
             .min_h_0()
-            .when(root_drop, |tree| tree.border_1().border_color(c[Var::ToolActiveText]))
+            .when(root_drop, |tree| tree.border_1().border_color(c.selected_foreground))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.tree_hovered != *hovered {
                     this.tree_hovered = *hovered;
@@ -628,28 +541,10 @@ impl Render for Explorer {
                 canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
             })
             .when(self.tree.entries.is_empty(), |tree| {
-                tree.child(
-                    div().absolute().top_0().left_0().right_0().p(px(8.)).text_size(px(11.)).text_color(c[Var::Muted])
-                        .child("This vault is empty. Create a note or folder above."),
-                )
+                tree.child(div().absolute().inset_0().child(::ui::EmptyState::new("This vault is empty").icon("folder-open").description("Create a note or folder with the buttons above.").size_full()))
             })
             .when_some(drop_label, |tree, label| {
-                tree.child(
-                    div()
-                        .absolute()
-                        .bottom(px(8.))
-                        .left(px(8.))
-                        .right(px(8.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .bg(c[Var::Sidebar])
-                        .text_color(c[Var::Text])
-                        .border_1()
-                        .border_color(c[Var::Border])
-                        .rounded(px(4.))
-                        .text_size(px(12.))
-                        .child(label),
-                )
+                tree.child(div().absolute().bottom(px(8.)).left(px(8.)).right(px(8.)).child(::ui::Toast::new(label).icon("move")))
             })
             .context_menu(move |menu, window, cx| {
                 let state = menu_entity.read(cx).menu_state();
@@ -681,48 +576,24 @@ impl Render for Explorer {
                 .items_center()
                 .px(px(12.))
                 .py(px(4.))
-                .text_size(px(12.))
-                .text_color(c[Var::Muted])
+                .text_style(::ui::Type::Small)
+                .text_color(c.muted_foreground)
                 .child(format!("{} selected", self.selection.len()))
-                .child({
-                    // `.text-button`: plain text, the theme's hover.
-                    let (hover, hover_text) = (c[Var::Hover], c[Var::HoverText]);
-                    div()
-                        .id("explorer-clear-selection")
-                        .px(px(10.))
-                        .py(px(7.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(hover).text_color(hover_text))
-                        .child("Clear")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.selection.clear();
-                            cx.notify();
-                        }))
-                })
+                .child(::ui::Button::new("explorer-clear-selection").label("Clear").ghost().xsmall().on_click(cx.listener(|this, _, _, cx| {
+                    this.selection.clear();
+                    cx.notify();
+                })))
         });
         let notice = self.notice.as_ref().map(|(text, _)| {
-            div()
-                .absolute()
-                .bottom(px(44.))
-                .left(px(12.))
-                .px(px(12.))
-                .py(px(6.))
-                .bg(c[Var::Hover])
-                .border_1()
-                .border_color(c[Var::Border])
-                .rounded(px(5.))
-                .text_size(px(12.))
-                .text_color(c[Var::Text])
-                .child(text.clone())
+            div().absolute().bottom(px(44.)).left(px(12.)).right(px(12.)).child(::ui::Toast::new(text.clone()))
         });
         div()
             .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(c[Var::Sidebar])
-            .font_family(".SystemUIFont")
+            .bg(c.surface_sunken)
+            .font_family(::ui::FONT)
             .children(self.render_form(window, cx))
             .child(self.render_toolbar(cx))
             .child(self.filter_field.clone())
@@ -754,7 +625,7 @@ impl MenuState {
         let MenuState { path, folder, here, targets, busy, history: (undo, redo), has_clipboard, has_selection, root } = self;
         let item = |label: String, icon: Option<&str>, enabled: bool, action: Rc<dyn Fn(&mut Explorer, &mut Window, &mut Context<Explorer>)>| {
             let entity = entity.clone();
-            PopupMenuItem::new(label).when_some(icon, |item, icon| item.icon(menu_icon(icon))).disabled(!enabled).on_click(move |_, window, cx| {
+            PopupMenuItem::new(label).when_some(icon, |item, icon| item.icon(::ui::menu::icon(icon))).disabled(!enabled).on_click(move |_, window, cx| {
                 let action = action.clone();
                 entity.update(cx, |this, cx| action(this, window, cx));
             })
@@ -803,7 +674,7 @@ impl MenuState {
         let (relative_path, absolute_path) = (path.clone(), path.clone());
         menu = menu
             .separator()
-            .submenu_with_icon(Some(menu_icon("copy")), "Copy path", window, cx, move |menu, _, _| {
+            .submenu_with_icon(Some(::ui::menu::icon("copy")), "Copy path", window, cx, move |menu, _, _| {
                 let (relative, absolute) = (relative.clone(), absolute.clone());
                 let (relative_path, absolute_path) = (relative_path.clone(), absolute_path.clone());
                 menu.item(PopupMenuItem::new("Vault-relative path").on_click(move |_, _, cx| {
@@ -831,8 +702,8 @@ impl MenuState {
                 .item({
                     // `.destructive`: the label in `--danger`.
                     let (entity, targets) = (entity.clone(), targets.clone());
-                    PopupMenuItem::element(|_, cx| div().text_color(colors(cx)[Var::Danger]).child("Move to Trash"))
-                        .icon(menu_icon("trash"))
+                    PopupMenuItem::element(|_, cx| div().text_color(::ui::colors(cx).danger).child("Move to Trash"))
+                        .icon(::ui::menu::icon("trash"))
                         .disabled(busy)
                         .on_click(move |_, window, cx| {
                             let targets = targets.clone();

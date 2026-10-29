@@ -12,18 +12,14 @@
 //!   thread, and the list refreshes when the store changes (a visit, an
 //!   import).
 
-use super::ui::{self, Pal};
 use super::{BrowsingEvent, day_label, time_of_day};
-use crate::icons;
-use crate::tools::field::Field;
-use crate::tools::{ToolEvent, UI_FONT, count, patch};
+use crate::tools::{ToolEvent, count, patch};
 use browser_data::{HistoryEntry, HistoryQuery, Transition};
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
-use gpui_kit::prelude::FluentBuilder as _;
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use std::time::Duration;
+use ui::StyledExt as _;
 
 const PAGE: usize = 300;
 const ROW_HEIGHT: f32 = 46.;
@@ -38,7 +34,7 @@ enum Row {
 }
 
 pub struct HistoryView {
-    field: Entity<Field>,
+    field: Entity<::ui::TextInput>,
     query: String,
     entries: Vec<HistoryEntry>,
     rows: Vec<Row>,
@@ -60,7 +56,7 @@ impl HistoryView {
         let query = state.get("query").and_then(Value::as_str).unwrap_or("").to_owned();
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
-            Field::new("Search history", &query, 13., window, cx, move |text, _, cx| {
+            ::ui::TextInput::sized("Search history", &query, 13., window, cx, move |text, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.set_query(text, cx));
             })
         });
@@ -96,7 +92,7 @@ impl HistoryView {
     }
 
     pub fn focus_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::tools::field::focus(&self.field, window, cx);
+        ::ui::focus_input(&self.field, window, cx);
     }
 
     fn set_query(&mut self, text: String, cx: &mut Context<Self>) {
@@ -202,79 +198,42 @@ impl HistoryView {
         }
     }
 
-    fn render_row(&self, index: usize, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         match &self.rows[index] {
-            Row::Day(day) => div()
-                .h(px(ROW_HEIGHT))
-                .flex()
-                .items_end()
-                .px(px(12.))
-                .pb(px(8.))
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal.muted)
-                .child(day.clone())
-                .into_any_element(),
+            Row::Day(day) => div().h(px(ROW_HEIGHT)).flex().items_end().pb(px(6.)).child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.))).into_any_element(),
             Row::Entry(entry_index) => {
                 let entry = &self.entries[*entry_index];
                 let entry_index = *entry_index;
-                let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
-                let group: SharedString = format!("history-row-{index}").into();
                 let icon: AnyElement = match entry.icon.and_then(super::icon_image) {
                     Some(image) => img(image).size(px(16.)).flex_none().into_any_element(),
-                    None => icons::icon(if entry.bookmarked { "bookmark" } else { "globe" }, 16., pal.muted).group_hover(group.clone(), move |s| s.text_color(hover_text)).into_any_element(),
+                    None => ::ui::Icon::new(if entry.bookmarked { "bookmark" } else { "globe" }).into_any_element(),
                 };
                 let title = if entry.title.is_empty() { entry.url.clone() } else { entry.title.clone() };
                 let (url, host) = (entry.url.clone(), entry.host.clone());
                 let entity = cx.entity().downgrade();
                 div()
                     .id(("history-row", index))
-                    .group(group.clone())
                     .h(px(ROW_HEIGHT))
                     .w_full()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover).text_color(hover_text))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        if let ClickEvent::Mouse(mouse) = event
-                            && mouse.down.button != MouseButton::Left
-                        {
-                            return;
-                        }
-                        this.open(entry_index, cx);
-                    }))
-                    .child(icon)
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
-                            .child(
-                                div()
-                                    .mt(px(2.))
-                                    .text_size(px(11.))
-                                    .text_color(pal.muted)
-                                    .group_hover(group.clone(), move |s| s.text_color(hover_text))
-                                    .whitespace_nowrap()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(browser_data::url::strip_prefix(&entry.url).to_owned()),
-                            ),
+                        ::ui::ListItem::new(("history-item", index), title)
+                            .prefix(icon)
+                            .description(browser_data::url::strip_prefix(&entry.url).to_owned())
+                            .trailing(entry.last_visit.map(time_of_day).unwrap_or_default())
+                            .with_size(::ui::Size::Lg)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open(entry_index, cx))),
                     )
-                    .child(div().flex_none().text_size(px(12.)).text_color(pal.muted).group_hover(group, move |s| s.text_color(hover_text)).child(entry.last_visit.map(time_of_day).unwrap_or_default()))
                     .context_menu(move |menu, _, _| {
                         let open = entity.clone();
                         let (delete_url, forget_host) = (url.clone(), host.clone());
                         let menu = menu
-                            .item(PopupMenuItem::new("Open").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
+                            .item(PopupMenuItem::new("Open").icon(::ui::menu::icon("globe")).on_click(move |_, _, cx| {
                                 let _ = open.update(cx, |this, cx| this.open(entry_index, cx));
                             }))
                             .separator()
-                            .item(PopupMenuItem::new("Delete page").icon(icons::menu_icon("trash")).on_click(move |_, _, _| {
+                            .item(PopupMenuItem::new("Delete page").icon(::ui::menu::icon("trash")).on_click(move |_, _, _| {
                                 let url = delete_url.clone();
                                 super::submit(move |store| {
                                     let _ = store.delete_place(&url);
@@ -283,7 +242,7 @@ impl HistoryView {
                         if forget_host.is_empty() {
                             menu
                         } else {
-                            menu.item(PopupMenuItem::new(format!("Forget about {forget_host}")).icon(icons::menu_icon("eraser")).on_click(move |_, _, _| {
+                            menu.item(PopupMenuItem::new(format!("Forget about {forget_host}")).icon(::ui::menu::icon("eraser")).on_click(move |_, _, _| {
                                 let host = forget_host.clone();
                                 super::submit(move |store| {
                                     let _ = store.delete_host(&host);
@@ -298,66 +257,33 @@ impl HistoryView {
 }
 
 impl Render for HistoryView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let focused = self.field.read(cx).is_focused(window, cx);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *::ui::colors(cx);
+        let summary = if self.query.is_empty() {
+            format!("{} pages you visited in the browser, newest first.", count(self.total.max(0) as usize))
+        } else {
+            format!("{} matching pages.", if self.more { format!("{}+", count(self.entries.len())) } else { count(self.entries.len()) })
+        };
         let header = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
             .pt(px(28.))
             .px(px(28.))
             .pb(px(12.))
-            .child(
-                div()
-                    .mb(px(16.))
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_size(px(24.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("Web History"))
-                    .child(ui::outlined("history-clear", "Clear history…", cx).on_click(|_, window, cx| open_clear_dialog(window, cx))),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .border_1()
-                    .border_color(pal.border)
-                    .rounded(px(6.))
-                    .text_color(pal.muted)
-                    .child(icons::icon("search", 15., pal.muted))
-                    .child(div().flex_1().min_w_0().py(px(9.)).child(self.field.clone()))
-                    .when(focused, |d| d.child(crate::tools::ring(pal.accent, 2., 6.))),
-            )
-            .child(div().mt(px(12.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child(if self.query.is_empty() {
-                format!("{} pages you visited in the browser, newest first.", count(self.total.max(0) as usize))
-            } else {
-                format!("{} matching pages.", if self.more { format!("{}+", count(self.entries.len())) } else { count(self.entries.len()) })
-            }));
+            .child(::ui::SectionHeader::new("Web History").page().description(summary).action(::ui::Button::new("history-clear").label("Clear history…").icon("eraser").outline().small().on_click(|_, window, cx| open_clear_dialog(window, cx))))
+            .child(::ui::TextField::input(&self.field).leading_icon("search").large());
         let list: AnyElement = if self.rows.is_empty() {
             let searching = !self.query.is_empty();
-            div()
-                .m_auto()
-                .px(px(24.))
-                .py(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(pal.muted)
-                .child(div().mb(px(8.)).text_color(pal.text).child(if self.loading && self.entries.is_empty() {
-                    "Loading…"
-                } else if searching {
-                    "No pages match."
-                } else {
-                    "No history yet."
-                }))
-                .when(!self.loading, |d| {
-                    d.child(div().text_size(px(11.)).child(if searching { "Try other words from the page’s title or address." } else { "Pages you visit in the browser appear here. Import from another browser in Settings → Web pages." }))
-                })
-                .into_any_element()
+            if self.loading && self.entries.is_empty() {
+                div().size_full().flex().items_center().justify_center().child(::ui::Spinner::new("history-loading")).into_any_element()
+            } else {
+                ::ui::EmptyState::new(if searching { "No pages match" } else { "No history yet" })
+                    .icon(if searching { "search" } else { "clock-fading" })
+                    .description(if searching { "Try other words from the page’s title or address." } else { "Pages you visit in the browser appear here. Import from another browser in Settings → Web pages." })
+                    .size_full()
+                    .into_any_element()
+            }
         } else {
             let entity = cx.entity();
             let count = self.rows.len();
@@ -367,8 +293,7 @@ impl Render for HistoryView {
                     if this.more && !this.loading && range.end + 40 >= this.rows.len() {
                         this.load(false, cx);
                     }
-                    let pal = Pal::new(cx);
-                    range.map(|index| this.render_row(index, &pal, cx)).collect::<Vec<_>>()
+                    range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
                 })
             })
             .track_scroll(&self.scroll)
@@ -382,11 +307,10 @@ impl Render for HistoryView {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.4))
+            .bg(c.document)
+            .text_color(c.foreground)
+            .font_family(::ui::FONT)
+            .text_style(::ui::Type::Body)
             .child(header)
             .child(div().flex_1().min_h_0().px(px(16.)).pr(px(15.)).child(list))
     }
@@ -394,10 +318,24 @@ impl Render for HistoryView {
 
 /// History → Clear Recent History…: the last hour, today or everything.
 pub fn open_clear_dialog(window: &mut Window, cx: &mut App) {
-    let view = cx.new(|cx| ClearDialog { range: ClearRange::Hour, focus_handle: cx.focus_handle() });
-    let c = crate::appearance::colors(cx);
-    let (pane, border, text) = (c[note_model::palette::Var::Pane], c[note_model::palette::Var::ControlBorder], c[note_model::palette::Var::Text]);
-    window.open_dialog(cx, move |surface, _, _| surface.w(px(420.)).p(px(24.)).bg(pane).border_1().border_color(border).rounded(px(12.)).text_color(text).close_button(false).child(view.clone()));
+    let range = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let ranges = [ClearRange::Hour, ClearRange::Today, ClearRange::Everything];
+    ::ui::open_dialog(window, cx, move |_, _| {
+        let (chosen, confirm) = (range.clone(), range.clone());
+        ::ui::Dialog::new("clear-history")
+            .title("Clear history")
+            .description("Removes visits from History and from the address bar’s suggestions. Bookmarks stay.")
+            .width(px(420.))
+            .child(::ui::RadioGroup::new("clear-range").options(["The last hour", "Today", "Everything"]).selected(Some(chosen.get())).on_change(move |index, window, _| {
+                chosen.set(*index);
+                window.refresh();
+            }))
+            .action(::ui::Button::new("clear-cancel").label("Cancel").ghost().on_click(|_, window, cx| ::ui::close_dialog(window, cx)))
+            .action(::ui::Button::new("clear-confirm").label("Clear history").danger().on_click(move |_, window, cx| {
+                clear(ranges[confirm.get()]);
+                ::ui::close_dialog(window, cx);
+            }))
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -407,61 +345,20 @@ enum ClearRange {
     Everything,
 }
 
-struct ClearDialog {
-    range: ClearRange,
-    focus_handle: FocusHandle,
-}
-
-impl Render for ClearDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let choices = [(ClearRange::Hour, "The last hour"), (ClearRange::Today, "Today"), (ClearRange::Everything, "Everything")];
-        let rows: Vec<AnyElement> = choices
-            .iter()
-            .map(|&(range, label)| {
-                ui::checkbox(SharedString::from(format!("clear-{label}")), label, None, self.range == range, true, &pal)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.range = range;
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        div()
-            .track_focus(&self.focus_handle)
-            .flex()
-            .flex_col()
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .child(ui::heading("Clear history"))
-            .child(div().text_size(px(12.)).text_color(pal.muted).mb(px(10.)).child("Removes visits from History and from the address bar’s suggestions. Bookmarks stay."))
-            .children(rows)
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .mt(px(20.))
-                    .child(ui::button("clear-cancel", "Cancel", true, cx).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(ui::primary("clear-confirm", "Clear history", true, cx).on_click(cx.listener(|this, _, window, cx| {
-                        let range = this.range;
-                        super::submit(move |store| {
-                            let now = browser_data::store::now_ms();
-                            let result = match range {
-                                ClearRange::Hour => store.delete_visits_between(now - 3_600_000, i64::MAX),
-                                ClearRange::Today => {
-                                    let midnight = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).map(|t| t.timestamp_millis()).unwrap_or(now);
-                                    store.delete_visits_between(midnight, i64::MAX)
-                                }
-                                ClearRange::Everything => store.clear_history(),
-                            };
-                            match result {
-                                Ok(n) => log::info!("history: cleared {n} visits"),
-                                Err(error) => log::warn!("history: clearing: {error}"),
-                            }
-                        });
-                        window.close_dialog(cx);
-                    }))),
-            )
-    }
+fn clear(range: ClearRange) {
+    super::submit(move |store| {
+        let now = browser_data::store::now_ms();
+        let result = match range {
+            ClearRange::Hour => store.delete_visits_between(now - 3_600_000, i64::MAX),
+            ClearRange::Today => {
+                let midnight = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).map(|t| t.timestamp_millis()).unwrap_or(now);
+                store.delete_visits_between(midnight, i64::MAX)
+            }
+            ClearRange::Everything => store.clear_history(),
+        };
+        match result {
+            Ok(n) => log::info!("history: cleared {n} visits"),
+            Err(error) => log::warn!("history: clearing: {error}"),
+        }
+    });
 }

@@ -4,10 +4,10 @@ use gpui_base::TestSupportExt as _;
 use std::{rc::Rc, sync::LazyLock, time::Duration};
 
 use gpui::{
-    Action, Anchor, Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Edges,
-    FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    SharedString, StyleRefinement, Styled, Window, WindowControlArea, anchored, div, hsla, point,
-    prelude::FluentBuilder, px,
+    AbsoluteLength, Action, Anchor, Animation, AnimationExt as _, AnyElement, App, BoxShadow,
+    ClickEvent, Edges, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, SharedString, StyleRefinement, Styled, Window, WindowControlArea, anchored, div,
+    hsla, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{ElementExt as _, TextSelectionScopeId};
 use rust_i18n::t;
@@ -210,6 +210,11 @@ pub(crate) struct DialogProps {
     overlay: bool,
     overlay_closable: bool,
     pub(crate) overlay_visible: bool,
+    /// Notolibra patch: the overlay's colour instead of the theme's.
+    overlay_tint: Option<Hsla>,
+    /// Notolibra patch: no drop shadow (a translucent dialog's would show
+    /// through it, darkening it).
+    shadowless: bool,
     keyboard: bool,
     entrance: DialogEntrance,
 }
@@ -221,6 +226,8 @@ impl Default for DialogProps {
             width: px(448.),
             max_width: None,
             overlay: true,
+            overlay_tint: None,
+            shadowless: false,
             keyboard: true,
             overlay_visible: false,
             close_button: true,
@@ -325,6 +332,31 @@ pub(crate) fn overlay_color(overlay: bool, cx: &App) -> Hsla {
     }
 
     cx.theme().overlay
+}
+
+/// How far outside the surface [`DialogEntrance::Settle`] starts its rim
+/// and shadow (Notolibra patch).
+const SETTLE_REACH: f32 = 14.;
+
+/// The resting shadow, lifted and spread by `1 - delta` (Notolibra patch).
+fn settle_shadow(delta: f32) -> Vec<BoxShadow> {
+    let lift = 1. - delta;
+    vec![
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.1 + 0.06 * lift),
+            offset: point(px(0.), px(20. + 18. * lift)),
+            blur_radius: px(25. + 30. * lift),
+            spread_radius: px(-5. + SETTLE_REACH * lift),
+            inset: false,
+        },
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.1),
+            offset: point(px(0.), px(8. + 6. * lift)),
+            blur_radius: px(10. + 10. * lift),
+            spread_radius: px(-6. + SETTLE_REACH * lift),
+            inset: false,
+        },
+    ]
 }
 
 fn dialog_shadow(delta: f32) -> Vec<BoxShadow> {
@@ -505,6 +537,21 @@ impl Dialog {
         self
     }
 
+    /// Notolibra patch: the overlay's colour (a translucent dialog's is
+    /// clear, so what is under it shows as under a floating pane). It still
+    /// takes presses.
+    pub fn overlay_tint(mut self, color: Hsla) -> Self {
+        self.props.overlay_tint = Some(color);
+        self
+    }
+
+    /// Notolibra patch: no drop shadow. A shadow fills its whole rectangle,
+    /// so under a translucent dialog it shows through and darkens it.
+    pub fn shadowless(mut self) -> Self {
+        self.props.shadowless = true;
+        self
+    }
+
     /// Set the overlay closable of the dialog, defaults to `true`.
     ///
     /// When the overlay is clicked, the dialog will be closed.
@@ -617,6 +664,13 @@ impl RenderOnce for Dialog {
         let layer_offset = px(layer_ix as f32 * 16.);
         let y = self.props.margin_top.unwrap_or(view_size.height / 10.) + layer_offset;
         let entrance = self.props.entrance;
+        let shadowless = self.props.shadowless;
+        // Notolibra patch: the settle's rim follows the surface's corners
+        // when it is styled with its own (content drawing its own frame).
+        let corner = match self.style.corner_radii.top_left {
+            Some(AbsoluteLength::Pixels(radius)) => radius,
+            _ => cx.theme().radius_lg,
+        };
         let motion = cx.theme().motion_tokens();
         let animated = entrance != DialogEntrance::None
             && !cx.reduce_motion()
@@ -645,6 +699,20 @@ impl RenderOnce for Dialog {
         if let Some(pb) = self.style.padding.bottom {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
+        // Notolibra patch: the content's clip follows the surface's corners,
+        // inside its edge and padding (concentric), so content that reaches
+        // the edge stops at the curve instead of showing square past it.
+        // With a footer below, the content's bottom corners are square.
+        let edge = match self.style.border_widths.top {
+            Some(AbsoluteLength::Pixels(width)) => width,
+            _ => px(1.),
+        };
+        let clip_top = (corner - edge - paddings.top).max(px(0.));
+        let clip_bottom = if self.footer.is_some() {
+            px(0.)
+        } else {
+            (corner - edge - paddings.bottom).max(px(0.))
+        };
 
         // x1 = 1/3, x2 = 2/3 make the bezier's time mapping the identity,
         // preserving the trajectory this dialog was tuned with before
@@ -692,7 +760,7 @@ impl RenderOnce for Dialog {
                                         .size_full()
                                         .window_control_area(WindowControlArea::Drag)
                                         .when(self.props.overlay_visible, |overlay| {
-                                            overlay.bg(overlay_color(true, cx))
+                                            overlay.bg(self.props.overlay_tint.unwrap_or_else(|| overlay_color(true, cx)))
                                         }),
                                 )
                             })
@@ -735,6 +803,10 @@ impl RenderOnce for Dialog {
                                             v_flex()
                                                 .flex_1()
                                                 .overflow_hidden()
+                                                .rounded_tl(clip_top)
+                                                .rounded_tr(clip_top)
+                                                .rounded_bl(clip_bottom)
+                                                .rounded_br(clip_bottom)
                                                 .gap_y_2()
                                                 .when_some(self.header, |this, header| {
                                                     this.child(
@@ -801,13 +873,21 @@ impl RenderOnce for Dialog {
                                                 })
                                         }))
                                         .map(|surface| {
-                                            if animated {
+                                            if shadowless {
+                                                surface.text_selection_scope(selection_scope).into_any_element()
+                                            } else if animated {
                                                 surface
                                                     .with_animation(
                                                         "slide-down-shadow",
                                                         animation.clone(),
-                                                        |surface, delta| {
-                                                            surface.shadow(dialog_shadow(delta))
+                                                        move |surface, delta| {
+                                                            surface.shadow(
+                                                                if entrance == DialogEntrance::Settle {
+                                                                    settle_shadow(delta)
+                                                                } else {
+                                                                    dialog_shadow(delta)
+                                                                },
+                                                            )
                                                         },
                                                     )
                                                     .text_selection_scope(selection_scope)
@@ -835,6 +915,39 @@ impl RenderOnce for Dialog {
                                                     },
                                                 )
                                                 .into_any_element()
+                                            } else {
+                                                surface
+                                            }
+                                        })
+                                        .map(|surface| {
+                                            // Notolibra patch: the rim of a
+                                            // settle, contracting onto the
+                                            // surface's edge as it fades out.
+                                            if animated && entrance == DialogEntrance::Settle {
+                                                let radius = corner;
+                                                let rim = cx.theme().foreground;
+                                                div()
+                                                    .relative()
+                                                    .child(surface)
+                                                    .child(
+                                                        div()
+                                                            .absolute()
+                                                            .border_1()
+                                                            .with_animation(
+                                                                "dialog-settle-rim",
+                                                                animation.clone(),
+                                                                move |ring, delta| {
+                                                                    let out = px(SETTLE_REACH * (1. - delta));
+                                                                    ring.top(-out)
+                                                                        .left(-out)
+                                                                        .right(-out)
+                                                                        .bottom(-out)
+                                                                        .rounded(radius + out)
+                                                                        .border_color(rim.opacity(0.16 * (1. - delta)))
+                                                                },
+                                                            ),
+                                                    )
+                                                    .into_any_element()
                                             } else {
                                                 surface
                                             }
@@ -1018,6 +1131,7 @@ pub(crate) mod tests {
                 DialogEntrance::SlideDown,
                 DialogEntrance::Fade,
                 DialogEntrance::FadeSlide,
+                DialogEntrance::Settle,
                 DialogEntrance::None,
             ] {
                 assert_eq!(Dialog::new(cx).entrance(entrance).props.entrance, entrance);
@@ -1031,6 +1145,7 @@ pub(crate) mod tests {
             DialogEntrance::SlideDown,
             DialogEntrance::Fade,
             DialogEntrance::FadeSlide,
+            DialogEntrance::Settle,
             DialogEntrance::None,
         ] {
             let cx = window(cx, size(px(1000.), px(800.)));
@@ -1086,6 +1201,7 @@ pub(crate) mod tests {
             DialogEntrance::SlideDown,
             DialogEntrance::Fade,
             DialogEntrance::FadeSlide,
+            DialogEntrance::Settle,
             DialogEntrance::None,
         ] {
             let cx = window(cx, size(px(1000.), px(800.)));

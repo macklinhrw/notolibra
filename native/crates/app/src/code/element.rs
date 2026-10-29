@@ -14,6 +14,7 @@ use code_syntax::Color as Role;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::palette::Var;
 use std::ops::Range;
+use ui::StyledExt as _;
 
 /// `--code-font`'s size and the rows' height.
 const FONT_SIZE: f32 = 13.;
@@ -640,15 +641,15 @@ fn byte_offset(text: &str, units: usize) -> usize {
 // The view: the element, popups and the find bar.
 
 /// `.code-pane .editor :is(.completion, .signature-help, .find-bar, .hover)`.
-fn popup(c: &crate::appearance::Colors) -> Div {
+fn popup(c: &::ui::Colors) -> Div {
     div()
         .absolute()
-        .bg(c[Var::Sidebar])
-        .text_color(c[Var::Text])
+        .bg(c.surface)
+        .text_color(c.foreground)
         .border_1()
-        .border_color(c[Var::ControlBorder])
-        .rounded(px(6.))
-        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.3), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.), inset: false }])
+        .border_color(c.input)
+        .rounded(::ui::radius::LG)
+        .elevation(::ui::Elevation::Md)
         .text_size(px(12.))
 }
 
@@ -734,7 +735,7 @@ impl Render for CodeEditor {
                             this.accept(item, version, cx);
                         }))
                 });
-                let mut widget = popup(&c)
+                let mut widget = popup(::ui::colors(cx))
                     .id("code-completion")
                     .top(px(top))
                     .left(px(left))
@@ -786,7 +787,7 @@ impl Render for CodeEditor {
                 .child(label[b..].to_owned());
             let docs = help.documentation.as_ref().map(|d| d.trim()).filter(|d| !d.is_empty()).map(|d| if d.chars().count() > 300 { format!("{}…", d.chars().take(300).collect::<String>()) } else { d.to_owned() });
             let above = y > 40.;
-            let mut widget = popup(&c).left(px(x.min(width - 200.).max(0.))).max_w(px((width * 0.94).min(640.))).px(px(9.)).py(px(5.)).child(line);
+            let mut widget = popup(::ui::colors(cx)).left(px(x.min(width - 200.).max(0.))).max_w(px((width * 0.94).min(640.))).px(px(9.)).py(px(5.)).child(line);
             widget = if above { widget.bottom(px(height - y + 2.)) } else { widget.top(px(y + f32::from(metrics.line_height) + 2.)) };
             if let Some(docs) = docs {
                 widget = widget.child(div().mt(px(3.)).text_color(c[Var::Muted]).child(docs));
@@ -796,7 +797,7 @@ impl Render for CodeEditor {
         // Hover, above the character.
         if let Some(offset) = self.hover.offset.filter(|_| self.hover.visible()) {
             let (x, y) = anchor(self, offset, cx);
-            let mut widget = popup(&c)
+            let mut widget = popup(::ui::colors(cx))
                 .left(px(x.max(0.)))
                 .max_w(px((width * 0.9).min(560.)))
                 .max_h(px(320.))

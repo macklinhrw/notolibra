@@ -59,6 +59,8 @@ math = { path = "../math" }
 diagrams = { path = "../diagrams" }
 # The Code applet: languages and editing rules, tree-sitter highlighting,
 # language servers (`crate::code`); the Terminal applet's shells (`crate::terminal`).
+# The design system: tokens, components and their gallery (docs/design-system.md).
+ui = { path = "../ui" }
 code_model = { path = "../code_model" }
 code_syntax = { path = "../code_syntax" }
 code_lsp = { path = "../code_lsp" }

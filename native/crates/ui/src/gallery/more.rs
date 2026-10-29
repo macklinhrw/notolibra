@@ -1,0 +1,405 @@
+//! Gallery pages for the components the app migration added: sliders,
+//! steppers, text areas, choice tiles, swatches, calendars, toolbars,
+//! disclosures, pagers, callouts, banners, choice rows, toasts, icon
+//! tiles, popovers and theme scopes.
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::story::*;
+use super::{Gallery, readout};
+use crate::components::*;
+use crate::state::Interaction;
+use crate::styled::StyledExt as _;
+use crate::theme::Colors;
+use crate::tokens::{IconSize, Size, Type};
+
+pub fn slider(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let value = gallery.demo.slider;
+    let live = Slider::new("slider-live", value).range(12., 24.).step(1.).w(px(240.)).on_change(cx.listener(|this, value: &f32, _, cx| {
+        this.demo.slider = *value;
+        cx.notify();
+    })).on_commit(cx.listener(|this, value: &f32, _, cx| this.act(&format!("Font size {value}"), cx)));
+    let states = specimen(cx)
+        .child(row("Hover", [Slider::new("sl-h", 40.).range(0., 100.).force_state(Some(Interaction::Hover)).into_any_element()], cx))
+        .child(row("Focus", [Slider::new("sl-f", 60.).range(0., 100.).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+        .child(row("Disabled", [Slider::new("sl-d", 30.).range(0., 100.).disabled(true).into_any_element()], cx))
+        .child(row("Fluid", [div().w(px(360.)).child(Slider::new("sl-w", 70.).range(0., 100.).w_full()).into_any_element()], cx));
+    page(cx)
+        .child(page_header("Slider", "A value in a range, dragged or stepped with the arrow keys. `on_change` follows the drag; `on_commit` fires once it settles, for settings that save and edits that undo as one step.", "ui::Slider", cx))
+        .child(section("Example", None, specimen(cx).child(row("Font size", [probe("slider-live", live).into_any_element(), caption(format!("{value} px"), cx).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("States", None, states, cx))
+        .child(section("Usage", None, code("Slider::new(\"font-size\", self.size).range(12., 24.).step(1.)\n    .on_change(cx.listener(|this, v: &f32, _, cx| this.preview(*v, cx)))\n    .on_commit(cx.listener(|this, v: &f32, _, cx| this.save(*v, cx)))", cx), cx))
+}
+
+pub fn stepper(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    const LEVELS: [&str; 5] = ["None", "½ line", "1 line", "1½ lines", "2 lines"];
+    let at = gallery.demo.stepper;
+    let live = Stepper::new("stepper-live", LEVELS[at])
+        .when(at > 0, |s| s.on_decrement(cx.listener(|this, _, _, cx| {
+            this.demo.stepper -= 1;
+            this.act(&format!("Spacing: {}", LEVELS[this.demo.stepper]), cx);
+        })))
+        .when(at + 1 < LEVELS.len(), |s| s.on_increment(cx.listener(|this, _, _, cx| {
+            this.demo.stepper += 1;
+            this.act(&format!("Spacing: {}", LEVELS[this.demo.stepper]), cx);
+        })))
+        .w(px(260.));
+    let ends = Stepper::new("stepper-ends", "18px").ends(div().text_size(px(12.)).child("A"), div().text_size(px(18.)).child("A")).on_decrement(|_, _, _| {}).on_increment(|_, _, _| {}).w(px(260.));
+    page(cx)
+        .child(page_header("Stepper", "A value between − and + for settings that move in steps. A missing handler disables its end of the range.", "ui::Stepper", cx))
+        .child(section("Example", None, specimen(cx).child(row("Paragraph spacing", [probe("stepper-live", live).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("Custom ends", Some("A small and a large “A” for text size."), specimen(cx).child(ends), cx))
+        .child(section("Usage", None, code("Stepper::new(\"size\", format!(\"{size}px\"))\n    .ends(small_a, large_a)\n    .on_decrement(cx.listener(..))   // omitted at the minimum\n    .on_increment(cx.listener(..))", cx), cx))
+}
+
+pub fn text_area(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let note = gallery.demo.note.clone();
+    page(cx)
+        .child(page_header("Text area", "Several lines of text: a highlight's note, a description. The same frame as a text field.", "ui::TextArea", cx))
+        .child(section("Example", None, specimen(cx).child(TextArea::new(&note).height(px(72.)).w(px(360.))), cx))
+        .child(section("States", None, specimen(cx).child(row("Focus", [TextArea::new(&note).force_state(Some(Interaction::FocusVisible)).height(px(48.)).w(px(300.)).into_any_element()], cx)).child(row("Invalid", [TextArea::new(&note).invalid(true).height(px(48.)).w(px(300.)).into_any_element()], cx)), cx))
+        .child(section("Usage", None, code("let note = cx.new(|cx| TextareaState::new(window, cx).placeholder(\"Add a note…\"));\nTextArea::new(&note).height(px(58.))", cx), cx))
+}
+
+pub fn choice_tile(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let pages = [("Match app", hsla(0., 0., 0.12, 1.), hsla(0., 0., 0.86, 1.)), ("Paper", hsla(40. / 360., 0.2, 0.97, 1.), hsla(0., 0., 0.2, 1.)), ("Sepia", hsla(36. / 360., 0.45, 0.88, 1.), hsla(30. / 360., 0.3, 0.25, 1.)), ("Night", hsla(220. / 360., 0.2, 0.08, 1.), hsla(0., 0., 0.75, 1.))];
+    let chosen = gallery.demo.tile;
+    let tiles = div().flex().gap(px(6.)).w(px(320.)).children(pages.into_iter().enumerate().map(|(index, (label, bg, ink))| {
+        let preview = div().size(px(38.)).rounded_full().flex().items_center().justify_center().bg(bg).border_1().border_color(ink.opacity(0.25)).text_color(ink).text_size(px(14.)).child("Aa");
+        ChoiceTile::new(("tile", index), label).preview(preview).selected(chosen == index).on_click(cx.listener(move |this, _, _, cx| {
+            this.demo.tile = index;
+            this.act(&format!("Page: {label}"), cx);
+        }))
+    }));
+    page(cx)
+        .child(page_header("Choice tile", "A radio choice shown as a card: a preview over its label, for choices people pick by look (page colours, typefaces, layouts).", "ui::ChoiceTile", cx))
+        .child(section("Example", None, specimen(cx).child(probe("tiles", tiles)).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("ChoiceTile::new(\"theme-sepia\", \"Sepia\").preview(swatch).selected(sepia)\n    .on_click(cx.listener(|this, _, _, cx| this.set_theme(Sepia, cx)))", cx), cx))
+}
+
+pub fn swatch(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let colors = [("Yellow", hsla(48. / 360., 0.9, 0.6, 1.)), ("Red", hsla(0., 0.7, 0.62, 1.)), ("Blue", hsla(215. / 360., 0.75, 0.6, 1.)), ("Purple", hsla(275. / 360., 0.6, 0.65, 1.))];
+    let chosen = gallery.demo.swatch;
+    let row_of = div().flex().gap(px(2.)).children(colors.into_iter().enumerate().map(|(index, (name, color))| {
+        Swatch::new(("swatch", index), color).tooltip(name).selected(chosen == index).on_click(cx.listener(move |this, _, _, cx| {
+            this.demo.swatch = index;
+            this.act(&format!("Colour: {name}"), cx);
+        }))
+    }));
+    page(cx)
+        .child(page_header("Swatch", "A colour to choose, ringed when chosen: highlight colours, tag colours, ink.", "ui::Swatch", cx))
+        .child(section("Example", None, specimen(cx).child(probe("swatches", row_of)).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("Swatch::new(\"yellow\", yellow).tooltip(\"Yellow\").selected(current == Yellow)\n    .on_click(cx.listener(|this, _, _, cx| this.recolor(Yellow, cx)))", cx), cx))
+}
+
+/// The weekday (0 = Sunday) of the 1st of `month` (1–12) in `year`.
+fn first_weekday(year: i32, month: u32) -> u32 {
+    let (y, m) = if month < 3 { (year - 1, month + 12) } else { (year, month) };
+    let k = y.rem_euclid(100);
+    let j = y.div_euclid(100);
+    let h = (1 + (13 * (m as i32 + 1)) / 5 + k + k / 4 + j / 4 + 5 * j).rem_euclid(7);
+    ((h + 6) % 7) as u32
+}
+
+fn days_in(year: i32, month: u32) -> u32 {
+    match month {
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+pub fn calendar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let offset = gallery.demo.month;
+    let index = 2026 * 12 + 9 + offset;
+    let (year, month) = (index.div_euclid(12), index.rem_euclid(12) as u32 + 1);
+    let lead = first_weekday(year, month);
+    let count = days_in(year, month);
+    let previous = days_in(if month == 1 { year - 1 } else { year }, if month == 1 { 12 } else { month - 1 });
+    let chosen = gallery.demo.day;
+    let cells: Vec<DayCell> = (0..42)
+        .map(|i| {
+            let n = i as i64 - lead as i64 + 1;
+            let (label, outside) = if n < 1 { ((previous as i64 + n) as u32, true) } else if n > count as i64 { ((n - count as i64) as u32, true) } else { (n as u32, false) };
+            DayCell {
+                key: format!("{year}-{month}-{i}").into(),
+                label: label.to_string().into(),
+                outside,
+                today: !outside && year == 2026 && month == 10 && label == 21,
+                selected: !outside && chosen == Some((year, month, label)),
+                marker: !outside && label % 9 == 0,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let grid = MonthGrid::new("calendar-days").weekdays(["S", "M", "T", "W", "T", "F", "S"]).days(cells).cell_height(px(30.)).on_choose(cx.listener(move |this, i: &usize, _, cx| {
+        let n = *i as i64 - lead as i64 + 1;
+        if n >= 1 && n <= count as i64 {
+            this.demo.day = Some((year, month, n as u32));
+            this.act(&format!("{} {n}, {year}", MONTHS[month as usize - 1]), cx);
+        }
+    }));
+    let live = Calendar::new("calendar-live", format!("{} {year}", MONTHS[month as usize - 1]))
+        .grid(grid)
+        .on_month(cx.listener(|this, delta: &i32, _, cx| {
+            this.demo.month += delta;
+            cx.notify();
+        }))
+        .on_today(cx.listener(|this, _: &(), _, cx| {
+            this.demo.month = 0;
+            cx.notify();
+        }))
+        .w(px(260.));
+    page(cx)
+        .child(page_header("Calendar", "A month's days under its name, with previous, next and Today. The caller computes the cells (its own week start, markers, past days); MonthGrid alone draws a month without the header.", "ui::Calendar · ui::MonthGrid", cx))
+        .child(section("Example", None, specimen(cx).child(probe("calendar-live", Card::new().p(px(12.)).child(live))).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("Calendar::new(\"due\", month.title())\n    .grid(MonthGrid::new(\"due-days\").weekdays(initials).days(cells).round().on_choose(..))\n    .on_month(cx.listener(|this, delta: &i32, _, cx| ..))\n    .on_today(cx.listener(|this, _: &(), _, cx| ..))", cx), cx))
+}
+
+pub fn toolbar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let bar = Toolbar::new()
+        .bordered()
+        .child(Button::new("tb-back").icon("arrow-left").quiet().small().tooltip("Back"))
+        .child(Button::new("tb-forward").icon("arrow-right").quiet().small().tooltip("Forward"))
+        .separator()
+        .child(Segmented::new("tb-mode").segments(["Read", "Write"]).selected(gallery.demo.segment.min(1)).small().on_change(cx.listener(|this, i: &usize, _, cx| {
+            this.demo.segment = *i;
+            this.act(["Read", "Write"][*i], cx);
+        })))
+        .spacer()
+        .child(Button::new("tb-share").label("Share").icon("share").ghost().small())
+        .child(Button::new("tb-more").icon("ellipsis").quiet().small().tooltip("More"))
+        .w(px(520.));
+    page(cx)
+        .child(page_header("Toolbar", "A row of controls of one size, in groups split by rules, with a spacer pushing the rest to the end.", "ui::Toolbar", cx))
+        .child(section("Example", None, specimen(cx).child(probe("toolbar", bar)).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("Toolbar::new().bordered()\n    .child(Button::new(\"back\").icon(\"arrow-left\").quiet().small())\n    .separator()\n    .child(Segmented::new(\"mode\").segments([\"Read\", \"Write\"]).small())\n    .spacer()\n    .child(Button::new(\"more\").icon(\"ellipsis\").quiet().small())", cx), cx))
+}
+
+pub fn disclosure(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let open = gallery.demo.disclosure;
+    let c = *crate::colors(cx);
+    let live = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(Disclosure::new("disclosure-live", "Advanced options").detail("3").open(open).on_toggle(cx.listener(|this, open: &bool, _, cx| {
+            this.demo.disclosure = *open;
+            this.act(if *open { "Opened" } else { "Closed" }, cx);
+        })))
+        .when(open, |d| d.child(div().pl(px(20.)).text_style(Type::Small).text_color(c.muted_foreground).child("Column width, line spacing and justification.")));
+    page(cx)
+        .child(page_header("Disclosure", "A chevron and a label that show or hide what follows. `heading()` makes it a section's title (a page's Properties, Linked mentions).", "ui::Disclosure", cx))
+        .child(section("Example", None, specimen(cx).child(probe("disclosure-live", live)).child(readout(gallery, cx)), cx))
+        .child(section("Heading", None, specimen(cx).child(Disclosure::new("disclosure-heading", "Linked mentions").heading().detail("12").open(true)), cx))
+        .child(section("Usage", None, code("Disclosure::new(\"more\", \"More options\").open(self.more)\n    .on_toggle(cx.listener(|this, open: &bool, _, cx| this.more = *open))", cx), cx))
+}
+
+pub fn pager(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let at = gallery.demo.pager;
+    let live = Pager::new("pager-live")
+        .previous("Newer")
+        .next("Older")
+        .page(at + 1, 7)
+        .label(format!("{}–{} of 342", at * 50 + 1, ((at + 1) * 50).min(342)))
+        .when(at > 0, |p| p.on_previous(cx.listener(|this, _, _, cx| {
+            this.demo.pager -= 1;
+            this.act("Newer", cx);
+        })))
+        .when(at < 6, |p| p.on_next(cx.listener(|this, _, _, cx| {
+            this.demo.pager += 1;
+            this.act("Older", cx);
+        })));
+    page(cx)
+        .child(page_header("Pager", "Previous and next pages of a long list, and where the reader is between them.", "ui::Pager", cx))
+        .child(section("Example", None, specimen(cx).child(probe("pager-live", live)).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("Pager::new(\"bookmarks\").previous(\"Newer\").next(\"Older\").page(2, 7)\n    .label(\"51–100 of 342\").on_previous(..).on_next(..)", cx), cx))
+}
+
+pub fn callout(cx: &App) -> Div {
+    let examples = specimen(cx)
+        .w(px(520.))
+        .child(Callout::new("Notes that link here will appear here."))
+        .child(Callout::new("Your Mac didn't show the last notification.").title("Notifications are off").tone(Tone::Warning).action(Button::new("callout-settings").label("Open System Settings").outline().small()))
+        .child(Callout::new("The folder couldn't be created: a file has that name.").tone(Tone::Danger))
+        .child(Callout::new("Imported 214 bookmarks.").tone(Tone::Success).icon("check"));
+    page(cx)
+        .child(page_header("Callout", "An inline notice in the flow of a pane or dialog. A Toast floats over content instead; a Field's error belongs to one control.", "ui::Callout", cx))
+        .child(section("Tones", None, examples, cx))
+        .child(section("Usage", None, code("Callout::new(\"Your Mac didn't show the last notification.\").tone(Tone::Warning)\n    .action(Button::new(\"settings\").label(\"Open System Settings\").small())", cx), cx))
+}
+
+/// A stand-in for the surface banners attach to (a chat composer).
+fn composer_stand_in(c: &Colors) -> Div {
+    div().h(px(64.)).rounded(px(16.)).border_1().border_color(c.input).bg(c.surface_sunken).px(px(14.)).pt(px(12.)).text_color(c.muted_foreground).child("Ask about your notes")
+}
+
+pub fn banner(cx: &App) -> Div {
+    let c = *crate::colors(cx);
+    let queue_row = |id: &'static str, text: &'static str| {
+        banner_row(id)
+            .child(banner_icon(Some(Icon::new("grip-vertical").size_px(px(13.)).color(c.muted_foreground).into_any_element())))
+            .child(banner_content().text_color(c.foreground.opacity(0.8)).child(text))
+            .child(banner_actions().child(Button::new(SharedString::from(format!("{id}-edit"))).icon("pencil").ghost().xsmall()).child(Button::new(SharedString::from(format!("{id}-steer"))).icon("corner-up-right").label("Steer").ghost().xsmall()).child(Button::new(SharedString::from(format!("{id}-x"))).icon("x").ghost().xsmall()))
+    };
+    let stacked = div()
+        .w(px(560.))
+        .flex()
+        .flex_col()
+        .child(
+            Banner::new("gallery-queue")
+                .icon(Icon::new("list-ordered").size_px(px(12.)).color(c.muted_foreground))
+                .content(div().text_color(c.muted_foreground).child("Queued"))
+                .action(div().text_color(c.muted_foreground).child("2"))
+                .collapsible(true, |_, _, _| {})
+                .row(queue_row("gallery-queued-1", "Make it short"))
+                .row(queue_row("gallery-queued-2", "Then list the sources")),
+        )
+        .child(
+            Banner::new("gallery-approval")
+                .stacked(true)
+                .tone(Tone::Warning)
+                .spacious()
+                .icon(Icon::new("shield").size_px(px(16.)).color(c.warning))
+                .content(div().flex().flex_col().gap(px(4.)).child(div().text_style(Type::Caption).text_color(c.warning).child("Command approval")).child(div().font_family(crate::tokens::MONO).child("ls Ideas")))
+                .action(Button::new("gallery-deny").label("Deny").outline().xsmall())
+                .action(Button::new("gallery-allow").label("Allow once").primary().xsmall()),
+        )
+        .child(composer_stand_in(&c));
+    let error = div().w(px(560.)).flex().flex_col().child(Banner::new("gallery-error").tone(Tone::Danger).icon(Icon::new("circle-alert").size_px(px(12.)).color(c.danger)).content("Codex stopped: the connection closed.").on_dismiss("Dismiss", |_, _, _| {})).child(composer_stand_in(&c));
+    page(cx)
+        .child(page_header("Banner", "A strip attached to the top of the surface below it: a composer's approvals, questions, queue and notices (T3 Code's ComposerBanner). Its foot tucks under the surface; one that follows another squares off beneath it.", "ui::Banner", cx))
+        .child(section("A queue over an approval", Some("Rows in a banner use banner_row with banner_icon, banner_content and banner_actions, so they line up with the header."), stacked, cx))
+        .child(section("Danger, dismissible", None, error, cx))
+        .child(section("Usage", None, code("Banner::new(\"approval\").tone(Tone::Warning).spacious()\n    .icon(Icon::new(\"shield\"))\n    .content(details)\n    .action(Button::new(\"allow\").label(\"Allow once\").primary().xsmall())\n// then the composer, drawn after it", cx), cx))
+}
+
+pub fn choice_row(cx: &App) -> Div {
+    let list = specimen(cx)
+        .w(px(420.))
+        .gap(px(2.))
+        .child(ChoiceRow::new("gallery-choice-1", "Formal").description("For sharing").shortcut(1).selected(true))
+        .child(ChoiceRow::new("gallery-choice-2", "Casual").description("For yourself").shortcut(2))
+        .child(ChoiceRow::new("gallery-choice-3", "Bullet points").shortcut(3))
+        .child(ChoiceRow::new("gallery-choice-4", "Unavailable").description("Disabled while answering").shortcut(4).disabled(true));
+    page(cx)
+        .child(page_header("Choice row", "One answer in a list of choices: a chat question's options. Chosen rows show a check; the rest their number key.", "ui::ChoiceRow", cx))
+        .child(section("States", None, list, cx))
+        .child(section("Usage", None, code("ChoiceRow::new(\"tone-0\", \"Formal\").description(\"For sharing\").shortcut(1).selected(true)", cx), cx))
+}
+
+pub fn toast(cx: &App) -> Div {
+    let examples = specimen(cx)
+        .child(Toast::new("Moved “Plan.md” to Trash").action(Button::new("toast-undo").label("Undo").link()))
+        .child(Toast::new("Page saved to Saved pages").tone(Tone::Success).icon("check"))
+        .child(Toast::new("Couldn't reach the server").tone(Tone::Danger));
+    page(cx)
+        .child(page_header("Toast", "A short notice about something that just happened, floating over the content with an optional action. The caller places it and decides how long it stays.", "ui::Toast", cx))
+        .child(section("Examples", None, examples, cx))
+        .child(section("Usage", None, code("Toast::new(\"Moved to Trash\").action(Button::new(\"undo\").label(\"Undo\").link().on_click(..))", cx), cx))
+}
+
+pub fn icon_tile(cx: &App) -> Div {
+    let tones = specimen(cx).child(div().flex().gap(px(12.)).children(Tone::ALL.into_iter().map(|tone| IconTile::new("bell").tone(tone).box_size(px(32.)).into_any_element())));
+    let shapes = specimen(cx).child(div().flex().items_center().gap(px(12.)).child(IconTile::new("calendar-days").tone(Tone::Success).box_size(px(40.)).icon_size(IconSize::Lg)).child(IconTile::new("message-square").tone(Tone::Accent).round().box_size(px(22.))).child(IconTile::new("star").tone(Tone::Warning).solid().box_size(px(28.))));
+    // The palette's kinds take the theme's colours, edged.
+    let c = *crate::colors(cx);
+    let kinds = [("Pages", "file-text", c.accent), ("Blocks", "text-align-start", c.muted_foreground), ("Drawings", "pen-line", c.warning), ("Web", "globe", c.info), ("Applets", "layout-grid", c.success), ("Today", "sun", c.success)];
+    let hues = specimen(cx).child(div().flex().gap(px(16.)).children(kinds.iter().map(|(name, icon, color)| {
+        div().flex().flex_col().items_center().gap(px(6.)).child(IconTile::new(icon).color(*color).edged().box_size(px(34.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(*name)).into_any_element()
+    })));
+    page(cx)
+        .child(page_header("Icon tile", "An icon on a tinted tile or circle: a notification's kind, an applet in the launcher, an empty state's picture.", "ui::IconTile", cx))
+        .child(section("Tones", None, tones, cx))
+        .child(section("Shapes and sizes", None, shapes, cx))
+        .child(section("Kind colours", Some("The ⌘K palette's kinds of rows in the theme's own colours (accent, muted, warning, info, success), with a hairline edge (edged)."), hues, cx))
+        .child(section("Usage", None, code("IconTile::new(\"bell\").tone(Tone::Accent).round().box_size(px(22.))\nIconTile::new(\"file-text\").color(c.accent).edged().box_size(px(34.))", cx), cx))
+}
+
+pub fn filter_tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let labels = [("All", "12"), ("Pages", "2"), ("Blocks", "3"), ("Drawings", "2"), ("Web", "1"), ("Applets", "3")];
+    let live = FilterTabs::new("filter-live").tabs(labels.iter().map(|(label, n)| FilterTab::new(*label).count(*n))).selected(gallery.demo.filter_tab).on_change(cx.listener(move |this, index: &usize, _, cx| {
+        this.demo.filter_tab = *index;
+        this.act(labels[*index].0, cx);
+    }));
+    let scopes = FilterTabs::new("filter-scopes").tab(FilterTab::new("This workspace").count("8")).tab(FilterTab::new("All workspaces").count("23")).selected(1);
+    let states = specimen(cx)
+        .child(row("Hover", [FilterTabs::new("filter-hover").tabs(["One", "Two", "Three"]).force_state(Some((2, Interaction::Hover))).into_any_element()], cx))
+        .child(row("Focus", [FilterTabs::new("filter-focus").tabs(["One", "Two", "Three"]).force_state(Some((0, Interaction::FocusVisible))).into_any_element()], cx))
+        .child(row("Disabled", [FilterTabs::new("filter-disabled").tab("One").tab(FilterTab::new("Two").disabled(true)).tab("Three").into_any_element()], cx))
+        .child(row("No counts", [FilterTabs::new("filter-plain").tabs(["All", "Pages", "Blocks"]).selected(1).into_any_element()], cx));
+    page(cx)
+        .child(page_header("Filter tabs", "Filters with counts in a sunken track; the chosen one's raised indicator slides to it (240 ms, ease-out; it jumps under reduced motion). The ⌘K palette's kinds and its tab scopes. ← and → move and choose.", "ui::FilterTabs", cx))
+        .child(section("Example", None, specimen(cx).child(row("Kinds", [probe("filter-live", live).into_any_element()], cx)).child(row("Scopes", [scopes.into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("States", None, states, cx))
+        .child(section("Usage", None, code("FilterTabs::new(\"kinds\")\n    .tab(FilterTab::new(\"All\").count(\"12\"))\n    .tab(FilterTab::new(\"Pages\").count(\"2\"))\n    .selected(self.kind)\n    .on_change(cx.listener(|this, index: &usize, _, cx| this.set_kind(*index, cx)))", cx), cx))
+}
+
+pub fn popover(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let active = gallery.demo.list.min(3);
+    let rows = [("Open task", "file-text", None), ("Start focus", "timer", Some("F")), ("Show in note", "notebook-text", None)];
+    let panel = Panel::popover()
+        .w(px(260.))
+        .child(menu_label("Task", cx))
+        .children(rows.into_iter().enumerate().map(|(index, (label, icon, key))| {
+            MenuRow::new(("pop-row", index), label).icon(icon).active(active == index).when_some(key, |row, key| row.hint(Kbd::new(key))).on_click(cx.listener(move |this, _, _, cx| {
+                this.demo.list = index;
+                this.act(label, cx);
+            }))
+        }))
+        .child(menu_separator(cx))
+        .child(MenuRow::new("pop-priority", "Priority 1").prefix(Icon::filled("flag").color(crate::colors(cx).danger)).checked(true))
+        .child(MenuRow::new("pop-delete", "Delete task").icon("trash").danger());
+    page(cx)
+        .child(page_header("Popover & menu rows", "A floating panel (`Panel::popover`) with menu-like rows: an icon or any prefix, detail, a hint, the keyboard's row, a check, danger. `popover_at` places it and closes it on a press outside, recording the press under its key so the trigger it landed on leaves it closed (`ui::press`); `on_press` rows keep a text field's focus (suggestions).", "ui::Panel · ui::MenuRow · ui::popover_at", cx))
+        .child(section("Example", None, specimen(cx).child(probe("popover", panel)).child(readout(gallery, cx)), cx))
+        .child(section("Usage", None, code("popover_at(\"task-menu\", at, Panel::popover().w(px(260.))\n    .child(MenuRow::new(\"open\", \"Open task\").icon(\"file-text\").on_click(..))\n    .child(menu_separator(cx))\n    .child(MenuRow::new(\"delete\", \"Delete task\").icon(\"trash\").danger()), |window, cx| close(..))\n// The trigger: if ui::press::reopens_click(\"task-menu\", event) { return; }", cx), cx))
+}
+
+pub fn scope(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let base = *crate::colors(cx);
+    let sepia = Colors {
+        background: hsla(36. / 360., 0.45, 0.88, 1.),
+        surface: hsla(36. / 360., 0.45, 0.92, 1.),
+        surface_sunken: hsla(36. / 360., 0.35, 0.84, 1.),
+        foreground: hsla(30. / 360., 0.3, 0.22, 1.),
+        muted_foreground: hsla(30. / 360., 0.18, 0.42, 1.),
+        border: hsla(30. / 360., 0.3, 0.22, 0.14),
+        input: hsla(30. / 360., 0.3, 0.22, 0.2),
+        hover: hsla(30. / 360., 0.3, 0.22, 0.07),
+        hover_foreground: hsla(30. / 360., 0.3, 0.18, 1.),
+        selected: hsla(25. / 360., 0.55, 0.45, 0.15),
+        selected_foreground: hsla(25. / 360., 0.55, 0.35, 1.),
+        accent: hsla(25. / 360., 0.55, 0.45, 1.),
+        primary: hsla(25. / 360., 0.55, 0.45, 1.),
+        primary_hover: hsla(25. / 360., 0.55, 0.4, 1.),
+        primary_foreground: hsla(36. / 360., 0.45, 0.95, 1.),
+        ring: hsla(25. / 360., 0.55, 0.45, 1.),
+        ..base
+    };
+    let sample = |id: &'static str, cx: &mut Context<Gallery>| {
+        let c = crate::colors(cx);
+        let _ = c;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .p(px(16.))
+            .w(px(300.))
+            .rounded(crate::tokens::radius::LG)
+            .border_1()
+            .child(div().text_style(Type::BodyStrong).child("Reader settings"))
+            .child(Segmented::new(SharedString::from(format!("{id}-seg"))).segments(["Narrow", "Medium", "Wide"]).selected(1).full_width().with_size(Size::Sm))
+            .child(Switch::new(SharedString::from(format!("{id}-sw"))).label("Justify text").checked(gallery.demo.switches[0]).trailing())
+            .child(div().flex().gap(px(8.)).child(Button::new(SharedString::from(format!("{id}-primary"))).label("Done").primary().small()).child(Button::new(SharedString::from(format!("{id}-ghost"))).label("Reset").ghost().small()))
+    };
+    let app = sample("scope-app", cx).border_color(base.border).bg(base.surface);
+    let scoped = crate::themed(sepia, sample("scope-sepia", cx).border_color(sepia.border).bg(sepia.surface).text_color(sepia.foreground));
+    page(cx)
+        .child(page_header("Theme scope", "A subtree drawn with its own colours, as CSS variables set on an element: an epub reader's Sepia or Night page, the dark media viewer. Every component inside reads the scope's colours; popovers it defers draw in the window's theme.", "ui::themed · Colors::media", cx))
+        .child(section("The same controls, two scopes", None, specimen(cx).child(div().flex().gap(px(16.)).child(app).child(probe("scoped", scoped))), cx))
+        .child(section("Usage", None, code("// The reader's controls take its page's colours.\nui::themed(self.colors.ui(*ui::colors(cx)), root)\n// A lightbox: graphite neutrals with the theme's accent.\nui::themed(ui::colors(cx).media(), viewer)", cx), cx))
+}

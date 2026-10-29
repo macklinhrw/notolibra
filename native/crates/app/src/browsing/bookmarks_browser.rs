@@ -18,17 +18,16 @@
 //!   bookmarks does; file times and icons are read off the UI thread.
 
 use super::BrowsingEvent;
-use super::ui::Pal;
-use crate::icons;
-use crate::tools::{ToolEvent, UI_FONT, count, patch};
+use crate::tools::{ToolEvent, count, patch};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
 use chrono::{Datelike as _, NaiveDate};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use std::time::{Duration, SystemTime};
+use ui::StyledExt as _;
 
 /// Bookmarks per page.
 pub const PAGE: usize = 50;
@@ -241,181 +240,90 @@ impl BookmarksBrowser {
         }
     }
 
-    fn render_row(&self, index: usize, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry_index = match &self.rows[index] {
-            Row::Day(day) => {
-                return div()
-                    .h(px(ROW_HEIGHT))
-                    .flex()
-                    .items_end()
-                    .px(px(12.))
-                    .pb(px(8.))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(pal.muted)
-                    .child(day.clone())
-                    .into_any_element();
-            }
+            Row::Day(day) => return div().h(px(ROW_HEIGHT)).flex().items_end().pb(px(6.)).child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.))).into_any_element(),
             Row::Entry(entry_index) => *entry_index,
         };
         let Entry { note, icon } = &self.entries[entry_index];
-        let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
-        let group: SharedString = format!("bookmarks-browser-row-{index}").into();
         let icon: AnyElement = match icon.and_then(super::icon_image) {
             Some(image) => img(image).size(px(16.)).flex_none().into_any_element(),
-            None => icons::icon("bookmark", 16., pal.muted).group_hover(group.clone(), move |s| s.text_color(hover_text)).into_any_element(),
+            None => ::ui::Icon::new("bookmark").into_any_element(),
         };
         let folder = note.folder().rsplit('/').next().unwrap_or_default().to_owned();
         let menu_note = note.clone();
         let entity = cx.entity().downgrade();
         div()
             .id(("bookmarks-browser-row", index))
-            .group(group.clone())
             .h(px(ROW_HEIGHT))
-            .w_full()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(12.))
-            .rounded(px(6.))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover).text_color(hover_text))
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                if let ClickEvent::Mouse(mouse) = event
-                    && mouse.down.button != MouseButton::Left
-                {
-                    return;
-                }
-                this.open(entry_index, cx);
-            }))
-            .child(icon)
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().child(note.title.clone()))
-                    .child(
-                        div()
-                            .mt(px(2.))
-                            .text_size(px(11.))
-                            .text_color(pal.muted)
-                            .group_hover(group.clone(), move |s| s.text_color(hover_text))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(browser_data::url::strip_prefix(&note.url).to_owned()),
-                    ),
+                ::ui::ListItem::new(("bookmarks-browser-item", index), note.title.clone())
+                    .prefix(icon)
+                    .description(browser_data::url::strip_prefix(&note.url).to_owned())
+                    .with_size(::ui::Size::Lg)
+                    .when(!folder.is_empty(), |item| item.trailing(::ui::Badge::new(folder).max_w(px(180.)).overflow_hidden()))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open(entry_index, cx))),
             )
-            .when(!folder.is_empty(), |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .max_w(px(180.))
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_size(px(12.))
-                        .text_color(pal.muted)
-                        .group_hover(group, move |s| s.text_color(hover_text))
-                        .child(folder),
-                )
-            })
             .context_menu(move |menu, _, _| {
                 let (open, open_note) = (entity.clone(), entity.clone());
                 let (n1, n2) = (menu_note.clone(), menu_note.clone());
-                menu.item(PopupMenuItem::new("Open page").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
+                menu.item(PopupMenuItem::new("Open page").icon(::ui::menu::icon("globe")).on_click(move |_, _, cx| {
                     let _ = open.update(cx, |this, cx| this.open(entry_index, cx));
                 }))
-                .item(PopupMenuItem::new("Open note").icon(icons::menu_icon("file-text")).on_click(move |_, _, cx| {
+                .item(PopupMenuItem::new("Open note").icon(::ui::menu::icon("file-text")).on_click(move |_, _, cx| {
                     let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n1.path.clone())));
                 }))
                 .separator()
-                .item(PopupMenuItem::new("Edit…").icon(icons::menu_icon("pencil")).on_click(move |_, window, cx| super::bookmarks_view::open_editor(n2.clone(), window, cx)))
+                .item(PopupMenuItem::new("Edit…").icon(::ui::menu::icon("pencil")).on_click(move |_, window, cx| super::bookmarks_view::open_editor(n2.clone(), window, cx)))
             })
             .into_any_element()
     }
 
     /// Newer and Older, with where the page is.
-    fn render_pager(&self, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_pager(&self, cx: &mut Context<Self>) -> AnyElement {
         let total = self.entries.len();
         let last = pages(total) - 1;
         let start = self.page * PAGE;
         let end = (start + PAGE).min(total);
-        let button = |id: &'static str, label: &'static str, enabled: bool, cx: &mut Context<Self>| {
-            let (hover, hover_text) = (pal.hover, pal.hover_text);
-            div()
-                .id(id)
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(pal.control_border)
-                .text_size(px(12.))
-                .whitespace_nowrap()
-                .when(!enabled, |b| b.opacity(0.4))
-                .when(enabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover).text_color(hover_text)))
-                .child(label)
-                .on_click(cx.listener(move |this, _, window, cx| match (enabled, id) {
-                    (true, "bookmarks-newer") => this.newer(&NewerPage, window, cx),
-                    (true, _) => this.older(&OlderPage, window, cx),
-                    _ => {}
-                }))
-        };
+        let label = if total == 0 { String::new() } else { format!("{}–{} of {} · page {} of {}", count(start + 1), count(end), count(total), count(self.page + 1), count(last + 1)) };
+        let border = ::ui::colors(cx).border;
         div()
             .flex_none()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
             .px(px(28.))
             .py(px(12.))
             .border_t_1()
-            .border_color(pal.border)
-            .child(button("bookmarks-newer", "‹ Newer", self.page > 0, cx))
-            .child(div().text_size(px(12.)).text_color(pal.muted).child(if total == 0 {
-                String::new()
-            } else {
-                format!("{}–{} of {} · page {} of {}", count(start + 1), count(end), count(total), count(self.page + 1), count(last + 1))
-            }))
-            .child(button("bookmarks-older", "Older ›", self.page < last, cx))
+            .border_color(border)
+            .child(
+                ::ui::Pager::new("bookmarks-pager")
+                    .previous("Newer")
+                    .next("Older")
+                    .page(self.page, last + 1)
+                    .label(label)
+                    .on_previous(cx.listener(|this, _: &ClickEvent, window, cx| this.newer(&NewerPage, window, cx)))
+                    .on_next(cx.listener(|this, _: &ClickEvent, window, cx| this.older(&OlderPage, window, cx))),
+            )
             .into_any_element()
     }
 }
 
 impl Render for BookmarksBrowser {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let header = div()
-            .pt(px(28.))
-            .px(px(28.))
-            .pb(px(12.))
-            .child(div().text_size(px(24.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("Bookmarks Browser"))
-            .child(div().mt(px(4.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child("Your bookmarks, newest first."));
+        let c = *::ui::colors(cx);
+        let header = div().pt(px(28.)).px(px(28.)).pb(px(12.)).child(::ui::SectionHeader::new("Bookmarks Browser").page().description("Your bookmarks, newest first."));
         let list: AnyElement = if self.entries.is_empty() {
-            div()
-                .m_auto()
-                .px(px(24.))
-                .py(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(pal.muted)
-                .when(self.loaded, |d| {
-                    d.child(div().mb(px(8.)).text_color(pal.text).child("No bookmarks yet."))
-                        .child(div().text_size(px(11.)).child("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages."))
-                })
-                .into_any_element()
+            if self.loaded {
+                ::ui::EmptyState::new("No bookmarks yet").icon("bookmark").description("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages.").size_full().into_any_element()
+            } else {
+                div().size_full().flex().items_center().justify_center().child(::ui::Spinner::new("bookmarks-loading")).into_any_element()
+            }
         } else {
             let entity = cx.entity();
-            uniform_list("bookmarks-browser-rows", self.rows.len(), move |range, _, cx| {
-                entity.update(cx, |this, cx| {
-                    let pal = Pal::new(cx);
-                    range.map(|index| this.render_row(index, &pal, cx)).collect::<Vec<_>>()
-                })
-            })
-            .track_scroll(&self.scroll)
-            .size_full()
-            .into_any_element()
+            uniform_list("bookmarks-browser-rows", self.rows.len(), move |range, _, cx| entity.update(cx, |this, cx| range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()))
+                .track_scroll(&self.scroll)
+                .size_full()
+                .into_any_element()
         };
         div()
             .id("bookmarks-browser-pane")
@@ -427,14 +335,13 @@ impl Render for BookmarksBrowser {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.4))
+            .bg(c.document)
+            .text_color(c.foreground)
+            .font_family(::ui::FONT)
+            .text_style(::ui::Type::Body)
             .child(header)
             .child(div().flex_1().min_h_0().px(px(16.)).pr(px(15.)).child(list))
-            .when(!self.entries.is_empty(), |pane| pane.child(self.render_pager(&pal, cx)))
+            .when(!self.entries.is_empty(), |pane| pane.child(self.render_pager(cx)))
     }
 }
 

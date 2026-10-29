@@ -19,8 +19,6 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::*;
 
 /// `svg` in src/styles.css: the default (ribbon, explorer toolbar and rows,
@@ -84,23 +82,6 @@ pub fn filled_path(name: &str) -> SharedString {
 
 const FILLED: &str = "filled-icons/";
 
-/// The Lucide icon `name` at `size` px.
-pub fn icon(name: &str, size: f32, color: impl Into<Hsla>) -> Svg {
-    svg().path(path(name)).size(px(size)).flex_none().text_color(color.into())
-}
-
-/// The Lucide icon `name` for a menu row or a `Button` (sized by them).
-pub fn menu_icon(name: &str) -> Icon {
-    Icon::empty().path(path(name))
-}
-
-/// A ghost icon button: a `size` px square holding the icon `name` at `icon`
-/// px, drawn in `color` (`.icon-button`'s `--muted`; the ghost style's hover
-/// colour still applies) rather than the ghost style's text colour.
-pub fn button(id: impl Into<ElementId>, name: &str, icon: f32, size: f32, color: impl Into<Hsla>) -> Button {
-    Button::new(id).ghost().with_size(px(size)).text_color(color.into()).icon(menu_icon(name)).icon_size(px(icon))
-}
-
 /// The app's assets: gpui-kit's (the whole Lucide set under `icons/`), with
 /// Lucide's stroke at the Electron app's 1.7.
 pub struct Assets;
@@ -159,5 +140,42 @@ mod tests {
         for name in names {
             assert!(Assets.load(&super::path(name)).unwrap().is_some(), "no Lucide icon named {name:?}");
         }
+    }
+
+    /// Every icon named by a literal in the app's and the design system's
+    /// source (`Icon::new("…")`, `.icon("…")`, `leading_icon("…")`, …) exists.
+    #[test]
+    fn named_icons_exist() {
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&root.join("src"), &mut files);
+        sources(&root.join("../ui/src"), &mut files);
+        let calls = ["Icon::new(\"", "Icon::filled(\"", ".icon(\"", "icon_only(\"", "leading_icon(\"", "trailing_icon(\"", "IconTile::new(\""];
+        let mut missing = Vec::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            for call in calls {
+                for (at, _) in text.match_indices(call) {
+                    let rest = &text[at + call.len()..];
+                    let Some(end) = rest.find('"') else { continue };
+                    let name = &rest[..end];
+                    let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                    if valid && Assets.load(&super::path(name)).ok().flatten().is_none() {
+                        missing.push(format!("{name} ({})", file.display()));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no Lucide icon named: {missing:?}");
     }
 }

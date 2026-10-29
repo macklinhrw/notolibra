@@ -113,12 +113,15 @@ impl RenderOnce for MenuItemElement {
                 // Not `group_hover` on the item's own group: GPUI styles an
                 // element before registering its group, and that fallback keeps
                 // the pointer's item lit after a key moves the highlight away.
+                // Notolibra patch: the app's floating row colours
+                // (`floating::row_hover`), not the theme's accent, which can
+                // sit darker than the menu's fill.
                 this.hover(|this| {
-                    this.bg(cx.theme().tokens.accent)
+                    this.bg(crate::floating::row_hover(cx))
                         .text_color(cx.theme().accent_foreground)
                 })
                 .when(self.selected, |this| {
-                    this.bg(cx.theme().tokens.accent)
+                    this.bg(crate::floating::row_hover(cx))
                         .text_color(cx.theme().accent_foreground)
                 })
                 .when_some(self.on_click, |this, on_click| {

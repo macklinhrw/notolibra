@@ -25,10 +25,7 @@ mod start;
 pub use editor::{CodeEditor, Command, EditorEvent};
 
 use document::{CodeDocument, DocumentEvent};
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
 use std::path::PathBuf;
 
 /// The code and terminal font. Both Electron applets ask for `'SF Mono',
@@ -168,7 +165,7 @@ impl CodePane {
     }
 
     fn status_bar(&self, editor: &Entity<CodeEditor>, document: &Entity<CodeDocument>, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx).clone();
+        let c = *::ui::colors(cx);
         let (line, column, selected) = editor.read(cx).position();
         let document = document.read(cx);
         let plural = |count: usize, word: &str| format!("{count} {word}{}", if count == 1 { "" } else { "s" });
@@ -183,9 +180,9 @@ impl CodePane {
             .h(px(24.))
             .px(px(12.))
             .border_t_1()
-            .border_color(c[Var::Border])
-            .bg(c[Var::Sidebar])
-            .text_color(c[Var::Muted])
+            .border_color(c.border)
+            .bg(c.surface_sunken)
+            .text_color(c.muted_foreground)
             .text_size(px(11.5))
             .whitespace_nowrap()
             .overflow_hidden()
@@ -193,7 +190,7 @@ impl CodePane {
             .child(format!("{}: {}", if document.indent.tabs { "Tabs" } else { "Spaces" }, document.indent.size))
             .child(document.language.name);
         if errors > 0 || warnings > 0 {
-            bar = bar.child(div().text_color(c[Var::Danger]).child(format!("{}, {}", plural(errors, "error"), plural(warnings, "warning"))));
+            bar = bar.child(div().text_color(c.danger).child(format!("{}, {}", plural(errors, "error"), plural(warnings, "warning"))));
         }
         if server.status != code_lsp::Status::None {
             let name = server.server.clone().unwrap_or_else(|| "Language server".into());
@@ -204,15 +201,15 @@ impl CodePane {
                 _ => "",
             };
             let trouble = matches!(server.status, code_lsp::Status::Missing | code_lsp::Status::Failed);
-            let hover = c[Var::Text];
+            let hover = c.foreground;
             let message = server.message.clone();
             bar = bar.child(
                 div()
                     .id("code-server")
                     .cursor_pointer()
-                    .text_color(if trouble { c[Var::Warning] } else { c[Var::Muted] })
+                    .text_color(if trouble { c.warning } else { c.muted_foreground })
                     .hover(move |s| s.text_color(hover))
-                    .when_some(message, |d, message| d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(message.clone()).build(window, cx)))
+                    .when_some(message, |d, message| d.tooltip(move |window, cx| ::ui::Tip::new(message.clone()).build(window, cx)))
                     .child(format!("{name}{suffix}"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
             );
@@ -221,29 +218,14 @@ impl CodePane {
     }
 
     /// `.conflict-banner`: the file changed on disk under unsaved edits.
-    fn conflict_banner(&self, document: &Entity<CodeDocument>, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx).clone();
+    fn conflict_banner(&self, document: &Entity<CodeDocument>, _: &mut Context<Self>) -> impl IntoElement {
         let (keep_disk, keep_mine) = (document.clone(), document.clone());
-        let button = |id: &'static str, label: &'static str| {
-            Button::new(id).label(label).small().outline().border_color(c[Var::WarningBorder]).text_size(px(11.))
-        };
-        div()
-            .mx(px(10.))
-            .mt(px(8.))
+        let actions = div()
             .flex()
-            .flex_wrap()
-            .gap(px(10.))
-            .items_center()
-            .px(px(18.))
-            .py(px(12.))
-            .bg(c[Var::WarningSurface])
-            .text_color(c[Var::Warning])
-            .border_t_1()
-            .border_color(c[Var::WarningBorder])
-            .text_size(px(12.))
-            .child(div().child(div().font_weight(FontWeight::SEMIBOLD).child("This file changed on disk.")).child(div().mt(px(3.)).child("Your edits haven’t been saved over it.")))
-            .child(button("code-load-disk", "Load disk version").on_click(move |_, _, cx| keep_disk.update(cx, |d, cx| d.resolve_conflict(false, cx))))
-            .child(button("code-keep-mine", "Keep my edits").on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.resolve_conflict(true, cx))))
+            .gap(px(8.))
+            .child(::ui::Button::new("code-load-disk").label("Load disk version").outline().xsmall().on_click(move |_, _, cx| keep_disk.update(cx, |d, cx| d.resolve_conflict(false, cx))))
+            .child(::ui::Button::new("code-keep-mine").label("Keep my edits").outline().xsmall().on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.resolve_conflict(true, cx))));
+        div().mx(px(10.)).mt(px(8.)).child(::ui::Callout::new("Your edits haven’t been saved over it.").title("This file changed on disk.").tone(::ui::Tone::Warning).action(actions))
     }
 }
 
@@ -255,7 +237,7 @@ impl Focusable for CodePane {
 
 impl Render for CodePane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx).clone();
+        let c = *::ui::colors(cx);
         let bounds = self.bounds.clone();
         let root = div()
             .relative()
@@ -263,8 +245,8 @@ impl Render for CodePane {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(c[Var::NoteSurface])
-            .text_color(c[Var::NoteText])
+            .bg(c.document)
+            .text_color(c.document_foreground)
             .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         match &self.content {
             Content::Start(start) => root.child(start.clone()).into_any_element(),
@@ -279,8 +261,8 @@ impl Render for CodePane {
                         .justify_center()
                         .gap(px(10.))
                         .p(px(24.))
-                        .text_color(c[Var::Muted])
-                        .child(crate::icons::icon("code-xml", crate::icons::DEFAULT, c[Var::Muted]))
+                        .text_color(c.muted_foreground)
+                        .child(::ui::Icon::new("code-xml").color(c.muted_foreground))
                         .child(format!("Couldn’t open {name}."))
                         .child(div().text_size(px(11.)).max_w(px(320.)).text_center().child(error.clone())),
                 )

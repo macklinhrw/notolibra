@@ -4,12 +4,8 @@
 //! the code files in that folder, then those elsewhere in the vault.
 
 use super::CodePaneEvent;
-use crate::icons;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::*;
 use std::path::PathBuf;
 
 impl EventEmitter<CodePaneEvent> for CodeStart {}
@@ -108,20 +104,20 @@ impl CodeStart {
 }
 
 impl Render for CodeStart {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx).clone();
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *::ui::colors(cx);
         let family = SharedString::from(crate::code::MONO);
         let folder = Self::folder(cx);
         let creatable: Vec<&'static code_model::CodeLanguage> = code_model::CODE_LANGUAGES.iter().filter(|l| l.creatable).collect();
         let language_name = code_model::language(self.language).name;
         let empty = self.name.read(cx).value().trim().is_empty();
-        let entity = cx.entity();
+        let _entity = cx.entity();
         let open = |file: &String, cx: &mut Context<Self>| {
             let path = file.clone();
             let name = file.rsplit('/').next().unwrap_or(file).to_owned();
             let parent = file.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
             let language = code_model::language_of(file).map(|l| l.name).unwrap_or("");
-            let hover = c[Var::ListHover];
+            let hover = c.list_hover;
             div()
                 .id(SharedString::from(format!("code-file-{file}")))
                 .flex()
@@ -133,9 +129,10 @@ impl Render for CodeStart {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .child(div().font_family(family.clone()).text_size(px(12.5)).child(name))
-                .child(div().text_color(c[Var::NoteMuted]).text_size(px(12.)).overflow_hidden().text_ellipsis().child(parent))
-                .child(div().ml_auto().text_color(c[Var::NoteMuted]).text_size(px(11.)).child(language))
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(family.clone()).text_size(px(12.5)).child(name))
+                // The folder gives way first (basis 0), then the name.
+                .child(div().flex_1().min_w_0().text_color(c.document_muted).text_size(px(12.)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(parent))
+                .child(div().ml_auto().flex_none().text_color(c.document_muted).text_size(px(11.)).child(language))
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: None })))
         };
         let prefix = format!("{folder}/");
@@ -149,17 +146,17 @@ impl Render for CodeStart {
                 .mb(px(8.))
                 .text_size(px(13.))
                 .font_weight(FontWeight::BOLD)
-                .text_color(c[Var::NoteMuted])
-                .children(icon.map(|icon| icons::icon(icon, 14., c[Var::NoteMuted])))
+                .text_color(c.document_muted)
+                .children(icon.map(|icon| ::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(c.document_muted)))
                 .child(text)
         };
-        let label = |text: &'static str| div().text_size(px(12.)).text_color(c[Var::NoteMuted]).child(text);
+        let _label = |text: &'static str| div().text_size(px(12.)).text_color(c.document_muted).child(text);
         let mut page = div()
             .id("code-start")
             .size_full()
             .overflow_y_scroll()
-            .bg(c[Var::NoteSurface])
-            .text_color(c[Var::NoteText])
+            .bg(c.document)
+            .text_color(c.document_foreground)
             .text_size(px(13.))
             .line_height(px(19.5))
             .flex()
@@ -174,7 +171,7 @@ impl Render for CodeStart {
                 .gap(px(14.))
                 .items_center()
                 .mb(px(24.))
-                .child(icons::icon("code-xml", 28., c[Var::Accent]))
+                .child(::ui::Icon::new("code-xml").size_px(px(28.)).color(c.accent))
                 .child(
                     div()
                         .child(div().text_size(px(20.)).line_height(px(30.)).font_weight(FontWeight::BOLD).child("Code"))
@@ -183,13 +180,13 @@ impl Render for CodeStart {
                                 .mt(px(2.))
                                 .flex()
                                 .flex_wrap()
-                                .text_color(c[Var::NoteMuted])
+                                .text_color(c.document_muted)
                                 .child("Files are ordinary vault files. New ones go in\u{a0}")
                                 .child(
                                     div()
                                         .id("code-folder-link")
                                         .cursor_pointer()
-                                        .text_color(c[Var::NoteMuted])
+                                        .text_color(c.document_muted)
                                         .child(if folder.is_empty() { "the vault root".to_owned() } else { folder.clone() })
                                         .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
                                 )
@@ -197,80 +194,29 @@ impl Render for CodeStart {
                         ),
                 ),
         );
-        // The app's `input` (window background, 6 px corners, 9 × 11 padding)
-        // with `:focus-visible`'s 2 px accent outline 2 px outside it.
-        let focused = self.name.read(cx).focus_handle(cx).is_focused(window);
-        let name_field = div()
-            .relative()
-            .flex()
-            .items_center()
-            .h(px(38.))
-            .bg(c[Var::Window])
-            .border_1()
-            .border_color(c[Var::Border])
-            .rounded(px(6.))
-            .text_color(c[Var::Text])
-            .child(Input::new(&self.name).appearance(false).px(px(11.)).text_size(px(13.)))
-            .when(focused, |d| {
-                d.child(div().absolute().top(px(-5.)).bottom(px(-5.)).left(px(-5.)).right(px(-5.)).border_2().border_color(c[Var::Accent]).rounded(px(10.)))
-            });
-        let select = Button::new("code-new-language")
-            .ghost()
-            .h(px(38.))
-            .px(px(10.))
-            .bg(c[Var::Sidebar])
-            .border_1()
-            .border_color(c[Var::ControlBorder])
-            .rounded(px(8.))
-            .text_color(c[Var::Text])
-            .text_size(px(13.))
-            // Chromium's `<select>`: as wide as its longest option, the arrow at the end.
-            .w(px(102.))
-            .child(div().w_full().flex().justify_between().items_center().child(language_name).child(icons::icon("chevron-down", icons::NAV, c[Var::Text])))
-            .dropdown_menu(move |mut menu, _, _| {
-                for language in creatable.clone() {
-                    let entity = entity.clone();
-                    menu = menu.item(PopupMenuItem::new(language.name).checked(language.name == language_name).on_click(move |_, _, cx| {
-                        entity.update(cx, |this, cx| {
-                            this.language = language.id;
-                            cx.notify();
-                        });
-                    }));
-                }
-                menu
-            });
+        let name_field = ::ui::TextField::new(&self.name).xlarge();
+        let selected = creatable.iter().position(|l| l.name == language_name);
+        let names: Vec<&'static str> = creatable.iter().map(|l| l.name).collect();
+        let ids: Vec<_> = creatable.iter().map(|l| l.id).collect();
+        let select = ::ui::Select::new("code-new-language").options(names).selected(selected).xlarge().w(px(120.)).on_change(cx.listener(move |this, index: &usize, _, cx| {
+            this.language = ids[*index];
+            cx.notify();
+        }));
         column = column.child(
             div()
                 .flex()
                 .gap(px(10.))
                 .items_end()
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(label("File name")).child(name_field))
-                .child(div().flex().flex_col().gap(px(4.)).child(label("Language")).child(select))
-                .child(
-                    // `button.primary`, at half opacity while disabled.
-                    div()
-                        .id("code-create")
-                        .flex()
-                        .gap(px(6.))
-                        .items_center()
-                        .h(px(38.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .bg(c.button_background())
-                        .text_color(c[Var::AccentInk])
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .when(empty, |b| b.opacity(0.5))
-                        .when(!empty, |b| b.cursor_pointer().hover(|s| s.bg(c.button_hover())).on_click(cx.listener(|this, _, _, cx| this.create(cx))))
-                        .child(icons::icon("file-plus-corner", 15., c[Var::AccentInk]))
-                        .child("Create"),
-                ),
+                .child(::ui::Field::new("File name").control(name_field).flex_1().min_w_0())
+                .child(::ui::Field::new("Language").control(select))
+                .child(::ui::Button::new("code-create").label("Create").icon("file-plus-corner").primary().xlarge().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.create(cx)))),
         );
         if let Some(error) = &self.error {
-            column = column.child(div().mt(px(10.)).text_size(px(12.)).text_color(c[Var::Warning]).child(error.clone()));
+            column = column.child(::ui::Callout::new(error.clone()).tone(::ui::Tone::Warning).mt(px(10.)));
         }
         column = column.child(heading(Some("folder-open"), if folder.is_empty() { "Vault".into() } else { folder.clone() }));
         if inside.is_empty() {
-            column = column.child(div().text_color(c[Var::NoteMuted]).child("No code files here yet."));
+            column = column.child(div().text_color(c.document_muted).child("No code files here yet."));
         } else {
             for file in &inside {
                 column = column.child(open(file, cx));
@@ -282,7 +228,7 @@ impl Render for CodeStart {
                 column = column.child(open(file, cx));
             }
         }
-        let muted = c[Var::NoteMuted];
+        let muted = c.document_muted;
         column = column.child(
             div().mt(px(28.)).child(
                 div()
@@ -294,8 +240,8 @@ impl Render for CodeStart {
                     .py(px(7.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(c[Var::Hover]))
-                    .child(icons::icon("settings-2", 14., muted))
+                    .hover(move |s| s.bg(c.hover))
+                    .child(::ui::Icon::new("settings-2").size(::ui::IconSize::Sm).color(muted))
                     .child("Code settings and language servers")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
             ),

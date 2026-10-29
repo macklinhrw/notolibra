@@ -327,8 +327,8 @@ impl ArtboardView {
         };
         let items: Vec<std::sync::Arc<artboard::model::Item>> = self.board.read(cx).editor.store.all().iter().filter(|item| plan.include.contains(&item.id)).cloned().collect();
         let vault = self.location.vault.clone();
-        let background = canvas::rgba_from(crate::appearance::colors(cx)[note_model::palette::Var::NoteSurface]);
-        let card = canvas::rgba_from(crate::appearance::colors(cx)[note_model::palette::Var::Pane]);
+        let background = canvas::rgba_from(::ui::colors(cx).document);
+        let card = canvas::rgba_from(::ui::colors(cx).surface);
         let title = self.location.title();
         let task = cx.background_executor().spawn(async move { chrome::export::render(&items, &plan, &vault, background, card) });
         cx.spawn(async move |this, cx| {
@@ -451,9 +451,9 @@ impl Focusable for ArtboardView {
 
 impl Render for ArtboardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         if let Some(error) = self.error.clone() {
-            use note_model::palette::Var;
+            
             return div()
                 .size_full()
                 .flex()
@@ -461,8 +461,8 @@ impl Render for ArtboardView {
                 .items_start()
                 .gap(px(12.))
                 .p(px(32.))
-                .bg(colors[Var::NoteSurface])
-                .text_color(colors[Var::Text])
+                .bg(colors.document)
+                .text_color(colors.foreground)
                 .child(div().child(format!("This artboard couldn’t be opened. {error}")))
                 .child(
                     div()
@@ -471,7 +471,7 @@ impl Render for ArtboardView {
                         .py(px(7.))
                         .rounded(px(6.))
                         .border_1()
-                        .border_color(colors[Var::Border])
+                        .border_color(colors.border)
                         .cursor_pointer()
                         .child("Open Markdown source")
                         .on_click(cx.listener(|this, _, _, cx| this.show_source(cx))),

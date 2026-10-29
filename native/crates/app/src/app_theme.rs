@@ -1,10 +1,13 @@
 //! The interface palette: the current theme's roles (`crate::appearance`,
 //! from `src/styles.css` and `src/settings/themes.css`) applied to the
-//! gpui-component roles the shell, menus, dialogs and inputs use.
+//! design system's semantic colours (`ui::Colors`, docs/design-system.md)
+//! and to the gpui-component roles the menus and inputs still use.
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Hsla};
-use note_model::palette::Var;
+use note_model::palette::{ThemeId, Var};
+
+use crate::appearance::Colors;
 
 /// Selects gpui-component's dark mode (every theme is dark, `color-scheme:
 /// dark`) and applies the current colours; once, at startup. (Changing the
@@ -14,11 +17,95 @@ pub fn init(cx: &mut App) {
     apply(cx);
 }
 
-/// Sets gpui-component's colours from the current appearance; called by
-/// [`init`] and on every theme change.
+/// Applies the current appearance's colours; called by [`init`] and on
+/// every theme change.
 pub fn apply(cx: &mut App) {
-    // A copy, since gpui-component's theme is borrowed mutably below.
-    let k = crate::appearance::colors(cx).clone();
+    // A copy, since the themes are borrowed mutably below.
+    let colors = crate::appearance::colors(cx).clone();
+    let name = crate::appearance::settings(cx).theme.label();
+    apply_colors(&colors, name, cx);
+}
+
+/// Shows theme `ThemeId::ALL[index]` everywhere without saving it, or the
+/// saved one again (`None`): the Design system gallery's theme menu.
+pub fn preview(index: Option<usize>, cx: &mut App) {
+    match index.and_then(|i| ThemeId::ALL.get(i).copied()) {
+        Some(theme) => apply_colors(&Colors::new(theme), theme.label(), cx),
+        None => apply(cx),
+    }
+    cx.refresh_windows();
+}
+
+/// The themes the gallery can preview, in [`preview`]'s order.
+pub fn theme_names() -> Vec<gpui_kit::SharedString> {
+    ThemeId::ALL.iter().map(|theme| theme.label().into()).collect()
+}
+
+/// Theme `ThemeId::ALL[index]`'s name and design-system colours, without
+/// applying it (checks picture the ⌘K palette in each theme).
+pub fn theme_colors(index: usize) -> Option<(&'static str, ui::Colors)> {
+    let theme = ThemeId::ALL.get(index).copied()?;
+    Some((theme.label(), ui_colors(&Colors::new(theme))))
+}
+
+/// The design system's roles from the palette's (docs/design-system.md,
+/// Tokens → Colour).
+pub fn ui_colors(k: &Colors) -> ui::Colors {
+    ui::Colors {
+        background: k[Var::Window],
+        surface: k[Var::Pane],
+        surface_sunken: k[Var::Sidebar],
+        foreground: k[Var::Text],
+        muted_foreground: k[Var::Muted],
+        border: k[Var::Border],
+        input: k[Var::ControlBorder],
+        hover: k[Var::Hover],
+        hover_foreground: k[Var::HoverText],
+        list_hover: k[Var::ListHover],
+        list_hover_foreground: k[Var::ListHoverText],
+        accent: k[Var::Accent],
+        accent_soft: k[Var::AccentSoft],
+        accent_hover: k[Var::AccentHover],
+        accent_foreground: k[Var::AccentInk],
+        primary: k.button_background(),
+        primary_hover: k.button_hover(),
+        primary_foreground: k[Var::AccentInk],
+        selected: k[Var::ToolActiveSurface],
+        selected_foreground: k[Var::ToolActiveText],
+        ring: k[Var::Accent],
+        danger: k[Var::Danger],
+        success: k[Var::Green],
+        warning: k[Var::Warning],
+        selection: k[Var::Selection],
+        scrollbar: k[Var::Scrollbar],
+        link: k[Var::InterfaceLink],
+        link_hover: k[Var::LinkHover],
+        link_soft: k[Var::LinkSoft],
+        quiet_hover: k[Var::QuietHover],
+        tool_hover: k[Var::ToolHover],
+        tool_hover_foreground: k[Var::ToolHoverText],
+        tab_active: k[Var::TabActiveSurface],
+        tab_active_foreground: k[Var::TabActiveText],
+        tab_hover: k[Var::TabHoverSurface],
+        tab_hover_foreground: k[Var::TabHoverText],
+        drop_target: k[Var::DropFill],
+        // `--task-p3`: the one interface blue the themes don't set.
+        info: gpui_kit::rgb(0x6d9ef2).into(),
+        warning_surface: k[Var::WarningSurface],
+        warning_border: k[Var::WarningBorder],
+        selection_foreground: k.selection_text(),
+        document: k[Var::NoteSurface],
+        document_foreground: k[Var::NoteText],
+        document_muted: k[Var::NoteMuted],
+        document_secondary: k[Var::NoteSecondary],
+        document_code: k[Var::NoteCode],
+        document_link: k[Var::NoteLink],
+    }
+}
+
+fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
+    let ui_colors = ui_colors(k);
+    ui::set_theme(ui::Theme { name: name.to_owned().into(), colors: ui_colors }, cx);
     let theme = Theme::global_mut(cx);
     let c = &mut theme.colors;
     c.background = k[Var::Window];
@@ -28,7 +115,8 @@ pub fn apply(cx: &mut App) {
     c.input = k[Var::Border];
     c.muted = k[Var::Hover];
     c.muted_foreground = k[Var::Muted];
-    c.popover = k[Var::Pane];
+    // Menus, popovers and tooltips take every floating surface's fill.
+    c.popover = ui_colors.floating();
     c.popover_foreground = k[Var::Text];
     // Hovered menu rows (`button:hover`).
     c.accent = k[Var::Hover];
@@ -72,4 +160,6 @@ pub fn apply(cx: &mut App) {
     c.warning = k[Var::Warning];
     c.success = k[Var::Green];
     c.info = k[Var::Accent];
+    theme.tokens.popover = ui_colors.floating().into();
 }
+

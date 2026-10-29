@@ -3,15 +3,10 @@
 //! previous and all, the match case / regexp / by word options, replace and
 //! replace all, and ×. The editor owns the query and runs the commands.
 
-use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
-    input::{Escape as InputEscape, Input, InputEvent, InputState},
-    Sizable as _,
-};
+use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
 use gpui_kit::*;
 use editor_core::search::SearchQuery;
-use note_model::palette::Var;
+use ui::StyledExt as _;
 
 /// What the panel asks the editor to do.
 pub enum SearchPanelEvent {
@@ -118,21 +113,24 @@ impl SearchPanel {
 
 impl Render for SearchPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx);
+        let c = ::ui::colors(cx);
         let entity = cx.entity();
-        let button = |id: &'static str, label: &'static str, event: fn() -> SearchPanelEvent| {
+        let send = |id: &'static str, event: fn() -> SearchPanelEvent| {
             let entity = entity.clone();
-            Button::new(id).label(label).small().outline().on_click(move |_, _, cx| entity.update(cx, |_, cx| cx.emit(event())))
+            ::ui::Button::new(id).on_click(move |_, _, cx| entity.update(cx, |_, cx| cx.emit(event())))
         };
-        let option = |id: &'static str, label: &'static str, checked: bool, field: fn(&mut SearchQuery) -> &mut bool| {
+        // Match case, regexp and whole word, as toggles inside the find field.
+        let option = |id: &'static str, glyph: &'static str, tip: &'static str, on: bool, field: fn(&mut SearchQuery) -> &mut bool| {
             let entity = entity.clone();
-            Checkbox::new(id)
-                .label(label)
-                .checked(checked)
-                .small()
-                .on_click(move |_, _, cx| entity.update(cx, |panel, cx| panel.toggle(field, cx)))
+            ::ui::Button::new(id).label(glyph).quiet().xsmall().selected(on).tab_stop(false).tooltip(tip).on_click(move |_, _, cx| entity.update(cx, |panel, cx| panel.toggle(field, cx)))
         };
-        let row = || div().flex().flex_wrap().items_center().gap(px(6.));
+        let options = div()
+            .flex()
+            .gap(px(1.))
+            .child(option("search-case", "Aa", "Match case", self.query.case_sensitive, |q| &mut q.case_sensitive))
+            .child(option("search-word", "ab", "Whole word", self.query.whole_word, |q| &mut q.whole_word))
+            .child(option("search-re", ".*", "Regular expression", self.query.regexp, |q| &mut q.regexp));
+        let row = || div().flex().items_center().gap(px(4.));
         div()
             .id("search-panel")
             .key_context("SearchPanel")
@@ -142,41 +140,31 @@ impl Render for SearchPanel {
             .on_action(cx.listener(|_, _: &InputEscape, _, cx| cx.emit(SearchPanelEvent::Close)))
             .relative()
             .w_full()
-            // `.cm-panels`: the pane surface, muted text, a top border.
-            .bg(c[Var::Pane])
-            .text_color(c[Var::Muted])
+            // `.cm-panels`: the pane surface, a top border.
+            .bg(c.surface)
+            .text_color(c.muted_foreground)
             .border_t_1()
-            .border_color(c[Var::Border])
+            .border_color(c.border)
             .px(px(6.))
-            .pt(px(2.))
-            .pb(px(4.))
-            .text_size(px(12.))
+            .pt(px(4.))
+            .pb(px(6.))
+            .font_ui()
+            .text_style(::ui::Type::Small)
             .child(
                 row()
-                    .child(div().w(px(220.)).child(Input::new(&self.search).small()))
-                    .child(button("search-next", "next", || SearchPanelEvent::Next))
-                    .child(button("search-prev", "previous", || SearchPanelEvent::Previous))
-                    .child(button("search-all", "all", || SearchPanelEvent::SelectAll))
-                    .child(option("search-case", "match case", self.query.case_sensitive, |q| &mut q.case_sensitive))
-                    .child(option("search-re", "regexp", self.query.regexp, |q| &mut q.regexp))
-                    .child(option("search-word", "by word", self.query.whole_word, |q| &mut q.whole_word)),
+                    .child(::ui::TextField::new(&self.search).leading_icon("search").trailing(options).small().w(px(300.)))
+                    .child(send("search-prev", || SearchPanelEvent::Previous).icon("arrow-up").quiet().small().tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")))
+                    .child(send("search-next", || SearchPanelEvent::Next).icon("arrow-down").quiet().small().tooltip_with(::ui::Tip::new("Next match").shortcut("↵")))
+                    .child(send("search-all", || SearchPanelEvent::SelectAll).label("Select all").ghost().small())
+                    .child(div().flex_1())
+                    .child(send("search-close", || SearchPanelEvent::Close).icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))),
             )
             .child(
                 row()
-                    .mt(px(2.))
-                    .child(div().w(px(220.)).child(Input::new(&self.replace).small()))
-                    .child(button("search-replace", "replace", || SearchPanelEvent::ReplaceNext))
-                    .child(button("search-replace-all", "replace all", || SearchPanelEvent::ReplaceAll)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(0.))
-                    .right(px(4.))
-                    .child(Button::new("search-close").label("×").ghost().small().on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |_, cx| cx.emit(SearchPanelEvent::Close))
-                    })),
+                    .mt(px(4.))
+                    .child(::ui::TextField::new(&self.replace).leading_icon("replace").small().w(px(300.)))
+                    .child(send("search-replace", || SearchPanelEvent::ReplaceNext).label("Replace").outline().small())
+                    .child(send("search-replace-all", || SearchPanelEvent::ReplaceAll).label("Replace all").outline().small()),
             )
     }
 }

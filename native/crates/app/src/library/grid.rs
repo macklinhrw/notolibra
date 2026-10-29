@@ -17,7 +17,7 @@
 use super::{LibraryModel, LibraryView, ModelEvent};
 use crate::images::thumbs::{Thumb, service};
 use crate::images::GpuTextures;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use ::ui::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use library::controller::{SelectMode, ViewPatch};
@@ -562,7 +562,7 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
         let c = &model.read(cx).controller;
         (c.view.selection.clone(), c.readonly, c.view.scope.clone())
     };
-    let row = |label: &'static str, icon: &'static str| PopupMenuItem::new(label).icon(crate::icons::menu_icon(icon));
+    let row = |label: &'static str, icon: &'static str| PopupMenuItem::new(label).icon(::ui::menu::icon(icon));
     if ids.is_empty() {
         let (m1, m2, m3) = (model.clone(), view.clone(), model.clone());
         let mut menu = menu;
@@ -617,7 +617,7 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
     }
     if !readonly && !trashed {
         let (m1, ids1) = (model.clone(), ids.clone());
-        menu = menu.separator().submenu_with_icon(Some(crate::icons::menu_icon("folder-input")), "Add to folder", window, cx, move |menu, _, _| {
+        menu = menu.separator().submenu_with_icon(Some(::ui::menu::icon("folder-input")), "Add to folder", window, cx, move |menu, _, _| {
             if folders.is_empty() {
                 return menu.label("No folders yet");
             }
@@ -631,7 +631,7 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
             menu = menu.item(row("Remove from this folder", "minus").on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.unfile(&ids, &id)))));
         }
         let (m2, ids2) = (model.clone(), ids.clone());
-        menu = menu.submenu_with_icon(Some(crate::icons::menu_icon("star")), "Rating", window, cx, move |menu, _, _| {
+        menu = menu.submenu_with_icon(Some(::ui::menu::icon("star")), "Rating", window, cx, move |menu, _, _| {
             [5u8, 4, 3, 2, 1, 0].into_iter().fold(menu, |menu, rating| {
                 let (m, ids) = (m2.clone(), ids2.clone());
                 let label = if rating > 0 { "★".repeat(rating as usize) } else { "No rating".into() };
@@ -667,7 +667,7 @@ impl Focusable for LibraryGrid {
 impl Render for LibraryGrid {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (model, view) = (self.model.clone(), self.view.clone());
-        let accent = crate::appearance::colors(cx)[Var::Accent];
+        let accent = ::ui::colors(cx).accent;
         // A press on a card can drag it (and the selection it is in) out of the
         // library; which cards is read when the drag starts. Presses elsewhere
         // never reach this (`mouse_down`).
@@ -759,7 +759,7 @@ impl Element for GridElement {
         let Some(grid) = self.grid.upgrade() else { return };
         let started = Instant::now();
         GpuTextures::global(cx).collect(window);
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let more = window.with_content_mask(Some(ContentMask { bounds }), |window| grid.update(cx, |grid, cx| paint_grid(grid, bounds, &colors, window, cx)));
         service().tick();
         if more {
@@ -851,7 +851,7 @@ fn paint_thumb(texture: &crate::images::Texture, size: (u32, u32), rect: Bounds<
 
 /// Draws the visible cards, the band, the scrollbar and the magnifier;
 /// returns whether another frame is needed (thumbnails still uploading).
-fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::appearance::Colors, window: &mut Window, cx: &mut App) -> bool {
+fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Colors, window: &mut Window, cx: &mut App) -> bool {
     let (layout_kind, readonly, selection, filtered, library_empty) = {
         let c = &grid.model.read(cx).controller;
         (c.view.layout, c.readonly, c.view.selection.clone(), !c.view.search.is_empty() || c.view.filters.active() > 0, c.data.items.is_empty())
@@ -864,10 +864,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
     let origin = (f64::from(bounds.origin.x) + INSET, f64::from(bounds.origin.y) + INSET + if list { 30. } else { 0. } - grid.scroll);
     let height = f64::from(bounds.size.height);
     let mut more = false;
-    let thumb_bg = colors[Var::Text].opacity(0.05);
+    let thumb_bg = colors.foreground.opacity(0.05);
     if grid.items.is_empty() {
         let note = empty_note(library_empty, readonly, filtered).unwrap_or_default();
-        let line = fitted(note, 13., FontWeight::NORMAL, colors[Var::Muted], f32::from(bounds.size.width) - 48., window);
+        let line = fitted(note, 13., FontWeight::NORMAL, colors.muted_foreground, f32::from(bounds.size.width) - 48., window);
         let at = point(bounds.origin.x + (bounds.size.width - line.width) / 2., bounds.origin.y + bounds.size.height * 0.15);
         let _ = line.paint(at, px(18.), TextAlign::Left, None, window, cx);
         return false;
@@ -875,10 +875,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
     if list {
         // The sticky header row.
         let header = Bounds { origin: point(bounds.origin.x, bounds.origin.y), size: gpui_kit::size(bounds.size.width, px(28. + INSET as f32)) };
-        window.paint_quad(fill(header, colors[Var::NoteSurface]));
+        window.paint_quad(fill(header, colors.document));
         let mut x = bounds.origin.x + px(INSET as f32 + 8. + 44. + 10.);
         for (label, width) in [("Name", 0.), ("Type", 60.), ("Dimensions", 110.), ("Size", 80.), ("Rating", 70.), ("Added", 100.)] {
-            let line = text_line(label, 11., FontWeight::NORMAL, colors[Var::Muted], window);
+            let line = text_line(label, 11., FontWeight::NORMAL, colors.muted_foreground, window);
             let _ = line.paint(point(x, bounds.origin.y + px(INSET as f32 + 7.)), px(14.), TextAlign::Left, None, window, cx);
             x += if width == 0. { px(((f64::from(bounds.size.width) - INSET * 2. - 8. * 2. - 44. - 440. - 60.) as f32).max(80.)) } else { px(width + 10.) };
         }
@@ -898,16 +898,16 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
         if list {
             let row = Bounds { origin: crate::images::pt(x, y), size: gpui_kit::size(px(tile.w as f32), px(tile.h as f32)) };
             if is_selected {
-                window.paint_quad(quad(row, px(6.), colors[Var::Accent].opacity(0.22), px(0.), transparent_black(), BorderStyle::Solid));
+                window.paint_quad(quad(row, px(6.), colors.accent.opacity(0.22), px(0.), transparent_black(), BorderStyle::Solid));
             } else if hover == Some(tile.index) {
-                window.paint_quad(quad(row, px(6.), colors[Var::Hover], px(0.), transparent_black(), BorderStyle::Solid));
+                window.paint_quad(quad(row, px(6.), colors.hover, px(0.), transparent_black(), BorderStyle::Solid));
             }
             let thumb = Bounds { origin: crate::images::pt(x + 8. + 4., y + (tile.h - 36.) / 2.), size: gpui_kit::size(px(36.), px(36.)) };
-            window.paint_quad(quad(thumb, px(4.), colors[Var::Hover], px(0.), transparent_black(), BorderStyle::Solid));
+            window.paint_quad(quad(thumb, px(4.), colors.hover, px(0.), transparent_black(), BorderStyle::Solid));
             if let Thumb::Ready { texture, size, exact } = service().get(&absolute, &item_path(&item.src), (64. * scale) as u32) {
                 more |= !paint_thumb(&texture, size, thumb, false, px(4.), grid.owner, window, cx) || !exact;
             }
-            let text = if is_selected { colors[Var::Text] } else { colors[Var::Muted] };
+            let text = if is_selected { colors.foreground } else { colors.muted_foreground };
             let dims = match (item.w, item.h, item.duration) {
                 (Some(w), Some(h), _) => format!("{w} × {h}"),
                 (_, _, Some(d)) => library::grid::format_duration(d),
@@ -915,7 +915,7 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
             };
             let name_width = ((tile.w - 8. * 2. - 44. - 440. - 60.) as f32).max(80.);
             let cells: [(String, f32, Hsla); 6] = [
-                (item.name.clone(), name_width, colors[Var::Text]),
+                (item.name.clone(), name_width, colors.foreground),
                 (item.ext.to_uppercase(), 60., text),
                 (dims, 110., text),
                 (library::grid::format_bytes(item.size), 80., text),
@@ -940,10 +940,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
             Thumb::Pending => more = true,
             Thumb::Failed => {
                 // `.library-missing`: a 26 px file-question icon over the kind, centred, 4 px apart.
-                let line = text_line(&if item.ext.is_empty() { "File".to_owned() } else { item.ext.to_uppercase() }, 11., FontWeight::NORMAL, colors[Var::Muted], window);
+                let line = text_line(&if item.ext.is_empty() { "File".to_owned() } else { item.ext.to_uppercase() }, 11., FontWeight::NORMAL, colors.muted_foreground, window);
                 let top = thumb.origin.y + (thumb.size.height - px(26. + 4. + 14.)) / 2.;
                 let icon = Bounds { origin: point(thumb.origin.x + (thumb.size.width - px(26.)) / 2., top), size: gpui_kit::size(px(26.), px(26.)) };
-                let _ = window.paint_svg(icon, crate::icons::path("file-question-mark"), None, TransformationMatrix::unit(), colors[Var::Muted], cx);
+                let _ = window.paint_svg(icon, crate::icons::path("file-question-mark"), None, TransformationMatrix::unit(), colors.muted_foreground, cx);
                 let at = point(thumb.origin.x + (thumb.size.width - line.width) / 2., top + px(30.));
                 let _ = line.paint(at, px(14.), TextAlign::Left, None, window, cx);
             }
@@ -977,7 +977,7 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
         }
         if is_selected {
             let ring = Bounds { origin: point(thumb.origin.x - px(2.5), thumb.origin.y - px(2.5)), size: gpui_kit::size(thumb.size.width + px(5.), thumb.size.height + px(5.)) };
-            window.paint_quad(quad(ring, px(8.5), transparent_black(), px(2.5), colors[Var::Accent], BorderStyle::Solid));
+            window.paint_quad(quad(ring, px(8.5), transparent_black(), px(2.5), colors.accent, BorderStyle::Solid));
         }
         // `.library-kind` and `.library-card-rating`.
         if kind != FileKind::Image {
@@ -994,14 +994,14 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
             let _ = line.paint(point(badge.origin.x + px(5.), badge.origin.y + px(1.)), px(12.), TextAlign::Left, None, window, cx);
         }
         if label_height > 0. {
-            let name_color = if is_selected { colors[Var::Text] } else { colors[Var::Muted] };
+            let name_color = if is_selected { colors.foreground } else { colors.muted_foreground };
             let name = fitted(&item.name, 12., FontWeight::NORMAL, name_color, tile.w as f32 - 4., window);
             let _ = name.paint(crate::images::pt(x + 2., y + tile.h + 4.), px(15.), TextAlign::Left, None, window, cx);
             let detail = match (item.w, item.h) {
                 (Some(w), Some(h)) => format!("{w} × {h}"),
                 _ => item.ext.to_uppercase(),
             };
-            let detail = fitted(&detail, 10., FontWeight::NORMAL, colors[Var::Muted].opacity(0.75), tile.w as f32 - 4., window);
+            let detail = fitted(&detail, 10., FontWeight::NORMAL, colors.muted_foreground.opacity(0.75), tile.w as f32 - 4., window);
             let _ = detail.paint(crate::images::pt(x + 2., y + tile.h + 19.), px(13.), TextAlign::Left, None, window, cx);
         }
     }
@@ -1009,7 +1009,7 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
         let (x0, x1) = (band.start.0.min(band.end.0), band.start.0.max(band.end.0));
         let (y0, y1) = (band.start.1.min(band.end.1), band.start.1.max(band.end.1));
         let rect = Bounds { origin: crate::images::pt(origin.0 + x0, origin.1 + y0), size: gpui_kit::size(px((x1 - x0) as f32), px((y1 - y0) as f32)) };
-        window.paint_quad(quad(rect, px(0.), colors[Var::Accent].opacity(0.12), px(1.), colors[Var::Accent], BorderStyle::Solid));
+        window.paint_quad(quad(rect, px(0.), colors.accent.opacity(0.12), px(1.), colors.accent, BorderStyle::Solid));
     }
     // A thin scrollbar while the content overflows.
     let content = grid.content_height();
@@ -1018,7 +1018,7 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
         let thumb_h = (track * height / content).max(24.);
         let top = 4. + (track - thumb_h) * grid.scroll / (content - height);
         let bar = Bounds { origin: crate::images::pt(f64::from(bounds.origin.x + bounds.size.width) - 9., f64::from(bounds.origin.y) + top), size: gpui_kit::size(px(6.), px(thumb_h as f32)) };
-        window.paint_quad(quad(bar, px(3.), colors[Var::Scrollbar], px(0.), transparent_black(), BorderStyle::Solid));
+        window.paint_quad(quad(bar, px(3.), colors.scrollbar, px(0.), transparent_black(), BorderStyle::Solid));
     }
     // Hold Z: the card under the pointer, magnified over the grid.
     if let Some(item) = magnify
@@ -1029,7 +1029,7 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &crate::ap
         let height_px = (width * th / tw).min(bounds.size.height - px(40.));
         let width = height_px * tw / th;
         let frame = Bounds { origin: point(bounds.origin.x + (bounds.size.width - width) / 2. - px(4.), bounds.origin.y + (bounds.size.height - height_px) / 2. - px(4.)), size: gpui_kit::size(width + px(8.), height_px + px(8.)) };
-        window.paint_quad(quad(frame, px(10.), colors[Var::Pane], px(0.), transparent_black(), BorderStyle::Solid));
+        window.paint_quad(quad(frame, px(10.), colors.surface, px(0.), transparent_black(), BorderStyle::Solid));
         let inner = Bounds { origin: point(frame.origin.x + px(4.), frame.origin.y + px(4.)), size: gpui_kit::size(width, height_px) };
         more |= !paint_thumb(&texture, size, inner, true, px(7.), grid.owner, window, cx);
     }

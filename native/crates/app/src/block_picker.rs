@@ -11,57 +11,18 @@
 //! reference.
 
 use crate::block_index::{self, Hit, LIMIT, Page, Snapshot};
-use gpui_kit::component::input::{Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline};
-use gpui_kit::component::{Sizable as _, Size};
-use crate::icons;
+use gpui_kit::component::input::{Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, OutdentInline};
+use ui::StyledExt as _;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::blocks::ReferenceKind;
-use note_model::palette::Var;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The palette roles the chooser uses (`crate::appearance`), read as each
-/// render starts.
-#[derive(Clone, Copy)]
-struct Pal {
-    /// `--pane`.
-    pane: Hsla,
-    /// `--border`.
-    border: Hsla,
-    /// `--text`.
-    text: Hsla,
-    /// `--muted`.
-    muted: Hsla,
-    /// `--accent`.
-    accent: Hsla,
-    /// `--accent-soft`.
-    accent_soft: Hsla,
-    /// `--note-surface`.
-    surface: Hsla,
-    /// `--hover` and `--hover-text` (the generic `button:hover`).
-    hover: Hsla,
-    hover_text: Hsla,
-}
+/// The key the panel reports its place under (`ui::modal_frame`).
+pub const FRAME: &str = "block-picker";
 
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = crate::appearance::colors(cx);
-        Pal {
-            pane: c[Var::Pane],
-            border: c[Var::Border],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            accent: c[Var::Accent],
-            accent_soft: c[Var::AccentSoft],
-            surface: c[Var::NoteSurface],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
-        }
-    }
-}
 /// `.block-picker`'s `font: 14px/1.5 var(--font-interface, system-ui)`.
-const UI_FONT: &str = ".SystemUIFont";
 /// The results' and preview's height (`.block-picker-results`).
 const BODY_HEIGHT: f32 = 340.;
 /// The search's debounce.
@@ -111,14 +72,9 @@ pub enum PickerEvent {
 
 impl EventEmitter<PickerEvent> for BlockPicker {}
 
-/// Electron's modal dialogs' backdrop (`#0007`) and shadow (`0 18px 70px
-/// #0008`), the same in every theme: the block chooser and the ⌘K palette.
-pub(crate) const DIALOG_BACKDROP: u32 = 0x00000077;
-pub(crate) const DIALOG_SHADOW: u32 = 0x00000088;
-
 pub struct BlockPicker {
     /// The theme's roles at the last render.
-    pal: Pal,
+    pal: ::ui::Colors,
     kind: ReferenceKind,
     /// The open note, from the editor's text (`path` and the draft).
     live: Arc<Page>,
@@ -176,7 +132,7 @@ impl BlockPicker {
         })
         .detach();
         let mut picker = BlockPicker {
-            pal: Pal::new(cx),
+            pal: *::ui::colors(cx),
             kind,
             live,
             position,
@@ -351,9 +307,7 @@ impl BlockPicker {
     fn ring(&self, control: Control, radius: f32, window: &Window) -> Option<Div> {
         let pal = self.pal;
         // `button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`.
-        (self.keyboard && self.control == control && self.focus_handle.is_focused(window)).then(|| {
-            div().absolute().top(px(-4.)).left(px(-4.)).right(px(-4.)).bottom(px(-4.)).border_2().border_color(pal.accent).rounded(px(radius + 4.))
-        })
+        (self.keyboard && self.control == control && self.focus_handle.is_focused(window)).then(|| ::ui::focus::ring(px(radius), pal.ring))
     }
 
     fn render_result(&self, index: usize, hit: &Hit, query: &str, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -371,9 +325,9 @@ impl BlockPicker {
         let (text, mark) = highlighted(&block.text, query);
         let text = StyledText::new(text).with_highlights(mark.map(|range| {
             // `.block-picker mark { background: #b7a24438 }` in every theme.
-            (range, HighlightStyle { background_color: Some(rgba(0xb7a24438).into()), ..Default::default() })
+            (range, HighlightStyle { background_color: Some(pal.match_highlight()), ..Default::default() })
         }));
-        let small = |s: String| div().text_size(px(11.)).line_height(px(16.5)).opacity(0.6).truncate().max_w_full().child(s);
+        let small = |s: String| div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).truncate().max_w_full().child(s);
         div()
             .id(("block-result", index))
             .relative()
@@ -382,12 +336,11 @@ impl BlockPicker {
             .gap(px(3.))
             .w_full()
             .p(px(10.))
-            .rounded(px(4.))
+            .rounded(::ui::radius::MD)
             .cursor_pointer()
-            .when(index == self.selected, |row| row.bg(pal.accent_soft))
-            // The generic `button:hover` ties with `[aria-selected=true]` and
-            // comes later, so the row under the pointer shows `--hover`.
-            .hover(move |row| row.bg(pal.hover).text_color(pal.hover_text))
+            // The pointer selects (`onMouseEnter`), so the selected row is
+            // the hovered one.
+            .when(index == self.selected, |row| row.bg(pal.floating_selected()))
             // `onMouseEnter` selects.
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.selected != index {
@@ -409,14 +362,14 @@ impl BlockPicker {
 
     fn render_preview(&self) -> AnyElement {
         let pal = self.pal;
-        let note = |text: &'static str| div().my(px(12.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child(text);
+        let note = |text: &'static str| div().my(px(12.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(text);
         let Some(hit) = self.hits.get(self.selected) else {
             return note("Choose a passage to preview it.").into_any_element();
         };
         div()
             .flex()
             .flex_col()
-            .child(div().text_size(px(11.67)).line_height(px(17.5)).child(hit.title().to_owned()))
+            .child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(hit.title().to_owned()))
             .child(markdown_preview(&hit.block().text))
             .child(note(description(self.kind)))
             .into_any_element()
@@ -471,14 +424,14 @@ fn markdown_preview(text: &str) -> AnyElement {
         let element = if fenced {
             let lines: Vec<&str> = part.lines().collect();
             let code = lines.get(1..lines.len().saturating_sub(1).max(1)).map(|l| l.join("\n")).unwrap_or_default();
-            div().font_family("SF Mono").text_size(px(13.)).whitespace_normal().child(code)
+            div().font_family(::ui::MONO).text_style(::ui::Type::Body).whitespace_normal().child(code)
         } else {
             let joined: Vec<&str> = part.lines().map(str::trim).collect();
             div().child(joined.join(" "))
         };
         paragraphs.push(element.mb(px(12.)));
     }
-    div().py(px(10.)).text_size(px(14.)).line_height(px(22.4)).children(paragraphs).into_any_element()
+    div().py(px(10.)).text_style(::ui::Type::Large).children(paragraphs).into_any_element()
 }
 
 impl Focusable for BlockPicker {
@@ -490,17 +443,16 @@ impl Focusable for BlockPicker {
 impl Render for BlockPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The helpers below read these.
-        self.pal = Pal::new(cx);
+        self.pal = *::ui::colors(cx);
         let pal = self.pal;
         let viewport = window.viewport_size();
         let query = self.query(cx);
         let width = (viewport.width - px(48.)).min(px(880.)).max(px(0.));
         let inner = width - px(2.);
         let results_width = inner * (1.2 / 2.2);
-        // `BlockPicker.tsx` asks for 18px and 13px icons, but the `svg` rule
-        // draws all three at 16px.
-        let icon = |name: &str| icons::icon(name, icons::DEFAULT, pal.text);
-
+        // The picker keeps its own focus order (Tab walks Close, the field,
+        // the scopes and the results), so its buttons aren't tab stops and
+        // draw its ring.
         let header = div()
             .flex()
             .items_center()
@@ -508,76 +460,52 @@ impl Render for BlockPicker {
             .pt(px(14.))
             .px(px(18.))
             .pb(px(10.))
-            .child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child(title(self.kind)))
+            .child(div().text_style(::ui::Type::Title).font_weight(FontWeight::SEMIBOLD).child(title(self.kind)))
             .child(
-                div()
-                    .id("block-picker-close")
-                    .relative()
-                    .flex()
-                    .p(px(5.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.focus_control(Control::Close, false, window, cx);
-                    }))
-                    .on_click(cx.listener(|this, _, _, cx| this.finish(None, cx)))
-                    .child(icon("x"))
-                    .children(self.ring(Control::Close, 6., window)),
+                div().relative().child(
+                    ::ui::Button::new("block-picker-close")
+                        .icon("x")
+                        .quiet()
+                        .tab_stop(false)
+                        .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                        .on_click(cx.listener(|this, _, _, cx| this.finish(None, cx))),
+                )
+                .children(self.ring(Control::Close, 6., window)),
             );
 
         let search = div()
             .id("block-picker-search")
-            .flex()
-            .items_center()
-            .gap(px(10.))
             .mx(px(18.))
-            .px(px(12.))
-            .py(px(9.5))
-            .border_1()
-            .border_color(pal.accent)
-            .rounded(px(6.))
-            .bg(pal.surface)
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
                 this.focus_input(window, cx);
             }))
-            .child(icon("search"))
-            .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.input).appearance(false).with_size(Size::XSmall).w_full().px_0().py_0().text_size(px(14.)).line_height(px(21.)),
-                ),
-            );
+            .child(::ui::TextField::new(&self.input).leading_icon("search").xlarge());
 
-        let scopes = div().flex().gap(px(6.)).px(px(18.)).py(px(12.)).children(SCOPES.iter().enumerate().map(|(index, (scope, label))| {
-            let pressed = self.scope == *scope;
+        let scopes = div().flex().gap(px(4.)).px(px(18.)).py(px(12.)).children(SCOPES.iter().enumerate().map(|(index, (scope, label))| {
             let scope = *scope;
             div()
-                .id(("block-picker-scope", index))
                 .relative()
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(if pressed { pal.accent } else { pal.muted })
-                .when(pressed, |s| s.bg(pal.accent_soft))
-                // `button:hover` (`--hover`, `--hover-text`) wins here too.
-                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.focus_control(Control::Scope(index), false, window, cx);
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope, cx)))
-                .child(*label)
-                .children(self.ring(Control::Scope(index), 4., window))
+                .child(
+                    ::ui::Button::new(("block-picker-scope", index))
+                        .label(*label)
+                        .ghost()
+                        .small()
+                        .selected(self.scope == scope)
+                        .tab_stop(false)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.focus_control(Control::Scope(index), false, window, cx);
+                            this.set_scope(scope, cx);
+                        })),
+                )
+                .children(self.ring(Control::Scope(index), 6., window))
         }));
 
         let results: Vec<AnyElement> = if let Some(error) = &self.error {
-            vec![div().p(px(20.)).my(px(14.)).text_color(pal.muted).child(error.clone()).into_any_element()]
+            vec![div().p(px(20.)).my(px(14.)).text_color(pal.muted_foreground).child(error.clone()).into_any_element()]
         } else if self.hits.is_empty() {
             let message = if self.busy { "Searching blocks…" } else { "No matching blocks. Try a few words from the passage." };
-            vec![div().p(px(20.)).my(px(14.)).text_color(pal.muted).child(message).into_any_element()]
+            vec![div().p(px(20.)).my(px(14.)).text_color(pal.muted_foreground).child(message).into_any_element()]
         } else {
             let hits = self.hits.clone();
             hits.iter().enumerate().map(|(index, hit)| self.render_result(index, hit, &query, window, cx)).collect()
@@ -618,45 +546,31 @@ impl Render for BlockPicker {
         } else {
             format!("{count}{} {}", if count == LIMIT { "+" } else { "" }, if count == 1 { "block" } else { "blocks" })
         };
-        let footer = div()
-            .flex()
-            .justify_between()
-            .px(px(18.))
-            .py(px(9.))
-            .border_t_1()
-            .border_color(pal.border)
-            .text_size(px(11.))
-            .line_height(px(16.5))
-            .text_color(pal.muted)
-            .child(div().flex().items_center().gap(px(6.)).child(status))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child("↑↓ Choose")
-                    .child(icons::icon("corner-down-left", icons::DEFAULT, pal.muted))
-                    .child("Insert · Esc Cancel"),
-            );
+        let footer = ::ui::key_hints(&[("↑↓", "Choose"), ("↵", "Insert"), ("Esc", "Cancel")], cx).px(px(18.)).child(div().ml_auto().child(status));
 
         let panel = div()
             .id("block-picker")
             .key_context("BlockPicker")
             .track_focus(&self.focus_handle)
+            .relative()
             .w(width)
             .max_h(viewport.height * 0.76)
             .flex()
             .flex_col()
-            .bg(pal.pane)
+            .bg(pal.floating())
             .border_1()
-            .border_color(pal.border)
-            .rounded(px(12.))
-            // `box-shadow: 0 18px 70px #0008`, in every theme.
-            .shadow(vec![BoxShadow::new(px(0.), px(18.), rgba(DIALOG_SHADOW).into()).blur_radius(px(70.))])
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(14.))
-            .line_height(px(21.))
+            .border_color(pal.floating_edge())
+            .rounded(::ui::radius::XL)
+            // Translucent, no shadow: it fills the panel's rectangle and
+            // would show through it.
+            .when(::ui::dialog_opacity() >= 0.999, |d| d.elevation(::ui::Elevation::Lg))
+            .overflow_hidden()
+            // At the floating panes' opacity, blurred beneath (`ui::dialog`).
+            .when(::ui::dialog_opacity() < 0.999, |d| d.opacity(::ui::dialog_opacity()))
+            .child(::ui::modal_frame(FRAME, ::ui::radius::XL))
+            .text_color(pal.foreground)
+            .font_ui()
+            .text_style(::ui::Type::Large)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
                 cx.stop_propagation();
@@ -695,8 +609,7 @@ impl Render for BlockPicker {
             .occlude()
             .w(viewport.width)
             .h(viewport.height)
-            // `.block-picker-backdrop { background: #0007 }`, in every theme.
-            .bg(rgba(DIALOG_BACKDROP))
+            .bg(::ui::modal_scrim(&pal))
             .flex()
             .justify_center()
             .items_start()

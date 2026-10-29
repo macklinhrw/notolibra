@@ -17,11 +17,9 @@
 
 use super::{BrowserPane, BrowserPaneEvent};
 use crate::browser_engine::{self, DownloadState, RendererGone, WebPdf};
-use crate::icons;
 use crate::pdf::{PdfPane, PdfPaneEvent};
 use gpui_kit::component::{Disableable as _, Sizable as _, button::{Button, ButtonVariants as _}};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
 
 /// How long the PDF view may wait for the next document's paint before it
 /// gives way anyway (the engine reports one within 5 s).
@@ -134,7 +132,7 @@ impl BrowserPane {
 
     /// A PDF still downloading, or one that couldn't be.
     fn render_pdf_status(&self, file: &WebPdf, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let progress = match file.state {
             DownloadState::InProgress => match file.total {
                 Some(total) => format!("Downloading… {} of {}", super::downloads::size_label(file.received), super::downloads::size_label(total)),
@@ -152,11 +150,11 @@ impl BrowserPane {
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .bg(colors[Var::NoteSurface])
-            .text_color(colors[Var::Text])
-            .child(icons::icon("file-text", 28., colors[Var::Muted]))
+            .bg(colors.document)
+            .text_color(colors.foreground)
+            .child(::ui::Icon::new("file-text").size_px(px(28.)).color(colors.muted_foreground))
             .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).max_w(px(420.)).text_center().child(file.file_name.clone()))
-            .child(div().text_size(px(13.)).text_color(colors[Var::Muted]).child(progress))
+            .child(div().text_size(px(13.)).text_color(colors.muted_foreground).child(progress))
             .when(failed, |status| {
                 status.child(
                     div().mt(px(8.)).child(
@@ -176,7 +174,7 @@ impl BrowserPane {
     /// The crashed page: the engine's error page's layout and type, in the
     /// theme's colours.
     fn render_crashed(&self, reason: RendererGone, url: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let (title, detail) = match reason {
             RendererGone::OutOfMemory => ("This page ran out of memory", "It used more memory than it was allowed, so it was stopped."),
             RendererGone::Killed => ("This page crashed", "The process showing it was stopped."),
@@ -186,8 +184,8 @@ impl BrowserPane {
         div()
             .id("page-crashed")
             .size_full()
-            .bg(colors[Var::NoteSurface])
-            .text_color(colors[Var::Text])
+            .bg(colors.document)
+            .text_color(colors.foreground)
             .child(
                 div()
                     .flex()
@@ -197,9 +195,9 @@ impl BrowserPane {
                     .pt(px(72.))
                     .max_w(px(640.))
                     .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).mb(px(6.)).child(title))
-                    .child(div().text_size(px(15.)).text_color(colors[Var::Muted]).child(detail))
+                    .child(div().text_size(px(15.)).text_color(colors.muted_foreground).child(detail))
                     .when(!url.is_empty(), |page| {
-                        page.child(div().text_size(px(13.)).font_family("Menlo").text_color(colors[Var::Muted]).overflow_hidden().text_ellipsis().child(url.to_owned()))
+                        page.child(div().text_size(px(13.)).font_family("Menlo").text_color(colors.muted_foreground).overflow_hidden().text_ellipsis().child(url.to_owned()))
                     })
                     .child(
                         // Sized to its label, not the column.
@@ -214,7 +212,7 @@ impl BrowserPane {
                                     Button::new("page-crashed-reload")
                                         .primary()
                                         .small()
-                                        .icon(icons::menu_icon("rotate-cw"))
+                                        .icon(::ui::menu::icon("rotate-cw"))
                                         .label(if reloading { "Reloading…" } else { "Reload" })
                                         .disabled(reloading)
                                         .on_click(cx.listener(|this, _, _, cx| this.reload_crashed(cx))),

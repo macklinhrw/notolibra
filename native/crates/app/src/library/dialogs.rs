@@ -4,10 +4,8 @@
 //! rules. Each sits over the library; Escape or a click outside closes it.
 
 use super::{LibraryModel, LibraryView};
-use crate::appearance::Colors;
-use crate::tools::field::{Field, FieldKey};
 use canvas_core::json::Value;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,17 +13,16 @@ use gpui_kit::*;
 use library::controller::{SmartFolderDraft, ViewPatch};
 use library::model::{FolderColor, Rule, RuleGroup, RuleNode};
 use library::query::{Scope, Shape};
-use note_model::palette::Var;
 
 pub enum Dialog {
-    Url { field: Entity<Field> },
-    RenameTag { tag: String, field: Entity<Field> },
+    Url { field: Entity<ui::TextInput> },
+    RenameTag { tag: String, field: Entity<ui::TextInput> },
     ConfirmEmpty { ids: Option<Vec<String>> },
     Smart(Entity<SmartEditor>),
 }
 
 /// A one-line prompt whose Enter submits and Escape closes.
-fn prompt_field(placeholder: &str, initial: &str, submit: fn(&mut LibraryView, String, &mut Window, &mut Context<LibraryView>), window: &mut Window, cx: &mut Context<LibraryView>) -> Entity<Field> {
+fn prompt_field(placeholder: &str, initial: &str, submit: fn(&mut LibraryView, String, &mut Window, &mut Context<LibraryView>), window: &mut Window, cx: &mut Context<LibraryView>) -> Entity<ui::TextInput> {
     let view = cx.entity().downgrade();
     let field = cx.new(|cx| {
         let mut field = super::text_field(placeholder, initial, 13., window, cx, |_, _, _| {});
@@ -33,11 +30,11 @@ fn prompt_field(placeholder: &str, initial: &str, submit: fn(&mut LibraryView, S
         field.on_key(move |key, window, cx| {
             let Some(view) = view.upgrade() else { return false };
             match key {
-                FieldKey::Escape => {
+                ui::InputKey::Escape => {
                     view.update(cx, |v, cx| v.close_dialog(window, cx));
                     true
                 }
-                FieldKey::Enter { .. } => {
+                ui::InputKey::Enter { .. } => {
                     let text = this.upgrade().map(|f| f.read(cx).text(cx)).unwrap_or_default();
                     view.update(cx, |v, cx| submit(v, text.trim().to_owned(), window, cx));
                     true
@@ -47,7 +44,7 @@ fn prompt_field(placeholder: &str, initial: &str, submit: fn(&mut LibraryView, S
         });
         field
     });
-    crate::tools::field::focus(&field, window, cx);
+    ui::focus_input(&field, window, cx);
     field
 }
 
@@ -96,7 +93,7 @@ impl Dialog {
     }
 
     pub fn render(&self, cx: &mut Context<LibraryView>) -> AnyElement {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         match self {
             Dialog::Url { field } => prompt(&colors, "Add from address", "Image or page address".into(), field.clone(), submit_url, cx),
             Dialog::RenameTag { tag, field } => prompt(&colors, "Rename tag", format!("Rename “{tag}” to (an existing name merges them)"), field.clone(), submit_rename, cx),
@@ -106,13 +103,13 @@ impl Dialog {
                     panel(&colors, 380.)
                         .id("library-confirm")
                         .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).child(title))
-                        .child(div().text_color(colors[Var::Muted]).child("The files go to the system Trash, where they can still be recovered."))
+                        .child(div().text_color(colors.muted_foreground).child("The files go to the system Trash, where they can still be recovered."))
                         .child(
                             h_flex()
                                 .justify_end()
                                 .gap(px(8.))
                                 .child(text_button("library-confirm-cancel", "Cancel", false, &colors).on_click(cx.listener(|v, _, window, cx| v.close_dialog(window, cx))))
-                                .child(text_button("library-confirm-delete", "Delete", true, &colors).bg(colors[Var::Danger]).text_color(gpui_kit::white()).on_click(cx.listener(|v, _, window, cx| confirm_empty(v, window, cx)))),
+                                .child(text_button("library-confirm-delete", "Delete", true, &colors).bg(colors.danger).text_color(gpui_kit::white()).on_click(cx.listener(|v, _, window, cx| confirm_empty(v, window, cx)))),
                         ),
                 ).into_any_element()
             }
@@ -121,7 +118,7 @@ impl Dialog {
     }
 }
 
-fn backdrop(colors: &Colors, cx: &mut Context<LibraryView>) -> Stateful<Div> {
+fn backdrop(colors: &::ui::Colors, cx: &mut Context<LibraryView>) -> Stateful<Div> {
     let _ = colors;
     div()
         .id("library-dialog-backdrop")
@@ -135,35 +132,35 @@ fn backdrop(colors: &Colors, cx: &mut Context<LibraryView>) -> Stateful<Div> {
         .on_click(cx.listener(|v, _, window, cx| v.close_dialog(window, cx)))
 }
 
-fn panel(colors: &Colors, width: f32) -> Div {
+fn panel(colors: &::ui::Colors, width: f32) -> Div {
     v_flex()
         .w(px(width))
         .gap(px(12.))
         .p(px(18.))
         .rounded(px(12.))
-        .bg(colors[Var::Pane])
+        .bg(colors.surface)
         .border_1()
-        .border_color(colors[Var::Border])
-        .text_color(colors[Var::Text])
+        .border_color(colors.border)
+        .text_color(colors.foreground)
         .text_size(px(13.))
         .shadow_lg()
 }
 
-fn text_button(id: impl Into<ElementId>, label: &'static str, primary: bool, colors: &Colors) -> Stateful<Div> {
+fn text_button(id: impl Into<ElementId>, label: &'static str, primary: bool, colors: &::ui::Colors) -> Stateful<Div> {
     div()
         .id(id)
         .px(px(14.))
         .py(px(6.))
         .rounded(px(7.))
         .border_1()
-        .border_color(colors[Var::Border])
-        .when(primary, |d| d.bg(colors[Var::Accent]).text_color(colors[Var::AccentInk]).border_color(transparent_black()))
-        .when(!primary, |d| d.hover(|s| s.bg(colors[Var::Hover])))
+        .border_color(colors.border)
+        .when(primary, |d| d.bg(colors.accent).text_color(colors.accent_foreground).border_color(transparent_black()))
+        .when(!primary, |d| d.hover(|s| s.bg(colors.hover)))
         .cursor_pointer()
         .child(label)
 }
 
-fn prompt(colors: &Colors, title: &'static str, label: String, field: Entity<Field>, submit: fn(&mut LibraryView, String, &mut Window, &mut Context<LibraryView>), cx: &mut Context<LibraryView>) -> AnyElement {
+fn prompt(colors: &::ui::Colors, title: &'static str, label: String, field: Entity<ui::TextInput>, submit: fn(&mut LibraryView, String, &mut Window, &mut Context<LibraryView>), cx: &mut Context<LibraryView>) -> AnyElement {
     let text = field.clone();
     backdrop(colors, cx)
         .child(
@@ -171,8 +168,8 @@ fn prompt(colors: &Colors, title: &'static str, label: String, field: Entity<Fie
                 .id("library-prompt")
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).child(title))
-                .child(div().text_color(colors[Var::Muted]).text_size(px(12.)).child(label))
-                .child(div().px(px(8.)).py(px(5.)).rounded(px(6.)).border_1().border_color(colors[Var::Border]).bg(colors[Var::NoteSurface]).child(field))
+                .child(div().text_color(colors.muted_foreground).text_size(px(12.)).child(label))
+                .child(div().px(px(8.)).py(px(5.)).rounded(px(6.)).border_1().border_color(colors.border).bg(colors.document).child(field))
                 .child(
                     h_flex()
                         .justify_end()
@@ -188,14 +185,14 @@ fn prompt(colors: &Colors, title: &'static str, label: String, field: Entity<Fie
 }
 
 /// The Eagle import's notice while it copies (`kind: 'importing'`).
-pub fn importing(done: usize, total: usize, files: &str, colors: &Colors) -> impl IntoElement {
+pub fn importing(done: usize, total: usize, files: &str, colors: &::ui::Colors) -> impl IntoElement {
     div().absolute().inset_0().occlude().bg(hsla(0., 0., 0., 0.35)).flex().items_center().justify_center().child(
         panel(colors, 420.)
             .child(div().child(format!("Importing the Eagle library… Files are copied into {files}.")))
             .when(total > 0, |d| {
                 let fraction = (done as f32 / total as f32).clamp(0., 1.);
-                d.child(div().text_size(px(12.)).text_color(colors[Var::Muted]).child(format!("{done} of {total}")))
-                    .child(div().h(px(4.)).w_full().rounded(px(2.)).bg(colors[Var::Border]).child(div().h_full().w(relative(fraction)).rounded(px(2.)).bg(colors[Var::Accent])))
+                d.child(div().text_size(px(12.)).text_color(colors.muted_foreground).child(format!("{done} of {total}")))
+                    .child(div().h(px(4.)).w_full().rounded(px(2.)).bg(colors.border).child(div().h_full().w(relative(fraction)).rounded(px(2.)).bg(colors.accent)))
             }),
     )
 }
@@ -308,8 +305,8 @@ fn number(text: &str) -> f64 {
 
 struct RuleRow {
     rule: Rule,
-    first: Entity<Field>,
-    second: Entity<Field>,
+    first: Entity<ui::TextInput>,
+    second: Entity<ui::TextInput>,
 }
 
 pub struct SmartEditor {
@@ -319,7 +316,7 @@ pub struct SmartEditor {
     parent: Option<String>,
     color: Option<FolderColor>,
     not: bool,
-    name: Entity<Field>,
+    name: Entity<ui::TextInput>,
     all: bool,
     rows: Vec<RuleRow>,
     /// Nested groups (from Eagle) are kept as they are.
@@ -336,11 +333,11 @@ impl SmartEditor {
             let mut field = super::text_field("Smart folder name", &name_text, 14., window, cx, |_, _, _| {});
             let this = this.clone();
             field.on_key(move |key, window, cx| match key {
-                FieldKey::Enter { .. } => {
+                ui::InputKey::Enter { .. } => {
                     let _ = this.update(cx, |e, cx| e.save(window, cx));
                     true
                 }
-                FieldKey::Escape => {
+                ui::InputKey::Escape => {
                     let _ = this.update(cx, |e, cx| e.close(window, cx));
                     true
                 }
@@ -348,7 +345,7 @@ impl SmartEditor {
             });
             field
         });
-        crate::tools::field::focus(&name, window, cx);
+        ui::focus_input(&name, window, cx);
         let mut editor = SmartEditor {
             model,
             view,
@@ -377,11 +374,11 @@ impl SmartEditor {
             cx.new(|cx| {
                 let mut field = super::text_field("", text, 12., window, cx, |_, _, _| {});
                 field.on_key(move |key, window, cx| match key {
-                    FieldKey::Escape => {
+                    ui::InputKey::Escape => {
                         let _ = this.update(cx, |e, cx| e.close(window, cx));
                         true
                     }
-                    FieldKey::Enter { .. } => {
+                    ui::InputKey::Enter { .. } => {
                         let _ = this.update(cx, |e, cx| e.save(window, cx));
                         true
                     }
@@ -473,7 +470,7 @@ impl SmartEditor {
         });
     }
 
-    fn rule_row(&self, i: usize, colors: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+    fn rule_row(&self, i: usize, colors: &::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let row = &self.rows[i];
         let (_, label, ops, input) = *spec(&row.rule.field);
         let none = matches!(row.rule.op.as_str(), "empty" | "not-empty" | "grayscale");
@@ -482,7 +479,7 @@ impl SmartEditor {
             Button::new(id)
                 .outline()
                 .with_size(gpui_kit::component::Size::Small)
-                .child(h_flex().gap(px(4.)).text_size(px(12.)).child(text).child(crate::icons::icon("chevron-down", 11., colors[Var::Muted])))
+                .child(h_flex().gap(px(4.)).text_size(px(12.)).child(text).child(::ui::Icon::new("chevron-down").size_px(px(11.)).color(colors.muted_foreground)))
         };
         let property = {
             let this = this.clone();
@@ -509,7 +506,7 @@ impl SmartEditor {
                 menu
             })
         };
-        let field_box = |field: Entity<Field>, width: f32| div().w(px(width)).px(px(8.)).py(px(4.)).rounded(px(6.)).border_1().border_color(colors[Var::Border]).bg(colors[Var::NoteSurface]).child(field);
+        let field_box = |field: Entity<ui::TextInput>, width: f32| div().w(px(width)).px(px(8.)).py(px(4.)).rounded(px(6.)).border_1().border_color(colors.border).bg(colors.document).child(field);
         let value: Option<AnyElement> = (!none).then(|| {
             let list = value_list(row.rule.value.as_ref());
             let choose = |options: Vec<(String, String)>, current: String| {
@@ -543,7 +540,7 @@ impl SmartEditor {
                 Input::Number => field_box(row.first.clone(), 100.).into_any_element(),
                 Input::Date if row.rule.op == "within" => field_box(row.first.clone(), 80.).into_any_element(),
                 Input::Date => field_box(row.first.clone(), 120.).into_any_element(),
-                Input::Color => h_flex().gap(px(6.)).child(div().size(px(18.)).rounded(px(4.)).border_1().border_color(colors[Var::Border]).bg(gpui_kit::rgb(list.first().filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()).unwrap_or(0x808080)))).child(field_box(row.first.clone(), 90.)).into_any_element(),
+                Input::Color => h_flex().gap(px(6.)).child(div().size(px(18.)).rounded(px(4.)).border_1().border_color(colors.border).bg(gpui_kit::rgb(list.first().filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()).unwrap_or(0x808080)))).child(field_box(row.first.clone(), 90.)).into_any_element(),
                 _ => field_box(row.first.clone(), 180.).into_any_element(),
             }
         });
@@ -553,7 +550,7 @@ impl SmartEditor {
             .child(condition)
             .children(value)
             .child(div().flex_1())
-            .child(crate::icons::button(SharedString::from(format!("library-rule-remove-{i}")), "x", 13., 22., colors[Var::Muted]).tooltip("Remove rule").on_click(cx.listener(move |e, _, _, cx| {
+            .child(::ui::Button::new(SharedString::from(format!("library-rule-remove-{i}"))).icon("x").quiet().small().tooltip("Remove rule").on_click(cx.listener(move |e, _, _, cx| {
                 e.rows.remove(i);
                 cx.notify();
             })))
@@ -562,7 +559,7 @@ impl SmartEditor {
 
 impl Render for SmartEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let count = self.model.read(cx).controller.data.items.iter().filter(|i| i.deleted.is_none_or(|d| d == 0.)).count();
         let kept = self.kept.len();
         let this = cx.entity();
@@ -579,12 +576,12 @@ impl Render for SmartEditor {
         panel(&colors, 640.)
             .id("library-smart")
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(h_flex().gap(px(8.)).child(crate::icons::icon("sparkles", 16., colors[Var::Accent])).child(div().flex_1().px(px(8.)).py(px(5.)).rounded(px(6.)).border_1().border_color(colors[Var::Border]).bg(colors[Var::NoteSurface]).child(self.name.clone())))
+            .child(h_flex().gap(px(8.)).child(::ui::Icon::new("sparkles").color(colors.accent)).child(div().flex_1().px(px(8.)).py(px(5.)).rounded(px(6.)).border_1().border_color(colors.border).bg(colors.document).child(self.name.clone())))
             .child(
                 h_flex()
                     .flex_wrap()
                     .gap(px(4.))
-                    .text_color(colors[Var::Muted])
+                    .text_color(colors.muted_foreground)
                     .child("Items match when they meet")
                     .child(matching)
                     .child(format!(

@@ -30,15 +30,13 @@ pub mod stage;
 pub mod check;
 
 use crate::icons;
-use crate::tools::field::{Field, FieldKey};
 use crate::tools::index::IndexService;
 use crate::tools::search::Drafts;
-use crate::tools::{Pal, ToolEvent, UI_FONT, count, patch, ring};
+use crate::tools::{ ToolEvent, count, patch, ring};
 use crate::workspace::LinkOptions;
 use futures::StreamExt as _;
 use gpui_kit::component::input::{IndentInline, OutdentInline};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use layout::Layout;
@@ -127,7 +125,7 @@ pub struct GraphPane {
     selected: usize,
     keyboard: bool,
     pub stage: Entity<GraphStage>,
-    field: Entity<Field>,
+    field: Entity<ui::TextInput>,
     focus: [FocusHandle; 3],
     width: Rc<Cell<f32>>,
     pub timings: Timings,
@@ -149,12 +147,12 @@ impl GraphPane {
         let weak = cx.entity().downgrade();
         let typed = weak.clone();
         let field = cx.new(|cx| {
-            let mut field = Field::new("Filter notes and tags…", &filter.query, 13., window, cx, move |text, _, cx| {
+            let mut field = ui::TextInput::sized("Filter notes and tags…", &filter.query, 13., window, cx, move |text, _, cx| {
                 let _ = typed.update(cx, |this, cx| this.set_query(text, cx));
             });
             field.on_key(move |key, window, cx| {
                 weak.update(cx, |this, cx| match key {
-                    FieldKey::Escape if !this.filter.query.is_empty() => {
+                    ui::InputKey::Escape if !this.filter.query.is_empty() => {
                         this.type_query("", window, cx);
                         true
                     }
@@ -541,7 +539,7 @@ impl GraphPane {
     fn focus_control(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         self.keyboard = true;
         match control {
-            Control::Field => crate::tools::field::focus(&self.field, window, cx),
+            Control::Field => ui::focus_input(&self.field, window, cx),
             Control::Tags => window.focus(&self.focus[0], cx),
             Control::Orphans => window.focus(&self.focus[1], cx),
             Control::Stage => {
@@ -574,7 +572,7 @@ impl GraphPane {
 
     /// Focuses the filter field.
     pub fn focus_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::tools::field::focus(&self.field, window, cx);
+        ui::focus_input(&self.field, window, cx);
     }
 
     pub fn show_list_for_test(&mut self, show: bool, cx: &mut Context<Self>) {
@@ -616,7 +614,7 @@ impl GraphPane {
         self.page_rows().get(self.selected).map(|&i| i as usize)
     }
 
-    fn render_check(&self, which: usize, label: &'static str, checked: bool, tooltip: Option<&'static str>, focused: bool, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_check(&self, which: usize, label: &'static str, checked: bool, tooltip: Option<&'static str>, focused: bool, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = if which == 0 { "tags" } else { "orphans" };
         let toggle = move |this: &mut GraphPane, cx: &mut Context<GraphPane>| this.set_flag(key, !checked, cx);
         // Chromium's checkbox with `accent-color: var(--accent)`.
@@ -629,8 +627,8 @@ impl GraphPane {
             .flex()
             .items_center()
             .justify_center()
-            .when(checked, |d| d.bg(pal.accent).border_color(pal.accent).child(svg().path(icons::chromium_path("check")).size(px(10.)).text_color(pal.note_surface)))
-            .when(!checked, |d| d.border_color(pal.muted))
+            .when(checked, |d| d.bg(pal.accent).border_color(pal.accent).child(svg().path(icons::chromium_path("check")).size(px(10.)).text_color(pal.document)))
+            .when(!checked, |d| d.border_color(pal.muted_foreground))
             .when(focused && self.keyboard, |d| d.child(ring(pal.accent, 1., 3.)));
         div()
             .id(SharedString::from(format!("graph-check-{key}")))
@@ -642,7 +640,7 @@ impl GraphPane {
             .cursor_pointer()
             .child(box_)
             .child(label)
-            .when_some(tooltip, |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx)))
+            .when_some(tooltip, |d, tip| d.tooltip(move |window, cx| ::ui::Tip::new(tip).build(window, cx)))
             .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "space" {
@@ -653,9 +651,9 @@ impl GraphPane {
             .into_any_element()
     }
 
-    fn icon_button(&self, id: &'static str, icon: &'static str, label: &'static str, pressed: bool, pal: &Pal) -> Stateful<Div> {
+    fn icon_button(&self, id: &'static str, icon: &'static str, label: &'static str, pressed: bool, pal: &ui::Colors) -> Stateful<Div> {
         // `.graph-icon, .graph-navigation button`: 32 × 30, background-only hover.
-        let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
+        let (hover, hover_text) = (pal.list_hover, pal.list_hover_foreground);
         div()
             .id(id)
             .w(px(32.))
@@ -666,15 +664,15 @@ impl GraphPane {
             .justify_center()
             .rounded(px(6.))
             .cursor_pointer()
-            .text_color(if pressed { hover_text } else { pal.text })
+            .text_color(if pressed { hover_text } else { pal.foreground })
             .when(pressed, |d| d.bg(hover))
             .hover(move |s| s.bg(hover).text_color(hover_text))
-            .child(svg().path(icons::path(icon)).size(px(16.)).flex_none().text_color(if pressed { hover_text } else { pal.text }))
-            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            .child(svg().path(icons::path(icon)).size(px(16.)).flex_none().text_color(if pressed { hover_text } else { pal.foreground }))
+            .tooltip(move |window, cx| ::ui::Tip::new(label).build(window, cx))
     }
 
-    fn render_list(&self, narrow: bool, tiny: bool, focused: bool, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
-        let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
+    fn render_list(&self, narrow: bool, tiny: bool, focused: bool, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        let (hover, hover_text) = (pal.list_hover, pal.list_hover_foreground);
         let rows: Vec<AnyElement> = self
             .page_rows()
             .iter()
@@ -702,10 +700,10 @@ impl GraphPane {
                             .cursor_pointer()
                             .group_hover(group.clone(), move |s| s.text_color(hover_text))
                             .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(node.title.clone()))
-                            .child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.muted).group_hover(group.clone(), move |s| s.text_color(hover_text)).child(detail))
+                            .child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.muted_foreground).group_hover(group.clone(), move |s| s.text_color(hover_text)).child(detail))
                             .tooltip({
                                 let tip: SharedString = node.path.clone().unwrap_or_else(|| node.title.clone()).into();
-                                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                                move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx)
                             })
                             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                                 let background = event.modifiers().platform || event.modifiers().control;
@@ -725,8 +723,8 @@ impl GraphPane {
                             .rounded(px(6.))
                             .cursor_pointer()
                             .hover(move |s| s.bg(hover).text_color(hover_text))
-                            .child(svg().path(icons::path("arrow-up-right")).size(px(16.)).flex_none().text_color(pal.text))
-                            .tooltip(|window, cx| Tooltip::new("Explore connections").build(window, cx))
+                            .child(svg().path(icons::path("arrow-up-right")).size(px(16.)).flex_none().text_color(pal.foreground))
+                            .tooltip(|window, cx| ::ui::Tip::new("Explore connections").build(window, cx))
                             .on_click(cx.listener(move |this, _, window, cx| this.focus_node(index, Some(window), cx))),
                     )
                     .when(selected, |d| d.child(ring(pal.accent, -2., 6.)))
@@ -794,7 +792,7 @@ impl GraphPane {
                     this.focus_node(index, Some(window), cx);
                 }
             }))
-            .child(div().p(px(8.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child("Notes & connections"))
+            .child(div().p(px(8.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted_foreground).child("Notes & connections"))
             .children(rows)
             .children(nav)
             .into_any_element()
@@ -803,13 +801,13 @@ impl GraphPane {
 
 impl Render for GraphPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let width = self.width.get();
         let narrow = width <= 650.;
         let tiny = width <= 400.;
         let focused = self.focused(window, cx);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
-        let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
+        self.field.update(cx, |field, _| field.set_color(pal.foreground));
+        let (hover, hover_text) = (pal.list_hover, pal.list_hover_foreground);
         let heading = div()
             .flex()
             .items_center()
@@ -833,8 +831,8 @@ impl Render for GraphPane {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(hover_text))
-                .child(svg().path(icons::path("x")).size(px(16.)).flex_none().text_color(pal.text))
-                .tooltip(|window, cx| Tooltip::new("Clear graph filter").build(window, cx))
+                .child(svg().path(icons::path("x")).size(px(16.)).flex_none().text_color(pal.foreground))
+                .tooltip(|window, cx| ::ui::Tip::new("Clear graph filter").build(window, cx))
                 .on_click(cx.listener(|this, _, window, cx| this.type_query("", window, cx)))
         });
         let search = div()
@@ -846,12 +844,12 @@ impl Render for GraphPane {
             .flex_basis(px(200.))
             .min_w(px(120.))
             .px(px(10.))
-            .bg(pal.note_surface)
+            .bg(pal.document)
             .border_1()
             .border_color(pal.border)
             .rounded(px(6.))
-            .text_color(pal.muted)
-            .child(svg().path(icons::path("search")).size(px(16.)).flex_none().text_color(pal.muted))
+            .text_color(pal.muted_foreground)
+            .child(svg().path(icons::path("search")).size(px(16.)).flex_none().text_color(pal.muted_foreground))
             .child(div().flex_1().min_w_0().py(px(8.)).child(self.field.clone()))
             .children(clear)
             .when(focused == Some(Control::Field), |d| d.child(ring(pal.accent, 1., 6.)))
@@ -888,16 +886,11 @@ impl Render for GraphPane {
                 .mt(px(12.))
                 .child(div().flex_grow(1.).flex_basis(px(120.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.accent).child(format!("Around {title}")))
                 .child(
-                    gpui_kit::component::button::Button::new("graph-depth")
-                        .child(div().flex().items_center().gap(px(6.)).child(label(depth)).child(icons::icon("chevron-down", icons::NAV, pal.muted)))
-                        .bg(pal.pane)
-                        .text_color(pal.text)
-                        .border_1()
-                        .border_color(pal.border)
-                        .rounded(px(6.))
-                        .px(px(5.))
-                        .py(px(5.))
-                        .text_size(px(13.))
+                    ::ui::Button::new("graph-depth")
+                        .label(label(depth))
+                        .trailing_icon("chevron-down")
+                        .outline()
+                        .small()
                         .dropdown_menu(move |menu, _, _| {
                             let item = |d: u8| {
                                 let entity = entity.clone();
@@ -920,7 +913,7 @@ impl Render for GraphPane {
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover).text_color(hover_text))
                         .child("Whole vault")
-                        .child(svg().path(icons::path("x")).size(px(16.)).flex_none().text_color(pal.text))
+                        .child(svg().path(icons::path("x")).size(px(16.)).flex_none().text_color(pal.foreground))
                         .on_click(cx.listener(|this, _, _, cx| this.whole_vault(cx))),
                 )
         });
@@ -943,7 +936,7 @@ impl Render for GraphPane {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(div().text_color(pal.text).font_weight(FontWeight::MEDIUM).child(if any { "No matching connections" } else { "Your graph starts with a note" }))
+                    .child(div().text_color(pal.foreground).font_weight(FontWeight::MEDIUM).child(if any { "No matching connections" } else { "Your graph starts with a note" }))
                     .child(div().mt(px(6.)).mb(px(12.)).child(if any { "Try a broader filter or include unlinked notes." } else { "Link notes together to see their connections here." }))
                     .when(any, |d| {
                         d.child(
@@ -955,8 +948,8 @@ impl Render for GraphPane {
                                 .flex()
                                 .items_center()
                                 .rounded(px(6.))
-                                .bg(pal.pane)
-                                .text_color(pal.text)
+                                .bg(pal.surface)
+                                .text_color(pal.foreground)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(hover).text_color(hover_text))
                                 .child("Reset filters")
@@ -976,7 +969,7 @@ impl Render for GraphPane {
             .flex()
             .gap(px(3.))
             .p(px(4.))
-            .bg(pal.pane)
+            .bg(pal.surface)
             .rounded(px(7.))
             .child(self.icon_button("graph-zoom-in", "plus", "Zoom in (+)", false, &pal).on_click({
                 let stage = stage.clone();
@@ -1000,7 +993,7 @@ impl Render for GraphPane {
                 .min_h(px(100.))
                 .overflow_hidden()
                 .child(self.stage.clone())
-                .children(message.map(|m| div().absolute().top(relative(0.4)).left(px(16.)).right(px(16.)).flex().justify_center().text_center().line_height(relative(1.6)).text_color(pal.muted).child(m)))
+                .children(message.map(|m| div().absolute().top(relative(0.4)).left(px(16.)).right(px(16.)).flex().justify_center().text_center().line_height(relative(1.6)).text_color(pal.muted_foreground).child(m)))
                 .child(navigation)
         });
         let body = div().relative().flex().flex_1().min_h_0().children(stage_area).when(self.list, |d| d.child(self.render_list(narrow, tiny, focused == Some(Control::List), &pal, cx)));
@@ -1022,7 +1015,7 @@ impl Render for GraphPane {
             .border_color(pal.border)
             .text_size(px(11.))
             .line_height(px(16.5))
-            .text_color(pal.muted)
+            .text_color(pal.muted_foreground)
             .child(status)
             .when(!narrow, |d| d.child("Drag to move · Scroll to zoom · Shift-click to explore"));
         let width_cell = self.width.clone();
@@ -1035,9 +1028,9 @@ impl Render for GraphPane {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .bg(pal.document)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .on_action(cx.listener(|this, _: &NextControl, window, cx| this.tab(false, window, cx)))

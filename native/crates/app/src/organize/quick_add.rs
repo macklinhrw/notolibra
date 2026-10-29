@@ -6,12 +6,10 @@
 
 use super::date_picker::{DateEvent, DatePicker};
 use super::service::Organize;
-use super::ui::{self, Pal, Schedule, UI_FONT};
+use super::ui::{self, Schedule};
 use super::clock;
-use crate::icons;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, Size};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::quick_add::{QuickAdd as Parsed, QuickAddContext, QuickAddProject, parse_quick_add};
@@ -242,11 +240,11 @@ impl QuickAdd {
         cx.notify();
     }
 
-    fn chip(&self, icon: Option<&'static str>, label: String, pal: Pal, remove: Option<AnyElement>) -> Div {
-        self.chip_with(icon.map(|icon| icons::icon(icon, 13., pal.tool_active_text).into_any_element()), label, pal, remove)
+    fn chip(&self, icon: Option<&'static str>, label: String, pal: ::ui::Colors, remove: Option<AnyElement>) -> Div {
+        self.chip_with(icon.map(|icon| ::ui::Icon::new(icon).size_px(px(13.)).color(pal.selected_foreground).into_any_element()), label, pal, remove)
     }
 
-    fn chip_with(&self, icon: Option<AnyElement>, label: String, pal: Pal, remove: Option<AnyElement>) -> Div {
+    fn chip_with(&self, icon: Option<AnyElement>, label: String, pal: ::ui::Colors, remove: Option<AnyElement>) -> Div {
         // `.task-token`.
         div()
             .flex()
@@ -256,8 +254,8 @@ impl QuickAdd {
             .pr(px(4.))
             .py(px(2.))
             .rounded(px(5.))
-            .bg(pal.tool_active)
-            .text_color(pal.tool_active_text)
+            .bg(pal.selected)
+            .text_color(pal.selected_foreground)
             .text_size(px(12.))
             .children(icon)
             .child(label)
@@ -267,7 +265,7 @@ impl QuickAdd {
 
 impl Render for QuickAdd {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let today = clock::today();
         let schedule = self.schedule();
         let priority = self.priority();
@@ -290,8 +288,8 @@ impl Render for QuickAdd {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(pal.hover))
-                .tooltip(ui::tip("Don’t read a date from the title"))
-                .child(icons::icon("x", 13., pal.tool_active_text))
+                .tooltip(::ui::tip("Don’t read a date from the title"))
+                .child(::ui::Icon::new("x").size_px(px(13.)).color(pal.selected_foreground))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.dates = false;
                     this.reparse(cx);
@@ -317,7 +315,7 @@ impl Render for QuickAdd {
         }
         let date_label: AnyElement = match ui::date_chip(&schedule, &today, false, pal) {
             Some(chip) => chip.into_any_element(),
-            None => div().flex().items_center().gap(px(5.)).child(icons::icon("calendar-days", 14., pal.muted)).child("Date").into_any_element(),
+            None => div().flex().items_center().gap(px(5.)).child(::ui::Icon::new("calendar-days").size(::ui::IconSize::Sm).color(pal.muted_foreground)).child("Date").into_any_element(),
         };
         let option = |id: &'static str| {
             // `.task-option`.
@@ -329,12 +327,12 @@ impl Render for QuickAdd {
                 .px(px(8.))
                 .py(px(4.))
                 .border_1()
-                .border_color(pal.control_border)
+                .border_color(pal.input)
                 .rounded(px(6.))
                 .text_size(px(12.))
-                .text_color(pal.muted)
+                .text_color(pal.muted_foreground)
                 .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
+                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground))
         };
         let date_bounds = self.date_bounds.clone();
         let priority_bounds = self.priority_bounds.clone();
@@ -360,17 +358,17 @@ impl Render for QuickAdd {
             .py(px(4.))
             .rounded(px(6.))
             .text_size(px(12.))
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .when(!subtask, |d| d.cursor_pointer().hover(move |s| s.bg(pal.hover)))
             .child(div().flex_1().min_w_0().truncate().child(target_label))
-            .when(!subtask, |d| d.child(icons::icon("chevron-down", 14., pal.text)));
+            .when(!subtask, |d| d.child(::ui::Icon::new("chevron-down").size(::ui::IconSize::Sm).color(pal.foreground)));
         let target: AnyElement = if subtask {
             target.into_any_element()
         } else {
             let weak = weak.clone();
-            Button::new("quick-add-project")
+            ::ui::Button::new("quick-add-project")
                 .ghost()
-                .compact()
+                .small()
                 .child(target)
                 .dropdown_menu(move |mut menu, _, _| {
                     for (path, name, sections) in projects.clone() {
@@ -397,7 +395,7 @@ impl Render for QuickAdd {
         let popup: Option<AnyElement> = match self.open {
             Some((Open::Date, at)) => self.picker.clone().map(|picker| {
                 let weak = weak.clone();
-                ui::anchored_popover(at, ui::popover(pal).w(px(300.)).p(px(10.)).child(picker), move |_, cx| {
+                ::ui::popover_at("quick-add-date", at, ::ui::Panel::popover().w(px(300.)).p(px(10.)).child(picker), move |_, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.open = None;
                         this.picker = None;
@@ -410,9 +408,9 @@ impl Render for QuickAdd {
                 let weak2 = weak.clone();
                 let rows = (1..=4u8).map(|p| {
                     let weak = weak.clone();
-                    ui::menu_row(("quick-add-priority", p as usize), None, ui::priority_name(p), pal)
-                        .child(ui::flag(p, 15., pal))
-                        .when(p == priority, |d| d.child(icons::icon("check", 14., pal.accent)))
+                    ::ui::MenuRow::new(("quick-add-priority", p as usize), ui::priority_name(p))
+                        .prefix(ui::flag(p, 15., pal))
+                        .checked(p == priority)
                         .on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
                                 this.priority = Some(p);
@@ -422,7 +420,7 @@ impl Render for QuickAdd {
                         })
                 });
                 Some(
-                    ui::anchored_popover(at, ui::popover(pal).min_w(px(192.)).p(px(4.)).children(rows), move |_, cx| {
+                    ::ui::popover_at("quick-add-priority", at, ::ui::Panel::popover().min_w(px(192.)).p(px(4.)).children(rows), move |_, cx| {
                         let _ = weak2.update(cx, |this, cx| {
                             this.open = None;
                             cx.notify();
@@ -433,27 +431,27 @@ impl Render for QuickAdd {
             }
             None => None,
         };
-        let border = if focused { ui::mix(pal.accent, 0.6, pal.control_border) } else { pal.control_border };
+        let border = if focused { ::ui::mix(pal.input, pal.accent, 0.6) } else { pal.input };
         div()
             .id("quick-add")
             .key_context("QuickAdd")
-            .font_family(UI_FONT)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .flex()
             .flex_col()
             .gap(px(2.))
-            .when(!self.dialog, |d| d.my(px(8.)).pt(px(10.)).px(px(12.)).pb(px(8.)).border_1().border_color(border).rounded(px(10.)).bg(pal.note_surface))
-            .when(self.dialog, |d| d.pt(px(14.)).px(px(16.)).pb(px(10.)).bg(pal.pane).rounded(px(12.)))
+            .when(!self.dialog, |d| d.my(px(8.)).pt(px(10.)).px(px(12.)).pb(px(8.)).border_1().border_color(border).rounded(px(10.)).bg(pal.document))
+            .when(self.dialog, |d| d.pt(px(14.)).px(px(16.)).pb(px(10.)).bg(pal.surface).rounded(px(12.)))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
                     cx.emit(QuickAddEvent::Close);
                 }
             }))
-            .child(Input::new(&self.title).appearance(false).with_size(Size::XSmall).px_0().py(px(2.)).text_size(px(13.)).disabled(self.pending))
-            .child(Textarea::new(&self.description).appearance(false).with_size(Size::XSmall).px_0().w_full().text_size(px(13.)).line_height(px(19.5)))
+            .child(::ui::TextField::new(&self.title).bare().input_text_size(px(13.)).disabled(self.pending))
+            .child(::ui::TextArea::new(&self.description).bare().w_full().input_text_size(px(13.)))
             .when(!chips.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.)).mt(px(4.)).mb(px(2.)).children(chips)))
             .child(
                 div()
@@ -461,14 +459,21 @@ impl Render for QuickAdd {
                     .flex_wrap()
                     .gap(px(6.))
                     .mt(px(8.))
-                    .child(option("quick-add-date").relative().child(ui::measure(date_bounds)).child(date_label).on_click(cx.listener(|this, _, window, cx| this.open_date(window, cx))))
+                    .child(option("quick-add-date").relative().child(::ui::measure(date_bounds)).child(date_label).on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        if !::ui::press::reopens_click("quick-add-date", event) {
+                            this.open_date(window, cx);
+                        }
+                    })))
                     .child(
                         option("quick-add-priority-button")
                             .relative()
-                            .child(ui::measure(priority_bounds))
+                            .child(::ui::measure(priority_bounds))
                             .child(ui::flag(priority, 14., pal))
                             .child(if priority == 4 { "Priority".to_owned() } else { format!("P{priority}") })
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                if ::ui::press::reopens_click("quick-add-priority", event) {
+                                    return;
+                                }
                                 let b = this.priority_bounds.get();
                                 this.open = Some((Open::Priority, point(b.left(), b.bottom() + px(4.))));
                                 cx.notify();
@@ -486,14 +491,13 @@ impl Render for QuickAdd {
                     .border_color(pal.border)
                     .child(target)
                     .child(div().flex_1())
-                    .child(ui::button("quick-add-cancel", pal).px(px(12.)).py(px(6.)).bg(pal.hover).child("Cancel").on_click(cx.listener(|_, _, _, cx| cx.emit(QuickAddEvent::Close))))
+                    .child(::ui::Button::new("quick-add-cancel").label("Cancel").secondary().on_click(cx.listener(|_, _, _, cx| cx.emit(QuickAddEvent::Close))))
                     .child({
                         let disabled = parsed.title.trim().is_empty() || self.pending;
-                        ui::primary("quick-add-submit", pal)
-                            .px(px(12.))
-                            .py(px(6.))
-                            .when(disabled, |d| d.opacity(0.5).cursor_default())
-                            .child("Add task")
+                        ::ui::Button::new("quick-add-submit")
+                            .label("Add task")
+                            .primary()
+                            .disabled(disabled)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                     }),
             )
@@ -501,4 +505,3 @@ impl Render for QuickAdd {
     }
 }
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};

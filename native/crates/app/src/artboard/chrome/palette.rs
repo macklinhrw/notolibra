@@ -5,18 +5,16 @@
 
 use super::BoardChrome;
 use crate::artboard::canvas::BoardCanvas;
-use crate::tools::field::{Field, FieldKey};
 use artboard::actions::{ACTIONS, Action, fuzzy_score, shortcut};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use gpui_kit::component::h_flex;
-use note_model::palette::Var;
+use ui::StyledExt as _;
 
 pub struct Palette {
     board: Entity<BoardCanvas>,
     chrome: WeakEntity<BoardChrome>,
     /// Made on the first render (a text field needs the window).
-    field: Option<Entity<Field>>,
+    field: Option<Entity<ui::TextInput>>,
     query: String,
     active: usize,
 }
@@ -59,17 +57,17 @@ impl Palette {
         }
     }
 
-    fn key(&mut self, key: FieldKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn key(&mut self, key: ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let count = results(&self.query).len();
         match key {
-            FieldKey::Up => self.active = self.active.saturating_sub(1),
-            FieldKey::Down => self.active = (self.active + 1).min(count.saturating_sub(1)),
-            FieldKey::Enter { .. } => {
+            ui::InputKey::Up => self.active = self.active.saturating_sub(1),
+            ui::InputKey::Down => self.active = (self.active + 1).min(count.saturating_sub(1)),
+            ui::InputKey::Enter { .. } => {
                 if let Some((action, _)) = results(&self.query).get(self.active).cloned() {
                     self.choose(action, window, cx);
                 }
             }
-            FieldKey::Escape => self.close(window, cx),
+            ui::InputKey::Escape => self.close(window, cx),
             _ => return false,
         }
         cx.notify();
@@ -93,72 +91,44 @@ impl Render for Palette {
                 field.on_key(move |key, window, cx| keys.update(cx, |palette, cx| palette.key(key, window, cx)).unwrap_or(false));
                 field
             });
-            crate::tools::field::focus(&field, window, cx);
+            ui::focus_input(&field, window, cx);
             self.field = Some(field);
         }
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let found = results(&self.query);
         let editor_enabled: Vec<bool> = found.iter().map(|(a, _)| self.board.read(cx).editor.enabled(a)).collect();
         let active = self.active.min(found.len().saturating_sub(1));
+        let rows = found.into_iter().zip(editor_enabled).enumerate().map(|(index, ((action, positions), enabled))| {
+            ::ui::MenuRow::new(("artboard-palette-row", index), action.label)
+                .matches(positions)
+                .detail(action.category.as_str())
+                .when_some(shortcut(action, true), |row, keys| row.hint(::ui::Kbd::new(keys)))
+                .active(index == active)
+                .disabled(!enabled)
+                .on_click(cx.listener(move |this, _, window, cx| this.choose(action, window, cx)))
+        });
         div()
             .id("artboard-palette-backdrop")
             .absolute()
             .inset_0()
             .occlude()
-            .bg(hsla(0., 0., 0., 0.35))
+            .bg(colors.backdrop())
             .flex()
             .flex_col()
             .items_center()
             .pt(relative(0.12))
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .child(
-                div()
+                ::ui::floating_surface(colors)
                     .id("artboard-palette")
                     .w(px(560.))
-                    .rounded(px(12.))
-                    .bg(colors[Var::Pane])
-                    .border_1()
-                    .border_color(colors[Var::Border])
-                    .text_color(colors[Var::Text])
+                    .rounded(::ui::radius::XL)
+                    .elevation(::ui::Elevation::Lg)
+                    .overflow_hidden()
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(div().px(px(14.)).py(px(8.)).border_b_1().border_color(colors[Var::Border]).children(self.field.clone()))
-                    .child(
-                        div()
-                            .id("artboard-palette-list")
-                            .max_h(px(420.))
-                            .overflow_y_scroll()
-                            .p(px(4.))
-                            .children(found.into_iter().zip(editor_enabled).enumerate().map(|(index, ((action, positions), enabled))| {
-                                let label: Vec<AnyElement> = action
-                                    .label
-                                    .char_indices()
-                                    .map(|(i, c)| {
-                                        let marked = positions.contains(&action.label[..i].chars().count());
-                                        div().when(marked, |d| d.text_color(colors[Var::Accent]).font_weight(FontWeight::SEMIBOLD)).child(c.to_string()).into_any_element()
-                                    })
-                                    .collect();
-                                h_flex()
-                                    .id(("artboard-palette-row", index))
-                                    .w_full()
-                                    .gap(px(10.))
-                                    .px(px(10.))
-                                    .py(px(7.))
-                                    .rounded(px(7.))
-                                    .text_size(px(13.))
-                                    .when(index == active, |d| d.bg(colors[Var::Hover]))
-                                    .when(!enabled, |d| d.opacity(0.6).text_color(colors[Var::Muted]))
-                                    .child(h_flex().children(label))
-                                    .child(div().flex_1().text_size(px(11.)).text_color(colors[Var::Muted]).child(action.category.as_str()))
-                                    .children(shortcut(action, true).map(|keys| div().text_size(px(11.)).text_color(colors[Var::Muted]).child(keys)))
-                                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                        if this.active != index {
-                                            this.active = index;
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .on_click(cx.listener(move |this, _, window, cx| this.choose(action, window, cx)))
-                            })),
-                    ),
+                    .children(self.field.as_ref().map(|field| ::ui::CommandInput::new("artboard-palette-search", field).icon("command")))
+                    .child(div().id("artboard-palette-list").max_h(px(420.)).overflow_y_scroll().p(px(4.)).children(rows))
+                    .child(::ui::key_hints(&[("↑↓", "Choose"), ("↵", "Run"), ("Esc", "Close")], cx)),
             )
     }
 }

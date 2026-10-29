@@ -9,30 +9,28 @@
 use super::{LibraryModel, LibraryView, ModelEvent};
 use crate::images::thumbs::{Thumb, service};
 use crate::images::GpuTextures;
-use crate::tools::field::{Field, FieldKey};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use library::controller::{FolderPatch, ItemPatch, ViewPatch};
 use library::model::{FOLDER_COLORS, FolderColor, LibraryItem, item_path};
 use library::query::{ColorFilter, Scope};
-use note_model::palette::Var;
 use std::sync::Arc;
 
 struct ItemFields {
     id: String,
-    name: Entity<Field>,
-    url: Entity<Field>,
+    name: Entity<ui::TextInput>,
+    url: Entity<ui::TextInput>,
     note: Entity<TextareaState>,
     _subscriptions: Vec<Subscription>,
 }
 
 struct FolderFields {
     id: String,
-    name: Entity<Field>,
-    description: Entity<Field>,
+    name: Entity<ui::TextInput>,
+    description: Entity<ui::TextInput>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -41,7 +39,7 @@ pub struct Inspector {
     view: WeakEntity<LibraryView>,
     item_fields: Option<ItemFields>,
     folder_fields: Option<FolderFields>,
-    tag: Option<Entity<Field>>,
+    tag: Option<Entity<ui::TextInput>>,
     tag_text: String,
     owner: u64,
     _model: Subscription,
@@ -62,7 +60,7 @@ impl Inspector {
     /// T in the grid: the tag field.
     pub fn focus_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tag) = &self.tag {
-            crate::tools::field::focus(tag, window, cx);
+            ui::focus_input(tag, window, cx);
         }
     }
 
@@ -169,7 +167,7 @@ impl Inspector {
                     });
                 });
                 field.on_key(move |key, window, cx| match key {
-                    FieldKey::Enter { .. } => keys
+                    ui::InputKey::Enter { .. } => keys
                         .update(cx, |i, cx| {
                             let text = i.tag_text.clone();
                             let suggestions = i.suggestions(cx);
@@ -177,7 +175,7 @@ impl Inspector {
                             i.add_tag(&tag, window, cx);
                         })
                         .is_ok(),
-                    FieldKey::Escape => keys
+                    ui::InputKey::Escape => keys
                         .update(cx, |i, cx| {
                             if let Some(view) = i.view.upgrade() {
                                 let focus = view.read(cx).grid.read(cx).focus_handle().clone();
@@ -245,17 +243,13 @@ pub(super) fn preview(absolute: std::path::PathBuf, relative: String, height: f3
 }
 
 /// `.library-section h4`: 11 px, semibold, muted, upper case.
-fn section(title: &'static str, colors: &crate::appearance::Colors) -> Div {
-    v_flex().gap(px(6.)).pt(px(4.)).child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors[Var::Muted]).child(title.to_uppercase()))
-}
-
-fn field_box(colors: &crate::appearance::Colors) -> Div {
-    div().w_full().px(px(8.)).py(px(4.)).rounded(px(6.)).border_1().border_color(colors[Var::Border]).bg(colors[Var::NoteSurface])
+fn section(title: &'static str, colors: &::ui::Colors) -> Div {
+    v_flex().gap(px(6.)).pt(px(4.)).child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors.muted_foreground).child(title.to_uppercase()))
 }
 
 /// `.library-info div`: the term in an 80 px column, the value after it.
-fn info_row(term: &str, value: impl IntoElement, colors: &crate::appearance::Colors) -> Div {
-    h_flex().gap(px(8.)).text_size(px(12.)).child(div().w(px(80.)).flex_none().text_color(colors[Var::Muted]).child(term.to_owned())).child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(value))
+fn info_row(term: &str, value: impl IntoElement, colors: &::ui::Colors) -> Div {
+    h_flex().gap(px(8.)).text_size(px(12.)).child(div().w(px(80.)).flex_none().text_color(colors.muted_foreground).child(term.to_owned())).child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(value))
 }
 
 fn date(time: f64) -> String {
@@ -265,7 +259,7 @@ fn date(time: f64) -> String {
     chrono::DateTime::from_timestamp_millis(time as i64).map(|d| d.with_timezone(&chrono::Local).format("%b %-d, %Y, %-I:%M %p").to_string()).unwrap_or_else(|| "—".into())
 }
 
-fn action_button(id: impl Into<ElementId>, icon: &'static str, label: &'static str, destructive: bool, colors: &crate::appearance::Colors) -> Stateful<Div> {
+fn action_button(id: impl Into<ElementId>, icon: &'static str, label: &'static str, destructive: bool, colors: &::ui::Colors) -> Stateful<Div> {
     h_flex()
         .id(id)
         .gap(px(6.))
@@ -273,19 +267,19 @@ fn action_button(id: impl Into<ElementId>, icon: &'static str, label: &'static s
         .py(px(6.))
         .rounded(px(7.))
         .border_1()
-        .border_color(colors[Var::Border])
-        .bg(colors[Var::Pane])
+        .border_color(colors.border)
+        .bg(colors.surface)
         .text_size(px(12.))
-        .when(destructive, |d| d.text_color(colors[Var::Danger]))
-        .hover(|s| s.bg(colors[Var::Hover]))
+        .when(destructive, |d| d.text_color(colors.danger))
+        .hover(|s| s.bg(colors.hover))
         .cursor_pointer()
-        .child(crate::icons::icon(icon, 14., if destructive { colors[Var::Danger] } else { colors[Var::Muted] }))
+        .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(if destructive { colors.danger } else { colors.muted_foreground }))
         .child(label)
 }
 
 impl Render for Inspector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let model = self.model.clone();
         let (selected, readonly, scope, files) = {
             let m = self.model.read(cx);
@@ -297,7 +291,7 @@ impl Render for Inspector {
         };
         let one = (selected.len() == 1).then(|| selected[0].clone());
         self.sync_fields(one.as_ref(), folder.as_ref().map(|(id, name, description, _)| (id.clone(), name.clone(), description.clone())), window, cx);
-        let shell = div().id("library-inspector").w(px(280.)).h_full().flex_shrink_0().overflow_y_scroll().p(px(12.)).border_l_1().border_color(colors[Var::Border]).bg(colors[Var::Pane]);
+        let shell = div().id("library-inspector").w(px(280.)).h_full().flex_shrink_0().overflow_y_scroll().p(px(12.)).border_l_1().border_color(colors.border).bg(colors.surface);
         if selected.is_empty() {
             let body = if let (Some((id, _, _, color)), Some(fields)) = (folder, &self.folder_fields) {
                 let mut swatches = h_flex().gap(px(4.)).flex_wrap();
@@ -311,17 +305,17 @@ impl Render for Inspector {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(color == option, |d| d.border_1().border_color(colors[Var::Accent]))
+                            .when(color == option, |d| d.border_1().border_color(colors.accent))
                             .cursor_pointer()
-                            .child(div().size(px(14.)).rounded_full().bg(super::sidebar::folder_color(option, colors[Var::Muted])))
+                            .child(div().size(px(14.)).rounded_full().bg(super::sidebar::folder_color(option, colors.muted_foreground)))
                             .when(!readonly, |d| d.on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.update_folder(&id, &FolderPatch { color: Some(option), ..Default::default() }))))),
                     );
                 }
                 v_flex()
                     .gap(px(10.))
                     .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Folder"))
-                    .child(field_box(&colors).child(fields.name.clone()))
-                    .child(field_box(&colors).child(fields.description.clone()))
+                    .child(::ui::TextField::input(&fields.name).small())
+                    .child(::ui::TextField::input(&fields.description).small())
                     .child(swatches)
             } else {
                 let counts = self.model.update(cx, |m, _| m.controller.counts());
@@ -338,7 +332,7 @@ impl Render for Inspector {
                             .child(info_row("In trash", counts.trash.to_string(), &colors))
                             .child(info_row("Files go to", files, &colors)),
                     )
-                    .child(div().text_size(px(12.)).text_color(colors[Var::Muted]).child("Select items to see and edit their details. 0–5 rate, T tags, Space preview, hold Z to magnify."))
+                    .child(div().text_size(px(12.)).text_color(colors.muted_foreground).child("Select items to see and edit their details. 0–5 rate, T tags, Space preview, hold Z to magnify."))
             };
             return shell.child(body).into_any_element();
         }
@@ -356,7 +350,7 @@ impl Render for Inspector {
                     div()
                         .id("library-preview")
                         .rounded(px(8.))
-                        .bg(colors[Var::Text].opacity(0.05))
+                        .bg(colors.foreground.opacity(0.05))
                         .p(px(4.))
                         .child(preview(vault.join(item_path(&item.src)), item_path(&item.src), 200., self.owner))
                         .on_click(move |event: &ClickEvent, _, cx| {
@@ -387,7 +381,7 @@ impl Render for Inspector {
                         .flex_basis(px(share.max(4.) as f32))
                         .bg(rgb(u32::from_str_radix(&hex, 16).unwrap_or(0)))
                         .cursor_pointer()
-                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(format!("#{hex} · {share}% — find similar colours")).build(window, cx))
+                        .tooltip(move |window, cx| ::ui::Tip::new(format!("#{hex} · {share}% — find similar colours")).build(window, cx))
                         .on_click(move |_, _, cx| {
                             m.update(cx, |m, cx| {
                                 let mut filters = m.controller.view.filters.clone();
@@ -400,7 +394,7 @@ impl Render for Inspector {
             body = body.child(row);
         }
         if let Some(fields) = &self.item_fields {
-            body = body.child(field_box(&colors).child(fields.name.clone()));
+            body = body.child(::ui::TextField::input(&fields.name).small());
         }
         // Rating.
         let mut stars = h_flex().gap(px(2.));
@@ -414,7 +408,7 @@ impl Render for Inspector {
                     .text_size(px(18.))
                     .line_height(px(20.))
                     // Lucide's star is an outline; a set star is filled, as the CSS fills it.
-                    .text_color(if on { super::sidebar::folder_color(Some(FolderColor::Yellow), colors[Var::Muted]) } else { colors[Var::Muted] })
+                    .text_color(if on { super::sidebar::folder_color(Some(FolderColor::Yellow), colors.muted_foreground) } else { colors.muted_foreground })
                     .child(if on { "★" } else { "☆" })
                     .when(!readonly, |d| d.on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.rate(&ids, if rating == value { 0 } else { value as u8 }))))),
             );
@@ -431,25 +425,27 @@ impl Render for Inspector {
                     .px(px(8.))
                     .gap(px(4.))
                     .rounded(px(11.))
-                    .bg(colors[Var::Hover])
+                    .bg(colors.hover)
                     .text_size(px(12.))
-                    .child(crate::icons::icon("hash", 11., colors[Var::Muted]))
+                    .child(::ui::Icon::new("hash").size_px(px(11.)).color(colors.muted_foreground))
                     .child(tag.clone())
                     .when(!readonly, |d| {
-                        d.child(div().id(("library-tag-remove", i)).cursor_pointer().child(crate::icons::icon("x", 11., colors[Var::Muted])).on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.tag(&ids, &[tag_value.clone()], true)))))
+                        d.child(div().id(("library-tag-remove", i)).cursor_pointer().child(::ui::Icon::new("x").size_px(px(11.)).color(colors.muted_foreground)).on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.tag(&ids, &[tag_value.clone()], true)))))
                     }),
             );
         }
         let suggestions = self.suggestions(cx);
         let mut tag_section = section("Tags", &colors).child(chips);
         if !readonly {
-            tag_section = tag_section.child(field_box(&colors).child(h_flex().gap(px(6.)).child(crate::icons::icon("tags", 14., colors[Var::Muted])).children(self.tag.clone())));
+            if let Some(tag) = &self.tag {
+                tag_section = tag_section.child(::ui::TextField::input(tag).small().leading_icon("tags"));
+            }
             if !suggestions.is_empty() {
-                let mut list = v_flex().rounded(px(6.)).border_1().border_color(colors[Var::Border]).bg(colors[Var::Pane]);
+                let mut list = v_flex().rounded(px(6.)).border_1().border_color(colors.border).bg(colors.surface);
                 for (i, suggestion) in suggestions.into_iter().enumerate() {
                     let this = cx.entity().downgrade();
                     let tag = suggestion.clone();
-                    list = list.child(div().id(("library-suggestion", i)).px(px(8.)).py(px(4.)).text_size(px(12.)).hover(|s| s.bg(colors[Var::Hover])).cursor_pointer().child(suggestion).on_click(move |_, window, cx| {
+                    list = list.child(div().id(("library-suggestion", i)).px(px(8.)).py(px(4.)).text_size(px(12.)).hover(|s| s.bg(colors.hover)).cursor_pointer().child(suggestion).on_click(move |_, window, cx| {
                         let _ = this.update(cx, |i, cx| i.add_tag(&tag, window, cx));
                     }));
                 }
@@ -470,22 +466,18 @@ impl Render for Inspector {
                     .px(px(8.))
                     .gap(px(4.))
                     .rounded(px(11.))
-                    .bg(colors[Var::Hover])
+                    .bg(colors.hover)
                     .text_size(px(12.))
-                    .child(div().size(px(9.)).rounded_full().bg(super::sidebar::folder_color(color, colors[Var::Muted])))
+                    .child(div().size(px(9.)).rounded_full().bg(super::sidebar::folder_color(color, colors.muted_foreground)))
                     .child(name)
-                    .when(!readonly, |d| d.child(div().id(("library-folder-remove", i)).cursor_pointer().child(crate::icons::icon("x", 11., colors[Var::Muted])).on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.unfile(&ids, &folder)))))),
+                    .when(!readonly, |d| d.child(div().id(("library-folder-remove", i)).cursor_pointer().child(::ui::Icon::new("x").size_px(px(11.)).color(colors.muted_foreground)).on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.unfile(&ids, &folder)))))),
             );
         }
         if !readonly && !data_folders.is_empty() {
             let (m, ids) = (model.clone(), ids.clone());
             let picker: Vec<(String, String, usize)> = library::sidebar::folder_picker(&self.model.read(cx).controller.data).into_iter().map(|(f, d)| (f.id.clone(), f.name.clone(), d)).collect();
             // `.library-chips select`: "Add to folder…".
-            let trigger = gpui_kit::component::button::Button::new("library-add-to-folder")
-                .outline()
-                .h(px(22.))
-                .px(px(6.))
-                .child(h_flex().gap(px(4.)).text_size(px(12.)).child("Add to folder…").child(crate::icons::icon("chevron-down", 12., colors[Var::Muted])));
+            let trigger = ::ui::Button::new("library-add-to-folder").label("Add to folder…").icon("folder-plus").trailing_icon("chevron-down").outline().xsmall();
             folder_chips = folder_chips.child(trigger.dropdown_menu(move |menu, _, _| {
                 picker.iter().fold(menu, |menu, (id, name, depth)| {
                     let (m, ids, id) = (m.clone(), ids.clone(), id.clone());
@@ -495,10 +487,10 @@ impl Render for Inspector {
         }
         body = body.child(section("Folders", &colors).child(folder_chips));
         if let (Some(item), Some(fields)) = (&one, &self.item_fields) {
-            body = body.child(section("Notes", &colors).child(field_box(&colors).h(px(90.)).child(Textarea::new(&fields.note).appearance(false).h(px(80.)).text_size(px(12.)).disabled(readonly))));
+            body = body.child(section("Notes", &colors).child(::ui::TextArea::new(&fields.note).height(px(80.)).disabled(readonly)));
             let url = item.url.clone();
-            body = body.child(section("Source address", &colors).child(h_flex().gap(px(4.)).child(field_box(&colors).flex_1().child(fields.url.clone())).children(url.map(|url| {
-                crate::icons::button("library-open-url", "external-link", 14., 26., colors[Var::Muted]).tooltip("Open address").on_click(move |_, _, cx| cx.open_url(&url))
+            body = body.child(section("Source address", &colors).child(h_flex().gap(px(4.)).child(::ui::TextField::input(&fields.url).small().leading_icon("link").flex_1()).children(url.map(|url| {
+                ::ui::Button::new("library-open-url").icon("external-link").quiet().small().tooltip("Open address").on_click(move |_, _, cx| cx.open_url(&url))
             }))));
             let path = item_path(&item.src);
             let view = self.view.clone();
@@ -515,7 +507,7 @@ impl Render for Inspector {
                 .child(info_row("Type", item.ext.to_uppercase(), &colors))
                 .child(info_row("Added", date(item.added), &colors))
                 .child(info_row("Modified", date(item.modified), &colors))
-                .child(info_row("File", div().id("library-file-link").text_color(colors[Var::InterfaceLink]).cursor_pointer().child(path.clone()).on_click(move |_, _, cx| {
+                .child(info_row("File", div().id("library-file-link").text_color(colors.link).cursor_pointer().child(path.clone()).on_click(move |_, _, cx| {
                     let _ = view.update(cx, |v, cx| v.reveal(&reveal, cx));
                 }), &colors));
             let (m, id, v, open_path, embed) = (model.clone(), item.id.clone(), self.view.clone(), path.clone(), format!("![[{path}]]"));

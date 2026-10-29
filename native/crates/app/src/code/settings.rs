@@ -3,11 +3,8 @@
 //! servers: each one's name and languages, whether it was found (and
 //! where), and the command that installs it.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Sizable as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use note_model::palette::Var;
 use note_model::settings::SettingValue;
 
 /// The Code folder field, kept across renders of the dialog.
@@ -47,7 +44,7 @@ pub fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         });
         cx.global_mut::<Forms>().folder = Some(FolderForm { field, saved: saved.clone(), _subscription: subscription });
     }
-    let c = crate::appearance::colors(cx).clone();
+    let _c = *::ui::colors(cx);
     let form = cx.global::<Forms>().folder.as_ref().expect("made above");
     let value = form.field.read(cx).value().to_string();
     let unchanged = value.trim() == saved;
@@ -58,18 +55,8 @@ pub fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .gap(px(8.))
         .w(px(210.))
         // `PathPicker`'s label above its field.
-        .child(div().flex().flex_col().gap(px(4.)).child(div().text_size(px(12.)).text_color(c[Var::Text]).child("Code folder")).child(Input::new(&form.field).bg(c[Var::Window]).px(px(11.)).text_size(px(13.))))
-        .child(
-            div().flex().justify_end().child(
-                Button::new("code-folder-save")
-                    .label("Save folder")
-                    .small()
-                    .ghost()
-                    .text_size(px(12.))
-                    .disabled(unchanged)
-                    .on_click(|_, _, cx| save_folder(cx)),
-            ),
-        )
+        .child(::ui::Field::new("Code folder").control(::ui::TextField::new(&form.field).leading_icon("folder")))
+        .child(div().flex().justify_end().child(::ui::Button::new("code-folder-save").label("Save folder").outline().small().disabled(unchanged).on_click(|_, _, cx| save_folder(cx))))
         .into_any_element()
 }
 
@@ -85,24 +72,24 @@ fn save_folder(cx: &mut App) {
 /// `LanguageServerSettings`: found ones show where; missing ones the
 /// command that installs them.
 pub fn servers_control(cx: &mut App) -> AnyElement {
-    let c = crate::appearance::colors(cx).clone();
+    let c = *::ui::colors(cx);
     let Some(vault) = crate::appearance::vault(cx).map(std::path::Path::to_owned) else {
         return div().into_any_element();
     };
     let Some(servers) = super::service::servers(&vault, cx, |cx| cx.refresh_windows()) else {
-        return div().text_size(px(12.)).text_color(c[Var::Muted]).child("Looking for language servers…").into_any_element();
+        return div().text_size(px(12.)).text_color(c.muted_foreground).child("Looking for language servers…").into_any_element();
     };
     let mono = SharedString::from(crate::code::MONO);
     // `.code-servers`: in the row's control column.
-    let mut table = div().w(px(330.)).flex().flex_col().text_size(px(12.5)).text_color(c[Var::Text]);
+    let mut table = div().w(px(330.)).flex().flex_col().text_size(px(12.5)).text_color(c.foreground);
     for server in servers {
         let languages = server.languages.iter().map(|id| code_model::language(id).name).collect::<Vec<_>>().join(", ");
         let found = if server.available {
-            div().text_color(c[Var::Text]).child(if server.bundled { "Built in" } else { "Found" })
+            div().text_color(c.foreground).child(if server.bundled { "Built in" } else { "Found" })
         } else {
-            div().text_color(c[Var::Warning]).child("Not installed")
+            div().text_color(c.warning).child("Not installed")
         };
-        let code = |text: String| div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(c[Var::Muted]).font_family(mono.clone()).text_size(px(11.)).line_height(px(16.5)).child(text);
+        let code = |text: String| div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(c.muted_foreground).font_family(mono.clone()).text_size(px(11.)).line_height(px(16.5)).child(text);
         let mut details = div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(found);
         if let Some(path) = &server.path {
             details = details.child(code(path.display().to_string()));
@@ -117,8 +104,8 @@ pub fn servers_control(cx: &mut App) -> AnyElement {
                 .flex()
                 .py(px(6.))
                 .border_t_1()
-                .border_color(c[Var::Border])
-                .child(div().w(relative(0.38)).flex_none().font_weight(FontWeight::MEDIUM).child(server.name).child(div().text_color(c[Var::Muted]).font_weight(FontWeight::NORMAL).text_size(px(12.5 / 1.2)).child(languages)))
+                .border_color(c.border)
+                .child(div().w(relative(0.38)).flex_none().font_weight(FontWeight::MEDIUM).child(server.name).child(div().text_color(c.muted_foreground).font_weight(FontWeight::NORMAL).text_size(px(12.5 / 1.2)).child(languages)))
                 .child(details),
         );
     }

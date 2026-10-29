@@ -1,0 +1,223 @@
+//! A slider: a value in a range, dragged or stepped with the arrow keys.
+//! The caller owns the value; `on_change` reports it while it moves and
+//! `on_commit` once it settles (a release, a key step), for settings that
+//! save.
+//!
+//! ```ignore
+//! Slider::new("font-size", self.size).range(12., 24.).step(1.).on_change(..).on_commit(..)
+//! ```
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::components::focus;
+use crate::state::Interaction;
+
+type Handler = Rc<dyn Fn(&f32, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct Slider {
+    id: ElementId,
+    value: f32,
+    min: f32,
+    max: f32,
+    step: f32,
+    disabled: bool,
+    force: Option<Interaction>,
+    on_change: Option<Handler>,
+    on_commit: Option<Handler>,
+    style: StyleRefinement,
+}
+
+impl Slider {
+    pub fn new(id: impl Into<ElementId>, value: f32) -> Slider {
+        Slider { id: id.into(), value, min: 0., max: 1., step: 0.01, disabled: false, force: None, on_change: None, on_commit: None, style: StyleRefinement::default() }
+    }
+
+    pub fn range(mut self, min: f32, max: f32) -> Slider {
+        self.min = min;
+        self.max = max.max(min);
+        self
+    }
+
+    pub fn step(mut self, step: f32) -> Slider {
+        self.step = step.max(f32::EPSILON);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Slider {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn force_state(mut self, state: Option<Interaction>) -> Slider {
+        self.force = state;
+        self
+    }
+
+    /// The value as it moves.
+    pub fn on_change(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Slider {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// The value once it settles.
+    pub fn on_commit(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Slider {
+        self.on_commit = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// The value at `x` on a track from `left` to `left + width`, snapped to
+/// `step` from `min`.
+pub fn value_at(x: f32, left: f32, width: f32, thumb: f32, min: f32, max: f32, step: f32) -> f32 {
+    let usable = (width - thumb).max(1.);
+    let t = ((x - left - thumb / 2.) / usable).clamp(0., 1.);
+    let raw = min + t * (max - min);
+    (min + ((raw - min) / step).round() * step).clamp(min, max)
+}
+
+impl Styled for Slider {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+/// Whether the slider is being dragged, and its track's last bounds.
+#[derive(Default)]
+struct Drag {
+    dragging: Cell<bool>,
+    track: Cell<Bounds<Pixels>>,
+}
+
+impl RenderOnce for Slider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = *crate::colors(cx);
+        let handle = focus::keyed(&self.id, window, cx);
+        let drag = window.use_keyed_state(focus::child_id(&self.id, "drag"), cx, |_, _| Rc::new(Drag::default())).read(cx).clone();
+        let ringed = self.force == Some(Interaction::FocusVisible) || focus::visible(&handle, window);
+        let (min, max, step, value, disabled) = (self.min, self.max, self.step, self.value.clamp(self.min, self.max.max(self.min)), self.disabled);
+        let t = if max > min { (value - min) / (max - min) } else { 0. };
+        let (fill, track) = if disabled { (c.muted_foreground, c.foreground.opacity(0.08)) } else { (c.accent, c.foreground.opacity(0.15)) };
+        let thumb = 16.;
+        let (on_change, on_commit) = (self.on_change.clone(), self.on_commit.clone());
+        let dragging = drag.dragging.get();
+        let paint_drag = drag.clone();
+        let canvas_el = canvas(
+            {
+                let drag = drag.clone();
+                move |bounds, _, _| drag.track.set(bounds)
+            },
+            move |bounds, _, window, _| {
+                // While dragged, the pointer is followed anywhere in the window.
+                if paint_drag.dragging.get() {
+                    let (moved, released) = (paint_drag.clone(), paint_drag.clone());
+                    let (change, commit) = (on_change.clone(), on_commit.clone());
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture && moved.dragging.get() {
+                            let track = moved.track.get();
+                            let next = value_at(f32::from(event.position.x), f32::from(track.left()), f32::from(track.size.width), thumb, min, max, step);
+                            if let Some(change) = &change {
+                                change(&next, window, cx);
+                            }
+                        }
+                    });
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture && released.dragging.replace(false) {
+                            let track = released.track.get();
+                            let next = value_at(f32::from(event.position.x), f32::from(track.left()), f32::from(track.size.width), thumb, min, max, step);
+                            if let Some(commit) = &commit {
+                                commit(&next, window, cx);
+                            }
+                            window.refresh();
+                        }
+                    });
+                }
+                let track_h = px(6.);
+                let top = bounds.top() + (bounds.size.height - track_h) / 2.;
+                window.paint_quad(fill_quad(Bounds::new(point(bounds.left(), top), size(bounds.size.width, track_h)), track_h / 2., track));
+                let x = bounds.left() + px(thumb / 2.) + (bounds.size.width - px(thumb)) * t;
+                window.paint_quad(fill_quad(Bounds::new(point(bounds.left(), top), size(x - bounds.left(), track_h)), track_h / 2., fill));
+                let thumb_bounds = Bounds::new(point(x - px(thumb / 2.), bounds.top() + (bounds.size.height - px(thumb)) / 2.), size(px(thumb), px(thumb)));
+                window.paint_quad(fill_quad(thumb_bounds, px(thumb / 2.), fill));
+                window.paint_quad(fill_quad(Bounds::new(thumb_bounds.origin + point(px(4.), px(4.)), size(px(thumb - 8.), px(thumb - 8.))), px((thumb - 8.) / 2.), c.background));
+                if ringed {
+                    let ring = Bounds::new(thumb_bounds.origin - point(px(3.), px(3.)), thumb_bounds.size + size(px(6.), px(6.)));
+                    window.paint_quad(quad(ring, px(12.), transparent_black(), px(2.), c.ring, Default::default()));
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        let (key_change, key_commit) = (self.on_change.clone(), self.on_commit.clone());
+        let (press_change, press_drag, press_focus) = (self.on_change.clone(), drag.clone(), handle.clone());
+        let slider = div()
+            .id(self.id)
+            .role(Role::Slider)
+            .when(!disabled, |d| d.track_focus(&handle))
+            .relative()
+            .w(px(160.))
+            .h(px(20.))
+            .flex_none()
+            .when(!disabled, |d| d.cursor_pointer())
+            .when(disabled, |d| d.opacity(0.6))
+            .child(canvas_el)
+            .when(!disabled, |d| {
+                d.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                    // Stopping the press also stops gpui's focus-on-press.
+                    press_focus.focus(window, cx);
+                    cx.stop_propagation();
+                    press_drag.dragging.set(true);
+                    let track = press_drag.track.get();
+                    let next = value_at(f32::from(event.position.x), f32::from(track.left()), f32::from(track.size.width), thumb, min, max, step);
+                    if let Some(change) = &press_change {
+                        change(&next, window, cx);
+                    }
+                    window.refresh();
+                })
+                .on_key_down(move |event, window, cx| {
+                    let next = match event.keystroke.key.as_str() {
+                        "right" | "up" => value + step,
+                        "left" | "down" => value - step,
+                        "home" => min,
+                        "end" => max,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    let next = (min + ((next - min) / step).round() * step).clamp(min, max);
+                    if let Some(change) = &key_change {
+                        change(&next, window, cx);
+                    }
+                    if let Some(commit) = &key_commit {
+                        commit(&next, window, cx);
+                    }
+                })
+            });
+        let _ = dragging;
+        gpui_kit::base::StyledExt::refine_style(slider, &self.style)
+    }
+}
+
+fn fill_quad(bounds: Bounds<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
+    quad(bounds, radius, color, px(0.), transparent_black(), Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::value_at;
+
+    #[test]
+    fn values_snap_to_steps_within_the_range() {
+        // A 132 px track with a 16 px thumb: 116 px of travel from 8 to 124.
+        assert_eq!(value_at(8., 0., 132., 16., 12., 24., 1.), 12.);
+        assert_eq!(value_at(124., 0., 132., 16., 12., 24., 1.), 24.);
+        assert_eq!(value_at(66., 0., 132., 16., 12., 24., 1.), 18.);
+        assert_eq!(value_at(-50., 0., 132., 16., 12., 24., 1.), 12.);
+        assert_eq!(value_at(500., 0., 132., 16., 0., 1., 0.25), 1.);
+    }
+}

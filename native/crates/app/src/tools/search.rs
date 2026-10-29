@@ -19,10 +19,8 @@
 //! - **More and create:** Show more results adds 200 up to 5,000; Create
 //!   page “…” appears when no page has that name.
 
-use super::field::{Field, FieldKey};
 use super::index::IndexService;
-use super::{Pal, ToolEvent, UI_FONT, marked_runs, patch};
-use crate::icons;
+use super::{ ToolEvent, marked_runs, patch};
 use crate::workspace::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -31,6 +29,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
+use ui::StyledExt as _;
 
 /// `rowHeight`.
 pub const ROW_HEIGHT: f32 = 88.;
@@ -58,7 +57,7 @@ pub type Drafts = Rc<dyn Fn(&App) -> Vec<(String, String)>>;
 pub struct SearchView {
     root: PathBuf,
     service: Entity<IndexService>,
-    field: Entity<Field>,
+    field: Entity<ui::TextInput>,
     query: String,
     filters: SearchFilters,
     scope: String,
@@ -92,7 +91,7 @@ impl SearchView {
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
             let changed = weak.clone();
-            let mut field = Field::new("Search pages and blocks…", &query, 14., window, cx, move |text, _, cx| {
+            let mut field = ui::TextInput::sized("Search pages and blocks…", &query, 14., window, cx, move |text, _, cx| {
                 let _ = changed.update(cx, |this, cx| this.set_query(text, cx));
             });
             let weak = weak.clone();
@@ -147,7 +146,7 @@ impl SearchView {
     }
 
     pub fn focus_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        super::field::focus(&self.field, window, cx);
+        ui::focus_input(&self.field, window, cx);
     }
 
     pub fn query(&self) -> &str {
@@ -320,7 +319,7 @@ impl SearchView {
             .collect()
     }
 
-    fn key(&mut self, key: FieldKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn key(&mut self, key: ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let count = self.hits(cx).len();
         let step = |this: &mut Self, delta: isize, cx: &mut Context<Self>| {
             if count == 0 {
@@ -332,18 +331,18 @@ impl SearchView {
             cx.notify();
         };
         match key {
-            FieldKey::Down => step(self, 1, cx),
-            FieldKey::Up => step(self, -1, cx),
-            FieldKey::PageDown => step(self, 6, cx),
-            FieldKey::PageUp => step(self, -6, cx),
-            FieldKey::Enter { secondary, shift } => {
+            ui::InputKey::Down => step(self, 1, cx),
+            ui::InputKey::Up => step(self, -1, cx),
+            ui::InputKey::PageDown => step(self, 6, cx),
+            ui::InputKey::PageUp => step(self, -6, cx),
+            ui::InputKey::Enter { secondary, shift } => {
                 let hits = self.hits(cx);
                 if let Some(hit) = hits.get(self.selected.min(hits.len().saturating_sub(1))).cloned() {
                     let options = LinkOptions::from_modifiers(Modifiers { platform: secondary, shift, ..Default::default() });
                     self.open(&hit, options, cx);
                 }
             }
-            FieldKey::Escape => {
+            ui::InputKey::Escape => {
                 if self.palette {
                     cx.emit(ToolEvent::Close);
                 } else {
@@ -419,24 +418,24 @@ struct RowColors {
     excerpt: Hsla,
 }
 
-fn row_colors(pal: &Pal, selected: bool, hovered: bool) -> RowColors {
+fn row_colors(pal: &ui::Colors, selected: bool, hovered: bool) -> RowColors {
     if hovered {
-        let text = pal.list_hover_text;
-        RowColors { background: Some(pal.list_hover), border: if selected { pal.control_border } else { gpui_kit::transparent_black() }, text, secondary: text, mark: text, excerpt: text }
+        let text = pal.list_hover_foreground;
+        RowColors { background: Some(pal.list_hover), border: if selected { pal.input } else { gpui_kit::transparent_black() }, text, secondary: text, mark: text, excerpt: text }
     } else if selected {
-        let text = pal.tool_active_text;
-        RowColors { background: Some(pal.tool_active), border: pal.control_border, text, secondary: text, mark: text, excerpt: text }
+        let text = pal.selected_foreground;
+        RowColors { background: Some(pal.selected), border: pal.input, text, secondary: text, mark: text, excerpt: text }
     } else {
-        RowColors { background: None, border: gpui_kit::transparent_black(), text: pal.text, secondary: pal.muted, mark: pal.tool_active_text, excerpt: pal.text }
+        RowColors { background: None, border: gpui_kit::transparent_black(), text: pal.foreground, secondary: pal.muted_foreground, mark: pal.selected_foreground, excerpt: pal.foreground }
     }
 }
 
 impl SearchView {
-    fn render_row(&self, index: usize, hit: &SearchHit, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, index: usize, hit: &SearchHit, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let selected = index == self.selected;
         let hovered = self.hovered == Some(index);
         let colors = row_colors(pal, selected, hovered);
-        let font = |size_weight: FontWeight| Font { family: UI_FONT.into(), weight: size_weight, ..gpui_kit::font(UI_FONT) };
+        let font = |size_weight: FontWeight| Font { family: ::ui::FONT.into(), weight: size_weight, ..gpui_kit::font(::ui::FONT) };
         let title_ranges = highlight_ranges(&hit.title, &self.query, self.filters);
         let title = StyledText::new(hit.title.clone()).with_runs(marked_runs(&hit.title, &title_ranges, font(FontWeight::MEDIUM), colors.text, colors.mark));
         let detail = match hit.kind {
@@ -444,15 +443,14 @@ impl SearchView {
                 let text = hit.text.replace('\n', " ");
                 let ranges = highlight_ranges(&text, &self.query, self.filters);
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(19.))
+                    .text_style(ui::Type::Small)
                     .line_clamp(2)
                     .overflow_hidden()
                     .child(StyledText::new(text.clone()).with_runs(marked_runs(&text, &ranges, font(FontWeight::NORMAL), colors.excerpt, colors.mark)))
                     .into_any_element()
             }
             HitKind::Page => div()
-                .text_size(px(11.))
+                .text_style(ui::Type::Caption)
                 .text_color(colors.secondary)
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -472,7 +470,7 @@ impl SearchView {
             .p(px(10.))
             .border_1()
             .border_color(colors.border)
-            .rounded(px(5.))
+            .rounded(ui::radius::MD)
             .overflow_hidden()
             .when_some(colors.background, |row, bg| row.bg(bg))
             .text_color(colors.text)
@@ -503,9 +501,9 @@ impl SearchView {
                 this.open(&open_hit, options, cx);
                 cx.notify();
             }))
-            .child(div().mt(px(3.)).flex_none().child(icons::icon(if hit.kind == HitKind::Page { "file-text" } else { "hash" }, 15., colors.secondary)))
-            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(13.)).line_height(px(20.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)).child(detail))
-            .child(div().flex_none().mt(px(3.)).text_size(px(10.)).text_color(colors.secondary).child(if hit.kind == HitKind::Page { "Page" } else { "Block" }))
+            .child(div().mt(px(2.)).flex_none().child(ui::Icon::new(if hit.kind == HitKind::Page { "file-text" } else { "hash" }).color(colors.secondary)))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_style(ui::Type::Body).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)).child(detail))
+            .child(ui::Badge::new(if hit.kind == HitKind::Page { "Page" } else { "Block" }).mt(px(1.)))
             .into_any_element()
     }
 
@@ -532,32 +530,17 @@ impl SearchView {
             && !response.results.pages.iter().any(|hit| hit.score == 0)
     }
 
-    fn render_filters(&self, pal: &Pal, cx: &mut Context<Self>) -> Div {
-        let toggle = |id: &'static str, pressed: bool, wide: bool, content: AnyElement, cx: &mut Context<Self>, apply: fn(&mut SearchFilters)| {
-            div()
-                .id(id)
-                .h(px(27.))
-                .when(wide, |b| b.px(px(8.)))
-                .when(!wide, |b| b.w(px(27.)).justify_center())
-                .flex()
-                .items_center()
-                .rounded(px(4.))
-                .border_1()
-                .text_size(px(12.))
-                .border_color(if pressed { pal.control_border } else { gpui_kit::transparent_black() })
-                .when(pressed, |b| b.bg(pal.accent_soft).text_color(pal.text))
-                .when(!pressed, |b| b.text_color(pal.muted).hover(|s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .cursor_pointer()
-                .child(content)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let mut filters = this.filters;
-                    apply(&mut filters);
-                    this.set_filters(filters, cx);
-                    this.focus_input(window, cx);
-                }))
-        };
+    fn render_filters(&self, pal: &ui::Colors, cx: &mut Context<Self>) -> Div {
+        let kinds = [ResultKind::All, ResultKind::Pages, ResultKind::Blocks];
         let kind = self.filters.kind;
-        let icon = |name: &str, pressed: bool| icons::icon(name, icons::DEFAULT, if pressed { pal.text } else { pal.muted }).into_any_element();
+        let toggle = |id: &'static str, icon: &'static str, tip: &'static str, pressed: bool, apply: fn(&mut SearchFilters), cx: &mut Context<Self>| {
+            ui::Button::new(id).icon(icon).quiet().small().selected(pressed).tooltip(tip).on_click(cx.listener(move |this, _, window, cx| {
+                let mut filters = this.filters;
+                apply(&mut filters);
+                this.set_filters(filters, cx);
+                this.focus_input(window, cx);
+            }))
+        };
         div()
             .flex()
             .flex_wrap()
@@ -568,28 +551,26 @@ impl SearchView {
             .py(px(7.))
             .border_b_1()
             .border_color(pal.border)
+            .child(ui::Segmented::new("search-kind").segments(["All", "Pages", "Blocks"]).small().selected(kinds.iter().position(|k| *k == kind).unwrap_or(0)).on_change(cx.listener(move |this, index: &usize, window, cx| {
+                let mut filters = this.filters;
+                filters.kind = kinds[*index];
+                this.set_filters(filters, cx);
+                this.focus_input(window, cx);
+            })))
             .child(
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(toggle("search-kind-all", kind == ResultKind::All, true, "All".into_any_element(), cx, |f| f.kind = ResultKind::All))
-                    .child(toggle("search-kind-pages", kind == ResultKind::Pages, true, "Pages".into_any_element(), cx, |f| f.kind = ResultKind::Pages))
-                    .child(toggle("search-kind-blocks", kind == ResultKind::Blocks, true, "Blocks".into_any_element(), cx, |f| f.kind = ResultKind::Blocks)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(2.))
-                    .child(toggle("search-case", self.filters.case_sensitive, false, icon("case-sensitive", self.filters.case_sensitive), cx, |f| f.case_sensitive = !f.case_sensitive).tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Match case").build(w, cx)))
-                    .child(toggle("search-word", self.filters.whole_word, false, icon("whole-word", self.filters.whole_word), cx, |f| f.whole_word = !f.whole_word).tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Match whole words (strict; no fuzzy page names)").build(w, cx)))
-                    .child(toggle("search-phrase", self.filters.exact_phrase, false, icon("quote", self.filters.exact_phrase), cx, |f| f.exact_phrase = !f.exact_phrase).tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Match the exact phrase in order (strict; no fuzzy page names)").build(w, cx))),
+                    .child(toggle("search-case", "case-sensitive", "Match case", self.filters.case_sensitive, |f| f.case_sensitive = !f.case_sensitive, cx))
+                    .child(toggle("search-word", "whole-word", "Match whole words (strict; no fuzzy page names)", self.filters.whole_word, |f| f.whole_word = !f.whole_word, cx))
+                    .child(toggle("search-phrase", "quote", "Match the exact phrase in order (strict; no fuzzy page names)", self.filters.exact_phrase, |f| f.exact_phrase = !f.exact_phrase, cx)),
             )
     }
 }
 
 impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let hits: Rc<Vec<SearchHit>> = Rc::new(self.hits(cx));
         if self.selected >= hits.len() && !hits.is_empty() {
             self.selected = hits.len() - 1;
@@ -598,81 +579,27 @@ impl Render for SearchView {
             self.first_results_ms = Some(typed.elapsed().as_secs_f64() * 1000.);
             self.typed = None;
         }
-        let focused = self.field.read(cx).is_focused(window, cx);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
-        let empty_query = self.query.is_empty();
-        let clear = (!empty_query).then(|| {
-            icons::button("search-clear", "x", icons::DEFAULT, 24., pal.muted).p(px(4.)).tooltip("Clear search").on_click(cx.listener(|this, _, window, cx| {
+        let _ = window;
+        let input = ui::CommandInput::new("search", &self.field)
+            .on_clear(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.field.update(cx, |field, cx| field.set_text("", window, cx));
                 this.set_query(String::new(), cx);
                 this.focus_input(window, cx);
             }))
-        });
-        let close = self.palette.then(|| {
-            div()
-                .id("search-close")
-                .px(px(5.))
-                .py(px(2.))
-                .border_1()
-                .border_color(pal.border)
-                .rounded(px(6.))
-                .text_size(px(11.))
-                .text_color(pal.muted)
-                .cursor_pointer()
-                .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                .child("Esc")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(ToolEvent::Close)))
-        });
-        let input = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .p(px(12.))
-            .border_b_1()
-            .border_color(if focused { pal.note_link } else { pal.border })
-            .child(icons::icon("search", 18., pal.muted))
-            .child(div().flex_1().min_w_0().py(px(5.)).child(self.field.clone()))
-            .children(clear)
-            .children(close);
+            .when(self.palette, |input| input.on_close(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ToolEvent::Close))));
         let scope = (!self.scope.is_empty()).then(|| {
-            div()
-                .id("search-scope")
-                .mt(px(6.))
-                .mx(px(0.))
-                .px(px(10.))
-                .py(px(7.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(6.))
-                .text_size(px(11.))
-                .text_color(pal.muted)
-                .cursor_pointer()
-                .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Clear folder filter").build(w, cx))
-                .child(self.scope.clone())
-                .child(icons::icon("x", 12., pal.muted))
-                .on_click(cx.listener(|this, _, _, cx| this.clear_scope(cx)))
+            div().px(px(12.)).pt(px(8.)).child(ui::Chip::new("search-scope", self.scope.clone()).icon("folder").on_remove(cx.listener(|this, _, _, cx| this.clear_scope(cx))))
         });
         let count = self.filters.count();
-        let refine = div()
-            .id("search-refine")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(4.))
-            .px(px(5.))
-            .py(px(3.))
-            .rounded(px(6.))
-            .text_size(px(11.))
-            .text_color(pal.muted)
-            .cursor_pointer()
-            .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(if count > 0 { format!("{count} active search filters") } else { "Refine search".into() }).build(w, cx))
-            .child(icons::icon("sliders-horizontal", 13., pal.muted))
-            .child("Refine")
-            .when(count > 0, |b| b.child(div().min_w(px(16.)).px(px(4.)).rounded(px(8.)).bg(pal.accent_soft).text_color(pal.note_link).flex().justify_center().child(count.to_string())))
-            .child(icons::icon("chevron-down", 13., pal.muted).when(self.refining, |svg| svg.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))))
+        let refine = ui::Button::new("search-refine")
+            .label("Refine")
+            .icon("sliders-horizontal")
+            .quiet()
+            .xsmall()
+            .selected(self.refining)
+            .tooltip(if count > 0 { format!("{count} active search filters") } else { "Refine search".into() })
+            .when(count > 0, |b| b.child(ui::Badge::count(count.to_string()).tone(ui::Tone::Accent)))
+            .trailing_icon(if self.refining { "chevron-up" } else { "chevron-down" })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.refining = !this.refining;
                 cx.notify();
@@ -682,15 +609,16 @@ impl Render for SearchView {
             .items_center()
             .justify_between()
             .gap(px(6.))
-            .pr(px(10.))
-            .child(div().min_w_0().px(px(14.)).py(px(8.)).text_size(px(12.)).text_color(pal.muted).child(self.summary()))
+            .px(px(14.))
+            .py(px(6.))
+            .child(div().min_w_0().text_style(ui::Type::Small).text_color(pal.muted_foreground).child(self.summary()))
             .child(refine);
         let entity = cx.entity();
         let list_hits = hits.clone();
         let list = uniform_list("search-results", hits.len(), move |range, _, cx| {
             let hits = list_hits.clone();
             entity.update(cx, |this, cx| {
-                let pal = Pal::new(cx);
+                let pal = *ui::colors(cx);
                 range.map(|index| this.render_row(index, &hits[index], &pal, cx)).collect::<Vec<_>>()
             })
         })
@@ -703,47 +631,36 @@ impl Render for SearchView {
                 ResultKind::Pages => "pages",
                 ResultKind::Blocks => "blocks",
             };
-            div().absolute().top_0().left(px(6.)).p(px(12.)).text_size(px(13.)).text_color(pal.muted).child(format!("No matching {kinds}."))
+            div().absolute().inset_0().child(ui::EmptyState::new(format!("No matching {kinds}")).icon("search").description("Try fewer words, or turn off strict matching under Refine.").size_full())
         });
         let more = current.filter(|(more, _)| *more).map(|_| {
             let at_max = self.limit >= MAX_LIMIT;
-            div()
-                .id("search-more")
-                .p(px(8.))
-                .flex()
-                .justify_center()
-                .text_color(pal.note_link)
-                .when(at_max, |b| b.opacity(0.5))
-                .when(!at_max, |b| b.cursor_pointer().hover(|s| s.bg(pal.hover)))
-                .child(if at_max { "Refine your search to see more matches" } else { "Show more results" })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.limit < MAX_LIMIT {
-                        this.limit = (this.limit + 200).min(MAX_LIMIT);
-                        this.run(cx);
-                    }
-                }))
+            div().flex().justify_center().py(px(6.)).child(
+                ui::Button::new("search-more")
+                    .label(if at_max { "Refine your search to see more matches" } else { "Show more results" })
+                    .link()
+                    .disabled(at_max)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.limit < MAX_LIMIT {
+                            this.limit = (this.limit + 200).min(MAX_LIMIT);
+                            this.run(cx);
+                        }
+                    })),
+            )
         });
         let create = self.can_create().then(|| {
             let title = self.query.trim().to_owned();
-            div()
-                .id("search-create")
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(14.))
-                .py(px(10.))
-                .border_t_1()
-                .border_color(pal.border)
-                .cursor_pointer()
-                .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                .child(icons::icon("plus", icons::DEFAULT, pal.text))
-                .child(div().min_w_0().flex().flex_col().child(format!("Create page “{title}”")).child(div().text_size(px(11.)).text_color(pal.muted).child(format!("In {}", self.inbox))))
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(ToolEvent::CreatePage(title.clone()));
-                    cx.emit(ToolEvent::Close);
-                }))
+            div().px(px(6.)).py(px(4.)).border_t_1().border_color(pal.border).child(
+                ui::ListItem::new("search-create", format!("Create page “{title}”"))
+                    .icon("file-plus")
+                    .description(format!("In {}", self.inbox))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ToolEvent::CreatePage(title.clone()));
+                        cx.emit(ToolEvent::Close);
+                    })),
+            )
         });
-        let help = div().px(px(14.)).py(px(8.)).text_size(px(11.)).text_color(pal.muted).border_t_1().border_color(pal.border).child("↑↓ choose · Enter open · ⌘/Ctrl-click new tab");
+        let help = ui::kbd::key_hints(&[("↑ ↓", "choose"), ("↵", "open"), ("⌘ click", "new tab")], cx);
         div()
             .id("note-search")
             .track_focus(&self.focus_handle)
@@ -752,11 +669,10 @@ impl Render for SearchView {
             .flex_col()
             .min_w_0()
             .min_h_0()
-            .bg(pal.sidebar)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.5))
+            .bg(pal.surface_sunken)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
+            .text_style(ui::Type::Body)
             .child(input)
             .children(scope)
             .child(status)

@@ -33,11 +33,9 @@
 //!   it (`vendor/README.md`, gpui-fast-macos's third patch).
 
 use super::motion::{Fade, OMEGA, Spring, reduce_motion};
-use super::render::{HEADER_HEIGHT, Pal, RIBBON};
+use super::render::{HEADER_HEIGHT, RIBBON};
 use super::{PaneContent, PaneWorkspace};
-use crate::{appearance, icons};
 use gpui_kit::*;
-use note_model::palette::Var;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -305,7 +303,7 @@ impl PaneWorkspace {
 
     /// The pane over the window, with the corner's listener and exit
     /// button while Zen mode is on. Pages in it are frozen while it moves.
-    pub(super) fn render_zen(&mut self, frame: &ZenFrame, pal: Pal, drawn_browsers: &mut HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_zen(&mut self, frame: &ZenFrame, pal: ui::Colors, drawn_browsers: &mut HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
         let rect = frame.rect;
         let mut layer = div()
             .id("zen")
@@ -315,7 +313,7 @@ impl PaneWorkspace {
             .w(rect.size.width)
             .h(rect.size.height)
             .overflow_hidden()
-            .bg(pal.surface);
+            .bg(pal.document);
         let mut style = StyleRefinement::default();
         style.size.width = Some(rect.size.width.into());
         style.size.height = Some(rect.size.height.into());
@@ -350,6 +348,8 @@ impl PaneWorkspace {
                 Some(PaneContent::Feeds(view)) => Some(view.clone().into()),
                 Some(PaneContent::Chat(view)) => Some(view.clone().into()),
                 Some(PaneContent::Piano(view)) => Some(view.clone().into()),
+                Some(PaneContent::Design(view)) => Some(view.clone().into()),
+                Some(PaneContent::AgentTools(view)) => Some(view.clone().into()),
                 Some(PaneContent::Missing | PaneContent::Unavailable) | None => None,
             };
             if let Some(view) = view {
@@ -387,34 +387,21 @@ impl PaneWorkspace {
         );
         let opacity = self.zen.corner.value();
         if opacity > 0. {
-            let colors = appearance::colors(cx);
-            let button = div()
-                .id("zen-exit")
+            // A floating icon button: the surface, an edge and a shadow.
+            let button = ui::Button::new("zen-exit")
+                .icon("minimize-2")
+                .outline()
+                .with_size(ui::Size::Lg)
+                .tooltip_with(::ui::Tip::new("Exit Zen mode").shortcut("⌃⌘Z"))
                 .absolute()
                 .top(px(BUTTON_INSET))
                 .right(px(BUTTON_INSET))
-                .size(px(BUTTON))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .bg(colors[Var::Pane])
-                .border_1()
-                .border_color(colors[Var::ControlBorder])
-                .shadow_md()
+                .bg(pal.surface)
+                .shadow(ui::Elevation::Md.shadows())
                 .opacity(opacity)
-                .hover(|s| s.bg(pal.hover))
-                .child(icons::icon("minimize-2", icons::PANE, pal.muted))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Exit Zen mode (⌃⌘Z)").build(window, cx))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    log::debug!("workspace: Zen mode's exit button pressed");
-                    cx.stop_propagation()
-                })
-                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                    log::debug!("workspace: Zen mode's exit button clicked ({:?})", event.standard_click());
-                    if event.standard_click() {
-                        this.set_zen_mode(false, cx);
-                    }
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    log::debug!("workspace: Zen mode's exit button clicked");
+                    this.set_zen_mode(false, cx);
                 }));
             // Over the page (deferred draws go above native surfaces).
             layer = layer.child(deferred(button).with_priority(2));

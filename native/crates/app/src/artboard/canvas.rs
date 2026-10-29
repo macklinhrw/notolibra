@@ -27,7 +27,6 @@ use canvas_core::raster::Rgba;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image_cache::Lookup;
-use note_model::palette::Var;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -312,8 +311,8 @@ impl Render for BoardCanvas {
         let this = cx.entity().downgrade();
         let menu_board = cx.entity();
         let dropping = self.dropping;
-        let accent = crate::appearance::colors(cx)[Var::Accent];
-        use gpui_kit::component::menu::ContextMenuExt as _;
+        let accent = ::ui::colors(cx).accent;
+        use ::ui::menu::ContextMenuExt as _;
         div()
             .id("artboard-board")
             .key_context("Artboard")
@@ -445,14 +444,14 @@ impl Element for BoardElement {
         for texture in rasters().drain_retired() {
             let _ = window.drop_image(texture.0);
         }
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let theme = Theme {
-            background: colors[Var::NoteSurface],
-            accent: colors[Var::Accent],
-            text: colors[Var::Text],
-            muted: colors[Var::Muted],
-            card: colors[Var::Pane],
-            border: colors[Var::Border],
+            background: colors.document,
+            accent: colors.accent,
+            text: colors.foreground,
+            muted: colors.muted_foreground,
+            card: colors.surface,
+            border: colors.border,
             guide: css("#ff4fa3"),
         };
         let more = board.update(cx, |board, cx| {

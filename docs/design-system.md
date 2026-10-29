@@ -1,0 +1,239 @@
+# Design system
+
+Notolibra's interface components, their tokens, and the gallery that shows them. Macklin asked (October 21, 2026) for one consolidated, reusable component library with flexible components and a standard design system across the whole app and all future code. They also asked for a demonstration applet showing every component in every state, to refine iteratively, built "similar to what shadcn aims to do for React, or Base UI, with the addition of Tailwind". The Electron app is not the model: its shared set (Tooltip, Popover, Kbd, IconButton) was incomplete too.
+
+## What the app has now (audit, October 21, 2026)
+
+`/tmp/nl-ds/audit.py` read 236 files and 117,483 lines in `native/crates/app/src`, excluding checks.
+
+- **Two component sources, used unevenly.** gpui-component's styled `Button` (49 calls), `Input` (45), `Tooltip` (56), menus (39 imports), `Popover` (3), `DatePicker` (3), `Slider` (1) and `Checkbox` (1). Alongside them, hand-built `div`s: 16 toggles in 10 areas, 12 labels, 7 tabs, 5 buttons, 5 fields, 5 selects, 5 headings, 3 chips, 3 checkboxes, and one each of badge, card, kbd, toolbar, row, tooltip and empty state.
+- **Most hand-built controls have no keyboard or accessibility behaviour.** `browsing/ui.rs`'s `button`, `primary` and `checkbox` are clickable `div`s. They have no focus, no Enter/Space activation, no focus ring and no accessibility role.
+- **Fifteen palette copies.** Fifteen modules declare a `struct Pal` (plus four `Colors` and two `Palette`), each copying a different subset of the `appearance` palette roles.
+- **No scales:**
+  - About 26 text sizes (12 px ×282, 13 ×159, 11 ×110, 12.5 ×43, 14 ×27, 15 ×19, 11.5 ×16, …).
+  - 17 corner radii (6 ×168, 4 ×48, 5 ×39, 8 ×35, 12 ×33, 7 ×33, 10 ×20, …).
+  - About 25 spacing values.
+  - Control heights 22, 28, 24, 36, 30, 20, 26, 33 and 38.
+  - 158 literal `hsla`, 52 `rgb` and 30 `rgba` colours.
+  - `UI_FONT` defined 10 times.
+
+## The model: shadcn + Base UI + Tailwind, in gpui
+
+| Web | Role | Here |
+|---|---|---|
+| Base UI | Unstyled behaviour: focus, keyboard, accessibility, dismissal, positioning, focus trapping | **gpui-base** (`gpui_kit::base`, already a dependency): `Button`, `Checkbox`, `Switch`, `Radio`/`RadioGroup`, `Toggle`/`ToggleGroup`, `Tabs`, `Slider`, `Popover`/`PopoverState`, `Positioner`, `Dialog`, `Tooltip`, `FocusTrapElement`, `Toast`, motion and reduced motion. Its primitives own interaction and expose semantic state styles (`selected`, `checked`, `disabled`) through gpui's `Styled`, and nothing visual. |
+| Tailwind | Utility styling over a token scale | gpui's own `Styled` already is Tailwind (`p_2`, `gap_1p5`, `rounded_md`, `text_sm`, rem-based, 16 px rem). The design system adds the scales Tailwind's defaults don't fit for a dense desktop UI (type, control sizes, icons) and semantic colours, as tokens. |
+| shadcn/ui | Owned, styled components with variants and sizes, built on the primitives, overridable per use (`className`) | **`native/crates/ui`** (`ui::`): our components. Each wraps a gpui-base primitive, styles it from tokens, and implements `Styled`, so a caller can still override anything (`ui::Button::new(..).w_full().mt_2()`). We own the code, so it is changed in place rather than configured. |
+
+gpui-component, the styled layer gpui-kit ships, stays only behind `ui` wrappers where rebuilding it isn't worth it yet: text editing (`Input`/`InputState`, with our vendored patch), menus (`PopupMenu`, patched metrics) and the calendar. New app code doesn't import `gpui_kit::component` directly.
+
+## Architecture
+
+```
+native/crates/ui/                 crate `ui` (depends on gpui-kit only)
+  src/lib.rs                      prelude, init
+  src/theme.rs                    Theme global: semantic colours + scales; set by the app
+  src/tokens.rs                   TextStyle, ControlSize, IconSize, Radius, Shadow, Motion
+  src/styled.rs                   StyledExt: .text_style(), .focus_ring(), .surface()
+  src/components/<one per file>   styled components over gpui-base
+  src/gallery/                    the stories: every component's states, shown by the app
+```
+
+- **Independent crate.** `ui` knows nothing about vaults, panes or `note_model`. The app maps its palette (`appearance::Colors`, the `Var` roles) to `ui::Theme` in one place, `app_theme.rs`, which also keeps gpui-component's theme in step. A separate crate builds separately, keeps the boundary enforced, and leaves the gallery's stories next to the components.
+- **One theme read per render.** Components call `ui::theme(cx)` as they render. A theme change replaces the global, and every window redraws, as appearance changes do now.
+- **Components are `RenderOnce` builders.** Stateful behaviour stays in gpui-base's keyed state. A component that needs an entity (a text field's `InputState`, a popover's `PopoverState`) takes it from the caller.
+- **Controlled values.** The caller owns values (`checked`, `selected`, `value`) and gets changes back through `on_change`, as in Base UI.
+- **Every component implements `Styled`** where a root element exists, applied after its own styles. A caller's override wins, like `className` in shadcn.
+
+## Tokens
+
+### Colour (semantic, from the theme palette)
+
+Components read only these roles. Note typography and syntax colours stay in `appearance`; they style content, not interface chrome.
+
+| Token | From | Use |
+|---|---|---|
+| `background` | `--window` | window, dialogs' outer surface |
+| `surface` | `--pane` | panes, popovers, menus, cards |
+| `surface_sunken` | `--sidebar` | sidebars, tab strips, wells |
+| `foreground` | `--text` | text |
+| `muted_foreground` | `--muted` | secondary text, icons at rest |
+| `border` | `--border` | dividers, card edges |
+| `input` | `--control-border` | control outlines |
+| `hover` / `hover_foreground` | `--hover` / `--hover-text` | ghost hover |
+| `list_hover` / `list_hover_foreground` | `--list-hover` / `--list-hover-text` | rows |
+| `accent` / `accent_soft` / `accent_hover` / `accent_foreground` | `--accent`, `--accent-soft`, `--accent-hover`, `--accent-ink` | selection, checked controls, links in chrome |
+| `primary` / `primary_hover` / `primary_foreground` | `--button-background`, `--button-hover`, `--accent-ink` | the primary button |
+| `selected` / `selected_foreground` | `--tool-active-surface` / `--tool-active-text` | selected toolbar items, segments |
+| `ring` | `--accent` | focus rings |
+| `danger`, `success`, `warning` (+ `_soft`, derived) | `--danger`, `--green`, `--warning` | status |
+| `selection`, `scrollbar`, `link` | `--selection`, `--scrollbar`, `--interface-link` | |
+
+### Timed motion
+
+`ui::motion::Clock` is a timed animation's clock: it counts each frame as at most `MAX_STEP` (34 ms), so a slow frame never makes a motion skip ahead. `NOTOLIBRA_MOTION_SCALE` slows every clock for checks that picture motion frame by frame. Things that move together share a duration and easing: the ⌘K palette's glide and filter indicator are both 180 ms ease-out.
+
+### Scales
+
+- **Spacing.** Tailwind's 4 px grid with half steps, through gpui's utilities (`p_1` 4, `p_1p5` 6, `p_2` 8, `p_2p5` 10, `p_3` 12, `p_4` 16, …). Odd values (5, 7, 9, 14) go to the nearest step as modules migrate.
+- **Radius.** `sm` 4, `md` 6, `lg` 8, `xl` 12, `full`. 5, 7 and 10 migrate to the nearest.
+- **Type.** A desktop-dense ramp, all in the system UI font (`ui::FONT`, once). Each style fixes size, line height and weight:
+
+  | Style | Size / line | Weight | Replaces |
+  |---|---|---|---|
+  | `caption` | 11 / 15 | regular | 11, 11.5 |
+  | `small` | 12 / 18 | regular | 12 |
+  | `body` | 13 / 19.5 | regular | 12.5, 13 |
+  | `body_strong` | 13 / 19.5 | semibold | |
+  | `large` | 14 / 21 | regular | 14, 15 |
+  | `title` | 16 / 24 | semibold | 16 |
+  | `heading` | 20 / 28 | semibold | 21 (dialog headings) |
+  | `display` | 24 / 32 | semibold | |
+
+- **Control sizes.** Heights on the 4 px grid: `xs` 20, `sm` 24, `md` 28 (default), `lg` 32, `xl` 36. Each size also fixes horizontal padding, gap, text style and icon size, so a button, select and field of one size line up in a row.
+- **Icons.** Lucide at stroke 1.7 (`crate::icons::Assets`): `xs` 12, `sm` 14, `md` 16, `lg` 18.
+- **Shadow.** `sm` (raised cards), `md` (menus, popovers, tooltips), `lg` (dialogs).
+- **Motion.** `fast` 120 ms, `normal` 180 ms, `slow` 260 ms, ease-out. Components honour the system's reduced-motion setting through gpui-base.
+- **Layers.** Popups use gpui-base's `POPUP_PRIORITY`. Dialogs sit above popups, and toasts above dialogs.
+
+### Corners and shadows
+
+Rounded surfaces go wrong in ways that show only up close (October 22, 2026: the launcher popup's corners showed a darker square where the window behind should have shown, and its right edge was clipped off). GPUI clips content to a rectangle unless told otherwise. A shadow paints outside its element. A transparent border still takes room. So:
+
+1. **One element owns the surface.** A surface's fill, edge, corners and shadow go on the same element. Never round a wrapper and fill the child inside it.
+2. **Round content with `rounded_clip`.** `StyledExt::rounded_clip(radius)` rounds the corners and clips the content to them. Children can then be square and flush with the edge: fills, images, hover rows, scrolled lists. GPUI Fast clips to the curve only when both axes clip. `overflow_y_scroll` alone lets content show square past the corners, so scroll inside a child of the clipping element. `Panel` and framed dialogs clip this way; `floating_surface` doesn't, so add `.overflow_hidden()` to it when its content reaches the edge.
+3. **Nest corners with `radius::inside`.** Something drawn inside a rounded shape, inset by `d`, gets `radius::inside(outer, d)`, so the two curves share a centre. A selected segment 2 px inside its track: `radius::inside(radius::MD, px(2.))`. An inner shape flush with the edge but with tighter corners pokes out of the curve.
+4. **Shadows go on a layer's outermost surface.** `elevation` belongs on `Panel`, a dialog, a toast or a tooltip: the element nothing clips. Inside a clipping ancestor, the shadow shows only within that ancestor's box. When the clip is the element's own size, that means as a dark fill in the corners.
+5. **Content that draws its own frame tells its host the radius.** `Dialog::unframed(radius)` rounds the dialog's surface to the content's corners, so the dialog's shadow, settle rim and content clip follow them: the launcher popup passes 20 px, the lightbox 12 px.
+6. **A border that never shows is `border_0`.** A transparent border still takes its width. Keep a transparent border only to hold layout steady for one that appears in another state (a selected tile).
+7. **No glows.** Shadows are dark and fall below a surface to show depth. Never draw coloured light: no hue-tinted shadows, halos or blurred colour behind things (Macklin, October 22, 2026: "we will never use glow effects in the app basically"). Selection and emphasis use fills, edges and text colour.
+
+**The corner guard** (gpui-fast, vendor/README.md) finds faults 1–4 as they are drawn. During verification runs it logs `corners: FAIL …` with the element's bounds for either fault:
+- a fill within a rounded element that reaches past its curve, when the element has a fill or edge and doesn't clip its content;
+- a shadow cut by a clip the size of its own element.
+
+Every check that ends with `Driver::summary`, and the launcher check, counts any such fault as a failure.
+
+## Components
+
+Every component has its variants, its sizes, and the states rest, hover, pressed, focus-visible, disabled, and, where it applies, selected/checked, indeterminate, loading, invalid and open.
+
+- **Actions:**
+  - `Button`: variants `primary`, `secondary`, `outline`, `ghost`, `quiet`, `danger`, `danger_outline`, `link`. It takes a leading or trailing icon or a filled one (`Icon::filled`), and can be icon-only, loading, selected or full width. `colors(fill, ink)` gives a feature's own colour (a timer's phase). `tab_stop(false)` keeps focus in a field, and it can trigger a popover or menu.
+  - `Segmented`, with text or icon-only segments.
+  - `FilterTabs`: filters with counts in a sunken track, the chosen one's raised indicator sliding to it (the ⌘K palette's kinds and tab scopes). The indicator is painted from the same frame's layout. It slides (180 ms) only to another tab and follows width changes at once, and labels brighten as it covers them.
+  - `Toolbar`: groups split by rules, with a spacer.
+- **Inputs:**
+  - `TextField`: a state or a `TextInput`; leading and trailing slots, clear, invalid; `bare` and `input_text_size` for document fields.
+  - `TextArea`, with the same frame, also `bare`.
+  - `Select`, `Checkbox` and `Switch`. A checkbox can be round and coloured, as task checks are, and take a tooltip. A switch can be `trailing`, as settings rows are.
+  - `RadioGroup` and `Slider` (change while dragged, commit when released).
+  - `Stepper`, a value between − and +, with custom ends.
+  - `ChoiceTile`, a radio card with a preview.
+  - `ChoiceRow`, one answer in a list of choices: label, description, a check when chosen, else its 1–9 key (a chat question's options).
+  - `Swatch`, for highlight, tag and ink colours.
+  - `Calendar`, a month header with previous, next and Today over a `MonthGrid`.
+  - `Field`: label, control, help or error, stacked or inline.
+- **Navigation:** `Tabs` (underline, pill), `ListItem` (icon, detail, description, trailing, hover action, tree, indent, selected), `Disclosure` (also as a section `heading`), `Pager`.
+- **Overlays:**
+  - `Tooltip` and `Tip`, with a shortcut and detail.
+  - `Menu` and `DropdownMenu` (the patched `PopupMenu`), and `Popover` (any `Button` triggers it).
+  - `Panel` (its content clipped to its corners) and `floating_surface`, holding `MenuRow`s. A row has an icon or prefix, detail, a hint, the active row, a check, danger, fuzzy `matches`, and `on_press` to keep a field's focus.
+  - `popover_at` and `measure`. `popover_at` takes a key naming the popup; a press outside that closes it is recorded under the key (`ui::press`).
+  - **Triggers toggle** (October 27, 2026): a trigger clicked again closes what it opened, with no flash back open. A popup closed by a press outside it records the press (`ui::press::closed_by_press`, done by `popover_at`), and its trigger, handed the same press, leaves it closed (`ui::press::reopens_click(key, event)` at the top of the trigger's handler). Keys name one popup (with the row for per-row popups), so a press on another trigger closes one popup and opens the other. `Popover` and `DropdownMenu` triggers toggle by themselves; a popup with a backdrop covers its trigger. Right-click menus open where the pointer is, so a right-click elsewhere reopens them there.
+  - **No tooltip on an open trigger** (October 28, 2026): while a trigger's menu, dropdown or popover is open, that trigger shows no tooltip; other elements still do. `ui::Button::open(true)` marks it (shown as selected, tooltip dropped); `Popover` and `DropdownMenu` set it on their trigger. An owner that opens its own popup (`popover_at`, a `PopupMenu` it builds) passes `.open(..)` itself, or leaves the tooltip off a plain element while its popup is open.
+  - **Hover on popovers** (October 28, 2026): a `Panel::popover` blocks the pointer from everything under it, its own wrapper included, so `on_hover` on an element that wraps the panel never fires. Put it on the panel itself or on a clear layer drawn over it (the workspace switcher, `ribbon/switcher.rs`). Press-outside handlers (`on_mouse_down_out`) test bounds and work on a wrapper. `NOTOLIBRA_PANES_TEST=workspaces` moves from the button into the list and checks it stays open.
+
+  - **One floating look** (October 28, 2026; Macklin: "standardize the background color of dialogs, popovers, anything floating"): every floating surface fills with `Colors::floating()`. That covers menus, popovers, tooltips, toasts, dialogs, the ⌘K palette, the block picker and the launcher popup (it was the launcher's own wash). Each also takes the floating panes' opacity (`ui::dialog_opacity`), with no soft shadow and a blur beneath (`ui::floating`; gpui-component's `floating`). New floating chrome uses `Panel`, `popover_at` or `floating(..)` rather than its own fill. Chrome drawn inside a pane (find bars, the minimap, the artboard's palette) keeps the fill but stays solid, since a blur can't sit under it. `NOTOLIBRA_PANES_TEST=look` checks that a popover is blurred and that its blur goes when it closes.
+  - **The floating material** (October 29, 2026; Macklin: "standardize all these colors/systems so we don't have to guess in the future which to use"). A floating surface takes exactly four colours, all made from the theme's own (so each theme keeps its character):
+    - `Colors::floating()`, the fill: halfway between the sunken surface lifted by a touch of the text colour and the window's background. It is as deep as the window behind it. This is the launcher's look, which until that day came from its dialog's drop shadow showing through it (Macklin: the launcher "has such a darker background than the search"; the palette, correctly shadowless, read lighter).
+    - `floating_edge()`, its border and separators.
+    - `floating_hover()`, a row or control under the pointer: the text colour at 7.5% (6% on light themes) over the fill, so it always reads lighter than the panel, opaque or translucent. The theme's `hover` is a solid colour that in Tokyo Night sits barely above the fill, which left menus' highlights dark and faint (Macklin, the same day: the ⋯ dropdown's highlight "looks bad and low contrast, especially with transparency").
+    - `floating_selected()`, the chosen row (the keys' selection, the current item, a pressed chip): a step stronger.
+  - **Where they apply:** `Panel`, `popover_anchored` and dialogs draw their content in `Colors::floating_scope()` (`ui::scope::floating_themed`), where `hover` and `list_hover` are the floating hover. Ghost buttons, list items and menu rows inside follow without choosing. `MenuRow` and its separator, gpui-component's menus, dropdown lists and completion lists (`floating::row_hover`, set from the theme by `ui::set_theme`), the palette (`Look::mini`, the gliding selection), the launcher's tiles and chips, the block picker, the chat model picker and the downloads popover use them directly. A translucent dialog draws no drop shadow (gpui-component `Dialog::shadowless`). New floating UI takes these, never `hover`, `list_hover`, `accent` or a hand-mixed wash. `NOTOLIBRA_PANES_TEST=look` pictures the launcher and the palette in every theme and checks that their fills match.
+  - **Favicons** that would vanish on their tile or the tab strip (a dark mark on a dark theme, such as GitHub's; a light one on a light theme) sit on a light (or dark) backing made from the theme (`browsing::icon_backing`, from the icon's alpha-weighted ink, `icon_ink`).
+  - `Dialog` and `open_dialog`. A dialog can be `bare`, `unframed(radius)` (content that draws its own frame, with corners of `radius`), positioned with `top`, and have `keyboard` off. A modal dialog draws at the floating panes' opacity (`set_dialog_opacity`) and reports its panel's bounds (`dialog_frames`) for the blur the app puts under it; `opaque()` keeps one solid (the lightbox). Translucent, a modal dims nothing behind it (`modal_scrim`). An overlay with its own panel (the search palette, the block picker) uses `dialog_opacity`, `modal_scrim` and `modal_frame`, and calls `forget_modal_frame` when it closes.
+  - `confirm` with `Confirm`: a body, alert-only, `on_cancel`, `on_close`. It serves web pages' alert, confirm and prompt, permissions, sign-in and certificate errors.
+  - `Toast`, `CommandInput` and `key_hints`.
+  - `open_lightbox` with `LightboxItem`s: pictures large on the dark media stage, ←/→ between several.
+  - `DragGhost`, what follows the pointer in a drag (an icon and a label).
+- **Display:** `Banner`, a strip attached to the top of the surface below it (a composer's approvals, questions, queue and notices; T3 Code's `ComposerBanner`): tones, an icon column, content, actions, a collapsible body, a × , `row`s built from `banner_row`, `banner_icon`, `banner_content` and `banner_actions`, `stacked` under another; `Badge`; `Chip` (sizes, tones, own colours, removable, clickable); `Kbd`; `Card`; `Callout`; `IconTile` (`edged` for the palette's kind tiles); `Progress` and `ProgressRing`; `Spinner`; `EmptyState`; `SectionHeader`; `separator`.
+
+### Kind colours
+
+Kinds of things (pages, drawings, web pages, applets…) take the theme's own roles: accent, muted text, warning, info, success. No feature brings colours of its own (Macklin, October 22, 2026: "daylight should match the theme colors, not have its own theme"). They're drawn as low-alpha fills and edges with the glyph in the colour, never as glows. `ui::tint` derives the few surfaces the ⌘K palette layers (`raised`, `sunken`, `floating_shadow`, `sheet_shadow`) from the theme.
+
+### Theme scopes
+
+`ui::themed(colors, subtree)` draws a subtree with its own colours, as CSS variables set on an element do.
+- While the subtree lays out, prepaints and paints, `ui::colors` returns the scoped colours. Every component inside follows them.
+- Each distinct palette is kept once, so there's nothing to allocate per frame.
+- Popovers the subtree defers draw later, in the window's theme.
+- Uses: the epub reader's Paper, Sepia and Night pages (`ReaderColors::ui`) and the media viewer's dark stage (`Colors::media`), which `open_lightbox` uses.
+
+## The gallery
+
+A **Design system** applet (launcher → System; pane kind `design-system`).
+
+- **Navigation:** a sidebar lists Foundations (colours, type, spacing, radius, shadows, icons, motion) and every component.
+- **Component page:** each shows a live, interactive example, then a state matrix: variants by states, with hover, pressed and focus-visible shown statically. Components take a `force_state` only the gallery and checks use. A size row and the builder code that produces the example follow.
+- **Previews:** a theme menu previews every theme across the app without saving it. A density row shows every size side by side.
+- **Code location:** the stories live in `ui::gallery`, so a new component and its story land together. The app's pane only hosts them.
+
+## Verification
+
+- **Unit tests** in `ui`: token maths (derived colours, sizes), style resolution order (component, then state, then caller override).
+- **Hidden check `NOTOLIBRA_DESIGN_TEST=1`.**
+  - It opens the gallery from the launcher and visits every page, capturing one picture each.
+  - It checks behaviour:
+    - Click, Enter and Space activate a button; a disabled one ignores all three.
+    - Tab moves the focus ring through a page in order.
+    - A switch, checkbox, radio and segmented control report changes.
+    - A select chooses.
+    - A tooltip appears on hover.
+    - A popover and a dialog close on Escape, and the dialog keeps focus inside.
+- **Corner guard.** Hidden runs turn on gpui-fast's corner guard (Corners and shadows, above). `Driver::summary` and the launcher check fail on any fault it found.
+- **Design-debt ratchet.** An app unit test counts what the audit counts (`struct Pal`, `UI_FONT` copies, literal colours, raw `gpui_kit::component` imports outside `ui`) against a checked-in budget. The budget can only go down, so new code can't add debt and each migration lowers it.
+
+## Order
+
+1. Foundations: the `ui` crate, the tokens, `Theme` from the palette (`app_theme.rs`), `StyledExt`.
+2. Components and the gallery with its check.
+3. Refine in the gallery with Macklin.
+4. Migrate module by module (Macklin, October 21, 2026: "refactor the entire app to use this UI library universally, one off components should be very few … if there are one-off components needed put them in the UI library for re-use as a flexible component"), most-used first:
+   - icon buttons and buttons;
+   - tooltips;
+   - fields;
+   - toggles, checkboxes and switches;
+   - selects and menus;
+   - dialogs;
+   - chips, badges and kbd;
+   - then delete each module's `Pal`.
+
+   Each migration keeps the module's hidden checks passing and lowers the ratchet.
+
+## Decisions and their reasons
+
+- **Normalised scales over measured Electron values.** The native app copied the Electron app's measured metrics (12.5 px menus, 15 px pane icons, 33 px selects). Macklin asked for a standard that goes beyond Electron, so values move to the scales above. Moving changes some controls by 1 to 2 px, visible in the gallery before migration.
+- **gpui-base, not gpui-component, as the base.** gpui-component's styled components fix their own looks, sizes and colours, and needed patches to change them (menu metrics, icon size, cursor). gpui-base is designed to be styled by its user and already carries the accessibility, focus and keyboard behaviour the hand-built controls lack.
+
+## Status
+
+October 22, 2026: step 4 runs across the app.
+- **Code:** the `ui` crate with tokens, 37 components, theme scopes and a gallery of 39 pages; the theme bridge in `app_theme.rs`; the Design system applet.
+- **Migrated:** the workspace, ribbon and launcher; Settings; Files; note Properties and Linked mentions; the block chooser; the editor's search panel; the dark-mode popover; the browser toolbar and page dialogs; browsing; the Organize applets (Tasks, Schedule, Pomodoro, Timer, date picker, quick add, task dialog); epub (sidebar, settings, menus, bookshelf); PDF; Library; Artboard; Drawing; Code; Feeds; Chat; Graph; Piano; tools.
+  - Organize's helper module keeps only its own pieces (priority colours, task text, date chips, flags, a priority checkbox that configures `ui::Checkbox`).
+  - `icons::icon` and `icons::button` are gone; icons are `ui::Icon`.
+- **Tests:** `NOTOLIBRA_DESIGN_TEST` passes 20 checks. A unit test fails on any icon name missing from the Lucide set.
+- **Ratchet:**
+
+  | Pattern | Before | Now |
+  |---|---|---|
+  | Palette structs | 14 | 7 |
+  | Hard-coded interface fonts | 9 | 3 |
+  | Literal colours | 224 | 115 |
+  | gpui-component paths | 120 | 72 |
+
+  The structs that remain are domain palettes: the theme source, Dark Reader, syntax colours, the graph renderer, and the mentions' document roles. The fonts are note body typefaces. Most remaining gpui-component paths are the text engine (`InputState`), which `ui::TextField` wraps.
+- **Editor popups:** completion, the `/` menu, reminders and math completion are `Panel`-style surfaces with `MenuRow`s (choosing on press keeps the caret).
+- **Next:** the remaining literal colours (canvases, media, the reader's page colours) and the embed widgets (`editor/embed_ui.rs`).

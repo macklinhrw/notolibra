@@ -71,6 +71,7 @@ mod launcher;
 // The Library applet (docs/library.md), hosted by note panes.
 mod library;
 mod mentions;
+mod month_page;
 // Artboards and libraries shown in note panes in place of the editor.
 mod note_applet;
 mod note_pane;
@@ -78,6 +79,8 @@ mod organize;
 mod osr;
 mod pdf;
 mod piano;
+mod design_check;
+mod design_debt;
 mod properties;
 mod reference_index;
 mod settings_dialog;
@@ -220,6 +223,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some() {
                 // The Piano applet's (an empty vault; a virtual MIDI keyboard).
                 piano::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_DESIGN_TEST").is_some() {
+                // The Design system gallery's (an empty vault).
+                design_check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_ORGANIZE_TEST").is_some() {
                 // The Organize applets' (task notes dated around today).
                 organize::check::scratch_vault()
@@ -557,6 +563,15 @@ fn main() -> anyhow::Result<()> {
             // The Feeds applet: see feeds::check.
             cx.spawn(async move |cx| {
                 feeds::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_DESIGN_TEST").is_some()
+        {
+            // The Design system gallery: see design_check.
+            cx.spawn(async move |cx| {
+                design_check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

@@ -194,9 +194,7 @@ impl Global for HomeForm {}
 
 /// The home page: a field and Save, app-wide.
 fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
-    use gpui_kit::component::button::{Button, ButtonVariants as _};
-    use gpui_kit::component::input::{Input, InputEvent, InputState};
-    use gpui_kit::component::{Disableable as _, Sizable as _};
+    use gpui_kit::component::input::{InputEvent, InputState};
     let saved = home_page();
     let stale = cx.try_global::<HomeForm>().and_then(|f| f.0.as_ref()).is_none_or(|form| form.saved != saved);
     if stale {
@@ -215,7 +213,6 @@ fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
         });
         cx.set_global(HomeForm(Some(FolderForm { field, saved: saved.clone(), _subscription: subscription })));
     }
-    let c = crate::appearance::colors(cx).clone();
     let form = cx.global::<HomeForm>().0.as_ref().expect("made above");
     let value = form.field.read(cx).value().to_string();
     let unchanged = home_address(&value) == saved || value.trim().is_empty();
@@ -223,20 +220,20 @@ fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(8.))
-        .w(px(210.))
-        .child(Input::new(&form.field).bg(c[note_model::palette::Var::Window]).px(px(11.)).text_size(px(13.)))
+        .w(px(240.))
+        .child(::ui::TextField::new(&form.field).leading_icon("house"))
         .child(
             div()
                 .flex()
                 .justify_end()
                 .gap(px(4.))
                 .when(saved != DEFAULT_HOME, |row| {
-                    row.child(Button::new("home-page-reset").label("Use Google").small().ghost().text_size(px(12.)).on_click(|_, _, cx| {
+                    row.child(::ui::Button::new("home-page-reset").label("Use Google").ghost().small().on_click(|_, _, cx| {
                         set_home_page(DEFAULT_HOME);
                         cx.refresh_windows();
                     }))
                 })
-                .child(Button::new("home-page-save").label("Save").small().ghost().text_size(px(12.)).disabled(unchanged).on_click(|_, _, cx| save_home(cx))),
+                .child(::ui::Button::new("home-page-save").label("Save").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_home(cx))),
         )
         .into_any_element()
 }
@@ -252,9 +249,7 @@ fn save_home(cx: &mut App) {
 /// The Web bookmarks folder: a field and Save folder, saved to the vault's
 /// settings (`webBookmarksFolder`, `Web bookmarks` when empty).
 fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
-    use gpui_kit::component::button::{Button, ButtonVariants as _};
-    use gpui_kit::component::input::{Input, InputEvent, InputState};
-    use gpui_kit::component::{Disableable as _, Sizable as _};
+    use gpui_kit::component::input::{InputEvent, InputState};
     let Some(root) = crate::appearance::vault(cx).map(std::path::Path::to_owned) else { return div().into_any_element() };
     let saved = browser_data::bookmark_notes::bookmarks_folder(&root);
     let stale = cx.try_global::<Forms>().and_then(|f| f.0.as_ref()).is_none_or(|form| form.saved != saved);
@@ -274,7 +269,6 @@ fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         });
         cx.set_global(Forms(Some(FolderForm { field, saved: saved.clone(), _subscription: subscription })));
     }
-    let c = crate::appearance::colors(cx).clone();
     let form = cx.global::<Forms>().0.as_ref().expect("made above");
     let value = form.field.read(cx).value().to_string();
     let unchanged = value.trim().trim_matches('/') == saved;
@@ -282,9 +276,9 @@ fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(8.))
-        .w(px(210.))
-        .child(Input::new(&form.field).bg(c[note_model::palette::Var::Window]).px(px(11.)).text_size(px(13.)))
-        .child(div().flex().justify_end().child(Button::new("bookmarks-folder-save").label("Save folder").small().ghost().text_size(px(12.)).disabled(unchanged).on_click(|_, _, cx| save_folder(cx))))
+        .w(px(240.))
+        .child(::ui::TextField::new(&form.field).leading_icon("folder"))
+        .child(div().flex().justify_end().child(::ui::Button::new("bookmarks-folder-save").label("Save folder").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_folder(cx))))
         .into_any_element()
 }
 
@@ -301,7 +295,10 @@ fn save_folder(cx: &mut App) {
 pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> AnyElement {
     let close = std::rc::Rc::new(close);
     match id {
-        "clear-history" => super::ui::outlined("settings-clear-history", "Clear…", cx)
+        "clear-history" => ::ui::Button::new("settings-clear-history")
+            .label("Clear…")
+            .outline()
+            .small()
             .on_click(move |_, window, cx| {
                 close(window, cx);
                 super::history_view::open_clear_dialog(window, cx);
@@ -309,7 +306,11 @@ pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window
             .into_any_element(),
         "bookmarks-folder" => folder_control(window, cx),
         "home-page" => home_control(window, cx),
-        "import" => super::ui::outlined("settings-import-browser", "Import…", cx)
+        "import" => ::ui::Button::new("settings-import-browser")
+            .label("Import…")
+            .icon("download")
+            .outline()
+            .small()
             .on_click(move |_, window, cx| {
                 close(window, cx);
                 if let Some(workspace) = super::workspace() {

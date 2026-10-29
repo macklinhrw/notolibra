@@ -96,6 +96,8 @@ impl NoteEditor {
                 let PickerEvent::Finish(hit) = event;
                 let hit = hit.clone();
                 this.block_chooser.picker = None;
+                // Its blur goes with it.
+                ::ui::forget_modal_frame(crate::block_picker::FRAME, window, cx);
                 // `finally { view.focus() }`.
                 window.focus(&this.focus_handle(cx), cx);
                 match hit {

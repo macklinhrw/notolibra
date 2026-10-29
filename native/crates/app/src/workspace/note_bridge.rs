@@ -172,32 +172,18 @@ impl NotePane {
     }
 
     /// `.note-navigation`: Go back and Go forward (⌘[ and ⌘]), 24px buttons
-    /// with 14px arrows, in a 116px column as `.pane-content .editor-toolbar`
-    /// lays it out.
+    /// with 14px arrows, in a `NAV_WIDTH` column (116px in Electron's
+    /// `.pane-content .editor-toolbar`).
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        use note_model::palette::Var;
-        let colors = crate::appearance::colors(cx);
-        let (muted, hover, hover_text) = (colors[Var::Muted], colors[Var::Hover], colors[Var::HoverText]);
         let button = |id: &'static str, icon: &'static str, enabled: bool, back: bool, cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(crate::icons::boxes::NOTE_NAV))
-                .rounded(px(5.))
-                .when(!enabled, |this| this.opacity(0.4))
-                .when(enabled, |this| this.hover(|s| s.bg(hover).text_color(hover_text)))
-                .child(crate::icons::icon(icon, crate::icons::NAV, muted))
-                .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
-                    if enabled && event.standard_click() {
-                        cx.emit(super::NotePaneEvent::Navigate(if back { -1 } else { 1 }));
-                    }
-                }))
+            let tip = if back { ::ui::Tip::new("Go back").shortcut("⌘[") } else { ::ui::Tip::new("Go forward").shortcut("⌘]") };
+            ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).tooltip_with(tip).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.emit(super::NotePaneEvent::Navigate(if back { -1 } else { 1 }));
+            }))
         };
         let (back, forward) = self.history;
         div()
-            .w(px(116.))
+            .w(px(crate::note_pane::NAV_WIDTH))
             .flex_none()
             .flex()
             .gap(px(2.))
@@ -206,4 +192,3 @@ impl NotePane {
     }
 }
 
-use gpui_kit::prelude::FluentBuilder as _;

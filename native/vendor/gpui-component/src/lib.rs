@@ -13,6 +13,7 @@ mod index_path;
 #[cfg(any(feature = "inspector", debug_assertions))]
 mod inspector;
 mod root;
+pub use root::observe_dialogs;
 mod sizing;
 mod styled;
 mod time;
@@ -47,6 +48,7 @@ pub mod dialog;
 pub mod diff;
 pub mod dock;
 pub mod empty;
+pub mod floating;
 pub mod form;
 pub mod group_box;
 pub mod highlighter;

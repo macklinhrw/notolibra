@@ -16,12 +16,10 @@ use super::pane::{Notice, PaneEvent, Undo, patch};
 use super::quick_add::{QuickAdd, QuickAddDefaults, QuickAddEvent};
 use super::service::{Organize, Revisions};
 use super::task_dialog::{TaskDialog, TaskDialogEvent};
-use super::ui::{self, Pal, Schedule, UI_FONT};
-use crate::icons;
+use super::ui::{self, Schedule};
 use crate::workspace::LinkOptions;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use organize::document::{Placement, TaskEntry, TaskRef};
@@ -101,17 +99,17 @@ pub struct DragChip {
 
 impl Render for DragChip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         div()
             .px(px(10.))
             .py(px(5.))
             .rounded(px(6.))
-            .bg(pal.pane)
+            .bg(pal.surface)
             .border_1()
-            .border_color(pal.control_border)
+            .border_color(pal.input)
             .text_size(px(13.))
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .shadow_md()
             .child(self.title.clone())
     }
@@ -489,12 +487,11 @@ impl TasksPane {
             }
         });
         self._subscriptions.push(subscription);
-        let pal = Pal::new(cx);
         let height = window.viewport_size().height;
         let dialog_height = (height - px(60.)).min(px(720.));
         let top = ((height - dialog_height) / 2.).max(px(20.));
         let width = (window.viewport_size().width - px(40.)).min(px(820.));
-        window.open_dialog(cx, move |d, _, _| d.w(width).margin_top(top).p(px(0.)).bg(pal.pane).border_1().border_color(pal.control_border).rounded(px(12.)).close_button(false).child(dialog.clone()));
+        ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("task-dialog").bare(px(0.)).width(width).top(top).child(dialog.clone()));
     }
 
     fn open_add(&mut self, defaults: QuickAddDefaults, window: &mut Window, cx: &mut Context<Self>) {
@@ -507,10 +504,9 @@ impl TasksPane {
         });
         self._subscriptions.push(subscription);
         composer.update(cx, |c, cx| c.focus(window, cx));
-        let pal = Pal::new(cx);
         let top = window.viewport_size().height * 0.12;
         let width = (window.viewport_size().width - px(40.)).min(px(560.));
-        window.open_dialog(cx, move |d, _, _| d.w(width).margin_top(top).p(px(0.)).bg(pal.pane).border_1().border_color(pal.control_border).rounded(px(12.)).close_button(false).child(composer.clone()));
+        ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("quick-add-dialog").bare(px(0.)).width(width).top(top).keyboard(false).child(composer.clone()));
     }
 
     /// The add-task dialog's defaults for the view (`dialogDefaults`).
@@ -623,6 +619,7 @@ impl TasksPane {
             CalendarEvent::Scope(request) => self.open_scope(request.clone(), window, cx),
             CalendarEvent::OpenNote { path, offset } => cx.emit(PaneEvent::Open { path: path.clone(), offset: Some(*offset), options: LinkOptions::default() }),
             CalendarEvent::ToggleNav => self.toggle_nav(cx),
+            CalendarEvent::AskChat { from, to, label } => cx.emit(PaneEvent::AskChat { title: format!("Tasks · {label}"), from: from.clone(), to: to.clone(), project: None }),
             CalendarEvent::Replan(at) => {
                 self.popup = Some(Popup::Replan { at: *at });
                 cx.notify();
@@ -632,57 +629,38 @@ impl TasksPane {
 
     /// "Only this day", "this and following" or "every day" (`ScopeDialog`).
     fn open_scope(&mut self, request: ScopeRequest, window: &mut Window, cx: &mut Context<Self>) {
-        let pal = Pal::new(cx);
         let weak = cx.entity().downgrade();
         let what = [request.time.as_ref().map(|t| format!("start at {}", time_label(t))), request.duration.map(|d| format!("last {d} min"))].into_iter().flatten().collect::<Vec<_>>().join(" and ");
         let title = display_title(&request.occurrence.task.title);
         let day = long_day(&request.occurrence.day);
         let top = (window.viewport_size().height * 0.3).max(px(20.));
-        window.open_dialog(cx, move |dialog, _, _| {
+        ::ui::open_dialog(window, cx, move |_, _| {
             let choice = |id: &'static str, label: String, primary: bool, reach: Option<&'static str>| {
                 let weak = weak.clone();
                 let request = request.clone();
-                let base = if primary { ui::primary(id, pal) } else { ui::button(id, pal).border_1().border_color(pal.control_border) };
-                base.w_full().justify_start().px(px(12.)).py(px(8.)).rounded(px(7.)).child(label).on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
+                ::ui::Button::new(id).label(label).when(primary, |b| b.primary()).when(!primary, |b| b.outline()).large().w_full().justify_start().on_click(move |_, window, cx| {
+                    ::ui::close_dialog(window, cx);
                     if let Some(reach) = reach {
                         let request = request.clone();
                         let _ = weak.update(cx, |this, cx| this.apply_scope(&request, reach, cx));
                     }
                 })
             };
-            dialog
-                .w(px(420.))
-                .margin_top(top)
-                .px(px(20.))
-                .pt(px(18.))
-                .pb(px(16.))
-                .bg(pal.pane)
-                .border_1()
-                .border_color(pal.control_border)
-                .rounded(px(12.))
-                .close_button(false)
+            ::ui::Dialog::new("repeat-scope")
+                .title("Change a repeating task")
+                .description(format!("{title} will {what}. Which days does this change?"))
+                .width(px(420.))
+                .top(top)
+                .without_close_button()
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.))
-                        .font_family(UI_FONT)
-                        .text_size(px(13.))
-                        .text_color(pal.text)
-                        .child(div().flex().items_center().gap(px(8.)).text_size(px(16.)).font_weight(FontWeight::BOLD).child(icons::icon("repeat", 16., pal.muted)).child("Change a repeating task"))
-                        .child(div().text_color(pal.muted).line_height(relative(1.45)).child(format!("{title} will {what}. Which days does this change?")))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(6.))
-                                .mt(px(4.))
-                                .child(choice("scope-day", format!("Only {day}"), true, Some("day")))
-                                .child(choice("scope-following", "This and following days".into(), false, Some("following")))
-                                .child(choice("scope-all", "Every day".into(), false, Some("all")))
-                                .child(choice("scope-cancel", "Cancel".into(), false, None)),
-                        ),
+                        .gap(px(6.))
+                        .child(choice("scope-day", format!("Only {day}"), true, Some("day")))
+                        .child(choice("scope-following", "This and following days".into(), false, Some("following")))
+                        .child(choice("scope-all", "Every day".into(), false, Some("all")))
+                        .child(choice("scope-cancel", "Cancel".into(), false, None)),
                 )
         });
     }
@@ -851,6 +829,22 @@ impl TasksPane {
         }
     }
 
+    /// Ask chat from a list view (`askChat`): its days, and its project.
+    fn ask_chat(&mut self, cx: &mut Context<Self>) {
+        let today = clock::today();
+        let (from, to, label) = match &self.view {
+            View::Upcoming => (today.clone(), add_days(&today, 13), "next two weeks".to_owned()),
+            View::Today => (today.clone(), today.clone(), "Today".to_owned()),
+            _ => (today.clone(), add_days(&today, 6), self.title(cx)),
+        };
+        let project = match &self.view {
+            View::Inbox => Some("Inbox".to_owned()),
+            View::Project(path) => organize::engine::project_of(&self.organize.read(cx).index, path),
+            _ => None,
+        };
+        cx.emit(PaneEvent::AskChat { title: format!("Tasks · {label}"), from, to, project });
+    }
+
     fn title(&self, cx: &App) -> String {
         if !self.query.trim().is_empty() {
             return "Search".into();
@@ -867,6 +861,11 @@ impl TasksPane {
     }
 
     // Verification runs.
+
+    /// The Re-plan button's bounds at the last paint, and whether its menu is open (checks).
+    pub fn replan_menu_for_test(&self) -> (Bounds<Pixels>, bool) {
+        (self.replan_bounds.get(), matches!(self.popup, Some(Popup::Replan { .. })))
+    }
 
     pub fn rows_for_test(&mut self, cx: &mut Context<Self>) -> Vec<String> {
         self.build(cx);
@@ -1118,29 +1117,26 @@ fn completed_days(index: &TaskIndex, data: &organize::ledger::TaskData, ledger: 
 impl TasksPane {
     fn render_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(item) = self.items.get(ix).cloned() else { return div().into_any_element() };
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let today = clock::today();
         let index = self.organize.read(cx).index.clone();
         let body = match item {
             Item::Notice => self.render_notice(pal, cx).mt(px(8.)).into_any_element(),
-            Item::Loading => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted).child("Loading tasks…").into_any_element(),
-            Item::Empty(text) => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted).child(text).into_any_element(),
-            Item::DayEmpty => div().py(px(8.)).px(px(32.)).text_size(px(12.)).text_color(pal.muted).child("Nothing planned for today.").into_any_element(),
+            Item::Loading => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted_foreground).child("Loading tasks…").into_any_element(),
+            Item::Empty(text) => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted_foreground).child(text).into_any_element(),
+            Item::DayEmpty => div().py(px(8.)).px(px(32.)).text_size(px(12.)).text_color(pal.muted_foreground).child("Nothing planned for today.").into_any_element(),
             Item::Title(g) => self.render_group_title(g, pal, cx),
             Item::Gap => div().h(px(20.)).into_any_element(),
             Item::Row { group, task, depth, occurrence } => self.render_row(group, &task, depth, occurrence, &today, &index, pal, window, cx),
             Item::Add(g) => {
                 let drop = self.groups.get(g).and_then(|grp| grp.drop.clone());
-                ui::button(("task-add", g), pal)
+                ::ui::Button::new(("task-add", g))
+                    .label("Add task")
+                    .icon("plus")
+                    .quiet()
                     .w_full()
                     .justify_start()
-                    .gap(px(8.))
-                    .py(px(8.))
-                    .pl(px(24.))
-                    .text_color(pal.muted)
-                    .hover(move |s| s.bg(gpui_kit::transparent_black()).text_color(pal.danger))
-                    .child(icons::icon("plus", 17., pal.danger))
-                    .child("Add task")
+                    .pl(px(20.))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_composer(g, window, cx)))
                     .when_some(drop, |d, drop| self.drop_target(d, drop, cx))
                     .into_any_element()
@@ -1180,7 +1176,7 @@ impl TasksPane {
                     .text_size(px(14.))
                     .font_weight(FontWeight::BOLD)
                     .child(format!("{}{suffix}", long_day(&day)))
-                    .child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted).child(count.to_string()))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted_foreground).child(count.to_string()))
                     .into_any_element()
             }
             Item::DoneRow(done) => self.render_done(&done, &today, &index, pal, cx),
@@ -1192,11 +1188,11 @@ impl TasksPane {
     }
 
     fn drop_target<E: InteractiveElement + StatefulInteractiveElement + Styled + 'static>(&self, element: E, drop: Drop, cx: &mut Context<Self>) -> E {
-        let pal = Pal::new(cx);
-        element.drag_over::<DraggedTask>(move |style, _, _, _| style.bg(pal.drop_fill)).on_drop(cx.listener(move |this, dragged: &DraggedTask, _, cx| this.drop_on(&drop, dragged, cx)))
+        let pal = *::ui::colors(cx);
+        element.drag_over::<DraggedTask>(move |style, _, _, _| style.bg(pal.drop_target)).on_drop(cx.listener(move |this, dragged: &DraggedTask, _, cx| this.drop_on(&drop, dragged, cx)))
     }
 
-    fn render_group_title(&mut self, g: usize, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_group_title(&mut self, g: usize, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let group = self.groups[g].clone();
         let title = div()
             .id(("task-group-title", g))
@@ -1211,17 +1207,14 @@ impl TasksPane {
             .text_size(px(14.))
             .font_weight(FontWeight::BOLD)
             .child(div().when(group.overdue, |d| d.text_color(pal.danger)).child(group.title.clone()))
-            .when_some(group.count.filter(|c| *c > 0), |d, count| d.child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted).child(count.to_string())))
+            .when_some(group.count.filter(|c| *c > 0), |d, count| d.child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted_foreground).child(count.to_string())))
             .when(group.reschedule, |d| {
                 d.child(
-                    ui::button("reschedule-overdue", pal)
+                    ::ui::Button::new("reschedule-overdue")
+                        .label("Reschedule to today")
+                        .link()
+                        .xsmall()
                         .ml_auto()
-                        .px(px(6.))
-                        .py(px(2.))
-                        .text_color(pal.accent)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(12.))
-                        .child("Reschedule to today")
                         .on_click(cx.listener(|this, _, _, cx| this.reschedule_overdue(cx))),
                 )
             });
@@ -1231,7 +1224,7 @@ impl TasksPane {
         }
     }
 
-    fn render_notice(&self, pal: Pal, cx: &mut Context<Self>) -> Div {
+    fn render_notice(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Div {
         let Some(notice) = &self.notice else { return div() };
         div()
             .flex()
@@ -1242,26 +1235,23 @@ impl TasksPane {
             .py(px(7.))
             .rounded(px(7.))
             .bg(pal.hover)
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .text_size(px(13.))
             .child(div().flex_1().min_w_0().truncate().child(notice.text.clone()))
             .when(notice.undo.is_some(), |d| {
-                d.child(ui::button("notice-undo", pal).px(px(8.)).py(px(3.)).text_color(pal.accent).font_weight(FontWeight::SEMIBOLD).child("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_notice(cx))))
+                d.child(::ui::Button::new("notice-undo").label("Undo").link().small().on_click(cx.listener(|this, _, _, cx| this.undo_notice(cx))))
             })
-            .child(ui::icon_button("notice-dismiss", "x", 24., 16., pal).tooltip(ui::tip("Dismiss")).on_click(cx.listener(|this, _, _, cx| {
+            .child(::ui::Button::new("notice-dismiss").icon("x").quiet().small().tooltip("Dismiss").on_click(cx.listener(|this, _, _, cx| {
                 this.notice = None;
                 this.built = None;
                 cx.notify();
             })))
     }
 
-    fn render_name_form(&self, section: bool, pal: Pal, cx: &mut Context<Self>) -> Div {
-        let input = Input::new(&self.name).appearance(false).with_size(Size::XSmall).text_size(px(if section { 14. } else { 13. })).when(section, |i| i.font_weight(FontWeight::BOLD));
-        let field = if section {
-            div().py(px(6.)).border_b_1().border_color(pal.accent).child(input)
-        } else {
-            div().px(px(8.)).py(px(6.)).bg(pal.window).border_1().border_color(pal.border).rounded(px(6.)).child(input)
-        };
+    fn render_name_form(&self, section: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> Div {
+        // A section's name reads as the heading it becomes.
+        let field = ::ui::TextField::new(&self.name).when(section, |f| f.input_text_size(px(14.)).font_weight(FontWeight::BOLD));
+        let _ = pal;
         let empty = self.name.read(cx).value().trim().is_empty();
         div()
             .flex()
@@ -1281,11 +1271,11 @@ impl TasksPane {
                 div()
                     .flex()
                     .gap(px(6.))
-                    .child(ui::primary("name-submit", pal).px(px(12.)).py(px(5.)).when(empty, |d| d.opacity(0.5)).child(if section { "Add section" } else { "Add" }).on_click(cx.listener(|this, _, window, cx| {
+                    .child(::ui::Button::new("name-submit").label(if section { "Add section" } else { "Add" }).primary().small().disabled(empty).on_click(cx.listener(|this, _, window, cx| {
                         let text = this.name.read(cx).value().trim().to_owned();
                         this.submit_name(&text, window, cx);
                     })))
-                    .child(ui::button("name-cancel", pal).px(px(12.)).py(px(5.)).bg(pal.hover).child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                    .child(::ui::Button::new("name-cancel").label("Cancel").secondary().small().on_click(cx.listener(|this, _, _, cx| {
                         this.naming = None;
                         this.built = None;
                         cx.notify();
@@ -1294,7 +1284,7 @@ impl TasksPane {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_row(&mut self, group: usize, task: &Arc<TaskEntry>, depth: usize, occurrence: Option<Occurrence>, today: &str, index: &TaskIndex, pal: Pal, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&mut self, group: usize, task: &Arc<TaskEntry>, depth: usize, occurrence: Option<Occurrence>, today: &str, index: &TaskIndex, pal: ::ui::Colors, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let group_info = self.groups.get(group).cloned();
         let tree = group_info.as_ref().is_some_and(|g| g.tree);
         let label_view = matches!(self.view, View::Label(_));
@@ -1329,8 +1319,8 @@ impl TasksPane {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .child(icons::icon(if shut { "chevron-right" } else { "chevron-down" }, 14., pal.muted))
-                .tooltip(ui::tip(if shut { "Show sub-tasks" } else { "Hide sub-tasks" }))
+                .child(::ui::Icon::new(if shut { "chevron-right" } else { "chevron-down" }).size(::ui::IconSize::Sm).color(pal.muted_foreground))
+                .tooltip(::ui::tip(if shut { "Show sub-tasks" } else { "Hide sub-tasks" }))
                 .on_click(cx.listener({
                     let key = key.clone();
                     move |this, _, _, cx| {
@@ -1349,8 +1339,8 @@ impl TasksPane {
         let toggle_occurrence = occurrence.clone();
         let checkbox = ui::checkbox(SharedString::from(format!("check-{key}-{}", occurrence.as_ref().map_or("", |o| o.day.as_str()))), done, task.priority, 18., pal)
             .mt(px(1.))
-            .tooltip(ui::tip(format!("{} {title}", if done { "Reopen" } else { "Complete" })))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .tooltip(format!("{} {title}", if done { "Reopen" } else { "Complete" }))
+            .on_change(cx.listener(move |this, _: &bool, _, cx| {
                 cx.stop_propagation();
                 match &toggle_occurrence {
                     Some(o) => this.toggle_occurrence(o, cx),
@@ -1362,12 +1352,12 @@ impl TasksPane {
             meta.push(chip.into_any_element());
         }
         if let (Some(duration), Some(_)) = (schedule.duration, &schedule.time) {
-            meta.push(div().flex().items_center().gap(px(4.)).child(icons::icon("timer", 13., pal.muted)).child(duration_label(duration)).into_any_element());
+            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("timer").size_px(px(13.)).color(pal.muted_foreground)).child(duration_label(duration)).into_any_element());
         }
         // Occurrence rows (Today, Upcoming) pass no sub-task count.
         if !all.is_empty() && occurrence.is_none() {
             let done_count = all.iter().filter(|c| c.completed).count();
-            meta.push(div().flex().items_center().gap(px(4.)).child(icons::icon("git-branch", 13., pal.muted)).child(format!("{done_count}/{}", all.len())).into_any_element());
+            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("git-branch").size_px(px(13.)).color(pal.muted_foreground)).child(format!("{done_count}/{}", all.len())).into_any_element());
         }
         for label in task.labels.iter().filter(|l| !title.contains(&format!("#{l}"))) {
             let label = label.clone();
@@ -1389,12 +1379,15 @@ impl TasksPane {
             );
         }
         if let Some(project) = project.filter(|_| !self.narrow()) {
-            meta.push(div().ml_auto().max_w(relative(0.4)).truncate().text_color(pal.muted).child(project).into_any_element());
+            meta.push(div().ml_auto().max_w(relative(0.4)).truncate().text_color(pal.muted_foreground).child(project).into_any_element());
         }
         let actions_task = task.clone();
         let date_task = task.clone();
         let open_task = task.reference();
         let open_task2 = task.reference();
+        let open_popup = self.popup_open();
+        let date_open = open_popup.as_deref() == Some(popup_key("tasks-date", task).as_str());
+        let menu_open = open_popup.as_deref() == Some(popup_key("tasks-menu", task).as_str());
         let actions = div()
             .flex()
             .flex_none()
@@ -1403,16 +1396,22 @@ impl TasksPane {
             .justify_end()
             .invisible()
             .group_hover("task-row", |s| s.visible())
-            .child(ui::icon_button(SharedString::from(format!("edit-{key}")), "pencil", 26., 16., pal).tooltip(ui::tip("Edit task")).on_click(cx.listener(move |this, _, window, cx| {
+            .child(::ui::Button::new(SharedString::from(format!("edit-{key}"))).icon("pencil").quiet().small().tooltip("Edit task").on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_task(&open_task, window, cx);
             })))
-            .child(ui::icon_button(SharedString::from(format!("date-{key}")), "calendar-days", 26., 16., pal).tooltip(ui::tip("Set date")).on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            .child(::ui::Button::new(SharedString::from(format!("date-{key}"))).icon("calendar-days").quiet().small().open(date_open).tooltip("Set date").on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
+                if ::ui::press::reopens_click(&popup_key("tasks-date", &date_task), event) {
+                    return;
+                }
                 this.open_date(&date_task, event.position(), window, cx);
             })))
-            .child(ui::icon_button(SharedString::from(format!("more-{key}")), "ellipsis", 26., 16., pal).tooltip(ui::tip("More actions")).on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            .child(::ui::Button::new(SharedString::from(format!("more-{key}"))).icon("ellipsis").quiet().small().open(menu_open).tooltip("More actions").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 cx.stop_propagation();
+                if ::ui::press::reopens_click(&popup_key("tasks-menu", &actions_task), event) {
+                    return;
+                }
                 this.popup = Some(Popup::Menu { task: actions_task.clone(), at: event.position(), confirming: false });
                 cx.notify();
             })));
@@ -1429,7 +1428,7 @@ impl TasksPane {
             .border_b_1()
             .border_color(pal.border)
             .cursor_pointer()
-            .hover(move |s| s.bg(ui::fade(pal.list_hover, 0.45)))
+            .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
             .child(collapse)
             .child(checkbox)
             .child(
@@ -1441,11 +1440,11 @@ impl TasksPane {
                         div()
                             .text_size(px(14.))
                             .line_height(px(20.))
-                            .when(done, |d| d.text_color(pal.muted).line_through())
+                            .when(done, |d| d.text_color(pal.muted_foreground).line_through())
                             .child(ui::task_text(SharedString::from(format!("title-{key}")), &title, pal, Some(on_link))),
                     )
-                    .when_some(description, |d, text| d.child(div().text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).truncate().child(text)))
-                    .when(!meta.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted).children(meta))),
+                    .when_some(description, |d, text| d.child(div().text_size(px(12.)).line_height(px(18.)).text_color(pal.muted_foreground).truncate().child(text)))
+                    .when(!meta.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted_foreground).children(meta))),
             )
             .child(actions)
             .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task2, window, cx)))
@@ -1463,7 +1462,7 @@ impl TasksPane {
         div().pl(px(depth as f32 * 28.)).child(row).into_any_element()
     }
 
-    fn render_done(&mut self, done: &Done, today: &str, index: &TaskIndex, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_done(&mut self, done: &Done, today: &str, index: &TaskIndex, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let title = display_title(&done.task.title);
         let place = format!("{}{}", if done.task.path == index.inbox { "Inbox".to_owned() } else { project_name(&done.task.path) }, done.task.section.as_ref().map_or(String::new(), |s| format!(" / {s}")));
         let task = done.task.clone();
@@ -1475,7 +1474,7 @@ impl TasksPane {
         }
         if done.recurring {
             let label = if done.occurrence == *today || days_between(&done.occurrence, today) == 0 { "Routine".to_owned() } else { format!("For {}", day_label(&done.occurrence, today)) };
-            meta.push(div().flex().items_center().gap(px(4.)).child(icons::icon("repeat", 12., pal.muted)).child(label).into_any_element());
+            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("repeat").size(::ui::IconSize::Xs).color(pal.muted_foreground)).child(label).into_any_element());
         }
         meta.push(div().ml_auto().max_w(relative(0.4)).truncate().child(place).into_any_element());
         div()
@@ -1488,9 +1487,9 @@ impl TasksPane {
             .border_b_1()
             .border_color(pal.border)
             .cursor_pointer()
-            .hover(move |s| s.bg(ui::fade(pal.list_hover, 0.45)))
+            .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
             .child(div().flex_none().w(px(18.)).h(px(20.)))
-            .child(ui::checkbox(SharedString::from(format!("done-check-{}", done.key)), true, task.priority, 18., pal).mt(px(1.)).tooltip(ui::tip(format!("Reopen {title}"))).on_click(cx.listener(move |this, _, _, cx| {
+            .child(ui::checkbox(SharedString::from(format!("done-check-{}", done.key)), true, task.priority, 18., pal).mt(px(1.)).tooltip(format!("Reopen {title}")).on_change(cx.listener(move |this, _: &bool, _, cx| {
                 cx.stop_propagation();
                 if reopen.recurring {
                     let task = reopen.task.clone();
@@ -1507,8 +1506,8 @@ impl TasksPane {
                     .flex_1()
                     .min_w_0()
                     .pl(px(4.))
-                    .child(div().text_size(px(14.)).line_height(px(20.)).text_color(pal.muted).line_through().child(ui::task_text(SharedString::from(format!("done-title-{}", done.key)), &title, pal, None)))
-                    .child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted).children(meta)),
+                    .child(div().text_size(px(14.)).line_height(px(20.)).text_color(pal.muted_foreground).line_through().child(ui::task_text(SharedString::from(format!("done-title-{}", done.key)), &title, pal, None)))
+                    .child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted_foreground).children(meta)),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open, window, cx)))
             .into_any_element()
@@ -1547,7 +1546,16 @@ impl TasksPane {
         cx.notify();
     }
 
-    fn render_popup(&mut self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The open popup's key, so its trigger can show as open (and hide its tooltip).
+    fn popup_open(&self) -> Option<String> {
+        Some(match self.popup.as_ref()? {
+            Popup::Date { task, .. } => popup_key("tasks-date", task),
+            Popup::Menu { task, .. } => popup_key("tasks-menu", task),
+            Popup::Replan { .. } => "tasks-replan".into(),
+        })
+    }
+
+    fn render_popup(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let weak = cx.entity().downgrade();
         let close = move |_: &mut Window, cx: &mut App| {
             let _ = weak.update(cx, |this, cx| {
@@ -1556,16 +1564,16 @@ impl TasksPane {
             });
         };
         match self.popup.as_ref()? {
-            Popup::Date { at, picker, .. } => Some(ui::anchored_popover(*at, ui::popover(pal).w(px(300.)).p(px(10.)).child(picker.clone()), close).into_any_element()),
+            Popup::Date { task, at, picker } => Some(::ui::popover_at(popup_key("tasks-date", task), *at, ::ui::Panel::popover().w(px(300.)).p(px(10.)).child(picker.clone()), close).into_any_element()),
             Popup::Menu { task, at, confirming } => {
                 let task = task.clone();
                 let confirming = *confirming;
                 let (focus, reveal, delete) = (task.clone(), task.clone(), task.clone());
-                let menu = ui::popover(pal)
+                let menu = ::ui::Panel::popover()
                     .min_w(px(192.))
                     .p(px(4.))
                     .when(!task.completed, |d| {
-                        d.child(ui::menu_row("menu-focus", Some("timer"), "Start focus", pal).on_click(cx.listener(move |this, _, _, cx| {
+                        d.child(::ui::MenuRow::new("menu-focus", "Start focus").icon("timer").on_click(cx.listener(move |this, _, _, cx| {
                             this.popup = None;
                             let linked = organize::pomodoro::LinkedTask::of(&focus);
                             let title = linked.title.clone();
@@ -1573,13 +1581,13 @@ impl TasksPane {
                             this.show_notice(Notice::text(format!("Focusing on {title}")), cx);
                         })))
                     })
-                    .child(ui::menu_row("menu-reveal", Some("file-text"), "Show in note", pal).on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    .child(::ui::MenuRow::new("menu-reveal", "Show in note").icon("file-text").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.popup = None;
                         cx.emit(PaneEvent::Open { path: reveal.path.clone(), offset: Some(reveal.offset), options: LinkOptions::from_modifiers(event.modifiers()) });
                         cx.notify();
                     })))
                     .child(
-                        ui::menu_row("menu-delete", Some("trash"), if confirming { "Delete task and sub-tasks" } else { "Delete task" }, pal)
+                        ::ui::MenuRow::new("menu-delete", if confirming { "Delete task and sub-tasks" } else { "Delete task" }).icon("trash")
                             .text_color(pal.danger)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !confirming {
@@ -1593,11 +1601,11 @@ impl TasksPane {
                                 this.remove(&delete.reference(), cx);
                             })),
                     );
-                Some(ui::anchored_popover(*at, menu, close).into_any_element())
+                Some(::ui::popover_at(popup_key("tasks-menu", &task), *at, menu, close).into_any_element())
             }
             Popup::Replan { at } => {
-                let row = |id: &'static str, icon: Option<&'static str>, label: String| ui::menu_row(id, icon, label, pal);
-                let mut menu = ui::popover(pal).min_w(px(192.)).p(px(4.)).child(row("replan-now", Some("check"), "Start the rest from now".into()).on_click(cx.listener(|this, _, _, cx| {
+                let row = |id: &'static str, icon: Option<&'static str>, label: String| ::ui::MenuRow::new(id, label).when_some(icon, |row, icon| row.icon(icon));
+                let mut menu = ::ui::Panel::popover().min_w(px(192.)).p(px(4.)).child(row("replan-now", Some("check"), "Start the rest from now".into()).on_click(cx.listener(|this, _, _, cx| {
                     let (rest, minutes) = this.rest_of_day(cx);
                     this.replan(organize::replan::pack_from_now(&rest, minutes), "Started the rest of the day from now", cx);
                 })));
@@ -1631,12 +1639,12 @@ impl TasksPane {
                         this.popup = None;
                         this.reset_day(&clock::today(), cx);
                     })));
-                Some(ui::anchored_popover(*at, menu, close).into_any_element())
+                Some(::ui::popover_at("tasks-replan", *at, menu, close).into_any_element())
             }
         }
     }
 
-    fn render_nav(&mut self, pal: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_nav(&mut self, pal: ::ui::Colors, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let organize = self.organize.clone();
         let (index, ledger) = organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
         let today = clock::today();
@@ -1666,12 +1674,12 @@ impl TasksPane {
                 .py(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_color(if current { pal.tool_active_text } else { pal.text })
-                .when(current, |d| d.bg(pal.tool_active).font_weight(FontWeight::SEMIBOLD))
-                .when(!current, |d| d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_text)))
-                .child(icons::icon(icon, 17., if current { pal.tool_active_text } else { pal.muted }))
+                .text_color(if current { pal.selected_foreground } else { pal.foreground })
+                .when(current, |d| d.bg(pal.selected).font_weight(FontWeight::SEMIBOLD))
+                .when(!current, |d| d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground)))
+                .child(::ui::Icon::new(icon).size_px(px(17.)).color(if current { pal.selected_foreground } else { pal.muted_foreground }))
                 .child(div().flex_1().min_w_0().truncate().child(label))
-                .when_some(count.filter(|c| *c > 0), |d, c| d.child(div().text_size(px(12.)).text_color(pal.muted).child(c.to_string())))
+                .when_some(count.filter(|c| *c > 0), |d, c| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(c.to_string())))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.search.update(cx, |s, cx| s.set_value("", window, cx));
                     this.query.clear();
@@ -1710,15 +1718,14 @@ impl TasksPane {
                 item(self, format!("nav-label-{label}"), "tag", label.clone(), active, Some(View::Label(label.clone())), Some(*count), None, cx)
             })
             .collect();
-        let heading = |text: &'static str| div().flex().items_center().justify_between().mt(px(16.)).mb(px(2.)).pl(px(8.)).pr(px(2.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted).child(text);
+        let heading = |text: &'static str| div().flex().items_center().justify_between().mt(px(16.)).mb(px(2.)).pl(px(8.)).pr(px(2.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child(text);
         let narrow = self.narrow();
-        let search_focused = self.search.read(cx).focus_handle(cx).contains_focused(window, cx);
         div()
             .id("tasks-nav")
             .h_full()
             .min_h_0()
             .overflow_y_scroll()
-            .bg(pal.sidebar)
+            .bg(pal.surface_sunken)
             .border_r_1()
             .border_color(pal.border)
             .pt(px(12.))
@@ -1736,41 +1743,24 @@ impl TasksPane {
                     .gap(px(4.))
                     .mb(px(6.))
                     .child(
-                        ui::button("tasks-add", pal)
+                        ::ui::Button::new("tasks-add")
+                            .label("Add task")
+                            .icon("plus")
+                            .primary()
                             .flex_1()
-                            .justify_start()
-                            .px(px(8.))
-                            .py(px(6.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal.danger)
-                            .child(div().size(px(22.)).rounded_full().bg(pal.danger).flex().items_center().justify_center().child(icons::icon("plus", 15., pal.sidebar)))
-                            .child("Add task")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.overlay = false;
                                 this.add_dialog(window, cx);
                             })),
                     )
-                    .when(narrow, |d| d.child(ui::icon_button("tasks-nav-close", "panel-left", 30., 16., pal).tooltip(ui::tip("Hide sidebar")).on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx))))),
+                    .when(narrow, |d| d.child(::ui::Button::new("tasks-nav-close").icon("panel-left").quiet().tooltip("Hide sidebar").on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx))))),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .mb(px(8.))
-                    .px(px(8.))
-                    .rounded(px(6.))
-                    .text_color(pal.muted)
-                    .when(search_focused, |d| d.bg(pal.window).border_2().border_color(pal.accent))
-                    .when(!search_focused, |d| d.border_2().border_color(gpui_kit::transparent_black()))
-                    .child(icons::icon("search", 15., pal.muted))
-                    .child(div().flex_1().py(px(5.)).child(Input::new(&self.search).appearance(false).with_size(Size::XSmall).text_size(px(13.)))),
-            )
+            .child(::ui::TextField::new(&self.search).leading_icon("search").cleanable().mb(px(8.)))
             .child(div().flex().flex_col().gap(px(1.)).children(fixed))
-            .child(heading("Projects").child(ui::icon_button("add-project", "plus", 24., 16., pal).tooltip(ui::tip("Add project")).on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Project, window, cx)))))
+            .child(heading("Projects").child(::ui::Button::new("add-project").icon("plus").quiet().small().tooltip("Add project").on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Project, window, cx)))))
             .when(self.naming == Some(Naming::Project), |d| d.child(self.render_name_form(false, pal, cx).mt(px(4.)).mb(px(8.))))
             .child(div().flex().flex_col().gap(px(1.)).children(projects).when(index.projects.iter().all(|p| p.inbox), |d| {
-                d.child(div().mx(px(8.)).my(px(4.)).text_size(px(12.)).line_height(relative(1.5)).text_color(pal.muted).child(format!("Projects are notes in {}/.", index.folder)))
+                d.child(div().mx(px(8.)).my(px(4.)).text_size(px(12.)).line_height(relative(1.5)).text_color(pal.muted_foreground).child(format!("Projects are notes in {}/.", index.folder)))
             }))
             .when(!label_items.is_empty(), |d| d.child(heading("Labels")).child(div().flex().flex_col().gap(px(1.)).children(label_items)))
             .into_any_element()
@@ -1794,13 +1784,13 @@ impl TasksPane {
         cx.emit(PaneEvent::Open { path, offset: Some(0), options: LinkOptions::default() });
     }
 
-    fn render_header(&mut self, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&mut self, _: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let title = self.title(cx);
         let searching = !self.query.trim().is_empty();
         let nav_toggle = (!self.nav_shown() || self.narrow()).then(|| {
-            ui::icon_button("tasks-nav-toggle", "panel-left", 30., 16., pal).ml(px(-8.)).tooltip(ui::tip(if self.nav_shown() { "Hide sidebar" } else { "Show sidebar" })).on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)))
+            ::ui::Button::new("tasks-nav-toggle").icon("panel-left").quiet().ml(px(-8.)).tooltip(if self.nav_shown() { "Hide sidebar" } else { "Show sidebar" }).on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)))
         });
-        let header_button = |id: &'static str, icon: &'static str, label: &'static str| ui::button(id, pal).px(px(8.)).py(px(5.)).gap(px(6.)).text_size(px(12.)).text_color(pal.muted).child(icons::icon(icon, 15., pal.muted)).child(label);
+        let header_button = |id: &'static str, icon: &'static str, label: &'static str| ::ui::Button::new(id).label(label).icon(icon).ghost().small();
         let project = match &self.view {
             View::Project(path) => self.organize.read(cx).index.project(path).cloned(),
             View::Inbox => {
@@ -1824,7 +1814,10 @@ impl TasksPane {
             .child(div().min_w_0().truncate().text_size(px(22.)).font_weight(FontWeight::BOLD).child(title))
             .child(div().flex_1())
             .when(self.view == View::Today && !searching, |d| {
-                d.child(header_button("tasks-replan", "wand-sparkles", "Re-plan").relative().tooltip(ui::tip("Re-plan the rest of the day")).child(ui::measure(replan_bounds)).on_click(cx.listener(|this, _, _, cx| {
+                d.child(header_button("tasks-replan", "wand-sparkles", "Re-plan").relative().open(matches!(self.popup, Some(Popup::Replan { .. }))).tooltip("Re-plan the rest of the day").child(::ui::measure(replan_bounds)).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                    if ::ui::press::reopens_click("tasks-replan", event) {
+                        return;
+                    }
                     let b = this.replan_bounds.get();
                     this.popup = Some(Popup::Replan { at: point(b.right() - px(260.), b.bottom() + px(4.)) });
                     cx.notify();
@@ -1840,8 +1833,11 @@ impl TasksPane {
                     cx.notify();
                 })))
             })
+            .when(self.view != View::Completed && !searching, |d| {
+                d.child(header_button("tasks-ask-chat", "message-square-plus", "Ask chat").tooltip("Open chat with this view's tasks attached, and a guide to changing them").on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))))
+            })
             .when_some(project.filter(|p| p.exists), |d, p| {
-                d.child(ui::icon_button("tasks-open-note", "file-text", 30., 16., pal).tooltip(ui::tip("Open project note")).on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                d.child(::ui::Button::new("tasks-open-note").icon("file-text").quiet().tooltip("Open project note").on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
                     cx.emit(PaneEvent::Open { path: p.path.clone(), offset: Some(0), options: LinkOptions::from_modifiers(event.modifiers()) });
                 })))
             })
@@ -1851,11 +1847,19 @@ impl TasksPane {
 
 impl Render for TasksPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let narrow = self.narrow();
         let nav = self.nav_shown();
         let searching = !self.query.trim().is_empty();
         let calendar = self.view == View::Calendar && !searching;
+        let replan_open = matches!(self.popup, Some(Popup::Replan { .. }));
+        if self.calendar.read(cx).replan_open != replan_open {
+            let view = self.calendar.clone();
+            cx.defer(move |cx| view.update(cx, |view, cx| {
+                view.replan_open = replan_open;
+                cx.notify();
+            }));
+        }
         if !calendar {
             self.build(cx);
         }
@@ -1928,9 +1932,9 @@ impl Render for TasksPane {
             .size_full()
             .relative()
             .flex()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .bg(pal.document)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .child(measure)
@@ -1973,4 +1977,10 @@ impl Render for TasksPane {
             })
             .children(popup)
     }
+}
+
+/// A row popup's key for `ui::press`: its kind and its task, so another
+/// row's trigger still opens its own.
+fn popup_key(kind: &str, task: &TaskEntry) -> String {
+    format!("{kind}:{}:{}", task.path, task.offset)
 }

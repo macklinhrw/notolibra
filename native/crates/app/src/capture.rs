@@ -11,8 +11,11 @@ pub mod screen_guard;
 
 /// Moves the window off-screen and behind other windows, and starts the
 /// guard that logs anything of the run's showing on screen
-/// ([`screen_guard`]).
+/// ([`screen_guard`]) and the corner guard, which logs `corners: FAIL` for a
+/// fill past a rounded element's curve or a shadow cut by its element's own
+/// box (gpui-fast's `corner_guard`; docs/design-system.md, Corners and shadows).
 pub fn move_offscreen(window: &mut Window) {
+    set_corner_guard(true);
     #[cfg(target_os = "macos")]
     if let Some(ns_window) = mac::ns_window(window) {
         mac::move_offscreen(ns_window);

@@ -6,7 +6,7 @@ use crate::scroll::ScrollableElement;
 use crate::{ActiveTheme, ElementExt, Icon, IconName, Sizable as _, h_flex, v_flex};
 use crate::{Side, Size, kbd::Kbd};
 use gpui::{
-    Action, Anchor, AnyElement, App, AppContext, Bounds, Context, DismissEvent, Edges, Entity,
+    Action, Anchor, AnyElement, App, AppContext, Bounds, Context, DismissEvent, Div, Edges, Entity,
     EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
     ParentElement, Pixels, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
     Styled, WeakEntity, Window, anchored, deferred, div, prelude::FluentBuilder, px,
@@ -326,6 +326,8 @@ pub struct PopupMenu {
     /// content mask, so the items container's `overflow_y_scroll` clip never
     /// reaches it, while the scroll offset is still baked into its anchor.
     priority: usize,
+    /// Notolibra patch: the press outside that dismissed it (`closed_by_press`).
+    closed_by_press: Option<Point<Pixels>>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -351,6 +353,7 @@ impl PopupMenu {
             size: Size::default(),
             submenu_anchor: (Anchor::TopLeft, Pixels::ZERO),
             priority: gpui_base::POPUP_PRIORITY,
+            closed_by_press: None,
             _subscriptions: vec![],
         }
     }
@@ -1122,7 +1125,17 @@ impl PopupMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Notolibra patch: remember the press, so an owner told of the
+        // dismissal can tell its trigger (which hears the press next) to
+        // leave the menu closed rather than open it again.
+        self.closed_by_press = Some(e.position);
         self.handle_dismiss(&e.position, window, cx);
+    }
+
+    /// Notolibra patch: where the press outside the menu that dismissed it
+    /// landed; `None` when it closed another way (a choice, Escape).
+    pub fn closed_by_press(&self) -> Option<Point<Pixels>> {
+        self.closed_by_press
     }
 
     fn render_key_binding(
@@ -1282,12 +1295,16 @@ impl PopupMenu {
                 .border_color(cx.theme().border)
                 .disabled(true),
             PopupMenuItem::Label(label) => this.disabled(true).cursor_default().child(
+                // Notolibra patch: a long label ellipsizes on one line
+                // (`menu_label`) instead of overflowing the menu.
                 h_flex()
+                    .flex_1()
+                    .min_w_0()
                     .cursor_default()
                     .items_center()
                     .gap_x(px(8.))
                     .children(Self::render_icon(has_left_icon, false, None, window, cx))
-                    .child(div().flex_1().child(label.clone())),
+                    .child(menu_label(label.clone())),
             ),
             PopupMenuItem::ElementItem {
                 render,
@@ -1302,8 +1319,12 @@ impl PopupMenu {
                 })
                 .disabled(*disabled)
                 .child(
+                    // Notolibra patch: `min_w_0` so a long row (List tabs'
+                    // titles) ellipsizes inside the menu's max width instead
+                    // of overflowing it.
                     h_flex()
                         .flex_1()
+                        .min_w_0()
                         .min_h(item_height)
                         .items_center()
                         .gap_x(px(8.))
@@ -1345,20 +1366,25 @@ impl PopupMenu {
                     cx,
                 ))
                 .child(
+                    // Notolibra patch: rows are one line high (`item_height`),
+                    // so a long label (a page, workspace or bookmark name)
+                    // ellipsizes instead of running past the menu's edge.
                     h_flex()
                         .w_full()
+                        .min_w_0()
                         .gap_3()
                         .items_center()
                         .justify_between()
-                        .when(!show_link_icon, |this| this.child(label.clone()))
+                        .when(!show_link_icon, |this| this.child(menu_label(label.clone())))
                         .children(right_check_icon)
                         .when(show_link_icon, |this| {
                             this.child(
                                 h_flex()
                                     .w_full()
+                                    .min_w_0()
                                     .justify_between()
                                     .gap_1p5()
-                                    .child(label.clone())
+                                    .child(menu_label(label.clone()))
                                     .child(
                                         Icon::new(IconName::ExternalLink)
                                             .xsmall()
@@ -1392,12 +1418,15 @@ impl PopupMenu {
                             cx,
                         ))
                         .child(
+                            // Notolibra patch: a long label ellipsizes, as in
+                            // `PopupMenuItem::Item`, keeping the chevron.
                             h_flex()
                                 .flex_1()
+                                .min_w_0()
                                 .gap_2()
                                 .items_center()
                                 .justify_between()
-                                .child(label.clone())
+                                .child(menu_label(label.clone()))
                                 .child(
                                     // Notolibra patch: `.menu-chevron`, 13 px.
                                     Icon::new(IconName::ChevronRight)
@@ -1431,6 +1460,17 @@ impl PopupMenu {
                 }),
         }
     }
+}
+
+/// Notolibra patch: a row's label on one line, ellipsized to the room the
+/// row leaves it.
+fn menu_label(label: SharedString) -> Div {
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .child(label)
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -1490,7 +1530,9 @@ impl Render for PopupMenu {
             radius: cx.theme().radius.min(px(8.)),
         };
 
-        v_flex()
+        // Notolibra patch: at the floating opacity (`crate::floating`).
+        let corner = cx.theme().radius;
+        let menu = v_flex()
             .id("popup-menu")
             .test_support()
             .role(Role::Menu)
@@ -1533,7 +1575,8 @@ impl Render for PopupMenu {
             )
             .when(self.scrollable, |this| {
                 this.vertical_scrollbar(&self.scroll_handle)
-            })
+            });
+        crate::floating::floating(menu, corner)
     }
 }
 

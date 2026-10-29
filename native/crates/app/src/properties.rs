@@ -8,109 +8,19 @@
 
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
-use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use gpui_kit::component::input::{
     Backspace, Delete, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp,
     MoveUp, OutdentInline, Textarea, TextareaState,
 };
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use crate::icons::icon;
+use ui::StyledExt as _;
 use note_model::completion::{CompletionRanking, WikiFile, match_wiki_files, wiki_query};
 use note_model::frontmatter::{
     Frontmatter, Property, PropertyKind, PropertyValue, add_property, inspect_frontmatter, update_property,
 };
-use note_model::palette::Var;
 use note_model::rename::page_link;
 use note_model::tags::{TagOption, clean_tag, match_tags, tag_query, tag_text};
-
-/// The palette roles the header uses (`crate::appearance`), read as each
-/// render starts.
-#[derive(Clone, Copy)]
-struct Pal {
-    /// `--note-text`.
-    text: Hsla,
-    /// `--note-muted` inside `.note-properties`: `--note-secondary`.
-    muted: Hsla,
-    /// `--note-link`.
-    link: Hsla,
-    /// `--link-hover`.
-    link_hover: Hsla,
-    /// `--link-soft`: chips.
-    link_soft: Hsla,
-    /// `--warning`.
-    warning: Hsla,
-    /// `--border`.
-    border: Hsla,
-    /// `--hover` and `--hover-text`: the generic button hover.
-    hover: Hsla,
-    hover_text: Hsla,
-    /// `--text`: inputs and the suggestion lists' text.
-    ui_text: Hsla,
-    /// `--note-code`, the type select's background.
-    code: Hsla,
-    /// `--window`, a plain input's background.
-    window: Hsla,
-    /// `--accent`: focus rings.
-    accent: Hsla,
-    /// `--pane`, the suggestion list's background.
-    pane: Hsla,
-    /// `--control-border`.
-    control_border: Hsla,
-    /// `--tool-active-surface` and `--tool-active-text`: selected suggestions.
-    active_surface: Hsla,
-    active_text: Hsla,
-    /// `--list-hover` and `--list-hover-text`: hovered suggestions.
-    list_hover: Hsla,
-    list_hover_text: Hsla,
-    /// `--quiet-hover`: fields under the pointer or focused.
-    quiet_hover: Hsla,
-}
-
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = crate::appearance::colors(cx);
-        Pal {
-            text: c[Var::NoteText],
-            muted: c[Var::NoteSecondary],
-            link: c[Var::NoteLink],
-            link_hover: c[Var::LinkHover],
-            link_soft: c[Var::LinkSoft],
-            warning: c[Var::Warning],
-            border: c[Var::Border],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
-            ui_text: c[Var::Text],
-            code: c[Var::NoteCode],
-            window: c[Var::Window],
-            accent: c[Var::Accent],
-            pane: c[Var::Pane],
-            control_border: c[Var::ControlBorder],
-            active_surface: c[Var::ToolActiveSurface],
-            active_text: c[Var::ToolActiveText],
-            list_hover: c[Var::ListHover],
-            list_hover_text: c[Var::ListHoverText],
-            quiet_hover: c[Var::QuietHover],
-        }
-    }
-}
-
-const UI_FONT: &str = ".SystemUIFont";
-
-/// The CSS `button` base: a transparent 1px border, 6px corners, and the
-/// `--hover` background with `--hover-text` on hover.
-fn button(id: impl Into<ElementId>, pal: Pal) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(transparent_black())
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(pal.hover).text_color(pal.hover_text))
-}
 
 /// What the header asks the note pane to do.
 pub enum PropertiesEvent {
@@ -257,7 +167,7 @@ impl Popup {
 pub struct NoteProperties {
     focus_handle: FocusHandle,
     /// The theme's roles at the last render.
-    pal: Pal,
+    pal: ::ui::Colors,
     title: Entity<TextareaState>,
     /// The note's title (`title`), what the field reverts to.
     title_text: String,
@@ -282,14 +192,14 @@ pub struct NoteProperties {
     adding: bool,
     add_name: Entity<InputState>,
     add_kind: PropertyKind,
-    kind_menu: bool,
     error: String,
     /// `fieldKinds`: each property's last non-empty kind, so a cleared
     /// date stays a date input.
     field_kinds: HashMap<String, PropertyKind>,
     fields: HashMap<String, Field>,
     popup: Option<Popup>,
-    calendar: Entity<CalendarState>,
+    /// The month the date field's calendar shows.
+    calendar_month: note_model::calendar_month::Month,
     calendar_for: Option<String>,
     date_bounds: Rc<Cell<Bounds<Pixels>>>,
     title_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -297,8 +207,11 @@ pub struct NoteProperties {
     link_bounds: Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
     wiki_files: std::sync::Arc<Vec<WikiFile>>,
     tags: Vec<TagOption>,
-    /// `useCompletionRanking()`: the open note first, then the newest.
+    /// `useCompletionRanking()`: open notes first, then the newest. The
+    /// index's snapshot (this note open), joined by the workspace's open
+    /// notes when suggestions are matched ([`Self::ranking`]).
     ranking: Option<CompletionRanking>,
+    open_notes: crate::note_pane::OpenNotes,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -308,7 +221,6 @@ impl NoteProperties {
         cx.observe_global::<crate::appearance::Appearance>(|_, cx| cx.notify()).detach();
         let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 12));
         let add_name = cx.new(|cx| InputState::new(window, cx).placeholder("Property name"));
-        let calendar = cx.new(|cx| CalendarState::new(window, cx));
         let subscriptions = vec![
             cx.subscribe_in(&title, window, Self::on_title),
             cx.subscribe_in(&add_name, window, |this, _, event: &InputEvent, window, cx| {
@@ -316,15 +228,9 @@ impl NoteProperties {
                     this.submit_add(window, cx);
                 }
             }),
-            cx.subscribe_in(&calendar, window, |this, _, event: &CalendarEvent, _, cx| {
-                let CalendarEvent::Selected(Date::Single(Some(date))) = event else { return };
-                if let Some(name) = this.calendar_for.take() {
-                    this.change(&name, PropertyValue::Text(date.format("%Y-%m-%d").to_string()), cx);
-                }
-            }),
         ];
         NoteProperties {
-            pal: Pal::new(cx),
+            pal: *::ui::colors(cx),
             focus_handle: cx.focus_handle(),
             title,
             title_text: String::new(),
@@ -343,12 +249,11 @@ impl NoteProperties {
             adding: false,
             add_name,
             add_kind: PropertyKind::Text,
-            kind_menu: false,
             error: String::new(),
             field_kinds: HashMap::new(),
             fields: HashMap::new(),
             popup: None,
-            calendar,
+            calendar_month: crate::month_page::month_of(None, &crate::organize::clock::today()),
             calendar_for: None,
             date_bounds: Rc::new(Cell::new(Bounds::default())),
             title_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -356,6 +261,7 @@ impl NoteProperties {
             wiki_files: Default::default(),
             tags: Vec::new(),
             ranking: None,
+            open_notes: Default::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -368,6 +274,18 @@ impl NoteProperties {
     /// The vault's notes, shared by every pane (`note_pane::catalog`).
     pub fn set_wiki_files(&mut self, wiki_files: std::sync::Arc<Vec<WikiFile>>) {
         self.wiki_files = wiki_files;
+    }
+
+    /// The workspace's open notes, ranked first in suggestions.
+    pub fn set_open_notes(&mut self, open: crate::note_pane::OpenNotes) {
+        self.open_notes = open;
+    }
+
+    /// The ranking for matching now, with every open note tab.
+    fn ranking(&self) -> Option<CompletionRanking> {
+        let mut ranking = self.ranking.clone()?;
+        ranking.open.extend(self.open_notes.borrow().iter().cloned());
+        Some(ranking)
     }
 
     /// The vault's tags with their use counts, for `#` suggestions.
@@ -720,11 +638,11 @@ impl NoteProperties {
             return;
         }
         let choices: Vec<Choice> = match mode {
-            Mode::Wiki => match_wiki_files(&self.wiki_files, &text, self.ranking.as_ref())
+            Mode::Wiki => match_wiki_files(&self.wiki_files, &text, self.ranking().as_ref())
                 .into_iter()
                 .map(|file| Choice { name: file.name.clone(), path: Some(file.path.clone()), count: 0, target: Some(file.target.clone()), create: false })
                 .collect(),
-            Mode::Tag => match_tags(&self.tags, &text, &[], self.ranking.as_ref()).into_iter().map(choice_of).collect(),
+            Mode::Tag => match_tags(&self.tags, &text, &[], self.ranking().as_ref()).into_iter().map(choice_of).collect(),
         };
         let previous = self.popup.take().filter(|p| p.field == key && p.mode == mode);
         let selected = match &previous {
@@ -765,14 +683,14 @@ impl NoteProperties {
             _ => Vec::new(),
         };
         let exclude: Vec<&str> = values.iter().map(String::as_str).collect();
-        let mut choices: Vec<Choice> = match_tags(&self.tags, &pending, &exclude, self.ranking.as_ref()).into_iter().map(choice_of).collect();
+        let mut choices: Vec<Choice> = match_tags(&self.tags, &pending, &exclude, self.ranking().as_ref()).into_iter().map(choice_of).collect();
         let clean = clean_tag(&pending);
         let excluded = |name: &str| values.iter().any(|tag| tag.trim_start_matches('#').to_lowercase() == name.to_lowercase());
         if let Some(clean) = &clean
             && !excluded(clean)
             && !self.tags.iter().any(|tag| tag.name.to_lowercase() == clean.to_lowercase())
         {
-            choices.push(Choice { name: clean.clone(), path: None, count: 0, target: None, create: true });
+            add_create(&mut choices, clean);
         }
         let previous = self.popup.take().filter(|p| p.field == key);
         let changed = previous.as_ref().is_none_or(|p| p.query != pending);
@@ -938,7 +856,6 @@ impl NoteProperties {
         let result = add_property(&self.content, &name, &value);
         if self.act(result, cx) {
             self.adding = false;
-            self.kind_menu = false;
             self.blur(window, cx);
         }
     }
@@ -1062,8 +979,7 @@ impl NoteProperties {
                         div()
                             .mt(px(10.))
                             .mb(px(20.))
-                            .text_size(px(13.))
-                            .line_height(px(19.5))
+                            .text_style(::ui::Type::Body)
                             .text_color(pal.warning)
                             .child(self.title_error.clone()),
                     )
@@ -1080,26 +996,21 @@ impl NoteProperties {
             .justify_between()
             .mb(px(10.))
             .child(
-                button("properties-toggle", pal)
-                    .group("properties-toggle")
+                ::ui::Disclosure::new("properties-toggle", "Properties")
+                    .heading()
+                    .open(!collapsed)
                     .ml(px(-20.))
-                    .gap(px(5.))
-                    .text_size(px(17.))
-                    .line_height(px(25.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(icon(if collapsed { "chevron-right" } else { "chevron-down" }, 16., pal.muted))
-                    .child("Properties")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.collapsed = !this.collapsed;
+                    .text_color(pal.document_foreground)
+                    .on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                        this.collapsed = !*open;
                         cx.notify();
                     })),
             )
             .child(
-                button("properties-source", pal)
-                    .size(px(30.))
-                    .opacity(0.65)
-                    .child(icon("code-xml", 16., pal.muted).group_hover("properties-source-g", move |s| s.text_color(pal.hover_text)))
-                    .group("properties-source-g")
+                ::ui::Button::new("properties-source")
+                    .icon("code-xml")
+                    .quiet()
+                    .tooltip("Edit the properties as YAML")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource))),
             )
     }
@@ -1122,22 +1033,17 @@ impl NoteProperties {
             }
         };
         let value: AnyElement = if kind == PropertyKind::Unsupported {
-            button(SharedString::from(format!("source-{name}")), pal)
-                .group("property-source")
-                .justify_start()
-                .gap(px(8.))
-                .px(px(5.))
-                .py(px(4.))
-                .text_size(px(13.))
-                .line_height(px(19.5))
-                .text_color(pal.muted)
-                .child("Edit in source")
+            div()
+                .flex()
+                .pt(px(4.))
                 .child(
-                    icon("code-xml", 13., pal.muted)
-                        .h(px(16.))
-                        .group_hover("property-source", move |s| s.text_color(pal.hover_text)),
+                    ::ui::Button::new(SharedString::from(format!("source-{name}")))
+                        .label("Edit in source")
+                        .trailing_icon("code-xml")
+                        .quiet()
+                        .small()
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource))),
                 )
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource)))
                 .into_any_element()
         } else if name == "tags" && matches!(property.value, PropertyValue::List(_)) {
             self.render_tags(property, window, cx)
@@ -1159,8 +1065,8 @@ impl NoteProperties {
                     .items_center()
                     .gap(px(9.))
                     .pt(px(4.))
-                    .text_color(pal.muted)
-                    .child(icon(glyph, crate::icons::PROPERTY, pal.muted))
+                    .text_color(pal.document_secondary)
+                    .child(::ui::Icon::new(glyph).color(pal.document_secondary))
                     .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name)),
             )
             .child(div().flex_1().min_w_0().child(value))
@@ -1276,39 +1182,34 @@ impl NoteProperties {
         if kind == PropertyKind::Checkbox {
             let checked = property.value == PropertyValue::Bool(true);
             let editable = self.editable;
+            // `accent-color: var(--note-link)`.
             return div()
-                .id(SharedString::from(format!("check-{name}")))
                 .mx(px(5.))
-                .my(px(8.))
-                .size(px(16.))
-                .rounded(px(3.))
-                .border_1()
-                // Chromium's own dark-scheme checkbox; `accent-color: var(--note-link)` when checked.
-                .when(!checked, |this| this.bg(rgb(0x3b3b3b)).border_color(rgb(0x858585)))
-                .when(checked, |this| this.bg(pal.link).border_color(pal.link))
-                .when(!editable, |this| this.opacity(0.5))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(checked, |this| this.child(svg().path(crate::icons::chromium_path("check")).size(px(12.)).text_color(rgb(0x0a0b11))))
-                .when(editable, |this| {
-                    this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(&name, PropertyValue::Bool(!checked), cx);
-                    }))
-                })
+                .my(px(6.))
+                .child(
+                    ::ui::Checkbox::new(SharedString::from(format!("check-{name}")))
+                        .checked(checked)
+                        .color(pal.document_link)
+                        .box_size(px(16.))
+                        .accessibility_label(name.clone())
+                        .disabled(!editable)
+                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                            this.change(&name, PropertyValue::Bool(*checked), cx);
+                        })),
+                )
                 .into_any_element();
         }
         if !self.editable {
             let empty = property.value.is_empty();
             let display = property.value.display();
-            if web_address(&display) {
+            if web_address(&display) || wiki_link(&display).is_some() {
                 return self.render_link(&key, &display, None, cx);
             }
             return div()
                 .px(px(5.))
                 .py(px(4.))
                 .whitespace_normal()
-                .text_color(if empty { pal.muted } else { pal.text })
+                .text_color(if empty { pal.document_secondary } else { pal.document_foreground })
                 .child(if empty { "Empty".to_owned() } else { property.value.display() })
                 .into_any_element();
         }
@@ -1319,9 +1220,10 @@ impl NoteProperties {
         let role = if kind == PropertyKind::Number { Role::Number } else { Role::Text };
         let multiline = role == Role::Text && display.contains('\n');
         let editor = self.field(&key, role, &name, &display, multiline, window, cx);
-        // A web address shows as a link that opens the page; the row's
-        // empty part edits it.
-        if role == Role::Text && web_address(&editor.value(cx)) && !editor.focus_handle(cx).is_focused(window) {
+        // A web address shows as a link that opens the page, and a wiki
+        // link (`[[path|alias]]`) as its alias or file name, opening it;
+        // the row's empty part edits it.
+        if role == Role::Text && (web_address(&editor.value(cx)) || wiki_link(&editor.value(cx)).is_some()) && !editor.focus_handle(cx).is_focused(window) {
             let address = editor.value(cx);
             return self.render_link(&key, &address, Some(editor.focus_handle(cx)), cx);
         }
@@ -1330,12 +1232,20 @@ impl NoteProperties {
     }
 
     /// A web address value: the link opens the page in the browser
-    /// (`OpenUrl`); with `edit`, a click beside it focuses the field's
-    /// input instead.
+    /// (`OpenUrl`); a wiki link shows its alias or file name and opens its
+    /// target as the note's links do (`Follow`). With `edit`, a click beside
+    /// it focuses the field's input instead.
     fn render_link(&self, key: &str, address: &str, edit: Option<FocusHandle>, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal;
         let follow = cx.entity();
-        let link = address.to_owned();
+        let link = address.trim().to_owned();
+        let (shown, tip) = match wiki_link(&link) {
+            Some((target, label)) => (label, target),
+            None => (link.clone(), link.clone()),
+        };
+        // A wiki link follows as the editor's links do (`brain-note:`).
+        let wiki = wiki_link(&link).is_some();
+        let target = if wiki { page_link(&tip) } else { link.clone() };
         let editable = edit.is_some();
         div()
             .id(SharedString::from(format!("link-{key}")))
@@ -1358,19 +1268,17 @@ impl NoteProperties {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .line_height(px(24.))
-                    .text_color(pal.link)
+                    .text_color(pal.document_link)
                     .cursor_pointer()
                     .hover(move |style| style.text_color(pal.link_hover).underline())
-                    .tooltip({
-                        let link = link.clone();
-                        move |window, cx| gpui_kit::component::tooltip::Tooltip::new(link.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         log::info!("properties: opening {link}");
-                        follow.update(cx, |_, cx| cx.emit(PropertiesEvent::OpenUrl(link.clone())));
+                        let event = if wiki { PropertiesEvent::Follow(target.clone()) } else { PropertiesEvent::OpenUrl(link.clone()) };
+                        follow.update(cx, |_, cx| cx.emit(event));
                     })
-                    .child(address.to_owned())
+                    .child(shown)
                     .child({
                         let (bounds, key) = (self.link_bounds.clone(), key.to_owned());
                         canvas(move |b, _, _| { bounds.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
@@ -1407,7 +1315,7 @@ impl NoteProperties {
         let open = self.calendar_for.as_deref() == Some(name.as_str());
         let bounds = self.date_bounds.clone();
         let value = match &property.value {
-            PropertyValue::Text(value) => chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok(),
+            PropertyValue::Text(value) if value.len() == 10 => Some(value.clone()),
             _ => None,
         };
         div()
@@ -1426,57 +1334,33 @@ impl NoteProperties {
             .cursor_pointer()
             .child(
                 div()
-                    .text_color(if text.is_empty() { pal.muted } else { pal.text })
+                    .text_color(if text.is_empty() { pal.document_secondary } else { pal.document_foreground })
                     .child(if text.is_empty() { "mm/dd/yyyy".to_owned() } else { text }),
             )
-            .child(svg().path(crate::icons::chromium_path("calendar")).size(px(15.)).flex_none().text_color(pal.ui_text).mr(px(1.)))
+            .child(::ui::Icon::new("calendar").size(::ui::IconSize::Sm).color(pal.document_secondary))
             .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
                 if this.calendar_for.as_deref() == Some(name.as_str()) {
                     this.calendar_for = None;
                 } else {
                     this.calendar_for = Some(name.clone());
-                    this.calendar.update(cx, |state, cx| state.set_date(Date::Single(value), window, cx));
+                    this.calendar_month = crate::month_page::month_of(value.as_deref(), &crate::organize::clock::today());
                 }
                 cx.notify();
             }))
             .into_any_element()
     }
 
-    fn chip(&self, id: String, label: AnyElement, remove: Option<Box<dyn Fn(&mut Window, &mut App)>>) -> AnyElement {
+    /// A value chip in the note's link colours; `follow` opens it,
+    /// `remove` deletes it.
+    fn chip(&self, id: String, text: String, follow: Option<Box<dyn Fn(&mut Window, &mut App)>>, remove: Option<Box<dyn Fn(&mut Window, &mut App)>>) -> AnyElement {
         let pal = self.pal;
-        let group = SharedString::from(format!("chip-{id}"));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(3.))
+        ::ui::Chip::new(SharedString::from(format!("chip-{id}")), text)
+            .large()
+            .colors(pal.link_soft, pal.document_link)
             .max_w_full()
-            .rounded(px(12.))
-            .bg(pal.link_soft)
-            .text_color(pal.link)
-            .px(px(7.))
-            .text_size(px(15.))
-            .line_height(px(22.5))
-            .child(label)
-            .when_some(remove, |this, remove| {
-                this.child(
-                    div()
-                        .id(SharedString::from(format!("remove-{id}")))
-                        .group(group.clone())
-                        .w(px(16.))
-                        .h(px(22.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(pal.hover))
-                        .child(icon("x", 12., pal.link).group_hover(group.clone(), move |s| s.text_color(pal.hover_text)))
-                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .on_click(move |_, window, cx| remove(window, cx)),
-                )
-            })
+            .when_some(follow, |chip, follow| chip.on_click(move |_, window, cx| follow(window, cx)))
+            .when_some(remove, |chip, remove| chip.on_remove(move |_, window, cx| remove(window, cx)))
             .into_any_element()
     }
 
@@ -1500,8 +1384,16 @@ impl NoteProperties {
                     });
                 }) as Box<dyn Fn(&mut Window, &mut App)>
             });
-            let label = div().min_w_0().child(value.clone()).into_any_element();
-            children.push(self.chip(format!("{key}-{index}"), label, remove));
+            // A wiki link shows its alias or file name, and opens it.
+            let (text, follow) = match wiki_link(value) {
+                Some((target, label)) => {
+                    let (entity, link) = (entity.clone(), page_link(&target));
+                    let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| entity.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
+                    (label, Some(follow))
+                }
+                None => (value.clone(), None),
+            };
+            children.push(self.chip(format!("{key}-{index}"), text, follow, remove));
         }
         if editable {
             let editor = self.field(key, Role::ListAdd, name, "", false, window, cx);
@@ -1517,7 +1409,7 @@ impl NoteProperties {
             // `flex: 1 1 65px; width: 65px; min-width: 50px`.
             children.push(div().flex_grow(1.).flex_shrink(1.).flex_basis(px(65.)).w(px(65.)).min_w(px(50.)).child(input).into_any_element());
         } else if values.is_empty() {
-            children.push(div().px(px(5.)).py(px(4.)).text_color(pal.muted).child("Empty").into_any_element());
+            children.push(div().px(px(5.)).py(px(4.)).text_color(pal.document_secondary).child("Empty").into_any_element());
         }
         div().flex().flex_wrap().items_center().gap(px(5.)).py(px(3.)).children(children).into_any_element()
     }
@@ -1535,16 +1427,7 @@ impl NoteProperties {
             let shown = value.strip_prefix('#').unwrap_or(value).to_owned();
             let link = page_link(value);
             let follow = entity.clone();
-            let group = SharedString::from(format!("tag-link-{index}"));
-            let label = div()
-                .id(SharedString::from(format!("tag-{index}")))
-                .group(group.clone())
-                .min_w_0()
-                .cursor_pointer()
-                .hover(move |style| style.text_color(pal.link_hover))
-                .child(shown)
-                .on_click(move |_, _, cx| follow.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))))
-                .into_any_element();
+            let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| follow.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
             let remove: Option<Box<dyn Fn(&mut Window, &mut App)>> = editable.then(|| {
                 let entity = entity.clone();
                 let values = values.clone();
@@ -1560,7 +1443,7 @@ impl NoteProperties {
                     });
                 }) as Box<dyn Fn(&mut Window, &mut App)>
             });
-            children.push(self.chip(format!("tag-{index}"), label, remove));
+            children.push(self.chip(format!("tag-{index}"), shown, Some(follow), remove));
         }
         let mut below: Vec<AnyElement> = Vec::new();
         if editable {
@@ -1612,11 +1495,14 @@ impl NoteProperties {
                 )))
                 .when(!pending.is_empty(), |this| {
                     this.child(
-                        button("tag-add", pal)
-                            .size(px(26.))
+                        // Not a tab stop: the field keeps focus.
+                        ::ui::Button::new("tag-add")
+                            .icon("plus")
+                            .ghost()
+                            .small()
+                            .tab_stop(false)
                             .flex_shrink_0()
-                            .child(icon("plus", 16., pal.link))
-                            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                            .tooltip("Reference a new page")
                             .on_click(move |_, window, cx| {
                                 plus.update(cx, |this, cx| {
                                     let pending = this.fields.get(&plus_key).map(|f| f.pending.clone()).unwrap_or_default();
@@ -1629,20 +1515,19 @@ impl NoteProperties {
                 .into_any_element();
             children.push(entry);
             if !error.is_empty() {
-                below.push(div().text_size(px(13.)).line_height(px(19.5)).text_color(pal.warning).child(error).into_any_element());
+                below.push(div().text_style(::ui::Type::Body).text_color(pal.warning).child(error).into_any_element());
             } else if !pending.is_empty() {
                 below.push(
                     div()
                         .mt(px(4.))
-                        .text_size(px(12.))
-                        .line_height(px(18.))
-                        .text_color(pal.muted)
+                        .text_style(::ui::Type::Small)
+                        .text_color(pal.document_secondary)
                         .child("Choose a page, or use + to reference a new one.")
                         .into_any_element(),
                 );
             }
         } else if values.is_empty() {
-            children.push(div().px(px(5.)).py(px(4.)).text_color(pal.muted).child("Empty").into_any_element());
+            children.push(div().px(px(5.)).py(px(4.)).text_color(pal.document_secondary).child("Empty").into_any_element());
         }
         div()
             .flex()
@@ -1652,149 +1537,58 @@ impl NoteProperties {
             .into_any_element()
     }
 
-    fn render_add(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let pal = self.pal;
+    fn render_add(&mut self, _: &Window, cx: &mut Context<Self>) -> AnyElement {
         if !self.adding {
-            return button("add-property", pal)
-                .group("add-property")
+            return ::ui::Button::new("add-property")
+                .label("Add property")
+                .icon("plus")
+                .quiet()
+                .large()
                 .self_start()
                 .mt(px(12.))
-                .py(px(5.))
-                .gap(px(8.))
-                .text_size(px(15.))
-                .line_height(px(22.5))
-                .text_color(pal.muted)
-                .child(icon("plus", 16., pal.muted).group_hover("add-property", move |s| s.text_color(pal.hover_text)))
-                .child("Add property")
+                .ml(px(-8.))
                 .on_click(cx.listener(|this, _, window, cx| this.start_add(window, cx)))
                 .into_any_element();
         }
-        let label = match self.add_kind {
-            PropertyKind::List => "List",
-            PropertyKind::Date => "Date",
-            PropertyKind::Number => "Number",
-            PropertyKind::Checkbox => "Checkbox",
-            _ => "Text",
-        };
-        let name_focused = self.add_name.read(cx).focus_handle(cx).is_focused(window);
-        let entity = cx.entity();
+        const KINDS: [(&str, PropertyKind); 5] = [
+            ("Text", PropertyKind::Text),
+            ("List", PropertyKind::List),
+            ("Date", PropertyKind::Date),
+            ("Number", PropertyKind::Number),
+            ("Checkbox", PropertyKind::Checkbox),
+        ];
+        let current = KINDS.iter().position(|(_, kind)| *kind == self.add_kind).unwrap_or(0);
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(6.))
             .mt(px(12.))
+            .child(div().flex_1().min_w(px(110.)).child(::ui::TextField::new(&self.add_name)))
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(110.))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .bg(pal.window)
-                    .border_1()
-                    .border_color(pal.border)
-                    .rounded(px(6.))
-                    .text_size(px(13.))
-                    .text_color(pal.ui_text)
-                    .relative()
-                    // `input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`.
-                    .when(name_focused, |this| {
-                        this.child(div().absolute().top(px(-5.)).bottom(px(-5.)).left(px(-5.)).right(px(-5.)).border_2().border_color(pal.accent).rounded(px(9.)))
-                    })
-                    .child(Input::new(&self.add_name).appearance(false).with_size(Size::XSmall).w_full().px_0().py_0().text_size(px(13.)).line_height(px(19.5))),
-            )
-            .child(
-                div()
-                    .id("property-type")
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .bg(pal.code)
-                    .text_color(pal.text)
-                    .border_1()
-                    .border_color(pal.border)
-                    .rounded(px(4.))
-                    // Chromium sizes a select to its widest option.
-                    .w(px(96.))
-                    .h(px(32.))
-                    .px(px(6.))
-                    .justify_between()
-                    .text_size(px(13.))
-                    .line_height(px(19.5))
-                    .cursor_pointer()
-                    .child(label)
-                    .child(icon("chevron-down", 12., pal.text))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.kind_menu = !this.kind_menu;
+                ::ui::Select::new("property-type")
+                    .options(KINDS.map(|(label, _)| label))
+                    .selected(Some(current))
+                    .w(px(112.))
+                    .on_change(cx.listener(|this, index: &usize, _, cx| {
+                        this.add_kind = KINDS[*index].1;
                         cx.notify();
-                    }))
-                    .when(self.kind_menu, |this| {
-                        let options = [
-                            ("Text", PropertyKind::Text),
-                            ("List", PropertyKind::List),
-                            ("Date", PropertyKind::Date),
-                            ("Number", PropertyKind::Number),
-                            ("Checkbox", PropertyKind::Checkbox),
-                        ];
-                        let current = self.add_kind;
-                        this.child(
-                            deferred(
-                                anchored().snap_to_window_with_margin(px(8.)).child(
-                                    div()
-                                        .id("property-type-menu")
-                                        .occlude()
-                                        .mt(px(30.))
-                                        .min_w(px(120.))
-                                        .p(px(4.))
-                                        .bg(pal.pane)
-                                        .border_1()
-                                        .border_color(pal.control_border)
-                                        .rounded(px(7.))
-                                        .shadow_lg()
-                                        .font_family(UI_FONT)
-                                        .children(options.into_iter().map(|(label, kind)| {
-                                            let entity = entity.clone();
-                                            div()
-                                                .id(label)
-                                                .px(px(9.))
-                                                .py(px(4.))
-                                                .rounded(px(4.))
-                                                .cursor_pointer()
-                                                .text_color(if kind == current { pal.active_text } else { pal.ui_text })
-                                                .when(kind == current, |this| this.bg(pal.active_surface))
-                                                .hover(move |style| style.bg(pal.list_hover))
-                                                .child(label)
-                                                .on_click(move |_, _, cx| {
-                                                    cx.stop_propagation();
-                                                    entity.update(cx, |this, cx| {
-                                                        this.add_kind = kind;
-                                                        this.kind_menu = false;
-                                                        cx.notify();
-                                                    });
-                                                })
-                                        })),
-                                ),
-                            )
-                            .with_priority(2),
-                        )
-                    }),
+                    })),
             )
             .child(
-                button("create-property", pal)
-                    .size(px(30.))
-                    .group("create-property")
-                    .child(icon("check", 16., pal.muted).group_hover("create-property", move |s| s.text_color(pal.hover_text)))
+                ::ui::Button::new("create-property")
+                    .icon("check")
+                    .quiet()
+                    .tooltip_with(::ui::Tip::new("Add property").shortcut("↵"))
                     .on_click(cx.listener(|this, _, window, cx| this.submit_add(window, cx))),
             )
             .child(
-                button("cancel-property", pal)
-                    .size(px(30.))
-                    .group("cancel-property")
-                    .child(icon("x", 16., pal.muted).group_hover("cancel-property", move |s| s.text_color(pal.hover_text)))
+                ::ui::Button::new("cancel-property")
+                    .icon("x")
+                    .quiet()
+                    .tooltip("Cancel")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.adding = false;
-                        this.kind_menu = false;
                         cx.notify();
                     })),
             )
@@ -1809,93 +1603,33 @@ impl NoteProperties {
         let first = popup.first_visible();
         let end = (first + Popup::ROWS).min(popup.choices.len());
         let entity = cx.entity();
+        let tags = popup.mode == Mode::Tag;
         let rows = popup.choices[first..end].iter().enumerate().map(|(offset, choice)| {
             let index = first + offset;
-            let selected = index == popup.selected;
             let entity = entity.clone();
-            let name = format!("{}{}{}", if choice.create { "Add " } else { "" }, if popup.mode == Mode::Tag { "#" } else { "" }, choice.name);
-            let detail: AnyElement = if choice.create {
-                div().child("New page reference").into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(8.))
-                    .min_w_0()
-                    .when_some(choice.path.clone(), |this, path| {
-                        this.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_right().child(path))
-                    })
-                    .when(popup.mode == Mode::Tag && (choice.count > 0 || choice.path.is_none()), |this| {
-                        let group = SharedString::from(format!("suggestion-{index}"));
-                        this.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .flex_shrink_0()
-                                .child(
-                                    icon("tag", 12., if selected { pal.active_text } else { pal.muted })
-                                        .group_hover(group, move |s| s.text_color(pal.list_hover_text)),
-                                )
-                                .child(choice.count.to_string()),
-                        )
-                    })
-                    .into_any_element()
-            };
-            let group = SharedString::from(format!("suggestion-{index}"));
-            div()
-                .id(("suggestion", index))
-                .group(group.clone())
-                .h(px(36.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .px(px(9.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(if selected { pal.active_text } else { pal.muted })
-                .when(selected, |this| this.bg(pal.active_surface))
-                .hover(move |style| style.bg(pal.list_hover).text_color(pal.list_hover_text))
-                .child(
-                    div()
-                        .flex_none()
-                        .max_w(relative(0.65))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_color(pal.active_text)
-                        .group_hover(group.clone(), move |s| s.text_color(pal.list_hover_text))
-                        .child(name),
-                )
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(detail))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    entity.update(cx, |this, cx| this.choose(index, window, cx));
-                })
+            let name = format!("{}{}{}", if choice.create { "Add " } else { "" }, if tags { "#" } else { "" }, choice.name);
+            let detail = if choice.create { Some("New page reference".to_owned()) } else { choice.path.clone() };
+            let count = (!choice.create && tags && (choice.count > 0 || choice.path.is_none())).then(|| {
+                div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("tag").size(::ui::IconSize::Xs)).child(choice.count.to_string())
+            });
+            // The field keeps focus (and its caret) while choosing.
+            ::ui::MenuRow::new(("suggestion", index), name)
+                .active(index == popup.selected)
+                .when_some(detail, |row, detail| row.detail(detail))
+                .when_some(count, |row, count| row.hint(count))
+                .on_press(move |_, window, cx| entity.update(cx, |this, cx| this.choose(index, window, cx)))
         });
-        let width = px(360.);
         let position = point(anchor.left(), anchor.bottom() + px(5.));
         Some(
             deferred(
                 anchored().position(position).snap_to_window_with_margin(px(8.)).child(
-                    div()
-                        .id("tag-suggestions")
-                        .occlude()
-                        .w(width)
-                        .bg(pal.pane)
-                        .border_1()
-                        .border_color(pal.control_border)
-                        .rounded(px(7.))
-                        .shadow_lg()
-                        .p(px(4.))
-                        .font_family(UI_FONT)
-                        .text_size(px(13.))
-                        .line_height(px(13. * 1.4))
-                        .text_color(pal.ui_text)
-                        .child(div().flex().flex_col().children(rows))
-                        .child(div().px(px(8.)).pt(px(7.)).pb(px(3.)).text_size(px(11.)).text_color(pal.muted).child(popup.status.clone())),
+                    div().id("tag-suggestions").occlude().child(
+                        ::ui::Panel::popover()
+                            .w(px(360.))
+                            .p(px(4.))
+                            .child(div().flex().flex_col().children(rows))
+                            .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(popup.status.clone())),
+                    ),
                 ),
             )
             .with_priority(1)
@@ -1903,24 +1637,42 @@ impl NoteProperties {
         )
     }
 
-    fn render_calendar(&self, _: &mut Context<Self>) -> Option<AnyElement> {
-        let pal = self.pal;
-        self.calendar_for.as_ref()?;
+    /// The date field's calendar: choosing a day sets the property and
+    /// closes it.
+    fn render_calendar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let name = self.calendar_for.clone()?;
         let anchor = self.date_bounds.get();
+        let today = crate::organize::clock::today();
+        let chosen = match self.valid().and_then(|(properties, _)| properties.iter().find(|p| p.name == name).map(|p| p.value.clone())) {
+            Some(PropertyValue::Text(value)) => Some(value),
+            _ => None,
+        };
+        let monday = crate::appearance::settings(cx).calendar_monday;
+        let page = crate::month_page::month_page(self.calendar_month, monday, &today, chosen.as_deref(), false);
+        let keys = page.keys;
+        let grid = ::ui::MonthGrid::new("date-calendar-days").weekdays(page.weekdays).days(page.cells).cell_height(px(30.)).on_choose(cx.listener(
+            move |this, index: &usize, _, cx| {
+                if let Some(name) = this.calendar_for.take() {
+                    this.change(&name, PropertyValue::Text(keys[*index].clone()), cx);
+                }
+                cx.notify();
+            },
+        ));
         Some(
             deferred(
                 anchored().position(point(anchor.right() - px(260.), anchor.bottom() + px(4.))).snap_to_window_with_margin(px(8.)).child(
-                    div()
-                        .id("date-calendar")
-                        .occlude()
-                        .p(px(12.))
-                        .bg(pal.pane)
-                        .border_1()
-                        .border_color(pal.control_border)
-                        .rounded(px(7.))
-                        .shadow_lg()
-                        .font_family(UI_FONT)
-                        .child(Calendar::new(&self.calendar).w(px(236.))),
+                    div().id("date-calendar").occlude().child(::ui::Panel::popover().w(px(260.)).p(px(12.)).child(
+                        ::ui::Calendar::new("date-calendar-month", self.calendar_month.title())
+                            .grid(grid)
+                            .on_month(cx.listener(|this, delta: &i32, _, cx| {
+                                this.calendar_month = this.calendar_month.offset(i64::from(*delta));
+                                cx.notify();
+                            }))
+                            .on_today(cx.listener(|this, _: &(), _, cx| {
+                                this.calendar_month = crate::month_page::month_of(None, &crate::organize::clock::today());
+                                cx.notify();
+                            })),
+                    )),
                 ),
             )
             .with_priority(1)
@@ -1937,16 +1689,14 @@ impl NoteProperties {
             .flex()
             .flex_wrap()
             .items_center()
-            .text_size(px(13.))
-            .line_height(px(19.5))
+            .gap(px(8.))
+            .text_style(::ui::Type::Body)
             .text_color(pal.warning)
             .child(message)
             .child(
-                button("open-source", pal)
-                    .px(px(10.))
-                    .py(px(7.))
-                    .underline()
-                    .child("Open source")
+                ::ui::Button::new("open-source")
+                    .label("Open source")
+                    .link()
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource))),
             )
             .into_any_element()
@@ -1992,7 +1742,7 @@ impl Focusable for NoteProperties {
 impl Render for NoteProperties {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The helpers below read these.
-        self.pal = Pal::new(cx);
+        self.pal = *::ui::colors(cx);
         let pal = self.pal;
         if std::mem::take(&mut self.title_stale) {
             let title = self.title_text.clone();
@@ -2013,7 +1763,7 @@ impl Render for NoteProperties {
             .font_family(crate::editor::theme::body_family(crate::appearance::settings(cx).font_family))
             .text_size(px(16.))
             .line_height(px(24.))
-            .text_color(pal.text)
+            .text_color(pal.document_foreground)
             // Keys a field lets through (Enter, Escape, Up and Down, Tab,
             // Backspace at its start) end here: the header sits inside the
             // editor, which would otherwise act on them too.
@@ -2050,7 +1800,7 @@ impl Render for NoteProperties {
         let can_add = valid.as_ref().is_none_or(|(_, can_add)| *can_add);
         let add = (!self.collapsed && self.editable && (self.adding || can_add)).then(|| self.render_add(window, cx));
         let error = (!self.collapsed && !self.error.is_empty()).then(|| {
-            div().mt(px(13.)).text_size(px(13.)).line_height(px(19.5)).text_color(pal.warning).child(self.error.clone())
+            div().mt(px(13.)).text_style(::ui::Type::Body).text_color(pal.warning).child(self.error.clone())
         });
         let popup = self.render_popup(cx);
         let calendar = self.render_calendar(cx);
@@ -2078,7 +1828,73 @@ impl Render for NoteProperties {
 }
 
 /// Whether a text property's value is a web address alone (shown as a link).
+/// A value that is one wiki link, `[[target]]` or `[[target|alias]]`: its
+/// target and what to show, the alias or else the file's name (no folder,
+/// no `#fragment`, no `.md`), as Obsidian shows a link property.
+/// Offers adding `name` as a new tag: first, chosen by Enter, unless a
+/// match starts with it (a clear match); then after the matches, but among
+/// the rows the list shows. It was always last, so with seven matches or
+/// more it was out of sight (Macklin, October 25, 2026: "impossible to
+/// create new tag if the list is long enough").
+fn add_create(choices: &mut Vec<Choice>, name: &str) {
+    let lower = name.to_lowercase();
+    let clear = choices.iter().any(|c| c.name.to_lowercase().starts_with(&lower));
+    let at = if clear { choices.len().min(Popup::ROWS - 1) } else { 0 };
+    choices.insert(at, Choice { name: name.to_owned(), path: None, count: 0, target: None, create: true });
+}
+
+fn wiki_link(value: &str) -> Option<(String, String)> {
+    let inner = value.trim().strip_prefix("[[")?.strip_suffix("]]")?;
+    if inner.is_empty() || inner.contains("[[") || inner.contains("]]") || inner.contains('\n') {
+        return None;
+    }
+    let (target, alias) = match inner.split_once('|') {
+        Some((target, alias)) => (target.trim(), Some(alias.trim())),
+        None => (inner.trim(), None),
+    };
+    let path = target.split('#').next().unwrap_or(target);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = if name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(".md") { &name[..name.len() - 3] } else { name };
+    let label = alias.filter(|a| !a.is_empty()).map(str::to_owned).unwrap_or_else(|| note_model::rename::decode_uri_component(name).unwrap_or_else(|| name.to_owned()));
+    (!label.is_empty()).then(|| (target.to_owned(), label))
+}
+
 fn web_address(value: &str) -> bool {
     let value = value.trim();
     (value.starts_with("https://") || value.starts_with("http://")) && value.len() > 8 && !value.contains(char::is_whitespace)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Choice, Popup, add_create, wiki_link};
+
+    #[test]
+    fn adding_a_new_tag_stays_in_sight() {
+        let page = |name: &str| Choice { name: name.into(), path: Some(format!("{name}.md")), count: 0, target: None, create: false };
+        let created = |choices: &[Choice]| choices.iter().position(|c| c.create);
+        // Ten pages mention "something", none starts with it: adding comes first.
+        let mut choices: Vec<Choice> = (0..10).map(|i| page(&format!("This is something {i}"))).collect();
+        add_create(&mut choices, "something");
+        assert_eq!(created(&choices), Some(0));
+        // One starts with it: adding follows, within the rows shown.
+        let mut choices: Vec<Choice> = std::iter::once(page("Something else")).chain((0..10).map(|i| page(&format!("About something {i}")))).collect();
+        add_create(&mut choices, "something");
+        assert_eq!(created(&choices), Some(Popup::ROWS - 1));
+        let mut choices = vec![page("Something else")];
+        add_create(&mut choices, "something");
+        assert_eq!(created(&choices), Some(1));
+    }
+
+    #[test]
+    fn wiki_links_show_their_name() {
+        let pdf = "[[/20-29 Projects/Teaching/papers 2026/From Knowing to Teaching.pdf]]";
+        assert_eq!(wiki_link(pdf), Some(("/20-29 Projects/Teaching/papers 2026/From Knowing to Teaching.pdf".into(), "From Knowing to Teaching.pdf".into())));
+        assert_eq!(wiki_link(" [[2026-10-24]] ").map(|l| l.1), Some("2026-10-24".into()));
+        assert_eq!(wiki_link("[[Notes/Idea.md#Part|the idea]]").map(|l| l.1), Some("the idea".into()));
+        assert_eq!(wiki_link("[[Notes/Idea#Part]]").map(|l| l.1), Some("Idea".into()));
+        assert_eq!(wiki_link("[[/a%20b.pdf]]").map(|l| l.1), Some("a b.pdf".into()));
+        for plain in ["text", "[[a]] and [[b]]", "[[]]", "see [[a]]", "[[a"] {
+            assert_eq!(wiki_link(plain), None, "{plain}");
+        }
+    }
 }

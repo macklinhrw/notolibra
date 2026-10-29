@@ -12,18 +12,15 @@
 
 pub mod export;
 mod palette;
-pub mod slider;
 
 use super::canvas::BoardCanvas;
 use artboard::actions::{ACTIONS, Action, Category, Mode, action, format_binding, shortcut};
 use artboard::editor::{GridStyle, Readout, SlideOrder, Tool};
 use artboard::model::{DrawColor, DrawDash, DrawSize, Item, Kind};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::Disableable as _;
+use ::ui::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use gpui_kit::component::{h_flex, v_flex};
-use note_model::palette::Var;
 use std::time::Duration;
 
 actions!(artboard, [PasteImages]);
@@ -193,7 +190,7 @@ fn action_row(id: &'static str, label: Option<&'static str>, board: &Entity<Boar
     let keys = shortcut(action, true);
     let label = label.unwrap_or(action.label);
     let board = board.clone();
-    let muted = crate::appearance::colors(cx)[Var::Muted];
+    let muted = ::ui::colors(cx).muted_foreground;
     PopupMenuItem::element(move |_, _| {
         h_flex()
             .w_full()
@@ -313,44 +310,32 @@ pub fn context_menu(menu: PopupMenu, board: Entity<BoardCanvas>, window: &mut Wi
 
 /// `.artboard-topbar` and friends: a floating panel.
 fn panel(cx: &App) -> Div {
-    let colors = crate::appearance::colors(cx);
+    let colors = ::ui::colors(cx);
     div()
         .occlude()
-        .bg(colors[Var::Pane])
+        .bg(colors.surface)
         .border_1()
-        .border_color(colors[Var::Border])
+        .border_color(colors.border)
         .rounded(px(10.))
         .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(6.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
 }
 
-/// An icon button with its tooltip: the label and the action's shortcut.
-fn tool_button(id: &'static str, icon: &str, label: &str, keys: Option<String>, pressed: bool, disabled: bool, size: f32, cx: &App) -> gpui_kit::component::button::Button {
-    use gpui_kit::component::button::ButtonVariants as _;
-    use gpui_kit::component::Sizable as _;
-    let colors = crate::appearance::colors(cx);
-    let tip = match keys {
-        Some(keys) => format!("{label} ({keys})"),
-        None => label.to_owned(),
-    };
-    let icon_size = if size >= 34. { 18. } else { 15. };
+/// An icon button with its tooltip: the label and the action's shortcut;
+/// pressed tools are filled in the accent.
+fn tool_button(id: &'static str, icon: &str, label: &str, keys: Option<String>, pressed: bool, disabled: bool, size: f32, _: &App) -> ::ui::Button {
+    let tip = ::ui::Tip::new(label.to_owned()).when_some(keys, |tip, keys| tip.shortcut(keys));
     // `.artboard-glyph`: grayscale and pixel sampling are labelled, not drawn.
     let glyph = match id {
         "grayscale" => Some("B/W"),
         "pixelated" => Some("px"),
         _ => None,
     };
+    let button = ::ui::Button::new(id).quiet().when(size >= 34., |b| b.large());
     let button = match glyph {
-        Some(glyph) => gpui_kit::component::button::Button::new(id)
-            .ghost()
-            .with_size(px(size))
-            .text_color(colors[Var::Muted])
-            .child(div().text_size(px(10.)).font_weight(FontWeight::BOLD).line_height(px(10.)).child(glyph)),
-        None => crate::icons::button(id, icon, icon_size, size, if pressed { colors[Var::AccentInk] } else { colors[Var::Muted] }),
-    }
-    .tooltip(tip)
-    .disabled(disabled);
-    // `[aria-pressed='true']`: the accent behind the accent ink.
-    if pressed { button.bg(colors[Var::Accent]) } else { button }
+        Some(glyph) => button.child(div().text_size(px(10.)).font_weight(FontWeight::BOLD).line_height(px(10.)).child(glyph)),
+        None => button.icon(icon),
+    };
+    button.when(pressed, |b| b.primary()).tooltip_with(tip).disabled(disabled)
 }
 
 fn keys_of(id: &str) -> Option<String> {
@@ -364,7 +349,7 @@ impl BoardChrome {
         let mode = editor.mode();
         let readonly = editor.readonly();
         let hold = editor.hold();
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let board = self.board.clone();
         let chip = |label: &'static str, id: &'static str, quiet: bool, board: Entity<BoardCanvas>| {
             div()
@@ -377,8 +362,8 @@ impl BoardChrome {
                 .items_center()
                 .text_size(px(12.))
                 .whitespace_nowrap()
-                .text_color(if quiet { colors[Var::Muted] } else { colors[Var::AccentInk] })
-                .bg(if quiet { colors[Var::Hover] } else { colors[Var::Accent] })
+                .text_color(if quiet { colors.muted_foreground } else { colors.accent_foreground })
+                .bg(if quiet { colors.hover } else { colors.accent })
                 .child(label)
                 .when(!id.is_empty(), |this| {
                     this.cursor_pointer().on_click(move |_, _, cx| {
@@ -430,7 +415,7 @@ impl BoardChrome {
         let readonly = editor.readonly();
         let zoom = (editor.camera.z * 100.).round() as i64;
         self.zoom_label = zoom;
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let board = self.board.clone();
         let controls = panel(cx)
             .flex()
@@ -450,8 +435,8 @@ impl BoardChrome {
                     .justify_center()
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors[Var::Muted])
-                    .hover(|s| s.bg(colors[Var::Hover]).text_color(colors[Var::Text]))
+                    .text_color(colors.muted_foreground)
+                    .hover(|s| s.bg(colors.hover).text_color(colors.foreground))
                     .cursor_pointer()
                     .child(format!("{zoom}%"))
                     .on_click(cx.listener(|this, _, _, cx| this.run("zoom-reset", cx))),
@@ -481,7 +466,7 @@ impl BoardChrome {
                 .child(tool_button("artboard-note", "sticky-note", "Add note", keys_of("note"), false, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("note", cx))))
                 .child(tool_button("artboard-draw", "pencil", "Draw", keys_of("draw"), mode == Mode::Draw, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("draw", cx))))
                 .child(tool_button("artboard-insert", "image-plus", "Insert images", keys_of("insert-images"), false, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("insert-images", cx))))
-                .child(div().w(px(1.)).h(px(20.)).mx(px(3.)).bg(colors[Var::Border]))
+                .child(div().w(px(1.)).h(px(20.)).mx(px(3.)).bg(colors.border))
                 .child(tool_button("artboard-organize", "layout-grid", "Organize", None, false, false, 34., cx).dropdown_menu({
                     let board = board.clone();
                     move |menu, _, cx| organize_menu(menu, board.clone(), cx)
@@ -501,13 +486,13 @@ impl BoardChrome {
     }
 
     fn swatches(&self, value: Option<DrawColor>, none: bool, ink: bool, set: impl Fn(Option<DrawColor>, &mut App) + 'static, cx: &mut Context<Self>) -> AnyElement {
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let set = std::rc::Rc::new(set);
         let options: Vec<Option<DrawColor>> = if none { std::iter::once(None).chain(DrawColor::ALL.iter().copied().map(Some)).collect() } else { DrawColor::ALL.iter().copied().map(Some).collect() };
         div().grid().grid_cols(7).gap(px(3.)).children(options.into_iter().enumerate().map(move |(i, color)| {
             let fill = match (color, ink) {
                 (Some(color), true) => ink_fill(color),
-                (color, _) => note_fill(color, colors[Var::Pane]),
+                (color, _) => note_fill(color, colors.surface),
             };
             let checked = value == color;
             let set = set.clone();
@@ -518,8 +503,8 @@ impl BoardChrome {
                 .flex()
                 .items_center()
                 .justify_center()
-                .hover(|s| s.bg(colors[Var::Hover]))
-                .when(checked, |s| s.border_1().border_color(colors[Var::Accent]))
+                .hover(|s| s.bg(colors.hover))
+                .when(checked, |s| s.border_1().border_color(colors.accent))
                 .cursor_pointer()
                 .child(div().size(px(16.)).rounded_full().bg(fill).border_1().border_color(hsla(0., 0., 1., 0.18)))
                 .on_click(move |_, _, cx| set(color, cx))
@@ -528,7 +513,7 @@ impl BoardChrome {
     }
 
     fn choice(&self, options: Vec<(&'static str, bool, Box<dyn Fn(&mut App)>)>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         h_flex().gap(px(3.)).children(options.into_iter().enumerate().map(move |(i, (label, checked, run))| {
             div()
                 .id(("artboard-choice", i))
@@ -542,9 +527,9 @@ impl BoardChrome {
                 .justify_center()
                 .text_size(px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if checked { colors[Var::Text] } else { colors[Var::Muted] })
-                .when(checked, |s| s.bg(colors[Var::Accent].opacity(0.2)).border_1().border_color(colors[Var::Accent].opacity(0.55)))
-                .hover(|s| s.bg(colors[Var::Hover]).text_color(colors[Var::Text]))
+                .text_color(if checked { colors.foreground } else { colors.muted_foreground })
+                .when(checked, |s| s.bg(colors.accent.opacity(0.2)).border_1().border_color(colors.accent.opacity(0.55)))
+                .hover(|s| s.bg(colors.hover).text_color(colors.foreground))
                 .cursor_pointer()
                 .child(label)
                 .on_click(move |_, _, cx| run(cx))
@@ -552,24 +537,24 @@ impl BoardChrome {
     }
 
     fn check(&self, id: &'static str, label: &'static str, checked: bool, run: impl Fn(&mut App) + 'static, cx: &mut Context<Self>) -> AnyElement {
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         h_flex()
             .id(id)
             .gap(px(8.))
             .text_size(px(12.))
-            .text_color(colors[Var::Text])
+            .text_color(colors.foreground)
             .cursor_pointer()
             .child(
                 div()
                     .size(px(14.))
                     .rounded(px(3.))
                     .border_1()
-                    .border_color(if checked { colors[Var::Accent] } else { colors[Var::Border] })
-                    .bg(if checked { colors[Var::Accent] } else { transparent_black() })
+                    .border_color(if checked { colors.accent } else { colors.border })
+                    .bg(if checked { colors.accent } else { transparent_black() })
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(checked, |s| s.child(crate::icons::icon("check", 11., colors[Var::AccentInk]))),
+                    .when(checked, |s| s.child(::ui::Icon::new("check").size_px(px(11.)).color(colors.accent_foreground))),
             )
             .child(label)
             .on_click(move |_, _, cx| run(cx))
@@ -583,7 +568,7 @@ impl BoardChrome {
         if editor.readonly() || mode == Mode::Slideshow || (editor.selection().is_empty() && mode != Mode::Draw) {
             return None;
         }
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let state = editor.action_state();
         let tool = editor.tool();
         let pen = editor.preferences().pen;
@@ -593,7 +578,7 @@ impl BoardChrome {
         let opacity = editor.selection_opacity().unwrap_or(1.);
         let selection_len = editor.selection().len();
         let board = self.board.clone();
-        let separator = || div().h(px(1.)).bg(colors[Var::Border]);
+        let separator = || div().h(px(1.)).bg(colors.border);
         let mut body = v_flex().gap(px(8.));
         if mode == Mode::Draw {
             let b1 = board.clone();
@@ -642,29 +627,34 @@ impl BoardChrome {
             }).collect();
             body = body.child(self.choice(dashes, cx));
         } else {
-            let b = board.clone();
-            let slider = slider::OpacitySlider {
-                value: opacity,
-                track: colors[Var::Border],
-                fill: colors[Var::Accent],
-                on_change: std::rc::Rc::new(move |value, done, _, cx| {
+            // One drag is one undo step: the value follows, then commits.
+            let (b, c) = (board.clone(), board.clone());
+            let slider = ::ui::Slider::new("artboard-opacity", opacity as f32)
+                .range(0., 1.)
+                .step(0.01)
+                .flex_1()
+                .w_auto()
+                .on_change(move |value, _, cx| {
                     b.update(cx, |board, cx| {
-                        board.editor.set_opacity(value, false);
-                        if done {
-                            board.editor.commit_opacity();
-                        }
+                        board.editor.set_opacity(f64::from(*value), false);
                         board.changed(cx);
                     })
-                }),
-            };
+                })
+                .on_commit(move |value, _, cx| {
+                    c.update(cx, |board, cx| {
+                        board.editor.set_opacity(f64::from(*value), false);
+                        board.editor.commit_opacity();
+                        board.changed(cx);
+                    })
+                });
             body = body.child(
                 h_flex()
                     .gap(px(8.))
                     .text_size(px(11.))
-                    .text_color(colors[Var::Muted])
+                    .text_color(colors.muted_foreground)
                     .child("Opacity")
                     .child(slider)
-                    .child(div().w(px(34.)).text_right().text_color(colors[Var::Text]).child(format!("{}%", (opacity * 100.).round()))),
+                    .child(div().w(px(34.)).text_right().text_color(colors.foreground).child(format!("{}%", (opacity * 100.).round()))),
             );
             if state.images > 0 {
                 let mut row = h_flex().flex_wrap().gap(px(2.));
@@ -751,7 +741,7 @@ impl BoardChrome {
                     })
                 }, cx));
                 if let Some(name) = first.name.clone() {
-                    body = body.child(div().text_size(px(12.)).text_color(colors[Var::Muted]).child(name));
+                    body = body.child(div().text_size(px(12.)).text_color(colors.muted_foreground).child(name));
                 }
             }
             let ungroup = state.groups > 0 && selection_len == state.groups;
@@ -783,7 +773,7 @@ impl BoardChrome {
         let slide = editor.slideshow()?.clone();
         let seconds = editor.preferences().slideshow_seconds;
         let order = editor.preferences().slideshow_order;
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let board = self.board.clone();
         let step = |by: i32, board: Entity<BoardCanvas>| {
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -835,7 +825,7 @@ impl BoardChrome {
                 .gap(px(2.))
                 .px(px(6.))
                 .py(px(4.))
-                .child(div().min_w(px(52.)).px(px(6.)).text_size(px(12.)).text_color(colors[Var::Muted]).child(format!("{} / {}", slide.index + 1, slide.ids.len())))
+                .child(div().min_w(px(52.)).px(px(6.)).text_size(px(12.)).text_color(colors.muted_foreground).child(format!("{} / {}", slide.index + 1, slide.ids.len())))
                 .child(tool_button("artboard-slide-previous", "chevron-left", "Previous image", Some("←".into()), false, false, 30., cx).on_click(step(-1, board.clone())))
                 .child(tool_button("artboard-slide-play", if slide.playing { "pause" } else { "play" }, if slide.playing { "Pause" } else { "Play" }, Some("Space".into()), false, false, 30., cx).on_click(move |_, _, cx| {
                     b.update(cx, |board, cx| {
@@ -854,7 +844,7 @@ impl BoardChrome {
     fn readout(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = &self.board.read(cx).editor;
         let readout = editor.readout()?.clone();
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         let chip = |x: f64, y: f64| {
             div()
                 .absolute()
@@ -866,11 +856,11 @@ impl BoardChrome {
                 .px(px(9.))
                 .py(px(6.))
                 .rounded(px(8.))
-                .bg(colors[Var::Pane])
+                .bg(colors.surface)
                 .border_1()
-                .border_color(colors[Var::Border])
+                .border_color(colors.border)
                 .text_size(px(11.))
-                .text_color(colors[Var::Muted])
+                .text_color(colors.muted_foreground)
                 .whitespace_nowrap()
         };
         Some(match readout {
@@ -879,13 +869,13 @@ impl BoardChrome {
                 let (h, s, v) = hsv(rgba);
                 chip(x, y)
                     .child(div().size(px(26.)).rounded(px(6.)).bg(Rgba { r: rgba[0] as f32 / 255., g: rgba[1] as f32 / 255., b: rgba[2] as f32 / 255., a: 1. }))
-                    .child(v_flex().child(div().text_size(px(12.)).text_color(colors[Var::Text]).child(hex_text)).child(format!("RGB {}, {}, {}", rgba[0], rgba[1], rgba[2])).child(format!("HSV {h}°, {s}%, {v}%")))
+                    .child(v_flex().child(div().text_size(px(12.)).text_color(colors.foreground).child(hex_text)).child(format!("RGB {}, {}, {}", rgba[0], rgba[1], rgba[2])).child(format!("HSV {h}°, {s}%, {v}%")))
                     .into_any_element()
             }
             Readout::Coords { x, y, pixel: Some(pixel), size, name } => chip(x, y)
                 .child(
                     v_flex()
-                        .child(div().text_size(px(12.)).text_color(colors[Var::Text]).child(format!("{}, {}", pixel.x, pixel.y)))
+                        .child(div().text_size(px(12.)).text_color(colors.foreground).child(format!("{}, {}", pixel.x, pixel.y)))
                         .children(size.map(|(w, h)| format!("{w} × {h} px")))
                         .children(name),
                 )
@@ -899,7 +889,7 @@ impl BoardChrome {
         if !editor.store.is_empty() || editor.readonly() || editor.mode() != Mode::Board {
             return None;
         }
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         Some(
             div()
                 .absolute()
@@ -912,8 +902,8 @@ impl BoardChrome {
                         .items_center()
                         .gap(px(10.))
                         .text_size(px(13.))
-                        .text_color(colors[Var::Muted])
-                        .child(div().text_size(px(15.)).text_color(colors[Var::Text]).child("Drop, paste or insert images"))
+                        .text_color(colors.muted_foreground)
+                        .child(div().text_size(px(15.)).text_color(colors.foreground).child("Drop, paste or insert images"))
                         .child(
                             h_flex()
                                 .id("artboard-empty-insert")
@@ -923,12 +913,12 @@ impl BoardChrome {
                                 .py(px(7.))
                                 .rounded(px(7.))
                                 .border_1()
-                                .border_color(colors[Var::Border])
-                                .bg(colors[Var::Pane])
-                                .text_color(colors[Var::Text])
-                                .hover(|s| s.bg(colors[Var::Hover]))
+                                .border_color(colors.border)
+                                .bg(colors.surface)
+                                .text_color(colors.foreground)
+                                .hover(|s| s.bg(colors.hover))
                                 .cursor_pointer()
-                                .child(crate::icons::icon("image-plus", 15., colors[Var::Text]))
+                                .child(::ui::Icon::new("image-plus").size_px(px(15.)).color(colors.foreground))
                                 .child("Insert images…")
                                 .on_click(cx.listener(|this, _, _, cx| this.run("insert-images", cx)))
                                 // Drops on the button reach the board, as the DOM's bubble there.
@@ -945,7 +935,7 @@ impl BoardChrome {
 
     fn status_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let status = self.status.clone()?;
-        let colors = crate::appearance::colors(cx);
+        let colors = ::ui::colors(cx);
         Some(
             div()
                 .absolute()
@@ -954,15 +944,15 @@ impl BoardChrome {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(div().px(px(12.)).py(px(6.)).rounded(px(8.)).bg(colors[Var::Pane]).border_1().border_color(colors[Var::Border]).text_size(px(12.)).text_color(colors[Var::Text]).child(status))
+                .child(div().px(px(12.)).py(px(6.)).rounded(px(8.)).bg(colors.surface).border_1().border_color(colors.border).text_size(px(12.)).text_color(colors.foreground).child(status))
                 .into_any_element(),
         )
     }
 
     fn shortcuts_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = crate::appearance::colors(cx);
-        let row = |label: String, keys: String| h_flex().justify_between().gap(px(12.)).py(px(3.)).text_size(px(12.)).child(label).child(div().text_color(colors[Var::Muted]).child(keys));
-        let heading = |text: &'static str| div().mb(px(6.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors[Var::Muted]).child(text.to_uppercase());
+        let colors = ::ui::colors(cx);
+        let row = |label: String, keys: String| h_flex().justify_between().gap(px(12.)).py(px(3.)).text_size(px(12.)).child(label).child(div().text_color(colors.muted_foreground).child(keys));
+        let heading = |text: &'static str| div().mb(px(6.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors.muted_foreground).child(text.to_uppercase());
         let mut sections = vec![v_flex().mb(px(14.)).child(heading("Gestures")).children(artboard::actions::GESTURE_HELP.iter().map(|(label, keys)| row(label.to_string(), keys.to_string())))];
         for category in Category::ALL {
             let rows: Vec<_> = ACTIONS.iter().filter(|a| a.category == category && !a.keys.is_empty()).map(|a: &Action| row(a.label.to_owned(), a.keys.iter().map(|k| format_binding(k, true)).collect::<Vec<_>>().join(" / "))).collect();
@@ -987,10 +977,10 @@ impl BoardChrome {
                     .max_h(relative(0.84))
                     .overflow_y_scroll()
                     .rounded(px(12.))
-                    .bg(colors[Var::Pane])
+                    .bg(colors.surface)
                     .border_1()
-                    .border_color(colors[Var::Border])
-                    .text_color(colors[Var::Text])
+                    .border_color(colors.border)
+                    .text_color(colors.foreground)
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         h_flex()
@@ -998,7 +988,7 @@ impl BoardChrome {
                             .px(px(16.))
                             .py(px(12.))
                             .border_b_1()
-                            .border_color(colors[Var::Border])
+                            .border_color(colors.border)
                             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Artboard shortcuts"))
                             .child(tool_button("artboard-shortcuts-close", "x", "Close", None, false, false, 28., cx).on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))),
                     )

@@ -14,15 +14,13 @@
 use super::clock;
 use super::pane::{PaneEvent, patch};
 use super::service::Organize;
-use super::ui::{self, Pal, UI_FONT};
-use crate::icons;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use organize::timer::{self as tm, Stopwatch, Timer, TimerStatus, WatchStatus};
 use serde_json::{Map, Value};
 use std::time::Duration;
+use ui::StyledExt as _;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -65,7 +63,7 @@ impl Render for WatchTime {
         div()
             .text_size(px(self.size))
             .font_weight(self.weight)
-            .font_features(ui::tabular())
+            .font_features(::ui::tabular())
             .when_some(self.color, |d, c| d.text_color(c))
             .child(tm::stopwatch_clock(value))
     }
@@ -221,7 +219,7 @@ impl TimerPane {
         }
     }
 
-    fn render_card(&self, timer: &Timer, now: i64, alerting: bool, narrow: bool, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_card(&self, timer: &Timer, now: i64, alerting: bool, narrow: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let left = tm::remaining_of(timer, now);
         let progress = tm::progress_of(timer, now) as f32;
         let status = match timer.status {
@@ -231,14 +229,14 @@ impl TimerPane {
             TimerStatus::Done => "Finished".into(),
         };
         let muted_time = timer.status == TimerStatus::Paused || (timer.status == TimerStatus::Done && !alerting);
-        let arc = if timer.status == TimerStatus::Paused { pal.muted } else { pal.accent };
+        let arc = if timer.status == TimerStatus::Paused { pal.muted_foreground } else { pal.accent };
         let fraction = if progress < 0.998 { 1. - progress } else { 0. };
         let id = timer.id.clone();
         let time = div()
             .relative()
             .text_size(px(20.))
-            .font_features(ui::tabular())
-            .text_color(if alerting { pal.accent } else if muted_time { pal.muted } else { pal.text })
+            .font_features(::ui::tabular())
+            .text_color(if alerting { pal.accent } else if muted_time { pal.muted_foreground } else { pal.foreground })
             .child(tm::clock(left));
         let time: AnyElement = if alerting {
             time.with_animation(SharedString::from(format!("pulse-{id}")), Animation::new(Duration::from_secs(1)).repeat(), |d, t| {
@@ -250,7 +248,7 @@ impl TimerPane {
         } else {
             time.into_any_element()
         };
-        let button = |name: &str, icon: &'static str, tip: &'static str| ui::icon_button(SharedString::from(format!("timer-{name}-{id}")), icon, 30., 16., pal).tooltip(ui::tip(tip));
+        let button = |name: &str, icon: &'static str, tip: &'static str| ::ui::Button::new(SharedString::from(format!("timer-{name}-{id}"))).icon(icon).quiet().tooltip(tip);
         let actions = div()
             .flex()
             .items_center()
@@ -270,13 +268,13 @@ impl TimerPane {
                         .px(px(10.))
                         .py(px(5.))
                         .rounded(px(8.))
-                        .bg(pal.button)
-                        .text_color(pal.accent_ink)
+                        .bg(pal.primary)
+                        .text_color(pal.accent_foreground)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(12.5))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(ui::mix(pal.button, 0.88, pal.text)))
-                        .child(icons::icon("bell-off", 14., pal.accent_ink))
+                        .hover(move |s| s.bg(::ui::mix(pal.foreground, pal.primary, 0.88)))
+                        .child(::ui::Icon::new("bell-off").size(::ui::IconSize::Sm).color(pal.accent_foreground))
                         .child("Dismiss")
                         .on_click(cx.listener(move |this, _, _, cx| this.change(&id, |t, _| Timer { dismissed: true, ..t.clone() }, cx))),
                 )
@@ -312,16 +310,16 @@ impl TimerPane {
             .px(px(12.))
             .py(px(10.))
             .rounded(px(14.))
-            .bg(if alerting { ui::mix(pal.accent, 0.1, pal.pane) } else { pal.pane })
+            .bg(if alerting { ::ui::mix(pal.surface, pal.accent, 0.1) } else { pal.surface })
             .border_1()
             .border_color(if alerting { pal.accent } else { pal.border })
-            .child(div().relative().flex_none().size(px(88.)).flex().items_center().justify_center().child(div().absolute().inset_0().child(ui::ring(88., 4., 4., fraction, pal.border, arc))).child(time))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(tm::timer_name(timer))).child(div().text_size(px(12.)).text_color(pal.muted).child(status)))
+            .child(div().relative().flex_none().size(px(88.)).flex().items_center().justify_center().child(div().absolute().inset_0().child(::ui::ProgressRing::new(fraction, 88.).inset(4.).stroke(4.).track(pal.border).color(arc))).child(time))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(tm::timer_name(timer))).child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(status)))
             .child(actions)
             .into_any_element()
     }
 
-    fn render_timers(&mut self, pal: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_timers(&mut self, pal: ::ui::Colors, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let timers = self.organize.read(cx).timers.clone();
         let now = clock::now_ms();
         self.tick(&timers, now, cx);
@@ -329,57 +327,17 @@ impl TimerPane {
         let text = self.input.read(cx).value().to_string();
         let parsed = if text.trim().is_empty() { None } else { tm::parse_timer(&text) };
         let empty = text.trim().is_empty();
-        let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let hint = match (&self.error, &parsed) {
             (Some(error), _) => error.clone(),
             (None, Some((length, label))) => format!("{}{}", tm::length_label(*length), label.as_ref().map_or(String::new(), |l| format!(" · {l}"))),
             (None, None) => "A number on its own is minutes. Words after it name the timer.".into(),
         };
         let narrow = self.width.get() <= 340. + 48.;
-        let field = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .pl(px(12.))
-            .pr(px(4.))
-            .py(px(4.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(if focused { pal.accent } else { pal.control_border })
-            .bg(pal.pane)
-            .child(icons::icon("hourglass", 16., pal.muted))
-                        // `font: 15px/1.4 inherit` is invalid CSS, so Chromium draws the field's own 13.33 px.
-            .child(div().flex_1().min_w_0().child(Input::new(&self.input).appearance(false).with_size(Size::XSmall).px_0().text_size(px(13.33))))
-            .child(
-                div()
-                    .id("timer-start")
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(14.))
-                    .py(px(7.))
-                    .rounded(px(9.))
-                    .bg(pal.button)
-                    .text_color(pal.accent_ink)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(empty, |d| d.opacity(0.5))
-                    .when(!empty, |d| d.cursor_pointer().hover(move |s| s.bg(ui::mix(pal.button, 0.88, pal.text))))
-                    .child(icons::icon("play", 14., pal.accent_ink))
-                    .child("Start")
-                    .when(!empty, |d| d.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))),
-            );
+        let start = ::ui::Button::new("timer-start").label("Start").icon("play").primary().small().disabled(empty).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+        let field = ::ui::TextField::new(&self.input).leading_icon("hourglass").xlarge().trailing(start);
         let presets = div().flex().flex_wrap().gap(px(6.)).children(tm::PRESETS.iter().map(|&minutes| {
-            div()
-                .id(SharedString::from(format!("timer-preset-{minutes}")))
-                .px(px(11.))
-                .py(px(5.))
-                .rounded(px(14.))
-                .bg(pal.hover)
-                .text_size(px(12.5))
-                .font_features(ui::tabular())
-                .cursor_pointer()
-                .hover(move |s| s.bg(pal.tool_hover))
-                .child(if minutes == 60 { "1 h".to_owned() } else { format!("{minutes} min") })
+            ::ui::Chip::new(SharedString::from(format!("timer-preset-{minutes}")), if minutes == 60 { "1 h".to_owned() } else { format!("{minutes} min") })
+                .icon("timer")
                 .on_click(cx.listener(move |this, _, _, cx| this.start(minutes as i64 * 60_000, None, cx)))
         }));
         let form = div()
@@ -389,11 +347,11 @@ impl TimerPane {
             .flex_col()
             .gap(px(10.))
             .child(field)
-            .child(div().mx(px(4.)).min_h(px(12. * 1.4)).text_size(px(12.)).text_color(if self.error.is_some() { pal.danger } else { pal.muted }).child(hint))
+            .child(div().mx(px(4.)).min_h(px(18.)).text_style(::ui::Type::Small).text_color(if self.error.is_some() { pal.danger } else { pal.muted_foreground }).child(hint))
             .child(presets);
         let any_done = timers.iter().any(|t| t.status == TimerStatus::Done);
         let list: AnyElement = if timers.is_empty() {
-            div().max_w(px(340.)).mt(px(12.)).text_center().text_color(pal.muted).child("No timers yet. When one finishes you get a notification and a chime until you dismiss it.").into_any_element()
+            div().max_w(px(340.)).mt(px(12.)).text_center().text_color(pal.muted_foreground).child("No timers yet. When one finishes you get a notification and a chime until you dismiss it.").into_any_element()
         } else {
             let cards: Vec<AnyElement> = timers.iter().map(|t| self.render_card(t, now, alerting.contains(&t.id), narrow, pal, cx)).collect();
             div()
@@ -404,7 +362,7 @@ impl TimerPane {
                 .gap(px(22.))
                 .child(div().w_full().max_w(px(460.)).flex().flex_col().gap(px(10.)).children(cards))
                 .when(any_done, |d| {
-                    d.child(ui::button("timer-clear", pal).px(px(8.)).py(px(4.)).text_size(px(12.5)).text_color(pal.muted).child("Clear finished").on_click(cx.listener(|this, _, _, cx| {
+                    d.child(::ui::Button::new("timer-clear").label("Clear finished").icon("check-check").ghost().small().on_click(cx.listener(|this, _, _, cx| {
                         this.organize.update(cx, |o, cx| o.timers_change(cx, |timers, _| timers.iter().filter(|t| t.status != TimerStatus::Done).cloned().collect()));
                     })))
                 })
@@ -413,7 +371,7 @@ impl TimerPane {
         div().w_full().flex().flex_col().items_center().gap(px(22.)).child(form).child(list).into_any_element()
     }
 
-    fn render_stopwatch(&mut self, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_stopwatch(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         self.ticking = None;
         let watch = self.organize.read(cx).stopwatch.clone();
         let running = watch.status == WatchStatus::Running;
@@ -421,16 +379,16 @@ impl TimerPane {
         let reset_disabled = !running && watch.status == WatchStatus::Idle;
         let size = (self.width.get() - 48.).max(0.) * 0.14;
         self.big.update(cx, |big, _| big.size = size.clamp(40., 64.));
-        let primary_bg = if running { pal.hover } else { pal.button };
-        let primary_ink = if running { pal.text } else { pal.accent_ink };
-        let primary_hover = if running { pal.tool_hover } else { ui::mix(pal.button, 0.88, pal.text) };
+        let primary_bg = if running { pal.hover } else { pal.primary };
+        let primary_ink = if running { pal.foreground } else { pal.accent_foreground };
+        let primary_hover = if running { pal.tool_hover } else { ::ui::mix(pal.foreground, pal.primary, 0.88) };
         let control = |id: &'static str| div().id(id).flex().items_center().justify_center().gap(px(7.)).min_w(px(120.)).px(px(18.)).py(px(9.)).rounded(px(20.)).font_weight(FontWeight::SEMIBOLD).text_size(px(14.));
         let secondary = control("stopwatch-secondary")
             .bg(pal.hover)
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .when(reset_disabled, |d| d.opacity(0.45))
             .when(!reset_disabled, |d| d.cursor_pointer().hover(move |s| s.bg(pal.tool_hover)))
-            .child(icons::icon(if running { "flag" } else { "rotate-ccw" }, 15., pal.text))
+            .child(::ui::Icon::new(if running { "flag" } else { "rotate-ccw" }).size_px(px(15.)).color(pal.foreground))
             .child(if running { "Lap" } else { "Reset" })
             .when(!reset_disabled, |d| d.on_click(cx.listener(move |this, _, _, cx| this.watch(move |w, now| if running { tm::lap(w, now) } else { tm::reset_watch() }, cx))));
         let primary = control("stopwatch-primary")
@@ -438,24 +396,24 @@ impl TimerPane {
             .text_color(primary_ink)
             .cursor_pointer()
             .hover(move |s| s.bg(primary_hover))
-            .child(icons::icon(if running { "pause" } else { "play" }, 15., primary_ink))
+            .child(::ui::Icon::new(if running { "pause" } else { "play" }).size_px(px(15.)).color(primary_ink))
             .child(if running { "Pause" } else if watch.status == WatchStatus::Paused { "Resume" } else { "Start" })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_watch(cx)));
         let laps = (!rows.is_empty()).then(|| {
             div().w_full().border_t_1().border_color(pal.border).children(rows.iter().map(|row| {
-                let mark = if row.fastest { Some(("Fastest", pal.green)) } else if row.slowest { Some(("Slowest", pal.danger)) } else { None };
-                let split_color = mark.map_or(pal.text, |(_, c)| c);
+                let mark = if row.fastest { Some(("Fastest", pal.success)) } else if row.slowest { Some(("Slowest", pal.danger)) } else { None };
+                let split_color = mark.map_or(pal.foreground, |(_, c)| c);
                 let split: AnyElement = if row.current {
                     self.lap_split.update(cx, |w, _| w.color = Some(split_color));
                     self.lap_split.clone().into_any_element()
                 } else {
-                    div().font_features(ui::tabular()).text_color(split_color).child(tm::stopwatch_clock(row.split)).into_any_element()
+                    div().font_features(::ui::tabular()).text_color(split_color).child(tm::stopwatch_clock(row.split)).into_any_element()
                 };
                 let total: AnyElement = if row.current {
-                    self.lap_total.update(cx, |w, _| w.color = Some(pal.muted));
+                    self.lap_total.update(cx, |w, _| w.color = Some(pal.muted_foreground));
                     self.lap_total.clone().into_any_element()
                 } else {
-                    div().font_features(ui::tabular()).text_color(pal.muted).child(tm::stopwatch_clock(row.total)).into_any_element()
+                    div().font_features(::ui::tabular()).text_color(pal.muted_foreground).child(tm::stopwatch_clock(row.total)).into_any_element()
                 };
                 div()
                     .flex()
@@ -465,7 +423,7 @@ impl TimerPane {
                     .py(px(8.))
                     .border_b_1()
                     .border_color(pal.border)
-                    .child(div().flex_1().flex().items_baseline().gap(px(8.)).text_color(pal.muted).child(format!("Lap {}", row.number)).children(mark.map(|(text, color)| div().text_size(px(11.)).text_color(color).child(text))))
+                    .child(div().flex_1().flex().items_baseline().gap(px(8.)).text_color(pal.muted_foreground).child(format!("Lap {}", row.number)).children(mark.map(|(text, color)| div().text_size(px(11.)).text_color(color).child(text))))
                     .child(split)
                     .child(total)
             }))
@@ -496,7 +454,7 @@ pub static PANE_DRAWS: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 impl Render for TimerPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         PANE_DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let organize = self.organize.read(cx);
         let now = clock::now_ms();
         let alerting = !tm::ringing(&organize.timers, now).is_empty();
@@ -516,10 +474,10 @@ impl Render for TimerPane {
                 .py(px(5.))
                 .rounded(px(7.))
                 .text_size(px(12.5))
-                .text_color(if active { pal.text } else { pal.muted })
-                .when(active, |d| d.bg(pal.pane).font_weight(FontWeight::SEMIBOLD).shadow_sm())
-                .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .child(icons::icon(icon, 14., if active { pal.text } else { pal.muted }))
+                .text_color(if active { pal.foreground } else { pal.muted_foreground })
+                .when(active, |d| d.bg(pal.surface).font_weight(FontWeight::SEMIBOLD).shadow_sm())
+                .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground)))
+                .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(if active { pal.foreground } else { pal.muted_foreground }))
                 .child(label)
                 .children(dot.filter(|_| !active).map(|c| div().size(px(7.)).rounded_full().bg(c)))
         };
@@ -528,9 +486,9 @@ impl Render for TimerPane {
             .gap(px(2.))
             .p(px(3.))
             .rounded(px(9.))
-            .bg(ui::fade(pal.hover, 0.6))
+            .bg(pal.hover.opacity(0.6))
             .child(mode_button("timer-mode-timer", Mode::Timer, "hourglass", "Timer", alerting.then_some(pal.accent)).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Timer, cx))))
-            .child(mode_button("timer-mode-stopwatch", Mode::Stopwatch, "timer", "Stopwatch", watch_running.then_some(pal.green)).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Stopwatch, cx))));
+            .child(mode_button("timer-mode-stopwatch", Mode::Stopwatch, "timer", "Stopwatch", watch_running.then_some(pal.success)).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Stopwatch, cx))));
         let body = if mode == Mode::Timer { self.render_timers(pal, window, cx) } else { self.render_stopwatch(pal, cx) };
         let width = self.width.clone();
         let id = cx.entity_id();
@@ -553,9 +511,9 @@ impl Render for TimerPane {
             .relative()
             .size_full()
             .overflow_y_scroll()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .bg(pal.document)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .child(measure)

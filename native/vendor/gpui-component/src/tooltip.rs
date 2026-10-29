@@ -106,7 +106,9 @@ impl Render for Tooltip {
             }
         };
 
-        div().child(
+        // Notolibra patch: at the floating opacity (`crate::floating`).
+        let radius = cx.theme().radius;
+        div().child(crate::floating::floating(
             // Wrap in a child, to ensure the left margin is applied to the tooltip
             BaseTooltip::new("tooltip-popup")
                 .h_flex()
@@ -140,7 +142,8 @@ impl Render for Tooltip {
                             .child(kbd.appearance(false)),
                     )
                 }),
-        )
+            radius,
+        ))
     }
 }
 

@@ -4,12 +4,9 @@
 //! redo and the inspector toggle; then the filter bar (`FilterBar`), "Show
 //! subfolder content" in a folder with subfolders, and the trash's bar.
 
-use gpui_kit::component::Selectable as _;
 use super::{LibraryModel, LibraryView, ModelEvent};
-use crate::artboard::chrome::slider::OpacitySlider;
-use crate::tools::field::{Field, FieldKey};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{h_flex, Disableable as _};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use library::controller::ViewPatch;
@@ -20,9 +17,9 @@ use note_model::palette::Var;
 pub struct Toolbar {
     model: Entity<LibraryModel>,
     view: WeakEntity<LibraryView>,
-    search: Option<Entity<Field>>,
-    tag_field: Option<Entity<Field>>,
-    width_field: Option<Entity<Field>>,
+    search: Option<Entity<ui::TextInput>>,
+    tag_field: Option<Entity<ui::TextInput>>,
+    width_field: Option<Entity<ui::TextInput>>,
     _model: Subscription,
 }
 
@@ -46,7 +43,7 @@ impl Toolbar {
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(search) = &self.search {
-            crate::tools::field::focus(search, window, cx);
+            ui::focus_input(search, window, cx);
         }
     }
 
@@ -79,10 +76,10 @@ impl Toolbar {
                     model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { search: Some(text), ..Default::default() })));
                 });
                 field.on_key(move |key, window, cx| match key {
-                    FieldKey::Escape | FieldKey::Enter { .. } | FieldKey::Down => {
+                    ui::InputKey::Escape | ui::InputKey::Enter { .. } | ui::InputKey::Down => {
                         if let Some(view) = view.upgrade() {
                             view.update(cx, |view, cx| {
-                                if key == FieldKey::Escape {
+                                if key == ui::InputKey::Escape {
                                     view.model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { search: Some(String::new()), ..Default::default() })));
                                     view.toolbar.update(cx, |t, cx| t.set_search("", window, cx));
                                 }
@@ -103,9 +100,9 @@ impl Toolbar {
             let field = cx.new(|cx| {
                 let mut field = super::text_field("Add tag", "", 12., window, cx, |_, _, _| {});
                 let model = model.clone();
-                let this: WeakEntity<Field> = cx.entity().downgrade();
+                let this: WeakEntity<ui::TextInput> = cx.entity().downgrade();
                 field.on_key(move |key, window, cx| {
-                    let FieldKey::Enter { .. } = key else { return false };
+                    let ui::InputKey::Enter { .. } = key else { return false };
                     let Some(field) = this.upgrade() else { return false };
                     let tag = field.read(cx).text(cx).trim().to_owned();
                     if tag.is_empty() {
@@ -170,7 +167,7 @@ impl Toolbar {
         let group = || h_flex().gap(px(5.)).text_size(px(12.));
         let colour = filters.colors.first().cloned();
         let m = model.clone();
-        let colour_button = crate::icons::button("library-filter-colour", "palette", 14., 24., colour.as_ref().map_or(colors[Var::Muted], |c| hex_color(&c.hex))).tooltip("Colour").dropdown_menu(move |menu, _, _| {
+        let colour_button = ::ui::Button::new("library-filter-colour").leading(::ui::Icon::new("palette").when_some(colour.as_ref(), |icon, c| icon.color(hex_color(&c.hex)))).quiet().small().tooltip("Colour").dropdown_menu(move |menu, _, _| {
             PRESETS.iter().fold(menu, |menu, hex| {
                 let m = m.clone();
                 let hex = hex.to_string();
@@ -187,20 +184,15 @@ impl Toolbar {
         if let Some(colour) = colour.clone() {
             let (m1, m2) = (model.clone(), model.clone());
             colour_group = colour_group
-                .child(div().w(px(70.)).child(OpacitySlider {
-                    value: (colour.tolerance - 5.) / 35.,
-                    track: colors[Var::Border],
-                    fill: colors[Var::Accent],
-                    on_change: std::rc::Rc::new(move |value, _, _, cx| {
-                        let tolerance = (5. + value * 35.).round();
-                        Toolbar::set_filters(&m1, |f| {
-                            if let Some(first) = f.colors.first_mut() {
-                                first.tolerance = tolerance;
-                            }
-                        }, cx)
-                    }),
+                .child(::ui::Slider::new("library-colour-tolerance", colour.tolerance as f32).range(5., 40.).step(1.).w(px(70.)).on_change(move |value, _, cx| {
+                    let tolerance = f64::from(*value).round();
+                    Toolbar::set_filters(&m1, |f| {
+                        if let Some(first) = f.colors.first_mut() {
+                            first.tolerance = tolerance;
+                        }
+                    }, cx)
                 }))
-                .child(crate::icons::button("library-clear-colour", "x", 12., 20., colors[Var::Muted]).tooltip("Clear colour").on_click(move |_, _, cx| Toolbar::set_filters(&m2, |f| f.colors.clear(), cx)));
+                .child(::ui::Button::new("library-clear-colour").icon("x").quiet().xsmall().tooltip("Clear colour").on_click(move |_, _, cx| Toolbar::set_filters(&m2, |f| f.colors.clear(), cx)));
         }
         let tag_mode = filters.tags.as_ref().map_or(TagMode::Any, |t| t.mode);
         let m = model.clone();
@@ -220,7 +212,7 @@ impl Toolbar {
         for (i, tag) in filters.tags.as_ref().map(|t| t.values.clone()).unwrap_or_default().into_iter().enumerate() {
             let m = model.clone();
             let remove = tag.clone();
-            tags_group = tags_group.child(chip(("library-filter-tag", i), tag, false, colors).child(crate::icons::icon("x", 11., colors[Var::Muted])).on_click(move |_, _, cx| {
+            tags_group = tags_group.child(chip(("library-filter-tag", i), tag, false, colors).child(::ui::Icon::new("x").size_px(px(11.)).color(colors[Var::Muted])).on_click(move |_, _, cx| {
                 Toolbar::set_filters(&m, |f| {
                     if let Some(t) = &mut f.tags {
                         t.values.retain(|v| *v != remove);
@@ -237,7 +229,7 @@ impl Toolbar {
                 div()
                     .id(("library-filter-star", rating as usize))
                     .cursor_pointer()
-                    .child(crate::icons::icon("star", 14., if min >= rating { super::sidebar::folder_color(Some(library::model::FolderColor::Yellow), colors[Var::Muted]) } else { colors[Var::Muted] }))
+                    .child(::ui::Icon::new("star").size(::ui::IconSize::Sm).color(if min >= rating { super::sidebar::folder_color(Some(library::model::FolderColor::Yellow), colors[Var::Muted]) } else { colors[Var::Muted] }))
                     .on_click(move |_, _, cx| Toolbar::set_filters(&m, |f| f.rating = if f.rating.as_ref().is_some_and(|r| r.min == rating) { None } else { Some(RatingFilter { min: rating, exact: false }) }, cx)),
             );
         }
@@ -332,7 +324,7 @@ impl Render for Toolbar {
         let trash = if view.scope == Scope::Trash { self.model.update(cx, |m, _| m.controller.counts().trash) } else { trash };
         let model = self.model.clone();
         let button = |id: &'static str, icon: &'static str, tip: &str, pressed: bool| {
-            let b = crate::icons::button(id, icon, 15., 30., if pressed { colors[Var::Text] } else { colors[Var::Muted] }).tooltip(tip.to_owned());
+            let b = ::ui::Button::new(id).icon(icon).quiet().tooltip(tip.to_owned());
             if pressed { b.selected(true) } else { b }
         };
         let active_filters = view.filters.active();
@@ -349,9 +341,9 @@ impl Render for Toolbar {
             .text_color(colors[Var::Muted])
             .hover(|s| s.bg(colors[Var::Hover]).text_color(colors[Var::Text]))
             .cursor_pointer()
-            .child(crate::icons::icon(if sort.descending { "arrow-down-wide-narrow" } else { "arrow-up-narrow-wide" }, 15., colors[Var::Muted]))
+            .child(::ui::Icon::new(if sort.descending { "arrow-down-wide-narrow" } else { "arrow-up-narrow-wide" }).size_px(px(15.)).color(colors[Var::Muted]))
             .child(sort.key.label());
-        let sort_menu = crate::icons::button("library-sort-menu", "chevron-down", 12., 22., colors[Var::Muted]).tooltip("Sort").dropdown_menu(move |menu, _, _| {
+        let sort_menu = ::ui::Button::new("library-sort-menu").icon("chevron-down").quiet().small().tooltip("Sort").dropdown_menu(move |menu, _, _| {
             let mut menu = menu;
             for key in SortKey::ALL {
                 let m = m.clone();
@@ -364,43 +356,37 @@ impl Render for Toolbar {
             }
             menu
         });
-        let mut layouts = h_flex().gap(px(1.)).p(px(2.)).rounded(px(8.)).bg(colors[Var::Hover]);
-        for (layout, icon, keys) in [(Layout::Justified, "rectangle-horizontal", "⌥2"), (Layout::Masonry, "columns-3", "⌥3"), (Layout::Grid, "layout-grid", "⌥1"), (Layout::List, "layout-list", "⌥4")] {
-            let m = model.clone();
-            let pressed = view.layout == layout;
-            layouts = layouts.child(
-                crate::icons::button(SharedString::from(format!("library-layout-{}", layout.label())), icon, 14., 26., if pressed { colors[Var::Text] } else { colors[Var::Muted] })
-                    .tooltip(format!("{} ({keys})", layout.label()))
-                    .selected(pressed)
-                    .on_click(move |_, _, cx| m.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { layout: Some(layout), ..Default::default() })))),
-            );
-        }
+        const LAYOUTS: [(Layout, &str, &str); 4] = [(Layout::Justified, "rectangle-horizontal", "⌥2"), (Layout::Masonry, "columns-3", "⌥3"), (Layout::Grid, "layout-grid", "⌥1"), (Layout::List, "layout-list", "⌥4")];
+        let m = model.clone();
+        let layouts = ::ui::Segmented::new("library-layout")
+            .segments(LAYOUTS.map(|(layout, icon, keys)| ::ui::Segment::icon_only(icon, format!("{} ({keys})", layout.label()))))
+            .selected(LAYOUTS.iter().position(|(layout, _, _)| *layout == view.layout).unwrap_or(0))
+            .small()
+            .on_change(move |index: &usize, _, cx| {
+                let layout = LAYOUTS[*index].0;
+                m.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { layout: Some(layout), ..Default::default() })))
+            });
         let m = model.clone();
         // `@container (max-width: 760px)`: no size slider.
         let size_slider = (view.layout != Layout::List && !self.model.read(cx).narrow).then(|| {
-            div().w(px(96.)).child(OpacitySlider {
-                value: (view.size - 75.) / (600. - 75.),
-                track: colors[Var::Border],
-                fill: colors[Var::Accent],
-                on_change: std::rc::Rc::new(move |value, _, _, cx| {
-                    let size = (75. + value * 525.) / 5.;
-                    m.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { size: Some(size.round() * 5.), ..Default::default() })));
-                }),
+            ::ui::Slider::new("library-thumbnail-size", view.size as f32).range(75., 600.).step(5.).w(px(96.)).on_change(move |value, _, cx| {
+                let size = f64::from(*value);
+                m.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { size: Some(size), ..Default::default() })));
             })
         });
         let (m_add, v_add) = (model.clone(), self.view.clone());
         let add_menu = (!readonly).then(|| {
             button("library-add", "plus", "Add", false).dropdown_menu(move |menu, _, _| {
                 let (m1, m2, v1) = (m_add.clone(), m_add.clone(), v_add.clone());
-                menu.item(PopupMenuItem::new("Add files…").icon(crate::icons::menu_icon("plus")).on_click(move |_, _, cx| m1.update(cx, |m, cx| m.choose_files(cx))))
-                    .item(PopupMenuItem::new("Add from address…").icon(crate::icons::menu_icon("link-2")).on_click(move |_, window, cx| {
+                menu.item(PopupMenuItem::new("Add files…").icon(::ui::menu::icon("plus")).on_click(move |_, _, cx| m1.update(cx, |m, cx| m.choose_files(cx))))
+                    .item(PopupMenuItem::new("Add from address…").icon(::ui::menu::icon("link-2")).on_click(move |_, window, cx| {
                         let _ = v1.update(cx, |v, cx| {
                             let dialog = super::dialogs::Dialog::url_in(window, cx);
                             v.open_dialog(dialog, cx);
                         });
                     }))
                     .separator()
-                    .item(PopupMenuItem::new("Import Eagle library…").icon(crate::icons::menu_icon("images")).on_click(move |_, _, cx| m2.update(cx, |m, cx| m.choose_eagle(cx))))
+                    .item(PopupMenuItem::new("Import Eagle library…").icon(::ui::menu::icon("images")).on_click(move |_, _, cx| m2.update(cx, |m, cx| m.choose_eagle(cx))))
             })
         });
         let (m1, m2, m3, m4, m5) = (model.clone(), model.clone(), model.clone(), model.clone(), model.clone());
@@ -418,7 +404,7 @@ impl Render for Toolbar {
                     m.act(cx, |c| c.set_view(ViewPatch { show_sidebar: Some(show), ..Default::default() }))
                 })
             }))
-            .child(h_flex().items_baseline().gap(px(8.)).mx(px(6.)).min_w_0().child(div().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(scope_name)).child(div().text_size(px(12.)).text_color(colors[Var::Muted]).child(count.to_string())))
+            .child(h_flex().items_baseline().gap(px(8.)).mx(px(6.)).min_w_0().child(div().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(scope_name)).child(div().text_size(px(12.)).text_color(colors[Var::Muted]).child(count.to_string())))
             .child(
                 h_flex()
                     .flex_1()
@@ -430,7 +416,7 @@ impl Render for Toolbar {
                     .border_1()
                     .border_color(colors[Var::Border])
                     .bg(colors[Var::NoteSurface])
-                    .child(crate::icons::icon("search", 14., colors[Var::Muted]))
+                    .child(::ui::Icon::new("search").size(::ui::IconSize::Sm).color(colors[Var::Muted]))
                     .children(self.search.clone()),
             )
             .child(

@@ -49,9 +49,8 @@ use super::motion::{Clock, OMEGA, Spring, reduce_motion};
 use super::toggles::Slot;
 use super::{PaneWorkspace, menus};
 use crate::icons;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use ::ui::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
 use note_model::ribbon::{self as model, RibbonEntry, SPACE};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -76,7 +75,6 @@ const SLOP: f32 = 6.;
 /// Base UI's tooltip delay and the provider's hand-off window.
 const TIP_DELAY: Duration = Duration::from_millis(600);
 const TIP_HANDOFF: Duration = Duration::from_millis(400);
-const UI_FONT: &str = ".SystemUIFont";
 /// The workspace switcher's hover delays (`openOnHover delay={150} closeDelay={250}`).
 const SWITCHER_OPEN: Duration = Duration::from_millis(150);
 const SWITCHER_CLOSE: Duration = Duration::from_millis(250);
@@ -147,43 +145,7 @@ enum Popup {
     Switcher(Entity<switcher::SwitcherPanel>, Bounds<Pixels>, bool),
 }
 
-/// The theme roles the ribbon draws with.
-#[derive(Clone, Copy)]
-struct Pal {
-    sidebar: Hsla,
-    border: Hsla,
-    muted: Hsla,
-    hover: Hsla,
-    hover_text: Hsla,
-    accent: Hsla,
-    accent_soft: Hsla,
-    pane: Hsla,
-    text: Hsla,
-    control_border: Hsla,
-    chip: Hsla,
-    dialog: Hsla,
-}
 
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = crate::appearance::colors(cx);
-        Pal {
-            sidebar: c[Var::Sidebar],
-            border: c[Var::Border],
-            muted: c[Var::Muted],
-            hover: c[Var::ToolHover],
-            hover_text: c[Var::ToolHoverText],
-            accent: c[Var::Accent],
-            accent_soft: c[Var::AccentSoft],
-            pane: c[Var::Pane],
-            text: c[Var::Text],
-            control_border: c[Var::ControlBorder],
-            chip: c[Var::Hover],
-            // `.ribbon-save-error` asks for `--dialog`, which no theme defines; the menu surface stands in.
-            dialog: c[Var::Pane],
-        }
-    }
-}
 
 pub struct Ribbon {
     workspace: WeakEntity<PaneWorkspace>,
@@ -336,6 +298,12 @@ impl Ribbon {
         // The bell's own press toggles its panel when it clicks (`activate`),
         // and the workspace switcher's button its list.
         if self.popup.is_some() && !(id == "notifications" && matches!(self.popup, Some(Popup::Bell(..)))) && !(id == "workspaces" && matches!(self.popup, Some(Popup::Switcher(..)))) {
+            // The press closes the open menu; on that menu's own button it
+            // leaves it closed (`ui::press`; the menu's dismissal goes with
+            // its subscription here).
+            if matches!(self.popup, Some(Popup::Menu(..))) {
+                ::ui::press::closed_by_press(menu_key(self.menu_kind), event.position);
+            }
             self.close_popup(window, cx);
         }
         // A press focuses the button, as Chromium focuses a clicked one.
@@ -494,6 +462,15 @@ impl Ribbon {
         cx.notify();
     }
 
+    /// The button whose menu or panel is open: it shows no tooltip meanwhile.
+    fn popup_button(&self) -> Option<&'static str> {
+        match self.popup.as_ref()? {
+            Popup::Menu(..) => Some(if self.menu_kind == "toggle" { "left-pane" } else { self.menu_kind }),
+            Popup::Bell(..) => Some("notifications"),
+            Popup::Switcher(..) => Some("workspaces"),
+        }
+    }
+
     /// Closes the tooltip; `blocked` keeps it closed until the pointer leaves.
     fn close_tip(&mut self, blocked: Option<&str>) {
         if self.tip.take().is_some() {
@@ -572,10 +549,18 @@ impl Ribbon {
         let button = self.button_bounds(id, cx);
         match id {
             "settings" => crate::settings_dialog::open(cx),
+            // The applets, whatever New tabs open is set to.
+            "launcher" => super::launcher_popup::open(self.workspace.clone(), None, window, cx),
             "workspace" => {
                 let Some(button) = button else { return };
                 let builder = menus::workspace_views(self.workspace.clone());
                 self.menu_kind = "workspace";
+                self.open_menu(point(button.right() + px(6.), button.top()), window, cx, move |menu, window, cx| builder(menu, window, cx));
+            }
+            "minimized" => {
+                let Some(button) = button else { return };
+                let builder = menus::minimized(self.workspace.clone());
+                self.menu_kind = "minimized";
                 self.open_menu(point(button.right() + px(6.), button.top()), window, cx, move |menu, window, cx| builder(menu, window, cx));
             }
             "workspaces" => {
@@ -640,7 +625,12 @@ impl Ribbon {
         self.close_popup(window, cx);
         let menu = PopupMenu::build(window, cx, build);
         window.focus(&menu.focus_handle(cx), cx);
-        let subscription = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
+        let subscription = cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
+            // A press outside closed it: its button, if that's where the
+            // press landed, leaves it closed (`ui::press`).
+            if let Some(at) = menu.read(cx).closed_by_press() {
+                ::ui::press::closed_by_press(menu_key(this.menu_kind), at);
+            }
             this.popup = None;
             // Focus goes back to the ribbon, unless the menu's choice took it.
             if window.focused(cx).is_none() {
@@ -657,7 +647,7 @@ impl Ribbon {
         log::info!("ribbon: menu");
         self.menu_kind = "ribbon";
         self.open_menu(at, window, cx, |menu, _, _| {
-            menu.min_w(px(200.)).item(PopupMenuItem::new("Configure ribbon…").icon(icons::menu_icon("settings-2")).on_click(|_, _, cx| configure(cx)))
+            menu.min_w(px(200.)).item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx)))
         });
     }
 
@@ -667,7 +657,7 @@ impl Ribbon {
         let workspace = self.workspace.clone();
         self.menu_kind = "toggle";
         self.open_menu(at, window, cx, move |menu, window, cx| {
-            let menu = menu.item(PopupMenuItem::new("Configure ribbon…").icon(icons::menu_icon("settings-2")).on_click(|_, _, cx| configure(cx))).separator();
+            let menu = menu.item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx))).separator();
             menus::toggle_targets(workspace, Slot::Left, menu, window, cx)
         });
     }
@@ -1043,9 +1033,10 @@ fn run_action(ws: &mut PaneWorkspace, id: &str, window: &mut Window, cx: &mut Co
 /// The ribbon a check's scratch vault starts with when its pictures and
 /// coordinates predate the ribbon's layout: the left pane toggle at the
 /// top, Workspace views and Settings at the foot (the native ribbon until
-/// October 18, 2026). Written as `.second-brain/settings.md`.
+/// October 18, 2026), with Minimized tabs above them (its check clicks it).
+/// Written as `.second-brain/settings.md`.
 pub fn classic_settings() -> String {
-    let order = ["left-pane", "space", "workspace", "settings"];
+    let order = ["left-pane", "space", "minimized", "workspace", "settings"];
     let mut layout: Vec<RibbonEntry> = order.iter().map(|id| RibbonEntry::new(id, true)).collect();
     layout.extend(model::RIBBON_IDS.iter().filter(|id| !order.contains(id)).map(|id| RibbonEntry::new(id, false)));
     note_model::settings::set_ribbon("", &layout).unwrap_or_default()
@@ -1068,7 +1059,7 @@ impl Render for Ribbon {
                 }
             }));
         }
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let entity = cx.entity();
         let height = f32::from(window.viewport_size().height);
         let displayed = self.displayed(cx);
@@ -1110,8 +1101,8 @@ impl Render for Ribbon {
             .h_full()
             .flex_none()
             .overflow_hidden()
-            .bg(pal.sidebar)
-            .font_family(UI_FONT)
+            .bg(pal.surface_sunken)
+            .font_family(::ui::FONT)
             .when(dragging.is_some(), |root| root.cursor(CursorStyle::ClosedHand))
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(
@@ -1145,7 +1136,7 @@ impl Render for Ribbon {
             if id == SPACE {
                 // The flexible space draws nothing; dragged, it is the slot.
                 if dragging.as_deref() == Some(SPACE) {
-                    root = root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(*h)).rounded(px(4.)).bg(pal.hover));
+                    root = root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(*h)).rounded(px(4.)).bg(pal.tool_hover));
                 }
                 continue;
             }
@@ -1161,7 +1152,7 @@ impl Render for Ribbon {
             let hovered = self.hovered.as_deref() == Some(id.as_str()) && enabled && dragging.is_none();
             // `.layout-mode-toggle[aria-pressed=true]`: the accent on its soft fill.
             let pressed = editing && id == "layout";
-            let icon_color = if pressed { pal.accent } else if hovered { pal.hover_text } else { pal.muted };
+            let icon_color = if pressed { pal.accent } else if hovered { pal.tool_hover_foreground } else { pal.muted_foreground };
             let owned = id.clone();
             let mut button = div()
                 .id(SharedString::from(format!("ribbon-{id}")))
@@ -1175,18 +1166,18 @@ impl Render for Ribbon {
                 .justify_center()
                 // `.ribbon-item[data-dragging=true]`: a filled, empty slot.
                 .rounded(px(if slot { 4. } else { 6. }))
-                .when(slot, |b| b.bg(pal.hover))
-                .when(hovered && !slot && !pressed, |b| b.bg(pal.hover))
+                .when(slot, |b| b.bg(pal.tool_hover))
+                .when(hovered && !slot && !pressed, |b| b.bg(pal.tool_hover))
                 .when(pressed && !slot, |b| b.bg(pal.accent_soft))
                 .when(!enabled, |b| b.opacity(0.5))
                 .when(!slot && id == "workspaces", |b| match self.workspace.upgrade() {
                     // The workspace switcher's button shows the active workspace's mark.
                     Some(ws) => b.child(switcher::mark(ws.read(cx).active_workspace(), 22., cx)),
-                    None => b.child(icons::icon(item.icon, icons::DEFAULT, icon_color)),
+                    None => b.child(ui::Icon::new(item.icon).color(icon_color)),
                 })
                 .when(!slot && id != "workspaces", |b| {
                     let icon_name = if id == "notifications" && self.bell.read(cx).unread > 0 { "bell-ring" } else { item.icon };
-                    b.child(icons::icon(icon_name, icons::DEFAULT, icon_color))
+                    b.child(ui::Icon::new(icon_name).color(icon_color))
                 })
                 .on_hover(cx.listener({
                     let id = owned.clone();
@@ -1210,6 +1201,11 @@ impl Render for Ribbon {
                         if std::mem::take(&mut this.suppress_click) || !event.standard_click() {
                             return;
                         }
+                        // The press that closed this button's menu leaves it closed.
+                        if ::ui::press::reopens_click(&format!("ribbon-menu:{id}"), event) {
+                            cx.notify();
+                            return;
+                        }
                         this.activate(&id, window, cx);
                     }
                 }));
@@ -1218,12 +1214,34 @@ impl Render for Ribbon {
                     button = button.child(self.pomodoro.clone());
                 } else if id == "notifications" {
                     button = button.child(self.bell.clone());
+                } else if id == "minimized"
+                    && let Some(count) = self.workspace.upgrade().map(|ws| ws.read(cx).layout.minimized.len()).filter(|n| *n > 0)
+                {
+                    // How many are minimized, on the button's corner.
+                    button = button.child(
+                        div()
+                            .absolute()
+                            .top(px(2.))
+                            .right(px(2.))
+                            .min_w(px(14.))
+                            .h(px(14.))
+                            .px(px(3.))
+                            .rounded_full()
+                            .bg(pal.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(9.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal.accent_foreground)
+                            .child(count.to_string()),
+                    );
                 }
             }
             root = root.child(button);
             // `:focus-visible`: a 2px accent ring, 2px out.
             if focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()) {
-                root = root.child(div().absolute().left(px(LEFT - 4.)).top(px(y - 4.)).w(px(ITEM_W + 8.)).h(px(ITEM_H + 8.)).rounded(px(10.)).border_2().border_color(pal.accent));
+                root = root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(ITEM_H)).child(ui::focus::ring(ui::radius::MD, pal.ring)));
             }
         }
 
@@ -1265,9 +1283,9 @@ impl Render for Ribbon {
                             .items_center()
                             .justify_center()
                             .rounded(px(4.))
-                            .bg(pal.hover)
+                            .bg(pal.tool_hover)
                             .cursor(CursorStyle::ClosedHand)
-                            .child(icons::icon(item.icon, icons::DEFAULT, pal.hover_text)),
+                            .child(ui::Icon::new(item.icon).color(pal.tool_hover_foreground)),
                     ),
                 )
                 .with_priority(4),
@@ -1277,10 +1295,11 @@ impl Render for Ribbon {
         // The tooltip, beside the ribbon and centred on its button.
         if let Some(tip) = self.tip.clone()
             && self.drag.is_none()
+            && self.popup_button() != Some(tip.as_str())
             && let Some(button) = self.button_bounds(&tip, cx)
         {
             let (title, shortcut, hint) = self.tip_text(&tip, cx);
-            root = root.child(deferred(anchored().position(point(button.right() + px(6.), button.top())).child(div().h(button.size.height).flex().items_center().child(tooltip(title, shortcut, hint, pal)))).with_priority(3));
+            root = root.child(deferred(anchored().position(point(button.right() + px(6.), button.top())).child(div().h(button.size.height).flex().items_center().child(tooltip(title, shortcut, hint, cx)))).with_priority(3));
         }
 
         // A menu, or the bell's panel.
@@ -1305,34 +1324,12 @@ impl Render for Ribbon {
             root = root.child(
                 deferred(
                     anchored().anchor(Anchor::BottomLeft).position(point(px(52.), bottom)).child(
-                        div()
-                            .id("ribbon-save-error")
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .p(px(12.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(pal.border)
-                            .bg(pal.dialog)
-                            .text_color(pal.text)
-                            .text_size(px(12.))
-                            .font_family(UI_FONT)
-                            .child(error)
-                            .child(
-                                div()
-                                    .id("ribbon-save-error-dismiss")
-                                    .px(px(10.))
-                                    .py(px(7.))
-                                    .rounded(px(6.))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(pal.chip))
-                                    .child("Dismiss")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.error = None;
-                                        cx.notify();
-                                    })),
-                            ),
+                        div().id("ribbon-save-error").child(
+                            ui::Toast::new(error).tone(ui::Tone::Danger).action(ui::Button::new("ribbon-save-error-dismiss").label("Dismiss").ghost().small().on_click(cx.listener(|this, _, _, cx| {
+                                this.error = None;
+                                cx.notify();
+                            }))),
+                        ),
                     ),
                 )
                 .with_priority(3),
@@ -1342,51 +1339,11 @@ impl Render for Ribbon {
     }
 }
 
-/// `TooltipContent` (`src/components/ui/tooltip.tsx`): the menu surface
-/// (`--pane`, a 1px `--control-border` ring, 8px corners, `shadow-md`),
-/// 10 × 6px padding, 14px text; a `Kbd` at the title's end; a 13px muted line.
-fn tooltip(title: String, shortcut: Option<&'static str>, hint: Option<String>, pal: Pal) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .px(px(10.))
-        .py(px(6.))
-        .max_w(px(384.))
-        .rounded(px(8.))
-        .bg(pal.pane)
-        .border_1()
-        .border_color(pal.control_border)
-        .shadow(vec![
-            BoxShadow::new(px(0.), px(4.), hsla(0., 0., 0., 0.1)).blur_radius(px(6.)).spread_radius(px(-1.)),
-            BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.1)).blur_radius(px(4.)).spread_radius(px(-2.)),
-        ])
-        .font_family(UI_FONT)
-        .text_size(px(14.))
-        .line_height(px(20.))
-        .text_color(pal.text)
-        .whitespace_nowrap()
-        .child(
-            div().flex().items_center().gap(px(10.)).child(title).when_some(shortcut, |row, keys| {
-                row.child(
-                    div()
-                        .ml_auto()
-                        .h(px(20.))
-                        .min_w(px(20.))
-                        .px(px(4.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.))
-                        .bg(pal.chip)
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(pal.muted)
-                        .child(keys),
-                )
-            }),
-        )
-        .when_some(hint, |tip, hint| tip.child(div().text_size(px(13.)).line_height(px(13. * 20. / 14.)).text_color(pal.muted).child(hint)))
+/// A ribbon button's tooltip: its title, shortcut and hint, in `ui`'s
+/// tooltip bubble (placed beside the button by the ribbon itself).
+fn tooltip(title: String, shortcut: Option<&'static str>, hint: Option<String>, cx: &App) -> Div {
+    let tip = ::ui::Tip::new(title).when_some(shortcut, |tip, keys| tip.shortcut(keys)).when_some(hint, |tip, hint| tip.detail(hint));
+    ui::tooltip::bubble(&tip, cx).whitespace_nowrap()
 }
 
 #[cfg(test)]
@@ -1429,6 +1386,11 @@ mod tests {
     #[test]
     fn the_classic_ribbon_reads_back() {
         let settings = note_model::settings::read_settings(&classic_settings()).unwrap();
-        assert_eq!(shown_ids(&settings.ribbon_layout()), ["left-pane", "space", "workspace", "settings"]);
+        assert_eq!(shown_ids(&settings.ribbon_layout()), ["left-pane", "space", "minimized", "workspace", "settings"]);
     }
+}
+
+/// A ribbon menu's `ui::press` key: the button it opens from.
+fn menu_key(kind: &str) -> String {
+    format!("ribbon-menu:{}", if kind == "toggle" { "left-pane" } else { kind })
 }

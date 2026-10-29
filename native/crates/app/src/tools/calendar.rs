@@ -21,18 +21,17 @@
 //!   quarterly and yearly reviews for the focused day.
 
 use super::index::IndexService;
-use super::{Pal, ToolEvent, UI_FONT, patch};
-use crate::icons;
+use super::{ ToolEvent, patch};
 use crate::workspace::LinkOptions;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::calendar::{Day, date_key, parse_day};
-use note_model::calendar_month::{Month, calendar_days, daily_note_index, key_offset, long_label, short_weekday};
+use note_model::calendar_month::{Month, calendar_days, daily_note_index, key_offset, short_weekday};
 use note_model::creation::{PeriodKind, Periods};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use ui::StyledExt as _;
 
 actions!(calendar, [CalendarLeft, CalendarRight, CalendarUp, CalendarDown, CalendarHome, CalendarEnd, CalendarPageUp, CalendarPageDown, CalendarOpen]);
 
@@ -227,99 +226,38 @@ impl CalendarPane {
         let entity = cx.entity().downgrade();
         let path = parse_day(&day).and_then(|d| chrono::NaiveDate::parse_from_str(&date_key(d), "%Y-%m-%d").ok()).map(|date| note_model::creation::model::dated_path(self.periods.daily(), date)).unwrap_or_default();
         log::info!("calendar: asking about {day} ({} notes)", matches.len());
-        let colors = crate::appearance::colors(cx);
-        let pal = Pal::new(cx);
-        let (primary, primary_hover, ink) = (colors.button_background(), colors.button_hover(), colors[note_model::palette::Var::AccentInk]);
-        // `<dialog>`: 460 px, 28 px padding (`.calendar-dialog` 26), `--pane`
-        // on `--control-border`, a 21 px title and muted text, and
-        // `.dialog-actions`' plain and primary buttons.
         // `<dialog>` is centred; its height is about 180 px, plus 40 px a match.
         let height = px(180. + 40. * matches.len() as f32);
         let top = ((window.viewport_size().height - height) / 2.).max(px(20.));
-        window.open_dialog(cx, move |dialog, _, _| {
-            let button = |id: SharedString, label: SharedString, primary_style: bool| {
-                div()
-                    .id(id)
-                    .px(px(10.))
-                    .py(px(7.))
-                    .rounded(px(6.))
-                    .text_size(px(13.))
-                    .line_height(px(19.5))
-                    .cursor_pointer()
-                    .when(primary_style, |b| b.bg(primary).text_color(ink).font_weight(FontWeight::SEMIBOLD).hover(move |s| s.bg(primary_hover).text_color(ink)))
-                    .when(!primary_style, |b| b.text_color(pal.text).hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)))
-                    .child(label)
-            };
-            let entity = entity.clone();
-            let day = day.clone();
-            let title = if matches.is_empty() { format!("Create {day}?") } else { format!("Open {day}") };
-            let body: AnyElement = if matches.is_empty() {
-                div()
-                    .text_size(px(13.))
-                    .line_height(relative(1.7))
-                    .text_color(pal.muted)
-                    .child({
-                        let lead = "Create this daily note in ";
-                        StyledText::new(format!("{lead}{path}.")).with_highlights(vec![(lead.len()..lead.len() + path.len(), HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() })])
-                    })
-                    .into_any_element()
+        ui::open_dialog(window, cx, move |_, _| {
+            let (entity, day) = (entity.clone(), day.clone());
+            let creating = matches.is_empty();
+            let mut dialog = ui::Dialog::new("calendar-dialog").title(if creating { format!("Create {day}?") } else { format!("Open {day}") }).width(px(460.)).top(top).without_close_button();
+            if creating {
+                dialog = dialog.description(format!("Create this daily note in {path}."));
             } else {
-                let rows: Vec<AnyElement> = matches
-                    .iter()
-                    .enumerate()
-                    .map(|(i, note)| {
-                        let (entity, day, note) = (entity.clone(), day.clone(), note.clone());
-                        div()
-                            .id(("calendar-match", i))
-                            .px(px(10.))
-                            .py(px(7.))
-                            .rounded(px(6.))
-                            .bg(pal.hover)
-                            .text_color(pal.text)
-                            .cursor_pointer()
-                            .child(note.clone())
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                let (day, note) = (day.clone(), note.clone());
-                                let _ = entity.update(cx, |_, cx| cx.emit(ToolEvent::OpenDaily { day, options, path: Some(note) }));
-                            })
-                            .into_any_element()
+                dialog = dialog.description("Choose a daily note.").child(div().flex().flex_col().gap(px(2.)).children(matches.iter().enumerate().map(|(i, note)| {
+                    let (entity, day, note) = (entity.clone(), day.clone(), note.clone());
+                    ui::ListItem::new(("calendar-match", i), note.clone()).icon("file-text").on_click(move |_, window, cx| {
+                        ui::close_dialog(window, cx);
+                        let (day, note) = (day.clone(), note.clone());
+                        let _ = entity.update(cx, |_, cx| cx.emit(ToolEvent::OpenDaily { day, options, path: Some(note) }));
                     })
-                    .collect();
-                div()
-                    .child(div().text_size(px(13.)).line_height(relative(1.7)).text_color(pal.muted).mb(px(23.)).child("Choose a daily note."))
-                    .child(div().flex().flex_col().gap(px(6.)).children(rows))
-                    .into_any_element()
-            };
-            let mut actions = div().flex().justify_end().gap(px(8.)).mt(px(28.)).child(button("calendar-cancel".into(), "Cancel".into(), false).on_click(|_, window, cx| window.close_dialog(cx)));
-            if matches.is_empty() {
+                })));
+            }
+            dialog = dialog.action(ui::Button::new("calendar-cancel").label("Cancel").outline().on_click(|_, window, cx| ui::close_dialog(window, cx)));
+            if creating {
                 let (entity, day) = (entity.clone(), day.clone());
-                actions = actions.child(button("calendar-create".into(), "Create daily note".into(), true).on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
+                let create = move |window: &mut Window, cx: &mut App| {
+                    ui::close_dialog(window, cx);
                     let day = day.clone();
                     let _ = entity.update(cx, |_, cx| cx.emit(ToolEvent::OpenDaily { day, options, path: None }));
-                }));
+                };
+                let enter = std::rc::Rc::new(create);
+                let click = enter.clone();
+                dialog = dialog.action(ui::Button::new("calendar-create").label("Create daily note").primary().on_click(move |_, window, cx| click(window, cx))).on_confirm(move |_, window, cx| enter(window, cx));
             }
             dialog
-                .w(px(460.))
-                .p(px(26.))
-                .bg(pal.pane)
-                .border_1()
-                .border_color(pal.control_border)
-                .rounded(px(12.))
-                .text_color(pal.text)
-                .font_family(UI_FONT)
-                .close_button(false)
-                .margin_top(top)
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .child(div().mb(px(9.)).text_size(px(21.)).line_height(relative(1.4)).font_weight(FontWeight::SEMIBOLD).child(title))
-                        .child(body)
-                        .child(actions),
-                )
         });
     }
 
@@ -392,7 +330,7 @@ impl CalendarPane {
 
 impl Render for CalendarPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let narrow = self.width.get() <= 235.;
         let monday = self.settings.monday;
         let days = calendar_days(self.month, monday);
@@ -401,22 +339,10 @@ impl Render for CalendarPane {
         let tab_stop = self.tab_stop();
         let grid_focused = self.focus_handle.is_focused(window);
         let nav_button = |id: &'static str, icon: &'static str, label: &'static str, months: i64, cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .w(px(24.))
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|s| s.bg(pal.tool_hover).text_color(pal.tool_hover_text))
-                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label).build(w, cx))
-                .child(icons::icon(icon, icons::DEFAULT, pal.muted))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let month = this.month.offset(months);
-                    this.change_month(month, cx);
-                }))
+            ui::Button::new(id).icon(icon).quiet().small().tooltip(label).on_click(cx.listener(move |this, _, _, cx| {
+                let month = this.month.offset(months);
+                this.change_month(month, cx);
+            }))
         };
         let header = div()
             .flex()
@@ -430,7 +356,7 @@ impl Render for CalendarPane {
                     .text_size(px(if narrow { 18. } else { 20. }))
                     .line_height(relative(1.15))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(StyledText::new(format!("{} {}", self.month.short_name(), self.month.year)).with_highlights(vec![(4..4 + self.month.year.to_string().len(), HighlightStyle { color: Some(pal.muted), ..Default::default() })])),
+                    .child(StyledText::new(format!("{} {}", self.month.short_name(), self.month.year)).with_highlights(vec![(4..4 + self.month.year.to_string().len(), HighlightStyle { color: Some(pal.muted_foreground), ..Default::default() })])),
             )
             .child(
                 div()
@@ -438,16 +364,10 @@ impl Render for CalendarPane {
                     .items_center()
                     .child(nav_button("calendar-previous", "chevron-left", "Previous month", -1, cx))
                     .child(
-                        div()
-                            .id("calendar-today")
-                            .p(px(4.))
-                            .rounded(px(6.))
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(pal.muted)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(pal.tool_hover).text_color(pal.tool_hover_text))
-                            .child("TODAY")
+                        ui::Button::new("calendar-today")
+                            .label("Today")
+                            .quiet()
+                            .small()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let now = today();
                                 this.today = now;
@@ -457,86 +377,35 @@ impl Render for CalendarPane {
                     )
                     .child(nav_button("calendar-next", "chevron-right", "Next month", 1, cx)),
             );
-        let weekdays = div().flex().children(days[..7].iter().map(|&d| {
-            div()
-                .flex_1()
-                .pb(px(5.))
-                .flex()
-                .justify_center()
-                .text_size(px(if narrow { 8. } else { 9. }))
-                .font_weight(FontWeight(650.))
-                .text_color(pal.muted)
-                .child(short_weekday(d).to_uppercase())
-        }));
-        let weeks = (0..6).map(|week| {
-            div().flex().children(days[week * 7..week * 7 + 7].iter().map(|&day| {
+        let cells: Vec<ui::DayCell> = days
+            .iter()
+            .map(|&day| {
                 let key = date_key(day);
                 let notes = self.index.get(&key).map_or(0, Vec::len);
-                let outside = !self.month.contains(day);
-                let is_today = day == self.today;
-                let selected = Some(day) == self.active_day;
-                let hovered = self.hovered == Some(day) && daily_enabled && !pending;
-                let color = if (selected || is_today) && (hovered || selected || is_today) {
-                    pal.tool_active_text
-                } else if hovered {
-                    pal.tool_hover_text
-                } else if outside {
-                    pal.muted
-                } else {
-                    pal.text
-                };
-                let background = if hovered { Some(pal.tool_hover) } else if selected { Some(pal.tool_active) } else { None };
-                let focused = grid_focused && self.keyboard && day == tab_stop;
-                let disabled = pending || !daily_enabled;
-                let title: SharedString = if notes > 0 { self.index[&key].join("\n").into() } else { format!("Create {key}").into() };
-                let _ = long_label(day);
-                div().flex_1().p(px(1.)).child(
-                    div()
-                        .id(SharedString::from(format!("calendar-day-{key}")))
-                        .relative()
-                        .w_full()
-                        .h(px(35.))
-                        .pt(px(4.))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .rounded(px(5.))
-                        .text_size(px(12.))
-                        .line_height(px(18.))
-                        .text_color(color)
-                        .when(is_today, |d| d.font_weight(FontWeight::BOLD))
-                        .when_some(background, |d, bg| d.bg(bg))
-                        .when(selected, |d| d.border_1().border_color(pal.accent))
-                        .when(disabled, |d| d.opacity(0.5))
-                        .when(!disabled, |d| d.cursor_pointer())
-                        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(w, cx))
-                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                            let next = if *hovered { Some(day) } else if this.hovered == Some(day) { None } else { this.hovered };
-                            if next != this.hovered {
-                                this.hovered = next;
-                                cx.notify();
-                            }
-                        }))
-                        .when(!disabled, |d| {
-                            d.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                if let ClickEvent::Mouse(mouse) = event
-                                    && mouse.down.button == MouseButton::Right
-                                {
-                                    return;
-                                }
-                                this.keyboard = false;
-                                this.choose(day, LinkOptions::from_modifiers(event.modifiers()), window, cx);
-                            }))
-                        })
-                        // A selected day's border is inset (`box-shadow: inset`): the
-                        // number stays put.
-                        .when(selected, |d| d.pt(px(3.)))
-                        .child(note_model::calendar::parts(day).2.to_string())
-                        .child(div().h(px(7.)).flex().items_center().justify_center().when(self.settings.dots && notes > 0, |d| d.child(div().size(px(3.)).rounded_full().bg(color))))
-                        .when(focused, |d| d.child(super::ring(pal.accent, 1., 5.))),
-                )
-            }))
-        });
+                ui::DayCell {
+                    key: key.clone().into(),
+                    label: note_model::calendar::parts(day).2.to_string().into(),
+                    outside: !self.month.contains(day),
+                    today: day == self.today,
+                    selected: Some(day) == self.active_day,
+                    focused: grid_focused && self.keyboard && day == tab_stop,
+                    marker: self.settings.dots && notes > 0,
+                    disabled: pending || !daily_enabled,
+                    dim: false,
+                    tooltip: Some(if notes > 0 { self.index[&key].join("\n").into() } else { format!("Create {key}").into() }),
+                }
+            })
+            .collect();
+        let chosen_days = days.clone();
+        let grid = ui::MonthGrid::new("calendar-days")
+            .weekdays(days[..7].iter().map(|&d| short_weekday(d).to_uppercase()))
+            .days(cells)
+            .cell_height(px(if narrow { 30. } else { 35. }))
+            .on_choose(cx.listener(move |this, index: &usize, window, cx| {
+                this.keyboard = false;
+                let modifiers = window.modifiers();
+                this.choose(chosen_days[*index], LinkOptions::from_modifiers(modifiers), window, cx);
+            }));
         let periods: Vec<AnyElement> = PeriodKind::ALL
             .iter()
             .filter(|kind| self.periods.get(**kind).enabled)
@@ -548,16 +417,11 @@ impl Render for CalendarPane {
                     PeriodKind::Quarterly => "Quarterly",
                     PeriodKind::Yearly => "Yearly",
                 };
-                div()
-                    .id(SharedString::from(format!("calendar-period-{label}")))
-                    .px(px(7.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .text_size(px(11.))
-                    .line_height(relative(1.5))
-                    .when(pending, |d| d.opacity(0.5))
-                    .when(!pending, |d| d.cursor_pointer().hover(|s| s.bg(pal.hover).text_color(pal.hover_text)))
-                    .child(label)
+                ui::Button::new(SharedString::from(format!("calendar-period-{label}")))
+                    .label(label)
+                    .ghost()
+                    .xsmall()
+                    .disabled(pending)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if crate::launcher::busy(cx) {
                             return;
@@ -576,11 +440,10 @@ impl Render for CalendarPane {
             .track_focus(&self.focus_handle)
             .size_full()
             .overflow_y_scroll()
-            .bg(pal.sidebar)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.5))
+            .bg(pal.surface_sunken)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
+            .text_style(ui::Type::Body)
             .py(px(18.))
             .px(px(14.))
             .child(canvas(
@@ -615,10 +478,9 @@ impl Render for CalendarPane {
                     .max_w(px(340.))
                     .mx_auto()
                     .child(header)
-                    .child(weekdays)
-                    .children(weeks)
-                    .child(div().flex().flex_wrap().gap(px(5.)).px(px(6.)).py(px(12.)).border_t_1().border_color(pal.border).children(periods))
-                    .children(self.error.clone().map(|e| div().text_size(px(13.)).text_color(pal.warning).child(e))),
+                    .child(grid)
+                    .child(div().flex().flex_wrap().gap(px(4.)).mt(px(10.)).pt(px(10.)).border_t_1().border_color(pal.border).children(periods))
+                    .children(self.error.clone().map(|e| ui::Callout::new(e).tone(ui::Tone::Warning).mt(px(10.)))),
             )
     }
 }

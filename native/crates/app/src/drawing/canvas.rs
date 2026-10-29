@@ -616,8 +616,8 @@ impl DrawingCanvas {
             self.after(cx);
         }
         let (surface, accent) = {
-            let colors = crate::appearance::colors(cx);
-            (colors[note_model::palette::Var::NoteSurface], colors[note_model::palette::Var::Accent])
+            let colors = ::ui::colors(cx);
+            (colors.document, colors.accent)
         };
         window.paint_quad(fill(bounds, surface));
         if self.editor.wants_edge_scroll() && self.editor.edge_scroll_step() {

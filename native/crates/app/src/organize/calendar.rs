@@ -18,8 +18,7 @@ use super::pane::{Notice, Undo, patch};
 use super::quick_add::QuickAddDefaults;
 use super::service::{Organize, Revisions};
 use super::tasks::{DraggedTask, drag_chip};
-use super::ui::{self, Pal, Schedule, UI_FONT};
-use crate::icons;
+use super::ui::{TaskColors as _, self, Schedule};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::calendar::{date_key, parse_day};
@@ -89,6 +88,8 @@ pub enum CalendarEvent {
     OpenNote { path: String, offset: usize },
     ToggleNav,
     Replan(Point<Pixels>),
+    /// Ask chat: the days shown (from, to) and their label.
+    AskChat { from: String, to: String, label: String },
 }
 
 impl EventEmitter<CalendarEvent> for CalendarView {}
@@ -190,6 +191,8 @@ pub struct CalendarView {
     gesture: Option<Gesture>,
     external: Option<Point2>,
     menu: Option<Menu>,
+    /// The Tasks pane's Re-plan menu is open, so Re-plan shows as open.
+    pub replan_open: bool,
     list: Option<OpenList>,
     columns: Rc<Cell<Bounds<Pixels>>>,
     all_day: Rc<Cell<Bounds<Pixels>>>,
@@ -232,6 +235,7 @@ impl CalendarView {
             gesture: None,
             external: None,
             menu: None,
+            replan_open: false,
             list: None,
             columns: Rc::default(),
             all_day: Rc::default(),
@@ -278,6 +282,29 @@ impl CalendarView {
 
     fn days(&self) -> Vec<String> {
         self.days_in(false)
+    }
+
+    /// Ask chat's range (`askChat` in TasksPane.tsx): the days on screen
+    /// (a month: its own days, not the grid's) and how to name them.
+    fn chat_range(&self, cx: &App) -> (String, String, String) {
+        let anchor = self.anchor.clone();
+        match self.mode {
+            CalendarMode::Day => (anchor.clone(), anchor.clone(), long_day(&anchor)),
+            CalendarMode::Three => {
+                let to = add_days(&anchor, 2);
+                let label = format!("{} – {}", long_day(&anchor), long_day(&to));
+                (anchor, to, label)
+            }
+            CalendarMode::Week => {
+                let start = week_start(&anchor, Self::monday(cx));
+                (start.clone(), add_days(&start, 6), format!("week of {}", long_day(&start)))
+            }
+            CalendarMode::Month => {
+                let first = format!("{}-01", &anchor[..7.min(anchor.len())]);
+                let next = format!("{}-01", &add_days(&first, 32)[..7]);
+                (first.clone(), add_days(&next, -1), month_year(&first))
+            }
+        }
     }
 
     fn hour(&self, days: usize) -> f32 {
@@ -595,6 +622,12 @@ impl CalendarView {
         (self.mode, self.anchor.clone())
     }
 
+    /// Ask chat: these days, as a Tasks chip in the current chat.
+    pub fn ask_chat(&mut self, cx: &mut Context<Self>) {
+        let (from, to, label) = self.chat_range(cx);
+        cx.emit(CalendarEvent::AskChat { from, to, label });
+    }
+
     pub fn place_for_test(&mut self, title: &str, day: &str, time: Option<&str>, cx: &mut Context<Self>) {
         let days = vec![day.to_owned()];
         let found = self.by_day(&days, cx).remove(day).unwrap_or_default().into_iter().find(|o| display_title(&o.task.title) == title);
@@ -712,19 +745,19 @@ fn block(item: &Occurrence, resize: Option<(&str, i64)>) -> (i64, i64) {
 }
 
 impl CalendarView {
-    fn checkbox(&self, item: &Occurrence, size: f32, pal: Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A press on the box doesn't start dragging its block.
+    fn checkbox(&self, item: &Occurrence, size: f32, pal: ::ui::Colors, cx: &mut Context<Self>) -> Div {
         let occurrence = item.clone();
         let label = format!("{} {}{}", if item.done { "Reopen" } else { "Complete" }, display_title(&item.task.title), if item.recurring { format!(", {}", long_day(&item.day)) } else { String::new() });
-        ui::checkbox(SharedString::from(format!("cal-check-{}", item.key)), item.done, item.task.priority, size, pal)
-            .when(item.skipped, |d| d.opacity(0.5))
-            .tooltip(ui::tip(label))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                if !occurrence.skipped {
+        div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
+            ui::checkbox(SharedString::from(format!("cal-check-{}", item.key)), item.done, item.task.priority, size, pal)
+                .disabled(item.skipped)
+                .tooltip(label)
+                .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                    cx.stop_propagation();
                     this.toggle(&occurrence, cx);
-                }
-            }))
+                })),
+        )
     }
 
     fn open_menu(&mut self, at: Point<Pixels>, day: String, occurrence: Option<Occurrence>, cx: &mut Context<Self>) {
@@ -733,32 +766,31 @@ impl CalendarView {
         cx.notify();
     }
 
-    fn open_list(&mut self, key: String, at: Point<Pixels>, heading: String, entries: Vec<Entry>, day: String, skipped: bool, cx: &mut Context<Self>) {
+    /// A "N more" list, at the click; the click that closed it leaves it
+    /// closed (`ui::press`).
+    fn open_list(&mut self, key: String, event: &ClickEvent, heading: String, entries: Vec<Entry>, day: String, skipped: bool, cx: &mut Context<Self>) {
+        if ::ui::press::reopens_click(&format!("cal-list:{key}"), event) {
+            return;
+        }
+        let at = event.position();
         self.list = Some(OpenList { key, at, heading, entries, day, skipped });
         self.menu = None;
         cx.notify();
     }
 
-    fn render_header(&mut self, days: &[String], pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&mut self, days: &[String], pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let tray = self.tray_open(cx);
         let today = clock::today();
         let replan = self.mode == CalendarMode::Day && self.anchor == today;
         let replan_bounds = self.replan.clone();
-        let modes = CalendarMode::ALL.into_iter().map(|mode| {
-            let active = mode == self.mode;
-            div()
-                .id(SharedString::from(format!("cal-mode-{}", mode.id())))
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .text_color(if active { pal.tool_active_text } else { pal.muted })
-                .when(active, |d| d.bg(pal.tool_active).font_weight(FontWeight::SEMIBOLD))
-                .when(!active, |d| d.hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .child(mode.label())
-                .on_click(cx.listener(move |this, _, _, cx| this.patch(patch("mode", Value::String(mode.id().into())), cx)))
-        });
+        let modes = ::ui::Segmented::new("cal-mode")
+            .segments(CalendarMode::ALL.map(|mode| mode.label()))
+            .selected(CalendarMode::ALL.iter().position(|mode| *mode == self.mode).unwrap_or(0))
+            .small()
+            .on_change(cx.listener(|this, index: &usize, _, cx| {
+                let mode = CalendarMode::ALL[*index];
+                this.patch(patch("mode", Value::String(mode.id().into())), cx)
+            }));
         div()
             .flex()
             .items_center()
@@ -768,38 +800,47 @@ impl CalendarView {
             .py(px(10.))
             .border_b_1()
             .border_color(pal.border)
-            .child(ui::icon_button("cal-nav", "panel-left", 30., 16., pal).tooltip(ui::tip("Show sidebar")).on_click(cx.listener(|_, _, _, cx| cx.emit(CalendarEvent::ToggleNav))))
+            .child(::ui::Button::new("cal-nav").icon("panel-left").quiet().tooltip("Show sidebar").on_click(cx.listener(|_, _, _, cx| cx.emit(CalendarEvent::ToggleNav))))
             .child(
-                ui::icon_button("cal-tray", "list-todo", 30., 16., pal)
-                    .when(tray, |d| d.bg(pal.hover))
-                    .tooltip(ui::tip("Unscheduled tasks"))
+                ::ui::Button::new("cal-tray").icon("list-todo").quiet()
+                    .selected(tray)
+                    .tooltip("Unscheduled tasks")
                     .on_click(cx.listener(move |this, _, _, cx| this.patch(patch("tray", Value::Bool(!tray)), cx))),
             )
-            .child(ui::button("cal-today", pal).px(px(12.)).py(px(5.)).mx(px(4.)).border_1().border_color(pal.control_border).child("Today").on_click(cx.listener(|this, _, _, cx| this.patch(patch("anchor", Value::String(clock::today())), cx))))
-            .child(ui::icon_button("cal-previous", "chevron-left", 30., 16., pal).tooltip(ui::tip("Previous")).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
-            .child(ui::icon_button("cal-next", "chevron-right", 30., 16., pal).tooltip(ui::tip("Next")).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
+            .child(::ui::Button::new("cal-today").label("Today").outline().mx(px(4.)).on_click(cx.listener(|this, _, _, cx| this.patch(patch("anchor", Value::String(clock::today())), cx))))
+            .child(::ui::Button::new("cal-previous").icon("chevron-left").quiet().tooltip("Previous").on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
+            .child(::ui::Button::new("cal-next").icon("chevron-right").quiet().tooltip("Next").on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
             .child(div().ml(px(6.)).whitespace_nowrap().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(self.title(days)))
             .child(div().flex_1())
             .when(replan, |d| {
                 d.child(
-                    ui::button("cal-replan", pal)
-                        .relative()
-                        .px(px(8.))
-                        .py(px(5.))
-                        .gap(px(6.))
-                        .text_size(px(12.))
-                        .text_color(pal.muted)
-                        .child(ui::measure(replan_bounds))
-                        .child(icons::icon("wand-sparkles", 15., pal.muted))
-                        .child("Re-plan")
-                        .tooltip(ui::tip("Re-plan the rest of the day"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let b = this.replan.get();
-                            cx.emit(CalendarEvent::Replan(point(b.right() - px(260.), b.bottom() + px(4.))));
-                        })),
+                    div().relative().child(::ui::measure(replan_bounds)).child(
+                        ::ui::Button::new("cal-replan")
+                            .label("Re-plan")
+                            .icon("wand-sparkles")
+                            .ghost()
+                            .open(self.replan_open)
+                            .tooltip("Re-plan the rest of the day")
+                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                // The Tasks pane's Re-plan menu (`tasks`).
+                                if ::ui::press::reopens_click("tasks-replan", event) {
+                                    return;
+                                }
+                                let b = this.replan.get();
+                                cx.emit(CalendarEvent::Replan(point(b.right() - px(260.), b.bottom() + px(4.))));
+                            })),
+                    ),
                 )
             })
-            .child(div().flex().p(px(2.)).gap(px(2.)).border_1().border_color(pal.control_border).rounded(px(8.)).children(modes))
+            .child(
+                ::ui::Button::new("cal-ask-chat")
+                    .label("Ask chat")
+                    .icon("message-square-plus")
+                    .ghost()
+                    .tooltip("Open chat with these days' tasks attached, and a guide to changing them")
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))),
+            )
+            .child(modes)
             .into_any_element()
     }
 
@@ -811,7 +852,7 @@ impl CalendarView {
         })
     }
 
-    fn render_tray(&mut self, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tray(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let organize = self.organize.clone();
         let (index, ledger) = organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
         let today = clock::today();
@@ -838,13 +879,13 @@ impl CalendarView {
                         .p(px(6.))
                         .rounded(px(6.))
                         .cursor_grab()
-                        .hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_text))
-                        .child(ui::checkbox(SharedString::from(format!("tray-check-{}", task.key())), false, task.priority, 18., pal).on_click(cx.listener(move |this, _, _, cx| {
+                        .hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground))
+                        .child(ui::checkbox(SharedString::from(format!("tray-check-{}", task.key())), false, task.priority, 18., pal).on_change(cx.listener(move |this, _: &bool, _, cx| {
                             cx.stop_propagation();
                             let occurrence = current_occurrence(&complete, ledger.as_ref(), &clock::today());
                             this.toggle(&occurrence, cx);
                         })))
-                        .child(div().min_w_0().flex().flex_col().gap(px(2.)).child(div().line_height(px(18.)).child(ui::task_text(SharedString::from(format!("tray-title-{}", task.key())), &title, pal, None))).child(div().text_size(px(11.)).text_color(pal.muted).child(small)))
+                        .child(div().min_w_0().flex().flex_col().gap(px(2.)).child(div().line_height(px(18.)).child(ui::task_text(SharedString::from(format!("tray-title-{}", task.key())), &title, pal, None))).child(div().text_size(px(11.)).text_color(pal.muted_foreground).child(small)))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(CalendarEvent::Open(open.clone()))))
                         .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx))
                         .into_any_element()
@@ -862,22 +903,22 @@ impl CalendarView {
                         .mb(px(4.))
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if overdue { pal.danger } else { pal.muted })
+                        .text_color(if overdue { pal.danger } else { pal.muted_foreground })
                         .child(title)
                         .when(count > 0, |d| d.child(div().font_weight(FontWeight::NORMAL).child(count.to_string()))),
                 )
-                .when(count == 0 && empty.is_some(), |d| d.child(div().py(px(8.)).px(px(32.)).text_size(px(12.)).text_color(pal.muted).child(empty.unwrap_or_default())))
+                .when(count == 0 && empty.is_some(), |d| d.child(div().py(px(8.)).px(px(32.)).text_size(px(12.)).text_color(pal.muted_foreground).child(empty.unwrap_or_default())))
                 .children(rows)
         };
         let ready = index.ready;
-        let mut tray = div().id("cal-tray-list").w(px(220.)).flex_none().h_full().overflow_y_scroll().bg(pal.sidebar).border_r_1().border_color(pal.border).pt(px(8.)).px(px(8.)).pb(px(24.));
+        let mut tray = div().id("cal-tray-list").w(px(220.)).flex_none().h_full().overflow_y_scroll().bg(pal.surface_sunken).border_r_1().border_color(pal.border).pt(px(8.)).px(px(8.)).pb(px(24.));
         if !overdue.is_empty() {
             tray = tray.child(group(self, "Overdue", true, overdue, None, cx));
         }
         tray.child(group(self, "No date", false, undated, Some(if ready { "Tasks without a date appear here. Drag one onto the calendar to schedule it." } else { "Loading tasks…" }), cx)).into_any_element()
     }
 
-    fn render_chip(&mut self, item: &Occurrence, month: bool, pal: Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_chip(&mut self, item: &Occurrence, month: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         let color = pal.priority(item.task.priority);
         let event = if item.task.priority == 4 { pal.accent } else { color };
         let moving = matches!(&self.gesture, Some(Gesture::Move { occurrence, moved: true, .. }) if occurrence.key == item.key);
@@ -894,14 +935,14 @@ impl CalendarView {
             .rounded(px(5.))
             .text_size(px(12.))
             .line_height(px(16.))
-            .bg(ui::mix(event, 0.22, pal.note_surface))
-            .text_color(pal.text)
+            .bg(::ui::mix(pal.document, event, 0.22))
+            .text_color(pal.foreground)
             .cursor_grab()
-            .hover(move |s| s.bg(ui::mix(event, 0.30, pal.note_surface)))
+            .hover(move |s| s.bg(::ui::mix(pal.document, event, 0.30)))
             .when(item.done || moving, |d| d.opacity(if moving { 0.35 } else { 0.55 }))
-            .when(item.skipped, |d| d.opacity(0.4).bg(gpui_kit::transparent_black()).border_1().border_dashed().border_color(ui::mix(event, 0.55, pal.note_surface)))
+            .when(item.skipped, |d| d.opacity(0.4).bg(gpui_kit::transparent_black()).border_1().border_dashed().border_color(::ui::mix(pal.document, event, 0.55)))
             .child(self.checkbox(item, 14., pal, cx))
-            .when(month && item.time.is_some(), |d| d.child(div().text_size(px(11.)).text_color(pal.muted).whitespace_nowrap().child(compact_time(item.time.as_deref().unwrap_or("")))))
+            .when(month && item.time.is_some(), |d| d.child(div().text_size(px(11.)).text_color(pal.muted_foreground).whitespace_nowrap().child(compact_time(item.time.as_deref().unwrap_or("")))))
             .child(div().flex_1().min_w_0().truncate().when(item.done || item.skipped, |d| d.line_through()).child(ui::task_text(SharedString::from(format!("chip-title-{}", item.key)), &display_title(&item.task.title), pal, None)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -916,7 +957,7 @@ impl CalendarView {
             })
     }
 
-    fn list_rows(&mut self, entries: &[Entry], day: &str, pal: Pal, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn list_rows(&mut self, entries: &[Entry], day: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut sorted = entries.to_vec();
         sorted.sort_by(|a, b| a.time().unwrap_or_default().cmp(&b.time().unwrap_or_default()));
         sorted
@@ -928,7 +969,7 @@ impl CalendarView {
                 let key = entry.key().to_owned();
                 let check: AnyElement = match &entry {
                     Entry::Task(o) => self.checkbox(o, 16., pal, cx).into_any_element(),
-                    Entry::Reminder(_) => icons::icon("bell", 15., pal.accent).mx(px(1.)).into_any_element(),
+                    Entry::Reminder(_) => ::ui::Icon::new("bell").size_px(px(15.)).color(pal.accent).mx(px(1.)).into_any_element(),
                 };
                 let open = entry.clone();
                 let menu = entry.clone();
@@ -955,8 +996,8 @@ impl CalendarView {
                             .px(px(4.))
                             .py(px(5.))
                             .cursor_pointer()
-                            .child(div().flex_none().min_w(px(64.)).text_size(px(12.)).text_color(pal.muted).child(time))
-                            .child(div().min_w_0().truncate().when(done, |d| d.line_through().text_color(pal.muted)).child(title))
+                            .child(div().flex_none().min_w(px(64.)).text_size(px(12.)).text_color(pal.muted_foreground).child(time))
+                            .child(div().min_w_0().truncate().when(done, |d| d.line_through().text_color(pal.muted_foreground)).child(title))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.list = None;
                                 match &open {
@@ -977,7 +1018,7 @@ impl CalendarView {
             .collect()
     }
 
-    fn render_list(&mut self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_list(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.list.clone()?;
         let weak = cx.entity().downgrade();
         let close = move |_: &mut Window, cx: &mut App| {
@@ -1015,14 +1056,14 @@ impl CalendarView {
                                 .px(px(4.))
                                 .py(px(5.))
                                 .cursor_pointer()
-                                .child(div().flex_none().min_w(px(64.)).text_size(px(12.)).text_color(pal.muted).child(o.time.as_deref().map_or("All day".to_owned(), time_label)))
-                                .child(div().min_w_0().truncate().line_through().text_color(pal.muted).child(display_title(&o.task.title)))
+                                .child(div().flex_none().min_w(px(64.)).text_size(px(12.)).text_color(pal.muted_foreground).child(o.time.as_deref().map_or("All day".to_owned(), time_label)))
+                                .child(div().min_w_0().truncate().line_through().text_color(pal.muted_foreground).child(display_title(&o.task.title)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.list = None;
                                     cx.emit(CalendarEvent::Open(open.clone()));
                                 })),
                         )
-                        .child(ui::button(SharedString::from(format!("skipped-restore-{}", o.key)), pal).flex_none().gap(px(4.)).px(px(8.)).py(px(3.)).mr(px(8.)).text_size(px(12.)).bg(pal.hover).child(icons::icon("undo-2", 12., pal.text)).child("Restore").on_click(cx.listener(move |this, _, _, cx| this.skip(&restore, false, cx))))
+                        .child(::ui::Button::new(SharedString::from(format!("skipped-restore-{}", o.key))).label("Restore").icon("undo-2").secondary().xsmall().flex_none().mr(px(8.)).on_click(cx.listener(move |this, _, _, cx| this.skip(&restore, false, cx))))
                         .into_any_element()
                 })
                 .collect()
@@ -1033,46 +1074,26 @@ impl CalendarView {
         let day = list.day.clone();
         let footer: Option<AnyElement> = if list.skipped {
             Some(
-                ui::button("list-reset", pal)
-                    .w_full()
-                    .py(px(8.))
-                    .rounded(px(0.))
-                    .border_t_1()
-                    .border_color(pal.border)
-                    .text_color(pal.accent)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Reset {} to routine", day_label(&day, &today)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                div().p(px(4.)).border_t_1().border_color(pal.border).child(::ui::Button::new("list-reset").label(format!("Reset {} to routine", day_label(&day, &today))).ghost().small().w_full().on_click(cx.listener(move |this, _, _, cx| {
                         this.list = None;
                         this.reset_day(&day, cx);
-                    }))
+                    })))
                     .into_any_element(),
             )
         } else if self.mode != CalendarMode::Day {
             Some(
-                ui::button("list-day", pal)
-                    .w_full()
-                    .py(px(8.))
-                    .rounded(px(0.))
-                    .border_t_1()
-                    .border_color(pal.border)
-                    .text_color(pal.accent)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Open in day view")
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                div().p(px(4.)).border_t_1().border_color(pal.border).child(::ui::Button::new("list-day").label("Open in day view").ghost().small().w_full().on_click(cx.listener(move |this, _, _, cx| {
                         this.list = None;
                         let mut state = patch("mode", Value::String("day".into()));
                         state.insert("anchor".into(), Value::String(day.clone()));
                         this.patch(state, cx);
-                    }))
+                    })))
                     .into_any_element(),
             )
         } else {
             None
         };
-        let surface = ui::popover(pal)
+        let surface = ::ui::Panel::popover()
             .w(px(340.))
             .max_h(px(520.))
             .overflow_hidden()
@@ -1089,14 +1110,14 @@ impl CalendarView {
                     .border_b_1()
                     .border_color(pal.border)
                     .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(list.heading.clone()))
-                    .child(div().text_size(px(12.)).text_color(pal.muted).child(if list.skipped { count.to_string() } else { format!("{count} items") })),
+                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(if list.skipped { count.to_string() } else { format!("{count} items") })),
             )
             .child(div().id("list-rows").flex_1().min_h_0().overflow_y_scroll().p(px(4.)).children(rows))
             .children(footer);
-        Some(ui::anchored_popover(list.at, surface, close).into_any_element())
+        Some(::ui::popover_at(format!("cal-list:{}", list.key), list.at, surface, close).into_any_element())
     }
 
-    fn render_menu(&mut self, pal: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_menu(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.clone()?;
         let weak = cx.entity().downgrade();
         let close = move |_: &mut Window, cx: &mut App| {
@@ -1107,28 +1128,28 @@ impl CalendarView {
         };
         let today = clock::today();
         let changed = self.changed_days(cx).contains(&menu.day);
-        let mut surface = ui::popover(pal).min_w(px(180.)).p(px(4.)).text_size(px(12.5));
+        let mut surface = ::ui::Panel::popover().min_w(px(180.)).p(px(4.)).text_size(px(12.5));
         if let Some(o) = &menu.occurrence {
             let (open, toggle, skip, restore) = (o.task.reference(), o.clone(), o.clone(), o.clone());
-            surface = surface.child(ui::menu_row("menu-open", None, "Open task", pal).on_click(cx.listener(move |this, _, _, cx| {
+            surface = surface.child(::ui::MenuRow::new("menu-open", "Open task").on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = None;
                 cx.emit(CalendarEvent::Open(open.clone()));
             })));
             if !o.skipped {
                 let label = format!("{}{}", if o.done { "Mark not done" } else { "Complete" }, if o.recurring { " this day" } else { "" });
-                surface = surface.child(ui::menu_row("menu-toggle", None, label, pal).on_click(cx.listener(move |this, _, _, cx| {
+                surface = surface.child(::ui::MenuRow::new("menu-toggle", label).on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = None;
                     this.toggle(&toggle, cx);
                 })));
             }
             if o.recurring {
                 let skipped = o.skipped;
-                surface = surface.child(ui::menu_row("menu-skip", Some(if skipped { "undo-2" } else { "circle-slash" }), if skipped { "Restore this day" } else { "Skip this day" }, pal).on_click(cx.listener(move |this, _, _, cx| {
+                surface = surface.child(::ui::MenuRow::new("menu-skip", if skipped { "Restore this day" } else { "Skip this day" }).icon(if skipped { "undo-2" } else { "circle-slash" }).on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = None;
                     this.skip(&skip, !skipped, cx);
                 })));
                 if o.changed {
-                    surface = surface.child(ui::menu_row("menu-restore", Some("undo-2"), "Back to its routine time", pal).on_click(cx.listener(move |this, _, _, cx| {
+                    surface = surface.child(::ui::MenuRow::new("menu-restore", "Back to its routine time").icon("undo-2").on_click(cx.listener(move |this, _, _, cx| {
                         this.menu = None;
                         this.restore(&restore, cx);
                     })));
@@ -1138,18 +1159,19 @@ impl CalendarView {
         }
         let (reset_day, add_day) = (menu.day.clone(), menu.day.clone());
         surface = surface
-            .child(ui::menu_row("menu-reset", Some("undo-2"), format!("Reset {} to routine", day_label(&menu.day, &today)), pal).when(!changed, |d| d.opacity(0.5)).on_click(cx.listener(move |this, _, _, cx| {
+            .child(::ui::MenuRow::new("menu-reset", format!("Reset {} to routine", day_label(&menu.day, &today))).icon("undo-2").when(!changed, |d| d.opacity(0.5)).on_click(cx.listener(move |this, _, _, cx| {
                 if changed {
                     this.menu = None;
                     this.reset_day(&reset_day, cx);
                 }
             })))
-            .child(ui::menu_row("menu-add", None, format!("Add task on {}", day_label(&menu.day, &today)), pal).on_click(cx.listener(move |this, _, _, cx| {
+            .child(::ui::MenuRow::new("menu-add", format!("Add task on {}", day_label(&menu.day, &today))).on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = None;
                 let inbox = this.organize.read(cx).index.inbox.clone();
                 cx.emit(CalendarEvent::Add(QuickAddDefaults { project: inbox, schedule: Schedule { date: Some(add_day.clone()), ..Schedule::default() }, ..QuickAddDefaults::default() }));
             })));
-        Some(ui::anchored_popover(menu.at, surface, close).into_any_element())
+        // A right-click menu: a right-click elsewhere opens it there.
+        Some(::ui::popover_at("cal-menu", menu.at, surface, close).into_any_element())
     }
 
     fn changed_days(&mut self, cx: &mut Context<Self>) -> HashSet<String> {
@@ -1157,12 +1179,12 @@ impl CalendarView {
         self.by_day(&days, cx).values().flatten().filter(|o| o.skipped || o.changed).flat_map(|o| [o.day.clone(), o.date.clone()]).collect()
     }
 
-    fn render_month(&mut self, days: &[String], pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_month(&mut self, days: &[String], pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let by_day = self.by_day(days, cx);
         let reminders = self.reminders_by_day(days, cx);
         let today = clock::today();
         let month = self.anchor[..7].to_owned();
-        let head = div().flex().border_b_1().border_color(pal.border).children(days[..7].iter().map(|day| div().flex_1().px(px(8.)).py(px(6.)).text_size(px(11.)).text_color(pal.muted).child(short_weekday(day).to_uppercase())));
+        let head = div().flex().border_b_1().border_color(pal.border).children(days[..7].iter().map(|day| div().flex_1().px(px(8.)).py(px(6.)).text_size(px(11.)).text_color(pal.muted_foreground).child(short_weekday(day).to_uppercase())));
         let external = self.external.clone();
         let weeks = (0..6).map(|week| {
             div().flex_1().min_h_0().flex().children(days[week * 7..week * 7 + 7].iter().map(|day| {
@@ -1202,11 +1224,11 @@ impl CalendarView {
                             .rounded(px(5.))
                             .text_size(px(12.))
                             .line_height(px(16.))
-                            .bg(ui::mix(pal.accent, 0.22, pal.note_surface))
+                            .bg(::ui::mix(pal.document, pal.accent, 0.22))
                             .cursor_pointer()
                             .when(r.done, |d| d.opacity(0.55))
-                            .child(icons::icon("bell", 13., pal.accent))
-                            .child(div().text_size(px(11.)).text_color(pal.muted).child(compact_time(&r.reminder.time)))
+                            .child(::ui::Icon::new("bell").size_px(px(13.)).color(pal.accent))
+                            .child(div().text_size(px(11.)).text_color(pal.muted_foreground).child(compact_time(&r.reminder.time)))
                             .child(div().flex_1().min_w_0().truncate().child(if r.reminder.text.is_empty() { "Reminder".to_owned() } else { r.reminder.text.clone() }))
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(CalendarEvent::OpenNote { path: path.clone(), offset })))
                             .into_any_element()
@@ -1215,15 +1237,13 @@ impl CalendarView {
                 let more: Option<AnyElement> = (total > 4).then(|| {
                     let entries: Vec<Entry> = items.iter().cloned().map(Entry::Task).chain(day_reminders.iter().cloned().map(Entry::Reminder)).collect();
                     let day = day.clone();
-                    ui::button(SharedString::from(format!("month-more-{day}")), pal)
+                    ::ui::Button::new(SharedString::from(format!("month-more-{day}")))
+                        .label(format!("{} more", total - 4))
+                        .quiet()
+                        .xsmall()
                         .self_start()
-                        .px(px(6.))
-                        .py(px(1.))
-                        .text_size(px(11.))
-                        .text_color(pal.muted)
-                        .child(format!("{} more", total - 4))
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                            this.open_list(format!("month:{day}"), event.position(), long_day(&day), entries.clone(), day.clone(), false, cx);
+                            this.open_list(format!("month:{day}"), event, long_day(&day), entries.clone(), day.clone(), false, cx);
                         }))
                         .into_any_element()
                 });
@@ -1245,8 +1265,8 @@ impl CalendarView {
                     .border_b_1()
                     .border_color(pal.border)
                     .overflow_hidden()
-                    .when(!inside, |d| d.bg(ui::fade(pal.sidebar, 0.6)))
-                    .when(target, |d| d.bg(pal.drop_fill))
+                    .when(!inside, |d| d.bg(pal.surface_sunken.opacity(0.6)))
+                    .when(target, |d| d.bg(pal.drop_target))
                     .child(
                         div()
                             .id(SharedString::from(format!("month-date-{day}")))
@@ -1258,10 +1278,10 @@ impl CalendarView {
                             .rounded_full()
                             .text_size(px(12.))
                             .cursor_pointer()
-                            .text_color(if is_today { pal.sidebar } else if inside { pal.text } else { pal.muted })
+                            .text_color(if is_today { pal.surface_sunken } else if inside { pal.foreground } else { pal.muted_foreground })
                             .when(is_today, |d| d.bg(pal.danger).font_weight(FontWeight::BOLD))
                             .when(!is_today, |d| d.hover(move |s| s.bg(pal.hover)))
-                            .tooltip(ui::tip(format!("Open {} in day view", day_label(day, &today))))
+                            .tooltip(::ui::tip(format!("Open {} in day view", day_label(day, &today))))
                             .child(parse_day(day).map(|d| note_model::calendar::parts(d).2.to_string()).unwrap_or_default())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut state = patch("mode", Value::String("day".into()));
@@ -1295,7 +1315,7 @@ impl CalendarView {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn render_week(&mut self, days: &[String], pal: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_week(&mut self, days: &[String], pal: ::ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let n = days.len();
         let hour = self.hour(n);
         let by_day = self.by_day(days, cx);
@@ -1347,10 +1367,10 @@ impl CalendarView {
                         .items_center()
                         .py(px(6.))
                         .cursor_pointer()
-                        .text_color(pal.muted)
+                        .text_color(pal.muted_foreground)
                         .hover(move |s| s.bg(pal.hover))
-                        .tooltip(ui::tip(if replanned { "Re-planned · right-click to reset to routine".to_owned() } else { format!("{}, day view", full_day(day)) }))
-                        .child(div().text_size(px(11.)).text_color(if is_today { pal.danger } else { pal.muted }).child(short_weekday(day).to_uppercase()))
+                        .tooltip(::ui::tip(if replanned { "Re-planned · right-click to reset to routine".to_owned() } else { format!("{}, day view", full_day(day)) }))
+                        .child(div().text_size(px(11.)).text_color(if is_today { pal.danger } else { pal.muted_foreground }).child(short_weekday(day).to_uppercase()))
                         .child(
                             div()
                                 .size(px(if narrow { 26. } else { 32. }))
@@ -1359,9 +1379,9 @@ impl CalendarView {
                                 .justify_center()
                                 .rounded_full()
                                 .text_size(px(if narrow { 14. } else { 18. }))
-                                .text_color(if is_today { pal.sidebar } else { pal.text })
+                                .text_color(if is_today { pal.surface_sunken } else { pal.foreground })
                                 .when(is_today, |d| d.bg(pal.danger).font_weight(FontWeight::BOLD))
-                                .when(replanned && !is_today, |d| d.border(px(1.5)).border_color(ui::fade(pal.accent, 0.7)))
+                                .when(replanned && !is_today, |d| d.border(px(1.5)).border_color(pal.accent.opacity(0.7)))
                                 .child(parse_day(day).map(|d| note_model::calendar::parts(d).2.to_string()).unwrap_or_default()),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1383,20 +1403,16 @@ impl CalendarView {
             let day = day.to_owned();
             let count = skipped.len();
             Some(
-                ui::button(SharedString::from(format!("skipped-{day}")), pal)
+                ::ui::Button::new(SharedString::from(format!("skipped-{day}")))
+                    .label(format!("{count} skipped"))
+                    .icon("circle-slash")
+                    .quiet()
+                    .xsmall()
                     .self_start()
-                    .gap(px(4.))
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(px(5.))
-                    .text_size(px(11.))
-                    .text_color(pal.muted)
-                    .tooltip(ui::tip(format!("Skipped on {}", long_day(&day))))
-                    .child(icons::icon("circle-slash", 11., pal.muted))
-                    .child(format!("{count} skipped"))
+                    .tooltip(format!("Skipped on {}", long_day(&day)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         let entries = skipped.iter().cloned().map(Entry::Task).collect();
-                        this.open_list(format!("skipped:{day}"), event.position(), format!("Skipped · {}", long_day(&day)), entries, day.clone(), true, cx);
+                        this.open_list(format!("skipped:{day}"), event, format!("Skipped · {}", long_day(&day)), entries, day.clone(), true, cx);
                     }))
                     .into_any_element(),
             )
@@ -1415,15 +1431,13 @@ impl CalendarView {
                         let entries: Vec<Entry> = items.iter().cloned().map(Entry::Task).collect();
                         let day = day.clone();
                         let hidden = items.len() - visible.len();
-                        ui::button(SharedString::from(format!("all-day-more-{day}")), pal)
+                        ::ui::Button::new(SharedString::from(format!("all-day-more-{day}")))
+                            .label(format!("{hidden} more"))
+                            .quiet()
+                            .xsmall()
                             .self_start()
-                            .px(px(6.))
-                            .py(px(1.))
-                            .text_size(px(11.))
-                            .text_color(pal.muted)
-                            .child(format!("{hidden} more"))
                             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                                this.open_list(format!("all-day:{day}"), event.position(), format!("{} · All day", long_day(&day)), entries.clone(), day.clone(), false, cx);
+                                this.open_list(format!("all-day:{day}"), event, format!("{} · All day", long_day(&day)), entries.clone(), day.clone(), false, cx);
                             }))
                             .into_any_element()
                     });
@@ -1441,7 +1455,7 @@ impl CalendarView {
                         .pb(px(4.))
                         .border_l_1()
                         .border_color(pal.border)
-                        .when(target, |d| d.bg(pal.drop_fill))
+                        .when(target, |d| d.bg(pal.drop_target))
                         .children(chips)
                         .children(more)
                         .children(skipped)
@@ -1461,8 +1475,8 @@ impl CalendarView {
                 .min_h(px(28.))
                 .border_b_1()
                 .border_color(pal.border)
-                .child(ui::measure(all_day_bounds))
-                .child(div().flex_none().w(px(gutter)).text_size(px(10.)).text_color(pal.muted).text_right().pt(px(6.)).pr(px(8.)).child("All day"))
+                .child(::ui::measure(all_day_bounds))
+                .child(div().flex_none().w(px(gutter)).text_size(px(10.)).text_color(pal.muted_foreground).text_right().pt(px(6.)).pr(px(8.)).child("All day"))
                 .children(cells)
                 .into_any_element()
         });
@@ -1473,8 +1487,8 @@ impl CalendarView {
             .flex_none()
             .w(px(gutter))
             .h(px(24. * hour))
-            .bg(pal.note_surface)
-            .children((1..24).map(|h| div().absolute().top(px(h as f32 * hour - 7.)).right(px(8.)).text_size(px(10.)).text_color(pal.muted).whitespace_nowrap().child(hour_label(h))));
+            .bg(pal.document)
+            .children((1..24).map(|h| div().absolute().top(px(h as f32 * hour - 7.)).right(px(8.)).text_size(px(10.)).text_color(pal.muted_foreground).whitespace_nowrap().child(hour_label(h))));
         let now = clock::minutes_now();
         let columns: Vec<AnyElement> = days
             .iter()
@@ -1542,15 +1556,15 @@ impl CalendarView {
                             .rounded(px(6.))
                             .text_size(px(12.))
                             .line_height(px(14.))
-                            .bg(ui::mix(pal.accent, 0.24, pal.note_surface))
+                            .bg(::ui::mix(pal.document, pal.accent, 0.24))
                             .border_1()
-                            .border_color(ui::mix(pal.accent, 0.55, pal.note_surface))
+                            .border_color(::ui::mix(pal.document, pal.accent, 0.55))
                             .when(r.done, |d| d.opacity(0.55))
                             .cursor_grab()
-                            .tooltip(ui::tip(label))
-                            .child(icons::icon("bell", 13., pal.accent))
+                            .tooltip(::ui::tip(label))
+                            .child(::ui::Icon::new("bell").size_px(px(13.)).color(pal.accent))
                             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).when(r.done, |d| d.line_through()).child(if r.reminder.text.is_empty() { "Reminder".to_owned() } else { r.reminder.text.clone() }))
-                            .when(r.reminder.recurrence.is_some(), |d| d.child(icons::icon("repeat", 11., pal.muted)))
+                            .when(r.reminder.recurrence.is_some(), |d| d.child(::ui::Icon::new("repeat").size_px(px(11.)).color(pal.muted_foreground)))
                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
                                 let start = minutes_of(&occurrence.reminder.time);
@@ -1574,7 +1588,7 @@ impl CalendarView {
                         .line_height(px(14.))
                         .border_1()
                         .border_color(pal.accent)
-                        .bg(if creating { ui::fade(pal.accent, 0.18) } else { ui::mix(pal.accent, 0.3, pal.note_surface) })
+                        .bg(if creating { pal.accent.opacity(0.18) } else { ::ui::mix(pal.document, pal.accent, 0.3) })
                         .when(!creating, |d| d.shadow_lg())
                         .children(title.map(|t| div().font_weight(FontWeight::SEMIBOLD).truncate().child(t)))
                         .child(div().text_size(px(11.)).child(time))
@@ -1615,7 +1629,7 @@ impl CalendarView {
                     .border_l_1()
                     .border_color(pal.border)
                     .cursor(CursorStyle::Crosshair)
-                    .when(*day == today, |d| d.bg(ui::fade(pal.accent, 0.04)))
+                    .when(*day == today, |d| d.bg(pal.accent.opacity(0.04)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         let Some(Point2 { minutes: Some(m), .. }) = this.point_at(event.position, &days_for_point) else { return };
                         let start = (m / 15.).floor() as i64 * 15;
@@ -1642,7 +1656,7 @@ impl CalendarView {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(ui::measure(viewport_bounds))
+            .child(::ui::measure(viewport_bounds))
             .child(
                 div()
                     .relative()
@@ -1651,7 +1665,7 @@ impl CalendarView {
                     .h(px(24. * hour))
                     .children(grid_lines)
                     .child(hours)
-                    .child(div().relative().flex_1().min_w_0().flex().h_full().child(ui::measure(columns_bounds)).children(columns)),
+                    .child(div().relative().flex_1().min_w_0().flex().h_full().child(::ui::measure(columns_bounds)).children(columns)),
             )
             .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
                 if !(event.modifiers.platform || event.modifiers.control) {
@@ -1709,7 +1723,7 @@ impl CalendarView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_group(&mut self, group: &CrowdedGroup, entries: &HashMap<String, Entry>, day: &str, hour: f32, across: usize, height: f32, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_group(&mut self, group: &CrowdedGroup, entries: &HashMap<String, Entry>, day: &str, hour: f32, across: usize, height: f32, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let members: Vec<Entry> = group.ids.iter().filter_map(|id| entries.get(id).cloned()).collect();
         let run = group.is_run();
         let capacity = (((height - if run { 6. } else { 24. }) / GROUP_ROW_HEIGHT).floor().max(0.) as usize) * across;
@@ -1730,13 +1744,13 @@ impl CalendarView {
             .whitespace_nowrap()
             .rounded(px(4.))
             .cursor_pointer()
-            .when(run, |d| d.absolute().top(px(2.)).right(px(5.)).px(px(4.)).bg(ui::mix(pal.accent, 0.18, pal.note_surface)).text_size(px(11.)))
-            .child(icons::icon("layers", if run { 11. } else { 13. }, pal.accent))
+            .when(run, |d| d.absolute().top(px(2.)).right(px(5.)).px(px(4.)).bg(::ui::mix(pal.document, pal.accent, 0.18)).text_size(px(11.)))
+            .child(::ui::Icon::new("layers").size_px(px(if run { 11. } else { 13. })).color(pal.accent))
             .child(div().font_weight(FontWeight::BOLD).child(members.len().to_string()))
-            .when(!run, |d| d.child(div().text_size(px(11.)).text_color(ui::fade(pal.text, 0.75)).truncate().child(noun)))
-            .tooltip(ui::tip(format!("{} {noun}, {range}. Show all", members.len())))
+            .when(!run, |d| d.child(div().text_size(px(11.)).text_color(pal.foreground.opacity(0.75)).truncate().child(noun)))
+            .tooltip(::ui::tip(format!("{} {noun}, {range}. Show all", members.len())))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.open_list(list_key.clone(), event.position(), list_heading.clone(), list_members.clone(), list_day.clone(), false, cx);
+                this.open_list(list_key.clone(), event, list_heading.clone(), list_members.clone(), list_day.clone(), false, cx);
             }));
         let lines: Vec<AnyElement> = members
             .iter()
@@ -1745,7 +1759,7 @@ impl CalendarView {
                 let done = entry.done();
                 let mark: AnyElement = match entry {
                     Entry::Task(o) => self.checkbox(o, 13., pal, cx).into_any_element(),
-                    Entry::Reminder(_) => icons::icon("bell", 11., pal.accent).into_any_element(),
+                    Entry::Reminder(_) => ::ui::Icon::new("bell").size_px(px(11.)).color(pal.accent).into_any_element(),
                 };
                 let open = entry.clone();
                 div()
@@ -1764,7 +1778,7 @@ impl CalendarView {
                             .gap(px(5.))
                             .min_w_0()
                             .cursor_pointer()
-                            .when(across > 1 && entry.time().is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(ui::fade(pal.text, 0.7)).child(compact_time(&entry.time().unwrap_or_default()))))
+                            .when(across > 1 && entry.time().is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(pal.foreground.opacity(0.7)).child(compact_time(&entry.time().unwrap_or_default()))))
                             .child(div().min_w_0().truncate().when(done, |d| d.line_through().opacity(0.6)).child(entry.title()))
                             .on_click(cx.listener(move |_, _, _, cx| match &open {
                                 Entry::Task(o) => cx.emit(CalendarEvent::Open(o.task.reference())),
@@ -1783,7 +1797,7 @@ impl CalendarView {
                 .text_color(pal.accent)
                 .cursor_pointer()
                 .child(if shown > 0 { format!("+{} more", members.len() - shown) } else { "Show all".into() })
-                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.open_list(key.clone(), event.position(), heading.clone(), members.clone(), day.clone(), false, cx)))
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.open_list(key.clone(), event, heading.clone(), members.clone(), day.clone(), false, cx)))
                 .into_any_element()
         });
         let rows = (lines.len() + usize::from(more.is_some())).div_ceil(across);
@@ -1803,12 +1817,12 @@ impl CalendarView {
             .overflow_hidden()
             .rounded(px(6.))
             .border_1()
-            .border_color(ui::mix(pal.accent, 0.5, pal.note_surface))
-            .bg(ui::mix(pal.accent, if open { 0.28 } else { 0.20 }, pal.note_surface))
-            .hover(move |s| s.bg(ui::mix(pal.accent, 0.28, pal.note_surface)))
+            .border_color(::ui::mix(pal.document, pal.accent, 0.5))
+            .bg(::ui::mix(pal.document, pal.accent, if open { 0.28 } else { 0.20 }))
+            .hover(move |s| s.bg(::ui::mix(pal.document, pal.accent, 0.28)))
             .text_size(px(12.))
             .line_height(px(16.))
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head)
             .child(div().grid().grid_cols(across as u16).gap_x(px(14.)).min_w_0().when(run, |d| d.pr(px(34.))).children(lines).children(more))
@@ -1825,7 +1839,7 @@ impl CalendarView {
         column_width: f32,
         resize: Option<(&str, i64)>,
         moving: Option<&str>,
-        pal: Pal,
+        pal: ::ui::Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let place = placed.get(&item.key).copied().unwrap_or(ItemPlacement { column: 0, span: 1, columns: 1, cluster: 0, depth: 0 });
@@ -1860,8 +1874,8 @@ impl CalendarView {
             .when(short, |d| d.child(div().min_w_0().truncate().child(title.clone())))
             .when(!short, |d| d.child(title.clone()))
             .when(!fit.time_line && fit.time != TimeFit::None, |d| d.child(div().flex_none().font_weight(FontWeight::NORMAL).whitespace_nowrap().child(format!(", {time}"))))
-            .when(fit.marks && item.recurring, |d| d.child(icons::icon("repeat", 11., ui::fade(pal.text, 0.75))))
-            .when(item.skipped, |d| d.child(icons::icon("circle-slash", 11., ui::fade(pal.text, 0.75))));
+            .when(fit.marks && item.recurring, |d| d.child(::ui::Icon::new("repeat").size_px(px(11.)).color(pal.foreground.opacity(0.75))))
+            .when(item.skipped, |d| d.child(::ui::Icon::new("circle-slash").size_px(px(11.)).color(pal.foreground.opacity(0.75))));
         div()
             .id(SharedString::from(format!("event-{}", item.key)))
             .absolute()
@@ -1870,7 +1884,7 @@ impl CalendarView {
             .left(relative(place.column as f32 / place.columns as f32))
             .ml(px(1. + indent))
             .w(px(pixels.max(8.)))
-            .when(place.depth > 0, |d| d.border_color(pal.note_surface))
+            .when(place.depth > 0, |d| d.border_color(pal.document))
             .flex()
             .when(short, |d| d.items_center().py_0())
             .when(!short, |d| d.items_start().py(px(1.)))
@@ -1880,16 +1894,16 @@ impl CalendarView {
             .rounded(px(6.))
             .text_size(px(12.))
             .line_height(px(EVENT_LINE))
-            .bg(ui::mix(event_color, 0.24, pal.note_surface))
+            .bg(::ui::mix(pal.document, event_color, 0.24))
             .border_1()
-            .border_color(ui::mix(event_color, 0.55, pal.note_surface))
+            .border_color(::ui::mix(pal.document, event_color, 0.55))
             .when(item.changed, |d| d.border_dashed())
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .cursor_grab()
-            .hover(move |s| s.bg(ui::mix(event_color, 0.32, pal.note_surface)))
+            .hover(move |s| s.bg(::ui::mix(pal.document, event_color, 0.32)))
             .when(item.done, |d| d.opacity(0.55))
             .when(dragging, |d| d.opacity(0.35))
-            .tooltip(ui::tip(tooltip))
+            .tooltip(::ui::tip(tooltip))
             .when(fit.checkbox, |d| d.child(self.checkbox(item, 14., pal, cx).mt(px(if short { 0. } else { 1. }))))
             .child(div().flex_1().min_w_0().flex().flex_col().child(title_line).when(fit.time_line, |d| d.child(div().text_size(px(11.)).line_height(px(EVENT_LINE)).whitespace_nowrap().truncate().child(time.clone()))))
             .child(
@@ -1925,7 +1939,7 @@ impl CalendarView {
 
 impl Render for CalendarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let monday = Self::monday(cx);
         let days = self.days_in(monday);
         let tray = !self.embedded && self.tray_open(cx);
@@ -1961,9 +1975,9 @@ impl Render for CalendarView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .bg(pal.document)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {

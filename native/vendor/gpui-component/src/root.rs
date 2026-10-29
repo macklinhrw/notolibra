@@ -11,7 +11,8 @@ use crate::{
 };
 use gpui::{
     App, AppContext, Context, DefiniteLength, ElementId, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement as _, Render, RenderOnce, Styled, WeakFocusHandle, Window, div,
+    IntoElement, ParentElement as _, Render, RenderOnce, Styled, Subscription, WeakFocusHandle,
+    Window, div,
     prelude::FluentBuilder as _,
 };
 use gpui_base::{TextSelection, TextSelectionScopeId};
@@ -441,14 +442,19 @@ impl gpui_base::RootPlugin for WindowState {
         TextSelection::activate_scope(self.active_text_selection_scope(), window, cx);
     }
 
-    fn style(&self, surface: &mut gpui::Stateful<gpui::Div>, _window: &mut Window, cx: &mut App) {
+    fn style(&self, surface: &mut gpui::Stateful<gpui::Div>, window: &mut Window, cx: &mut App) {
         use gpui::Refineable as _;
-        surface.style().refine(
-            &gpui::StyleRefinement::default()
-                .font_family(cx.theme().font_family.clone())
-                .bg(cx.theme().tokens.background)
-                .text_color(cx.theme().foreground),
-        );
+        let style = gpui::StyleRefinement::default()
+            .font_family(cx.theme().font_family.clone())
+            .text_color(cx.theme().foreground);
+        // Notolibra patch: a transparent window (translucent panes) stays
+        // clear under the views; an opaque one is filled as upstream does.
+        let style = if window.background_appearance() == gpui::WindowBackgroundAppearance::Opaque {
+            style.bg(cx.theme().tokens.background)
+        } else {
+            style
+        };
+        surface.style().refine(&style);
     }
 
     fn decorate(
@@ -472,6 +478,27 @@ impl Render for WindowState {
             .child(self.tooltip_overlay.clone())
             .child(self.native_menu_overlay.clone())
     }
+}
+
+/// Notolibra patch: runs `f` with the number of open dialogs whenever it
+/// changes, so a view under them can follow them (the workspace blurs what
+/// is under a translucent dialog). The window's component state changes for
+/// other reasons too (focus, notifications); those don't call `f`. `None`
+/// before the window's root exists.
+pub fn observe_dialogs<T: 'static>(
+    window: &mut Window,
+    cx: &mut Context<T>,
+    mut f: impl FnMut(&mut T, usize, &mut Window, &mut Context<T>) + 'static,
+) -> Option<Subscription> {
+    let state = WindowState::entity(window, cx)?;
+    let mut last = state.read(cx).active_dialogs.len();
+    Some(cx.observe_in(&state, window, move |this, state, window, cx| {
+        let count = state.read(cx).active_dialogs.len();
+        if count != last {
+            last = count;
+            f(this, count, window, cx);
+        }
+    }))
 }
 
 const ROOT_MISSING: &str =

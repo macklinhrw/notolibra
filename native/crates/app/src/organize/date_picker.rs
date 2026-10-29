@@ -4,19 +4,16 @@
 //! repeat apply in place.
 
 use super::clock;
-use super::ui::{self, Pal, Schedule};
-use crate::icons;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, Size};
-use gpui_kit::prelude::FluentBuilder as _;
+use super::ui::Schedule;
+use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::*;
-use note_model::calendar::{date_key, parse_day};
-use note_model::calendar_month::{Month, calendar_days};
+use note_model::calendar::parse_day;
+use note_model::calendar_month::Month;
 use note_model::quick_add::{QuickAddContext, parse_quick_add};
 use note_model::recurrence::parse_recurrence;
 use organize::format::{add_days, day_label, duration_label, short_weekday, time_label};
+use ui::StyledExt as _;
 
 #[derive(Clone, Debug)]
 pub enum DateEvent {
@@ -128,7 +125,7 @@ fn valid_time(text: &str) -> Option<String> {
 
 impl Render for DatePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let monday = crate::appearance::settings(cx).calendar_monday;
         let today = self.today.clone();
         let weekday = parse_day(&today).map_or(0, note_model::calendar::weekday);
@@ -157,12 +154,12 @@ impl Render for DatePicker {
                 }
                 None => "No date recognized".to_owned(),
             };
-            div().mt(px(6.)).mx(px(2.)).text_size(px(12.)).text_color(pal.muted).child(text).into_any_element()
+            div().mt(px(6.)).mx(px(2.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(text).into_any_element()
         });
         let quick_rows = quick.into_iter().enumerate().map(|(i, (name, date, icon))| {
             let small = date.as_deref().map_or("", short_weekday);
             let value = self.value.clone();
-            ui::menu_row(("date-quick", i), Some(icon), name, pal).child(div().text_color(pal.muted).child(small)).on_click(cx.listener(move |this, _, _, cx| {
+            ::ui::MenuRow::new(("date-quick", i), name).icon(icon).hint(small).on_click(cx.listener(move |this, _, _, cx| {
                 let next = match &date {
                     Some(date) => Schedule { date: Some(date.clone()), ..value.clone() },
                     None => Schedule::default(),
@@ -170,74 +167,46 @@ impl Render for DatePicker {
                 this.set(next, true, cx);
             }))
         });
-        let days = calendar_days(self.month, monday);
-        let headers = days[..7].iter().map(|&d| div().flex_1().text_center().text_size(px(11.)).text_color(pal.muted).pt(px(2.)).pb(px(4.)).child(organize::format::narrow_weekday(&date_key(d))));
-        let selected = self.value.date.clone();
-        let weeks = (0..6).map(|week| {
-            div().flex().gap(px(1.)).children(days[week * 7..week * 7 + 7].iter().map(|&day| {
-                let key = date_key(day);
-                let outside = !self.month.contains(day);
-                let past = key < today;
-                let is_today = key == today;
-                let chosen = selected.as_deref() == Some(key.as_str());
-                let value = self.value.clone();
-                let label = organize::time::long_date(&key);
-                div()
-                    .id(SharedString::from(format!("date-day-{key}")))
-                    .flex_1()
-                    .h(px(30.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .text_color(if chosen { pal.sidebar } else if is_today { pal.danger } else if outside || past { pal.muted } else { pal.text })
-                    .when(is_today || chosen, |d| d.font_weight(FontWeight::BOLD))
-                    .when(chosen, |d| d.bg(pal.danger))
-                    .when(!chosen, |d| d.hover(move |s| s.bg(pal.hover)))
-                    .tooltip(ui::tip(label))
-                    .child(note_model::calendar::parts(day).2.to_string())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = Schedule { date: Some(key.clone()), ..value.clone() };
-                        this.set(next, true, cx);
-                    }))
-            }))
-        });
-        let duration_text = self.value.duration.map_or("None".to_owned(), duration_label);
-        let mut durations: Vec<u32> = DURATIONS.to_vec();
+        // The month: past days muted, today and the chosen day in Todoist's red.
+        let page = crate::month_page::month_page(self.month, monday, &today, self.value.date.as_deref(), true);
+        let keys = page.keys;
+        let value = self.value.clone();
+        let grid = ::ui::MonthGrid::new("date-days")
+            .weekdays(page.weekdays)
+            .days(page.cells)
+            .round()
+            .cell_height(px(30.))
+            .today_color(pal.danger)
+            .selected_color(pal.danger)
+            .on_choose(cx.listener(move |this, index: &usize, _, cx| {
+                let next = Schedule { date: Some(keys[*index].clone()), ..value.clone() };
+                this.set(next, true, cx);
+            }));
+        let calendar = ::ui::Calendar::new("date-month", self.month.title()).grid(grid).on_month(cx.listener(|this, delta: &i32, _, cx| {
+            this.month = this.month.offset(i64::from(*delta));
+            cx.notify();
+        }));
+        let mut durations: Vec<Option<u32>> = std::iter::once(None).chain(DURATIONS.iter().copied().map(Some)).collect();
         if let Some(current) = self.value.duration
-            && !durations.contains(&current)
+            && !durations.contains(&Some(current))
         {
-            durations.push(current);
-            durations.sort();
+            durations.push(Some(current));
+            durations[1..].sort();
         }
-        let weak = cx.entity().downgrade();
-        let duration = Button::new("date-duration")
-            .ghost()
-            .with_size(Size::Small)
+        let chosen = durations.iter().position(|d| *d == self.value.duration);
+        let duration = ::ui::Select::new("date-duration")
+            .options(durations.iter().map(|d| d.map_or("None".to_owned(), duration_label)))
+            .selected(chosen)
+            .small()
             .w_full()
-            .bg(pal.window)
-            .border_1()
-            .border_color(pal.border)
-            .rounded(px(6.))
-            .child(div().flex().w_full().items_center().justify_between().text_size(px(13.)).text_color(pal.text).child(duration_text).child(icons::icon("chevron-down", 14., pal.muted)))
-            .dropdown_menu(move |mut menu, _, _| {
-                for minutes in std::iter::once(None).chain(durations.iter().copied().map(Some)) {
-                    let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(minutes.map_or("None".to_owned(), duration_label)).on_click(move |_, _, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            let value = Schedule { duration: minutes, ..this.value.clone() };
-                            this.set(value, false, cx);
-                        });
-                    }));
-                }
-                menu
-            });
+            .on_change(cx.listener(move |this, index: &usize, _, cx| {
+                let value = Schedule { duration: durations[*index], ..this.value.clone() };
+                this.set(value, false, cx);
+            }));
         let repeat_text = self.repeat.read(cx).value().to_string();
         let repeat_valid = repeat_text.trim().is_empty() || parse_recurrence(repeat_text.trim()).is_some();
         let weak = cx.entity().downgrade();
-        let suggestions = Button::new("date-repeat-suggestions").ghost().with_size(Size::XSmall).child(icons::icon("chevron-down", 14., pal.muted)).dropdown_menu(move |mut menu, _, _| {
+        let suggestions = ::ui::Button::new("date-repeat-suggestions").icon("chevron-down").quiet().xsmall().tooltip("Common repeats").dropdown_menu(move |mut menu, _, _| {
             for rule in REPEATS {
                 let weak = weak.clone();
                 menu = menu.item(PopupMenuItem::new(rule).on_click(move |_, window, cx| {
@@ -249,7 +218,7 @@ impl Render for DatePicker {
             }
             menu
         });
-        let field = |child: AnyElement| div().w_full().px(px(9.)).py(px(4.)).bg(pal.window).border_1().border_color(pal.border).rounded(px(6.)).child(child);
+        let section = || div().border_t_1().border_color(pal.border).pt(px(8.));
         div()
             .id("date-picker")
             .flex()
@@ -261,75 +230,26 @@ impl Render for DatePicker {
                     cx.emit(DateEvent::Close);
                 }
             }))
-            .child(div().child(field(Input::new(&self.typed).appearance(false).with_size(Size::XSmall).text_size(px(13.)).into_any_element())).children(hint))
+            .child(div().child(::ui::TextField::new(&self.typed).small()).children(hint))
             .child(div().flex().flex_col().mx(px(-4.)).children(quick_rows))
+            .child(section().child(calendar))
             .child(
-                div()
-                    .border_t_1()
-                    .border_color(pal.border)
-                    .pt(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .pl(px(4.))
-                            .pr(px(2.))
-                            .pb(px(4.))
-                            .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(self.month.title()))
-                            .child(ui::icon_button("date-previous", "chevron-left", 26., 16., pal).tooltip(ui::tip("Previous month")).on_click(cx.listener(|this, _, _, cx| {
-                                this.month = this.month.offset(-1);
-                                cx.notify();
-                            })))
-                            .child(ui::icon_button("date-next", "chevron-right", 26., 16., pal).tooltip(ui::tip("Next month")).on_click(cx.listener(|this, _, _, cx| {
-                                this.month = this.month.offset(1);
-                                cx.notify();
-                            }))),
-                    )
-                    .child(div().flex().children(headers))
-                    .children(weeks),
-            )
-            .child(
-                div()
+                section()
                     .flex()
                     .gap(px(8.))
-                    .border_t_1()
-                    .border_color(pal.border)
-                    .pt(px(8.))
-                    .child(div().flex_1().flex().flex_col().gap(px(4.)).text_size(px(12.)).text_color(pal.muted).child("Time").child(field(Input::new(&self.time).appearance(false).with_size(Size::XSmall).text_size(px(13.)).into_any_element())))
-                    .child(div().flex_1().flex().flex_col().gap(px(4.)).text_size(px(12.)).text_color(pal.muted).child("Duration").child(duration)),
+                    .child(::ui::Field::new("Time").control(::ui::TextField::new(&self.time).small()).flex_1())
+                    .child(::ui::Field::new("Duration").control(duration).flex_1()),
             )
             .child(
-                div()
-                    .border_t_1()
-                    .border_color(pal.border)
-                    .pt(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(div().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(pal.muted).child(icons::icon("repeat", 14., pal.muted)).child("Repeat"))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .pl(px(9.))
-                            .pr(px(2.))
-                            .py(px(2.))
-                            .bg(pal.window)
-                            .border_1()
-                            .border_color(if repeat_valid { pal.border } else { pal.warning })
-                            .rounded(px(6.))
-                            .child(div().flex_1().child(Input::new(&self.repeat).appearance(false).with_size(Size::XSmall).text_size(px(13.))))
-                            .child(suggestions),
-                    )
-                    .when(!repeat_valid, |d| d.child(div().mt(px(6.)).text_size(px(12.)).line_height(relative(1.4)).text_color(pal.warning).child("Try “every weekday”, “every 2 weeks on Monday” or “every month on the 15th”."))),
+                section().child(
+                    ::ui::Field::new("Repeat")
+                        .control(::ui::TextField::new(&self.repeat).small().invalid(!repeat_valid).trailing(suggestions))
+                        .error((!repeat_valid).then_some("Try “every weekday”, “every 2 weeks on Monday” or “every month on the 15th”.")),
+                ),
             )
-            .text_size(px(13.))
-            .text_color(pal.text)
-            .font_family(ui::UI_FONT)
-            .line_height(relative(1.5))
-            .min_w(px(280.))
-            .max_w(px(280.))
+            .font_ui()
+            .text_style(::ui::Type::Body)
+            .text_color(pal.foreground)
+            .w(px(280.))
     }
 }

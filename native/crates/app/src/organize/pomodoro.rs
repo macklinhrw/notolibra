@@ -9,11 +9,9 @@
 use super::clock;
 use super::pane::PaneEvent;
 use super::service::Organize;
-use super::ui::{self, Pal, UI_FONT};
-use crate::icons;
+use super::ui::{self};
 use crate::workspace::LinkOptions;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use organize::format::{day_label, duration_label, long_day, narrow_weekday, time_label};
@@ -21,10 +19,10 @@ use organize::pomodoro::{self as pomo, Phase, Status, TimerState};
 use std::rc::Rc;
 
 /// The tone of a phase: focus takes the accent, breaks the green.
-fn tone(phase: Phase, pal: Pal) -> (Hsla, Hsla, Hsla) {
+fn tone(phase: Phase, pal: ::ui::Colors) -> (Hsla, Hsla, Hsla) {
     match phase {
-        Phase::Focus => (pal.accent, pal.button, pal.accent_ink),
-        _ => (pal.green, pal.green, pal.window),
+        Phase::Focus => (pal.accent, pal.primary, pal.accent_foreground),
+        _ => (pal.success, pal.success, pal.background),
     }
 }
 
@@ -76,7 +74,7 @@ pub static DIAL_DRAWS: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 impl Render for Dial {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         DIAL_DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let organize = self.organize.read(cx);
         let state = organize.pomodoro.clone();
         let config = organize.pomodoro_settings();
@@ -90,7 +88,7 @@ impl Render for Dial {
             .relative()
             .size(px(size))
             .flex_none()
-            .child(ui::ring(size, 8., 6., progress, pal.border, color))
+            .child(::ui::ProgressRing::new(progress, size).inset(8.).stroke(6.).track(pal.border).color(color))
             .child(
                 div()
                     .absolute()
@@ -101,7 +99,7 @@ impl Render for Dial {
                     .justify_center()
                     .gap(px(4.))
                     .child(div().text_size(px(52.)).font_weight(FontWeight::LIGHT).line_height(px(52.)).child(left))
-                    .child(div().text_size(px(13.)).text_color(pal.muted).child(status)),
+                    .child(div().text_size(px(13.)).text_color(pal.muted_foreground).child(status)),
             )
     }
 }
@@ -209,7 +207,7 @@ impl PomodoroPane {
         cx.notify();
     }
 
-    fn render_picker(&mut self, at: Point<Pixels>, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_picker(&mut self, at: Point<Pixels>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let today = clock::today();
         let list = self.candidates(cx);
         let index = self.organize.read(cx).index.clone();
@@ -230,24 +228,22 @@ impl PomodoroPane {
                     .py(px(6.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_text))
+                    .hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground))
                     .child(div().truncate().child(ui::task_text(SharedString::from(format!("pick-title-{}", task.key())), &organize::task::display_title(&task.title), pal, None)))
-                    .child(div().text_size(px(11.5)).text_color(pal.muted).child(small))
+                    .child(div().text_size(px(11.5)).text_color(pal.muted_foreground).child(small))
                     .on_click(cx.listener(move |this, _, _, cx| this.link(&task, cx)))
                     .into_any_element()
             })
             .collect();
         let empty = rows.is_empty();
         let weak = cx.entity().downgrade();
-        ui::anchored_popover(
-            at,
-            ui::popover(pal)
+        ::ui::popover_at("pomodoro-picker", at, ::ui::Panel::popover()
                 .w(px(340.))
                 .max_h(px(440.))
                 .flex()
                 .flex_col()
                 .overflow_hidden()
-                .child(div().m(px(8.)).px(px(9.)).py(px(4.)).bg(pal.window).border_1().border_color(pal.border).rounded(px(6.)).child(Input::new(&self.search).appearance(false).with_size(Size::XSmall).text_size(px(13.))))
+                .child(::ui::TextField::new(&self.search).leading_icon("search").small().m(px(8.)))
                 .child(
                     div()
                         .id("picker-list")
@@ -258,20 +254,18 @@ impl PomodoroPane {
                         .pb(px(6.))
                         .flex()
                         .flex_col()
-                        .when(empty, |d| d.child(div().py(px(14.)).px(px(8.)).text_center().text_size(px(12.5)).text_color(pal.muted).child(if any_open { "No matching tasks." } else { "No open tasks. Add some in Tasks." })))
+                        .when(empty, |d| d.child(div().py(px(14.)).px(px(8.)).text_center().text_size(px(12.5)).text_color(pal.muted_foreground).child(if any_open { "No matching tasks." } else { "No open tasks. Add some in Tasks." })))
                         .children(rows),
-                ),
-            move |_, cx| {
+                ), move |_, cx| {
                 let _ = weak.update(cx, |this, cx| {
                     this.popup = None;
                     cx.notify();
                 });
-            },
-        )
+            }, )
         .into_any_element()
     }
 
-    fn render_profiles(&mut self, at: Point<Pixels>, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_profiles(&mut self, at: Point<Pixels>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let settings = crate::appearance::settings(cx).clone();
         let current = settings.pomodoro_profiles.iter().find(|p| p.id == settings.pomodoro_profile).or(settings.pomodoro_profiles.first()).map(|p| p.id.clone()).unwrap_or_default();
         let rows: Vec<AnyElement> = settings
@@ -289,10 +283,10 @@ impl PomodoroPane {
                     .py(px(6.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                    .child(div().w(px(14.)).flex_none().when(active, |d| d.child(icons::icon("check", 14., pal.accent))))
+                    .hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground))
+                    .child(div().w(px(14.)).flex_none().when(active, |d| d.child(::ui::Icon::new("check").size(::ui::IconSize::Sm).color(pal.accent))))
                     .child(div().flex_1().min_w_0().truncate().child(profile.name.clone()))
-                    .child(div().flex_none().text_size(px(11.5)).text_color(pal.muted).child(format!("{} · {} · {} min", profile.focus, profile.short, profile.long)))
+                    .child(div().flex_none().text_size(px(11.5)).text_color(pal.muted_foreground).child(format!("{} · {} · {} min", profile.focus, profile.short, profile.long)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !active {
                             this.choose_profile(&id, cx);
@@ -305,30 +299,26 @@ impl PomodoroPane {
             })
             .collect();
         let weak = cx.entity().downgrade();
-        ui::anchored_popover(
-            at,
-            ui::popover(pal)
+        ::ui::popover_at("pomodoro-profiles", at, ::ui::Panel::popover()
                 .w(px(260.))
                 .p(px(6.))
                 .flex()
                 .flex_col()
                 .gap(px(1.))
                 .children(rows)
-                .child(ui::button("profiles-edit", pal).self_start().mt(px(2.)).mx(px(8.)).mb(px(4.)).px_0().py(px(2.)).text_size(px(12.)).text_color(pal.accent).hover(|s| s.bg(gpui_kit::transparent_black())).child("Edit profiles…").on_click(cx.listener(|this, _, _, cx| {
+                .child(::ui::Button::new("profiles-edit").label("Edit profiles…").link().self_start().mt(px(2.)).mx(px(8.)).mb(px(4.)).on_click(cx.listener(|this, _, _, cx| {
                     this.popup = None;
                     cx.emit(PaneEvent::Settings("pomodoro"));
-                }))),
-            move |_, cx| {
+                }))), move |_, cx| {
                 let _ = weak.update(cx, |this, cx| {
                     this.popup = None;
                     cx.notify();
                 });
-            },
-        )
+            }, )
         .into_any_element()
     }
 
-    fn render_today(&mut self, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_today(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let today = clock::today();
         let organize = self.organize.read(cx);
         let logging = organize.settings.pomodoro_log;
@@ -337,11 +327,11 @@ impl PomodoroPane {
         let most = days.iter().map(|d| d.minutes).max().unwrap_or(0).max(1);
         let mut body = div().flex().flex_col().gap(px(10.));
         if !logging {
-            body = body.child(div().text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.muted).child("Focus sessions aren’t logged. Turn on Keep a focus log in Settings → Pomodoro."));
+            body = body.child(div().text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.muted_foreground).child("Focus sessions aren’t logged. Turn on Keep a focus log in Settings → Pomodoro."));
         } else {
             let sessions = current.as_ref().map(|d| d.sessions.clone()).unwrap_or_default();
             if sessions.is_empty() {
-                body = body.child(div().text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.muted).child("Finished focus sessions are written to a note for each day in your Pomodoro folder."));
+                body = body.child(div().text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.muted_foreground).child("Finished focus sessions are written to a note for each day in your Pomodoro folder."));
             } else {
                 body = body.child(div().flex().flex_col().children(sessions.iter().map(|s| {
                     div()
@@ -349,12 +339,12 @@ impl PomodoroPane {
                         .items_baseline()
                         .gap(px(10.))
                         .py(px(4.))
-                        .child(div().flex_none().w(px(64.)).text_color(pal.muted).child(time_label(&s.start)))
+                        .child(div().flex_none().w(px(64.)).text_color(pal.muted_foreground).child(time_label(&s.start)))
                         .child(div().flex_1().min_w_0().truncate().child(if s.title.is_empty() { "Focus".to_owned() } else { s.title.clone() }))
-                        .child(div().flex_none().text_size(px(12.)).text_color(pal.muted).child(format!("{} min", s.minutes)))
+                        .child(div().flex_none().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("{} min", s.minutes)))
                 })));
                 let path = current.as_ref().map(|d| d.path.clone()).unwrap_or_default();
-                body = body.child(ui::button("pomodoro-open-log", pal).self_start().px_0().py(px(2.)).text_size(px(12.)).text_color(pal.accent).hover(|s| s.bg(gpui_kit::transparent_black())).child("Open today’s log").on_click(cx.listener(move |_, _, _, cx| {
+                body = body.child(::ui::Button::new("pomodoro-open-log").label("Open today’s log").link().self_start().on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(PaneEvent::Open { path: path.clone(), offset: None, options: LinkOptions { keep: true, ..LinkOptions::default() } });
                 })));
             }
@@ -369,9 +359,9 @@ impl PomodoroPane {
                     .flex_col()
                     .items_center()
                     .gap(px(4.))
-                    .tooltip(ui::tip(format!("{} · {}", long_day(&day.day), duration_label(day.minutes))))
-                    .child(div().w_full().max_w(px(26.)).h(px(44.)).rounded(px(4.)).bg(pal.hover).overflow_hidden().flex().flex_col().justify_end().child(div().w_full().h(px(44. * share)).bg(ui::fade(pal.accent, 0.7))))
-                    .child(div().text_size(px(11.)).text_color(if last { pal.text } else { pal.muted }).when(last, |d| d.font_weight(FontWeight::SEMIBOLD)).child(narrow_weekday(&day.day)))
+                    .tooltip(::ui::tip(format!("{} · {}", long_day(&day.day), duration_label(day.minutes))))
+                    .child(div().w_full().max_w(px(26.)).h(px(44.)).rounded(px(4.)).bg(pal.hover).overflow_hidden().flex().flex_col().justify_end().child(div().w_full().h(px(44. * share)).bg(pal.accent.opacity(0.7))))
+                    .child(div().text_size(px(11.)).text_color(if last { pal.foreground } else { pal.muted_foreground }).when(last, |d| d.font_weight(FontWeight::SEMIBOLD)).child(narrow_weekday(&day.day)))
             })));
         }
         let summary = current.filter(|d| !d.sessions.is_empty() && logging).map(|d| format!("{} {} · {}", d.sessions.len(), if d.sessions.len() == 1 { "session" } else { "sessions" }, duration_label(d.minutes)));
@@ -381,7 +371,7 @@ impl PomodoroPane {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(div().flex().items_baseline().gap(px(10.)).child(div().flex_1().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Today")).children(summary.map(|s| div().text_size(px(12.)).text_color(pal.muted).child(s))))
+            .child(div().flex().items_baseline().gap(px(10.)).child(div().flex_1().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Today")).children(summary.map(|s| div().text_size(px(12.)).text_color(pal.muted_foreground).child(s))))
             .child(body)
             .into_any_element()
     }
@@ -393,7 +383,7 @@ pub static PANE_DRAWS: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 impl Render for PomodoroPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         PANE_DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let organize = self.organize.read(cx);
         let state: TimerState = organize.pomodoro.clone();
         let config = organize.pomodoro_settings();
@@ -416,39 +406,28 @@ impl Render for PomodoroPane {
             .text_size(px(12.5))
             .cursor_pointer()
             .hover(move |s| s.bg(pal.hover))
-            .child(ui::measure(profile_bounds))
+            .child(::ui::measure(profile_bounds))
             .child(current.as_ref().map_or(String::new(), |p| p.name.clone()))
-            .child(div().text_size(px(11.5)).text_color(pal.muted).child(lengths))
-            .child(icons::icon("chevron-down", 13., pal.muted))
-            .on_click(cx.listener(|this, _, _, cx| {
+            .child(div().text_size(px(11.5)).text_color(pal.muted_foreground).child(lengths))
+            .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(pal.muted_foreground))
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if ::ui::press::reopens_click("pomodoro-profiles", event) {
+                    return;
+                }
                 let b = this.profile_bounds.get();
                 this.popup = Some(Popup::Profiles(point(b.center().x - px(130.), b.bottom() + px(4.))));
                 cx.notify();
             }));
         let running = state.status == Status::Running;
-        let phases = div().flex().gap(px(2.)).p(px(3.)).rounded(px(9.)).bg(ui::fade(pal.hover, 0.6)).children(Phase::ALL.into_iter().map(|phase| {
-            let active = state.phase == phase;
-            let disabled = running && !active;
-            div()
-                .id(SharedString::from(format!("phase-{}", phase.id())))
-                .px(px(12.))
-                // A button's 1 px (transparent) border.
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
-                .py(px(5.))
-                .rounded(px(7.))
-                .text_size(px(12.5))
-                .text_color(if active { pal.text } else { pal.muted })
-                .when(active, |d| d.bg(pal.pane).font_weight(FontWeight::SEMIBOLD).shadow_sm())
-                .when(disabled, |d| d.opacity(0.5).tooltip(ui::tip("Pause or reset to change phase")))
-                .when(!disabled && !active, |d| d.cursor_pointer().hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .child(phase.name())
-                .when(!disabled, |d| d.on_click(cx.listener(move |this, _, _, cx| this.select(phase, cx))))
-        }));
+        // While a phase runs, the others wait for Pause or Reset.
+        let phases = ::ui::Segmented::new("pomodoro-phase")
+            .segments(Phase::ALL.map(|phase| ::ui::Segment::new(phase.name()).disabled(running && state.phase != phase)))
+            .selected(Phase::ALL.iter().position(|phase| *phase == state.phase).unwrap_or(0))
+            .on_change(cx.listener(|this, index: &usize, _, cx| this.select(Phase::ALL[*index], cx)));
         let every = config.every as usize;
         let done = (state.round as usize).min(every);
         let rounds = div().flex().gap(px(7.)).children((0..every).map(|i| {
-            let color = if i < done { pal.accent } else if i == done && state.phase == Phase::Focus && state.status != Status::Idle { ui::mix(pal.accent, 0.45, pal.border) } else { pal.border };
+            let color = if i < done { pal.accent } else if i == done && state.phase == Phase::Focus && state.status != Status::Idle { ::ui::mix(pal.border, pal.accent, 0.45) } else { pal.border };
             div().size(px(8.)).rounded_full().bg(color)
         }));
         let reset_disabled = state.status == Status::Idle && !state.waiting;
@@ -462,29 +441,19 @@ impl Render for PomodoroPane {
             .flex()
             .items_center()
             .gap(px(14.))
-            .child(ui::icon_button("pomodoro-reset", "rotate-ccw", 34., 16., pal).rounded_full().when(reset_disabled, |d| d.opacity(0.5)).tooltip(ui::tip("Reset")).on_click(cx.listener(move |this, _, _, cx| if !reset_disabled { this.reset(cx) })))
+            .child(::ui::Button::new("pomodoro-reset").icon("rotate-ccw").quiet().large().rounded_full().disabled(reset_disabled).tooltip("Reset").on_click(cx.listener(|this, _, _, cx| this.reset(cx))))
             .child(
-                div()
-                    .id("pomodoro-primary")
+                ::ui::Button::new("pomodoro-primary")
+                    .label(label)
+                    .icon(icon)
+                    .colors(fill, ink)
+                    .xlarge()
                     .min_w(px(132.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .px(px(18.))
-                    .py(px(9.))
-                    .rounded(px(20.))
-                    .bg(fill)
-                    .text_color(ink)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(14.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(ui::mix(fill, 0.88, pal.text)))
-                    .child(icons::icon(icon, 16., ink))
-                    .child(label)
+                    .rounded_full()
+                    .tooltip_with(::ui::Tip::new(label).shortcut("Space"))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
             )
-            .child(ui::icon_button("pomodoro-skip", "skip-forward", 34., 16., pal).rounded_full().tooltip(ui::tip(format!("Skip to {next}"))).on_click(cx.listener(|this, _, _, cx| this.skip(cx))));
+            .child(::ui::Button::new("pomodoro-skip").icon("skip-forward").quiet().large().rounded_full().tooltip(format!("Skip to {next}")).on_click(cx.listener(|this, _, _, cx| this.skip(cx))));
         let task_bounds = self.task_bounds.clone();
         let linked = state.task.clone();
         let found = linked.as_ref().and_then(|l| index.find(&l.reference()));
@@ -493,8 +462,8 @@ impl Render for PomodoroPane {
                 let completed = found.as_ref().is_some_and(|t| t.completed);
                 let title = found.as_ref().map_or_else(|| linked.title.clone(), |t| organize::task::display_title(&t.title));
                 let mark: AnyElement = match &found {
-                    Some(task) => ui::checkbox("pomodoro-task-check", task.completed, task.priority, 18., pal).tooltip(ui::tip(format!("{} {}", if task.completed { "Reopen" } else { "Complete" }, linked.title))).on_click(cx.listener(|this, _, _, cx| this.complete_linked(cx))).into_any_element(),
-                    None => icons::icon("list-todo", 16., pal.muted).into_any_element(),
+                    Some(task) => ui::checkbox("pomodoro-task-check", task.completed, task.priority, 18., pal).tooltip(format!("{} {}", if task.completed { "Reopen" } else { "Complete" }, linked.title)).on_change(cx.listener(|this, _: &bool, _, cx| this.complete_linked(cx))).into_any_element(),
+                    None => ::ui::Icon::new("list-todo").color(pal.muted_foreground).into_any_element(),
                 };
                 div()
                     .flex()
@@ -518,11 +487,14 @@ impl Render for PomodoroPane {
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
                             .cursor_pointer()
-                            .when(completed, |d| d.text_color(pal.muted).line_through())
-                            .tooltip(ui::tip("Change task"))
-                            .child(ui::measure(task_bounds))
+                            .when(completed, |d| d.text_color(pal.muted_foreground).line_through())
+                            .when(!matches!(self.popup, Some(Popup::Picker(_))), |d| d.tooltip(::ui::tip("Change task")))
+                            .child(::ui::measure(task_bounds))
                             .child(title)
-                            .on_click(cx.listener(|this, _, window, cx| {
+                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                if ::ui::press::reopens_click("pomodoro-picker", event) {
+                                    return;
+                                }
                                 let b = this.task_bounds.get();
                                 this.popup = Some(Popup::Picker(point(b.center().x - px(170.), b.bottom() + px(4.))));
                                 this.search.update(cx, |s, cx| {
@@ -532,7 +504,7 @@ impl Render for PomodoroPane {
                                 cx.notify();
                             })),
                     )
-                    .child(ui::icon_button("pomodoro-task-remove", "x", 26., 16., pal).tooltip(ui::tip("Remove task")).on_click(cx.listener(|this, _, _, cx| this.organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, _, _| pomo::link(state, None))))))
+                    .child(::ui::Button::new("pomodoro-task-remove").icon("x").quiet().small().tooltip("Remove task").on_click(cx.listener(|this, _, _, cx| this.organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, _, _| pomo::link(state, None))))))
                     .into_any_element()
             }
             None => div()
@@ -545,13 +517,16 @@ impl Render for PomodoroPane {
                 .px(px(10.))
                 .py(px(7.))
                 .rounded(px(6.))
-                .text_color(pal.muted)
+                .text_color(pal.muted_foreground)
                 .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                .child(ui::measure(task_bounds))
-                .child(icons::icon("list-todo", 15., pal.muted))
+                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground))
+                .child(::ui::measure(task_bounds))
+                .child(::ui::Icon::new("list-todo").size_px(px(15.)).color(pal.muted_foreground))
                 .child("Choose a task")
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if ::ui::press::reopens_click("pomodoro-picker", event) {
+                        return;
+                    }
                     let b = this.task_bounds.get();
                     this.popup = Some(Popup::Picker(point(b.center().x - px(170.), b.bottom() + px(4.))));
                     this.search.update(cx, |s, cx| {
@@ -604,9 +579,9 @@ impl Render for PomodoroPane {
             .relative()
             .size_full()
             .overflow_y_scroll()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
+            .bg(pal.document)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .child(measure)
@@ -621,7 +596,7 @@ impl Render for PomodoroPane {
                     this.toggle(cx);
                 }
             }))
-            .child(ui::icon_button("pomodoro-settings", "settings-2", 30., 16., pal).absolute().top(px(10.)).right(px(10.)).tooltip(ui::tip("Pomodoro settings")).on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Settings("pomodoro")))))
+            .child(::ui::Button::new("pomodoro-settings").icon("settings-2").quiet().absolute().top(px(10.)).right(px(10.)).tooltip("Pomodoro settings").on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Settings("pomodoro")))))
             .child(if wide {
                 div().flex().justify_center().items_start().gap(px(40.)).pt(px(56.)).px(px(24.)).pb(px(32.)).child(div().flex_1().min_w_0().flex().justify_center().child(main)).child(div().w(px(320.)).min_w(px(260.)).pt(px(4.)).child(today)).into_any_element()
             } else {

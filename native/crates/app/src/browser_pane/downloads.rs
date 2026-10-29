@@ -10,7 +10,6 @@
 use crate::browser_engine::{self, DownloadEntry, DownloadState};
 use crate::icons;
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
 
 /// The list's width.
 pub const WIDTH: Pixels = px(320.);
@@ -87,8 +86,8 @@ pub fn reveal(path: &std::path::Path) {
 
 impl Render for DownloadsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = crate::appearance::colors(cx).clone();
-        let (text, muted, hover, accent) = (colors[Var::Text], colors[Var::Muted], colors[Var::Hover], colors[Var::Accent]);
+        let colors = *::ui::colors(cx);
+        let (text, muted, hover, accent) = (colors.foreground, colors.muted_foreground, colors.floating_hover(), colors.accent);
         let downloads = browser_engine::downloads();
         // What's shown now has been seen.
         self.seen.extend(downloads.iter().map(|download| download.id));
@@ -104,8 +103,8 @@ impl Render for DownloadsPanel {
                 .rounded(px(5.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .child(icons::icon(icon, icons::NAV, muted))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx))
+                .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(muted))
+                .tooltip(move |window, cx| ::ui::Tip::new(label).build(window, cx))
         };
         let rows = downloads.iter().rev().take(20).map(|download| {
             let running = download.state == DownloadState::InProgress;
@@ -116,7 +115,7 @@ impl Render for DownloadsPanel {
                 .items_center()
                 .gap(px(10.))
                 .py(px(6.))
-                .child(icons::icon(if running { "download" } else { "file-text" }, icons::PANE, if running { accent } else { muted }))
+                .child(::ui::Icon::new(if running { "download" } else { "file-text" }).size_px(px(icons::PANE)).color(if running { accent } else { muted }))
                 .child(
                     div()
                         .flex_1()

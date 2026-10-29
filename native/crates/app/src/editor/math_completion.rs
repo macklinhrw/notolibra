@@ -5,11 +5,7 @@
 
 use crate::appearance::Colors;
 use gpui_kit::gpui;
-use note_model::palette::Var;
-use gpui::{
-    AnyElement, App, IntoElement, ParentElement, Pixels, Point, Styled, Window, anchored, deferred, div, prelude::*,
-    px,
-};
+use gpui::{AnyElement, App, ParentElement, Styled, Window, prelude::*, px};
 use editor_core::math::MathCompletion;
 
 /// Rows shown at once (`max-height: 10em` at the list's line height).
@@ -25,49 +21,20 @@ pub fn render(
     c: &Colors,
     selected: usize,
     mono: gpui::SharedString,
-    position: Point<Pixels>,
+    at: super::popup_place::Anchor,
     on_accept: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_accept = std::rc::Rc::new(on_accept);
     let first = first_visible(completion.options.len(), selected);
     let end = (first + VISIBLE).min(completion.options.len());
+    let u = crate::app_theme::ui_colors(c);
+    // LaTeX commands, in the editor's monospace; rows choose on press, so
+    // the formula keeps its caret.
     let rows = completion.options[first..end].iter().enumerate().map(|(offset, (label, _))| {
         let index = first + offset;
         let accept = on_accept.clone();
-        div()
-            .id(("math-completion", index))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .px(px(3.))
-            .py(px(1.))
-            .cursor_pointer()
-            // `.cm-tooltip-autocomplete > ul > li[aria-selected]` (editor-theme.ts).
-            .when(index == selected, |row| row.bg(c[Var::AccentSoft]).text_color(c[Var::Text]))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                accept(index, window, cx);
-            })
-            // `.cm-completionIcon-keyword`: 🔑 at 90%, 0.6 opacity, 0.8em wide.
-            .child(div().w(px(12.8)).text_size(px(14.4)).opacity(0.6).child("🔑\u{FE0E}"))
-            .child(div().child(label.clone()))
+        ::ui::MenuRow::new(("math-completion", index), label.clone()).icon("sigma").font_family(mono.clone()).active(index == selected).on_press(move |_, window, cx| accept(index, window, cx))
     });
-    // `.cm-tooltip`: the pane, muted text, the border.
-    let popup = div()
-        .id("math-completion-popup")
-        .occlude()
-        .min_w(px(250.))
-        .bg(c[Var::Pane])
-        .border_1()
-        .border_color(c[Var::Border])
-        .text_color(c[Var::Muted])
-        .font_family(mono)
-        .text_size(px(16.))
-        .line_height(px(16. * 1.2))
-        .flex()
-        .flex_col()
-        .children(rows);
-    deferred(anchored().position(position).snap_to_window_with_margin(px(8.)).child(popup))
-        .with_priority(1)
-        .into_any_element()
+    let popup = ::ui::floating_surface(&u).id("math-completion-popup").occlude().min_w(px(250.)).p(px(4.)).flex().flex_col().children(rows);
+    super::popup_place::place(popup, at)
 }

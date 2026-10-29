@@ -35,7 +35,6 @@ use library::controller::{LibraryController, SavedView, ViewPatch};
 use library::files::AddedFile;
 use library::model::{FileKind, file_kind, item_path};
 use library::{ParsedLibrary, parse_library, serialize_library};
-use note_model::palette::Var;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -620,7 +619,7 @@ impl Render for LibraryView {
         if let Some(focus) = self.focus_next.take() {
             window.focus(&focus, cx);
         }
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         if let Some(error) = self.error.clone() {
             return div()
                 .size_full()
@@ -629,8 +628,8 @@ impl Render for LibraryView {
                 .items_start()
                 .gap(px(12.))
                 .p(px(32.))
-                .bg(colors[Var::NoteSurface])
-                .text_color(colors[Var::Text])
+                .bg(colors.document)
+                .text_color(colors.foreground)
                 .child(format!("This library couldn’t be opened. {error}"))
                 .child(
                     div()
@@ -639,7 +638,7 @@ impl Render for LibraryView {
                         .py(px(7.))
                         .rounded(px(6.))
                         .border_1()
-                        .border_color(colors[Var::Border])
+                        .border_color(colors.border)
                         .cursor_pointer()
                         .child("Open Markdown source")
                         .on_click(cx.listener(|this, _, _, cx| this.show_source(cx))),
@@ -687,8 +686,8 @@ impl Render for LibraryView {
             .size_full()
             .relative()
             .flex()
-            .bg(colors[Var::NoteSurface])
-            .text_color(colors[Var::Text])
+            .bg(colors.document)
+            .text_color(colors.foreground)
             .text_size(px(13.))
             .on_action(cx.listener(|this, _: &PasteFiles, _, cx| this.model.update(cx, |m, cx| m.paste(cx))))
             .child(measure)
@@ -709,7 +708,7 @@ impl Render for LibraryView {
                     .right_0()
                     .flex()
                     .justify_center()
-                    .child(div().px(px(12.)).py(px(7.)).rounded(px(8.)).bg(colors[Var::Pane]).border_1().border_color(colors[Var::Border]).text_size(px(12.)).child(status))
+                    .child(div().px(px(12.)).py(px(7.)).rounded(px(8.)).bg(colors.surface).border_1().border_color(colors.border).text_size(px(12.)).child(status))
             }))
             .children(importing.map(|(done, total)| dialogs::importing(done, total, &files, &colors)))
             .children(dragging.map(|(count, at)| {
@@ -720,8 +719,8 @@ impl Render for LibraryView {
                     .px(px(8.))
                     .py(px(3.))
                     .rounded(px(10.))
-                    .bg(colors[Var::Accent])
-                    .text_color(colors[Var::AccentInk])
+                    .bg(colors.accent)
+                    .text_color(colors.accent_foreground)
                     .text_size(px(11.))
                     .child(if count == 1 { "1 item".to_owned() } else { format!("{count} items") })
             }))
@@ -730,11 +729,11 @@ impl Render for LibraryView {
     }
 }
 
-/// A [`Field`](crate::tools::field::Field) in the theme's text colour (a
+/// A [`Field`](ui::TextInput) in the theme's text colour (a
 /// new field's text is transparent until its owner sets one).
-pub fn text_field(placeholder: &str, value: &str, size: f32, window: &mut Window, cx: &mut Context<crate::tools::field::Field>, on_change: impl Fn(String, &mut Window, &mut App) + 'static) -> crate::tools::field::Field {
-    let mut field = crate::tools::field::Field::new(placeholder, value, size, window, cx, on_change);
-    field.set_color(crate::appearance::colors(cx)[Var::Text]);
+pub fn text_field(placeholder: &str, value: &str, size: f32, window: &mut Window, cx: &mut Context<ui::TextInput>, on_change: impl Fn(String, &mut Window, &mut App) + 'static) -> ui::TextInput {
+    let mut field = ui::TextInput::sized(placeholder, value, size, window, cx, on_change);
+    field.set_color(::ui::colors(cx).foreground);
     field
 }
 

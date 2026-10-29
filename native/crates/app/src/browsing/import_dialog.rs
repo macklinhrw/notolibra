@@ -18,17 +18,16 @@
 //!
 //! Re-importing is safe; the report says what was already here.
 
-use super::ui::{self, Pal};
 use crate::workspace::{PaneWorkspace, SpacesImported};
 use browser_data::import::{DataKind, Decline, ImportEvent, ImportReport, ImportRequest, KindReport, Probe, Registry, SourceProfile};
 use browser_data::session::ImportedSession;
 use futures::StreamExt as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use ui::StyledExt as _;
 
 actions!(import_dialog, [CloseImport]);
 
@@ -50,10 +49,8 @@ pub fn open(workspace: WeakEntity<PaneWorkspace>, window: &mut Window, cx: &mut 
     let handle = window.window_handle();
     let dialog = cx.new(|cx| ImportDialog::new(workspace, handle, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(dialog.downgrade()));
-    let c = crate::appearance::colors(cx);
-    let (pane, border, text) = (c[note_model::palette::Var::Pane], c[note_model::palette::Var::ControlBorder], c[note_model::palette::Var::Text]);
     let view = dialog.clone();
-    window.open_dialog(cx, move |surface, _, _| surface.w(px(520.)).p(px(28.)).bg(pane).border_1().border_color(border).rounded(px(12.)).text_color(text).close_button(false).keyboard(false).child(view.clone()));
+    ui::open_dialog(window, cx, move |_, _| ui::Dialog::new("import").bare(px(24.)).width(px(520.)).keyboard(false).child(view.clone()));
     let handle = dialog.read(cx).focus_handle.clone();
     window.focus(&handle, cx);
 }
@@ -304,7 +301,7 @@ impl ImportDialog {
             return;
         }
         CURRENT.with(|current| *current.borrow_mut() = None);
-        window.close_dialog(cx);
+        ui::close_dialog(window, cx);
     }
 
     /// Chooses which kinds to import, for verification runs.
@@ -339,57 +336,48 @@ impl ImportDialog {
         });
     }
 
-    fn render_choose(&self, pal: &Pal, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_choose(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = *ui::colors(cx);
         let mut out = Vec::new();
         let entity = cx.entity().downgrade();
-        let labels: Vec<(String, bool)> = self
-            .profiles
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (if p.default { format!("{} (default)", p.label()) } else { p.label() }, i == self.selected))
-            .collect();
-        let label = labels.get(self.selected).map(|(l, _)| l.clone()).unwrap_or_default();
+        let labels: Vec<String> = self.profiles.iter().map(|p| if p.default { format!("{} (default)", p.label()) } else { p.label() }).collect();
         out.push(
-            ui::labelled(
-                "From",
-                ui::select(
-                    "import-profile",
-                    label,
-                    labels,
-                    move |index, cx| {
-                        let _ = entity.update(cx, |this, cx| this.select_profile(index, cx));
-                    },
-                    pal,
-                ),
-                pal,
-            )
-            .into_any_element(),
+            ui::Field::new("From")
+                .control(ui::Select::new("import-profile").options(labels).selected(Some(self.selected)).w_full().on_change(move |index, _, cx| {
+                    let _ = entity.update(cx, |this, cx| this.select_profile(*index, cx));
+                }))
+                .into_any_element(),
         );
         let kinds: AnyElement = match &self.probes {
-            None => div().py(px(8.)).text_color(pal.muted).child("Looking at the profile…").into_any_element(),
+            None => div().flex().items_center().gap(px(8.)).py(px(8.)).text_color(c.muted_foreground).child(ui::Spinner::new("import-probing").size(ui::IconSize::Sm)).child("Looking at the profile…").into_any_element(),
             Some(probes) => div()
                 .flex()
                 .flex_col()
+                .gap(px(8.))
                 .children(probes.iter().map(|(kind, probe)| {
                     let kind = *kind;
                     let (enabled, detail) = match probe {
                         Probe::Available { detail } => (true, detail.clone()),
                         Probe::Unavailable(reason) => (false, Some(reason.clone())),
                     };
-                    ui::checkbox(SharedString::from(format!("import-kind-{}", kind.id())), kind.label(), detail, enabled && self.chosen.contains(&kind), enabled, pal)
-                        .when(enabled, |d| d.on_click(cx.listener(move |this, _, _, cx| this.toggle(kind, cx))))
+                    ui::Checkbox::new(SharedString::from(format!("import-kind-{}", kind.id())))
+                        .label(kind.label())
+                        .when_some(detail, |check, detail| check.description(detail))
+                        .checked(enabled && self.chosen.contains(&kind))
+                        .disabled(!enabled)
+                        .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle(kind, cx)))
                         .into_any_element()
                 }))
                 .into_any_element(),
         };
-        out.push(ui::labelled("What to import", kinds, pal).into_any_element());
+        out.push(ui::Field::new("What to import").control(kinds).into_any_element());
         // Zen's spaces, each to become a workspace.
         if let Some(session) = &self.preview
             && self.chosen.contains(&DataKind::OpenTabs)
             && !session.spaces.is_empty()
         {
-            let mut list = div().flex().flex_col().pl(px(24.)).mb(px(6.));
-            list = list.child(div().mt(px(2.)).mb(px(2.)).text_size(px(12.)).text_color(pal.muted).child("Each space becomes a workspace:"));
+            let mut list = div().flex().flex_col().gap(px(8.)).pl(px(24.));
+            list = list.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Each space becomes a workspace:"));
             let essentials_with = session.active_space.clone().filter(|id| self.spaces.contains(id)).or_else(|| session.spaces.iter().find(|s| self.spaces.contains(&s.id)).map(|s| s.id.clone()));
             for space in &session.spaces {
                 let id = space.id.clone();
@@ -405,29 +393,31 @@ impl ImportDialog {
                 if let Some((mark, name)) = self.imported_before(session, &space.id, cx) {
                     detail.push_str(&format!(" · imported before: new tabs join {mark} {name}"));
                 }
-                list = list.child(
-                    ui::checkbox(SharedString::from(format!("import-space-{id}")), label, Some(detail), self.spaces.contains(&id), true, pal)
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_space(&id, cx))),
-                );
+                list = list.child(ui::Checkbox::new(SharedString::from(format!("import-space-{id}"))).label(label).description(detail).checked(self.spaces.contains(&id)).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_space(&id, cx))));
             }
             if !session.essentials.is_empty() {
                 let with = essentials_with.as_ref().and_then(|id| session.spaces.iter().find(|s| &s.id == id)).map(|s| s.name.clone());
                 if let Some(with) = with {
-                    list = list.child(div().mt(px(2.)).text_size(px(12.)).text_color(pal.muted).child(format!("Essentials ({}) join {with}, as kept tabs.", session.essentials.len())));
+                    list = list.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Essentials ({}) join {with}, as kept tabs.", session.essentials.len())));
                 }
             }
             out.push(list.into_any_element());
         }
         out.push(
-            div()
-                .mt(px(4.))
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(pal.muted)
-                .child("The browser can stay open: Notolibra reads a copy of its files and never changes them. Importing again adds only what’s new.")
-                .into_any_element(),
+            ui::Callout::new("The browser can stay open: Notolibra reads a copy of its files and never changes them. Importing again adds only what’s new.").tone(ui::Tone::Neutral).icon("shield-check").into_any_element(),
         );
         out
+    }
+
+    /// A kind's progress as a fraction, while it runs with a known total.
+    fn progress_fraction(&self, kind: DataKind) -> Option<f32> {
+        if self.finished.iter().any(|r| r.kind == kind) {
+            return Some(1.);
+        }
+        match (self.running == Some(kind), self.progress.get(&kind)) {
+            (true, Some((done, Some(total)))) if *total > 0 => Some(*done as f32 / *total as f32),
+            _ => None,
+        }
     }
 
     fn progress_line(&self, kind: DataKind) -> String {
@@ -462,69 +452,81 @@ impl Focusable for ImportDialog {
 
 impl Render for ImportDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let mut body = div().flex().flex_col().font_family(crate::tools::UI_FONT).text_size(px(13.)).text_color(pal.text).child(ui::heading("Import from another browser"));
+        let c = *ui::colors(cx);
+        let mut body = div().flex().flex_col().gap(px(16.)).font_family(ui::FONT).text_style(ui::Type::Body).text_color(c.foreground).child(div().text_style(ui::Type::Heading).child("Import from another browser"));
         let mut actions: Vec<AnyElement> = Vec::new();
         if self.profiles.is_empty() {
-            body = body.child(div().my(px(10.)).text_color(pal.muted).line_height(px(19.5)).child("No other browsers found. Notolibra imports from Zen, Firefox, LibreWolf, Floorp and Waterfox profiles."));
-            actions.push(ui::primary("import-close", "Close", true, cx).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
+            body = body.child(ui::EmptyState::new("No other browsers found").icon("globe").description("Notolibra imports from Zen, Firefox, LibreWolf, Floorp and Waterfox profiles."));
+            actions.push(ui::Button::new("import-close").label("Close").primary().on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
         } else {
             match &self.stage {
                 Stage::Choose => {
-                    body = body.children(self.render_choose(&pal, cx));
-                    actions.push(ui::button("import-cancel", "Cancel", true, cx).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
+                    body = body.children(self.render_choose(cx));
+                    actions.push(ui::Button::new("import-cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
                     let ready = self.probes.is_some() && !self.chosen.is_empty();
-                    actions.push(ui::primary("import-start", "Import", ready, cx).when(ready, |b| b.on_click(cx.listener(|this, _, _, cx| this.start(cx)))).into_any_element());
+                    actions.push(ui::Button::new("import-start").label("Import").icon("download").primary().disabled(!ready).on_click(cx.listener(|this, _, _, cx| this.start(cx))).into_any_element());
                 }
                 Stage::Running | Stage::Done(_) => {
                     let mut kinds: Vec<DataKind> = self.chosen.iter().copied().collect();
                     kinds.sort();
                     let profile = self.profiles.get(self.selected).map(|p| p.label()).unwrap_or_default();
-                    body = body.child(div().mb(px(10.)).text_color(pal.muted).child(format!("From {profile}")));
+                    body = body.child(div().text_color(c.muted_foreground).child(format!("From {profile}")));
+                    let mut list = div().flex().flex_col();
                     for kind in kinds {
                         let line = self.progress_line(kind);
                         let failed = self.finished.iter().any(|r| r.kind == kind && r.result.is_err());
-                        body = body.child(
+                        let done = self.finished.iter().any(|r| r.kind == kind && r.result.is_ok());
+                        let fraction = self.progress_fraction(kind);
+                        list = list.child(
                             div()
                                 .flex()
-                                .justify_between()
-                                .gap(px(12.))
-                                .py(px(6.))
+                                .flex_col()
+                                .gap(px(6.))
+                                .py(px(8.))
                                 .border_b_1()
-                                .border_color(pal.border)
-                                .child(div().flex_none().child(kind.label()))
-                                .child(div().min_w_0().text_right().text_size(px(12.)).text_color(if failed { pal.warning } else { pal.muted }).child(line)),
+                                .border_color(c.border)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(12.))
+                                        .child(div().flex().items_center().gap(px(8.)).flex_none().child(if failed { ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(c.warning).into_any_element() } else if done { ui::Icon::new("circle-check").size(ui::IconSize::Sm).color(c.success).into_any_element() } else { ui::Spinner::new(SharedString::from(format!("import-run-{}", kind.id()))).size(ui::IconSize::Sm).into_any_element() }).child(kind.label()))
+                                        .child(div().min_w_0().text_right().text_style(ui::Type::Small).text_color(if failed { c.warning } else { c.muted_foreground }).child(line)),
+                                )
+                                .when_some(fraction.filter(|_| !done && !failed), |d, value| d.child(ui::Progress::new(value))),
                         );
                     }
+                    body = body.child(list);
                     let notes: Vec<String> = self.finished.iter().filter_map(|r| r.result.as_ref().ok()).flat_map(|o| o.notes.clone()).collect();
                     for note in notes {
-                        body = body.child(div().mt(px(6.)).text_size(px(12.)).text_color(pal.muted).child(note));
+                        body = body.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(note));
                     }
                     if let Stage::Done(report) = &self.stage {
                         if report.cancelled {
-                            body = body.child(div().mt(px(10.)).text_size(px(12.)).text_color(pal.muted).child("Cancelled. What was imported before then stays."));
+                            body = body.child(ui::Callout::new("Cancelled. What was imported before then stays.").tone(ui::Tone::Neutral));
                         }
                         if let Some(made) = &self.workspaces {
-                            body = body.child(div().mt(px(16.)).mb(px(4.)).child("Workspaces"));
-                            let line = |text: String| div().py(px(2.)).text_size(px(12.)).text_color(pal.muted).child(text);
+                            let line = |text: String| div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(text);
+                            let mut section = div().flex().flex_col().gap(px(4.)).child(ui::SectionHeader::new("Workspaces").overline());
                             for (mark, name, tabs) in &made.created {
-                                body = body.child(line(format!("{mark} {name}: made, with {}", count_label(*tabs, "tab", "tabs"))));
+                                section = section.child(line(format!("{mark} {name}: made, with {}", count_label(*tabs, "tab", "tabs"))));
                             }
                             for (mark, name, tabs) in &made.updated {
-                                body = body.child(line(format!("{mark} {name}: {} added", count_label(*tabs, "new tab", "new tabs"))));
+                                section = section.child(line(format!("{mark} {name}: {} added", count_label(*tabs, "new tab", "new tabs"))));
                             }
                             if made.skipped > 0 {
-                                body = body.child(line(format!("{} already open in their workspaces", count_label(made.skipped, "tab was", "tabs were"))));
+                                section = section.child(line(format!("{} already open in their workspaces", count_label(made.skipped, "tab was", "tabs were"))));
                             }
                             if made.created.is_empty() && made.updated.is_empty() && made.skipped == 0 {
-                                body = body.child(line("No tabs to bring over.".into()));
+                                section = section.child(line("No tabs to bring over.".into()));
                             }
-                            body = body.child(line("Switch workspaces from the ribbon, or with ⌃⌥Q and ⌃⌥E.".into()));
+                            body = body.child(section.child(line("Switch workspaces from the ribbon, or with ⌃⌥Q and ⌃⌥E.".into())));
                         }
-                        actions.push(ui::primary("import-done", "Done", true, cx).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
+                        actions.push(ui::Button::new("import-done").label("Done").primary().on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
                     } else {
                         let cancelling = self.cancel.load(Ordering::Relaxed);
-                        actions.push(ui::button("import-cancel-run", if cancelling { "Cancelling…" } else { "Cancel" }, !cancelling, cx).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
+                        actions.push(ui::Button::new("import-cancel-run").label(if cancelling { "Cancelling…" } else { "Cancel" }).outline().disabled(cancelling).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
                     }
                 }
             }
@@ -533,7 +535,7 @@ impl Render for ImportDialog {
             .key_context("ImportDialog")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &CloseImport, window, cx| this.cancel(window, cx)))
-            .child(body.child(div().flex().justify_end().gap(px(8.)).mt(px(24.)).children(actions)))
+            .child(body.child(div().flex().justify_end().gap(px(8.)).mt(px(8.)).children(actions)))
     }
 }
 

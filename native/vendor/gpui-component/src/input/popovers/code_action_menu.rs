@@ -87,7 +87,7 @@ impl RenderOnce for MenuItem {
             .rounded(cx.theme().radius.half())
             .hover(|this| this.bg(cx.theme().accent.opacity(0.8)))
             .when(self.selected, |this| {
-                this.bg(cx.theme().tokens.accent)
+                this.bg(crate::floating::row_selected(cx)) // Notolibra patch: floating rows
                     .text_color(cx.theme().accent_foreground)
             })
             .child(

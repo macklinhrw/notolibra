@@ -18,19 +18,16 @@
 
 use super::BrowsingEvent;
 use super::star::{BookmarkEditor, EditorEvent};
-use super::ui::Pal;
-use crate::icons;
-use crate::tools::field::Field;
-use crate::tools::{ToolEvent, UI_FONT, count, patch};
+use crate::tools::{ToolEvent, count, patch};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
+use ui::StyledExt as _;
 
 const ROW_HEIGHT: f32 = 34.;
 
@@ -44,7 +41,7 @@ pub enum Row {
 }
 
 pub struct BookmarksView {
-    field: Entity<Field>,
+    field: Entity<::ui::TextInput>,
     query: String,
     collapsed: HashSet<String>,
     rows: Vec<Row>,
@@ -83,7 +80,7 @@ impl BookmarksView {
         let collapsed: HashSet<String> = state.get("collapsed").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
-            Field::new("Search bookmarks", &query, 13., window, cx, move |text, _, cx| {
+            ::ui::TextInput::sized("Search bookmarks", &query, 13., window, cx, move |text, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.set_query(text, cx));
             })
         });
@@ -116,7 +113,7 @@ impl BookmarksView {
     }
 
     pub fn focus_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::tools::field::focus(&self.field, window, cx);
+        ::ui::focus_input(&self.field, window, cx);
     }
 
     fn set_query(&mut self, text: String, cx: &mut Context<Self>) {
@@ -211,89 +208,60 @@ impl BookmarksView {
         }
     }
 
-    fn render_row(&self, index: usize, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
-        let (hover, hover_text) = (pal.list_hover, pal.list_hover_text);
-        let group: SharedString = format!("bookmark-row-{index}").into();
+    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let c = *::ui::colors(cx);
         match &self.rows[index] {
             Row::Folder { path, label, notes } => {
                 let open = !self.collapsed.contains(path) || !self.query.trim().is_empty();
                 let toggled = path.clone();
                 div()
-                    .id(("bookmark-folder", index))
                     .h(px(ROW_HEIGHT))
-                    .w_full()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .text_color(pal.muted)
-                    .hover(move |s| s.bg(hover).text_color(hover_text))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&toggled, cx)))
-                    .child(icons::icon(if open { "chevron-down" } else { "chevron-right" }, icons::NAV, pal.muted))
-                    .child(icons::icon(if open { "folder-open" } else { "folder" }, 16., pal.muted))
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_weight(FontWeight::MEDIUM).child(label.clone()))
-                    .child(div().flex_none().text_size(px(11.)).child(count(*notes)))
+                    .child(
+                        ::ui::ListItem::new(("bookmark-folder", index), label.clone())
+                            .tree(Some(open))
+                            .icon(if open { "folder-open" } else { "folder" })
+                            .trailing(count(*notes))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(&toggled, cx))),
+                    )
                     .into_any_element()
             }
             Row::Note { note, icon } => {
                 let icon: AnyElement = match icon.and_then(super::icon_image) {
                     Some(image) => img(image).size(px(16.)).flex_none().into_any_element(),
-                    None => icons::icon("bookmark", 16., pal.muted).group_hover(group.clone(), move |s| s.text_color(hover_text)).into_any_element(),
+                    None => ::ui::Icon::new("bookmark").into_any_element(),
                 };
                 let tags = (!note.tags.is_empty()).then(|| note.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
                 let (click, menu_note) = (note.clone(), note.clone());
                 let entity = cx.entity().downgrade();
                 div()
                     .id(("bookmark-row", index))
-                    .group(group.clone())
                     .h(px(ROW_HEIGHT))
-                    .w_full()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .pl(px(36.))
-                    .pr(px(12.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover).text_color(hover_text))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        if let ClickEvent::Mouse(mouse) = event
-                            && mouse.down.button != MouseButton::Left
-                        {
-                            return;
-                        }
-                        this.open_page(&click, cx);
-                    }))
-                    .child(icon)
-                    .child(div().flex_shrink(1.).min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(note.title.clone()))
-                    .when_some(tags, |d, tags| d.child(div().flex_none().text_size(px(11.)).text_color(pal.accent).child(tags)))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_size(px(11.))
-                            .text_color(pal.muted)
-                            .group_hover(group.clone(), move |s| s.text_color(hover_text))
-                            .child(browser_data::url::strip_prefix(&note.url).to_owned()),
+                        ::ui::ListItem::new(("bookmark-item", index), note.title.clone())
+                            .tree(None)
+                            .indent(1)
+                            .prefix(icon)
+                            .detail(browser_data::url::strip_prefix(&note.url).to_owned())
+                            .when_some(tags, |item, tags| item.trailing(div().text_color(c.accent).child(tags)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_page(&click, cx))),
                     )
                     .context_menu(move |menu, _, _| {
                         let note = menu_note.clone();
                         let (open, open_note) = (entity.clone(), entity.clone());
                         let (n1, n3, n4, n5) = (note.clone(), note.clone(), note.clone(), note.clone());
-                        menu.item(PopupMenuItem::new("Open page").icon(icons::menu_icon("globe")).on_click(move |_, _, cx| {
+                        menu.item(PopupMenuItem::new("Open page").icon(::ui::menu::icon("globe")).on_click(move |_, _, cx| {
                             let _ = open.update(cx, |this, cx| this.open_page(&n1, cx));
                         }))
-                        .item(PopupMenuItem::new("Open note").icon(icons::menu_icon("file-text")).on_click(move |_, _, cx| {
+                        .item(PopupMenuItem::new("Open note").icon(::ui::menu::icon("file-text")).on_click(move |_, _, cx| {
                             let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n3.path.clone())));
                         }))
                         .separator()
-                        .item(PopupMenuItem::new("Edit…").icon(icons::menu_icon("pencil")).on_click(move |_, window, cx| open_editor(n4.clone(), window, cx)))
-                        .item(PopupMenuItem::new("Move to Trash").icon(icons::menu_icon("trash")).on_click(move |_, window, cx| {
+                        .item(PopupMenuItem::new("Edit…").icon(::ui::menu::icon("pencil")).on_click(move |_, window, cx| open_editor(n4.clone(), window, cx)))
+                        .item(PopupMenuItem::new("Move to Trash").icon(::ui::menu::icon("trash")).on_click(move |_, window, cx| {
                             let Some(root) = super::notes::root() else { return };
                             let path = n5.path.clone();
                             let trash = move |cx: &mut App| {
@@ -327,67 +295,45 @@ pub fn open_editor(note: BookmarkNote, window: &mut Window, cx: &mut App) {
     let dialog_window = window.window_handle();
     cx.subscribe(&editor, move |_, event: &EditorEvent, cx| match event {
         EditorEvent::Closed => cx.defer(move |cx| {
-            let _ = dialog_window.update(cx, |_, window, cx| window.close_dialog(cx));
+            let _ = dialog_window.update(cx, |_, window, cx| ::ui::close_dialog(window, cx));
         }),
     })
     .detach();
-    let c = crate::appearance::colors(cx);
-    let (pane, border, text) = (c[note_model::palette::Var::Pane], c[note_model::palette::Var::ControlBorder], c[note_model::palette::Var::Text]);
     let view = editor.clone();
-    window.open_dialog(cx, move |surface, _, _| surface.w(px(400.)).p(px(24.)).bg(pane).border_1().border_color(border).rounded(px(12.)).text_color(text).child(view.clone()));
+    ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("bookmark-editor").bare(px(20.)).width(px(400.)).child(view.clone()));
     let name = editor.read(cx).name_field();
     name.update(cx, |state, cx| state.focus(window, cx));
 }
 
 impl Render for BookmarksView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
-        let focused = self.field.read(cx).is_focused(window, cx);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *::ui::colors(cx);
+        let summary = format!(
+            "{} notes with a web address in their url property, wherever they are in your vault. The star adds them to {}.",
+            count(self.total),
+            if self.folder.is_empty() { "the vault".to_owned() } else { self.folder.clone() }
+        );
         let header = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
             .pt(px(28.))
             .px(px(28.))
             .pb(px(12.))
-            .child(div().mb(px(16.)).text_size(px(24.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("Web bookmarks"))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .border_1()
-                    .border_color(pal.border)
-                    .rounded(px(6.))
-                    .text_color(pal.muted)
-                    .child(icons::icon("search", 15., pal.muted))
-                    .child(div().flex_1().min_w_0().py(px(9.)).child(self.field.clone()))
-                    .when(focused, |d| d.child(crate::tools::ring(pal.accent, 2., 6.))),
-            )
-            .child(div().mt(px(12.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child(format!(
-                "{} notes with a web address in their url property, wherever they are in your vault. The star adds them to {}.",
-                count(self.total),
-                if self.folder.is_empty() { "the vault".to_owned() } else { self.folder.clone() }
-            )));
+            .child(::ui::SectionHeader::new("Web bookmarks").page().description(summary))
+            .child(::ui::TextField::input(&self.field).leading_icon("search").large());
         let list: AnyElement = if self.rows.is_empty() {
             let searching = !self.query.trim().is_empty();
-            div()
-                .m_auto()
-                .px(px(24.))
-                .py(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(pal.muted)
-                .child(div().mb(px(8.)).text_color(pal.text).child(if searching { "No bookmarks match." } else { "No bookmarks yet." }))
-                .when(!searching, |d| d.child(div().text_size(px(11.)).child("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages.")))
+            ::ui::EmptyState::new(if searching { "No bookmarks match" } else { "No bookmarks yet" })
+                .icon(if searching { "search" } else { "bookmark" })
+                .when(!searching, |e| e.description("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages."))
+                .size_full()
                 .into_any_element()
         } else {
             let entity = cx.entity();
             uniform_list("bookmark-rows", self.rows.len(), move |range, _, cx| {
                 entity.update(cx, |this, cx| {
-                    let pal = Pal::new(cx);
-                    range.map(|index| this.render_row(index, &pal, cx)).collect::<Vec<_>>()
+                    range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
                 })
             })
             .track_scroll(&self.scroll)
@@ -401,11 +347,10 @@ impl Render for BookmarksView {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(pal.note_surface)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.4))
+            .bg(c.document)
+            .text_color(c.foreground)
+            .font_family(::ui::FONT)
+            .text_style(::ui::Type::Body)
             .child(header)
             .child(div().flex_1().min_h_0().px(px(16.)).pr(px(15.)).child(list))
     }

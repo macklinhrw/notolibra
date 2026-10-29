@@ -26,7 +26,6 @@
 use super::layout::Layout;
 use gpui_kit::*;
 use note_model::graph::{Camera, GraphData, node_radius};
-use note_model::palette::Var;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -71,15 +70,15 @@ struct Colors {
 
 impl Colors {
     fn new(cx: &App) -> Colors {
-        let c = crate::appearance::colors(cx);
-        let background = c[Var::NoteSurface];
-        let muted = c[Var::Muted];
-        let accent = c[Var::Accent];
+        let c = ::ui::colors(cx);
+        let background = c.document;
+        let muted = c.muted_foreground;
+        let accent = c.accent;
         Colors {
             background,
-            text: c[Var::Text],
+            text: c.foreground,
             node: muted,
-            tag: c[Var::Green],
+            tag: c.success,
             accent,
             edge: background.blend(muted.opacity(0.3)),
             edge_dim: background.blend(muted.opacity(0.12)),

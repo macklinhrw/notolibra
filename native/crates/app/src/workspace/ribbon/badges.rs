@@ -13,7 +13,7 @@
 use crate::organize::clock;
 use crate::organize::service::{Organize, pomodoro_settings};
 use gpui_kit::*;
-use note_model::palette::Var;
+
 use organize::pomodoro::{self as pomo, Status};
 
 /// Follows the vault's Organize state (another one when another vault opens).
@@ -122,37 +122,18 @@ impl Render for PomodoroBadge {
         self.shown = pomodoro_shown(cx);
         self.tick(cx);
         let Some(shown) = self.shown else { return div().into_any_element() };
-        let c = crate::appearance::colors(cx);
         let tone = match (shown.status, shown.phase) {
-            (Status::Paused, _) => c[Var::Muted],
-            (_, pomo::Phase::Focus) => c[Var::Accent],
-            _ => c[Var::Green],
+            (Status::Paused, _) => ui::Tone::Neutral,
+            (_, pomo::Phase::Focus) => ui::Tone::Accent,
+            _ => ui::Tone::Success,
         };
-        badge(shown.minutes.to_string(), tone, c[Var::Sidebar], 3.).into_any_element()
+        corner(ui::Badge::count(shown.minutes.to_string()).tone(tone)).into_any_element()
     }
 }
 
-/// `.pomodoro-badge` / `.notification-badge`: top 1px, right 0, 15px high,
-/// 10px bold on the sidebar colour.
-fn badge(text: String, background: Hsla, color: Hsla, padding: f32) -> Div {
-    div()
-        .absolute()
-        .top(px(1.))
-        .right_0()
-        .min_w(px(15.))
-        .h(px(15.))
-        .px(px(padding))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.))
-        .bg(background)
-        .text_color(color)
-        .text_size(px(10.))
-        .line_height(px(15.))
-        .font_weight(FontWeight::BOLD)
-        .font_family(".SystemUIFont")
-        .child(text)
+/// A count badge on a ribbon button's top-right corner.
+fn corner(badge: ui::Badge) -> Div {
+    div().absolute().top(px(1.)).right_0().child(badge)
 }
 
 /// Unread arrivals, as the bell counts them.
@@ -216,7 +197,6 @@ impl Render for BellBadge {
         if self.unread == 0 {
             return div().into_any_element();
         }
-        let c = crate::appearance::colors(cx);
-        badge(if self.unread > 9 { "9+".into() } else { self.unread.to_string() }, c[Var::Danger], c[Var::Sidebar], 4.).into_any_element()
+        corner(ui::Badge::count(if self.unread > 9 { "9+".to_owned() } else { self.unread.to_string() })).into_any_element()
     }
 }

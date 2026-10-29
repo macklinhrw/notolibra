@@ -9,14 +9,15 @@
 
 use super::index::IndexService;
 use super::prefs;
-use super::{Pal, ToolEvent, UI_FONT};
-use crate::icons;
+use super::{ ToolEvent};
 use crate::workspace::LinkOptions;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use ui::ScrollableElement as _;
+use ui::StyledExt as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -138,7 +139,7 @@ impl SavedPane {
         }
     }
 
-    fn render_row(&self, index: usize, row: &Row, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, index: usize, row: &Row, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let icon = if row.folder {
             "folder-open"
         } else if self.which == Which::Bookmarks {
@@ -146,48 +147,19 @@ impl SavedPane {
         } else {
             "rotate-ccw-clock"
         };
-        let (hover, hover_text) = (pal.hover, pal.hover_text);
+        let _ = pal;
         let click_row = row.clone();
         let menu_row = row.clone();
         let entity = cx.entity().downgrade();
         let root = self.root.clone();
         div()
             .id(("saved-location", index))
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(10.))
-            .py(px(7.))
-            .border_1()
-            .border_color(gpui_kit::transparent_black())
-            .rounded(px(6.))
-            .text_size(px(12.))
-            .line_height(px(18.))
-            .text_color(pal.muted)
-            .cursor_pointer()
-            .group("saved-row")
-            .hover(move |s| s.bg(hover).text_color(hover_text))
-            .tooltip({
-                let path = row.path.clone();
-                move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx)
-            })
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                if let ClickEvent::Mouse(mouse) = event
-                    && mouse.down.button != MouseButton::Left
-                {
-                    return;
-                }
-                this.choose(&click_row, LinkOptions::from_modifiers(event.modifiers()), cx);
-            }))
-            .child(icons::icon(icon, icons::DEFAULT, pal.muted).group_hover("saved-row", move |s| s.text_color(hover_text)))
             .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().child(row.name.clone()))
-                    .when(!row.parent.is_empty(), |d| d.child(div().text_size(px(10.)).line_height(px(15.)).text_color(pal.muted).group_hover("saved-row", move |s| s.text_color(hover_text)).child(row.parent.clone()))),
+                ui::ListItem::new(("saved-item", index), row.name.clone())
+                    .icon(icon)
+                    .when(!row.parent.is_empty(), |item| item.description(row.parent.clone()))
+                    .tooltip(ui::tip(row.path.clone()))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.choose(&click_row, LinkOptions::from_modifiers(event.modifiers()), cx))),
             )
             .context_menu(move |menu, _, cx| {
                 let bookmarked = prefs::is_bookmarked(&root, &menu_row.path, cx);
@@ -198,16 +170,16 @@ impl SavedPane {
                 let menu = if menu_row.folder {
                     menu
                 } else {
-                    menu.item(PopupMenuItem::new("Open in new tab").icon(icons::menu_icon("file-plus-corner")).on_click(move |_, _, cx| {
+                    menu.item(PopupMenuItem::new("Open in new tab").icon(::ui::menu::icon("file-plus-corner")).on_click(move |_, _, cx| {
                         let row = open_row.clone();
                         let _ = open_entity.update(cx, |this, cx| this.choose(&row, LinkOptions { keep: true, ..Default::default() }, cx));
                     }))
                 };
-                menu.item(PopupMenuItem::new(if bookmarked { "Remove bookmark" } else { "Bookmark" }).icon(icons::menu_icon("bookmark")).on_click(move |_, _, cx| {
+                menu.item(PopupMenuItem::new(if bookmarked { "Remove bookmark" } else { "Bookmark" }).icon(::ui::menu::icon("bookmark")).on_click(move |_, _, cx| {
                     prefs::toggle_bookmark(&toggle_root, &toggle_path, cx);
                 }))
                 .separator()
-                .item(PopupMenuItem::new("Reveal in Finder").icon(icons::menu_icon("folder-open")).on_click(move |_, _, _| {
+                .item(PopupMenuItem::new("Reveal in Finder").icon(::ui::menu::icon("folder-open")).on_click(move |_, _, _| {
                     if std::env::var_os("NOTOLIBRA_CAPTURE").is_some() {
                         log::info!("saved: reveal {}", reveal_path.display());
                     } else {
@@ -221,7 +193,7 @@ impl SavedPane {
 
 impl Render for SavedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let rows = self.rows(cx);
         let empty_bookmarks = self.which == Which::Bookmarks && prefs::saved(&self.root, cx).bookmarks.is_empty();
         let title = match self.which {
@@ -233,18 +205,21 @@ impl Render for SavedPane {
             .id("saved-pane")
             .track_focus(&self.focus_handle)
             .size_full()
-            .bg(pal.sidebar)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .text_color(pal.text)
-            .overflow_y_scroll()
+            .bg(pal.surface_sunken)
+            .font_family(::ui::FONT)
+            .text_style(ui::Type::Body)
+            .text_color(pal.foreground)
+            .overflow_y_scrollbar()
             .child(
                 div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
                     .px(px(6.))
                     .pb(px(12.))
-                    .child(div().px(px(8.)).pt(px(15.)).pb(px(8.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.muted).child(title))
+                    .child(ui::SectionHeader::new(title).overline().px(px(8.)).pt(px(15.)).pb(px(6.)))
                     .children(items)
-                    .when(empty_bookmarks, |d| d.child(div().p(px(8.)).text_size(px(12.)).line_height(relative(1.7)).text_color(pal.muted).child("Right-click a note or folder to bookmark it."))),
+                    .when(empty_bookmarks, |d| d.child(ui::EmptyState::new("No bookmarks yet").icon("bookmark").description("Right-click a note or folder to bookmark it."))),
             )
     }
 }

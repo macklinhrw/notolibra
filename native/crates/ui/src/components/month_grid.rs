@@ -1,0 +1,151 @@
+//! A month's days in a 7-column grid under the weekdays' initials: the
+//! days around the month dimmed, today marked, the chosen day filled, a
+//! dot under days that have something. Date pickers and calendar panes
+//! draw it; the caller computes the cells from its own calendar.
+//!
+//! ```ignore
+//! MonthGrid::new("calendar").weekdays(["M", "T", "W", "T", "F", "S", "S"]).days(cells)
+//!     .on_choose(cx.listener(|this, index: &usize, window, cx| ..))
+//! ```
+
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::styled::StyledExt as _;
+use crate::tokens::{FONT, Type, radius};
+
+type Handler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
+
+/// One day of the grid.
+#[derive(Clone, Debug, Default)]
+pub struct DayCell {
+    /// The cell's id suffix (`2026-10-21`).
+    pub key: SharedString,
+    /// What the cell shows (the day of the month).
+    pub label: SharedString,
+    /// A day of the month before or after.
+    pub outside: bool,
+    pub today: bool,
+    pub selected: bool,
+    /// The keyboard's current day.
+    pub focused: bool,
+    /// Something is on this day (a note, a task).
+    pub marker: bool,
+    pub disabled: bool,
+    /// Muted, but still choosable (a day that has passed).
+    pub dim: bool,
+    pub tooltip: Option<SharedString>,
+}
+
+#[derive(IntoElement)]
+pub struct MonthGrid {
+    id: ElementId,
+    weekdays: Vec<SharedString>,
+    days: Vec<DayCell>,
+    round: bool,
+    cell_height: Pixels,
+    today_color: Option<Hsla>,
+    selected_color: Option<Hsla>,
+    on_choose: Option<Handler>,
+    style: StyleRefinement,
+}
+
+impl MonthGrid {
+    pub fn new(id: impl Into<ElementId>) -> MonthGrid {
+        MonthGrid { id: id.into(), weekdays: Vec::new(), days: Vec::new(), round: false, cell_height: px(34.), today_color: None, selected_color: None, on_choose: None, style: StyleRefinement::default() }
+    }
+
+    pub fn weekdays<S: Into<SharedString>>(mut self, names: impl IntoIterator<Item = S>) -> MonthGrid {
+        self.weekdays = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The days, a multiple of seven, row by row.
+    pub fn days(mut self, days: Vec<DayCell>) -> MonthGrid {
+        self.days = days;
+        self
+    }
+
+    /// Round day cells (a compact picker) instead of rounded squares.
+    pub fn round(mut self) -> MonthGrid {
+        self.round = true;
+        self
+    }
+
+    pub fn cell_height(mut self, height: Pixels) -> MonthGrid {
+        self.cell_height = height;
+        self
+    }
+
+    /// Today's colour (the accent by default).
+    pub fn today_color(mut self, color: Hsla) -> MonthGrid {
+        self.today_color = Some(color);
+        self
+    }
+
+    /// The index of the day chosen.
+    /// The chosen day's fill (the accent by default).
+    pub fn selected_color(mut self, color: Hsla) -> MonthGrid {
+        self.selected_color = Some(color);
+        self
+    }
+
+    pub fn on_choose(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> MonthGrid {
+        self.on_choose = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl Styled for MonthGrid {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for MonthGrid {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = *crate::colors(cx);
+        let today_color = self.today_color.unwrap_or(c.accent);
+        let corner = if self.round { radius::FULL } else { radius::MD };
+        let height = self.cell_height;
+        let header = div().flex().children(self.weekdays.iter().map(|name| div().flex_1().pb(px(4.)).flex().justify_center().text_style(Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(name.clone())));
+        let mut rows = div().flex().flex_col().gap(px(2.));
+        for (week, cells) in self.days.chunks(7).enumerate() {
+            let mut row = div().flex().gap(px(2.));
+            for (offset, day) in cells.iter().enumerate() {
+                let index = week * 7 + offset;
+                let fg = if day.selected { c.accent_foreground } else if day.today { today_color } else if day.outside || day.dim { c.muted_foreground } else { c.foreground };
+                let marker_color = if day.selected { c.accent_foreground } else { fg };
+                let handler = self.on_choose.clone();
+                let cell = div()
+                    .id(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), day.key.clone()))
+                    .relative()
+                    .flex_1()
+                    .h(height)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .rounded(corner)
+                    .text_style(Type::Small)
+                    .text_color(fg)
+                    .when(day.today || day.selected, |d| d.font_weight(FontWeight::BOLD))
+                    .when(day.selected, |d| d.bg(self.selected_color.unwrap_or(if day.today && self.today_color.is_some() { today_color } else { c.accent })))
+                    .when(day.disabled, |d| d.opacity(0.5))
+                    .when(!day.disabled && !day.selected, |d| d.cursor_pointer().hover(move |s| s.bg(c.hover).text_color(c.hover_foreground)))
+                    .when(!day.disabled && day.selected, |d| d.cursor_pointer())
+                    .when(day.focused, |d| d.child(crate::components::focus::ring(corner, c.ring)))
+                    .when_some(day.tooltip.clone(), |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
+                    .child(day.label.clone())
+                    .when(day.marker, |d| d.child(div().absolute().bottom(px(3.)).size(px(3.)).rounded_full().bg(marker_color)))
+                    .when_some(handler.filter(|_| !day.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&index, window, cx)));
+                row = row.child(cell);
+            }
+            rows = rows.child(row);
+        }
+        let grid = div().flex().flex_col().font_family(FONT).child(header).child(rows);
+        gpui_kit::base::StyledExt::refine_style(grid, &self.style)
+    }
+}

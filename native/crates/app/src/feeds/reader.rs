@@ -11,8 +11,6 @@
 
 use super::FeedsEvent;
 use crate::editor::platform::Player;
-use crate::organize::ui::{Pal, UI_FONT};
-use crate::icons;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
@@ -116,12 +114,12 @@ impl Default for ReaderHeader {
 
 impl Render for ReaderHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let settings = crate::appearance::settings(cx);
         let note_size = settings.font_size;
         let family = crate::editor::theme::Theme::current(cx).body_family.clone();
-        let colors = crate::appearance::colors(cx);
-        let title_color = colors[note_model::palette::Var::NoteText];
+        let colors = ::ui::colors(cx);
+        let title_color = colors.document_foreground;
         let link = self.link.clone();
         let title = div()
             .id("feeds-reader-title")
@@ -154,9 +152,9 @@ impl Render for ReaderHeader {
                 .gap(px(10.))
                 .rounded(px(20.))
                 .bg(pal.hover)
-                .font_family(UI_FONT)
+                .font_family(::ui::FONT)
                 .text_size(px(12.))
-                .text_color(pal.text)
+                .text_color(pal.foreground)
                 .child(
                     div()
                         .id("feeds-audio-play")
@@ -167,10 +165,10 @@ impl Render for ReaderHeader {
                         .justify_center()
                         .cursor_pointer()
                         .hover(move |s| s.bg(pal.tool_hover))
-                        .child(icons::icon(if playing { "pause" } else { "play" }, 15., pal.text))
+                        .child(::ui::Icon::new(if playing { "pause" } else { "play" }).size_px(px(15.)).color(pal.foreground))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
                 )
-                .child(div().flex_none().font_features(crate::organize::ui::tabular()).child(label))
+                .child(div().flex_none().font_features(::ui::tabular()).child(label))
                 .child(
                     div()
                         .id("feeds-audio-track")
@@ -178,10 +176,10 @@ impl Render for ReaderHeader {
                         .flex_1()
                         .h(px(4.))
                         .rounded(px(2.))
-                        .bg(crate::organize::ui::fade(pal.text, 0.25))
+                        .bg(pal.foreground.opacity(0.25))
                         .cursor_pointer()
-                        .child(crate::organize::ui::measure(track))
-                        .child(div().absolute().top_0().left_0().h_full().rounded(px(2.)).bg(pal.text).w(relative(fraction)))
+                        .child(::ui::measure(track))
+                        .child(div().absolute().top_0().left_0().h_full().rounded(px(2.)).bg(pal.foreground).w(relative(fraction)))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| this.seek(event.position.x, cx))),
                 )
         });
@@ -189,7 +187,7 @@ impl Render for ReaderHeader {
             .flex()
             .flex_col()
             .pb(px(4.))
-            .child(div().mb(px(8.)).font_family(UI_FONT).text_size(px(13.)).text_color(pal.muted).child(self.source.clone()))
+            .child(div().mb(px(8.)).font_family(::ui::FONT).text_size(px(13.)).text_color(pal.muted_foreground).child(self.source.clone()))
             .child(title)
             .children(player)
     }

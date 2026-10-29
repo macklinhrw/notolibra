@@ -22,16 +22,15 @@
 //! position changes, and redraws only when either changed. Rows are a
 //! virtualized list.
 
-use super::field::{Field, FieldKey};
-use super::{Pal, ToolEvent, UI_FONT, patch};
+use super::{ ToolEvent, patch};
 use crate::editor::{NoteEditor, ViewMode};
-use crate::icons;
 use crate::note_pane::NotePane;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::outline::{Outline, label_text, note_outline, outline_of};
 use serde_json::Value;
 use std::collections::HashSet;
+use ui::StyledExt as _;
 
 actions!(outline, [OutlineUp, OutlineDown, OutlineHome, OutlineEnd, OutlineLeft, OutlineRight, OutlineEnter, OutlineSpace, OutlineSearch]);
 
@@ -70,7 +69,7 @@ pub struct OutlinePane {
     query: String,
     level: u8,
     collapsed: Vec<String>,
-    field: Entity<Field>,
+    field: Entity<ui::TextInput>,
     /// Rows shown: (heading index, depth).
     rows: Vec<(usize, usize)>,
     list: ListState,
@@ -98,7 +97,7 @@ impl OutlinePane {
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
             let changed = weak.clone();
-            let mut field = Field::new("Search headings…", &query, 12., window, cx, move |text, _, cx| {
+            let mut field = ui::TextInput::sized("Search headings…", &query, 12., window, cx, move |text, _, cx| {
                 let _ = changed.update(cx, |this, cx| this.set_query(text, cx));
             });
             let keys = weak.clone();
@@ -336,14 +335,14 @@ impl OutlinePane {
         cx.notify();
     }
 
-    fn field_key(&mut self, key: FieldKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn field_key(&mut self, key: ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match key {
-            FieldKey::Escape => {
+            ui::InputKey::Escape => {
                 self.field.update(cx, |field, cx| field.set_text("", window, cx));
                 self.set_query(String::new(), cx);
                 true
             }
-            FieldKey::Down | FieldKey::Enter { .. } => {
+            ui::InputKey::Down | ui::InputKey::Enter { .. } => {
                 self.focused_row = self.rows.first().map(|(i, _)| *i);
                 self.keyboard = true;
                 window.focus(&self.focus_handle, cx);
@@ -470,7 +469,7 @@ fn depth_label(level: u8, counts: &[usize; 7]) -> String {
 }
 
 impl OutlinePane {
-    fn render_row(&self, row: usize, pal: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, row: usize, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(&(index, depth)) = self.rows.get(row) else { return div().into_any_element() };
         let heading = &self.outline.headings[index];
         let filter = self.outline.matching(&self.query);
@@ -479,14 +478,14 @@ impl OutlinePane {
         let current = self.current() == Some(index);
         let hovered = self.hovered == Some(index);
         let focused = self.keyboard && self.focused_row == Some(index) && self.tree_focused;
-        let text_color = if hovered { pal.tool_hover_text } else if current { pal.tool_active_text } else { pal.text };
-        let font = Font { family: UI_FONT.into(), weight: if current { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }, ..gpui_kit::font(UI_FONT) };
+        let text_color = if hovered { pal.tool_hover_foreground } else if current { pal.selected_foreground } else { pal.foreground };
+        let font = Font { family: ::ui::FONT.into(), weight: if current { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }, ..gpui_kit::font(::ui::FONT) };
         let mono = crate::editor::theme::mono_family(cx);
         let (text, runs) = label_runs(&heading.title, &font, &mono, text_color, pal.quiet_hover);
         // `.outline-children`: 8 px margin, a 1 px border, 7 px padding.
         let guides = (0..depth).map(|level| div().absolute().top_0().bottom_0().left(px(10. + 16. * level as f32 + 8.)).w(px(1.)).bg(pal.border));
-        let background = if hovered { Some(pal.tool_hover) } else if current { Some(pal.tool_active) } else { None };
-        let chevron = has_children.then(|| icons::icon(if open { "chevron-down" } else { "chevron-right" }, 13., if hovered { pal.tool_hover_text } else { pal.muted }));
+        let background = if hovered { Some(pal.tool_hover) } else if current { Some(pal.selected) } else { None };
+        let chevron = has_children.then(|| ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(ui::IconSize::Sm).color(if hovered { pal.tool_hover_foreground } else { pal.muted_foreground }));
         div()
             .relative()
             .w_full()
@@ -500,7 +499,7 @@ impl OutlinePane {
                     .min_h(px(24.))
                     .flex()
                     .items_start()
-                    .rounded(px(4.))
+                    .rounded(ui::radius::SM)
                     .when_some(background, |d, bg| d.bg(bg))
                     .text_color(text_color)
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -549,7 +548,7 @@ impl OutlinePane {
             .into_any_element()
     }
 
-    fn render_depth(&self, pal: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_depth(&self, pal: &ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         let counts = self.outline.level_counts();
         let shown = self.depth_hover.unwrap_or(self.level);
         let bounds = self.depth_bounds.clone();
@@ -564,8 +563,8 @@ impl OutlinePane {
                 .size(px(6.))
                 .rounded_full()
                 .border_2()
-                .border_color(if filled { pal.accent } else { pal.control_border })
-                .bg(pal.sidebar)
+                .border_color(if filled { pal.accent } else { pal.input })
+                .bg(pal.surface_sunken)
         });
         let tip_visible = self.depth_hover.is_some() || self.dragging_depth;
         let tip = tip_visible.then(|| {
@@ -581,12 +580,12 @@ impl OutlinePane {
                         .left(relative(shift))
                         .px(px(7.))
                         .py(px(3.))
-                        .rounded(px(4.))
-                        .bg(pal.pane)
+                        .rounded(ui::radius::SM)
+                        .bg(pal.surface)
                         .border_1()
-                        .border_color(pal.control_border)
-                        .text_size(px(11.))
-                        .text_color(pal.text)
+                        .border_color(pal.input)
+                        .text_style(ui::Type::Caption)
+                        .text_color(pal.foreground)
                         .whitespace_nowrap()
                         .child(depth_label(shown, &counts)),
                 )
@@ -612,11 +611,11 @@ impl OutlinePane {
                     .right(px(4.))
                     .h(px(3.))
                     .rounded(px(2.))
-                    .bg(pal.control_border)
+                    .bg(pal.input)
                     .child(div().h_full().w(relative(value)).rounded(px(2.)).bg(pal.accent))
                     .children(dots)
                     // The range's thumb (`::-webkit-slider-thumb`: 8 px, `--text`).
-                    .child(div().absolute().top(px(-2.5)).left(relative(value)).ml(px(-4.)).size(px(8.)).rounded_full().bg(pal.text))
+                    .child(div().absolute().top(px(-2.5)).left(relative(value)).ml(px(-4.)).size(px(8.)).rounded_full().bg(pal.foreground))
                     .children(tip),
             )
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -653,87 +652,42 @@ impl OutlinePane {
 
 impl Render for OutlinePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         if std::mem::take(&mut self.clear_field) {
             self.field.update(cx, |field, cx| field.set_text("", window, cx));
         }
-        let focused_field = self.field.read(cx).is_focused(window, cx);
         self.tree_focused = self.focus_handle.is_focused(window);
-        self.field.update(cx, |field, _| field.set_color(pal.text));
         let clear = (!self.query.is_empty()).then(|| {
-            div().id("outline-clear").flex().cursor_pointer().child(icons::icon("x", 13., pal.muted)).on_click(cx.listener(|this, _, window, cx| {
+            ui::Button::new("outline-clear").icon("x").quiet().xsmall().tooltip("Clear search").on_click(cx.listener(|this, _, window, cx| {
                 this.field.update(cx, |field, cx| field.set_text("", window, cx));
                 this.set_query(String::new(), cx);
-                super::field::focus(&this.field, window, cx);
+                ui::focus_input(&this.field, window, cx);
             }))
         });
-        let toolbar = div()
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .pt(px(10.))
-            .px(px(8.))
-            .pb(px(3.))
-            .child(icons::button("outline-bottom", "arrow-down-to-line", icons::DEFAULT, 28., pal.muted).w(px(26.)).tooltip("Scroll outline to bottom").on_click(cx.listener(|this, _, _, cx| {
+        let toolbar = ui::Toolbar::new()
+            .pt(px(6.))
+            .child(ui::Button::new("outline-bottom").icon("arrow-down-to-line").quiet().small().tooltip("Scroll outline to bottom").on_click(cx.listener(|this, _, _, cx| {
                 this.list.scroll_to_end();
                 cx.notify();
             })))
-            .child(icons::button("outline-reset", "rotate-ccw", icons::DEFAULT, 28., pal.muted).w(px(26.)).tooltip("Reset search and expand headings").on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .bg(pal.window)
-                    .rounded(px(4.))
-                    .px(px(6.))
-                    .child(icons::icon("search", 13., pal.muted))
-                    .child(div().flex_1().min_w_0().py(px(5.)).child(self.field.clone()))
-                    .children(clear)
-                    .when(focused_field, |d| d.child(div().absolute().inset_0().border_1().border_color(pal.accent).rounded(px(4.)))),
-            );
-        let empty = |icon: bool, title: &'static str, detail: Option<&'static str>| {
-            div()
-                .px(px(18.))
-                .py(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_size(px(13.))
-                .text_color(pal.muted)
-                .when(icon, |d| d.child(icons::icon("list-tree", 23., pal.muted)))
-                .child(div().my(px(10.)).child(title))
-                .children(detail.map(|d| div().line_height(relative(1.6)).text_size(px(11.)).child(d)))
-        };
+            .child(ui::Button::new("outline-reset").icon("rotate-ccw").quiet().small().tooltip("Reset search and expand headings").on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))))
+            .child(ui::TextField::input(&self.field).small().leading_icon("search").when_some(clear, |field, clear| field.trailing(clear)).flex_1().min_w_0().ml(px(4.)));
+        let empty = |icon: bool, title: &'static str, detail: Option<&'static str>| ui::EmptyState::new(title).when(icon, |e| e.icon("list-tree")).when_some(detail, |e, d| e.description(d)).py(px(32.));
         let body: AnyElement = if self.source.is_none() {
-            empty(true, "Open a note to see its outline.", None).into_any_element()
+            empty(true, "Open a note to see its outline", None).into_any_element()
         } else if self.outline.is_empty() {
-            empty(true, "No headings in this note.", Some("Add a heading with # to build an outline.")).into_any_element()
+            empty(true, "No headings in this note", Some("Add a heading with # to build an outline.")).into_any_element()
         } else if self.rows.is_empty() {
-            empty(false, "No matching headings.", None)
-                .child(
-                    div()
-                        .id("outline-clear-search")
-                        .px(px(10.))
-                        .py(px(7.))
-                        .rounded(px(6.))
-                        .text_color(pal.text)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                        .child("Clear search")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.field.update(cx, |field, cx| field.set_text("", window, cx));
-                            this.set_query(String::new(), cx);
-                        })),
-                )
+            empty(false, "No matching headings", None)
+                .action(ui::Button::new("outline-clear-search").label("Clear search").outline().small().on_click(cx.listener(|this, _, window, cx| {
+                    this.field.update(cx, |field, cx| field.set_text("", window, cx));
+                    this.set_query(String::new(), cx);
+                })))
                 .into_any_element()
         } else {
             let entity = cx.entity();
             list(self.list.clone(), move |row, _, cx| entity.update(cx, |this, cx| {
-                let pal = Pal::new(cx);
+                let pal = *ui::colors(cx);
                 this.render_row(row, &pal, cx)
             }))
             .size_full()
@@ -748,11 +702,10 @@ impl Render for OutlinePane {
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(pal.sidebar)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(relative(1.5))
+            .bg(pal.surface_sunken)
+            .text_color(pal.foreground)
+            .font_family(::ui::FONT)
+            .text_style(ui::Type::Body)
             .on_action(cx.listener(|this, _: &OutlineDown, _, cx| this.move_focus(|this, at| Some(at.map_or(0, |a| (a + 1).min(this.rows.len().saturating_sub(1)))).filter(|_| !this.rows.is_empty()), cx)))
             .on_action(cx.listener(|this, _: &OutlineUp, _, cx| this.move_focus(|this, at| Some(at.map_or(0, |a| a.saturating_sub(1))).filter(|_| !this.rows.is_empty()), cx)))
             .on_action(cx.listener(|this, _: &OutlineHome, _, cx| this.move_focus(|this, _| (!this.rows.is_empty()).then_some(0), cx)))
@@ -785,7 +738,7 @@ impl Render for OutlinePane {
                     this.jump(index, false, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &OutlineSearch, window, cx| super::field::focus(&this.field, window, cx)))
+            .on_action(cx.listener(|this, _: &OutlineSearch, window, cx| ui::focus_input(&this.field, window, cx)))
             .child(toolbar)
             .child(self.render_depth(&pal, cx))
             .child(div().flex_1().min_h_0().child(body))

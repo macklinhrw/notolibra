@@ -12,22 +12,17 @@
 //! where the dialog was opened from (a launcher it came from turns into it);
 //! cancelling leaves everything as it was.
 
-use crate::appearance;
 use crate::workspace::PaneWorkspace;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use note_model::creation::properties::with_note_properties;
 use note_model::creation::templater::RenderedTemplate;
 use note_model::creation::{PeriodKind, moment};
-use note_model::palette::Var;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use vault_ops::creation::{CreateKind, CreateRequest, planned_destination};
+use ui::StyledExt as _;
 
 actions!(creation_dialog, [CancelCreation, SubmitCreation]);
 
@@ -57,12 +52,9 @@ pub fn open(vault: PathBuf, workspace: WeakEntity<PaneWorkspace>, from: Option<S
     let focus_template = insert.is_some();
     let dialog = cx.new(|cx| CreationDialog::new(vault, workspace, from, insert, window, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(dialog.downgrade()));
-    let c = appearance::colors(cx);
-    let (pane, border, text) = (c[Var::Pane], c[Var::ControlBorder], c[Var::Text]);
     let view = dialog.clone();
-    window.open_dialog(cx, move |surface, _, _| {
-        surface.w(px(560.)).p(px(28.)).bg(pane).border_1().border_color(border).rounded(px(12.)).text_color(text).close_button(false).keyboard(false).child(view.clone())
-    });
+    // The dialog's own keys handle Enter and Escape.
+    ui::open_dialog(window, cx, move |_, _| ui::Dialog::new("creation").bare(px(24.)).width(px(560.)).keyboard(false).child(view.clone()));
     // `autoFocus`: the title field, or Insert template's template choice
     // (a menu button; the dialog's own focus holds Enter and Escape).
     if focus_template {
@@ -277,7 +269,7 @@ impl CreationDialog {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.pending {
             CURRENT.with(|current| *current.borrow_mut() = None);
-            window.close_dialog(cx);
+            ui::close_dialog(window, cx);
         }
     }
 
@@ -351,92 +343,21 @@ impl CreationDialog {
     }
 }
 
-/// A `<select>`: the current label and a menu of choices.
-fn select(id: &'static str, label: String, choices: Vec<(String, bool)>, on_choose: impl Fn(usize, &mut App) + 'static, pal: &Pal) -> AnyElement {
-    let on_choose = std::rc::Rc::new(on_choose);
-    Button::new(id)
-        .ghost()
-        .w_full()
-        .h(px(33.))
-        .pl(px(11.))
-        .pr(px(6.))
-        .bg(pal.window)
-        .border_1()
-        .border_color(pal.control_border)
-        .rounded(px(6.))
-        .text_color(pal.text)
-        .text_size(px(13.))
-        .child(div().flex().w_full().items_center().justify_between().child(label).child(crate::icons::icon("chevron-down", crate::icons::NAV, pal.text)))
-        .dropdown_menu(move |mut menu, _, _| {
-            for (index, (choice, checked)) in choices.iter().enumerate() {
-                let on_choose = on_choose.clone();
-                menu = menu.item(PopupMenuItem::new(choice.clone()).checked(*checked).on_click(move |_, _, cx| on_choose(index, cx)));
-            }
-            menu
-        })
-        .into_any_element()
-}
-
-struct Pal {
-    window: Hsla,
-    border: Hsla,
-    control_border: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    warning: Hsla,
-    editor: Hsla,
-}
-
-/// `.creation-dialog label`: the caption above its control.
-fn labelled(caption: impl Into<SharedString>, control: impl IntoElement, pal: &Pal) -> Div {
-    div().flex().flex_col().gap(px(7.)).my(px(14.)).text_size(px(12.)).text_color(pal.muted).child(div().text_size(px(13.)).child(caption.into())).child(control)
-}
-
-fn field(state: &Entity<InputState>, pal: &Pal) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .h(px(36.))
-        .bg(pal.window)
-        .border_1()
-        .border_color(pal.border)
-        .rounded(px(6.))
-        .text_color(pal.text)
-        .child(Input::new(state).appearance(false).px(px(11.)).text_size(px(13.)))
-}
-
 impl Render for CreationDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = appearance::colors(cx);
-        let pal = Pal {
-            window: c[Var::Window],
-            border: c[Var::Border],
-            control_border: c[Var::ControlBorder],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            warning: c[Var::Warning],
-            editor: c[Var::NoteSurface],
-        };
+        let c = *ui::colors(cx);
         let settings = super::creation_settings(cx);
         let entity = cx.entity().downgrade();
         // Note type.
         let mut kinds = vec![(CreateKind::Unique, "Unique note · Zettel".to_owned()), (CreateKind::Named, "Named note".to_owned())];
         kinds.extend(PeriodKind::ALL.into_iter().filter(|p| settings.periodic_notes.get(*p).enabled).map(|p| (CreateKind::Period(p), format!("{} note", p.label()))));
-        let kind_label = kinds.iter().find(|(kind, _)| *kind == self.kind).map(|(_, label)| label.clone()).unwrap_or_default();
-        let kind_choices: Vec<(String, bool)> = kinds.iter().map(|(kind, label)| (label.clone(), *kind == self.kind)).collect();
         let kind_values: Vec<CreateKind> = kinds.iter().map(|(kind, _)| *kind).collect();
-        let kind_select = select(
-            "creation-kind",
-            kind_label,
-            kind_choices,
-            {
-                let entity = entity.clone();
-                move |index, cx| {
-                    let _ = entity.update(cx, |this, cx| this.set_kind(kind_values[index], cx));
-                }
-            },
-            &pal,
-        );
+        let kind_select = ui::Select::new("creation-kind").options(kinds.iter().map(|(_, label)| label.clone())).selected(kinds.iter().position(|(kind, _)| *kind == self.kind)).w_full().on_change({
+            let entity = entity.clone();
+            move |index, _, cx| {
+                let _ = entity.update(cx, |this, cx| this.set_kind(kind_values[*index], cx));
+            }
+        });
         // Template.
         let template = self.template(cx);
         let folder = settings.templates_folder.trim_matches('/').to_owned();
@@ -450,21 +371,13 @@ impl Render for CreationDialog {
             options.push((template.clone(), template.clone()));
         }
         options.extend(self.templates.iter().map(|path| (path.clone(), short(path))));
-        let template_label = options.iter().find(|(path, _)| *path == template).map(|(_, label)| label.clone()).unwrap_or_else(|| template.clone());
-        let template_choices: Vec<(String, bool)> = options.iter().map(|(path, label)| (label.clone(), *path == template)).collect();
         let template_values: Vec<String> = options.iter().map(|(path, _)| path.clone()).collect();
-        let template_select = select(
-            "creation-template",
-            template_label,
-            template_choices,
-            {
-                let entity = entity.clone();
-                move |index, cx| {
-                    let _ = entity.update(cx, |this, cx| this.set_template(template_values[index].clone(), cx));
-                }
-            },
-            &pal,
-        );
+        let template_select = ui::Select::new("creation-template").options(options.iter().map(|(_, label)| label.clone())).selected(options.iter().position(|(path, _)| *path == template)).w_full().on_change({
+            let entity = entity.clone();
+            move |index, _, cx| {
+                let _ = entity.update(cx, |this, cx| this.set_template(template_values[*index].clone(), cx));
+            }
+        });
         let periodic = matches!(self.kind, CreateKind::Period(_));
         let now = chrono::Local::now().naive_local();
         let day = self.day_text(cx);
@@ -474,15 +387,15 @@ impl Render for CreationDialog {
             _ => planned_destination(&settings, self.kind, &if periodic { String::new() } else { title.clone() }, Some(&day), now),
         };
         let inserting = self.insert.is_some();
-        let mut body = div().flex().flex_col().font_family(".SystemUIFont").text_size(px(13.)).text_color(pal.text);
-        body = body.child(div().text_size(px(21.)).line_height(px(29.4)).font_weight(FontWeight::SEMIBOLD).mb(px(9.)).child(if inserting { "Insert template" } else { "Create a note" }));
+        let mut body = div().flex().flex_col().gap(px(16.)).font_family(ui::FONT).text_style(ui::Type::Body).text_color(c.foreground);
+        body = body.child(div().text_style(ui::Type::Heading).child(if inserting { "Insert template" } else { "Create a note" }));
         if !inserting {
-            body = body.child(labelled("Note type", kind_select, &pal));
+            body = body.child(ui::Field::new("Note type").control(kind_select));
         }
         body = if inserting {
             body
         } else if periodic {
-            body.child(labelled("Date", field(&self.day, &pal), &pal))
+            body.child(ui::Field::new("Date").control(ui::TextField::new(&self.day).large()))
         } else {
             let caption = if self.kind == CreateKind::Unique { "Title suffix (optional)" } else { "Note title" };
             let placeholder = if self.kind == CreateKind::Unique { "Leave blank for timestamp only" } else { "What’s on your mind?" };
@@ -490,9 +403,9 @@ impl Render for CreationDialog {
                 self.placeholder = placeholder;
                 self.title.update(cx, |state, cx| state.set_placeholder(placeholder, window, cx));
             }
-            body.child(labelled(caption, field(&self.title, &pal), &pal))
+            body.child(ui::Field::new(caption).control(ui::TextField::new(&self.title).large()))
         };
-        body = body.child(labelled("Template", template_select, &pal));
+        body = body.child(ui::Field::new("Template").control(template_select));
         // Prompt fields.
         let fields = self.preview.as_ref().map(|preview| preview.fields.clone()).unwrap_or_default();
         for template_field in fields {
@@ -508,37 +421,26 @@ impl Render for CreationDialog {
         }
         for template_field in self.preview.as_ref().map(|p| p.fields.clone()).unwrap_or_default() {
             if let Some(state) = self.fields.get(&template_field.name) {
-                body = body.child(labelled(template_field.label.clone(), field(state, &pal), &pal));
+                body = body.child(ui::Field::new(template_field.label.clone()).control(ui::TextField::new(state).large()));
             }
         }
         if !inserting {
-            body = body.child(div().text_size(px(12.)).text_color(pal.muted).child(format!("{}: {destination}", if periodic { "Open or create" } else { "Create" })));
+            body = body.child(div().flex().items_center().gap(px(6.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Icon::new("folder").size(ui::IconSize::Xs)).child(div().min_w_0().child(format!("{}: {destination}", if periodic { "Opens or creates" } else { "Creates" }))));
         }
         if let Some(preview) = &self.preview {
             // Inserting adds only the template; new notes start with the properties.
             let shown = if periodic || inserting { preview.content.clone() } else { with_note_properties(&preview.content, now.date(), Some(settings.periodic_notes.daily()), self.kind == CreateKind::Unique).0 };
             let open = self.preview_open;
-            body = body.child(
-                div()
-                    .id("creation-preview-toggle")
-                    .mt(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .cursor_pointer()
-                    .child(crate::icons::icon(if open { "chevron-down" } else { "chevron-right" }, crate::icons::NAV, pal.text))
-                    .child("Template preview · Templater compatibility")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.preview_open = !this.preview_open;
-                        cx.notify();
-                    })),
-            );
+            body = body.child(ui::Disclosure::new("creation-preview-toggle", "Template preview").detail("Templater compatible").open(open).on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                this.preview_open = *open;
+                cx.notify();
+            })));
             if open {
-                body = body.child(div().mt(px(8.)).p(px(12.)).max_h(px(200.)).overflow_hidden().bg(pal.editor).text_size(px(12.)).font_family("SF Mono").child(shown));
+                body = body.child(ui::Card::new().sunken().p(px(12.)).max_h(px(200.)).overflow_hidden().text_style(ui::Type::Small).font_family(ui::MONO).child(shown));
             }
         }
         if let Some(error) = &self.error {
-            body = body.child(div().mt(px(12.)).text_size(px(12.)).text_color(pal.warning).child(error.clone()));
+            body = body.child(ui::Callout::new(error.clone()).tone(ui::Tone::Warning));
         }
         let label = if self.pending {
             "Creating…"
@@ -552,36 +454,9 @@ impl Render for CreationDialog {
             "Create note"
         };
         let disabled = self.pending || self.loading || self.error.is_some() || (inserting && self.preview.is_none());
-        // `.dialog-actions`: a plain button and `button.primary`.
-        let colors = appearance::colors(cx);
-        let (primary, primary_hover, ink, hover, hover_text) =
-            (colors.button_background(), colors.button_hover(), colors[Var::AccentInk], colors[Var::Hover], colors[Var::HoverText]);
-        let cancel = div()
-            .id("creation-cancel")
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(6.))
-            .text_size(px(13.))
-            .line_height(px(19.5))
-            .when(self.pending, |this| this.opacity(0.5))
-            .when(!self.pending, |this| this.cursor_pointer().hover(move |s| s.bg(hover).text_color(hover_text)))
-            .child("Cancel")
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
-        let create = div()
-            .id("creation-create")
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(6.))
-            .text_size(px(13.))
-            .line_height(px(19.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .bg(primary)
-            .text_color(ink)
-            .when(disabled, |this| this.opacity(0.5))
-            .when(!disabled, |this| this.cursor_pointer().hover(move |s| s.bg(primary_hover).text_color(ink)))
-            .child(label)
-            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-        body = body.child(div().flex().justify_end().gap(px(8.)).mt(px(28.)).child(cancel).child(create));
+        let cancel = ui::Button::new("creation-cancel").label("Cancel").ghost().disabled(self.pending).on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        let create = ui::Button::new("creation-create").label(label).primary().loading(self.pending || self.loading).disabled(disabled && !(self.pending || self.loading)).shortcut("↵").on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+        body = body.child(div().flex().justify_end().gap(px(8.)).mt(px(8.)).child(cancel).child(create));
         div()
             .key_context("CreationDialog")
             .track_focus(&self.focus_handle)

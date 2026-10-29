@@ -6,11 +6,10 @@
 
 use super::editor::CodeEditor;
 use editor_core::search::SearchQuery;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::input::{Escape as InputEscape, Input, InputEvent, InputState};
-use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
+use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
+use gpui_kit::*;
 use std::time::Duration;
+use ui::StyledExt as _;
 
 /// `findMatches`' limit.
 const LIMIT: usize = 10_000;
@@ -183,60 +182,23 @@ impl FindBar {
 
 /// `.find-bar button`: 22 px, rounded, muted, the list hover; pressed
 /// toggles take the accent tint.
-fn bar_button(id: &'static str, label: &'static str, pressed: bool, mono: bool, text_padding: bool, c: &crate::appearance::Colors, family: &SharedString) -> Stateful<Div> {
-    let hover = c[Var::ListHover];
-    let text = c[Var::Text];
-    div()
-        .id(id)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w(px(22.))
-        .h(px(22.))
-        .px(px(if text_padding { 8. } else { 4. }))
-        .rounded(px(4.))
-        .text_size(px(if mono { 11. } else { 12. }))
-        .when(mono, |b| b.font_family(family.clone()))
-        .text_color(if pressed { text } else { c[Var::Muted] })
-        .when(pressed, |b| b.bg(mix(c[Var::Accent], 0.28)))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover).text_color(text))
-        .child(label)
-}
-
 /// `color-mix(in srgb, <color> <amount>, transparent)`.
 pub fn mix(color: Hsla, amount: f32) -> Hsla {
     Hsla { a: color.a * amount, ..color }
 }
 
 impl Render for FindBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx).clone();
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *::ui::colors(cx);
         let family = SharedString::from(crate::code::MONO);
         let entity = cx.entity();
         let emit = |event: fn() -> FindEvent| {
             let entity = entity.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| entity.update(cx, |_, cx| cx.emit(event()))
         };
-        // `.find-bar input`: 24 px, 12.5 px editor font, 6 px padding, a
-        // 1 px control border that turns accent when focused (no ring).
-        let field = |state: &Entity<InputState>| {
-            let focused = state.read(cx).focus_handle(cx).is_focused(window);
-            div().flex_1().min_w_0().h(px(24.)).child(
-                Input::new(state)
-                    .small()
-                    .focus_bordered(false)
-                    .h(px(24.))
-                    .px(px(6.))
-                    .rounded(px(4.))
-                    .bg(c[Var::NoteSurface])
-                    .text_color(c[Var::NoteText])
-                    .text_size(px(12.5))
-                    .font_family(family.clone())
-                    .border_color(if focused { c[Var::Accent] } else { c[Var::ControlBorder] }),
-            )
-        };
+        // In the editor's font, as the code it finds.
+        let field = |state: &Entity<InputState>| ::ui::TextField::new(state).xsmall().input_text_size(px(12.5)).font_family(family.clone()).flex_1().min_w_0();
+        let button = |id: &'static str| ::ui::Button::new(id).quiet().xsmall();
         let toggles = [
             ("find-case", "Aa", self.query.case_sensitive, (|q: &mut SearchQuery| &mut q.case_sensitive) as fn(&mut SearchQuery) -> &mut bool),
             ("find-word", "ab", self.query.whole_word, |q: &mut SearchQuery| &mut q.whole_word),
@@ -244,21 +206,21 @@ impl Render for FindBar {
         ];
         let row = || div().flex().gap(px(3.)).items_center();
         let mut find_row = row().child(
-            bar_button("find-expand", "›", self.replacing, false, false, &c, &family).on_click(cx.listener(|this, _, window, cx| {
+            button("find-expand").icon(if self.replacing { "chevron-down" } else { "chevron-right" }).tooltip("Toggle replace").on_click(cx.listener(|this, _, window, cx| {
                 let on = !this.replacing;
                 this.set_replacing(on, window, cx);
             })),
         );
         find_row = find_row.child(field(&self.find));
         for (id, label, pressed, toggle) in toggles {
-            find_row = find_row.child(bar_button(id, label, pressed, true, false, &c, &family).on_click(cx.listener(move |this, _, window, cx| this.toggle(toggle, window, cx))));
+            find_row = find_row.child(button(id).label(label).selected(pressed).tab_stop(false).on_click(cx.listener(move |this, _, window, cx| this.toggle(toggle, window, cx))));
         }
         find_row = find_row
-            .child(div().flex_none().min_w(px(58.)).px(px(4.)).text_size(px(11.5)).text_color(c[Var::Muted]).text_center().whitespace_nowrap().child(self.count.clone()))
-            .child(bar_button("find-previous", "↑", false, false, false, &c, &family).on_click(emit(|| FindEvent::Step(false))))
-            .child(bar_button("find-next", "↓", false, false, false, &c, &family).on_click(emit(|| FindEvent::Step(true))))
-            .child(bar_button("find-close", "×", false, false, false, &c, &family).on_click(emit(|| FindEvent::Close)));
-        let mut bar = div()
+            .child(div().flex_none().min_w(px(58.)).px(px(4.)).text_style(::ui::Type::Caption).tabular_nums().text_color(c.muted_foreground).text_center().whitespace_nowrap().child(self.count.clone()))
+            .child(button("find-previous").icon("arrow-up").tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")).on_click(emit(|| FindEvent::Step(false))))
+            .child(button("find-next").icon("arrow-down").tooltip_with(::ui::Tip::new("Next match").shortcut("↵")).on_click(emit(|| FindEvent::Step(true))))
+            .child(button("find-close").icon("x").tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(emit(|| FindEvent::Close)));
+        let mut bar = ::ui::floating_surface(&c)
             .id("code-find-bar")
             .key_context(CONTEXT)
             .occlude()
@@ -272,20 +234,15 @@ impl Render for FindBar {
             .flex_col()
             .gap(px(4.))
             .p(px(5.))
-            .bg(c[Var::Sidebar])
-            .text_color(c[Var::Text])
-            .border_1()
-            .border_color(c[Var::ControlBorder])
-            .rounded(px(6.))
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.3), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.), inset: false }])
-            .text_size(px(12.))
             .child(find_row);
         if self.replacing {
             bar = bar.child(
                 row()
+                    // Under the find field: the expand button's width.
+                    .child(div().w(px(20.)).flex_none())
                     .child(field(&self.replace))
-                    .child(bar_button("find-replace", "Replace", false, false, true, &c, &family).on_click(emit(|| FindEvent::ReplaceCurrent)))
-                    .child(bar_button("find-replace-all", "All", false, false, true, &c, &family).on_click(emit(|| FindEvent::ReplaceAll))),
+                    .child(::ui::Button::new("find-replace").label("Replace").outline().xsmall().on_click(emit(|| FindEvent::ReplaceCurrent)))
+                    .child(::ui::Button::new("find-replace-all").label("All").outline().xsmall().on_click(emit(|| FindEvent::ReplaceAll))),
             );
         }
         bar

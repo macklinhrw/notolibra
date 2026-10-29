@@ -8,29 +8,12 @@ use super::DrawingView;
 use super::canvas::DrawingCanvas;
 use drawing::editor::{Align, Axis, Reorder, StyleKey, StylePatch, Toggle, Tool};
 use drawing::model::{Arrowhead, DrawColor, DrawDash, DrawFill, DrawFont, DrawSize, GeoKind, Spline, TextAlign, DARK_PALETTE};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::input::InputState;
+use ::ui::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use note_model::palette::Var;
-
-#[derive(Clone, Copy)]
-struct Pal {
-    pane: Hsla,
-    border: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    hover: Hsla,
-    accent: Hsla,
-    accent_ink: Hsla,
-    surface: Hsla,
-}
-
-fn pal(cx: &App) -> Pal {
-    let c = crate::appearance::colors(cx);
-    Pal { pane: c[Var::Pane], border: c[Var::Border], text: c[Var::Text], muted: c[Var::Muted], hover: c[Var::Hover], accent: c[Var::Accent], accent_ink: c[Var::AccentInk], surface: c[Var::NoteSurface] }
-}
+use gpui_kit::prelude::FluentBuilder as _;
+use ui::StyledExt as _;
 
 fn title(value: &str) -> String {
     let spaced = value.replace('-', " ");
@@ -91,47 +74,37 @@ fn act(view: &Entity<DrawingCanvas>, window: &mut Window, cx: &mut App, f: impl 
     window.focus(&focus, cx);
 }
 
-fn icon_button(id: impl Into<ElementId>, icon: &str, side: f32, glyph: f32, pressed: bool, disabled: bool, tip: String, p: Pal) -> Stateful<Div> {
-    let color = if pressed { p.accent_ink } else if disabled { p.muted.opacity(0.4) } else { p.muted };
-    let mut button = div()
-        .id(id.into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(side))
-        .rounded(px(7.))
-        .child(crate::icons::icon(icon, glyph, color))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
-    if pressed {
-        button = button.bg(p.accent);
-    } else if !disabled {
-        button = button.cursor_pointer().hover(move |s| s.bg(p.hover));
-    }
-    button
+/// A tool or action: pressed tools are filled in the accent; the tip is
+/// the action and its keys.
+fn icon_button(id: impl Into<ElementId>, icon: &str, side: f32, _glyph: f32, pressed: bool, disabled: bool, tip: String, _: ::ui::Colors) -> ::ui::Button {
+    let tip = match tip.rsplit_once(' ').filter(|(_, keys)| !keys.chars().all(char::is_alphanumeric) || keys.len() <= 2) {
+        Some((label, keys)) => ::ui::Tip::new(label.to_owned()).shortcut(keys.to_owned()),
+        None => ::ui::Tip::new(tip),
+    };
+    ::ui::Button::new(id).icon(icon).quiet().when(side >= 34., |b| b.large()).when(pressed, |b| b.primary()).disabled(disabled).tooltip_with(tip)
 }
 
-fn panel(p: Pal) -> Div {
-    div().bg(p.pane).border_1().border_color(p.border).rounded(px(10.)).shadow_lg()
+fn panel(p: ::ui::Colors) -> Div {
+    ::ui::floating_surface(&p)
 }
 
 pub fn render(view: &mut DrawingView, window: &mut Window, cx: &mut Context<DrawingView>) -> AnyElement {
-    let p = pal(cx);
+    let p = *::ui::colors(cx);
     if let Some(error) = view.error.clone() {
         let this = cx.entity();
         return div()
             .size_full()
-            .bg(p.surface)
-            .p(px(32.))
+            .bg(p.document)
             .flex()
-            .flex_col()
-            .gap(px(12.))
-            .text_color(p.text)
-            .child(div().max_w(px(560.)).child(format!("This drawing couldn’t be opened. {error}")))
+            .items_center()
+            .justify_center()
             .child(
-                div().id("drawing-source").px(px(12.)).py(px(7.)).border_1().border_color(p.border).rounded(px(6.)).cursor_pointer().child("Open Markdown source").on_click(move |_, _, cx| {
-                    this.update(cx, |_, cx| cx.emit(crate::note_applet::NoteAppletEvent::ShowSource));
-                }),
+                ::ui::EmptyState::new("This drawing couldn’t be opened")
+                    .icon("file-exclamation-point")
+                    .description(error)
+                    .action(::ui::Button::new("drawing-source").label("Open Markdown source").icon("code-xml").secondary().on_click(move |_, _, cx| {
+                        this.update(cx, |_, cx| cx.emit(crate::note_applet::NoteAppletEvent::ShowSource));
+                    })),
             )
             .into_any_element();
     }
@@ -147,11 +120,11 @@ pub fn render(view: &mut DrawingView, window: &mut Window, cx: &mut Context<Draw
         .relative()
         .size_full()
         .overflow_hidden()
-        .bg(p.surface)
+        .bg(p.document)
         .child(div().id("drawing-surface").absolute().inset_0().child(canvas.clone()).context_menu(context));
     if ui.empty && !ui.readonly && ui.tool == Tool::Draw {
         root = root.child(
-            div().absolute().inset_0().flex().items_center().justify_center().text_size(px(13.)).text_color(p.muted).child("Draw anywhere · V select · R rectangle · A arrow · T text · ? shortcuts"),
+            div().absolute().inset_0().flex().items_center().justify_center().text_size(px(13.)).text_color(p.muted_foreground).child("Draw anywhere · V select · R rectangle · A arrow · T text · ? shortcuts"),
         );
     }
     root = root.child(top_bar(view, &ui, p, window, cx));
@@ -161,7 +134,7 @@ pub fn render(view: &mut DrawingView, window: &mut Window, cx: &mut Context<Draw
     }
     root = root.child(bottom(view, &canvas, &ui, p, cx));
     if let Some((status, _)) = &view.status {
-        root = root.child(div().absolute().bottom(px(64.)).left_0().right_0().flex().justify_center().child(panel(p).px(px(12.)).py(px(6.)).text_size(px(12.)).text_color(p.text).child(status.clone())));
+        root = root.child(div().absolute().bottom(px(64.)).left_0().right_0().flex().justify_center().child(::ui::Toast::new(status.clone())));
     }
     if let Some(input) = view.linking.clone() {
         root = root.child(link_editor(&this, &canvas, input, p));
@@ -172,34 +145,34 @@ pub fn render(view: &mut DrawingView, window: &mut Window, cx: &mut Context<Draw
     root.into_any_element()
 }
 
-fn top_bar(view: &mut DrawingView, ui: &drawing::editor::EditorUi, p: Pal, _window: &mut Window, cx: &mut Context<DrawingView>) -> impl IntoElement {
+fn top_bar(view: &mut DrawingView, ui: &drawing::editor::EditorUi, p: ::ui::Colors, _window: &mut Window, cx: &mut Context<DrawingView>) -> impl IntoElement {
     let canvas = view.canvas.clone();
     let this = cx.entity();
     let page_name = ui.pages.iter().find(|page| page.id == ui.page).map_or("Page".to_owned(), |page| page.name.clone());
     let main = {
         let (this, canvas) = (this.clone(), canvas.clone());
-        crate::icons::button("drawing-menu", "menu", crate::icons::PANE, 28., p.muted).dropdown_menu(move |menu, _, cx| main_menu(menu, &this, &canvas, cx))
+        ::ui::Button::new("drawing-menu").icon("menu").quiet().dropdown_menu(move |menu, _, cx| main_menu(menu, &this, &canvas, cx))
     };
     let pages = {
         let (this, canvas) = (this.clone(), canvas.clone());
-        Button::new("drawing-pages").ghost().compact().label(page_name).icon(Icon::empty().path("icons/chevron-down.svg")).dropdown_menu(move |menu, _, cx| page_menu(menu, &this, &canvas, cx))
+        ::ui::Button::new("drawing-pages").label(page_name).trailing_icon("chevron-down").ghost().small().dropdown_menu(move |menu, _, cx| page_menu(menu, &this, &canvas, cx))
     };
-    let mut bar = panel(p).absolute().top(px(12.)).left(px(12.)).flex().items_center().gap(px(2.)).p(px(3.)).child(main);
+    let mut bar = panel(p).absolute().top(px(12.)).left(px(12.)).flex().items_center().gap(px(2.)).p(px(4.)).child(main);
     match view.renaming.clone() {
-        Some((_, input)) => bar = bar.child(div().w(px(160.)).child(Input::new(&input))),
+        Some((_, input)) => bar = bar.child(::ui::TextField::new(&input).small().w(px(160.))),
         None => bar = bar.child(pages),
     }
     if !ui.readonly {
         let (undo, redo) = (canvas.clone(), canvas.clone());
         bar = bar
-            .child(div().w(px(1.)).h(px(18.)).mx(px(3.)).bg(p.border))
+            .child(::ui::vertical_separator(cx).mx(px(3.)))
             .child(icon_button("drawing-undo", "undo-2", 28., 15., false, !ui.can_undo, "Undo ⌘Z".into(), p).on_click(move |_, window, cx| act(&undo, window, cx, |e| e.undo())))
             .child(icon_button("drawing-redo", "redo-2", 28., 15., false, !ui.can_redo, "Redo ⇧⌘Z".into(), p).on_click(move |_, window, cx| act(&redo, window, cx, |e| e.redo())));
     }
     if ui.focused_group.is_some() {
         let exit = canvas.clone();
         bar = bar.child(
-            div().id("drawing-exit-group").ml(px(4.)).px(px(8.)).h(px(24.)).flex().items_center().rounded(px(12.)).text_size(px(12.)).bg(p.accent).text_color(p.accent_ink).cursor_pointer().child("Exit group").on_click(move |_, window, cx| {
+            ::ui::Button::new("drawing-exit-group").label("Exit group").primary().xsmall().rounded_full().ml(px(4.)).on_click(move |_, window, cx| {
                 act(&exit, window, cx, |e| {
                     e.key_down(drawing::editor::KeyInput::new("escape"));
                 })
@@ -209,7 +182,7 @@ fn top_bar(view: &mut DrawingView, ui: &drawing::editor::EditorUi, p: Pal, _wind
     bar
 }
 
-fn bottom(view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: Pal, cx: &mut Context<DrawingView>) -> impl IntoElement {
+fn bottom(view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: ::ui::Colors, cx: &mut Context<DrawingView>) -> impl IntoElement {
     let (zoom_out, reset, zoom_in, fit) = (canvas.clone(), canvas.clone(), canvas.clone(), canvas.clone());
     let controls = panel(p)
         .flex()
@@ -218,7 +191,7 @@ fn bottom(view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::edit
         .p(px(3.))
         .child(icon_button("drawing-zoom-out", "zoom-out", 28., 15., false, false, "Zoom out ⌘−".into(), p).on_click(move |_, window, cx| act(&zoom_out, window, cx, |e| e.zoom_by(0.8))))
         .child(
-            div().id("drawing-zoom").min_w(px(48.)).h(px(28.)).flex().items_center().justify_center().rounded(px(6.)).text_size(px(12.)).text_color(p.muted).cursor_pointer().hover(move |s| s.bg(p.hover).text_color(p.text)).child(format!("{}%", (ui.zoom * 100.0).round())).on_click(move |_, window, cx| act(&reset, window, cx, |e| e.reset_zoom())),
+            ::ui::Button::new("drawing-zoom").label(format!("{}%", (ui.zoom * 100.0).round())).quiet().min_w(px(48.)).tooltip_with(::ui::Tip::new("Zoom to 100%").shortcut("⇧0")).on_click(move |_, window, cx| act(&reset, window, cx, |e| e.reset_zoom())),
         )
         .child(icon_button("drawing-zoom-in", "zoom-in", 28., 15., false, false, "Zoom in ⌘+".into(), p).on_click(move |_, window, cx| act(&zoom_in, window, cx, |e| e.zoom_by(1.25))))
         .child(icon_button("drawing-fit", "scan", 28., 15., false, false, "Zoom to fit ⇧1".into(), p).on_click(move |_, window, cx| act(&fit, window, cx, |e| e.zoom_to_fit(true))));
@@ -229,7 +202,7 @@ fn bottom(view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::edit
     row
 }
 
-fn toolbar(_view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: Pal, cx: &mut Context<DrawingView>) -> impl IntoElement {
+fn toolbar(_view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: ::ui::Colors, cx: &mut Context<DrawingView>) -> impl IntoElement {
     let mut bar = panel(p).flex().flex_wrap().justify_center().gap(px(2.)).p(px(4.));
     for (tool, label, key, icon) in TOOLS {
         let canvas = canvas.clone();
@@ -245,7 +218,7 @@ fn toolbar(_view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::ed
             .flex()
             .items_center()
             .child(icon_button("drawing-tool-geo", geo_icon(geo), 34., 16., ui.tool == Tool::Geo, false, format!("{} R", title(geo.as_str())), p).on_click(move |_, window, cx| act(&set_geo, window, cx, |e| e.set_tool(Tool::Geo, None))))
-            .child(crate::icons::button("drawing-geo-menu", "chevron-down", 12., 16., p.muted).dropdown_menu(move |mut menu, _, _| {
+            .child(::ui::Button::new("drawing-geo-menu").icon("chevron-down").quiet().xsmall().dropdown_menu(move |mut menu, _, _| {
                 for kind in GeoKind::ALL {
                     let canvas = geo_menu.clone();
                     let kind = *kind;
@@ -275,21 +248,21 @@ fn toolbar(_view: &DrawingView, canvas: &Entity<DrawingCanvas>, ui: &drawing::ed
                     .flex()
                     .items_center()
                     .child(icon_button("drawing-tool-extra", icon, 34., 16., true, false, format!("{label} {key}"), p).on_click(move |_, window, cx| act(&canvas, window, cx, |e| e.set_tool(tool, None))))
-                    .child(crate::icons::button("drawing-more-menu", "chevron-down", 12., 16., p.muted).dropdown_menu(more_menu)),
+                    .child(::ui::Button::new("drawing-more-menu").icon("chevron-down").quiet().xsmall().dropdown_menu(more_menu)),
             );
         }
-        None => bar = bar.child(crate::icons::button("drawing-more", "plus", 16., 34., p.muted).dropdown_menu(more_menu)),
+        None => bar = bar.child(::ui::Button::new("drawing-more").icon("plus").quiet().large().dropdown_menu(more_menu)),
     }
     let insert = cx.entity();
     bar = bar.child(icon_button("drawing-insert-image", "image-plus", 34., 16., false, false, "Insert image".into(), p).on_click(move |_, _, cx| insert.update(cx, |view, cx| view.insert_image(cx))));
     if ui.tool_lock {
-        bar = bar.child(div().w(px(22.)).flex().justify_center().child(crate::icons::icon("lock", 13., p.accent)));
+        bar = bar.child(div().w(px(22.)).flex().justify_center().child(::ui::Icon::new("lock").size_px(px(13.)).color(p.accent)));
     }
     bar
 }
 
 /// One row of style choices.
-fn choice<T: Copy + PartialEq + 'static>(id: &str, options: &[T], value: T, columns: usize, p: Pal, name: impl Fn(T) -> String, render: impl Fn(T) -> AnyElement, apply: impl Fn(T) -> StylePatch + 'static, canvas: &Entity<DrawingCanvas>) -> impl IntoElement {
+fn choice<T: Copy + PartialEq + 'static>(id: &str, options: &[T], value: T, columns: usize, p: ::ui::Colors, name: impl Fn(T) -> String, render: impl Fn(T) -> AnyElement, apply: impl Fn(T) -> StylePatch + 'static, canvas: &Entity<DrawingCanvas>) -> impl IntoElement {
     let apply = std::rc::Rc::new(apply);
     // The panel's inner width: 176 less padding and borders.
     let width = (158.0 / columns as f32 - 0.5).floor();
@@ -307,7 +280,7 @@ fn choice<T: Copy + PartialEq + 'static>(id: &str, options: &[T], value: T, colu
             .child(render(option))
             .rounded(px(6.))
             .cursor_pointer()
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx))
             .on_click(move |_, window, cx| {
                 let patch = apply(option);
                 act(&canvas, window, cx, |e| e.set_style(patch));
@@ -321,7 +294,7 @@ fn choice<T: Copy + PartialEq + 'static>(id: &str, options: &[T], value: T, colu
     }))
 }
 
-fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: Pal) -> impl IntoElement {
+fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p: ::ui::Colors) -> impl IntoElement {
     let style = ui.style;
     let show = |key: StyleKey| ui.styles.contains(&key);
     let count = ui.selection.len();
@@ -350,7 +323,7 @@ fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p
                     DrawFill::None => swatch,
                     DrawFill::Semi => swatch.bg(color.opacity(0.28)),
                     DrawFill::Solid => swatch.bg(color),
-                    DrawFill::Pattern => swatch.flex().items_center().justify_center().child(crate::icons::icon("hash", 10., color)),
+                    DrawFill::Pattern => swatch.flex().items_center().justify_center().child(::ui::Icon::new("hash").size_px(px(10.)).color(color)),
                 }
                 .into_any_element()
             },
@@ -359,7 +332,7 @@ fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p
         ));
     }
     if show(StyleKey::Dash) {
-        let muted = p.muted;
+        let muted = p.muted_foreground;
         panel = panel.child(rule()).child(choice(
             "drawing-dash",
             DrawDash::ALL,
@@ -376,15 +349,15 @@ fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p
         ));
     }
     if show(StyleKey::Size) {
-        let text = p.muted;
+        let text = p.muted_foreground;
         panel = panel.child(rule()).child(choice("drawing-size", DrawSize::ALL, style.size, 4, p, |s| match s { DrawSize::S => "Small", DrawSize::M => "Medium", DrawSize::L => "Large", DrawSize::Xl => "Extra large" }.into(), move |s| div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(text).child(s.as_str().to_uppercase()).into_any_element(), |size| StylePatch { size: Some(size), ..Default::default() }, canvas));
     }
     if show(StyleKey::Geo) && count > 0 {
-        let muted = p.muted;
-        panel = panel.child(rule()).child(choice("drawing-geo", GeoKind::ALL, style.geo, 5, p, |g| title(g.as_str()), move |g| crate::icons::icon(geo_icon(g), 16., muted).into_any_element(), |geo| StylePatch { geo: Some(geo), ..Default::default() }, canvas));
+        let muted = p.muted_foreground;
+        panel = panel.child(rule()).child(choice("drawing-geo", GeoKind::ALL, style.geo, 5, p, |g| title(g.as_str()), move |g| ::ui::Icon::new(geo_icon(g)).color(muted).into_any_element(), |geo| StylePatch { geo: Some(geo), ..Default::default() }, canvas));
     }
     if show(StyleKey::Font) {
-        let text = p.muted;
+        let text = p.muted_foreground;
         panel = panel.child(rule()).child(choice(
             "drawing-font",
             DrawFont::ALL,
@@ -401,15 +374,15 @@ fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p
         ));
     }
     if show(StyleKey::Align) {
-        let muted = p.muted;
-        panel = panel.child(rule()).child(choice("drawing-align", TextAlign::ALL, style.align, 3, p, |a| match a { TextAlign::Start => "Align start", TextAlign::Middle => "Align middle", TextAlign::End => "Align end" }.into(), move |a| crate::icons::icon(match a { TextAlign::Start => "text-align-start", TextAlign::Middle => "text-align-center", TextAlign::End => "text-align-end" }, 16., muted).into_any_element(), |align| StylePatch { align: Some(align), ..Default::default() }, canvas));
+        let muted = p.muted_foreground;
+        panel = panel.child(rule()).child(choice("drawing-align", TextAlign::ALL, style.align, 3, p, |a| match a { TextAlign::Start => "Align start", TextAlign::Middle => "Align middle", TextAlign::End => "Align end" }.into(), move |a| ::ui::Icon::new(match a { TextAlign::Start => "text-align-start", TextAlign::Middle => "text-align-center", TextAlign::End => "text-align-end" }).color(muted).into_any_element(), |align| StylePatch { align: Some(align), ..Default::default() }, canvas));
     }
     if show(StyleKey::VerticalAlign) {
-        let muted = p.muted;
-        panel = panel.child(rule()).child(choice("drawing-valign", TextAlign::ALL, style.vertical_align, 3, p, |a| match a { TextAlign::Start => "Top", TextAlign::Middle => "Middle", TextAlign::End => "Bottom" }.into(), move |a| crate::icons::icon(match a { TextAlign::Start => "align-vertical-justify-start", TextAlign::Middle => "align-vertical-justify-center", TextAlign::End => "align-vertical-justify-end" }, 16., muted).into_any_element(), |vertical_align| StylePatch { vertical_align: Some(vertical_align), ..Default::default() }, canvas));
+        let muted = p.muted_foreground;
+        panel = panel.child(rule()).child(choice("drawing-valign", TextAlign::ALL, style.vertical_align, 3, p, |a| match a { TextAlign::Start => "Top", TextAlign::Middle => "Middle", TextAlign::End => "Bottom" }.into(), move |a| ::ui::Icon::new(match a { TextAlign::Start => "align-vertical-justify-start", TextAlign::Middle => "align-vertical-justify-center", TextAlign::End => "align-vertical-justify-end" }).color(muted).into_any_element(), |vertical_align| StylePatch { vertical_align: Some(vertical_align), ..Default::default() }, canvas));
     }
     if show(StyleKey::StartHead) {
-        let muted = p.muted;
+        let muted = p.muted_foreground;
         let glyph = |h: Arrowhead| match h { Arrowhead::None => "—", Arrowhead::Arrow => "→", Arrowhead::Triangle => "▶", Arrowhead::Square => "■", Arrowhead::Dot => "●", Arrowhead::Diamond => "◆", Arrowhead::Bar => "⊢" };
         panel = panel
             .child(rule())
@@ -417,8 +390,8 @@ fn style_panel(canvas: &Entity<DrawingCanvas>, ui: &drawing::editor::EditorUi, p
             .child(choice("drawing-end-head", Arrowhead::ALL, style.end_head, 7, p, |h| format!("End: {}", title(h.as_str())), move |h| div().text_size(px(11.)).text_color(muted).child(glyph(h)).into_any_element(), |head| StylePatch { end_head: Some(head), ..Default::default() }, canvas));
     }
     if show(StyleKey::Spline) {
-        let muted = p.muted;
-        panel = panel.child(rule()).child(choice("drawing-spline", &[Spline::Line, Spline::Cubic], style.spline, 2, p, |s| if s == Spline::Line { "Straight segments".into() } else { "Smooth curve".into() }, move |s| crate::icons::icon(if s == Spline::Line { "minus" } else { "spline" }, 16., muted).into_any_element(), |spline| StylePatch { spline: Some(spline), ..Default::default() }, canvas));
+        let muted = p.muted_foreground;
+        panel = panel.child(rule()).child(choice("drawing-spline", &[Spline::Line, Spline::Cubic], style.spline, 2, p, |s| if s == Spline::Line { "Straight segments".into() } else { "Smooth curve".into() }, move |s| ::ui::Icon::new(if s == Spline::Line { "minus" } else { "spline" }).color(muted).into_any_element(), |spline| StylePatch { spline: Some(spline), ..Default::default() }, canvas));
     }
     let action = |id: &'static str, icon: &'static str, tip: &'static str, disabled: bool, f: fn(&mut drawing::editor::Editor)| {
         let canvas = canvas.clone();
@@ -616,7 +589,7 @@ fn context_menu(menu: PopupMenu, view: &Entity<DrawingView>, canvas: &Entity<Dra
     menu.separator().item(item("Delete", "⌫", false, canvas, |e| e.delete_selection()))
 }
 
-fn link_editor(view: &Entity<DrawingView>, canvas: &Entity<DrawingCanvas>, input: Entity<InputState>, p: Pal) -> impl IntoElement {
+fn link_editor(view: &Entity<DrawingView>, canvas: &Entity<DrawingCanvas>, input: Entity<InputState>, p: ::ui::Colors) -> impl IntoElement {
     let (save, canvas) = (view.clone(), canvas.clone());
     let save_input = input.clone();
     panel(p)
@@ -630,9 +603,8 @@ fn link_editor(view: &Entity<DrawingView>, canvas: &Entity<DrawingCanvas>, input
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(div().text_size(px(12.)).text_color(p.muted).child("Link"))
-        .child(div().flex_1().child(Input::new(&input)))
-        .child(div().id("drawing-link-save").px(px(10.)).py(px(5.)).rounded(px(6.)).bg(p.accent).text_color(p.accent_ink).text_size(px(12.)).cursor_pointer().child("Save").on_click(move |_, window, cx| {
+        .child(::ui::TextField::new(&input).leading_icon("link").small().flex_1())
+        .child(::ui::Button::new("drawing-link-save").label("Save").primary().small().on_click(move |_, window, cx| {
             let value = save_input.read(cx).value().to_string();
             act(&canvas, window, cx, |e| e.set_link(Some(&value)));
             save.update(cx, |view, cx| {
@@ -649,36 +621,20 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
     ("View", &[("Zoom in / out", "⌘+ / ⌘−"), ("Zoom to fit", "⇧1"), ("Zoom to selection", "⇧2"), ("Zoom to 100%", "⇧0"), ("Grid", "⌘'"), ("Snap while dragging", "Hold ⌘"), ("Constrain angle / aspect", "Hold ⇧"), ("Create from center", "Hold ⌥")]),
 ];
 
-fn shortcuts(view: &Entity<DrawingView>, p: Pal) -> impl IntoElement {
-    let (close, backdrop) = (view.clone(), view.clone());
-    div()
-        .id("drawing-shortcuts")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(hsla(0., 0., 0., 0.45))
-        .on_click(move |_, _, cx| backdrop.update(cx, |view, cx| { view.shortcuts = false; cx.notify(); }))
-        .child(
-            panel(p)
-                .id("drawing-shortcuts-panel")
-                .w(px(640.))
-                .max_w(relative(0.92))
-                .p(px(18.))
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(
-                    div().flex().justify_between().items_center().child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Keyboard shortcuts")).child(
-                        crate::icons::button("drawing-shortcuts-close", "x", 16., 28., p.muted).on_click(move |_, _, cx| close.update(cx, |view, cx| { view.shortcuts = false; cx.notify(); })),
-                    ),
-                )
-                .child(div().flex().flex_wrap().gap(px(18.)).children(SHORTCUTS.iter().map(|(group, items)| {
-                    div().w(px(280.)).flex().flex_col().gap(px(4.)).child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.muted).child(*group)).children(items.iter().map(|(label, keys)| {
-                        div().flex().justify_between().text_size(px(12.5)).child(div().text_color(p.text).child(*label)).child(div().px(px(5.)).rounded(px(4.)).border_1().border_color(p.border).text_color(p.muted).child(*keys))
-                    }))
-                }))),
-        )
+fn shortcuts(view: &Entity<DrawingView>, p: ::ui::Colors) -> impl IntoElement {
+    let close = view.clone();
+    let groups = div().flex().flex_wrap().gap(px(18.)).children(SHORTCUTS.iter().map(|(group, items)| {
+        div().w(px(280.)).flex().flex_col().gap(px(4.)).child(::ui::SectionHeader::new(*group).overline()).children(items.iter().map(|(label, keys)| {
+            div().flex().justify_between().items_center().text_style(::ui::Type::Small).child(div().text_color(p.foreground).child(*label)).child(div().text_color(p.muted_foreground).tabular_nums().child(*keys))
+        }))
+    }));
+    ::ui::Dialog::new("drawing-shortcuts")
+        .title("Keyboard shortcuts")
+        .width(px(640.))
+        .open(true)
+        .on_close(move |_, _, cx| close.update(cx, |view, cx| {
+            view.shortcuts = false;
+            cx.notify();
+        }))
+        .child(groups)
 }

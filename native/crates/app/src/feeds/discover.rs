@@ -10,12 +10,9 @@
 use super::images::Images;
 use super::store::Feeds;
 use super::{FeedsEvent, compact, host, month_year, short_day, updated_label};
-use crate::icons;
-use crate::organize::ui::{self, Pal, UI_FONT};
 use ::feeds::directory::{DIRECTORY, Entry, TOPICS};
 use ::feeds::service::{Candidate, Preview, SearchResult, Source};
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use regex::Regex;
@@ -338,7 +335,7 @@ impl Discover {
         self.import_opml(window, cx);
     }
 
-    fn card(&mut self, result: &SearchResult, subscribed: bool, now: i64, pal: Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn card(&mut self, result: &SearchResult, subscribed: bool, now: i64, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = card_key(result);
         let state = self.cards.get(&key).cloned().unwrap_or_default();
         let loaded = match &state.preview {
@@ -371,23 +368,23 @@ impl Discover {
             .justify_center()
             .map(|d| match icon_image {
                 Some(image) => d.child(img(ImageSource::Render(image)).size_full().object_fit(ObjectFit::Cover)),
-                None => d.child(icons::icon(fallback, 18., pal.muted)),
+                None => d.child(::ui::Icon::new(fallback).size(::ui::IconSize::Lg).color(pal.muted_foreground)),
             });
         let badge = |text: String, inactive: bool| {
             let base = div().px(px(7.)).py(px(1.)).rounded(px(9.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD);
             if inactive {
-                base.bg(ui::fade(pal.warning, 0.10)).border_1().border_color(ui::fade(pal.warning, 0.55)).text_color(pal.text)
+                base.bg(pal.warning.opacity(0.10)).border_1().border_color(pal.warning.opacity(0.55)).text_color(pal.foreground)
             } else {
-                base.bg(ui::fade(pal.hover, 0.6)).text_color(pal.muted)
+                base.bg(pal.hover.opacity(0.6)).text_color(pal.muted_foreground)
             }
             .child(text)
         };
-        let mut title = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(result.title.clone()));
+        let mut title = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().min_w_0().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(result.title.clone()));
         if result.podcast {
             title = title.child(badge("Podcast".into(), false));
         }
         if result.page {
-            title = title.child(div().id(SharedString::from(format!("page-{key}"))).tooltip(ui::tip("This site has no feed. Its page is checked for new links, which arrive as articles.")).child(badge("Follows page".into(), false)));
+            title = title.child(div().id(SharedString::from(format!("page-{key}"))).tooltip(::ui::tip("This site has no feed. Its page is checked for new links, which arrive as articles.")).child(badge("Follows page".into(), false)));
         }
         if inactive {
             title = title.child(badge(updated.map_or("Inactive".into(), |u| format!("No posts since {}", month_year(u))), true));
@@ -403,19 +400,19 @@ impl Discover {
             .py(px(2.))
             .rounded(px(5.))
             .text_size(px(12.))
-            .text_color(pal.muted)
+            .text_color(pal.muted_foreground)
             .cursor_pointer()
-            .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-            .child(icons::icon(if state.expanded { "chevron-down" } else { "chevron-right" }, 14., pal.muted))
+            .hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground))
+            .child(::ui::Icon::new(if state.expanded { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.muted_foreground))
             .child(if result.page { "Latest links" } else { "Latest posts" })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_preview(&toggle_result, cx)));
-        let link_color = crate::appearance::colors(cx)[note_model::palette::Var::InterfaceLink];
+        let link_color = ::ui::colors(cx).link;
         let this_year = chrono::Local::now().format("%Y").to_string();
         let preview = state.expanded.then(|| {
             let body: AnyElement = match &state.preview {
-                Some(PreviewState::Loading) | None => div().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(pal.muted).child(icons::icon("loader-circle", 14., pal.muted)).child("Loading…").into_any_element(),
+                Some(PreviewState::Loading) | None => div().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(pal.muted_foreground).child(::ui::Icon::new("loader-circle").size(::ui::IconSize::Sm).color(pal.muted_foreground)).child("Loading…").into_any_element(),
                 Some(PreviewState::Failed(error)) => error_line(error, pal).into_any_element(),
-                Some(PreviewState::Loaded(preview)) if preview.items.is_empty() => div().text_size(px(12.5)).text_color(pal.muted).child("No posts yet.").into_any_element(),
+                Some(PreviewState::Loaded(preview)) if preview.items.is_empty() => div().text_size(px(12.5)).text_color(pal.muted_foreground).child("No posts yet.").into_any_element(),
                 Some(PreviewState::Loaded(preview)) => div()
                     .flex()
                     .flex_col()
@@ -445,7 +442,7 @@ impl Discover {
                             }
                             None => div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.title.clone()).into_any_element(),
                         };
-                        div().flex().items_baseline().gap(px(8.)).text_size(px(12.5)).child(div().flex_1().min_w_0().child(title)).children(date.map(|d| div().flex_none().text_color(pal.muted).font_features(ui::tabular()).child(d)))
+                        div().flex().items_baseline().gap(px(8.)).text_size(px(12.5)).child(div().flex_1().min_w_0().child(title)).children(date.map(|d| div().flex_none().text_color(pal.muted_foreground).font_features(::ui::tabular()).child(d)))
                     }))
                     .into_any_element(),
             };
@@ -454,34 +451,21 @@ impl Discover {
         let follow_result = result.clone();
         let open_url = result.url.clone();
         let action: AnyElement = if subscribed {
-            div()
-                .id(SharedString::from(format!("following-{key}")))
+            ::ui::Button::new(SharedString::from(format!("following-{key}")))
+                .label("Following")
+                .icon("check")
+                .secondary()
                 .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .px(px(14.))
-                .py(px(6.))
-                .rounded(px(16.))
-                .text_size(px(12.5))
-                .bg(ui::fade(pal.hover, 0.6))
-                .text_color(pal.muted)
-                .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                .child(icons::icon("check", 14., pal.muted))
-                .child("Following")
+                .tooltip("Open this feed")
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(DiscoverEvent::OpenFeed(open_url.clone()))))
                 .into_any_element()
         } else {
-            ui::primary(SharedString::from(format!("follow-{key}")), pal)
+            ::ui::Button::new(SharedString::from(format!("follow-{key}")))
+                .label("Follow")
+                .icon("plus")
+                .primary()
+                .loading(state.busy)
                 .flex_none()
-                .gap(px(5.))
-                .px(px(14.))
-                .py(px(6.))
-                .rounded(px(16.))
-                .text_size(px(12.5))
-                .when(state.busy, |d| d.child(icons::icon("loader-circle", 14., pal.accent_ink)))
-                .child("Follow")
                 .on_click(cx.listener(move |this, _, _, cx| this.follow(&follow_result, cx)))
                 .into_any_element()
         };
@@ -492,7 +476,7 @@ impl Discover {
             .gap(px(12.))
             .p(px(12.))
             .rounded(px(10.))
-            .hover(move |s| s.bg(ui::fade(pal.hover, 0.6)))
+            .hover(move |s| s.bg(pal.hover.opacity(0.6)))
             .child(icon)
             .child(
                 div()
@@ -502,8 +486,8 @@ impl Discover {
                     .flex_col()
                     .gap(px(3.))
                     .child(title)
-                    .child(div().text_size(px(12.)).text_color(pal.muted).child(meta.join(" · ")))
-                    .children(result.description.clone().map(|d| div().mt(px(2.)).text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.text).line_clamp(2).text_ellipsis().child(d)))
+                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(meta.join(" · ")))
+                    .children(result.description.clone().map(|d| div().mt(px(2.)).text_size(px(12.5)).line_height(relative(1.45)).text_color(pal.foreground).line_clamp(2).text_ellipsis().child(d)))
                     .child(div().flex().child(preview_toggle))
                     .children(preview)
                     .children(state.error.as_ref().map(|e| error_line(e, pal))),
@@ -528,7 +512,7 @@ fn card_key(result: &SearchResult) -> String {
 }
 
 /// `.feeds-error`: a warning tint with the alert icon.
-pub fn error_line(text: &str, pal: Pal) -> Div {
+pub fn error_line(text: &str, pal: ::ui::Colors) -> Div {
     div()
         .flex()
         .items_start()
@@ -536,17 +520,17 @@ pub fn error_line(text: &str, pal: Pal) -> Div {
         .px(px(9.))
         .py(px(7.))
         .rounded(px(6.))
-        .bg(ui::fade(pal.warning, 0.10))
+        .bg(pal.warning.opacity(0.10))
         .text_size(px(12.5))
         .line_height(relative(1.4))
-        .text_color(pal.text)
-        .child(div().mt(px(2.)).child(icons::icon("circle-alert", 14., pal.warning)))
+        .text_color(pal.foreground)
+        .child(div().mt(px(2.)).child(::ui::Icon::new("circle-alert").size(::ui::IconSize::Sm).color(pal.warning)))
         .child(div().flex_1().min_w_0().child(text.to_owned()))
 }
 
 impl Render for Discover {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *::ui::colors(cx);
         let feeds = self.feeds.read(cx);
         let intro = feeds.ready && feeds.parsed.subscriptions.is_empty();
         let subscribed: HashSet<String> = feeds.parsed.subscriptions.iter().map(|s| s.url.clone()).collect();
@@ -555,33 +539,21 @@ impl Render for Discover {
         let term = self.term(cx);
         let address = looks_like_address(&term);
         let busy = self.online.as_ref().is_some_and(|o| o.busy);
-        let search = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(12.))
-            .rounded(px(10.))
-            .bg(pal.window)
-            .border_1()
-            .border_color(pal.control_border)
-            .child(icons::icon("search", 17., pal.muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.query).appearance(false).px_0().py(px(10.)).text_size(px(15.))))
-            .when(busy, |d| d.child(icons::icon("loader-circle", 16., pal.muted)));
+        let search = ::ui::TextField::new(&self.query).leading_icon("search").xlarge().input_text_size(px(15.)).when(busy, |field| field.trailing(::ui::Spinner::new("discover-busy")));
         let typed = trimmed(&self.folder.read(cx).value()).to_lowercase();
         let suggestions: Vec<String> = folders.iter().filter(|f| typed.is_empty() || f.to_lowercase().contains(&typed)).cloned().collect();
         let folder_field = div()
             .relative()
             .w(px(150.))
-            .child(Input::new(&self.folder).small())
+            .child(::ui::TextField::new(&self.folder).small())
             .when(self.folder_open && !suggestions.is_empty(), |d| {
                 d.child(
                     deferred(
                         div().absolute().top(px(30.)).left_0().w(px(180.)).child(
-                            ui::popover(pal).p(px(4.)).children(suggestions.iter().map(|name| {
+                            ::ui::Panel::popover().p(px(4.)).children(suggestions.iter().map(|name| {
                                 let chosen = name.clone();
-                                ui::menu_row(SharedString::from(format!("folder-{name}")), Some("folder-open"), name.clone(), pal).on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
+                                ::ui::MenuRow::new(SharedString::from(format!("folder-{name}")), name.clone()).icon("folder-open").on_press(
+                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                                         let chosen = chosen.clone();
                                         this.folder.update(cx, |input, cx| input.set_value(chosen, window, cx));
                                         this.folder_open = false;
@@ -594,20 +566,16 @@ impl Render for Discover {
                     .with_priority(2),
                 )
             });
-        let import_button = ui::button("discover-import", pal)
-            .gap(px(6.))
-            .px(px(9.))
-            .py(px(4.))
-            .border_1()
-            .border_color(pal.control_border)
-            .text_size(px(12.5))
-            .text_color(pal.text)
-            .child(icons::icon("upload", 14., pal.muted))
-            .child("Import OPML…")
-            .when(!self.import.busy, |d| d.on_click(cx.listener(|this, _, window, cx| this.import_opml(window, cx))));
-        let mut options = div().flex().flex_wrap().items_center().gap(px(12.)).text_size(px(12.5)).text_color(pal.muted).child(div().flex().items_center().gap(px(8.)).child("Add to folder").child(folder_field)).child(import_button);
+        let import_button = ::ui::Button::new("discover-import")
+            .label("Import OPML…")
+            .icon("upload")
+            .outline()
+            .small()
+            .loading(self.import.busy)
+            .on_click(cx.listener(|this, _, window, cx| this.import_opml(window, cx)));
+        let mut options = div().flex().flex_wrap().items_center().gap(px(12.)).text_size(px(12.5)).text_color(pal.muted_foreground).child(div().flex().items_center().gap(px(8.)).child("Add to folder").child(folder_field)).child(import_button);
         if let Some(done) = self.import.done {
-            options = options.child(div().text_color(pal.muted).child(format!("Imported {done} {}.", if done == 1 { "feed" } else { "feeds" })));
+            options = options.child(div().text_color(pal.muted_foreground).child(format!("Imported {done} {}.", if done == 1 { "feed" } else { "feeds" })));
         }
         if let Some(error) = &self.import.error {
             options = options.child(error_line(error, pal));
@@ -617,7 +585,7 @@ impl Render for Discover {
             .flex_col()
             .gap(px(10.))
             .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child(if intro { "Follow the sites you read" } else { "Discover" }))
-            .child(div().text_color(pal.muted).line_height(relative(1.5)).child("Search by name or topic, or paste a website’s address. Subscriptions are kept in your Subscriptions note, and articles you save become notes beside it."))
+            .child(div().text_color(pal.muted_foreground).line_height(relative(1.5)).child("Search by name or topic, or paste a website’s address. Subscriptions are kept in your Subscriptions note, and articles you save become notes beside it."))
             .child(search)
             .child(options);
         let mut body = div().flex().flex_col().gap(px(16.)).child(header);
@@ -628,18 +596,18 @@ impl Render for Discover {
             }
             let settled = self.online.as_ref().is_some_and(|o| !o.busy && o.error.is_none());
             if address && settled && results.is_empty() {
-                body = body.child(div().text_size(px(12.5)).text_color(pal.muted).child("No feed or followable page found at this address."));
+                body = body.child(div().text_size(px(12.5)).text_color(pal.muted_foreground).child("No feed or followable page found at this address."));
             }
             if address && results.iter().any(|r| r.page) {
                 body = body.child(div().px(px(12.)).py(px(9.)).rounded(px(8.)).bg(pal.hover).text_size(px(12.5)).line_height(relative(1.45)).child("You can follow a page instead of a feed: links that appear on it later arrive as new articles. This suits sites with no feed, or whose feed has gone quiet."));
             }
             if !address && settled && results.is_empty() {
-                body = body.child(div().text_size(px(12.5)).text_color(pal.muted).child(format!("No feeds found for “{term}”. Try a site’s address.")));
+                body = body.child(div().text_size(px(12.5)).text_color(pal.muted_foreground).child(format!("No feeds found for “{term}”. Try a site’s address.")));
             }
             let cards: Vec<AnyElement> = results.iter().map(|r| self.card(r, subscribed.contains(&r.url), now, pal, cx)).collect();
             body = body.child(div().flex().flex_col().gap(px(2.)).children(cards));
             if !address {
-                body = body.child(div().mt(px(8.)).text_size(px(11.5)).text_color(pal.muted).text_center().child("Search results from Feedly and Apple Podcasts, alongside Notolibra’s own suggestions."));
+                body = body.child(div().mt(px(8.)).text_size(px(11.5)).text_color(pal.muted_foreground).text_center().child("Search results from Feedly and Apple Podcasts, alongside Notolibra’s own suggestions."));
             }
         } else {
             let topics = div().flex().flex_wrap().gap(px(6.)).children(TOPICS.iter().map(|topic| {
@@ -652,7 +620,7 @@ impl Render for Discover {
                     .rounded(px(16.))
                     .text_size(px(12.5))
                     .cursor_pointer()
-                    .map(|d| if selected { d.bg(pal.button).text_color(pal.accent_ink).font_weight(FontWeight::SEMIBOLD) } else { d.bg(ui::fade(pal.hover, 0.6)).text_color(pal.muted).hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)) })
+                    .map(|d| if selected { d.bg(pal.primary).text_color(pal.accent_foreground).font_weight(FontWeight::SEMIBOLD) } else { d.bg(pal.hover.opacity(0.6)).text_color(pal.muted_foreground).hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground)) })
                     .child(*topic)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.topic = topic_name;
@@ -667,9 +635,9 @@ impl Render for Discover {
             .id("feeds-discover")
             .size_full()
             .overflow_y_scroll()
-            .font_family(UI_FONT)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
-            .text_color(pal.text)
+            .text_color(pal.foreground)
             .child(div().max_w(px(760.)).mx_auto().pt(px(32.)).px(px(28.)).pb(px(48.)).child(body))
     }
 }

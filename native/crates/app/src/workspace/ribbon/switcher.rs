@@ -12,10 +12,9 @@
 //! the ribbon (`super::Ribbon`).
 
 use super::{PaneWorkspace, Ribbon};
-use crate::icons;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
+use ui::prelude::*;
 use pane_layout::workspaces::{DEFAULT_ID, WorkspaceEntry};
 
 /// `suggestions` in `WorkspaceSwitcher.tsx`.
@@ -213,126 +212,48 @@ impl SwitcherPanel {
         cx.notify();
     }
 
-    fn form(&self, editing: &Editing, pal: &SwitcherPal, window: &Window, cx: &mut Context<Self>) -> Div {
-        let field = |state: &Entity<InputState>, width: Option<f32>, emoji: bool, window_focused: bool| {
-            div()
-                .when_some(width, |d, w| d.w(px(w)).flex_none())
-                .when(width.is_none(), |d| d.flex_1().min_w_0())
-                .h(px(28.))
-                .px(px(if emoji { 3. } else { 8. }))
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(if window_focused { pal.accent } else { pal.control_border })
-                .bg(pal.pane)
-                .child(Input::new(state).appearance(false).w_full().px_0().py_0().text_size(px(if emoji { 15. } else { 12.5 })))
-        };
-        let (name_focused, emoji_focused) = (self.name.read(cx).focus_handle(cx).is_focused(window), self.emoji.read(cx).focus_handle(cx).is_focused(window));
+    fn form(&self, editing: &Editing, cx: &mut Context<Self>) -> Div {
+        let c = *ui::colors(cx);
         let mut suggestions = div().grid().grid_cols(6).gap(px(2.));
         for emoji in SUGGESTIONS {
-            let pressed = self.icon == emoji;
             suggestions = suggestions.child(
-                div()
-                    .id(SharedString::from(format!("workspace-suggest-{emoji}")))
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(5.))
+                Button::new(SharedString::from(format!("workspace-suggest-{emoji}")))
+                    .ghost()
+                    .small()
+                    .selected(self.icon == emoji)
+                    .w_full()
                     .text_size(px(15.))
-                    .cursor_pointer()
-                    .when(pressed, |d| d.bg(pal.accent_soft).border_1().border_color(pal.accent))
-                    .when(!pressed, |d| d.hover(|s| s.bg(pal.hover)))
                     .child(emoji)
                     .on_click(cx.listener(move |this, _, window, cx| this.suggest(emoji, window, cx))),
             );
         }
         let ready = has_name(&self.name, cx);
-        let button = |id: &'static str, label: &'static str| {
-            div().id(id).px(px(10.)).py(px(4.)).rounded(px(6.)).text_size(px(12.)).cursor_pointer().child(label)
-        };
         let mut actions = div().flex().gap(px(6.)).justify_end().items_center();
         if let Editing::Edit(id) = editing
             && id != DEFAULT_ID
         {
             let id = id.clone();
-            actions = actions.child(
-                button("workspace-delete", "")
-                    .mr_auto()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .text_color(pal.danger)
-                    .hover(|s| s.bg(pal.hover))
-                    .child(icons::icon("trash", 13., pal.danger))
-                    .child("Delete")
-                    .on_click(cx.listener(move |this, _, window, cx| this.delete(&id, window, cx))),
-            );
+            actions = actions.child(Button::new("workspace-delete").label("Delete").icon("trash").ghost().small().text_color(c.danger).mr_auto().on_click(cx.listener(move |this, _, window, cx| this.delete(&id, window, cx))));
         }
         actions = actions
-            .child(button("workspace-cancel", "Cancel").hover(|s| s.bg(pal.hover)).on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))))
-            .child(
-                button("workspace-save", if matches!(editing, Editing::New) { "Create" } else { "Save" })
-                    .bg(pal.button)
-                    .text_color(pal.accent_ink)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(!ready, |d| d.opacity(0.5).cursor_default())
-                    .when(ready, |d| d.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))),
-            );
+            .child(Button::new("workspace-cancel").label("Cancel").ghost().small().on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))))
+            .child(Button::new("workspace-save").label(if matches!(editing, Editing::New) { "Create" } else { "Save" }).primary().small().disabled(!ready).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))));
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
             .p(px(6.))
-            .rounded(px(6.))
-            .bg(pal.hover.opacity(0.6))
-            .child(div().flex().gap(px(6.)).child(field(&self.emoji, Some(40.), true, emoji_focused)).child(field(&self.name, None, false, name_focused)))
+            .rounded(ui::radius::MD)
+            .bg(c.hover.opacity(0.6))
+            .child(div().flex().gap(px(6.)).child(TextField::new(&self.emoji).small().w(px(44.)).flex_none().text_size(px(15.))).child(TextField::new(&self.name).small().flex_1().min_w_0()))
             .child(suggestions)
             .child(actions)
     }
 }
 
-/// The roles the switcher draws with.
-struct SwitcherPal {
-    pane: Hsla,
-    border: Hsla,
-    control_border: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    accent: Hsla,
-    accent_soft: Hsla,
-    accent_ink: Hsla,
-    button: Hsla,
-    hover: Hsla,
-    tool_hover: Hsla,
-    danger: Hsla,
-}
-
-impl SwitcherPal {
-    fn new(cx: &App) -> Self {
-        let c = crate::appearance::colors(cx);
-        SwitcherPal {
-            pane: c[Var::Pane],
-            border: c[Var::Border],
-            control_border: c[Var::ControlBorder],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            accent: c[Var::Accent],
-            accent_soft: c[Var::AccentSoft],
-            accent_ink: c[Var::AccentInk],
-            // `var(--button-background, var(--accent))`.
-            button: c.button_background(),
-            hover: c[Var::Hover],
-            tool_hover: c[Var::ToolHover],
-            danger: c[Var::Danger],
-        }
-    }
-}
-
-/// `.workspace-mark`: the emoji, or the initial on `--accent-soft`.
+/// `.workspace-mark`: the emoji, or the initial on the accent tint.
 pub fn mark(entry: &WorkspaceEntry, size: f32, cx: &App) -> Div {
-    let c = crate::appearance::colors(cx);
+    let c = ui::colors(cx);
     let emoji = !entry.icon.is_empty();
     div()
         .flex_none()
@@ -340,16 +261,11 @@ pub fn mark(entry: &WorkspaceEntry, size: f32, cx: &App) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(if size < 20. { 4. } else { 6. }))
-        .when(!emoji, |d| d.bg(c[Var::AccentSoft]).text_color(c[Var::Text]).font_weight(FontWeight::SEMIBOLD).text_size(px(if size < 20. { 10. } else { 12. })))
+        .rounded(if size < 20. { ui::radius::SM } else { ui::radius::MD })
+        .when(!emoji, |d| d.bg(c.accent_soft).text_color(c.foreground).font_weight(FontWeight::SEMIBOLD).text_size(px(if size < 20. { 10. } else { 12. })))
         .when(emoji, |d| d.text_size(px(if size < 20. { 13. } else { 16. })))
         .line_height(px(size))
         .child(entry.mark())
-}
-
-/// `kbd`: 10px SF Mono in a 1px `--control-border` box.
-fn kbd(text: &'static str, pal: &SwitcherPal) -> Div {
-    div().px(px(4.)).py(px(1.)).rounded(px(4.)).border_1().border_color(pal.control_border).text_color(pal.muted).text_size(px(10.)).line_height(px(15.)).font_family("SF Mono").child(text)
 }
 
 impl Focusable for SwitcherPanel {
@@ -360,125 +276,70 @@ impl Focusable for SwitcherPanel {
 
 impl Render for SwitcherPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = SwitcherPal::new(cx);
+        let c = *ui::colors(cx);
         let (list, active, can_create) = self.entries(cx);
         let focused = self.focus.is_focused(window);
         let highlighted = self.highlighted.clone().or_else(|| focused.then(|| active.clone()));
-        let heading = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .pt(px(4.))
-            .px(px(6.))
-            .pb(px(2.))
-            .text_color(pal.muted)
-            .text_size(px(11.5))
-            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child("WORKSPACES"))
-            .child(kbd("⌃⌥Q", &pal))
-            .child(kbd("⌃⌥E", &pal));
+        let heading = SectionHeader::new("Workspaces").overline().px(px(6.)).pt(px(4.)).pb(px(2.)).action(Kbd::new("⌃⌥Q")).action(Kbd::new("⌃⌥E"));
         let mut rows = div().flex().flex_col().gap(px(1.));
         let count = list.len();
         for (index, entry) in list.iter().enumerate() {
             if self.editing.as_ref() == Some(&Editing::Edit(entry.id.clone())) {
-                rows = rows.child(self.form(&Editing::Edit(entry.id.clone()), &pal, window, cx));
+                rows = rows.child(self.form(&Editing::Edit(entry.id.clone()), cx));
                 continue;
             }
             let is_active = entry.id == active;
-            let group: SharedString = format!("workspace-row-{}", entry.id).into();
-            let action = |name: &'static str, label: &'static str, enabled: bool, id: String| {
-                div()
-                    .id(SharedString::from(format!("workspace-{label}-{id}")))
-                    .size(px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(5.))
-                    .when(!enabled, |d| d.opacity(0.35))
-                    .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(pal.tool_hover)))
-                    .child(icons::icon(name, 13., pal.muted))
-            };
+            let keyboard = highlighted.as_deref() == Some(entry.id.as_str()) && focused;
+            let action = |name: &'static str, label: &'static str, enabled: bool, id: &str| Button::new(SharedString::from(format!("workspace-{label}-{id}"))).icon(name).quiet().xsmall().disabled(!enabled).tooltip(match label {
+                "up" => "Move up",
+                "down" => "Move down",
+                _ => "Rename or change icon",
+            });
             let (up, down, edit) = (entry.id.clone(), entry.id.clone(), entry.id.clone());
             let choose = entry.id.clone();
-            rows = rows.child(
-                div()
-                    .id(SharedString::from(format!("workspace-row-{}", entry.id)))
-                    .group(group.clone())
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .rounded(px(6.))
-                    .hover(|s| s.bg(pal.hover))
-                    .when(highlighted.as_deref() == Some(entry.id.as_str()) && focused, |d| d.bg(pal.hover))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("workspace-choose-{}", entry.id)))
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(6.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .child(mark(entry, 22., cx))
-                            .child(div().flex_1().min_w_0().truncate().when(is_active, |d| d.font_weight(FontWeight::SEMIBOLD)).child(entry.name.clone()))
-                            .when(is_active, |d| d.child(icons::icon("check", 14., pal.accent)))
-                            .on_click(cx.listener(move |this, _, window, cx| this.choose(&choose, window, cx))),
-                    )
-                    .child({
-                        let (rows, id) = (self.rows_drawn.clone(), entry.id.clone());
-                        canvas(
-                            move |b, _, _| {
-                                rows.borrow_mut().insert(id.clone(), b);
-                            },
-                            |_, _, _, _| {},
-                        ).absolute().top_0().left_0().size_full()
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(1.))
-                            .pr(px(4.))
-                            .opacity(0.)
-                            .group_hover(group, |s| s.opacity(1.))
-                            .when(highlighted.as_deref() == Some(entry.id.as_str()) && focused, |d| d.opacity(1.))
-                            .child(action("arrow-up", "up", index > 0, entry.id.clone()).when(index > 0, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = this.workspace.update(cx, |ws, cx| ws.move_workspace(&up, -1, cx));
-                                }))
-                            }))
-                            .child(action("arrow-down", "down", index + 1 < count, entry.id.clone()).when(index + 1 < count, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = this.workspace.update(cx, |ws, cx| ws.move_workspace(&down, 1, cx));
-                                }))
-                            }))
-                            .child(action("pencil", "edit", true, entry.id.clone()).on_click(cx.listener(move |this, _, window, cx| this.edit(Some(Editing::Edit(edit.clone())), window, cx)))),
-                    ),
-            );
+            let mut item = ListItem::new(SharedString::from(format!("workspace-choose-{}", entry.id)), entry.name.clone())
+                .prefix(mark(entry, 22., cx))
+                .force_state(keyboard.then_some(Interaction::Hover))
+                .hover_action(action("arrow-up", "up", index > 0, &entry.id).on_click(cx.listener(move |this, _, _, cx| {
+                    let _ = this.workspace.update(cx, |ws, cx| ws.move_workspace(&up, -1, cx));
+                })))
+                .hover_action(action("arrow-down", "down", index + 1 < count, &entry.id).on_click(cx.listener(move |this, _, _, cx| {
+                    let _ = this.workspace.update(cx, |ws, cx| ws.move_workspace(&down, 1, cx));
+                })))
+                .hover_action(action("pencil", "edit", true, &entry.id).on_click(cx.listener(move |this, _, window, cx| this.edit(Some(Editing::Edit(edit.clone())), window, cx))))
+                .on_click(cx.listener(move |this, _, window, cx| this.choose(&choose, window, cx)));
+            if is_active {
+                item = item.trailing(Icon::new("check").size(IconSize::Sm).color(c.accent)).font_weight(FontWeight::SEMIBOLD);
+            }
+            rows = rows.child(div().id(SharedString::from(format!("workspace-row-{}", entry.id))).relative().child(item).child({
+                let (rows, id) = (self.rows_drawn.clone(), entry.id.clone());
+                canvas(
+                    move |b, _, _| {
+                        rows.borrow_mut().insert(id.clone(), b);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+            }));
         }
         let footer = if self.editing == Some(Editing::New) {
-            self.form(&Editing::New, &pal, window, cx).into_any_element()
+            self.form(&Editing::New, cx).into_any_element()
         } else {
             div()
-                .id("workspace-new")
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .w_full()
-                .px(px(6.))
-                .pt(px(7.))
-                .pb(px(5.))
                 .mt(px(3.))
+                .pt(px(3.))
                 .border_t_1()
-                .border_color(pal.border)
-                .rounded(px(6.))
-                .text_color(pal.muted)
-                .when(can_create, |d| d.cursor_pointer().hover(|s| s.text_color(pal.text)))
-                .when(!can_create, |d| d.opacity(0.5))
-                .child(icons::icon("plus", 14., pal.muted))
-                .child(if can_create { "New workspace" } else { "New workspace (30 at most)" })
-                .when(can_create, |d| d.on_click(cx.listener(|this, _, window, cx| this.edit(Some(Editing::New), window, cx))))
+                .border_color(c.border)
+                .child(
+                    ListItem::new("workspace-new", if can_create { "New workspace" } else { "New workspace (30 at most)" })
+                        .icon("plus")
+                        .disabled(!can_create)
+                        .text_color(c.muted_foreground)
+                        .on_click(cx.listener(|this, _, window, cx| this.edit(Some(Editing::New), window, cx))),
+                )
                 .into_any_element()
         };
         div()
@@ -486,39 +347,32 @@ impl Render for SwitcherPanel {
             .key_context("WorkspaceSwitcher")
             .track_focus(&self.focus)
             .relative()
-            .w(px(280.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .p(px(6.))
-            .rounded(px(8.))
-            .bg(pal.pane)
-            .border_1()
-            .border_color(pal.control_border)
-            .shadow(vec![BoxShadow::new(px(0.), px(7.), rgba(0x00000055).into()).blur_radius(px(24.))])
-            .text_color(pal.text)
-            .text_size(px(12.5))
-            .line_height(px(18.75))
-            .font_family(".SystemUIFont")
-            .occlude()
             .on_key_down(cx.listener(Self::key_down))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                let hovered = *hovered;
-                let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.switcher_hovered(hovered, cx));
-            }))
-            // A press elsewhere closes it; the button's own press keeps or toggles it.
-            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("workspaces", cx).is_some_and(|b| b.contains(&event.position)));
-                if !on_button {
-                    this.close(window, cx);
-                }
-            }))
-            .child(heading)
-            .child(rows)
-            .child(footer)
+            .child(Panel::popover().w(px(280.)).gap(px(4.)).p(px(6.)).child(heading).child(rows).child(footer))
+            // Hover and presses outside are heard on a clear layer over the
+            // panel: the panel blocks the pointer from everything beneath it,
+            // this element included, so the list never knew the pointer had
+            // come over and closed 250 ms after it left the button.
             .child({
                 let drawn = self.drawn.clone();
-                canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+                div()
+                    .id("workspace-switcher-pointer")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        let hovered = *hovered;
+                        let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.switcher_hovered(hovered, cx));
+                    }))
+                    // A press elsewhere closes it; the button's own press keeps or toggles it.
+                    .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("workspaces", cx).is_some_and(|b| b.contains(&event.position)));
+                        if !on_button {
+                            this.close(window, cx);
+                        }
+                    }))
+                    .child(canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).size_full())
             })
     }
 }

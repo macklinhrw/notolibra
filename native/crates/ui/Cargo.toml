@@ -1,0 +1,10 @@
+[package]
+name = "ui"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Notolibra's design system: tokens, styled components over gpui-base, and their gallery (docs/design-system.md)."
+
+[dependencies]
+gpui-kit = { workspace = true }
+log = { workspace = true }

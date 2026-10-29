@@ -191,11 +191,3 @@ pub fn open_with_system(path: &Path, reveal: bool) {
     let _ = command.arg(path).spawn();
 }
 
-/// Opens a web link in the system browser, or logs it in verification runs.
-pub fn log_or(entry: String) -> bool {
-    if let Some(log) = TEST_LOG.lock().unwrap().as_mut() {
-        log.push(entry);
-        return true;
-    }
-    false
-}

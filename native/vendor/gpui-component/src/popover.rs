@@ -348,7 +348,8 @@ impl RenderOnce for Popover {
             .default_open(self.default_open)
             .overlay_closable(self.overlay_closable)
             .content(move |state, window, cx| {
-                v_flex()
+                // Notolibra patch: at the floating opacity (`crate::floating`).
+                let content = v_flex()
                     .id("content")
                     .occlude()
                     .tab_group()
@@ -400,7 +401,12 @@ impl RenderOnce for Popover {
                             .inset_0()
                             .size_full(),
                         )
-                    })
+                    });
+                if appearance {
+                    crate::floating::floating(content, radius).into_any_element()
+                } else {
+                    content.into_any_element()
+                }
             })
             .when_some(self.trigger, |this, trigger| this.trigger_with(trigger))
             .when_some(trigger_style, |this, style| this.refine_style(&style))

@@ -72,6 +72,7 @@ The test window is off-screen, so macOS reports it hidden and gpui's display lin
 - **No OS drag sessions.** A hidden run never starts an `NSDraggingSession`: the window server draws a drag's image on the screen wherever the window is. On October 18, 2026 the pane check's `page-tabdrag` step pressed on a Wikipedia page's link and moved, Chromium started a page drag, and its thumbnail (a layer-500 window spanning the display) sat in the screen's bottom-left corner over Macklin's windows for the rest of the step. Both places that could start one now refuse unless the left button is really held (`NSEvent.pressedMouseButtons`; synthetic events don't hold it) over an app window that is visible, on a screen and not occluded: the engine, for page drags (`notolibra/engine/system_drag.h`: the page sees its drag cancelled, `dragend` with no drop effect, and goes on taking input), and the vendored gpui, for external drags (vendor/README.md). Checks that drag in a page don't rely on it: the pane check cancels the page's `dragstart` and clears its selection first.
 - **The window is wholly off-screen.** AppKit keeps a titled window's top edge on a screen, so until October 19, 2026 the window "at -30000, -30000" sat at -1360, 1085 with its top-left 40×32 pt in the screen's bottom-left corner. Hidden runs' window class now returns frames unconstrained (`capture::mac::move_offscreen`). Steps that need AppKit to act against a screen (the window check's zoom and fill) move the window onto it transparent and click-through (`window_check::cloak`).
 - **The guard** (`capture::screen_guard`) checks this from the window server, never the screen. Every hidden run starts it; a background thread polls `CGWindowListCopyWindowInfo` for this process's windows at any layer and counts one as shown when its bounds overlap a display and its alpha isn't 0. It polls every 100 ms, every 8 ms for 1.5 s after any synthetic drag event (`capture::mac::send_mouse*`, `post_mouse`), and logs `screen: FAIL a window of this hidden run is on screen: …` for each that appears; grep any run's log for `screen: FAIL`. Checks wrap drag-like steps in `screen_guard::watch()` and assert `Watch::finish` (300 ms more of polling after the step's last event), which lists the windows that showed: every pane check step except `perf` and `tabswitch`, and each `page-tabdrag` case; the engine UI check's page drags; the explorer's note drag; the edges and `NOTOLIBRA_DRAG_TEST` divider drags; the window check's resize drags. It reads window numbers, owners, layers, alpha and bounds only: no pixels, names or pasteboard. Before the fixes, `page-tabdrag` failed 8 of these on Wikipedia (the drag image) and every watched step failed on the window's corner; after, all pass.
+- **The corner guard** (gpui-fast's `corner_guard`, vendor/README.md; docs/design-system.md, Corners and shadows) also runs in every hidden run. It logs `corners: FAIL …` for a fill that reaches past a rounded element's curve, or a shadow cut by a clip the size of its element; grep any run's log for `corners: FAIL`. `Driver::summary` and the launcher check count any such fault as one failed check.
 
 **Regression sweep, October 19, 2026** (every hidden suite above on one test bundle in `/tmp`, `NOTOLIBRA_ENGINE_SWITCHES=mute-audio`, a temporary engine profile and support folder per run; live-site suites (player, site styles, YouTube) and the flash check, then being changed, left out). `screen: FAIL` never appeared. Before → after the fixes:
 
@@ -107,6 +108,33 @@ The app takes the Electron app's four colour themes (Second Brain, Tokyo Night, 
   - `NOTOLIBRA_SETTINGS_TEST=1` (same scratch setup; `NOTOLIBRA_SETTINGS_SIZE=1400x900` matches the Electron capture) opens the dialog with ⌘, sent through `NSApp`, pictures each category (`<capture>-<category>.png`), clicks Readable line length (`-disabled.png`), drags and steps Font size, opens Color theme's menu (`-select.png`) and chooses with ↓↓ Enter, searches (`-search.png`, `-empty.png`), saves over an unreadable file (`-error.png`), checks `autoPair` reaches the editor, closes with Escape, and logs the settings file after each step. It then opens the dialog from the ribbon's button, and with ⌘, while a web page has focus. (The ribbon's button did nothing until October 18, 2026: an action dispatched from inside a click can't update the window it's in, so `settings_dialog::open` now defers.) Pointer events go through gpui's dispatch (`Window::dispatch_event`): in the resized test window, synthetic AppKit clicks landed away from where they were aimed. `THEME=<id> node scripts/native-editor/capture-electron-settings.mjs <prefix>` takes the Electron pictures.
 - **Not yet:** the Electron dialog's other categories and rows (below); Tab between the dialog's controls (the search field and ranges take focus, toggles and selects take clicks); a Default note view for new tabs, since there are no tabs yet (it sets the first pane). The contrast test measures the palette roles the views are written to use, not pixels read back from the views.
 - **Rows left out**, because the native app doesn't have the feature yet: General → Unload tabs; Editor → Render Mermaid diagrams, Spellcheck, Source line numbers; Math → Shortcuts & custom snippets (`mathCustomSnippets` isn't read either); Files & links → Inbox folder, Preview tabs, Tags are pages; and the Chat category. (Ribbon, Calendar, Notifications, Tasks, Pomodoro and Code have been added since.)
+
+## Design system
+
+`crates/ui` is the interface's component library and tokens ([docs/design-system.md](../docs/design-system.md)). It holds:
+- semantic colours (`ui::colors(cx)`, mapped from the vault's theme in `app_theme.rs`), with theme scopes (`ui::themed`) for surfaces with their own colours;
+- the type ramp (`Type`), control sizes (`Size`, 20–36 px), icons (`ui::Icon`, including `Icon::filled`), radii, elevation and motion;
+- 37 components built on gpui-base's behaviour (see the design-system doc's list).
+
+Every screen uses them, with `Styled` calls for overrides, instead of gpui-component's styled controls, hand-built `div`s or a module's own `Pal`. A feature that needs something new adds it to `ui` as a general component and configures it. The **Design system** applet (`design-system` pane kind, `workspace/design_host.rs`) hosts the gallery in `ui::gallery`: every page, live examples, forced states, and a theme preview that isn't saved and ends when the gallery closes.
+
+**Checks:**
+
+```sh
+cargo test -p ui                                   # scales, colour maths, keycaps, roving focus
+cargo test -p notolibra-native design_debt         # the ratchet: palette copies, UI_FONT copies, literal colours, gpui-component paths may only go down
+NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/design-shots/native.png NOTOLIBRA_DESIGN_TEST=1 \
+  NOTOLIBRA_SUPPORT_DIR=/tmp/notolibra-design-support <bundle>/notolibra-native.app/Contents/MacOS/notolibra-native
+```
+
+- `NOTOLIBRA_DESIGN_TEST=1` (`design_check.rs`): October 21, 2026, 19 checks pass.
+  - **Opening:** the applet opens from the launcher, and every page opens from the sidebar (`native-design-window-<page>.png`).
+  - **Buttons:** a click and Space/Enter activate a button; a disabled one ignores both; a loading one ignores clicks.
+  - **Choices:** switches and checkboxes toggle (a mixed parent checks all); ↓ and → move and choose in radios, segments and tabs.
+  - **Select and text:** a select chooses by keyboard; a text field takes typing.
+  - **Dialog:** Escape and the backdrop dismiss it; Enter confirms.
+  - **Theme preview:** applies without saving, and closing the gallery restores the saved theme.
+  - **Input:** pointer events go through gpui's dispatch, to probes the gallery records (`story::probe`).
 
 ## Icons
 

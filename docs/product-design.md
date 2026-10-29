@@ -960,3 +960,34 @@ Zen mode, requested October 18, 2026 (native app): Macklin asked for "a 'Zen' mo
 Native workspaces, requested October 18, 2026: Macklin asked to "build workspaces first, like the electron app has (optimize the speed of swapping between them to be fast as possible, and also memory efficient, etc)". The native app has the Electron app's workspaces (the ribbon button and its list, create with a name and emoji, rename, reorder, delete, ⌃⌥Q / ⌃⌥E, Move ▸ To workspace, Default from the old layout). Switching swaps the shown workspace's pane state with the other's, so it draws on the next frame without rebuilding anything; visited workspaces keep their views, and hidden workspaces' tabs follow tab unloading (pages first under memory pressure; beyond six recent workspaces they unload at once). Workspaces are stored beside the native layouts, not in Electron's local storage, so the two apps' workspaces are separate. Import from another browser lists Zen's spaces with their emoji and tab counts; each chosen space becomes a workspace, and importing again adds only tabs not already open. Engineering defaults Macklin has not chosen, open for review: ⌃1–⌃9 also switch to a workspace by place (⌘1–⌘9 are tabs); a moved tab keeps its view; Zen mode stays on across a switch; Zen's Essentials join the imported space that was showing in Zen; no swipe gesture. See [Workspaces](workspaces.md) → Native app and native/README.md, Pane workspace → Workspaces; validate with `NOTOLIBRA_PANES_TEST=workspaces`.
 
 Native chat decisions, October 19, 2026: Macklin asked to port the Chat applet to the native app, "the most important applet in the app", with the most care for performance and long-term architecture. The plan is [native chat](native-chat.md). He settled its open questions. **Rust is the language:** the native app speaks to Codex (`codex app-server`) and Claude Code (the `claude` CLI's stream-json and control protocol) directly from Rust, with no Node sidecar. This supersedes the TypeScript-sidecar recommendation in [cross-platform core](cross-platform-core.md). **Sign-in:** the app uses the locally installed Claude Code and Codex and their own logins only, with no API-key sign-in. This settles the October 1 distribution question for now. **History:** Electron chats are imported into the native app once, with no live sharing between the two apps, because the Electron app will be retired.
+
+Design system, requested October 21, 2026 (native app): Macklin asked to consolidate and refine the whole interface component library into reusable, flexible components with one design system for the app and all future code, "similar to what ShadCN aims to do for React -- or BaseUI, etc, with addition of tailwind", and for a demonstration applet showing every component, organized, in its different states, to refine iteratively. He added that the Electron app is not the model, since it was incomplete too. The design system is the `ui` crate (`native/crates/ui`). gpui-base supplies behaviour (focus, keyboard, accessibility roles, dismissal), playing the part of Base UI. Our own components are styled from tokens, overridable through gpui's `Styled`, playing the part of shadcn; gpui's own utilities play the part of Tailwind. The tokens are semantic colours mapped once from the vault's theme, a desktop type ramp, five control sizes, icon sizes, radii, elevation and motion. The **Design system** applet (New tab → Applets → System) shows every token and component, with forced hover, pressed, focus, disabled, loading and selected states, and previews any theme without saving it. Engineering defaults Macklin has not chosen, open for review:
+- values normalised to the scales instead of the Electron app's measured metrics (12.5 px menus, 15 px pane icons, 33 px selects);
+- 28 px as the default control height;
+- the variant set (primary, secondary, outline, ghost, quiet, danger, link);
+- menus and text editing still gpui-component's, behind `ui`;
+- the app's existing screens unchanged until he has reviewed the gallery (superseded the same day; see below).
+
+App-wide migration, requested October 21, 2026: Macklin asked to "refactor the entire app to use this UI library universally, one off components should be very few; everything should be built off the fundamentals, if there are one-off components needed put them in the UI library for re-use as a flexible component then use the flexibility to configure for the specific feature it is used in … Be thorough, rethink the app's UX and polish it as you go".
+
+Done October 22, 2026:
+- **Screens.** The workspace, Files, Properties, mentions, editor popups, browser, Organize, epub, PDF, Library, Artboard, Drawing, Code, Feeds, Chat, Graph, Piano and the tools now draw with `ui`.
+- **New in `ui`, made for one feature and kept general:**
+  - `Calendar` (property dates, the scheduler).
+  - `Stepper`, `ChoiceTile`, `Swatch`, `TextArea` and theme scopes (the reader).
+  - `Colors::media` (the media viewer).
+  - `floating_surface` (canvas chrome).
+  - `MenuRow`'s `on_press`, `matches` and `description` (suggestions, palettes, command menus).
+  - `Confirm` bodies and alerts (web page dialogs).
+  - `Dialog::unframed`.
+  - `Icon::filled`.
+  - `Button::colors` (the Pomodoro's phase) and `danger_outline`.
+- **UX changes made on the way:**
+  - A destructive confirmation that defaults to Cancel shows Cancel filled and the action outlined in red, as macOS alerts do.
+  - The editor's and Code's find bars keep match-case, whole-word and regex toggles inside the field.
+  - The reader's controls follow its Sepia and Night pages.
+  - The explorer's toolbar fits one row.
+  - Trash confirmations name the folder, not the file twice.
+- **Bug found on the way:** a browser page under a maximized pane kept its surface on top until it had drawn a frame. It covered the maximized pane's right side and took its clicks (the reader's › arrow and right-third taps).
+
+See [Design system](design-system.md); validate with `cargo test -p ui`, the design-debt ratchet (`cargo test -p notolibra-native design_debt`) and `NOTOLIBRA_DESIGN_TEST=1`.

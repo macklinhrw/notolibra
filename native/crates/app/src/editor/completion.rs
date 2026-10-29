@@ -3,16 +3,13 @@
 //! `note_model`; this is the state and the popup.
 
 use gpui_kit::gpui;
-use gpui::{
-    AnyElement, App, IntoElement, ParentElement, Pixels, Point, SharedString, Styled, Window,
-    anchored, deferred, div, prelude::*, px,
-};
+use gpui::{AnyElement, App, ParentElement, SharedString, Styled, Window, div, prelude::*, px};
 use crate::appearance::Colors;
-use note_model::palette::Var;
 use note_model::{
-    completion::{WikiFile, match_wiki_files, picker_signature, picker_status, wiki_context, wiki_insertion, wiki_query},
+    completion::{CompletionRanking, WikiFile, match_wiki_files, picker_signature, picker_status, wiki_context, wiki_insertion, wiki_query},
     tags::{TagOption, match_tags, tag_candidates, tag_context, tag_insertion, tag_query},
 };
+use ui::StyledExt as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -68,6 +65,9 @@ impl Completion {
 
 /// The completion for the caret, if one applies: a wiki target after `[[`,
 /// else a tag after `#`. `dismissed` is a signature Escape closed.
+/// `ranking` (open notes first, then the newest: `completionRanking`) is
+/// built only once a query is open.
+#[allow(clippy::too_many_arguments)]
 pub fn query(
     text: &str,
     tree: &markdown::Tree,
@@ -76,13 +76,15 @@ pub fn query(
     tags: &[TagOption],
     dismissed: Option<&str>,
     previous: Option<&Completion>,
+    ranking: impl FnOnce() -> CompletionRanking,
 ) -> Option<Completion> {
     if let Some(query) = wiki_query(text, caret).filter(|_| wiki_context(tree, caret)) {
         let signature = picker_signature(&query);
         if dismissed == Some(signature.as_str()) {
             return None;
         }
-        let rows: Vec<Row> = match_wiki_files(files, &query.query, None)
+        let ranking = ranking();
+        let rows: Vec<Row> = match_wiki_files(files, &query.query, Some(&ranking))
             .into_iter()
             .map(|file| {
                 let insertion = wiki_insertion(file, &query);
@@ -108,7 +110,8 @@ pub fn query(
     }
     // Don't offer the unfinished token as its own best match.
     let candidates: Vec<TagOption> = tag_candidates(tags, &query.query).into_iter().cloned().collect();
-    let rows: Vec<Row> = match_tags(&candidates, &query.query, &[], None)
+    let ranking = ranking();
+    let rows: Vec<Row> = match_tags(&candidates, &query.query, &[], Some(&ranking))
         .into_iter()
         .map(|tag| {
             let insertion = tag_insertion(&query, &tag.name);
@@ -142,117 +145,35 @@ fn keep_selection(previous: Option<&Completion>, kind: Kind, signature: &str, co
 pub fn render(
     completion: &Completion,
     c: &Colors,
-    position: Point<Pixels>,
+    at: super::popup_place::Anchor,
     on_accept: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let row_height = completion.row_height();
+    let u = crate::app_theme::ui_colors(c);
     let first = completion.first_visible();
     let end = (first + Completion::VISIBLE).min(completion.rows.len());
     let on_accept = std::rc::Rc::new(on_accept);
+    // Rows choose on press, so the editor keeps its caret.
     let rows = completion.rows[first..end].iter().enumerate().map(|(offset, row)| {
         let index = first + offset;
-        let selected = index == completion.selected;
         let accept = on_accept.clone();
-        let base = div()
-            .id(("completion", index))
-            .h(px(row_height))
-            .w_full()
-            .cursor_pointer()
-            .rounded(px(4.))
-            // `[aria-selected=true]`: the tool selection; `:hover`: the list
-            // hover, its text inherited by the path and the tag's name.
-            .when(selected, |row| row.bg(c[Var::ToolActiveSurface]).text_color(c[Var::ToolActiveText]))
-            .hover(|row| row.bg(c[Var::ListHover]).text_color(c[Var::ListHoverText]))
-            .group("completion-row")
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                accept(index, window, cx);
-            });
+        let item = ::ui::MenuRow::new(("completion", index), row.title.clone()).active(index == completion.selected).on_press(move |_, window, cx| accept(index, window, cx));
         match completion.kind {
-            Kind::Wiki => base
-                .px(px(10.))
-                .py(px(5.))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .when(!selected, |title| title.text_color(c[Var::Text]))
-                        .group_hover("completion-row", |title| title.text_color(c[Var::ListHoverText]))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(row.title.clone()),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .when(!selected, |path| path.text_color(c[Var::Muted]))
-                        .group_hover("completion-row", |path| path.text_color(c[Var::ListHoverText]))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(row.detail.clone()),
-                ),
-            Kind::Tag => base
-                .px(px(9.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        // `.tag-suggestion > span { color: var(--tool-active-text) }`.
-                        .when(!selected, |name| name.text_color(c[Var::ToolActiveText]))
-                        .group_hover("completion-row", |name| name.text_color(c[Var::ListHoverText]))
-                        .whitespace_nowrap()
-                        .child(row.title.clone()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .text_size(px(11.))
-                        .when(!selected, |small| small.text_color(c[Var::Muted]))
-                        .group_hover("completion-row", |small| small.text_color(c[Var::ListHoverText]))
-                        .child(row.detail.clone())
-                        .children(row.count.map(|count| count.to_string())),
-                ),
+            Kind::Wiki => item.icon("file-text").description(row.detail.clone()),
+            Kind::Tag => item.icon("hash").detail(row.detail.clone()).when_some(row.count, |item, count| item.hint(count.to_string())),
         }
     });
     let width = match completion.kind {
         Kind::Wiki => 420.,
         Kind::Tag => 360.,
     };
-    let popup = div()
+    let popup = ::ui::floating_surface(&u)
         .id("completion-popup")
         .occlude()
         .w(px(width))
-        // `.wiki-picker`, `.tag-suggestions`.
-        .bg(c[Var::Pane])
-        .text_color(c[Var::Text])
-        .border_1()
-        .border_color(c[Var::ControlBorder])
-        .rounded(px(7.))
-        .shadow_lg()
-        .overflow_hidden()
-        .when(completion.kind == Kind::Tag, |popup| popup.p(px(4.)))
+        .p(px(4.))
         .child(div().flex().flex_col().children(rows))
         .when(completion.kind == Kind::Wiki, |popup| {
-            popup.child(
-                div()
-                    .border_t_1()
-                    .border_color(c[Var::ControlBorder])
-                    .px(px(10.))
-                    .py(px(7.))
-                    .text_size(px(11.))
-                    .text_color(c[Var::Muted])
-                    .child(completion.status.clone()),
-            )
+            popup.child(div().mt(px(4.)).px(px(8.)).pt(px(6.)).pb(px(2.)).border_t_1().border_color(u.border).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(completion.status.clone()))
         });
-    deferred(anchored().position(position).snap_to_window_with_margin(px(8.)).child(popup))
-        .with_priority(1)
-        .into_any_element()
+    super::popup_place::place(popup, at)
 }

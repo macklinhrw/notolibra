@@ -5,8 +5,8 @@
 
 use crate::appearance::Colors;
 use gpui_kit::gpui;
-use note_model::palette::Var;
-use gpui::{AnyElement, App, IntoElement, ParentElement, Pixels, Point, Styled, Window, anchored, deferred, div, prelude::*, px};
+use ui::StyledExt as _;
+use gpui::{AnyElement, App, ParentElement, Styled, Window, div, prelude::*, px};
 use note_model::reminders::{Mention, MentionRow};
 
 /// The open popup.
@@ -33,46 +33,24 @@ pub fn now() -> note_model::js_date::JsDate {
 /// The popup, its top-left at `position` (window coordinates), as
 /// `.slash-menu` (300px, 5px padding, a 7px radius) styles it. An enabled
 /// option is `aria-selected` and shows the selection tint.
-pub fn render(menu: &ReminderMenu, c: &Colors, position: Point<Pixels>, on_choose: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn render(menu: &ReminderMenu, c: &Colors, at: super::popup_place::Anchor, on_choose: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let u = crate::app_theme::ui_colors(c);
     let on_choose = std::rc::Rc::new(on_choose);
     let rows = menu.rows.iter().enumerate().map(|(index, row)| {
         let choose = on_choose.clone();
-        let enabled = row.enabled;
-        div()
-            .id(("reminder-mention", index))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .px(px(10.))
-            .py(px(8.))
-            .rounded(px(4.))
-            .when(enabled, |row| row.bg(c[Var::AccentSoft]).cursor_pointer())
-            // `button:disabled { opacity: .5 }`.
-            .when(!enabled, |row| row.opacity(0.5))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                if enabled {
-                    choose(window, cx);
-                }
-            })
-            .child(div().text_size(px(13.)).text_color(c[Var::Text]).child(row.title.clone()))
-            .child(div().text_size(px(11.)).text_color(c[Var::Muted]).child(row.detail.clone()))
+        ::ui::MenuRow::new(("reminder-mention", index), row.title.clone())
+            .description(row.detail.clone())
+            .icon("bell")
+            .active(row.enabled)
+            .disabled(!row.enabled)
+            .on_press(move |_, window, cx| choose(window, cx))
     });
-    let popup = div()
+    let popup = ::ui::floating_surface(&u)
         .id("reminder-mentions")
         .occlude()
         .w(px(300.))
-        .p(px(5.))
-        .bg(c[Var::Pane])
-        .border_1()
-        .border_color(c[Var::Border])
-        .rounded(px(7.))
-        .shadow_lg()
-        .text_size(px(13.))
-        .line_height(px(13. * 1.4))
+        .p(px(4.))
         .children(rows)
-        .child(div().px(px(10.)).py(px(5.)).text_size(px(11.)).text_color(c[Var::Muted]).child(menu.footer));
-    deferred(anchored().position(position).snap_to_window_with_margin(px(8.)).child(popup))
-        .with_priority(1)
-        .into_any_element()
+        .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(menu.footer));
+    super::popup_place::place(popup, at)
 }

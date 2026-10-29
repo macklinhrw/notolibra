@@ -14,13 +14,11 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::icons::{self, icon};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    Backspace, Delete, Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp,
+    Backspace, Delete, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp,
 };
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, Size};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use ui::StyledExt as _;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::mentions::{MentionGroup, NoteDates, PreviewRun, SORT_OPTIONS, SortOrder, preview_runs, sort_mention_groups};
 use note_model::references::{MentionExcerpt, merge_mention_previews};
@@ -28,8 +26,8 @@ use note_model::references::{MentionExcerpt, merge_mention_previews};
 use crate::reference_index::Linked;
 use note_model::palette::Var;
 
-/// The palette roles the mentions use (`crate::appearance`), read as each
-/// render starts.
+/// The document roles the mentions draw with (`crate::appearance`), read
+/// as each render starts; their controls take the `ui` colours.
 #[derive(Clone, Copy)]
 struct Pal {
     /// `.linked-mentions { color: var(--mention-text) }`.
@@ -38,19 +36,10 @@ struct Pal {
     muted: Hsla,
     /// `--mention-link`: source names and links in previews.
     link: Hsla,
-    /// `--note-link`: Show more, the filter's focus outline.
-    note_link: Hsla,
-    /// `--note-text`: the filter's text.
-    note_text: Hsla,
     /// `--mention-match-text`.
     match_text: Hsla,
     /// `.mention-match`: `color-mix(in srgb, var(--note-link) 20%, transparent)`.
     match_tint: Hsla,
-    /// `--border`.
-    border: Hsla,
-    /// `--hover` and `--hover-text`: the generic button hover.
-    hover: Hsla,
-    hover_text: Hsla,
     /// `--mention-hover`: a hovered row.
     row_hover: Hsla,
     /// `--note-list-guide`.
@@ -67,13 +56,8 @@ impl Pal {
             text: c[Var::MentionText],
             muted: c[Var::NoteSecondary],
             link: c[Var::MentionLink],
-            note_link: c[Var::NoteLink],
-            note_text: c[Var::NoteText],
             match_text: c[Var::MentionMatchText],
             match_tint: crate::appearance::hsla(note_model::palette::mix(link, 0.2, note_model::palette::Color::TRANSPARENT)),
-            border: c[Var::Border],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
             row_hover: c[Var::MentionHover],
             guide: c.list_guide(crate::appearance::settings(cx).indentation_guides),
             code: c[Var::NoteCode],
@@ -338,25 +322,6 @@ impl MentionsView {
     }
 }
 
-/// The CSS `button` base: a transparent 1px border and 6px corners, the
-/// `--hover` background with `--hover-text` on hover.
-fn button(id: impl Into<ElementId>, pal: Pal) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .border_1()
-        .border_color(transparent_black())
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(pal.hover).text_color(pal.hover_text))
-}
-
-/// `button.icon-button`: 30px square, 5px padding, `--muted`.
-fn icon_button(id: impl Into<ElementId>, name: &str, pal: Pal) -> Stateful<Div> {
-    button(id, pal).justify_center().size(px(icons::boxes::ICON_BUTTON)).p(px(5.)).text_color(pal.muted).child(icon(name, icons::DEFAULT, pal.muted))
-}
-
 impl MentionsView {
     fn render_section(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal;
@@ -375,44 +340,25 @@ impl MentionsView {
         let (count, ready) = (section.count, section.ready);
         let has_expanded = section.groups.iter().any(|group| !section.folded.contains(&group.path));
         let fold_all = format!("{} all {} mentions", if has_expanded { "Collapse" } else { "Expand" }, kind.name());
-        let heading_group = SharedString::from(format!("mentions-heading-{}", kind.name()));
-        let heading = button(SharedString::from(format!("mentions-heading-{}", kind.name())), pal)
-            .group(heading_group.clone())
-            .flex_1()
-            .min_w_0()
-            .gap(px(8.))
-            .text_size(px(16.))
-            .line_height(px(24.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(icon(if collapsed { "chevron-right" } else { "chevron-down" }, icons::DEFAULT, pal.muted))
-            .child(label)
-            .when(ready, |this| {
-                this.child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(pal.muted)
-                        .group_hover(heading_group.clone(), move |s| s.text_color(pal.hover_text))
-                        .child(count.to_string()),
-                )
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
+        let heading = ::ui::Disclosure::new(SharedString::from(format!("mentions-heading-{}", kind.name())), label)
+            .heading()
+            .open(!collapsed)
+            .when(ready, |this| this.detail(count.to_string()))
+            .text_color(pal.text)
+            .on_toggle(cx.listener(move |this, open: &bool, _, cx| {
                 match kind {
-                    Kind::Linked => this.linked_collapsed = !this.linked_collapsed,
-                    Kind::Unlinked => this.unlinked_collapsed = !this.unlinked_collapsed,
+                    Kind::Linked => this.linked_collapsed = !*open,
+                    Kind::Unlinked => this.unlinked_collapsed = !*open,
                 }
                 cx.notify();
             }));
         let sort = self.sort;
         let entity = cx.entity();
         let sort_button = (kind == Kind::Linked && count > 0).then(|| {
-            Button::new("mentions-sort")
-                .ghost()
-                .with_size(Size::Small)
-                .size(px(30.))
-                .p(px(5.))
+            ::ui::Button::new("mentions-sort")
+                .icon("arrow-down-wide-narrow")
+                .quiet()
                 .tooltip(format!("Sort: {}", sort.label()))
-                .child(icon("arrow-down-wide-narrow", icons::DEFAULT, pal.muted))
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                     for (order, label) in SORT_OPTIONS {
                         let entity = entity.clone();
@@ -424,8 +370,10 @@ impl MentionsView {
                 })
         });
         let fold_button = (!collapsed && count > 0).then(|| {
-            icon_button(SharedString::from(format!("mentions-fold-{}", kind.name())), if has_expanded { "chevrons-down-up" } else { "chevrons-up-down" }, pal)
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(fold_all.clone()).build(window, cx))
+            ::ui::Button::new(SharedString::from(format!("mentions-fold-{}", kind.name())))
+                .icon(if has_expanded { "chevrons-down-up" } else { "chevrons-up-down" })
+                .quiet()
+                .tooltip(fold_all)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let section = this.section_mut(kind);
                     if section.groups.iter().any(|group| !section.folded.contains(&group.path)) {
@@ -436,7 +384,7 @@ impl MentionsView {
                     cx.notify();
                 }))
         });
-        let toolbar = div().flex().items_center().gap(px(8.)).child(heading).children(sort_button).children(fold_button);
+        let toolbar = div().flex().items_center().gap(px(4.)).child(div().flex_1().min_w_0().child(heading)).children(sort_button).children(fold_button);
         let mut body: Vec<AnyElement> = Vec::new();
         if !collapsed {
             body = self.render_body(kind, window, cx);
@@ -446,14 +394,14 @@ impl MentionsView {
         div()
             .flex()
             .flex_col()
-            .child(div().h(px(1.)).mx(px(-8.)).bg(pal.border))
+            .child(::ui::separator(cx).mx(px(-8.)))
             .child(div().pt(px(20.)).child(toolbar))
             .children(body)
             .child(div().h(px(64.)))
             .into_any_element()
     }
 
-    fn render_body(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_body(&mut self, kind: Kind, _: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let pal = self.pal;
         let mono = self.mono.clone();
         let section = match kind {
@@ -464,36 +412,7 @@ impl MentionsView {
         let empty = |text: SharedString| div().mx(px(24.)).mt(px(14.)).text_color(pal.muted).child(text).into_any_element();
         if section.count > 0 {
             // `.mentions-search`.
-            let focused = section.query.read(cx).focus_handle(cx).is_focused(window);
-            out.push(
-                div()
-                    .mt(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .border_1()
-                    .rounded(px(5.))
-                    .border_color(if focused { pal.note_link } else { pal.border })
-                    .text_color(pal.muted)
-                    .child(icon("search", icons::NAV, pal.muted))
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&section.query)
-                                .appearance(false)
-                                .with_size(Size::Small)
-                                .w_full()
-                                .px_0()
-                                .py_0()
-                                .h(px(21.))
-                                .text_size(px(14.))
-                                .line_height(px(21.))
-                                .text_color(pal.note_text),
-                        ),
-                    )
-                    .into_any_element(),
-            );
+            out.push(div().mt(px(16.)).child(::ui::TextField::new(&section.query).leading_icon("search").cleanable().large()).into_any_element());
         }
         if let Some(error) = &section.error {
             out.push(empty(error.clone()));
@@ -537,10 +456,9 @@ impl MentionsView {
                     .mt(px(20.))
                     .ml(px(26.))
                     .child(
-                        button(SharedString::from(format!("mentions-more-{}", kind.name())), pal)
-                            .py(px(4.))
-                            .text_color(pal.note_link)
-                            .child("Show more mentions")
+                        ::ui::Button::new(SharedString::from(format!("mentions-more-{}", kind.name())))
+                            .label("Show more mentions")
+                            .link()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.section_mut(kind).limit += PAGE;
                                 cx.notify();
@@ -566,12 +484,11 @@ impl MentionsView {
             .items_center()
             .gap(px(6.))
             .child(
-                button(id("fold"), pal)
-                    .justify_center()
-                    .w(px(20.))
-                    .h(px(22.))
-                    .p(px(2.))
-                    .child(icon(if folded { "chevron-right" } else { "chevron-down" }, icons::DEFAULT, pal.muted))
+                ::ui::Button::new(id("fold"))
+                    .icon(if folded { "chevron-right" } else { "chevron-down" })
+                    .quiet()
+                    .xsmall()
+                    .accessibility_label(if folded { "Expand" } else { "Collapse" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let section = this.section_mut(kind);
                         if !section.folded.remove(&fold_path) {
@@ -581,18 +498,22 @@ impl MentionsView {
                     })),
             )
             .child(
-                button(id("note"), pal)
+                div()
+                    .id(id("note"))
                     .min_w_0()
+                    .truncate()
+                    .cursor_pointer()
                     .text_color(pal.link)
                     .font_weight(FontWeight::SEMIBOLD)
+                    .hover(|s| s.underline())
                     .child(group.title.clone())
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.open(open_path.clone(), first_offset, event.modifiers().platform, cx);
                     })),
             )
-            .child(div().text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child(group.rows.len().to_string()));
+            .child(div().text_style(::ui::Type::Small).text_color(pal.muted).child(group.rows.len().to_string()));
         let folder = group.folder.clone().map(|folder| {
-            div().ml(px(26.)).mt(px(1.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.muted).child(folder)
+            div().ml(px(26.)).mt(px(1.)).text_style(::ui::Type::Caption).text_color(pal.muted).child(folder)
         });
         let blocks = (!folded).then(|| {
             let rows: Vec<AnyElement> = shown
@@ -638,7 +559,7 @@ impl MentionsView {
             .line_height(px(font_size * 1.5))
             .hover(move |style| style.bg(pal.row_hover))
             .when(has_context, |this| {
-                this.child(div().mb(px(3.)).text_size(px(12.)).line_height(px(18.)).text_color(pal.muted).child(row.context.clone()))
+                this.child(div().mb(px(3.)).text_style(::ui::Type::Small).text_color(pal.muted).child(row.context.clone()))
             })
             .child(
                 div()

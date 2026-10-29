@@ -740,7 +740,16 @@ impl Style {
 
         window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);
 
+        // Notolibra patch: the corner guard (`fast::corner_guard`).
+        let guarded = crate::fast::corner_guard::enter(
+            bounds,
+            corner_radii,
+            background_color.is_some_and(|color| !color.is_transparent()) || self.is_border_visible(),
+            self.overflow.x != Overflow::Visible && self.overflow.y != Overflow::Visible,
+            window.scale_factor(),
+        );
         crate::fast::rounded_clip::paint_children(self, bounds, window, cx, continuation);
+        crate::fast::corner_guard::leave(guarded);
 
         if self.is_border_visible() {
             let border_widths = self.border_widths.to_pixels(rem_size);

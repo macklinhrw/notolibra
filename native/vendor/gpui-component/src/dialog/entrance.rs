@@ -20,6 +20,11 @@ pub enum DialogEntrance {
     /// Travel comes from the theme's short motion distance and is limited by
     /// the space above the resolved surface inside the window.
     FadeSlide,
+    /// Fade in at the final position while the surface's shadow and a faint
+    /// rim contract onto it from slightly larger: a settle from a small zoom,
+    /// after macOS's centred entrance, without scaling the content (GPUI
+    /// can't scale an element tree). Notolibra patch.
+    Settle,
     /// Show the surface and backdrop immediately without entrance animation.
     None,
 }

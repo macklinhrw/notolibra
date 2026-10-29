@@ -17,12 +17,12 @@
 //!   in-memory index.
 
 use super::notes;
-use super::ui::{self, Pal};
 use crate::browser_pane::BrowserPane;
 use browser_data::bookmark_notes::BookmarkNote;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use std::path::PathBuf;
+use ui::StyledExt as _;
 
 pub fn init(_: &mut App) {}
 
@@ -199,24 +199,16 @@ impl Focusable for BookmarkEditor {
 
 impl Render for BookmarkEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let c = *ui::colors(cx);
         let base = self.bookmark.as_ref().map(|(_, root)| browser_data::bookmark_notes::bookmarks_folder(root)).unwrap_or_default();
-        let label = folder_label(&base, &self.folder);
-        let choices: Vec<(String, bool)> = self.folders.iter().map(|f| (folder_label(&base, f), *f == self.folder)).collect();
         let values = self.folders.clone();
         let entity = cx.entity().downgrade();
-        let folder_select = ui::select(
-            "bookmark-folder",
-            label,
-            choices,
-            move |index, cx| {
-                let _ = entity.update(cx, |this, cx| {
-                    this.folder = values[index].clone();
-                    cx.notify();
-                });
-            },
-            &pal,
-        );
+        let folder_select = ui::Select::new("bookmark-folder").options(self.folders.iter().map(|f| folder_label(&base, f))).selected(self.folders.iter().position(|f| *f == self.folder)).w_full().on_change(move |index, _, cx| {
+            let _ = entity.update(cx, |this, cx| {
+                this.folder = values[*index].clone();
+                cx.notify();
+            });
+        });
         let path = self.bookmark.as_ref().map(|(b, _)| b.path.clone()).unwrap_or_default();
         div()
             .track_focus(&self.focus_handle)
@@ -224,24 +216,30 @@ impl Render for BookmarkEditor {
             .p(px(4.))
             .flex()
             .flex_col()
-            .font_family(crate::tools::UI_FONT)
-            .text_size(px(13.))
-            .text_color(pal.text)
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(if self.added { "Bookmark added" } else { "Edit bookmark" }))
-            .child(div().mb(px(4.)).text_size(px(11.)).text_color(pal.muted).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("A note: {path}")))
-            .child(ui::labelled("Name", ui::field(&self.name, &pal), &pal))
-            .child(ui::labelled("Folder", folder_select, &pal))
-            .child(ui::labelled("Tags", ui::field(&self.tags, &pal), &pal))
+            .gap(px(12.))
+            .font_family(ui::FONT)
+            .text_style(ui::Type::Body)
+            .text_color(c.foreground)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_style(ui::Type::Title).child(if self.added { "Bookmark added" } else { "Edit bookmark" }))
+                    .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("A note: {path}"))),
+            )
+            .child(ui::Field::new("Name").control(ui::TextField::new(&self.name)))
+            .child(ui::Field::new("Folder").control(folder_select))
+            .child(ui::Field::new("Tags").control(ui::TextField::new(&self.tags)))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .mt(px(12.))
-                    .child(ui::button("bookmark-open-note", "Open note", true, cx).on_click(cx.listener(|this, _, window, cx| this.open_note(window, cx))))
+                    .gap(px(6.))
+                    .mt(px(4.))
+                    .child(ui::Button::new("bookmark-open-note").label("Open note").icon("file-text").ghost().small().on_click(cx.listener(|this, _, window, cx| this.open_note(window, cx))))
                     .child(div().flex_1())
-                    .child(ui::button("bookmark-remove", "Move to Trash", true, cx).on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))))
-                    .child(ui::primary("bookmark-done", "Done", true, cx).on_click(cx.listener(|this, _, _, cx| this.done(cx)))),
+                    .child(ui::Button::new("bookmark-remove").icon("trash").quiet().small().tooltip("Move to Trash").on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))))
+                    .child(ui::Button::new("bookmark-done").label("Done").primary().small().on_click(cx.listener(|this, _, _, cx| this.done(cx)))),
             )
     }
 }

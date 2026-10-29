@@ -24,8 +24,6 @@
 
 use super::clock;
 use super::service::{Organize, OrganizeEvent};
-use super::ui::{self, Pal, UI_FONT};
-use crate::icons;
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -244,8 +242,8 @@ impl Render for PomodoroWidget {
         let progress = pomo::progress_of(&state, &config, now) as f32;
         let left = pomo::clock(pomo::remaining_of(&state, &config, now));
         self.tick((state.status == Status::Running).then_some(state.ends_at).flatten(), cx);
-        let pal = Pal::new(cx);
-        let tone = if state.phase == pomo::Phase::Focus { pal.accent } else { pal.green };
+        let pal = *::ui::colors(cx);
+        let tone = if state.phase == pomo::Phase::Focus { pal.accent } else { pal.success };
         let label = state.task.as_ref().map_or_else(|| state.phase.name().to_owned(), |t| t.title.clone());
         let label = match state.status {
             Status::Paused => format!("Paused · {label}"),
@@ -271,8 +269,8 @@ impl Render for PomodoroWidget {
                 .rounded_full()
                 .cursor_pointer()
                 .hover(move |s| s.bg(pal.hover))
-                .child(icons::icon(icon, 16., pal.muted))
-                .tooltip(ui::tip(tip))
+                .child(::ui::Icon::new(icon).color(pal.muted_foreground))
+                .tooltip(::ui::tip(tip))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let start_tip = if state.status == Status::Idle { format!("Start {}", state.phase.name().to_lowercase()) } else { "Resume".to_owned() };
@@ -292,22 +290,22 @@ impl Render for PomodoroWidget {
             .py(px(5.))
             .when(minimized, |d| d.h(px(36.)))
             .rounded(px(20.))
-            .bg(pal.pane)
-            .text_color(pal.text)
+            .bg(pal.surface)
+            .text_color(pal.foreground)
             .border_1()
-            .border_color(pal.control_border)
+            .border_color(pal.input)
             .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.27), offset: point(px(0.), px(6.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
-            .font_family(UI_FONT)
+            .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
             .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .occlude()
-            .when(!dragging, |d| d.tooltip(ui::tip(if minimized { "Show the timer · drag to move" } else { "Open Pomodoro · drag to move" })))
-            .child(ui::measure(self.bounds.clone()))
-            .child(ui::flat_ring(16., 1.75, 3.5, progress, pal.border, tone))
-            .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).font_features(ui::tabular()).when(state.status == Status::Paused, |d| d.text_color(pal.muted)).child(left))
+            .when(!dragging, |d| d.tooltip(::ui::tip(if minimized { "Show the timer · drag to move" } else { "Open Pomodoro · drag to move" })))
+            .child(::ui::measure(self.bounds.clone()))
+            .child(::ui::ProgressRing::new(progress, 16.).inset(1.75).stroke(3.5).track(pal.border).color(tone).square_caps())
+            .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).font_features(::ui::tabular()).when(state.status == Status::Paused, |d| d.text_color(pal.muted_foreground)).child(left))
             .when(!minimized, |d| {
-                d.child(div().flex_1().min_w_0().max_w(px(180.)).truncate().text_color(pal.muted).child(label))
+                d.child(div().flex_1().min_w_0().max_w(px(180.)).truncate().text_color(pal.muted_foreground).child(label))
                     .child(if running {
                         small("pomodoro-widget-pause", "pause", "Pause".into()).on_click(move |_, _, cx| organize_toggle.update(cx, |o, cx| o.pomodoro_change(cx, |s, _, now| pomo::pause(s, now)))).into_any_element()
                     } else {

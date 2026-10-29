@@ -7,7 +7,7 @@
 //! background listing; matching is in memory.
 
 use gpui_kit::*;
-use note_model::palette::Var;
+use ui::StyledExt as _;
 
 /// Which list a field offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +50,7 @@ pub fn list(
     window_height: Pixels,
     cx: &App,
 ) -> AnyElement {
-    let c = crate::appearance::colors(cx);
-    let (sidebar, border, text, muted, selected) = (c[Var::Sidebar], c[Var::Border], c[Var::Text], c[Var::Muted], c[Var::Hover]);
+    let muted = ui::colors(cx).muted_foreground;
     let choose = std::rc::Rc::new(choose);
     let hover = std::rc::Rc::new(hover);
     let mut rows = div().id("path-picker-options").flex().flex_col().max_h(px(240.)).overflow_y_scroll().track_scroll(scroll);
@@ -61,25 +60,10 @@ pub fn list(
         let parent = path.rfind('/').map_or("Vault root".to_owned(), |at| path[..at].to_owned());
         let (choose, hover, chosen) = (choose.clone(), hover.clone(), path.clone());
         rows = rows.child(
-            div()
-                .id(SharedString::from(format!("path-option-{index}")))
-                .flex()
-                .items_center()
-                .gap(px(9.))
-                .p(px(8.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .when_selected(index == active, selected)
-                .child(crate::icons::icon(if kind == Kind::Template { "file-text" } else { "folder" }, 15., text))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .min_w_0()
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(text).child(name.to_owned()))
-                        .child(div().text_size(px(12.)).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis().child(parent)),
-                )
+            ui::ListItem::new(SharedString::from(format!("path-option-{index}")), name.to_owned())
+                .icon(if kind == Kind::Template { "file-text" } else { "folder" })
+                .description(parent)
+                .force_state((index == active).then_some(ui::Interaction::Hover))
                 .on_mouse_move(move |_, _, cx| hover(index, cx))
                 // Chosen on press, before the field could lose focus.
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -89,21 +73,12 @@ pub fn list(
         );
     }
     if found.is_empty() {
-        rows = rows.child(div().p(px(8.)).text_size(px(12.)).text_color(muted).child(match kind {
+        rows = rows.child(div().p(px(8.)).text_style(ui::Type::Small).text_color(muted).child(match kind {
             Kind::Template => "No matching templates. Enter a Markdown path.",
             Kind::Folder => "No matching folders. This folder will be created with your next note.",
         }));
     }
-    let panel = div()
-        .w(field.size.width)
-        .p(px(4.))
-        .bg(sidebar)
-        .border_1()
-        .border_color(border)
-        .rounded(px(7.))
-        .shadow_lg()
-        .font_family(".SystemUIFont")
-        .child(rows);
+    let panel = ui::Panel::popover().w(field.size.width).child(rows);
     // `.path-picker-options.above` near the bottom of the window.
     let above = f32::from(field.bottom()) + 260. > f32::from(window_height);
     let placed = if above {
@@ -112,16 +87,6 @@ pub fn list(
         anchored().position(point(field.left(), field.bottom() + px(4.)))
     };
     deferred(placed.snap_to_window_with_margin(px(8.)).child(panel)).with_priority(4).into_any_element()
-}
-
-trait Selected {
-    fn when_selected(self, selected: bool, color: Hsla) -> Self;
-}
-
-impl Selected for Stateful<Div> {
-    fn when_selected(self, selected: bool, color: Hsla) -> Self {
-        if selected { self.bg(color) } else { self }
-    }
 }
 
 #[cfg(test)]
