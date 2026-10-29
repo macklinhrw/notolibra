@@ -110,3 +110,7 @@ Copied from crates.io `parley` 0.12.0 (Apache-2.0 OR MIT, https://github.com/lin
 - `Cargo.toml` adds `skrifa` 0.44 (already in the build through `parley_engine`).
 
 Remove the copy if upstream gains hyphenation and `text-wrap-style`.
+
+## libghostty-vt (Ghostty 15ff186f)
+
+Ghostty's terminal library (MIT, https://github.com/ghostty-org/ghostty at `15ff186f65ca0bdbd1fa397ab03908d59de16463`, the revision in `libghostty-vt/VERSION`; licence in `libghostty-vt/LICENSE`), unmodified and prebuilt, as T3 Code vendors its WebAssembly build: `lib/aarch64-apple-darwin/libghostty-vt.a` (static, debug info stripped) and `include/`, built by `../scripts/build-libghostty-vt.sh` with Zig 0.16. `crates/terminal_core` links it (native/README.md, Terminal applet). Rebuild it with the script when the pin changes, and update `VERSION` first.

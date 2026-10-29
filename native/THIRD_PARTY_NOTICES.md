@@ -37,15 +37,18 @@ Direct dependencies of note:
 | Blitz 0.3.0-beta.4 (`blitz-dom`, `blitz-html`, `blitz-traits`, `blitz-paint`; DioxusLabs), `anyrender` 0.14, `anyrender_vello_cpu` 0.18, `anyrender_svg`, `vello_cpu` 0.3, `parley` and `fontique` 0.12, `html5ever` 0.40, `skrifa` 0.44, `harfrust`, `kurbo`, `peniko`, `usvg`, `wuff`: the EPUB reader's layout and painting | MIT and/or Apache-2.0 (`taffy`, `harfrust`, `wuff`: MIT; `icu_*`: Unicode-3.0; `tiny-skia`: BSD-3-Clause) |
 | `roxmltree`, `flate2`, `sha1`, `url`, `base64` (the EPUB crates) | MIT OR Apache-2.0 |
 | `icu_segmenter` 2.3 (words for hyphenation) | Unicode-3.0 |
-| `alacritty_terminal` 0.26.0 (the Terminal applet's emulator and PTY, `crates/terminal_core`), unmodified | Apache-2.0 |
-| `vte` 0.15 (alacritty's escape parser), `polling` 3, `signal-hook` 0.4, `signal-hook-registry`, `parking_lot`, `home`, `unicode-width` 0.2, `regex-automata` | MIT OR Apache-2.0 |
-| `rustix-openpty` 0.2 (opening the PTY) | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `streaming-iterator` 0.1 (tree-sitter query captures, `crates/code_syntax`) | MIT OR Apache-2.0 |
 | `quick-xml` 0.41 (feeds and OPML, `crates/feeds`), `html5ever` 0.27 with `markup5ever_rcdom` 0.3 (article HTML; the versions already in the tree) | MIT; MIT OR Apache-2.0 |
 | `encoding_rs` 0.8 (a feed's declared charset) | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | `coremidi` 0.9.2 and `coremidi-sys` 3.2 (the Piano applet's MIDI input, `crates/piano`) | MIT |
 | Merman 0.9.2 (`merman`, `merman-core`, `merman-render`, `dugong`, `dugong-graphlib`, `manatee`, `roughr-merman`; Mermaid diagrams, `crates/diagrams`) | MIT OR Apache-2.0 (`merman-unicode-linebreak`: Apache-2.0). Built without its ELK layout (`merman-elk-layered` is EPL-2.0) and math labels (OFL font data), so neither ships |
 | `blitz-dom` and `parley`, vendored with patches (`vendor/blitz-dom`, `vendor/parley`; vendor/README.md): hyphenation, small-caps synthesis, `text-wrap: pretty`, Chromium's generic font families. The modified files are marked "Notolibra patch" | MIT OR Apache-2.0 |
+
+## Vendored libraries
+
+| Library | Licence | Use |
+| --- | --- | --- |
+| Ghostty's libghostty-vt, upstream `15ff186f65ca0bdbd1fa397ab03908d59de16463` (Mitchell Hashimoto and Ghostty contributors), with its bundled simdutf (MIT OR Apache-2.0), Highway (Apache-2.0 OR BSD-3-Clause) and Wuffs (Apache-2.0 OR MIT) | MIT | The Terminal applet's emulator (`crates/terminal_core`), as T3 Code uses it. Built unmodified by `scripts/build-libghostty-vt.sh` and vendored prebuilt in `vendor/libghostty-vt/` (static library, headers, `LICENSE`, `VERSION`); its MIT notice ships with the app. Replaced `alacritty_terminal` 0.26 (Apache-2.0) and its PTY crates on October 22, 2026. |
 
 ## NotolibraEngine (our Chromium build)
 

@@ -123,7 +123,7 @@ How today's applets would move:
 | Editor, Files, Search, Outline, Calendar, Tasks/Schedule, Pomodoro, Timer, Notifications, Vault graph (2D) | Native gpui; core or small downloads |
 | Chat | Native interface; agent runtime in the TypeScript sidecar |
 | Code | Native gpui editor (Zed shows the path); language servers (pyright and TypeScript, ~56 MB today) as downloads |
-| Terminal | Native; `alacritty_terminal` (Apache-2.0), which Zed also builds on, plus a pty sidecar |
+| Terminal | Native; Ghostty's libghostty-vt (MIT) as T3 Code uses it, with our own PTY (October 22, 2026; `alacritty_terminal`, which Zed builds on, until then) |
 | PDF | Our own viewer, highlights and annotations. The page rasterizer is a library choice (see below). |
 | Math, Mermaid diagrams | Our own implementations: TeX math layout and a Mermaid parser with graph layout, drawn by gpui |
 | Feeds articles, Ebook reader | Article and chapter HTML converted into our own document model and laid out natively, in note typography. This is the approach Dia's libContentConversion takes for HTML to Markdown. Not a general HTML/CSS engine. |

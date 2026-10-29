@@ -4,7 +4,9 @@
 //! open more than one), else below the documents like T3 Code's terminal
 //! drawer, or beside another terminal from its context menu. Each has a
 //! `terminalId` and a label (Terminal, Terminal 2, …) in its state. A
-//! terminal's shell ends when its tab closes, because its view goes.
+//! terminal's shell ends when its tab closes, because its view goes; its
+//! saved history ([`crate::terminal::saved`], named by the `terminalId`)
+//! goes with it, even when the view was never built.
 
 use super::{PaneContent, PaneWorkspace};
 use crate::terminal::{TerminalPane, TerminalPaneEvent};
@@ -15,7 +17,7 @@ use serde_json::{Map, Value};
 
 impl PaneWorkspace {
     /// `terminalState`: a new shell id and the first free label.
-    fn terminal_state(&self) -> Map<String, Value> {
+    pub(super) fn terminal_state(&self) -> Map<String, Value> {
         let taken: std::collections::HashSet<String> = self
             .layout
             .panels
@@ -37,21 +39,29 @@ impl PaneWorkspace {
         if !self.layout.panels.contains_key(id) {
             return (PaneContent::Unavailable, Vec::new());
         }
-        let vault = self.vault.clone();
-        let terminal = cx.new(|cx| TerminalPane::new(vault, cx));
+        let state = self.layout.panels[id].state.clone();
+        // A terminal a chat opened starts in the folder it asked for (`open_terminal`).
+        let start = state.get(crate::app_tools::terminal::CWD_KEY).and_then(Value::as_str).map(std::path::PathBuf::from).filter(|cwd| cwd.is_dir()).unwrap_or_else(|| self.vault.clone());
+        let terminal_id = state.get("terminalId").and_then(Value::as_str).map(str::to_owned);
+        let terminal = cx.new(|cx| TerminalPane::new(start, terminal_id, cx));
+        // Which chat may act in it (`app_tools::tab_control`), and why it opened it.
+        let because = state.get(crate::app_tools::terminal::BECAUSE_KEY).and_then(Value::as_str).map(str::to_owned);
+        terminal.update(cx, |terminal, _| terminal.because = because);
+        let control = self.watch_tab_control(&terminal, &state, cx);
         let pane_id = id.to_owned();
         let subscription = cx.subscribe_in(&terminal, _window, move |this, _, event: &TerminalPaneEvent, window, cx| match event {
+            // A web link opens in the app's browser, as a note's do (a new
+            // tab beside the most recent page; Macklin, October 21, 2026: "i
+            // want it to always open in the app browser applet"). Electron's
+            // terminal used the system's browser.
             TerminalPaneEvent::OpenUrl(url) => {
-                // `window.brain.openExternal`: the system's browser, as Electron's terminal does.
-                if !crate::code::service::log_or(format!("url:{url}")) {
-                    cx.open_url(url);
-                }
+                this.open_web(url, browser_data::Transition::Link, Some(&pane_id), window, cx);
             }
             TerminalPaneEvent::NewTerminal => {
                 this.new_terminal(Some(&pane_id), window, cx);
             }
         });
-        (PaneContent::Terminal(terminal), vec![subscription])
+        (PaneContent::Terminal(terminal), vec![subscription, control])
     }
 
     /// The Terminal applet: in place of the launcher it was chosen in, else
@@ -92,6 +102,17 @@ impl PaneWorkspace {
         self.focus_pane(&id, window, cx);
         self.persist();
         id
+    }
+
+    /// A closing tab's saved terminal history, if it is a terminal: its
+    /// view, if built, forgets it too ([`TerminalPane::shutdown`]), but a
+    /// tab hidden since launch has none.
+    pub(super) fn forget_terminal(&self, id: &str) {
+        if let Some(pane) = self.layout.panels.get(id).filter(|p| p.kind == "terminal")
+            && let Some(terminal) = pane.state.get("terminalId").and_then(Value::as_str)
+        {
+            crate::terminal::saved::forget(terminal);
+        }
     }
 
     pub fn terminal(&self, id: &str) -> Option<Entity<TerminalPane>> {

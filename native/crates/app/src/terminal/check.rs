@@ -9,14 +9,24 @@
 //! Through real key and pointer events it opens a terminal from a new
 //! tab's launcher, runs commands and reads their output, checks the
 //! environment, colours, resizing (`stty size`), selection and ⌘C, ⌘V,
-//! ⌘K, a web link, scrollback, a second terminal, the shell's exit and
-//! restart, and that closing a tab ends only its own shell. It measures
+//! ⌘K, a web link, `open <url>` and `$BROWSER` in the shell, scrollback, a second terminal, the shell's exit and
+//! restart, that closing a tab ends only its own shell, and a terminal
+//! coming back after a restart (its history, colours and folder) and its
+//! saved history going when its tab closes. It measures
 //! keystroke echo latency and throughput (`yes | head -n 1000000` and
 //! `cat` of a 40 MB file) with the frame times meanwhile. Pictures go
 //! beside the capture path (`native-terminal-<state>.png`).
+//!
+//! `NOTOLIBRA_TERMINAL_TEST=quit`, then `=relaunch` (both with the same
+//! `NOTOLIBRA_SUPPORT_DIR` and `NOTOLIBRA_VAULT`, and
+//! `NOTOLIBRA_TERMINAL_SHELL=/bin/sh`), checks a real restart instead: the
+//! first run leaves three terminals open and quits; the second finds them
+//! back, the shown one restored at launch, a hidden one restored when
+//! shown, in the folder its shell was in, and a hidden one, never built,
+//! losing its saved history when its tab closes.
 
 use super::TerminalPane;
-use crate::code::check::{CMD, CTRL, Driver, key_code, stats};
+use crate::code::check::{CMD, CTRL, Driver, SHIFT, key_code, stats};
 use crate::code::service;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
@@ -79,6 +89,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         log::error!("terminal: no window");
         return;
     };
+    match std::env::var("NOTOLIBRA_TERMINAL_TEST").as_deref() {
+        Ok("quit") => return before_quit(&mut d, cx).await,
+        Ok("relaunch") => return relaunched(&mut d, cx).await,
+        _ => {}
+    }
     *service::TEST_LOG.lock().unwrap() = Some(Vec::new());
     let vault = d.read(cx, |ws, _| ws.vault().to_owned());
     let canonical = std::fs::canonicalize(&vault).unwrap_or(vault.clone());
@@ -88,7 +103,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(500, cx).await;
 
     // The applet from a new tab's launcher.
-    d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     d.frames(200, cx).await;
     d.type_text("terminal");
     d.frames(100, cx).await;
@@ -127,7 +144,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("TERM and COLORTERM are set and this app's variables removed", env, format!("{:?}", text(&pane, cx).last()));
 
     // Colours from the 16 and the theme.
-    d.type_text("printf '\\033[31mred\\033[0m \\033[1;32mbold\\033[0m \\033[44mback\\033[0m https://example.com/docs?page=2.\\n'\n");
+    d.type_text("printf '\\033[31mred\\033[0m \\033[1;32mbold\\033[0m \\033[44mback\\033[0m https://example.invalid/docs?page=2.\\n'\n");
     d.until(5000, cx, |cx| has(&pane, "red bold back", cx)).await;
     d.frames(200, cx).await;
     let colours = cx.update(|cx| {
@@ -138,17 +155,56 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("ANSI colours draw in xterm.js's palette (bold in the bright twin)", colours == Some((terminal_core::XTERM_ANSI[1], terminal_core::XTERM_ANSI[10], terminal_core::XTERM_ANSI[4])), format!("{colours:?}"));
     d.shot("colours", Some(pane_bounds(&pane, cx)), cx).await;
 
-    // A web link: hovered, then clicked.
-    if let Some((row, column)) = row_of(&pane, "https://example.com", cx) {
+    // A web link: hovered, then clicked; it opens in the app's browser, as a
+    // note's do (October 21, 2026; it went to the system's browser).
+    if let Some((row, column)) = row_of(&pane, "https://example.invalid", cx) {
         let at = cell_point(&pane, row, column + 4, cx);
         pointer(&d, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Default::default() }), cx);
         d.frames(50, cx).await;
         pointer(&d, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
         pointer(&d, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Default::default(), click_count: 1 }), cx);
+        d.frames(200, cx).await;
+        let page = d.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/docs?page=2"));
         let log = service::TEST_LOG.lock().unwrap().clone().unwrap_or_default();
-        d.ok("a web link in the output opens, without its trailing period", log.iter().any(|l| l == "url:https://example.com/docs?page=2"), format!("{log:?}"));
+        let external = log.iter().any(|l| l.starts_with("url:"));
+        d.ok("a web link in the output opens in the app's browser, without its trailing period", page.is_some() && !external, format!("page {page:?}, log {log:?}"));
+        // Back to the terminal alone, maximized and focused, for what follows.
+        if let Some(page) = page {
+            d.act(cx, |ws, window, cx| ws.close(&page, window, cx));
+        }
+        d.act(cx, |ws, window, cx| {
+            ws.activate(&id, true, window, cx);
+            ws.maximize_active(true, window, cx);
+        });
+        d.frames(300, cx).await;
+        d.with_window(cx, |window, cx| window.focus(&focus, cx));
     } else {
         d.ok("a web link in the output opens", false, "no link row");
+    }
+
+    // Programs open web pages in the app's browser too (`super::browser`):
+    // `open <url>`, and `$BROWSER`; `open` with anything else is macOS's.
+    // Python's `webbrowser` reads `BROWSER`, and Jupyter hands it a local
+    // redirect page.
+    let redirect = vault.join("jpserver-open.html");
+    let _ = std::fs::write(&redirect, "<p>jupyter</p>");
+    let local = url::Url::from_file_path(&redirect).map(String::from).unwrap_or_default();
+    let python = "python3 -c 'import sys, webbrowser; sys.exit(not webbrowser.open(sys.argv[1]))'";
+    for (command, url) in [("open", "https://example.invalid/from-open"), ("\"$BROWSER\"", "https://example.invalid/from-browser"), (python, local.as_str())] {
+        d.type_text(&format!("{command} {url} && echo opened-$?\n"));
+        d.until(5000, cx, |cx| d.read(cx, |ws, _| ws.pane_showing_for_test(url).is_some())).await;
+        let page = d.read(cx, |ws, _| ws.pane_showing_for_test(url));
+        let log = service::TEST_LOG.lock().unwrap().clone().unwrap_or_default();
+        d.ok(&format!("`{command} <url>` in the shell opens the page in the app's browser"), page.is_some() && !log.iter().any(|l| l.starts_with("url:")), format!("page {page:?}, log {log:?}, {:?}", text(&pane, cx).last()));
+        if let Some(page) = page {
+            d.act(cx, |ws, window, cx| ws.close(&page, window, cx));
+        }
+        d.act(cx, |ws, window, cx| {
+            ws.activate(&id, true, window, cx);
+            ws.maximize_active(true, window, cx);
+        });
+        d.frames(200, cx).await;
+        d.with_window(cx, |window, cx| window.focus(&focus, cx));
     }
 
     // Selection with the pointer, and ⌘C.
@@ -174,6 +230,24 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.type_text("\n");
     let pasted = d.until(5000, cx, |cx| text(&pane, cx).iter().filter(|l| l.contains("hello-42")).count() >= 3).await.is_some();
     d.ok("⌘V pastes into the shell", pasted, format!("{:?}", text(&pane, cx)));
+
+    // Tab goes to the shell (its completion), not to the app's focus order
+    // (Macklin, October 21, 2026: "trying to press tab to autocomplete in
+    // the terminal applet isn't working, it tabs the active focused object
+    // in the app"). `cat -t` shows a tab as ^I.
+    d.type_text("cat -t\n");
+    d.frames(200, cx).await;
+    d.key(48, "\t", 0);
+    d.type_text("tab-sent\n");
+    d.key(2, "d", CTRL);
+    let tabbed = d.until(5000, cx, |cx| has(&pane, "^Itab-sent", cx)).await.is_some();
+    let focused = d.with_window(cx, |window, _| focus.is_focused(window)).unwrap_or(false);
+    d.ok("Tab reaches the shell and the terminal keeps the focus", tabbed && focused, format!("focused {focused}, {:?}", text(&pane, cx).last()));
+    d.key(48, "\t", SHIFT);
+    d.frames(100, cx).await;
+    let focused = d.with_window(cx, |window, _| focus.is_focused(window)).unwrap_or(false);
+    d.ok("Shift-Tab stays in the terminal too", focused, "focus moved");
+    d.key(32, "u", CTRL);
 
     // Resizing the pane resizes the shell.
     let before = cx.update(|cx| pane.read(cx).terminal().map(|t| t.size()));
@@ -322,14 +396,171 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.type_text("pwd\n");
         let started = d.until(15_000, cx, |cx| has(&login_pane, &cwd, cx)).await.is_some();
         d.ok("the login shell starts in the vault folder", started, format!("{:?}", text(&login_pane, cx)));
+        // After the user's startup files, the app's `open` is still first.
+        d.type_text("command -v open\n");
+        let first = d.until(5000, cx, |cx| has(&login_pane, "terminal/bin/open", cx)).await.is_some();
+        d.ok("the login shell finds the app's `open` first on PATH", first, format!("{:?}", text(&login_pane, cx)));
         d.act(cx, |ws, window, cx| ws.close(&login, window, cx));
     }
-    // Closing the first one too: no shell of this run is left.
+    // After a restart: the terminal's history, with its colours, above a
+    // new shell in the folder it was in (`super::saved`).
+    let terminal_id = d.read(cx, |ws, _| ws.pane(&id).and_then(|p| p.state.get("terminalId")?.as_str().map(str::to_owned))).unwrap_or_default();
+    let _ = std::fs::create_dir_all(vault.join("Projects"));
+    let focus = cx.update(|cx| pane.read(cx).focus_handle.clone());
+    d.with_window(cx, |window, cx| window.focus(&focus, cx));
+    d.type_text("cd Projects; printf '\\033[31mbefore-\\162estart\\033[0m\\n'\n");
+    d.until(5000, cx, |cx| has(&pane, "before-restart", cx)).await;
+    if let Some(save) = cx.update(|cx| pane.read(cx).saver(true)) {
+        save();
+    }
+    let saved = super::saved::load(&terminal_id);
+    let projects = canonical.join("Projects");
+    d.ok(
+        "a terminal saves its screen and its shell's folder",
+        saved.as_ref().is_some_and(|s| s.screen.contains("before-restart") && s.cwd.as_deref() == Some(projects.as_path())),
+        format!("{:?}", saved.as_ref().map(|s| (&s.cwd, s.columns, s.lines, s.screen.len()))),
+    );
+    // `/bin/sh` again: the login shell can take longer than the wait.
+    // SAFETY: as above.
+    unsafe { std::env::set_var("NOTOLIBRA_TERMINAL_SHELL", "/bin/sh") };
+    let restored = cx.new(|cx| TerminalPane::new(vault.clone(), Some(terminal_id.clone()), cx));
+    // The old prompt is in the history; the new one comes after the note.
+    let prompted = |lines: &[String]| lines.iter().skip_while(|l| *l != "[Restored from the last session]").skip(1).any(|l| !l.trim().is_empty());
+    let shown = d.until(5000, cx, |cx| prompted(&text(&restored, cx))).await.is_some();
+    let lines = text(&restored, cx);
+    let marker = lines.iter().position(|l| l == "before-restart");
+    let note = lines.iter().position(|l| l == "[Restored from the last session]");
+    d.ok("a restored terminal shows its history above the note and a new prompt", shown && marker.is_some() && note.is_some() && marker < note, format!("prompt {shown}, marker {marker:?}, note {note:?}, last lines {:?}", lines.iter().rev().take(5).collect::<Vec<_>>()));
+    let red = cx.update(|cx| {
+        let snapshot = restored.read(cx).terminal()?.snapshot(false);
+        snapshot.rows.iter().find(|r| r.text.starts_with("before-restart")).and_then(|r| r.runs.first()).map(|run| run.color)
+    });
+    d.ok("its colours come back", red == Some(terminal_core::XTERM_ANSI[1]), format!("{red:?}"));
+    if let Some(terminal) = cx.update(|cx| restored.read(cx).terminal().cloned()) {
+        terminal.write(b"pwd\r".to_vec());
+    }
+    let folder = projects.to_string_lossy().into_owned();
+    let pwd = d.until(5000, cx, |cx| text(&restored, cx).iter().skip(note.unwrap_or(0)).any(|l| l == &folder)).await.is_some();
+    d.ok("its new shell starts in the folder the old one was in", pwd, format!("{:?}", text(&restored, cx).last()));
+    // Only its shell ends here: the saved history stays for the tab.
+    cx.update(|cx| restored.read(cx).terminal().map(|t| t.shutdown()));
+    drop(restored);
+
+    // Closing the first one too: no shell of this run is left, and its
+    // saved history goes with its tab.
     d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
     d.frames(200, cx).await;
     let left = d.until(4000, cx, |_| a.is_some_and(|pid| unsafe { libc::kill(pid, 0) } != 0)).await.is_some();
     d.ok("closing the last terminal ends its shell", left, format!("{a:?}"));
+    d.ok("closing a terminal's tab deletes its saved history", super::saved::load(&terminal_id).is_none(), &terminal_id);
     d.summary();
     *service::TEST_LOG.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(scratch_dir());
+}
+
+/// What each of the restart check's terminals prints (octal escapes, so
+/// the echoed command doesn't contain it), and the text it shows.
+const RESTART: [(&str, &str); 3] = [
+    ("cd Projects; printf '\\033[31mterminal-\\157ne\\033[0m\\n'\r", "terminal-one"),
+    ("printf 'terminal-\\164wo\\n'\r", "terminal-two"),
+    ("printf 'terminal-\\164hree\\n'\r", "terminal-three"),
+];
+
+/// The restart check's first run: Terminal (in `Projects`), Terminal 2
+/// and Terminal 3 as tabs of one group, the last shown; then the app quits.
+async fn before_quit(d: &mut Driver, cx: &mut AsyncApp) {
+    let vault = d.read(cx, |ws, _| ws.vault().to_owned());
+    let _ = std::fs::create_dir_all(vault.join("Projects"));
+    d.frames(300, cx).await;
+    let mut from: Option<String> = None;
+    for (command, marker) in RESTART {
+        let id = match &from {
+            None => d.act(cx, |ws, window, cx| ws.open_terminal(None, window, cx)).flatten(),
+            Some(first) => d.act(cx, |ws, window, cx| ws.new_terminal(Some(first), window, cx)),
+        };
+        let Some(id) = id else { break };
+        from.get_or_insert(id.clone());
+        d.frames(200, cx).await;
+        let Some(pane) = d.read(cx, |ws, _| ws.terminal(&id)) else { break };
+        d.until(5000, cx, |cx| !text(&pane, cx).is_empty()).await;
+        if let Some(terminal) = cx.update(|cx| pane.read(cx).terminal().cloned()) {
+            terminal.write(command.as_bytes().to_vec());
+        }
+        let shown = d.until(5000, cx, |cx| has(&pane, marker, cx)).await.is_some();
+        d.ok(&format!("{marker} runs before the quit"), shown, format!("{:?}", text(&pane, cx)));
+    }
+    let (id, kind, _) = d.active(cx);
+    let label = d.read(cx, |ws, _| ws.pane(&id).map(|p| p.title()).unwrap_or_default());
+    d.ok("Terminal 3 is the tab shown at the quit", kind == "terminal" && label == "Terminal 3", &label);
+    d.summary();
+}
+
+/// The restart check's second run.
+async fn relaunched(d: &mut Driver, cx: &mut AsyncApp) {
+    let vault = d.read(cx, |ws, _| ws.vault().to_owned());
+    let projects = std::fs::canonicalize(vault.join("Projects")).unwrap_or_default().to_string_lossy().into_owned();
+    d.frames(300, cx).await;
+    let tabs: Vec<(String, String, String)> = d.read(cx, |ws, _| {
+        ws.ordered_panes()
+            .into_iter()
+            .filter_map(|id| {
+                let pane = ws.pane(&id).filter(|p| p.kind == "terminal")?;
+                Some((id.clone(), pane.title(), pane.state.get("terminalId")?.as_str()?.to_owned()))
+            })
+            .collect()
+    });
+    let find = |label: &str| tabs.iter().find(|(_, l, _)| l == label).cloned();
+    let (Some(one), Some(two), Some(three)) = (find("Terminal"), find("Terminal 2"), find("Terminal 3")) else {
+        d.ok("the three terminals are back as tabs", false, format!("{tabs:?}"));
+        d.summary();
+        return;
+    };
+    d.ok("the three terminals are back as tabs", tabs.len() == 3, format!("{tabs:?}"));
+    let restored = |pane: &Entity<TerminalPane>, marker: &str, cx: &mut AsyncApp| {
+        let lines = text(pane, cx);
+        let at = lines.iter().position(|l| l == marker);
+        let note = lines.iter().position(|l| l == "[Restored from the last session]");
+        at.is_some() && note.is_some() && at < note && lines.len() > note.unwrap_or(0) + 1
+    };
+
+    // The tab shown at the quit is built at launch.
+    let shown = d.read(cx, |ws, _| ws.terminal(&three.0));
+    let back = match &shown {
+        Some(pane) => d.until(5000, cx, |cx| restored(pane, "terminal-three", cx)).await.is_some(),
+        None => false,
+    };
+    d.ok("the terminal shown at the quit comes back with its history and a new prompt", back, format!("{:?}", shown.as_ref().map(|p| text(p, cx))));
+    if let Some(pane) = &shown {
+        d.shot("restored", Some(pane_bounds(pane, cx)), cx).await;
+    }
+
+    // A hidden one, never built: closing its tab forgets its history.
+    let unbuilt = d.read(cx, |ws, _| ws.terminal(&two.0).is_none());
+    let kept = super::saved::load(&two.2).is_some_and(|s| s.screen.contains("terminal-two"));
+    d.act(cx, |ws, window, cx| ws.close(&two.0, window, cx));
+    d.frames(100, cx).await;
+    let forgotten = super::saved::load(&two.2).is_none();
+    d.ok("a hidden terminal's history waits until it's shown, and goes when its tab closes", unbuilt && kept && forgotten, format!("unbuilt {unbuilt}, kept {kept}, forgotten {forgotten}"));
+
+    // The other hidden one, shown: its history, colours and folder.
+    d.act(cx, |ws, window, cx| ws.activate(&one.0, true, window, cx));
+    d.until(5000, cx, |cx| d.read(cx, |ws, _| ws.terminal(&one.0).is_some())).await;
+    let pane = d.read(cx, |ws, _| ws.terminal(&one.0));
+    let Some(pane) = pane else {
+        d.ok("a hidden terminal comes back when shown", false, "not built");
+        d.summary();
+        return;
+    };
+    let back = d.until(5000, cx, |cx| restored(&pane, "terminal-one", cx)).await.is_some();
+    let red = cx.update(|cx| {
+        let snapshot = pane.read(cx).terminal()?.snapshot(false);
+        snapshot.rows.iter().find(|r| r.text.starts_with("terminal-one")).and_then(|r| r.runs.first()).map(|run| run.color)
+    });
+    d.ok("a hidden terminal comes back when shown, colours too", back && red == Some(terminal_core::XTERM_ANSI[1]), format!("{red:?} {:?}", text(&pane, cx)));
+    if let Some(terminal) = cx.update(|cx| pane.read(cx).terminal().cloned()) {
+        terminal.write(b"pwd\r".to_vec());
+    }
+    let folder = d.until(5000, cx, |cx| text(&pane, cx).iter().skip_while(|l| *l != "[Restored from the last session]").any(|l| l == &projects)).await.is_some();
+    d.ok("its new shell starts in the folder the old one was in", folder, format!("{projects} in {:?}", text(&pane, cx).last()));
+    d.summary();
 }

@@ -136,9 +136,9 @@ impl TerminalElement {
                 // A hovered link is underlined over its own cells only (a run
                 // of one style can hold text around it). Runs of more than
                 // one cell are ASCII, so a cell is a byte.
-                let link = hovered.as_ref().filter(|(r, start, end, _)| *r == index && run.column < *end && run.column + run.cells > *start);
+                let link = hovered.iter().flat_map(|(cells, _)| cells).find(|(r, start, end)| *r == index && run.column < *end && run.column + run.cells > *start);
                 let pieces = match link {
-                    Some((_, start, end, _)) if !run.underline && run.ascii => {
+                    Some((_, start, end)) if !run.underline && run.ascii => {
                         let from = start.saturating_sub(run.column).min(run.text.len());
                         let to = (end - run.column).min(run.text.len());
                         [(from, false), (to - from, true), (run.text.len() - to, false)].into_iter().filter(|(len, _)| *len > 0).map(|(len, on)| piece(len, on)).collect::<Vec<_>>()

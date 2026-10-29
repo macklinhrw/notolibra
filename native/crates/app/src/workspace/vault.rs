@@ -133,8 +133,11 @@ impl PaneWorkspace {
     fn release(mut self, cx: &mut App) {
         self.release_hidden(cx);
         for content in self.contents.into_values() {
-            if let PaneContent::Browser(browser) = content {
-                browser.update(cx, |browser, _| browser.close_page());
+            match content {
+                PaneContent::Browser(browser) => browser.update(cx, |browser, _| browser.close_page()),
+                // Saved, to come back with the vault.
+                PaneContent::Terminal(terminal) => terminal.update(cx, |terminal, _| terminal.suspend()),
+                _ => {}
             }
         }
     }

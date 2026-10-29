@@ -1,20 +1,29 @@
 //! The Terminal applet (docs/terminal.md; `src/terminal/TerminalPane.tsx`,
 //! `terminal.css`): the login shell in the vault folder, through
-//! `terminal_core` (a PTY and alacritty_terminal's emulator), drawn with
+//! `terminal_core` (a PTY and Ghostty's libghostty-vt as the emulator, as
+//! T3 Code uses it; alacritty_terminal until October 22, 2026), drawn with
 //! gpui in the theme's note colours, as the Electron terminal draws xterm.js:
 //! Menlo 13 px (what xterm.js falls back to from SF Mono) at 1.2 line height, 5,000 lines of scrollback, a blinking
 //! block cursor, selection (drag, double and triple click) with ⌘C, ⌘V and
 //! paste, ⌘K to clear, web links, resizing to the pane, and the shell's
 //! exit, after which any key starts a new one. Closing the tab ends the
-//! shell this pane started and nothing else.
+//! shell this pane started and nothing else. A terminal comes back after a
+//! restart with its scrollback, above a new shell in its last folder
+//! ([`saved`]).
 //!
-//! Output is parsed off the UI thread; a frame reads the visible rows under
-//! the emulator's lock and draws them ([`element`]), and new output asks
-//! for at most one frame however fast it arrives.
+//! Output is parsed off the UI thread; a frame reads the visible rows through
+//! Ghostty's render state and draws them ([`element`]), and new output asks
+//! for at most one frame however fast it arrives. Keys, the mouse and
+//! pastes go through Ghostty's encoders, so a program that turns on the
+//! Kitty keyboard protocol or SGR mouse reports gets them. Web pages its
+//! programs open (`open <url>`, `$BROWSER`) go to the app's browser too
+//! ([`browser`]).
 
+mod browser;
 #[cfg(target_os = "macos")]
 pub mod check;
 mod element;
+pub mod saved;
 
 use crate::code::service;
 use futures::StreamExt as _;
@@ -27,16 +36,26 @@ use terminal_core::{Palette, Rgb, SelectionKind, SpawnOptions, Terminal, Termina
 
 pub const CONTEXT: &str = "TerminalPane";
 
-actions!(terminal_pane, [CopySelection, PasteText, Clear]);
+actions!(terminal_pane, [CopySelection, PasteText, Clear, SendTab, SendBacktab]);
 
 pub fn init(cx: &mut App) {
     let c = Some(CONTEXT);
-    cx.bind_keys([KeyBinding::new("cmd-c", CopySelection, c), KeyBinding::new("cmd-v", PasteText, c), KeyBinding::new("cmd-k", Clear, c)]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-c", CopySelection, c),
+        KeyBinding::new("cmd-v", PasteText, c),
+        KeyBinding::new("cmd-k", Clear, c),
+        // Tab and Shift-Tab are the shell's (completion), bound here so the
+        // window's own Tab (the next control) never takes them (Macklin,
+        // October 21, 2026: "it tabs the active focused object in the app").
+        KeyBinding::new("tab", SendTab, c),
+        KeyBinding::new("shift-tab", SendBacktab, c),
+    ]);
 }
 
 /// What a terminal asks of the workspace.
 pub enum TerminalPaneEvent {
-    /// A web link in the output was clicked.
+    /// A web link in the output was clicked, or a program in the shell
+    /// opened a web page ([`browser`]).
     OpenUrl(String),
     /// "New terminal" in the context menu: another tab beside this one.
     NewTerminal,
@@ -121,13 +140,40 @@ pub struct TerminalPane {
     pub(crate) fitted: (u16, u16, Instant),
     fit_task: Option<Task<()>>,
     pub(crate) selecting: bool,
-    pub(crate) hovered_link: Option<(usize, usize, usize, String)>,
+    /// A press went to a program that reads the mouse; its drag and release
+    /// go there too.
+    reporting: bool,
+    /// Keys whose press went through the encoder, so their release does
+    /// (the Kitty protocol's release events).
+    encoded: std::collections::HashSet<String>,
+    /// The web link under the pointer: its cells on each row it covers.
+    pub(crate) hovered_link: Option<terminal_core::input::Link>,
     /// Frames drawn, and the time the last one's rows took to read and lay
     /// out, for verification runs.
     pub frames: usize,
     pub prepaint: Duration,
     _events: Task<()>,
+    /// The pane's `terminalId`, which names its saved history ([`saved`]).
+    id: Option<String>,
+    /// Output since the last save.
+    unsaved: Arc<AtomicBool>,
+    /// The shell's folder when last read (it is gone once the shell exits).
+    cwd: Arc<std::sync::Mutex<Option<PathBuf>>>,
+    _saving: Option<Task<()>>,
+    _quit: Option<Subscription>,
+    /// Why a chat opened this terminal (`open_terminal`'s `because`), for
+    /// the strip over it (`browser_pane::agent_control`).
+    pub because: Option<String>,
+    /// Where the shell's programs send web pages; it outlives each shell.
+    _browser: Option<browser::Bridge>,
+    _opened: Task<()>,
 }
+
+/// How often a terminal with new output is saved.
+const SAVE_EVERY: Duration = Duration::from_secs(30);
+
+/// Below a restored terminal's history, above the new shell.
+const RESTORED: &str = "\x1b[2m[Restored from the last session]\x1b[0m\r\n";
 
 impl Focusable for TerminalPane {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -137,35 +183,57 @@ impl Focusable for TerminalPane {
 
 impl TerminalPane {
     /// A terminal whose shell starts in `vault` at 80 × 24; the first frame
-    /// fits it to the pane.
-    pub fn new(vault: PathBuf, cx: &mut Context<Self>) -> TerminalPane {
+    /// fits it to the pane. With an `id` saved before (the last session's
+    /// terminal), its history comes back above a shell in its last folder.
+    pub fn new(vault: PathBuf, id: Option<String>, cx: &mut Context<Self>) -> TerminalPane {
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<TerminalEvent>();
         let wanted = Arc::new(AtomicBool::new(false));
+        let unsaved = Arc::new(AtomicBool::new(false));
         let flag = wanted.clone();
+        let output = unsaved.clone();
         let on_event: Arc<dyn Fn(TerminalEvent) + Send + Sync> = Arc::new(move |event| {
-            // Output asks for one frame however much of it arrives.
-            if event == TerminalEvent::Wakeup && flag.swap(true, Ordering::AcqRel) {
-                return;
+            if event == TerminalEvent::Wakeup {
+                output.store(true, Ordering::Release);
+                // Output asks for one frame however much of it arrives.
+                if flag.swap(true, Ordering::AcqRel) {
+                    return;
+                }
             }
             let _ = sender.unbounded_send(event);
         });
+        let restored = id.as_deref().and_then(saved::load);
+        let cwd = restored.as_ref().and_then(|saved| saved.cwd.clone()).filter(|cwd| cwd.is_dir()).unwrap_or(vault);
+        let (columns, lines) = restored.as_ref().filter(|saved| saved.columns > 1 && saved.lines > 0).map_or((80, 24), |saved| (saved.columns, saved.lines));
+        let replay = match &restored {
+            Some(saved) if !saved.screen.trim().is_empty() => format!("{}\r\n{RESTORED}", saved.screen).into_bytes(),
+            _ => Vec::new(),
+        };
         let (program, args) = shell();
+        let (open, mut opened) = futures::channel::mpsc::unbounded::<String>();
+        let bridge = browser::Bridge::start(move |url| {
+            let _ = open.unbounded_send(url);
+        })
+        .inspect_err(|error| eprintln!("terminal: no browser socket: {error}"))
+        .ok();
+        let mut env = vec![
+            ("TERM".into(), "xterm-256color".into()),
+            ("COLORTERM".into(), "truecolor".into()),
+            ("TERM_PROGRAM".into(), "Notolibra".into()),
+            ("LANG".into(), std::env::var("LANG").ok().filter(|l| !l.is_empty()).unwrap_or_else(|| "en_US.UTF-8".into())),
+        ];
+        env.extend(bridge.as_ref().map(|bridge| bridge.environment(&program)).unwrap_or_default());
         let options = SpawnOptions {
             shell: program,
             args,
-            cwd: vault,
-            env: vec![
-                ("TERM".into(), "xterm-256color".into()),
-                ("COLORTERM".into(), "truecolor".into()),
-                ("TERM_PROGRAM".into(), "Notolibra".into()),
-                ("LANG".into(), std::env::var("LANG").ok().filter(|l| !l.is_empty()).unwrap_or_else(|| "en_US.UTF-8".into())),
-            ],
+            cwd: cwd.clone(),
+            env,
             unset: unset_variables(),
-            columns: 80,
-            lines: 24,
+            columns,
+            lines,
             cell_width: 8,
             cell_height: 16,
             scrollback: 5000,
+            replay,
         };
         let (terminal, error) = match Terminal::spawn(options, on_event) {
             Ok(terminal) => {
@@ -182,6 +250,13 @@ impl TerminalPane {
                 }
             }
         });
+        let opened = cx.spawn(async move |this, cx| {
+            while let Some(url) = opened.next().await {
+                if this.update(cx, |_, cx| cx.emit(TerminalPaneEvent::OpenUrl(url))).is_err() {
+                    break;
+                }
+            }
+        });
         let mut this = TerminalPane {
             terminal,
             error,
@@ -192,15 +267,28 @@ impl TerminalPane {
             cursor_visible: true,
             blink_epoch: 0,
             _blink: None,
-            fitted: (80, 24, Instant::now() - Duration::from_secs(1)),
+            fitted: (columns, lines, Instant::now() - Duration::from_secs(1)),
             fit_task: None,
             selecting: false,
+            reporting: false,
+            encoded: Default::default(),
             hovered_link: None,
             frames: 0,
             prepaint: Duration::ZERO,
             _events: events,
+            id,
+            unsaved,
+            cwd: Arc::new(std::sync::Mutex::new(Some(cwd))),
+            _saving: None,
+            _quit: None,
+            because: None,
+            _browser: bridge,
+            _opened: opened,
         };
         this.pause_blink(cx);
+        if this.id.is_some() {
+            this.start_saving(cx);
+        }
         // Palettes follow the theme.
         cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             if let Some(terminal) = &this.terminal {
@@ -212,8 +300,76 @@ impl TerminalPane {
         this
     }
 
-    /// Ends the shell this pane started (its tab closed).
+    /// Saves the terminal every [`SAVE_EVERY`] while output arrives (off
+    /// the UI thread), and as the app quits.
+    fn start_saving(&mut self, cx: &mut Context<Self>) {
+        self._saving = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SAVE_EVERY).await;
+                let Ok(save) = this.update(cx, |this, _| this.saver(false)) else { break };
+                if let Some(save) = save {
+                    cx.background_spawn(async move { save() }).await;
+                }
+            }
+        }));
+        self._quit = Some(cx.on_app_quit(|this, _| {
+            if let Some(save) = this.saver(true) {
+                save();
+            }
+            async {}
+        }));
+    }
+
+    /// What saving the terminal now takes, run anywhere; `None` with nothing
+    /// new to save. `ending`: the terminal is about to end (a full-screen
+    /// program's screen is put away for the shell's).
+    fn saver(&self, ending: bool) -> Option<impl FnOnce() + Send + use<>> {
+        let (id, terminal) = (self.id.clone()?, self.terminal.clone()?);
+        if !ending && !self.unsaved.load(Ordering::Acquire) {
+            return None;
+        }
+        let (unsaved, cwd) = (self.unsaved.clone(), self.cwd.clone());
+        Some(move || {
+            unsaved.store(false, Ordering::Release);
+            let Some(screen) = terminal.history(ending) else {
+                // Not now: a full-screen program is running.
+                unsaved.store(true, Ordering::Release);
+                return;
+            };
+            let cwd = {
+                let mut last = cwd.lock().unwrap();
+                if let Some(now) = terminal.cwd() {
+                    *last = Some(now);
+                }
+                last.clone()
+            };
+            let (columns, lines) = terminal.size();
+            let saved_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            saved::write(&id, &saved::Saved { cwd, columns: columns as u16, lines: lines as u16, saved_at, screen });
+        })
+    }
+
+    /// Ends the shell this pane started; its tab closed, so its saved
+    /// history goes too.
     pub fn shutdown(&mut self) {
+        self._saving = None;
+        self._quit = None;
+        if let Some(id) = &self.id {
+            saved::forget(id);
+        }
+        if let Some(terminal) = &self.terminal {
+            terminal.shutdown();
+        }
+    }
+
+    /// Saves the terminal and ends its shell, to come back when the pane
+    /// does (another vault opens).
+    pub fn suspend(&mut self) {
+        self._saving = None;
+        self._quit = None;
+        if let Some(save) = self.saver(true) {
+            save();
+        }
         if let Some(terminal) = &self.terminal {
             terminal.shutdown();
         }
@@ -291,7 +447,8 @@ impl TerminalPane {
     }
 
     /// Keys: ⌘ shortcuts are the app's except ⌘C (with a selection), ⌘V
-    /// and ⌘K; text goes through the input handler; the rest is encoded.
+    /// and ⌘K; text goes through the input handler; the rest is encoded by
+    /// Ghostty in the terminal's modes.
     pub(crate) fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         let keystroke = &event.keystroke;
@@ -308,22 +465,62 @@ impl TerminalPane {
             control: keystroke.modifiers.control,
             command: keystroke.modifiers.platform,
         };
-        // Plain text is the input handler's (input methods, ⌥ characters).
         let text = keystroke.key_char.as_deref();
         let special = matches!(keystroke.key.as_str(), "enter" | "backspace" | "tab" | "escape" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "delete" | "insert")
             || keystroke.key.starts_with('f') && keystroke.key.len() > 1 && keystroke.key[1..].chars().all(|c| c.is_ascii_digit());
-        if !special && !modifiers.control && !modifiers.command && text.is_some() {
+        let action = if event.is_held { terminal_core::input::KeyAction::Repeat } else { terminal_core::input::KeyAction::Press };
+        let key = terminal_core::input::Key { key: &keystroke.key, text, modifiers, action };
+        let bytes = if !special && !modifiers.control && !modifiers.command {
+            // Plain text is the input handler's (input methods, ⌥
+            // characters), unless the program asked for keys as escape
+            // codes (the Kitty protocol's "report all keys").
+            let Some(text) = text else { return };
+            match terminal.key_bytes(&key) {
+                Some(bytes) if bytes != text.as_bytes() => bytes,
+                _ => return,
+            }
+        } else {
+            let Some(bytes) = terminal.key_bytes(&key) else { return };
+            bytes
+        };
+        self.encoded.insert(keystroke.key.clone());
+        terminal.clear_selection();
+        terminal.write(bytes);
+        self.pause_blink(cx);
+        cx.stop_propagation();
+        cx.notify();
+        let _ = window;
+    }
+
+    /// A key's release, for a program that asked for release events (the
+    /// Kitty protocol); nothing otherwise.
+    pub(crate) fn key_up(&mut self, event: &KeyUpEvent, _cx: &mut Context<Self>) {
+        let Some(terminal) = self.terminal.clone() else { return };
+        let keystroke = &event.keystroke;
+        if !self.encoded.remove(&keystroke.key) || terminal.exited().is_some() {
             return;
         }
-        let app_cursor = terminal.snapshot(false).app_cursor;
-        if let Some(bytes) = terminal_core::input::key_bytes(&keystroke.key, text, modifiers, app_cursor) {
+        let modifiers = terminal_core::input::Modifiers { shift: keystroke.modifiers.shift, alt: keystroke.modifiers.alt, control: keystroke.modifiers.control, command: keystroke.modifiers.platform };
+        let key = terminal_core::input::Key { key: &keystroke.key, text: keystroke.key_char.as_deref(), modifiers, action: terminal_core::input::KeyAction::Release };
+        if let Some(bytes) = terminal.key_bytes(&key) {
+            terminal.write(bytes);
+        }
+    }
+
+    /// Tab (or Shift-Tab) to the shell, as `key_down` sends other keys.
+    fn send_tab(&mut self, shift: bool, cx: &mut Context<Self>) {
+        let Some(terminal) = self.terminal.clone() else { return };
+        if terminal.exited().is_some() {
+            self.restart(cx);
+            return;
+        }
+        let modifiers = terminal_core::input::Modifiers { shift, ..Default::default() };
+        if let Some(bytes) = terminal.key_bytes(&terminal_core::input::Key { key: "tab", modifiers, ..Default::default() }) {
             terminal.clear_selection();
             terminal.write(bytes);
             self.pause_blink(cx);
-            cx.stop_propagation();
             cx.notify();
         }
-        let _ = window;
     }
 
     fn restart(&mut self, cx: &mut Context<Self>) {
@@ -345,8 +542,7 @@ impl TerminalPane {
     pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         if let Some(text) = service::paste_text(cx).filter(|t| !t.is_empty()) {
-            let bracketed = terminal.snapshot(false).bracketed_paste;
-            terminal.write(terminal_core::input::paste_bytes(&text, bracketed));
+            terminal.write(terminal.paste_bytes(&text));
         }
     }
 
@@ -370,6 +566,25 @@ impl TerminalPane {
         Some((row, column, x.fract() >= 0.5))
     }
 
+    /// A window position over the grid in cells, with fractions, for mouse
+    /// reports.
+    fn grid_position(&self, position: Point<Pixels>) -> Option<(f32, f32)> {
+        let cell = self.cell?;
+        let (columns, lines) = self.terminal.as_ref()?.size();
+        let x = f32::from(position.x - self.bounds.left() - px(PAD_LEFT)) / f32::from(cell.width);
+        let y = f32::from(position.y - self.bounds.top() - px(PAD_TOP)) / f32::from(cell.height);
+        Some((x.clamp(0., columns as f32 - 0.01), y.clamp(0., lines as f32 - 0.01)))
+    }
+
+    /// Sends a mouse report, if the program wants this one.
+    fn report_mouse(&self, action: terminal_core::input::MouseAction, button: Option<terminal_core::input::MouseButton>, position: Point<Pixels>, modifiers: Modifiers) {
+        let (Some(terminal), Some((column, row))) = (self.terminal.as_ref(), self.grid_position(position)) else { return };
+        let modifiers = terminal_core::input::Modifiers { shift: modifiers.shift, alt: modifiers.alt, control: modifiers.control, command: false };
+        if let Some(bytes) = terminal.mouse_bytes(&terminal_core::input::Mouse { action, button, column, row, modifiers }) {
+            terminal.write(bytes);
+        }
+    }
+
     pub(crate) fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
         let Some(terminal) = self.terminal.clone() else { return };
@@ -377,15 +592,13 @@ impl TerminalPane {
         let snapshot = terminal.snapshot(true);
         // A program that reads the mouse gets it, unless ⇧ or ⌥ forces a selection.
         if snapshot.mouse_reporting && !event.modifiers.shift && !event.modifiers.alt {
-            let modifiers = terminal_core::input::Modifiers { control: event.modifiers.control, ..Default::default() };
-            if let Some(bytes) = terminal_core::input::mouse_bytes(terminal_core::input::MouseButton::Left, true, false, column, row, modifiers, snapshot.sgr_mouse) {
-                terminal.write(bytes);
-            }
+            let modifiers = Modifiers { control: event.modifiers.control, ..Default::default() };
+            self.report_mouse(terminal_core::input::MouseAction::Press, Some(terminal_core::input::MouseButton::Left), event.position, modifiers);
+            self.reporting = true;
             return;
         }
-        if let Some((link_row, start, end, url)) = self.hovered_link.clone()
-            && link_row == row
-            && (start..end).contains(&column)
+        if let Some((cells, url)) = self.hovered_link.clone()
+            && cells.iter().any(|&(r, start, end)| r == row && (start..end).contains(&column))
             && event.click_count == 1
         {
             cx.emit(TerminalPaneEvent::OpenUrl(url));
@@ -406,6 +619,12 @@ impl TerminalPane {
     }
 
     pub(crate) fn mouse_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.reporting {
+            // Drags for a program tracking buttons (Ghostty reports each
+            // cell once).
+            self.report_mouse(terminal_core::input::MouseAction::Motion, Some(terminal_core::input::MouseButton::Left), position, Modifiers::default());
+            return;
+        }
         if !self.selecting {
             return;
         }
@@ -423,16 +642,10 @@ impl TerminalPane {
     }
 
     pub(crate) fn mouse_up(&mut self, event: &MouseUpEvent, _cx: &mut Context<Self>) {
-        let Some(terminal) = self.terminal.clone() else { return };
-        if !self.selecting {
-            let snapshot = terminal.snapshot(true);
-            if snapshot.mouse_reporting
-                && let Some((row, column, _)) = self.cell_at(event.position)
-                && let Some(bytes) = terminal_core::input::mouse_bytes(terminal_core::input::MouseButton::Left, false, false, column, row, Default::default(), snapshot.sgr_mouse)
-            {
-                terminal.write(bytes);
-            }
+        if self.reporting {
+            self.report_mouse(terminal_core::input::MouseAction::Release, Some(terminal_core::input::MouseButton::Left), event.position, event.modifiers);
         }
+        self.reporting = false;
         self.selecting = false;
     }
 
@@ -440,10 +653,11 @@ impl TerminalPane {
     /// opens on click (`WebLinksAddon`).
     pub(crate) fn mouse_move(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
+        // Motion for a program tracking every move (any-event mode).
+        self.report_mouse(terminal_core::input::MouseAction::Motion, None, position, Modifiers::default());
         let found = self.cell_at(position).and_then(|(row, column, _)| {
             let snapshot = terminal.snapshot(false);
-            let text = &snapshot.rows.get(row)?.text;
-            terminal_core::input::find_links(text).into_iter().find(|(start, end, _)| (*start..*end).contains(&column)).map(|(start, end, url)| (row, start, end, url))
+            terminal_core::input::link_at(&snapshot.rows, snapshot.columns, row, column)
         });
         if found != self.hovered_link {
             self.hovered_link = found;
@@ -461,19 +675,15 @@ impl TerminalPane {
         }
         let snapshot = terminal.snapshot(false);
         if snapshot.mouse_reporting {
-            if let Some((row, column, _)) = self.cell_at(event.position) {
-                let button = if lines > 0 { terminal_core::input::MouseButton::WheelUp } else { terminal_core::input::MouseButton::WheelDown };
-                for _ in 0..lines.unsigned_abs().min(10) {
-                    if let Some(bytes) = terminal_core::input::mouse_bytes(button, true, false, column, row, Default::default(), snapshot.sgr_mouse) {
-                        terminal.write(bytes);
-                    }
-                }
+            let button = if lines > 0 { terminal_core::input::MouseButton::WheelUp } else { terminal_core::input::MouseButton::WheelDown };
+            for _ in 0..lines.unsigned_abs().min(10) {
+                self.report_mouse(terminal_core::input::MouseAction::Press, Some(button), event.position, event.modifiers);
             }
         } else if snapshot.alt_screen && snapshot.alternate_scroll {
             // Full-screen programs (less, man) get arrow keys.
-            let key = if lines > 0 { "up" } else { "down" };
+            let key = terminal_core::input::Key { key: if lines > 0 { "up" } else { "down" }, ..Default::default() };
             for _ in 0..lines.unsigned_abs().min(10) {
-                if let Some(bytes) = terminal_core::input::key_bytes(key, None, Default::default(), snapshot.app_cursor) {
+                if let Some(bytes) = terminal.key_bytes(&key) {
                     terminal.write(bytes);
                 }
             }
@@ -483,14 +693,32 @@ impl TerminalPane {
         cx.notify();
     }
 
-    fn context_menu(pane: Entity<TerminalPane>, menu: gpui_kit::component::menu::PopupMenu, _: &mut Window, cx: &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu {
+    /// The window positions of the start and end of the first visible row
+    /// that starts with `text` (for checks).
+    pub fn text_span_for_test(&self, text: &str) -> Option<(Point<Pixels>, Point<Pixels>)> {
+        let (terminal, cell) = (self.terminal.as_ref()?, self.cell?);
+        let snapshot = terminal.snapshot(false);
+        let row = snapshot.rows.iter().position(|r| r.text.trim_start().starts_with(text))?;
+        let column = snapshot.rows[row].text.chars().take_while(|c| c.is_whitespace()).count();
+        let at = |column: f32| point(self.bounds.left() + px(PAD_LEFT) + cell.width * column, self.bounds.top() + px(PAD_TOP) + cell.height * (row as f32 + 0.5));
+        Some((at(column as f32 + 0.2), at((column + text.chars().count()) as f32 - 0.2)))
+    }
+
+    fn context_menu(pane: Entity<TerminalPane>, menu: ::ui::menu::PopupMenu, _: &mut Window, cx: &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu {
         use gpui_kit::component::{Icon, menu::PopupMenuItem};
         let selected = pane.read(cx).terminal.as_ref().is_some_and(|t| t.has_selection());
         let item = |label: &'static str, icon: &'static str, disabled: bool, action: fn(&mut TerminalPane, &mut Context<TerminalPane>)| {
             let pane = pane.clone();
             PopupMenuItem::new(label).disabled(disabled).icon(Icon::empty().path(format!("icons/{icon}.svg"))).on_click(move |_, _, cx| pane.update(cx, |pane, cx| action(pane, cx)))
         };
-        menu.item(item("Copy", "copy", !selected, |pane, cx| pane.copy(cx)))
+        // ⌘L's Add to chat, answered by the workspace from the terminal: the
+        // selection with its lines, else the terminal's recent output.
+        let focus = pane.read(cx).focus_handle.clone();
+        let label = if selected { "Add selection to chat" } else { "Add terminal to chat" };
+        menu.action_context(focus)
+            .menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::chat::AddToChat))
+            .separator()
+            .item(item("Copy", "copy", !selected, |pane, cx| pane.copy(cx)))
             .item(item("Paste", "clipboard-paste", false, |pane, cx| pane.paste(cx)))
             .item(item("Clear", "eraser", false, |pane, cx| pane.clear(cx)))
             .item(item("New terminal", "plus", false, |_, cx| cx.emit(TerminalPaneEvent::NewTerminal)))
@@ -499,7 +727,7 @@ impl TerminalPane {
 
 impl Render for TerminalPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::menu::ContextMenuExt as _;
+        use ::ui::menu::ContextMenuExt as _;
         use note_model::palette::Var;
         let c = crate::appearance::colors(cx).clone();
         let entity = cx.entity();
@@ -513,8 +741,15 @@ impl Render for TerminalPane {
             .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy(cx)))
             .on_action(cx.listener(|this, _: &PasteText, _, cx| this.paste(cx)))
             .on_action(cx.listener(|this, _: &Clear, _, cx| this.clear(cx)))
+            .on_action(cx.listener(|this, _: &SendTab, _, cx| this.send_tab(false, cx)))
+            .on_action(cx.listener(|this, _: &SendBacktab, _, cx| this.send_tab(true, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.key_down(event, window, cx)))
-            .child(element::TerminalElement { pane: cx.entity() })
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| this.key_up(event, cx)))
+            .flex()
+            .flex_col()
+            // Which chat may act in the terminal, if any (`app_tools::tab_control`).
+            .children(crate::browser_pane::agent_control::strip(self.because.clone(), true, cx))
+            .child(div().relative().flex_1().min_h_0().child(div().absolute().inset_0().child(element::TerminalElement { pane: cx.entity() })))
             .children(self.error.clone().map(|error| {
                 div()
                     .absolute()
