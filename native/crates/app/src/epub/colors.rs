@@ -160,3 +160,43 @@ mod tests {
         assert!((back.r - paper.r).abs() < 0.01);
     }
 }
+
+impl ReaderColors {
+    /// The `ui` roles inside the reader: its page, raised panels, lines and
+    /// interface text over the app's, so the controls drawn in its
+    /// [`ui::themed`] scope match a Sepia or Night page.
+    pub fn ui(&self, base: ::ui::Colors) -> ::ui::Colors {
+        let h = hsla;
+        ::ui::Colors {
+            background: h(self.bg),
+            surface: h(self.raised),
+            surface_sunken: h(self.fill),
+            foreground: h(self.ui_text),
+            muted_foreground: h(self.ui_muted),
+            border: h(self.line),
+            input: h(self.line),
+            hover: h(self.hover),
+            hover_foreground: h(self.ui_text),
+            list_hover: h(self.hover),
+            list_hover_foreground: h(self.ui_text),
+            quiet_hover: h(self.hover),
+            tool_hover: h(self.hover),
+            tool_hover_foreground: h(self.ui_text),
+            accent: h(self.accent),
+            accent_soft: h(self.accent_soft),
+            ring: h(self.accent),
+            selected: h(self.accent_soft),
+            selected_foreground: h(self.accent),
+            primary: h(self.accent),
+            primary_hover: ::ui::mix(h(self.accent), h(self.ui_text), 0.12),
+            primary_foreground: h(self.bg),
+            selection: h(self.selection),
+            document: h(self.bg),
+            document_foreground: h(self.text),
+            document_link: h(self.link),
+            document_muted: h(self.muted),
+            document_secondary: h(self.muted),
+            ..base
+        }
+    }
+}

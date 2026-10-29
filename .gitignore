@@ -23,3 +23,5 @@ scripts/teardowns/mtga/engine2/
 scripts/teardowns/mtga/engine2-wt-*/
 # Web clipper research: downloaded pages, npm and cargo builds, outputs (docs/research/web-clipper/README.md)
 docs/research/web-clipper/data/
+# Python bytecode anywhere
+__pycache__/

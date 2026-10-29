@@ -14,7 +14,8 @@
 //!
 //! - `view`: drawing and input; `panels`: settings, highlight menus and the
 //!   drawer; `notes`: book notes; `store`: positions and preferences;
-//!   `colors`: page colours; `books`: the Books library pane.
+//!   `colors`: page colours; `read_aloud`: reading aloud; `books`: the
+//!   Books library pane.
 
 pub mod books;
 #[cfg(target_os = "macos")]
@@ -22,6 +23,7 @@ pub mod check;
 mod colors;
 mod notes;
 mod panels;
+mod read_aloud;
 mod store;
 mod view;
 
@@ -89,6 +91,12 @@ pub(crate) struct Shown {
 /// Prepared spreads the reader keeps besides the one shown: those ahead and
 /// behind, and the next chapter's start (`worker::State::wanted`).
 const KEEP: usize = 6;
+
+/// The reading position saved for a book (`readPosition`), for the chat's
+/// reader tools when it isn't open.
+pub fn saved_position(root: &std::path::Path, path: &str) -> Option<epub::position::SavedPosition> {
+    store::position(root, path)
+}
 
 /// The open highlight editor.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,6 +175,9 @@ pub struct EpubPane {
     book_note_text: Option<(String, String)>,
     drawn: Vec<String>,
     notice: Option<(SharedString, Task<()>)>,
+    /// Reading aloud, and the last request for sentences.
+    reading: Option<read_aloud::Reading>,
+    speech_requests: u64,
     /// What the engine said this book shows differently (for checks).
     pub warnings: Vec<String>,
     // Input.
@@ -234,6 +245,9 @@ impl EpubPane {
         // Closing the tab takes its pictures out of the window's atlas.
         let handle = window.window_handle();
         let release = cx.on_release(move |this: &mut Self, cx| {
+            if this.reading.is_some() {
+                tts::Speaker::shared().stop();
+            }
             let mut images: Vec<Arc<RenderImage>> = this.retired.drain(..).collect();
             for shown in this.shown.take().into_iter().chain(this.neighbors.drain(..)) {
                 images.extend(shown.images.into_iter().flatten());
@@ -287,6 +301,8 @@ impl EpubPane {
             book_note_text: None,
             drawn: Vec::new(),
             notice: None,
+            reading: None,
+            speech_requests: 0,
             warnings: Vec::new(),
             press: None,
             tap_task: None,
@@ -317,12 +333,24 @@ impl EpubPane {
         self.focus.clone()
     }
 
+    /// The selection bar's Add to chat: ⌘L from the reader (the workspace
+    /// puts the selection in the current chat).
+    pub fn add_selection_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
+    }
+
     /// The tab title: the book's, else its filename.
     pub fn title(&self) -> SharedString {
         match &self.opened {
             Some(opened) if !opened.title.trim().is_empty() => opened.title.clone().into(),
             _ => self.path.rsplit('/').next().unwrap_or(&self.path).trim_end_matches(".epub").to_owned().into(),
         }
+    }
+
+    /// The book's author, once opened (the chat's reader tools).
+    pub fn author(&self) -> Option<&str> {
+        self.opened.as_ref().map(|opened| opened.author.trim()).filter(|author| !author.is_empty())
     }
 
     pub fn is_ready(&self) -> bool {
@@ -525,7 +553,8 @@ impl EpubPane {
                     cx.emit(EpubPaneEvent::OpenUrl(href));
                 }
             }
-            Incoming::Other(_) => {}
+            Incoming::Other(Event::Speech { request, section, sentences, next }) => self.speech_arrived(request, section, sentences, next, cx),
+            Incoming::Other(Event::Current(_) | Event::Neighbor(_)) => {}
         }
         cx.notify();
     }

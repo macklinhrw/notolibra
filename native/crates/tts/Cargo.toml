@@ -1,0 +1,59 @@
+[package]
+name = "tts"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Text to speech on the device, without gpui (native/README.md, Read aloud):
+# Paradee v2g's voice on our own engine (src/native), misaki-lite's phonemes
+# ported from JavaScript, and playback.
+# The files in assets/ are the paradee-web-v2 bundle's, unchanged except the
+# lexicons, which are gzipped (assets/README.md).
+
+[features]
+default = ["voice"]
+# The voice itself: without it, only `text` (sentences, ids), which the EPUB
+# engine uses to split book text.
+voice = ["dep:flate2", "dep:fancy-regex", "dep:unicode-normalization", "dep:cpal"]
+# The bundle's own engine (pdn, WebAssembly, run by Wasmtime), only to check
+# ours against it and to compare speed: `cargo test -p tts --features
+# pdn-wasm`, `cargo run --release -p tts --features pdn-wasm --example bench`.
+pdn-wasm = ["voice", "dep:wasmtime"]
+
+[dependencies]
+log.workspace = true
+# The .pdn header and tokenizer.json (MIT/Apache-2.0).
+serde_json = "1"
+# Sentence and number patterns (MIT/Apache-2.0).
+regex = "1"
+# Runs pdn.wasm (feature `pdn-wasm`), which imports nothing: Cranelift with
+# SIMD and relaxed SIMD (Apache-2.0 WITH LLVM-exception).
+wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+# The gzipped lexicons (MIT/Apache-2.0).
+flate2 = { version = "1", optional = true }
+# misaki's sub-token pattern needs lookahead and lazy repeats (MIT).
+fancy-regex = { version = "0.19", optional = true }
+# NFKC, as misaki normalizes words (MIT/Apache-2.0).
+unicode-normalization = { version = "0.1", optional = true }
+# Audio output (Apache-2.0).
+cpal = { version = "0.18", optional = true }
+
+# `--cfg tts_portable` builds the portable kernels on aarch64 too (to measure
+# what other CPUs get).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tts_portable)"] }
+
+[dev-dependencies]
+sha2 = "0.10"
+
+[[test]]
+name = "pdn"
+required-features = ["pdn-wasm"]
+
+[[example]]
+name = "bench"
+required-features = ["pdn-wasm"]
+
+[[example]]
+name = "first_sound"
+required-features = ["pdn-wasm"]

@@ -17,11 +17,9 @@
 use super::colors::hsla;
 use super::{EpubPane, Press, Shown, SidebarTab, Status};
 use epub_engine::book::FixedPage;
-use crate::icons;
 use epub::highlights::HighlightColor;
 use epub_engine::Pointer;
 use epub_engine::worker::Command;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::time::{Duration, Instant};
 
@@ -346,6 +344,7 @@ impl Render for EpubPane {
             window.request_animation_frame();
         }
         let drawn = self.drawn_colors();
+        let spoken = self.reading().and_then(|r| r.current.clone());
         let selection = self.selection.clone();
         let book_bounds = self.book_bounds.clone();
         let measured = self.measured;
@@ -407,6 +406,20 @@ impl Render for EpubPane {
                         let frame = column_frame(&shown, column);
                         let origin = point(snap(bounds.left() + px(frame.x)), snap(bounds.top() + px(frame.y)));
                         let place = |r: &epub_engine::chapter::Rect| Bounds::new(point(origin.x + px(r.x), origin.y + px(r.y)), size(px(r.width), px(r.height)));
+                        // The sentence being read aloud: a tint in the link
+                        // colour, underlined, beneath highlights.
+                        if let Some((_, rects)) = spoken.as_ref().and_then(|spoken| shown.spread.highlights.iter().find(|(cfi, _)| cfi == spoken)) {
+                            let mut tint = hsla(c.link);
+                            tint.a = if c.dark { 0.22 } else { 0.13 };
+                            let mut line = hsla(c.link);
+                            line.a = 0.7;
+                            for (_, rect) in rects.iter().filter(|(c, _)| *c == column) {
+                                let bounds = place(rect);
+                                window.paint_quad(gpui_kit::fill(bounds, tint));
+                                let under = Bounds::new(point(bounds.left(), bounds.bottom() - px(1.5)), size(bounds.size.width, px(1.5)));
+                                window.paint_quad(gpui_kit::fill(under, line));
+                            }
+                        }
                         // Fixed-layout books don't offer highlighting (Electron's neither).
                         for (cfi, rects) in shown.spread.highlights.iter().filter(|_| shown.spread.fixed.is_empty()) {
                             let Some(color) = drawn.get(cfi) else { continue };
@@ -458,7 +471,7 @@ impl Render for EpubPane {
                 .text_color(hsla(c.muted))
                 .when(enabled, |this| this.cursor_pointer())
                 .occlude()
-                .tooltip(move |window, cx| Tooltip::new(if forward { "Next page" } else { "Previous page" }).build(window, cx))
+                .tooltip(move |window, cx| ::ui::Tip::new(if forward { "Next page" } else { "Previous page" }).build(window, cx))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.press = None;
@@ -484,7 +497,7 @@ impl Render for EpubPane {
                         .justify_center()
                         .opacity(if enabled { opacity } else { 0.2 * opacity })
                         .when(enabled, |this| this.hover(|s| s.bg(hsla(c.fill)).text_color(hsla(c.text))))
-                        .child(icons::icon(icon, 22., hsla(c.muted))),
+                        .child(::ui::Icon::new(icon).size_px(px(22.)).color(hsla(c.muted))),
                 )
         };
 
@@ -510,21 +523,8 @@ impl Render for EpubPane {
         let marked = !self.marked().is_empty();
         let book_note = self.book_note();
         let icon_button = |id: &'static str, icon: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .size(px(32.))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(hsla(c.muted))
-                .cursor_pointer()
-                .hover(|s| s.bg(hsla(c.line)).text_color(hsla(c.text)))
-                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                // Over the page: a click here never reaches the turning zones.
-                .occlude()
-                .child(icons::icon(icon, 17., hsla(c.muted)))
+            // Over the page: a click here never reaches the turning zones.
+            ::ui::Button::new(id).icon(icon).quiet().rounded_full().tooltip(label).occlude()
         };
         let capsule = || div().flex().gap(px(2.)).p(px(3.)).rounded_full().bg(hsla(c.fill));
         let sidebar = self.sidebar();
@@ -566,10 +566,24 @@ impl Render for EpubPane {
             .child(
                 div().flex_1().flex().justify_end().child(
                     capsule()
+                        .when(!self.fixed(), |this| {
+                            let reading = self.reading().is_some();
+                            this.child(
+                                icon_button("epub-read-aloud", "audio-lines", if reading { "Stop reading aloud" } else { "Read aloud from this page" })
+                                    .selected(reading)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.reading().is_some() {
+                                            this.stop_reading(cx);
+                                        } else if this.status == Status::Ready {
+                                            this.read_aloud(None, cx);
+                                        }
+                                    })),
+                            )
+                        })
                         .child({
                             let path = book_note.clone();
                             icon_button("epub-book-note", "notebook-text", if book_note.is_some() { "Open this book’s highlights note" } else { "Highlight a passage to start this book’s note" })
-                                .when(book_note.is_none(), |this| this.opacity(0.4).cursor_default())
+                                .disabled(book_note.is_none())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(path) = path.clone() {
                                         this.show_in_note(path, None, cx);
@@ -577,40 +591,25 @@ impl Render for EpubPane {
                                 }))
                         })
                         .child(
-                            div()
-                                .id("epub-bookmark")
-                                .occlude()
-                                .relative()
-                                .size(px(32.))
-                                .flex_none()
+                            ::ui::Button::new("epub-bookmark")
+                                .leading(if marked { ::ui::Icon::filled("bookmark") } else { ::ui::Icon::new("bookmark") })
+                                .quiet()
                                 .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .when(marked, |this| this.bg(hsla(c.line)))
-                                .hover(|s| s.bg(hsla(c.line)))
-                                .tooltip(move |window, cx| Tooltip::new(if marked { "Remove this page’s bookmark" } else { "Bookmark this page" }).build(window, cx))
-                                .child(bookmark_icon(marked, hsla(if marked { c.text } else { c.muted })))
+                                .selected(marked)
+                                .occlude()
+                                .tooltip(if marked { "Remove this page’s bookmark" } else { "Bookmark this page" })
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_bookmark(cx))),
                         )
                         .child(
-                            div()
-                                .id("epub-settings-toggle")
-                                .occlude()
-                                .size(px(32.))
-                                .flex_none()
+                            ::ui::Button::new("epub-settings-toggle")
+                                .quiet()
                                 .rounded_full()
-                                .flex()
+                                .selected(self.settings_open)
+                                .occlude()
                                 .items_end()
-                                .justify_center()
                                 .pb(px(9.))
                                 .gap(px(1.))
-                                .cursor_pointer()
-                                .text_color(hsla(if self.settings_open { c.text } else { c.muted }))
-                                .when(self.settings_open, |this| this.bg(hsla(c.line)))
-                                .hover(|s| s.bg(hsla(c.line)).text_color(hsla(c.text)))
-                                .tooltip(|window, cx| Tooltip::new("Reader settings").build(window, cx))
+                                .tooltip("Reader settings")
                                 .child(div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).line_height(px(11.)).child("A"))
                                 .child(div().text_size(px(16.)).font_weight(FontWeight::MEDIUM).line_height(px(16.)).child("A"))
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -696,7 +695,10 @@ impl Render for EpubPane {
                             .when(narrow, |this| this.invisible())
                             .child(if info.chapter.is_empty() { if ready { "Reading".to_owned() } else { String::new() } } else { info.chapter.clone() }),
                     )
-                    .child(div().flex_none().opacity(0.7 + 0.3 * opacity).child(if ready { page_label } else { String::new() }))
+                    .child(match self.reading() {
+                        Some(reading) => self.render_player(reading.paused, reading.loading, cx).into_any_element(),
+                        None => div().flex_none().opacity(0.7 + 0.3 * opacity).child(if ready { page_label } else { String::new() }).into_any_element(),
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -725,43 +727,18 @@ impl Render for EpubPane {
                 .justify_center()
                 .gap(px(12.))
                 .p(px(24.))
-                .child(icons::icon("book-open", 32., hsla(c.ui_muted)))
-                .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(if error.is_some() { "Unable to open this book" } else { "Opening book…" }))
-                .when_some(error, |this, error| {
-                    this.child(div().max_w(px(380.)).text_center().text_color(hsla(c.ui_muted)).line_height(relative(1.6)).child(error)).child(
-                        div()
-                            .id("epub-retry")
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(12.))
-                            .py(px(8.))
-                            .rounded(px(6.))
-                            .bg(hsla(c.hover))
-                            .cursor_pointer()
-                            .child(icons::icon("rotate-cw", 16., hsla(c.ui_text)))
-                            .child("Try again")
-                            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
-                    )
+                .child(match error {
+                    Some(error) => ::ui::EmptyState::new("Unable to open this book")
+                        .icon("book-open")
+                        .description(error)
+                        .action(::ui::Button::new("epub-retry").label("Try again").icon("rotate-cw").secondary().on_click(cx.listener(|this, _, _, cx| this.retry(cx))))
+                        .into_any_element(),
+                    None => ::ui::EmptyState::new("Opening book…").icon("book-open").into_any_element(),
                 })
         });
 
         let notice = self.notice.as_ref().map(|(text, _)| {
-            div().absolute().bottom(px(66.)).left_0().right_0().flex().justify_center().child(
-                div()
-                    .px(px(14.))
-                    .py(px(6.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(hsla(c.line))
-                    .bg(hsla(c.raised))
-                    .text_color(hsla(c.text))
-                    .text_size(px(12.))
-                    .max_w(px(520.))
-                    .text_center()
-                    .shadow_md()
-                    .child(text.clone()),
-            )
+            div().absolute().bottom(px(66.)).left_0().right_0().flex().justify_center().child(::ui::Toast::new(text.clone()).max_w(px(520.)))
         });
 
         let mut root = div()
@@ -794,7 +771,8 @@ impl Render for EpubPane {
         if let Some(menu) = self.render_menus(window, cx) {
             root = root.child(menu);
         }
-        root
+        // The reader's controls take its page's colours (Sepia, Night).
+        ::ui::themed(self.ui_colors(cx), root)
     }
 }
 
@@ -836,34 +814,6 @@ fn face_font(face: &epub_engine::text::Face, window: &Window) -> Option<FontId> 
     let found = same.then_some(id);
     FACES.with(|faces| faces.borrow_mut().insert(key, found));
     found
-}
-
-/// Lucide's bookmark, filled when the page has one (`fill="currentColor"`).
-fn bookmark_icon(filled: bool, color: Hsla) -> AnyElement {
-    if !filled {
-        return icons::icon("bookmark", 17., color).into_any_element();
-    }
-    // The outline's path, `M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z`,
-    // filled at 17 px.
-    canvas(|_, _, _| {}, move |bounds, _, window, _| {
-        let s = 17. / 24.;
-        let o = point(bounds.center().x - px(8.5), bounds.center().y - px(8.5));
-        let p = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-        let mut builder = PathBuilder::fill();
-        builder.move_to(p(19., 21.));
-        builder.line_to(p(12., 17.));
-        builder.line_to(p(5., 21.));
-        builder.line_to(p(5., 5.));
-        builder.curve_to(p(7., 3.), p(5., 3.));
-        builder.line_to(p(17., 3.));
-        builder.curve_to(p(19., 5.), p(19., 3.));
-        builder.close();
-        if let Ok(path) = builder.build() {
-            window.paint_path(path, color);
-        }
-    })
-    .size(px(32.))
-    .into_any_element()
 }
 
 pub(crate) fn swatch_color(color: HighlightColor) -> Hsla {

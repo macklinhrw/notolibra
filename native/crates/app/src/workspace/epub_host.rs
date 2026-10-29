@@ -200,6 +200,14 @@ impl PaneWorkspace {
         }
     }
 
+    /// The reader of a pane, if it is one.
+    pub fn epub(&self, id: &str) -> Option<Entity<EpubPane>> {
+        match self.contents.get(id) {
+            Some(PaneContent::Epub(reader)) => Some(reader.clone()),
+            _ => None,
+        }
+    }
+
     /// The first reader, for verification runs.
     pub fn first_epub(&self) -> Option<Entity<EpubPane>> {
         self.ordered_panes().into_iter().find_map(|id| match self.contents.get(&id) {

@@ -16,6 +16,13 @@
 //! frames, relayout after a resize and a setting change, and memory, and
 //! saves pictures beside the capture path to compare with the Electron
 //! reader's (`scripts/native-editor/capture-electron-epub.mjs`; native/README.md).
+//! `NOTOLIBRA_EPUB_TEST=tools` checks the chat's reader tools on the
+//! open book and on a copy that isn't open.
+//! `NOTOLIBRA_EPUB_TEST=chat` checks the selection bar's Add to chat.
+//! `NOTOLIBRA_EPUB_TEST=read` checks reading aloud, with the voice silent
+//! (`NOTOLIBRA_TTS_SILENT`, 20 times real time).
+//! `NOTOLIBRA_EPUB_TEST=library` checks the Books library's folders
+//! (`check/library.rs`).
 //! `NOTOLIBRA_EPUB_TEST=hard` checks the generated hard books instead
 //! (forced breaks, right to left, fixed-layout spreads), `=all` both.
 //! Each check logs `epub: PASS` or `epub: FAIL`, then a summary.
@@ -26,6 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+mod library;
 
 static TESTING: AtomicBool = AtomicBool::new(false);
 static CLIPBOARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -291,6 +300,30 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     }
     if mode == "chrome" {
         chrome_checks(&run, &mut check, &vault, cx).await;
+        log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
+        let _ = std::fs::remove_dir_all(scratch_dir());
+        return;
+    }
+    if mode == "tools" {
+        reader_tools(&run, &mut check, &vault, cx).await;
+        log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
+        let _ = std::fs::remove_dir_all(scratch_dir());
+        return;
+    }
+    if mode == "chat" {
+        add_to_chat(&run, &mut check, &vault, cx).await;
+        log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
+        let _ = std::fs::remove_dir_all(scratch_dir());
+        return;
+    }
+    if mode == "read" {
+        read_aloud(&run, &mut check, &vault, cx).await;
+        log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
+        let _ = std::fs::remove_dir_all(scratch_dir());
+        return;
+    }
+    if mode == "library" {
+        library::run(&run, &mut check, &vault, cx).await;
         log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
         let _ = std::fs::remove_dir_all(scratch_dir());
         return;
@@ -620,6 +653,65 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
 /// The generated hard books (`epub_engine::fixture::write_kind`): forced
 /// breaks with hyphenation, right-to-left, fixed-layout spreads in both
 /// directions. Each gets a picture (`<stem>-hard-<kind>.png`).
+/// Calls an app tool as a chat would, through the tools' host.
+async fn call_tool(run: &Run, name: &str, args: serde_json::Value, cx: &mut AsyncApp) -> crate::app_tools::ToolResult {
+    let call = crate::app_tools::Call { name: name.into(), args: crate::app_tools::Args::from_value(&args), vault: run.vault.clone(), chat: None };
+    let started = Instant::now();
+    let task = cx.update(|cx| crate::app_tools::host::run(call, cx));
+    let result = task.await;
+    log::info!("epub: {name} answered in {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
+    result
+}
+
+/// The chat's reader tools (`crate::app_tools::readers`) on the open book,
+/// at chapter 2, and on a copy that isn't open.
+async fn reader_tools(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
+    use serde_json::json;
+    let _ = std::fs::copy(vault.join(BOOK), vault.join("Books/Closed.epub"));
+    let book = vault.join(BOOK);
+    run.workspace_act(cx, |ws, window, cx| {
+        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+    });
+    run.until(cx, 15000, |reader| reader.is_ready()).await;
+    run.act(cx, |reader, _, cx| reader.go_to(epub_engine::Target::Section(1, false), cx));
+    let moved = run.until(cx, 5000, |reader| reader.current().is_some_and(|spread| spread.place.section == 1)).await;
+    check.ok("the reader shows chapter 2", moved, format!("{:?}", run.page(cx)));
+
+    let state = call_tool(run, "reader_state", json!({}), cx).await;
+    let ok = state.success
+        && state.text.contains("BOOK Books/Attention.epub — “The Art of Paying Attention” by Reader test [on screen]\n  at chapter “The shape of a question”, page 1 of ")
+        && state.text.contains("cite as [[Books/Attention.epub#epubcfi(")
+        && state.text.contains("visible text: “The shape of a question Chapter 2 begins here. Reading is a conversation");
+    check.ok("reader_state describes the open book", ok, &state.text);
+
+    let outline = call_tool(run, "document_outline", json!({ "path": BOOK }), cx).await;
+    let ok = outline.success && outline.text.starts_with("BOOK Books/Attention.epub — “The Art of Paying Attention” by Reader test\nThe reader is in chapter 2, ") && outline.text.ends_with("Chapters (use these numbers with read_book):\n1. Beginning with attention\n2. The shape of a question  ← reader is here\n3. Keeping a reading practice");
+    check.ok("document_outline numbers the chapters and marks the reader's", ok, &outline.text);
+
+    let here = call_tool(run, "read_book", json!({ "path": BOOK }), cx).await;
+    let ok = here.success
+        && here.text.starts_with("BOOK Books/Attention.epub — “The Art of Paying Attention”, chapter 2 of 3: The shape of a question (where the reader is, ")
+        && here.text.contains("Cite the reader's passage as [[Books/Attention.epub#epubcfi(")
+        && here.text.contains("\n\n⟦the reader’s page begins here⟧The shape of a question\n\nChapter 2 begins here.")
+        && here.text.ends_with("[end of chapter; next is chapter 3: Keeping a reading practice]");
+    check.ok("read_book reads around the reader's page", ok, &here.text);
+
+    // The copy isn't open: chapters from its file, no position.
+    let third = call_tool(run, "read_book", json!({ "path": "Books/Closed.epub", "chapter": 3 }), cx).await;
+    let ok = third.success && third.text.starts_with("BOOK Books/Closed.epub — “The Art of Paying Attention”, chapter 3 of 3: Keeping a reading practice. Characters 0–") && third.text.contains("\n\nKeeping a reading practice\n\nChapter 3 begins here.") && third.text.contains("- First item\n- Second item") && third.text.ends_with("Continue to chapter two\n[end of book]");
+    check.ok("read_book reads a chapter of a closed book", ok, &third.text);
+    let part = call_tool(run, "read_book", json!({ "path": "Books/Closed.epub", "chapter": 1, "offset": 5000 }), cx).await;
+    check.ok("read_book continues from an offset", part.success && part.text.contains(", chapter 1 of 3: Beginning with attention. Characters 5000–"), &part.text);
+
+    let found = call_tool(run, "search_document", json!({ "path": "Attention.epub", "query": "begins HERE" }), cx).await;
+    let ok = found.success && found.text.starts_with("3 matches for “begins HERE” in Books/Attention.epub; read around them with read_book:\n- chapter 1 (Beginning with attention): Beginning with attention Chapter 1 begins here.");
+    check.ok("search_document finds a phrase in each chapter (by file name)", ok, &found.text);
+
+    let wrong = call_tool(run, "read_book", json!({ "path": BOOK, "chapter": 9 }), cx).await;
+    check.ok("a chapter past the end says the range", !wrong.success && wrong.text == "Chapters run from 1 to 3; see document_outline.", &wrong.text);
+    let _ = std::fs::remove_file(vault.join("Books/Closed.epub"));
+}
+
 async fn hard_books(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
     let close_readers = |cx: &mut AsyncApp| {
         let open: Vec<_> = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub")).collect());
@@ -1141,3 +1233,148 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
 fn run_file(vault: &Path, path: &str) -> Option<String> {
     std::fs::read_to_string(vault.join(path)).ok()
 }
+
+/// The selection bar's Add to chat (`NOTOLIBRA_EPUB_TEST=chat`): a word
+/// selected with a double click goes to a chat as a chip with its chapter.
+async fn add_to_chat(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
+    // The chat's provider check uses the fakes beside this executable, never the installed CLIs.
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        // SAFETY: set before the chat runtime first starts; nothing reads them concurrently.
+        unsafe {
+            std::env::set_var("NOTOLIBRA_CODEX_PATH", dir.join("fake-codex"));
+            std::env::set_var("NOTOLIBRA_CLAUDE_PATH", dir.join("fake-claude"));
+            std::env::set_var("NOTOLIBRA_CHAT_STORE", scratch_dir().join("chat-store"));
+        }
+    }
+    let book = vault.join(BOOK);
+    run.workspace_act(cx, |ws, window, cx| {
+        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+    });
+    let ready = run.until(cx, 15000, |reader| reader.is_ready()).await;
+    check.ok("the book opens", ready, "not ready");
+    run.frames(600, cx).await;
+    let Some(at) = run.word_point(cx) else {
+        check.ok("a word is on the page", false, "no word");
+        return;
+    };
+    let _ = run.window.update(cx, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2 }), cx);
+    });
+    run.until(cx, 3000, |reader| reader.selection().is_some_and(|s| !s.dragging)).await;
+    let word = run.read(cx, |r, _| r.selection().map(|s| s.text.clone())).flatten().unwrap_or_default();
+    run.frames(200, cx).await;
+    run.shot("selection-chat-bar");
+    // What the bar's chat button does.
+    run.act(cx, |reader, window, cx| reader.add_selection_to_chat(window, cx));
+    run.frames(600, cx).await;
+    let records = {
+        let workspace = run.workspace.clone();
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)).map(|chat| chat.read(cx).draft_records(cx)).unwrap_or_default()
+        })
+    };
+    run.shot("add-to-chat");
+    let chip = records.iter().find(|r| r.kind == "epub-selection");
+    check.ok(
+        "the selection bar's Add to chat puts the selection in the chat",
+        !word.is_empty() && chip.is_some_and(|c| c.text("text") == Some(word.as_str()) && c.text("path") == Some(BOOK)),
+        format!("{word:?} {records:?}"),
+    );
+}
+
+/// The sentence being read aloud.
+fn spoken(reader: &super::EpubPane) -> Option<String> {
+    reader.reading().and_then(|r| r.current.clone())
+}
+
+/// The sentence being read is drawn on the spread shown.
+fn spoken_drawn(reader: &super::EpubPane) -> bool {
+    let Some(current) = spoken(reader) else { return false };
+    reader.shown().is_some_and(|s| s.spread.highlights.iter().any(|(cfi, rects)| *cfi == current && !rects.is_empty()))
+}
+
+/// Reading aloud (`NOTOLIBRA_EPUB_TEST=read`), silent and 20 times faster
+/// than real time: from a selected word, the sentence drawn under the text,
+/// moving on, the page turning with it, pause, speed, stop, and on into the
+/// next section.
+async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
+    // SAFETY: set before the voice's first use; nothing reads it concurrently.
+    unsafe { std::env::set_var("NOTOLIBRA_TTS_SILENT", "20") };
+    let book = vault.join(BOOK);
+    run.workspace_act(cx, |ws, window, cx| {
+        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+    });
+    let ready = run.until(cx, 15000, |reader| reader.is_ready()).await;
+    check.ok("the book opens", ready, "not ready");
+    run.frames(600, cx).await;
+    let Some(at) = run.word_point(cx) else {
+        check.ok("a word is on the page", false, "no word");
+        return;
+    };
+    run.mouse(cx, at, 2);
+    run.until(cx, 3000, |reader| reader.selection().is_some_and(|s| !s.dragging)).await;
+    let Some(selection) = run.read(cx, |r, _| r.selection().cloned()).flatten() else {
+        check.ok("a word is selected", false, "no selection");
+        return;
+    };
+    run.frames(200, cx).await;
+    run.shot("read-aloud-selection");
+    // What the selection bar's Read aloud button does.
+    let started_at = Instant::now();
+    run.act(cx, |reader, _, cx| {
+        let from = reader.selection().map(|s| s.cfi.clone());
+        reader.read_aloud(from, cx);
+    });
+    let started = run.until(cx, 20000, |r| spoken(r).is_some()).await;
+    let first = run.read(cx, |r, _| spoken(r)).flatten().unwrap_or_default();
+    let same_start = epub::cfi::compare_str(&epub::cfi::collapse_str(&first, false), &epub::cfi::collapse_str(&selection.cfi, false)) == std::cmp::Ordering::Equal;
+    check.ok(
+        "reading aloud starts at the selected word",
+        started && same_start,
+        format!("{:.0} ms; spoken {first} from {}", started_at.elapsed().as_secs_f64() * 1e3, selection.cfi),
+    );
+    log::info!("epub: read aloud: first sentence after {:.0} ms (the voice's load included)", started_at.elapsed().as_secs_f64() * 1e3);
+    let drawn = run.until(cx, 3000, spoken_drawn).await;
+    check.ok("the sentence being read is drawn on the page", drawn, &first);
+    run.frames(200, cx).await;
+    run.shot("read-aloud");
+    let moved = run.until(cx, 20000, |r| spoken(r).is_some_and(|c| c != first)).await;
+    check.ok("reading moves on to the next sentence", moved, &first);
+    let (section, page, _, _) = run.page(cx);
+    let turned = run.until(cx, 60000, |r| r.current().is_some_and(|s| (s.place.section, s.info.page) != (section, page))).await;
+    let still_drawn = run.until(cx, 3000, spoken_drawn).await;
+    check.ok("the page turns as reading goes on, with the sentence drawn", turned && still_drawn, format!("from section {section} page {page}: {:?}", run.page(cx)));
+    // Pause holds the sentence; resume goes on.
+    run.act(cx, |reader, _, cx| reader.toggle_reading_pause(cx));
+    run.frames(100, cx).await;
+    let held = run.read(cx, |r, _| spoken(r)).flatten();
+    run.frames(1500, cx).await;
+    let still = run.read(cx, |r, _| spoken(r)).flatten();
+    let paused = run.read(cx, |r, _| r.reading().is_some_and(|x| x.paused)).unwrap_or(false);
+    run.shot("read-aloud-paused");
+    check.ok("pausing holds the sentence", paused && held.is_some() && held == still, format!("{held:?} → {still:?}"));
+    run.act(cx, |reader, _, cx| reader.toggle_reading_pause(cx));
+    let resumed = run.until(cx, 20000, |r| spoken(r).is_some() && spoken(r) != held).await;
+    check.ok("resuming goes on", resumed, "");
+    let before = super::read_aloud::speed();
+    run.act(cx, |reader, _, cx| reader.step_reading_speed(cx));
+    let after = super::read_aloud::speed();
+    check.ok("the speed button steps the speed", (before - 1.).abs() < 0.01 && (after - 1.2).abs() < 0.01, format!("{before} → {after}"));
+    run.act(cx, |reader, _, cx| reader.stop_reading(cx));
+    let cleared = run.until(cx, 3000, |r| r.reading().is_none() && r.shown().is_some_and(|s| s.spread.highlights.iter().all(|(cfi, _)| !cfi.is_empty() && Some(cfi) != Some(&first)))).await;
+    run.frames(200, cx).await;
+    run.shot("read-aloud-stopped");
+    check.ok("stopping ends reading and its mark", cleared, "");
+    // On into the next section, from the toolbar's button (the page shown):
+    // a section's last page.
+    let (section, _, _, _) = run.page(cx);
+    run.act(cx, |reader, _, cx| reader.go_to(epub_engine::Target::Section(section, true), cx));
+    run.until(cx, 5000, |r| r.current().is_some_and(|s| s.place.section == section && s.info.page == s.info.pages)).await;
+    run.act(cx, |reader, _, cx| reader.read_aloud(None, cx));
+    let next = run.until(cx, 90000, |r| spoken(r).is_some() && r.current().is_some_and(|s| s.place.section > section)).await;
+    check.ok("reading goes on into the next section", next, format!("{:?}", run.page(cx)));
+    run.act(cx, |reader, _, cx| reader.stop_reading(cx));
+}
+

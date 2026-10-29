@@ -35,6 +35,9 @@ unicode-segmentation = "1.13"
 # the ICU4X segmenter Parley breaks lines with; Unicode-3.0).
 icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 serde_json = "1"
+# Sentences as Paradee's front end splits them, for reading aloud (the
+# voice itself is the app's).
+tts = { path = "../tts", default-features = false }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

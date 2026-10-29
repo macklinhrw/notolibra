@@ -55,6 +55,8 @@ pane_layout = { path = "../pane_layout" }
 # The EPUB reader: its pure parts and its Blitz layout engine (`crate::epub`).
 epub = { path = "../epub" }
 epub_engine = { path = "../epub_engine" }
+# Read aloud: Paradee v2g on the device (crates/tts).
+tts = { path = "../tts" }
 math = { path = "../math" }
 diagrams = { path = "../diagrams" }
 # The Code applet: languages and editing rules, tree-sitter highlighting,

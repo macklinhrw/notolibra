@@ -41,6 +41,8 @@ Direct dependencies of note:
 | `quick-xml` 0.41 (feeds and OPML, `crates/feeds`), `html5ever` 0.27 with `markup5ever_rcdom` 0.3 (article HTML; the versions already in the tree) | MIT; MIT OR Apache-2.0 |
 | `encoding_rs` 0.8 (a feed's declared charset) | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | `coremidi` 0.9.2 and `coremidi-sys` 3.2 (the Piano applet's MIDI input, `crates/piano`) | MIT |
+| `wasmtime` 50 with Cranelift (runs the bundle's pdn engine in `crates/tts`'s comparison tests and benchmark only, feature `pdn-wasm`; not in the app) | Apache-2.0 WITH LLVM-exception |
+| `cpal` 0.18 (read-aloud audio output, `crates/tts`) | Apache-2.0 |
 | Merman 0.9.2 (`merman`, `merman-core`, `merman-render`, `dugong`, `dugong-graphlib`, `manatee`, `roughr-merman`; Mermaid diagrams, `crates/diagrams`) | MIT OR Apache-2.0 (`merman-unicode-linebreak`: Apache-2.0). Built without its ELK layout (`merman-elk-layered` is EPL-2.0) and math labels (OFL font data), so neither ships |
 | `blitz-dom` and `parley`, vendored with patches (`vendor/blitz-dom`, `vendor/parley`; vendor/README.md): hyphenation, small-caps synthesis, `text-wrap: pretty`, Chromium's generic font families. The modified files are marked "Notolibra patch" | MIT OR Apache-2.0 |
 
@@ -88,6 +90,8 @@ The ports keep the originals' behaviour, checked against them with golden tests.
 | `feeds::parse`, `feeds::subscriptions`, `feeds::service`, `piano::model` | The Electron app's Feeds and Piano applets (`src/feeds`, `electron/feeds.ts`, `src/piano`); fast-xml-parser's text rules are reproduced, not its code | Notolibra's own |
 | `canvas_core::fractional` | fractional-indexing 4.0.0 (David Greenspan's algorithm, Rocicorp) | CC0-1.0 |
 | `ad_block.rs` scriptlet conversion | uBlock Origin's resource format, read with QuickJS at run time (no uBlock Origin code is shipped) | GPL-3.0 code stays downloaded, not bundled |
+| `tts::native` (the engine) | The release ONNX graph `paradee_v2g.onnx` (mesmer.tools), its semantics reimplemented and checked against the pdn engine's renders; no pdn code (docs/research/paradee-engine.md) | Apache-2.0 |
+| `tts::phonemes` (misaki-lite), `tts::engine` (pdn's loader, tests only), `tts::text` (sentences, tokenizer) | The paradee-web-v2 bundle's `frontend/misaki_lite.mjs` (itself a port of hexgrad's misaki 0.9 `en.py`), `engine/pdn.mjs`, `paradee.mjs` and `frontend/tokenizer.mjs` (mesmer.tools), downloaded October 23, 2026 (`crates/tts/assets/README.md`). eSpeak NG (GPL-3.0), misaki's fallback, is not used | Apache-2.0 |
 
 ## Bundled fonts and assets
 
@@ -105,6 +109,9 @@ The ports keep the originals' behaviour, checked against them with golden tests.
 | PDF.js's packed CMaps (`assets/pdfjs/cmaps`, 168 files): Adobe's CMap resources, Copyright 1990–2009 Adobe Systems Incorporated; their notice (`cmaps/LICENSE`) ships with the app | BSD-3-Clause |
 | Foxit's Symbol and Dingbats fonts from PDF.js's `standard_fonts` (`FoxitSymbol.pfb`, `FoxitDingbats.pfb`), Copyright 2014 PDFium Authors; notice `standard_fonts/LICENSE_FOXIT` | BSD-3-Clause |
 | `assets/pdfjs/prelude.js` and `driver.js` | Notolibra's own |
+| Paradee v2g voice (`v2g.pdn`, 2.3 MB), `crates/tts/assets`, unmodified, embedded in the app for reading aloud (the pdn engine, `pdn.wasm` and `pdn_r.wasm`, stays in the repository for the comparison tests and is not embedded). The voice derives from Paradee-8M v1.1 by Sahil Mahendrakar (Apache-2.0), distilled from Kokoro-82M by hexgrad (Apache-2.0), whose af_heart voice it speaks; both credits must be kept. The bundle's `LICENSES.md` ships beside them | Apache-2.0 |
+| misaki 0.9.4's `us_gold` and `us_silver` lexicons (hexgrad), as the bundle front-codes them, gzipped, and the model's `tokenizer.json`, `crates/tts/assets` | Apache-2.0 |
+| CMUdict (cmusphinx/cmudict `74790861f652b15e4ac49015a90074ad62a27690`), the words misaki's lexicons lack, first pronunciations only (`crates/tts/assets/cmudict-extra.txt.gz`, made by `tools/cmudict_subset.py`), for names in read-aloud text. Copyright (C) 1993-2015 Carnegie Mellon University; its notice (`assets/CMUDICT-LICENSE`) ships with the app | BSD-2-Clause-style |
 
 ## Downloaded at run time (not shipped)
 

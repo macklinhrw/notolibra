@@ -8,6 +8,8 @@
 //! - [`worker`]: the book's thread and its command/event protocol.
 //! - [`paint`]: pages rastered by vello_cpu on two threads.
 //! - [`net`]: the only way a document loads anything (the book's files).
+//! - [`plain`]: a section as plain text, for the chat's reader tools.
+//! - [`speech`]: a section as sentences with CFIs, for reading aloud.
 //! - [`sanitize`], [`bionic`], [`text_map`], [`dom`], [`geometry`].
 //!
 //! No gpui here: the reader pane (`crates/app/src/epub`) shows the pictures
@@ -23,7 +25,9 @@ pub mod geometry;
 pub mod hyphenate;
 pub mod net;
 pub mod paint;
+pub mod plain;
 pub mod sanitize;
+pub mod speech;
 pub mod text;
 pub mod text_map;
 pub mod worker;

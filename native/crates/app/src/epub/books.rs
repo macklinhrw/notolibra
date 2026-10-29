@@ -1,31 +1,59 @@
 //! The Books library pane (`BooksPane.tsx`, `BookCard.tsx`, `library.ts`):
-//! every EPUB in the vault as a cover-led shelf, Continue reading above
-//! All books, Recent or Title order (`booksOrder` pane state), a filename
-//! and folder filter and 50 books a page.
+//! every EPUB in the vault as a cover-led shelf, beside the folders they
+//! are filed in (October 22, 2026: design A, "Folder rail", of the library
+//! mockups; Macklin asked to move through the books' folders more easily).
 //!
-//! Covers and metadata load two books at a time for the page shown, and are
+//! - **Sidebar:** Home, Continue reading and Recently added, then the
+//!   folders as a tree ([`shelf`]: from the library root, wrapper
+//!   folders and chains folded, sort prefixes hidden, series found), each
+//!   with its book count and a dot when a book inside is being read.
+//!   Clicking a folder opens it; clicking the open one folds or unfolds it.
+//!   "Go to folder" filters every folder by name: ↑ ↓ choose, ↵ opens, Esc
+//!   clears. At 640 px and narrower the sidebar is hidden, and its button
+//!   shows it over the shelf.
+//! - **Home:** Continue reading (three), the top folders as cover stacks,
+//!   books outside any folder, and Recently added (eight, by file date).
+//! - **A folder:** its trail, its folders as cover stacks, then its books
+//!   (a series in volume order, numbered). "Show books in subfolders" lists
+//!   every book inside instead, folder by folder.
+//! - **Order and layout:** Recent (last read), Title or Added (file date);
+//!   a grid of covers or a list.
+//! - **Search:** titles, authors and paths within the folder shown, with
+//!   "Search all books" to widen it; elsewhere, every book.
+//!
+//! The view, the unfolded folders, order, layout, the subfolders switch and
+//! the sidebar are pane state (`booksView`, `booksOpen`, `booksOrder`,
+//! `booksLayout`, `booksNested`, `booksRail`). The body shows 50 books a
+//! page.
+//!
+//! Covers and metadata load two books at a time for what is shown, and are
 //! cached (at most 100) by vault, path and modification time; archives are
 //! released after reading, and only a 320 px thumbnail is kept. A missing,
 //! corrupt or unsupported cover gets the book-shaped fallback.
 
 use super::colors::{hsla, oklch};
 use super::notes::vault_books;
+use shelf::{Shelf, natural};
 use super::store;
-use crate::icons;
 use epub::position::SavedPosition;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::Var;
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
+use ui::StyledExt as _;
+
+#[path = "shelf.rs"]
+pub mod shelf;
 
 const PAGE_SIZE: usize = 50;
-const CONTINUE_COUNT: usize = 3;
+const HOME_READING: usize = 3;
+const HOME_RECENT: usize = 8;
+const RAIL_WIDTH: f32 = 240.;
+const NARROW: f32 = 640.;
 
 pub enum BooksPaneEvent {
     /// Open a book (`openNote(path, { ...linkOptions(event), keep: true })`).
@@ -75,51 +103,167 @@ struct Book {
     name: epub::names::BookName,
 }
 
+/// What the library shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum View {
+    Home,
+    Reading,
+    Added,
+    /// A folder, by its path ([`shelf::Folder::path`]).
+    Folder(String),
+}
+
+impl View {
+    /// `booksView`: `""`, `":reading"`, `":added"` or `"/<folder path>"`.
+    pub fn key(&self) -> String {
+        match self {
+            View::Home => String::new(),
+            View::Reading => ":reading".into(),
+            View::Added => ":added".into(),
+            View::Folder(path) => format!("/{path}"),
+        }
+    }
+
+    pub fn parse(key: &str) -> View {
+        match key {
+            ":reading" => View::Reading,
+            ":added" => View::Added,
+            key => key.strip_prefix('/').map_or(View::Home, |path| View::Folder(path.to_owned())),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+    Recent,
+    Title,
+    Added,
+}
+
+/// Books under one heading in the body.
+struct Section {
+    title: Option<String>,
+    books: Vec<usize>,
+    /// Numbered covers.
+    series: bool,
+}
+
+/// What the body shows for the view (and search).
+#[derive(Default)]
+struct Body {
+    reading: Vec<usize>,
+    stacks: Vec<usize>,
+    sections: Vec<Section>,
+    /// Searching: the number of matches.
+    results: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum CoverSize {
+    Card,
+    Small,
+    Tiny,
+}
+
 pub struct BooksPane {
     vault: PathBuf,
     books: Vec<Book>,
+    shelf: Shelf,
     positions: HashMap<String, SavedPosition>,
     /// The position store's revision when the positions were read.
     positions_seen: u64,
     details: HashMap<String, BookDetails>,
     loading: Vec<String>,
-    search: Entity<InputState>,
-    query: String,
-    order_title: bool,
-    page: usize,
-    width: std::rc::Rc<std::cell::Cell<Pixels>>,
-    _tasks: Vec<Task<()>>,
     /// Metadata reads in flight (at most two), by book.
     reads: HashMap<String, Task<()>>,
+    search: Entity<ui::TextInput>,
+    query: String,
+    /// Search every book rather than the folder shown.
+    search_all: bool,
+    goto: Entity<ui::TextInput>,
+    goto_query: String,
+    goto_selected: usize,
+    view: View,
+    /// Unfolded folders in the sidebar, by path.
+    open: BTreeSet<String>,
+    order: Order,
+    list: bool,
+    nested: bool,
+    /// The sidebar, when the pane is wide enough.
+    rail: bool,
+    /// The sidebar shown over a narrow pane.
+    rail_over: bool,
+    page: usize,
+    width: Rc<Cell<Pixels>>,
+    /// The sidebar's folder rows, by path, as last drawn (checks click them).
+    row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl BooksPane {
     pub fn new(vault: PathBuf, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search titles and folders"));
-        let subscription = cx.subscribe(&search, |this: &mut Self, search, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.query = search.read(cx).value().to_string();
-                this.page = 0;
-                this.load_page(cx);
-                cx.notify();
-            }
+        let weak = cx.entity().downgrade();
+        let search = cx.new(|cx| {
+            let changed = weak.clone();
+            let mut input = ui::TextInput::new("Search books", "", window, cx, move |text, _, cx| {
+                let _ = changed.update(cx, |this, cx| {
+                    this.query = text;
+                    if this.query.trim().is_empty() {
+                        this.search_all = false;
+                    }
+                    this.page = 0;
+                    this.load_visible(cx);
+                    cx.notify();
+                });
+            });
+            let keys = weak.clone();
+            input.on_key(move |key, window, cx| key == ui::InputKey::Escape && keys.update(cx, |this, cx| this.clear_search(window, cx)).is_ok());
+            input
         });
+        let goto = cx.new(|cx| {
+            let changed = weak.clone();
+            let mut input = ui::TextInput::new("Go to folder…", "", window, cx, move |text, _, cx| {
+                let _ = changed.update(cx, |this, cx| {
+                    this.goto_query = text;
+                    this.goto_selected = 0;
+                    cx.notify();
+                });
+            });
+            let keys = weak.clone();
+            input.on_key(move |key, window, cx| keys.update(cx, |this, cx| this.goto_key(key, window, cx)).unwrap_or(false));
+            input
+        });
+        let text = |key: &str| state.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
         let mut pane = BooksPane {
             vault,
             books: Vec::new(),
+            shelf: Shelf::build(&[]),
             positions: HashMap::new(),
             positions_seen: store::positions_revision(),
             details: HashMap::new(),
             loading: Vec::new(),
+            reads: HashMap::new(),
             search,
             query: String::new(),
-            order_title: state.get("booksOrder").and_then(Value::as_str) == Some("title"),
+            search_all: false,
+            goto,
+            goto_query: String::new(),
+            goto_selected: 0,
+            view: View::parse(&text("booksView")),
+            open: state.get("booksOpen").and_then(Value::as_array).map(|paths| paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            order: match text("booksOrder").as_str() {
+                "title" => Order::Title,
+                "added" => Order::Added,
+                _ => Order::Recent,
+            },
+            list: text("booksLayout") == "list",
+            nested: state.get("booksNested").and_then(Value::as_bool).unwrap_or(false),
+            rail: state.get("booksRail").and_then(Value::as_bool).unwrap_or(true),
+            rail_over: false,
             page: 0,
-            width: std::rc::Rc::new(std::cell::Cell::new(px(800.))),
-            _tasks: Vec::new(),
-            reads: HashMap::new(),
-            _subscriptions: vec![subscription],
+            width: Rc::new(Cell::new(px(800.))),
+            row_bounds: Rc::new(RefCell::new(HashMap::new())),
+            _subscriptions: Vec::new(),
         };
         pane.refresh(cx);
         // Books come and go with the vault (the index's events); positions
@@ -147,46 +291,188 @@ impl BooksPane {
                 if same && positions == this.positions {
                     return;
                 }
-                this.books = books.into_iter().map(|(path, modified)| Book { name: epub::names::book_name(&path), path, modified }).collect();
+                if !same {
+                    let paths: Vec<String> = books.iter().map(|(path, _)| path.clone()).collect();
+                    this.shelf = Shelf::build(&paths);
+                    this.books = books.into_iter().map(|(path, modified)| Book { name: epub::names::book_name(&path), path, modified }).collect();
+                    if let View::Folder(path) = &this.view
+                        && this.shelf.find(path).is_none_or(|f| f == 0)
+                    {
+                        this.view = View::Home;
+                    }
+                }
                 this.positions = positions;
-                this.load_page(cx);
+                this.load_visible(cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// The books matching the filter, in the chosen order.
-    fn filtered(&self) -> Vec<&Book> {
-        let needle = self.query.trim().to_lowercase();
-        let mut books: Vec<&Book> = self.books.iter().filter(|book| book.path.to_lowercase().contains(&needle)).collect();
-        let by_title = |a: &&Book, b: &&Book| natural(&a.name.title, &b.name.title);
-        if self.order_title {
-            books.sort_by(by_title);
-        } else {
-            let updated = |book: &Book| self.positions.get(&book.path).map_or(-1., |p| p.updated);
-            books.sort_by(|a, b| updated(b).total_cmp(&updated(a)).then_with(|| by_title(a, b)));
+    fn title(&self, book: usize) -> String {
+        let b = &self.books[book];
+        self.details.get(&b.path).map(|d| d.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| b.name.title.clone())
+    }
+
+    fn author(&self, book: usize) -> String {
+        let b = &self.books[book];
+        self.details.get(&b.path).map(|d| d.author.clone()).filter(|a| !a.is_empty()).unwrap_or_else(|| b.name.author.clone())
+    }
+
+    fn position(&self, book: usize) -> Option<&SavedPosition> {
+        self.positions.get(&self.books[book].path)
+    }
+
+    fn in_progress(&self, book: usize) -> bool {
+        self.position(book).is_some_and(|p| p.fraction > 0. && p.fraction < 0.99)
+    }
+
+    /// Books in the chosen order; a series by volume.
+    fn sorted(&self, mut books: Vec<usize>, series: bool) -> Vec<usize> {
+        if series {
+            books.sort_by_key(|&b| self.shelf.volume[b]);
+            return books;
+        }
+        let by_title = |a: &usize, b: &usize| natural(&self.books[*a].name.title, &self.books[*b].name.title);
+        let updated = |b: usize| self.position(b).map_or(-1., |p| p.updated);
+        match self.order {
+            Order::Title => books.sort_by(by_title),
+            Order::Recent => books.sort_by(|a, b| updated(*b).total_cmp(&updated(*a)).then_with(|| by_title(a, b))),
+            Order::Added => books.sort_by(|a, b| self.books[*b].modified.cmp(&self.books[*a].modified).then_with(|| by_title(a, b))),
         }
         books
     }
 
-    fn reading(&self) -> Vec<&Book> {
-        if !self.query.is_empty() {
-            return Vec::new();
-        }
-        let mut list: Vec<&Book> = self.books.iter().filter(|book| self.positions.get(&book.path).is_some_and(|p| p.fraction > 0. && p.fraction < 0.99)).collect();
-        list.sort_by(|a, b| self.positions[&b.path].updated.total_cmp(&self.positions[&a.path].updated));
-        list.truncate(CONTINUE_COUNT);
+    /// Books being read, most recent first.
+    fn reading(&self) -> Vec<usize> {
+        let mut list: Vec<usize> = (0..self.books.len()).filter(|&b| self.in_progress(b)).collect();
+        list.sort_by(|&a, &b| self.position(b).map_or(0., |p| p.updated).total_cmp(&self.position(a).map_or(0., |p| p.updated)));
         list
     }
 
-    /// Loads covers and metadata for what the page shows, two at a time.
-    fn load_page(&mut self, cx: &mut Context<Self>) {
-        let mut wanted: Vec<(String, SystemTime)> = self.reading().iter().map(|b| (b.path.clone(), b.modified)).collect();
-        let page = self.page;
-        wanted.extend(self.filtered().iter().skip(page * PAGE_SIZE).take(PAGE_SIZE).map(|b| (b.path.clone(), b.modified)));
-        for (path, modified) in wanted {
-            if self.details.contains_key(&path) || self.loading.contains(&path) {
+    fn by_date(&self) -> Vec<usize> {
+        let mut books: Vec<usize> = (0..self.books.len()).collect();
+        books.sort_by(|a, b| self.books[*b].modified.cmp(&self.books[*a].modified).then_with(|| natural(&self.books[*a].name.title, &self.books[*b].name.title)));
+        books
+    }
+
+    fn folder(&self) -> Option<usize> {
+        match &self.view {
+            View::Folder(path) => self.shelf.find(path),
+            _ => None,
+        }
+    }
+
+    fn matches(&self, book: usize, terms: &[String]) -> bool {
+        let b = &self.books[book];
+        let details = self.details.get(&b.path);
+        let text = format!("{} {} {} {} {}", b.path, b.name.title, b.name.author, details.map_or("", |d| d.title.as_str()), details.map_or("", |d| d.author.as_str())).to_lowercase();
+        terms.iter().all(|term| text.contains(term))
+    }
+
+    /// The body for the view, or the search's matches.
+    fn body(&self) -> Body {
+        let terms: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        if !terms.is_empty() {
+            let scope: Vec<usize> = match (self.search_all, self.folder()) {
+                (false, Some(folder)) => self.shelf.books_under(folder),
+                _ => (0..self.books.len()).collect(),
+            };
+            let hits = self.sorted(scope.into_iter().filter(|&b| self.matches(b, &terms)).collect(), false);
+            return Body { results: Some(hits.len()), sections: vec![Section { title: None, books: hits, series: false }], ..Body::default() };
+        }
+        match &self.view {
+            View::Reading => Body { reading: self.reading(), ..Body::default() },
+            View::Added => Body { sections: vec![Section { title: None, books: self.by_date(), series: false }], ..Body::default() },
+            View::Home => {
+                let root = &self.shelf.folders[0];
+                let reading: Vec<usize> = self.reading().into_iter().take(HOME_READING).collect();
+                let mut sections = Vec::new();
+                if !root.books.is_empty() {
+                    let title = if !root.children.is_empty() {
+                        Some("Not in a folder".to_owned())
+                    } else {
+                        (!reading.is_empty()).then(|| "All books".to_owned())
+                    };
+                    sections.push(Section { title, books: self.sorted(root.books.clone(), root.series), series: root.series });
+                }
+                if !root.children.is_empty() {
+                    sections.push(Section { title: Some("Recently added".into()), books: self.by_date().into_iter().take(HOME_RECENT).collect(), series: false });
+                }
+                Body { reading, stacks: root.children.clone(), sections, results: None }
+            }
+            View::Folder(_) => {
+                let f = self.folder().unwrap_or(0);
+                let folder = &self.shelf.folders[f];
+                if self.nested && !folder.children.is_empty() {
+                    let depth = folder.depth;
+                    let sections = self
+                        .shelf
+                        .folders_under(f)
+                        .into_iter()
+                        .filter(|&g| !self.shelf.folders[g].books.is_empty())
+                        .map(|g| {
+                            let inner = &self.shelf.folders[g];
+                            // The folder's own books, then each folder inside by its path from here.
+                            let title = if g == f { inner.name.clone() } else { self.shelf.trail(g).iter().skip(depth + 1).map(|&t| self.shelf.folders[t].name.clone()).collect::<Vec<_>>().join(" › ") };
+                            Section { title: Some(title), books: self.sorted(inner.books.clone(), inner.series), series: inner.series }
+                        })
+                        .collect();
+                    Body { sections, ..Body::default() }
+                } else {
+                    let sections = if folder.books.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Section {
+                            title: (!folder.children.is_empty()).then(|| format!("Books in {}", folder.name)),
+                            books: self.sorted(folder.books.clone(), folder.series),
+                            series: folder.series,
+                        }]
+                    };
+                    Body { stacks: folder.children.clone(), sections, ..Body::default() }
+                }
+            }
+        }
+    }
+
+    /// The body's sections cut to the page shown, and the page count.
+    fn paged(&self, sections: Vec<Section>) -> (Vec<Section>, usize, usize) {
+        let total: usize = sections.iter().map(|s| s.books.len()).sum();
+        let pages = total.div_ceil(PAGE_SIZE).max(1);
+        let page = self.page.min(pages - 1);
+        let (start, end) = (page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+        let mut at = 0;
+        let mut out = Vec::new();
+        for section in sections {
+            let len = section.books.len();
+            let (from, to) = (start.max(at), end.min(at + len));
+            if from < to {
+                out.push(Section { books: section.books[from - at..to - at].to_vec(), ..section });
+            }
+            at += len;
+        }
+        (out, page, pages)
+    }
+
+    /// The books a folder's stack shows.
+    fn stack_books(&self, folder: usize) -> Vec<usize> {
+        let f = &self.shelf.folders[folder];
+        let books = if f.series { self.sorted(f.books.clone(), true) } else { self.shelf.books_under(folder) };
+        books.into_iter().take(3).collect()
+    }
+
+    /// Loads covers and metadata for what is shown, two at a time.
+    fn load_visible(&mut self, cx: &mut Context<Self>) {
+        let body = self.body();
+        let mut wanted: Vec<usize> = body.reading.clone();
+        for &stack in &body.stacks {
+            wanted.extend(self.stack_books(stack));
+        }
+        let (sections, _, _) = self.paged(body.sections);
+        wanted.extend(sections.iter().flat_map(|s| s.books.iter().copied()));
+        for book in wanted {
+            let (path, modified) = (self.books[book].path.clone(), self.books[book].modified);
+            if self.details.contains_key(&path) || self.loading.contains(&path) || self.reads.contains_key(&path) {
                 continue;
             }
             let key = (self.vault.clone(), path.clone(), modified);
@@ -237,63 +523,246 @@ impl BooksPane {
         }
     }
 
-    fn set_order(&mut self, title: bool, cx: &mut Context<Self>) {
-        self.order_title = title;
-        self.page = 0;
+    /// Saves the pane's state.
+    fn save(&self, cx: &mut Context<Self>) {
         let mut patch = Map::new();
-        patch.insert("booksOrder".into(), Value::String(if title { "title" } else { "recent" }.into()));
+        patch.insert("booksView".into(), Value::String(self.view.key()));
+        patch.insert("booksOpen".into(), Value::Array(self.open.iter().cloned().map(Value::String).collect()));
+        patch.insert(
+            "booksOrder".into(),
+            Value::String(
+                match self.order {
+                    Order::Recent => "recent",
+                    Order::Title => "title",
+                    Order::Added => "added",
+                }
+                .into(),
+            ),
+        );
+        patch.insert("booksLayout".into(), Value::String(if self.list { "list" } else { "grid" }.into()));
+        patch.insert("booksNested".into(), Value::Bool(self.nested));
+        patch.insert("booksRail".into(), Value::Bool(self.rail));
         cx.emit(BooksPaneEvent::Patch(patch));
-        self.load_page(cx);
+    }
+
+    /// Shows a view; a folder unfolds down to itself in the sidebar.
+    pub fn go(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        let view = match view {
+            View::Folder(path) if self.shelf.find(&path).is_none_or(|f| f == 0) => View::Home,
+            view => view,
+        };
+        if let View::Folder(path) = &view
+            && let Some(folder) = self.shelf.find(path)
+        {
+            for f in self.shelf.trail(folder).into_iter().skip(1) {
+                if !self.shelf.folders[f].children.is_empty() {
+                    self.open.insert(self.shelf.folders[f].path.clone());
+                }
+            }
+        }
+        self.view = view;
+        self.page = 0;
+        self.rail_over = false;
+        if !self.query.is_empty() {
+            self.clear_search(window, cx);
+        }
+        self.save(cx);
+        self.load_visible(cx);
         cx.notify();
     }
 
-    /// Book cards for tests: (path, title shown, status label).
-    pub fn cards(&self) -> Vec<(String, String, String)> {
-        self.filtered()
-            .iter()
-            .map(|book| {
-                let details = self.details.get(&book.path);
-                let title = details.map(|d| d.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| book.name.title.clone());
-                (book.path.clone(), title, status_label(self.positions.get(&book.path)))
+    /// A sidebar folder clicked: open it, or fold and unfold it when open.
+    fn choose_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let has_children = self.shelf.find(&path).is_some_and(|f| !self.shelf.folders[f].children.is_empty());
+        if self.view == View::Folder(path.clone()) && self.query.is_empty() && has_children {
+            if !self.open.remove(&path) {
+                self.open.insert(path);
+            }
+            self.save(cx);
+            cx.notify();
+        } else {
+            self.go(View::Folder(path), window, cx);
+        }
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.clear();
+        self.search_all = false;
+        self.page = 0;
+        self.search.update(cx, |input, cx| input.set_text("", window, cx));
+        self.load_visible(cx);
+        cx.notify();
+    }
+
+    /// Folders matching "Go to folder": names starting with the text, then
+    /// containing it, then paths containing every word.
+    fn goto_hits(&self) -> Vec<usize> {
+        let needle = self.goto_query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let terms: Vec<&str> = needle.split_whitespace().collect();
+        let mut hits: Vec<(u8, usize)> = (1..self.shelf.folders.len())
+            .filter_map(|f| {
+                let folder = &self.shelf.folders[f];
+                let name = folder.name.to_lowercase();
+                let full = format!("{} {}", self.shelf.location(f), folder.path).to_lowercase();
+                let score = if name.starts_with(&needle) {
+                    0
+                } else if name.contains(&needle) {
+                    1
+                } else if terms.iter().all(|t| full.contains(t)) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((score, f))
             })
-            .collect()
+            .collect();
+        hits.sort();
+        hits.into_iter().map(|(_, f)| f).take(50).collect()
     }
 
+    fn goto_key(&mut self, key: ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let hits = self.goto_hits();
+        match key {
+            ui::InputKey::Down if !hits.is_empty() => self.goto_selected = (self.goto_selected + 1).min(hits.len() - 1),
+            ui::InputKey::Up if !hits.is_empty() => self.goto_selected = self.goto_selected.saturating_sub(1),
+            ui::InputKey::Enter { .. } => {
+                let Some(&folder) = hits.get(self.goto_selected) else { return true };
+                let path = self.shelf.folders[folder].path.clone();
+                self.clear_goto(window, cx);
+                self.go(View::Folder(path), window, cx);
+            }
+            ui::InputKey::Escape if !self.goto_query.is_empty() => self.clear_goto(window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    fn clear_goto(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.goto_query.clear();
+        self.goto_selected = 0;
+        self.goto.update(cx, |input, cx| input.set_text("", window, cx));
+    }
+
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
+        self.page = 0;
+        self.save(cx);
+        self.load_visible(cx);
+        cx.notify();
+    }
+
+    /// The sidebar's button.
+    pub fn toggle_rail(&mut self, cx: &mut Context<Self>) {
+        if f32::from(self.width.get()) <= NARROW {
+            self.rail_over = !self.rail_over;
+        } else {
+            self.rail = !self.rail;
+            self.save(cx);
+        }
+        cx.notify();
+    }
+
+    fn turn_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.page = (self.page as isize + delta).max(0) as usize;
+        self.load_visible(cx);
+        cx.notify();
+    }
+
+    /// Book cards shown, for tests: (path, title shown, status label).
+    pub fn cards(&self) -> Vec<(String, String, String)> {
+        let (sections, _, _) = self.paged(self.body().sections);
+        sections.iter().flat_map(|s| s.books.iter()).map(|&b| (self.books[b].path.clone(), self.title(b), status_label(self.position(b)))).collect()
+    }
+
+    /// Home's Continue reading, for tests.
     pub fn continue_reading(&self) -> Vec<String> {
-        self.reading().iter().map(|book| book.path.clone()).collect()
+        self.reading().into_iter().take(HOME_READING).map(|b| self.books[b].path.clone()).collect()
     }
-}
 
-/// `localeCompare(…, { sensitivity: 'base', numeric: true })`, near enough:
-/// case-insensitive, numbers by value.
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let key = |s: &str| {
-        let mut parts: Vec<(u8, String, u64)> = Vec::new();
-        let mut digits = String::new();
-        let mut text = String::new();
-        for c in s.to_lowercase().chars() {
-            if c.is_ascii_digit() {
-                if !text.is_empty() {
-                    parts.push((1, std::mem::take(&mut text), 0));
-                }
-                digits.push(c);
-            } else {
-                if !digits.is_empty() {
-                    parts.push((0, String::new(), digits.parse().unwrap_or(0)));
-                    digits.clear();
-                }
-                text.push(c);
+    /// Every folder below the root, depth first, for tests: (path, name,
+    /// books inside, series).
+    pub fn folders(&self) -> Vec<(String, String, usize, bool)> {
+        self.shelf.folders_under(0).into_iter().skip(1).map(|f| &self.shelf.folders[f]).map(|f| (f.path.clone(), f.name.clone(), f.total, f.series)).collect()
+    }
+
+    /// The sidebar's folder rows, as shown, for tests.
+    pub fn tree_rows(&self) -> Vec<String> {
+        let mut rows = Vec::new();
+        self.visit_tree(0, &mut |f| rows.push(self.shelf.folders[f].path.clone()));
+        rows
+    }
+
+    /// The folders shown as stacks, for tests.
+    pub fn stacks(&self) -> Vec<String> {
+        self.body().stacks.iter().map(|&f| self.shelf.folders[f].path.clone()).collect()
+    }
+
+    /// The body's section titles and their books, for tests.
+    pub fn sections(&self) -> Vec<(String, Vec<String>)> {
+        self.body().sections.iter().map(|s| (s.title.clone().unwrap_or_default(), s.books.iter().map(|&b| self.books[b].path.clone()).collect())).collect()
+    }
+
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+
+    /// Whether the sidebar is shown over a narrow pane, for tests.
+    pub fn rail_over(&self) -> bool {
+        self.rail_over
+    }
+
+    /// Whether the last frame drew the sidebar's folders, for tests.
+    pub fn rail_drawn(&self) -> bool {
+        !self.row_bounds.borrow().is_empty()
+    }
+
+    /// Where a sidebar folder row was drawn, for tests.
+    pub fn row_bounds(&self, path: &str) -> Option<Bounds<Pixels>> {
+        self.row_bounds.borrow().get(path).copied()
+    }
+
+    pub fn set_nested(&mut self, nested: bool, cx: &mut Context<Self>) {
+        self.nested = nested;
+        self.page = 0;
+        self.save(cx);
+        self.load_visible(cx);
+        cx.notify();
+    }
+
+    pub fn type_search(&mut self, text: &str, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |input, cx| input.set_text(text, window, cx));
+        self.query = text.to_owned();
+        self.search_all = all;
+        self.load_visible(cx);
+        cx.notify();
+    }
+
+    /// Types into "Go to folder" and presses keys, for tests; returns the
+    /// matching folders' paths.
+    pub fn type_goto(&mut self, text: &str, keys: &[ui::InputKey], window: &mut Window, cx: &mut Context<Self>) -> Vec<String> {
+        self.goto.update(cx, |input, cx| input.set_text(text, window, cx));
+        self.goto_query = text.to_owned();
+        self.goto_selected = 0;
+        let hits = self.goto_hits().iter().map(|&f| self.shelf.folders[f].path.clone()).collect();
+        for key in keys {
+            self.goto_key(*key, window, cx);
+        }
+        hits
+    }
+
+    /// Folders shown in the sidebar's tree, depth first.
+    fn visit_tree(&self, folder: usize, visit: &mut impl FnMut(usize)) {
+        for &child in &self.shelf.folders[folder].children {
+            visit(child);
+            if self.open.contains(&self.shelf.folders[child].path) {
+                self.visit_tree(child, visit);
             }
         }
-        if !digits.is_empty() {
-            parts.push((0, String::new(), digits.parse().unwrap_or(0)));
-        }
-        if !text.is_empty() {
-            parts.push((1, text, 0));
-        }
-        parts
-    };
-    key(a).cmp(&key(b))
+    }
 }
 
 fn percent(position: Option<&SavedPosition>) -> i64 {
@@ -321,245 +790,515 @@ fn cover_color(path: &str) -> note_model::palette::Color {
     }
 }
 
+impl BooksPane {
+    /// A cover, or the book-shaped fallback, filling its box.
+    fn cover(&self, book: usize, size: CoverSize) -> AnyElement {
+        let path = &self.books[book].path;
+        if let Some(image) = self.details.get(path).and_then(|d| d.cover.clone()) {
+            return div().size_full().flex().items_end().justify_center().child(img(ImageSource::Render(image)).max_w_full().max_h_full().rounded(px(3.)).shadow_md()).into_any_element();
+        }
+        let color = cover_color(path);
+        let dark = super::colors::mix_oklab(color, 0.45, note_model::palette::Color { r: 0., g: 0., b: 0., a: 1. });
+        let fallback = div().size_full().rounded(px(3.)).shadow_md().bg(linear_gradient(155., linear_color_stop(hsla(color), 0.), linear_color_stop(hsla(dark), 1.))).overflow_hidden();
+        let (title, author) = (self.title(book), self.author(book));
+        match size {
+            CoverSize::Tiny => fallback.into_any_element(),
+            CoverSize::Small => fallback
+                .flex()
+                .flex_col()
+                .pt(px(8.))
+                .px(px(7.))
+                .text_color(gpui_kit::white())
+                .child(div().font_family("Georgia").font_weight(FontWeight::SEMIBOLD).text_size(px(10.)).line_height(relative(1.25)).line_clamp(4).child(title))
+                .into_any_element(),
+            CoverSize::Card => fallback
+                .flex()
+                .flex_col()
+                .justify_between()
+                .gap(px(16.))
+                .pt(px(22.))
+                .pb(px(20.))
+                .pl(px(22.))
+                .pr(px(16.))
+                .text_color(gpui_kit::white())
+                .child(div().font_family("Georgia").font_weight(FontWeight::SEMIBOLD).text_size(px(18.)).line_height(relative(1.25)).line_clamp(6).child(title))
+                .when(!author.is_empty(), |this| this.child(div().text_size(px(12.5)).line_height(relative(1.4)).opacity(0.88).line_clamp(3).child(author)))
+                .into_any_element(),
+        }
+    }
+
+    fn meter(&self, fraction: f32) -> ui::Progress {
+        ui::Progress::new(fraction.max(0.03)).height(px(3.))
+    }
+
+    fn rail(&self, reading: &HashSet<usize>, overlay: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let c = *ui::colors(cx);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let library = |id: &'static str, label: &'static str, icon: &'static str, count: Option<usize>, view: View, cx: &mut Context<Self>| {
+            let selected = self.view == view && self.query.is_empty();
+            ui::ListItem::new(id, label)
+                .icon(icon)
+                .selected(selected)
+                .when_some(count, |item, n| item.trailing(n.to_string()))
+                .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx)))
+                .into_any_element()
+        };
+        if !self.goto_query.trim().is_empty() {
+            let hits = self.goto_hits();
+            if hits.is_empty() {
+                rows.push(div().px_3().py_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child("No folders match").into_any_element());
+            }
+            for (index, &f) in hits.iter().enumerate() {
+                let folder = &self.shelf.folders[f];
+                let parent = folder.parent.map(|p| self.shelf.location(p)).unwrap_or_default();
+                let path = folder.path.clone();
+                rows.push(
+                    ui::ListItem::new(("books-goto", index), folder.name.clone())
+                        .icon(if folder.series { "library" } else { "folder" })
+                        .when(!parent.is_empty(), |item| item.detail(parent))
+                        .trailing(folder.total.to_string())
+                        .force_state((index == self.goto_selected).then_some(ui::Interaction::Hover))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.clear_goto(window, cx);
+                            this.go(View::Folder(path.clone()), window, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
+        } else {
+            rows.push(ui::SectionHeader::new("Library").overline().px_2().pt_2().pb_1().into_any_element());
+            rows.push(library("books-home", "Home", "house", Some(self.books.len()), View::Home, cx));
+            rows.push(library("books-reading", "Continue reading", "book-open", Some(reading.len()), View::Reading, cx));
+            rows.push(library("books-added", "Recently added", "clock", None, View::Added, cx));
+            if !self.shelf.folders[0].children.is_empty() {
+                let root = &self.shelf.folders[0].path;
+                let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
+                rows.push(ui::SectionHeader::new("Folders").overline().action(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(label)).px_2().pt_4().pb_1().into_any_element());
+                let mut folders = Vec::new();
+                self.visit_tree(0, &mut |f| folders.push(f));
+                for f in folders {
+                    rows.push(self.tree_row(f, reading, cx));
+                }
+            }
+        }
+        div()
+            .id("books-rail")
+            .w(px(RAIL_WIDTH))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(c.surface_sunken)
+            .border_r_1()
+            .border_color(c.border)
+            .when(overlay, |this| this.absolute().top_0().left_0().bottom_0().shadow_lg())
+            .child(div().p_2().child(ui::TextField::input(&self.goto).leading_icon("search").cleanable()))
+            .child(div().id("books-tree").flex_1().min_h_0().overflow_y_scroll().px_1p5().pb_3().flex().flex_col().children(rows))
+    }
+
+    fn tree_row(&self, f: usize, reading: &HashSet<usize>, cx: &mut Context<Self>) -> AnyElement {
+        let c = *ui::colors(cx);
+        let folder = &self.shelf.folders[f];
+        let open = self.open.contains(&folder.path);
+        let has_children = !folder.children.is_empty();
+        let being_read = self.shelf.books_under(f).iter().any(|b| reading.contains(b));
+        let icon = if folder.series {
+            "library"
+        } else if open && has_children {
+            "folder-open"
+        } else {
+            "folder"
+        };
+        let path = folder.path.clone();
+        let bounds = self.row_bounds.clone();
+        let key = folder.path.clone();
+        div()
+            .relative()
+            .child(canvas(move |b, _, _| bounds.borrow_mut().insert(key, b), |_, _, _, _| {}).absolute().size_full())
+            .child(
+                ui::ListItem::new(("books-tree-row", f), folder.name.clone())
+                    .tree(has_children.then_some(open))
+                    .indent(folder.depth.saturating_sub(1))
+                    .icon(icon)
+                    .selected(self.view == View::Folder(folder.path.clone()) && self.query.is_empty())
+                    .when(being_read, |item| item.trailing(div().size(px(6.)).rounded_full().bg(c.accent)))
+                    .trailing(folder.total.to_string())
+                    .on_click(cx.listener(move |this, _, window, cx| this.choose_folder(path.clone(), window, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn header(&self, body: &Body, narrow: bool, rail_button: bool, cx: &mut Context<Self>) -> Div {
+        let c = *ui::colors(cx);
+        let folder = self.folder();
+        let reading = self.reading().len();
+        let (title, meta) = match (&self.view, folder) {
+            (View::Folder(_), Some(f)) => {
+                let folder = &self.shelf.folders[f];
+                let mut meta = format!("{} {}", folder.total, if folder.total == 1 { "book" } else { "books" });
+                if !folder.children.is_empty() {
+                    meta.push_str(&format!(" · {} {}", folder.children.len(), if folder.children.len() == 1 { "folder" } else { "folders" }));
+                }
+                if folder.series {
+                    meta.push_str(" · series");
+                }
+                (folder.name.clone(), meta)
+            }
+            (View::Reading, _) => ("Continue reading".to_owned(), format!("{reading} {}", if reading == 1 { "book" } else { "books" })),
+            (View::Added, _) => ("Recently added".to_owned(), format!("{} books, newest first", self.books.len())),
+            _ => ("Books".to_owned(), self.books.len().to_string()),
+        };
+        let crumbs = folder.map(|f| {
+            let trail = self.shelf.trail(f);
+            let last = trail.len() - 1;
+            div().flex().flex_wrap().items_center().gap(px(2.)).ml(px(-6.)).children(trail.into_iter().enumerate().map(|(i, t)| {
+                let name = if i == 0 { "Books".to_owned() } else { self.shelf.folders[t].name.clone() };
+                if i == last {
+                    return div().px(px(6.)).text_style(ui::Type::Small).text_color(c.foreground).child(name).into_any_element();
+                }
+                let view = if i == 0 { View::Home } else { View::Folder(self.shelf.folders[t].path.clone()) };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(ui::Button::new(("books-crumb", i)).label(name).ghost().xsmall().text_color(c.muted_foreground).on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))))
+                    .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("›"))
+                    .into_any_element()
+            }))
+        });
+        let controls = !matches!(self.view, View::Reading) && body.results.is_none();
+        let nested = folder.is_some_and(|f| !self.shelf.folders[f].children.is_empty());
+        let order = match self.order {
+            Order::Recent => 0,
+            Order::Title => 1,
+            Order::Added => 2,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pt(px(if narrow { 16. } else { 20. }))
+            .px(px(if narrow { 20. } else { 28. }))
+            .pb(px(14.))
+            .border_b_1()
+            .border_color(c.border)
+            .children(crumbs)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(12.))
+                    .gap_y(px(10.))
+                    .when(rail_button, |this| {
+                        this.child(ui::Button::new("books-rail-toggle").icon("panel-left").quiet().small().tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" }).on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))))
+                    })
+                    .child(div().flex().items_baseline().gap(px(10.)).min_w_0().child(div().text_style(ui::Type::Heading).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)))
+                    .child(div().flex_1())
+                    .child(ui::TextField::input(&self.search).leading_icon("search").cleanable().w(px(240.)).when(narrow, |this| this.w_full())),
+            )
+            .when(controls, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(ui::Segmented::new("books-order").segments(["Recent", "Title", "Added"]).selected(order).small().on_change(cx.listener(|this, index: &usize, _, cx| {
+                            let order = match index {
+                                1 => Order::Title,
+                                2 => Order::Added,
+                                _ => Order::Recent,
+                            };
+                            this.set_order(order, cx);
+                        })))
+                        .child(ui::Segmented::new("books-layout").segment(ui::Segment::icon_only("layout-grid", "Grid")).segment(ui::Segment::icon_only("list", "List")).selected(usize::from(self.list)).small().on_change(cx.listener(|this, index: &usize, _, cx| {
+                            this.list = *index == 1;
+                            this.save(cx);
+                            cx.notify();
+                        })))
+                        .when(nested, |this| this.child(ui::Switch::new("books-nested").label("Show books in subfolders").checked(self.nested).on_change(cx.listener(|this, on: &bool, _, cx| this.set_nested(*on, cx))))),
+                )
+            })
+    }
+
+    fn stack(&self, f: usize, width: f32, reading: &HashSet<usize>, cx: &mut Context<Self>) -> AnyElement {
+        let c = *ui::colors(cx);
+        let folder = &self.shelf.folders[f];
+        let books = self.stack_books(f);
+        let count = books.len();
+        let being_read = self.shelf.books_under(f).iter().filter(|b| reading.contains(b)).count();
+        let mut detail = format!("{} {}", folder.total, if folder.total == 1 { "book" } else { "books" });
+        if !folder.children.is_empty() {
+            detail.push_str(&format!(" · {} {}", folder.children.len(), if folder.children.len() == 1 { "folder" } else { "folders" }));
+        }
+        let path = folder.path.clone();
+        div()
+            .id(("books-stack", f))
+            .w(px(width))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .p(px(12.))
+            .rounded(px(10.))
+            .bg(c.surface_sunken)
+            .border_1()
+            .border_color(c.border)
+            .hover(|s| s.bg(c.list_hover))
+            .cursor_pointer()
+            .child(div().relative().w(px(70.)).h(px(64.)).flex_none().children(books.iter().rev().enumerate().map(|(i, &b)| {
+                let depth = count - 1 - i;
+                div().absolute().bottom_0().left(px(depth as f32 * 14.)).w(px(42.)).h(px(63. - depth as f32 * 5.)).opacity(1. - depth as f32 * 0.22).child(self.cover(b, CoverSize::Tiny))
+            })))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .min_w_0()
+                    .when(folder.series, |this| this.child(div().flex().child(ui::Badge::new("Series").outline())))
+                    .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).line_clamp(2).child(folder.name.clone()))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail))
+                    .when(being_read > 0, |this| this.child(div().text_style(ui::Type::Small).text_color(c.accent).child(format!("{being_read} being read")))),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
+            .into_any_element()
+    }
+
+    fn continue_card(&self, book: usize, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let c = *ui::colors(cx);
+        let path = self.books[book].path.clone();
+        let position = self.position(book).cloned();
+        let p = percent(position.as_ref());
+        let author = self.author(book);
+        div()
+            .id(SharedString::from(format!("continue-{path}")))
+            .w(px(width))
+            .flex()
+            .items_end()
+            .gap(px(14.))
+            .p(px(14.))
+            .pr(px(16.))
+            .rounded(px(10.))
+            .bg(c.surface_sunken)
+            .border_1()
+            .border_color(c.border)
+            .hover(|s| s.bg(c.list_hover))
+            .cursor_pointer()
+            .child(div().w(px(64.)).h(px(96.)).flex_none().child(self.cover(book, CoverSize::Small)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .pb(px(2.))
+                    .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).line_clamp(2).child(self.title(book)))
+                    .when(!author.is_empty(), |this| this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author)))
+                    .when_some(position.as_ref().map(|p| p.chapter.clone()).filter(|c| !c.is_empty()), |this, chapter| this.child(div().text_style(ui::Type::Small).italic().text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(chapter)))
+                    .child(div().mt(px(8.)).flex().items_center().gap(px(8.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(div().flex_1().max_w(px(160.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
+            )
+            .on_click(open_listener(path, cx))
+            .into_any_element()
+    }
+
+    fn card(&self, book: usize, width: f32, series: bool, cx: &mut Context<Self>) -> AnyElement {
+        let c = *ui::colors(cx);
+        let path = self.books[book].path.clone();
+        let (title, author) = (self.title(book), self.author(book));
+        let position = self.position(book).cloned();
+        let p = percent(position.as_ref());
+        let number = series.then(|| self.shelf.volume[book]).flatten();
+        let tip = format!("{title}{}\n{path}", if author.is_empty() { String::new() } else { format!("\n{author}") });
+        div()
+            .w(px(width))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .id(SharedString::from(format!("book-{path}")))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| ui::Tip::new(tip.clone()).build(window, cx))
+                    .child(div().relative().w_full().h(px(width * 1.5)).child(self.cover(book, CoverSize::Card)).when_some(number, |this, n| this.child(div().absolute().top(px(6.)).left(px(6.)).child(ui::Badge::count(n.to_string()).tone(ui::Tone::Neutral).solid()))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(div().text_style(ui::Type::Body).text_color(c.foreground).line_clamp(2).child(title))
+                            .when(!author.is_empty(), |this| this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author))),
+                    )
+                    .on_click(open_listener(path, cx)),
+            )
+            .map(|this| match position {
+                Some(_) if p >= 99 => this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Finished")),
+                Some(_) if p > 0 => this.child(div().flex().items_center().gap(px(8.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(div().w(px(44.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
+                _ => this,
+            })
+            .into_any_element()
+    }
+
+    fn row(&self, book: usize, located: bool, series: bool, cx: &mut Context<Self>) -> AnyElement {
+        let path = self.books[book].path.clone();
+        let author = self.author(book);
+        let position = self.position(book);
+        let status = match status_label(position).as_str() {
+            "New" => String::new(),
+            label => label.to_owned(),
+        };
+        let place = if located {
+            Some(self.shelf.location(self.shelf.folder_of[book])).filter(|l| !l.is_empty())
+        } else {
+            series.then(|| self.shelf.volume[book].map(|n| format!("Volume {n}"))).flatten()
+        };
+        ui::ListItem::new(SharedString::from(format!("book-row-{path}")), self.title(book))
+            .prefix(div().w(px(20.)).h(px(30.)).flex_none().child(self.cover(book, CoverSize::Tiny)))
+            .when(!author.is_empty(), |item| item.detail(author))
+            .when_some(place, |item, place| item.trailing(place))
+            .when(!status.is_empty(), |item| item.trailing(status))
+            .large()
+            .on_click(open_listener(path, cx))
+            .into_any_element()
+    }
+}
+
 impl Render for BooksPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.positions_seen != store::positions_revision() {
             self.positions_seen = store::positions_revision();
             self.refresh(cx);
         }
-        let k = crate::appearance::colors(cx).clone();
-        let (text, muted, surface, border, accent_soft, hover) = (k[Var::Text], k[Var::Muted], k[Var::NoteSurface], k[Var::Border], k[Var::AccentSoft], k[Var::Hover]);
+        let c = *ui::colors(cx);
+        self.row_bounds.borrow_mut().clear();
         let width = f32::from(self.width.get());
-        let narrow = width <= 560.;
-        let pad = if narrow { 20. } else { 32. };
-        let total = self.books.len();
-        let filtered: Vec<(String, epub::names::BookName)> = self.filtered().iter().map(|b| (b.path.clone(), b.name.clone())).collect();
-        let pages = filtered.len().div_ceil(PAGE_SIZE).max(1);
-        let page = self.page.min(pages - 1);
-        let reading: Vec<(String, epub::names::BookName)> = if page == 0 { self.reading().iter().map(|b| (b.path.clone(), b.name.clone())).collect() } else { Vec::new() };
-        let shown = |path: &str, name: &epub::names::BookName, this: &Self| {
-            let details = this.details.get(path).cloned().unwrap_or_default();
-            let title = if details.title.is_empty() { name.title.clone() } else { details.title.clone() };
-            let author = if details.author.is_empty() { name.author.clone() } else { details.author.clone() };
-            (title, author, details.cover)
-        };
-        let cover = |path: &str, title: &str, author: &str, image: Option<Arc<RenderImage>>, small: bool| -> AnyElement {
-            match image {
-                Some(image) => div().size_full().flex().items_end().justify_center().child(img(ImageSource::Render(image)).max_w_full().max_h_full().rounded(px(3.)).shadow_md()).into_any_element(),
-                None => {
-                    let color = cover_color(path);
-                    let dark = super::colors::mix_oklab(color, 0.45, note_model::palette::Color { r: 0., g: 0., b: 0., a: 1. });
-                    div()
-                        .size_full()
-                        .rounded(px(3.))
-                        .shadow_md()
-                        .bg(linear_gradient(155., linear_color_stop(hsla(color), 0.), linear_color_stop(hsla(dark), 1.)))
-                        .flex()
-                        .flex_col()
-                        .justify_between()
-                        .gap(px(if small { 4. } else { 16. }))
-                        .pt(px(if small { 8. } else { 22. }))
-                        .pb(px(if small { 8. } else { 20. }))
-                        .pl(px(if small { 9. } else { 22. }))
-                        .pr(px(if small { 6. } else { 16. }))
-                        .text_color(gpui_kit::white())
-                        .overflow_hidden()
-                        .child(div().font_family("Georgia").font_weight(FontWeight::SEMIBOLD).text_size(px(if small { 10. } else { 18. })).line_height(relative(1.25)).line_clamp(if small { 4 } else { 6 }).child(title.to_owned()))
-                        .when(!small && !author.is_empty(), |this| this.child(div().text_size(px(12.5)).line_height(relative(1.4)).opacity(0.88).line_clamp(3).child(author.to_owned())))
-                        .into_any_element()
-                }
-            }
-        };
-        let meter = |p: i64| div().w(px(44.)).h(px(3.)).rounded(px(2.)).bg(hsla(note_model::palette::Color { a: 0.28, ..muted_color(&k) })).overflow_hidden().child(div().h_full().w(relative(p.max(3) as f32 / 100.)).bg(muted));
-        let open = open_listener;
+        let narrow = width <= NARROW;
+        let rail_shown = self.rail && !narrow;
+        let main = width - if rail_shown { RAIL_WIDTH } else { 0. };
+        let pad = if narrow { 20. } else { 28. };
+        let reading: HashSet<usize> = (0..self.books.len()).filter(|&b| self.in_progress(b)).collect();
+        let body = self.body();
+        let header = self.header(&body, narrow, narrow || !self.rail || rail_shown, cx);
+        let Body { reading: continuing, stacks, sections, results } = body;
+        let total: usize = sections.iter().map(|s| s.books.len()).sum();
+        let (sections, page, pages) = self.paged(sections);
+
         // The shelf: `repeat(auto-fill, minmax(min(150px, 100%), 1fr))`.
         let gap_x = if narrow { 18. } else { 28. };
         let min = if narrow { 120. } else { 150. };
-        let inner = (width - 2. * pad).max(min);
+        let inner = (main - 2. * pad).max(min);
         let columns = (((inner + gap_x) / (min + gap_x)).floor() as usize).max(1);
         let card_width = ((inner - gap_x * (columns - 1) as f32) / columns as f32).min(200.);
-        let continue_section = (!reading.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .child(div().mb(px(16.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Continue reading"))
-                .child(div().flex().flex_wrap().gap(px(14.)).children(reading.iter().map(|(path, name)| {
-                    let (title, author, image) = shown(path, name, self);
-                    let position = self.positions.get(path).cloned();
-                    let p = percent(position.as_ref());
-                    div()
-                        .id(SharedString::from(format!("continue-{path}")))
-                        .w(px(((inner - 28.) / 3.).max(250.).min(inner)))
-                        .flex()
-                        .items_end()
-                        .gap(px(14.))
-                        .pt(px(14.))
-                        .pr(px(16.))
-                        .pb(px(14.))
-                        .pl(px(14.))
-                        .rounded(px(10.))
-                        .bg(hsla(super::colors::mix_oklab(text_color(&k), 0.04, surface_color(&k))))
-                        .hover(|s| s.bg(hsla(super::colors::mix_oklab(text_color(&k), 0.07, surface_color(&k)))))
-                        .cursor_pointer()
-                        .child(div().w(px(64.)).h(px(96.)).flex_none().child(cover(path, &title, &author, image, true)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .pb(px(2.))
-                                .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).line_height(relative(1.35)).line_clamp(2).child(title))
-                                .when(!author.is_empty(), |this| this.child(div().text_size(px(12.)).text_color(muted).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author)))
-                                .when_some(position.as_ref().map(|p| p.chapter.clone()).filter(|c| !c.is_empty()), |this, chapter| this.child(div().text_size(px(12.)).italic().text_color(muted).overflow_hidden().text_ellipsis().whitespace_nowrap().child(chapter)))
-                                .child(div().mt(px(8.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(muted).child(meter(p).flex_1().max_w(px(160.))).child(format!("{p}%"))),
-                        )
-                        .on_click(open(path.clone(), cx))
-                })))
-        });
-        let shelf = div().flex().flex_wrap().gap_x(px(gap_x)).gap_y(px(if narrow { 28. } else { 36. })).children(filtered.iter().skip(page * PAGE_SIZE).take(PAGE_SIZE).map(|(path, name)| {
-            let (title, author, image) = shown(path, name, self);
-            let position = self.positions.get(path).cloned();
-            let p = percent(position.as_ref());
-            div()
-                .w(px(card_width))
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("book-{path}")))
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.))
-                        .cursor_pointer()
-                        .tooltip({
-                            let tip = format!("{title}{}\n{path}", if author.is_empty() { String::new() } else { format!("\n{author}") });
-                            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                        })
-                        .child(div().w_full().h(px(card_width * 1.5)).child(cover(path, &title, &author, image, false)))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).line_height(relative(1.4)).line_clamp(2).child(title.clone()))
-                                .when(!author.is_empty(), |this| this.child(div().text_size(px(12.)).text_color(muted).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author.clone()))),
-                        )
-                        .on_click(open(path.clone(), cx)),
-                )
-                .child(match position {
-                    None => div().w_auto().px(px(7.)).rounded_full().bg(accent_soft).text_color(text).text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).child("NEW").into_any_element(),
-                    Some(_) if p >= 99 => div().text_size(px(12.)).text_color(muted).child("Finished").into_any_element(),
-                    Some(_) => div().flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(muted).child(meter(p)).child(format!("{p}%")).into_any_element(),
-                })
-        }));
-        let empty = filtered.is_empty().then(|| {
-            div()
-                .min_h(px(250.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(12.))
-                .text_center()
-                .child(icons::icon("book-open", 32., muted))
-                .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(if self.query.is_empty() { "Your library starts here" } else { "No matching books" }))
-                .child(div().max_w(px(360.)).text_color(muted).line_height(relative(1.6)).child(if self.query.is_empty() { "Add an EPUB file anywhere in your vault. Open it here or from Files to start reading." } else { "Try another title or folder." }))
-        });
-        let order = |label: &'static str, title: bool, cx: &mut Context<Self>| {
-            let checked = self.order_title == title;
-            div()
-                .id(label)
-                .px(px(11.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .text_color(if checked { text } else { muted })
-                .when(checked, |this| this.bg(surface).font_weight(FontWeight::SEMIBOLD).shadow_sm())
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.set_order(title, cx)))
-        };
+        let continue_width = ((inner - 28.) / 3.).max(250.).min(inner);
+        // Folder tiles: `repeat(auto-fill, minmax(250px, 1fr))`, 12 px apart.
+        let stack_columns = (((inner + 12.) / (250. + 12.)).floor() as usize).max(1);
+        let stack_width = ((inner - 12. * (stack_columns - 1) as f32) / stack_columns as f32).min(360.);
+
+        let mut content: Vec<AnyElement> = Vec::new();
+        if let Some(count) = results {
+            let scoped = !self.search_all && self.folder().is_some();
+            let place = if scoped { self.folder().map(|f| format!(" in {}", self.shelf.folders[f].name)).unwrap_or_default() } else { " in all books".to_owned() };
+            content.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).child(format!("{count} {}{place}", if count == 1 { "result" } else { "results" })))
+                    .when(scoped, |this| {
+                        this.child(ui::Button::new("books-search-all").label("Search all books").link().on_click(cx.listener(|this, _, _, cx| {
+                            this.search_all = true;
+                            this.page = 0;
+                            this.load_visible(cx);
+                            cx.notify();
+                        })))
+                    })
+                    .into_any_element(),
+            );
+        }
+        if !continuing.is_empty() {
+            let cards: Vec<AnyElement> = continuing.iter().map(|&b| self.continue_card(b, continue_width, cx)).collect();
+            content.push(div().flex().flex_col().gap(px(14.)).when(self.view == View::Home, |this| this.child(ui::SectionHeader::new("Continue reading"))).child(div().flex().flex_wrap().gap(px(14.)).children(cards)).into_any_element());
+        }
+        if !stacks.is_empty() && page == 0 {
+            let tiles: Vec<AnyElement> = stacks.iter().map(|&f| self.stack(f, stack_width, &reading, cx)).collect();
+            content.push(div().flex().flex_col().gap(px(14.)).child(ui::SectionHeader::new("Folders")).child(div().flex().flex_wrap().gap(px(12.)).children(tiles)).into_any_element());
+        }
+        for section in &sections {
+            let list = self.list || results.is_some();
+            let items: Vec<AnyElement> = if list {
+                section.books.iter().map(|&b| self.row(b, results.is_some() || self.nested, section.series, cx)).collect()
+            } else {
+                section.books.iter().map(|&b| self.card(b, card_width, section.series, cx)).collect()
+            };
+            let books = if list { div().flex().flex_col().gap(px(2.)).children(items) } else { div().flex().flex_wrap().gap_x(px(gap_x)).gap_y(px(if narrow { 28. } else { 36. })).children(items) };
+            content.push(div().flex().flex_col().gap(px(14.)).when_some(section.title.clone(), |this, title| this.child(ui::SectionHeader::new(title))).child(books).into_any_element());
+        }
+        let nothing = continuing.is_empty() && stacks.is_empty() && sections.is_empty();
+        if nothing {
+            let (title, description) = if results.is_some() {
+                ("No matching books", "Try another title, author or folder.")
+            } else if self.books.is_empty() {
+                ("Your library starts here", "Add an EPUB file anywhere in your vault. Open it here or from Files to start reading.")
+            } else if self.view == View::Reading {
+                ("Nothing in progress", "Books you have started and not finished show here.")
+            } else {
+                ("No books here", "This folder has no books.")
+            };
+            content.push(div().min_h(px(250.)).flex().items_center().justify_center().child(ui::EmptyState::new(title).icon("book-open").description(description)).into_any_element());
+        }
+
         let width_cell = self.width.clone();
+        // Beside the shelf when there's room; over it, on request, when not.
+        let rail = (rail_shown || (narrow && self.rail_over)).then(|| self.rail(&reading, narrow, cx));
+        let (beside, over) = if narrow { (None, rail) } else { (rail, None) };
         div()
             .id("books-pane")
+            .relative()
             .size_full()
             .flex()
-            .flex_col()
-            .bg(surface)
-            .text_color(text)
+            .bg(c.surface)
+            .text_color(c.foreground)
             .child(canvas(move |bounds, _, _| width_cell.set(bounds.size.width), |_, _, _, _| {}).absolute().size_full())
+            .children(beside)
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_x(px(20.))
-                    .gap_y(px(12.))
-                    .pt(px(if narrow { 20. } else { 26. }))
-                    .px(px(pad))
-                    .pb(px(if narrow { 12. } else { 14. }))
-                    .child(div().flex().items_baseline().gap(px(10.)).child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child("Books")).when(total > 0, |this| this.child(div().text_size(px(13.)).text_color(muted).child(total.to_string()))))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .when(narrow, |this| this.w_full())
-                            .child(div().w(px(260.)).when(narrow, |this| this.flex_1()).child(Input::new(&self.search).prefix(icons::icon("search", 15., muted)).cleanable(true)))
-                            .child(div().flex().p(px(2.)).gap(px(2.)).rounded(px(8.)).bg(hover).child(order("Recent", false, cx)).child(order("Title", true, cx))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("books-list")
                     .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pt(px(12.))
-                    .px(px(pad))
-                    .pb(px(40.))
+                    .min_w_0()
+                    .h_full()
                     .flex()
                     .flex_col()
-                    .gap(px(36.))
-                    .children(continue_section)
-                    .child(div().flex().flex_col().when(!reading.is_empty(), |this| this.child(div().mb(px(16.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("All books"))).child(shelf).children(empty)),
-            )
-            .when(pages > 1, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .items_center()
-                        .py(px(10.))
-                        .px(px(pad))
-                        .border_t_1()
-                        .border_color(border)
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .child(format!("{} {}", filtered.len(), if filtered.len() == 1 { "book" } else { "books" }))
-                        .child(
+                    .child(header)
+                    .child(div().id("books-list").flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).flex().flex_col().gap(px(32.)).children(content))
+                    .when(pages > 1, |this| {
+                        this.child(
                             div()
                                 .flex()
+                                .justify_between()
                                 .items_center()
-                                .gap(px(10.))
-                                .child(icons::button("books-previous", "chevron-left", icons::DEFAULT, icons::boxes::ICON_BUTTON, muted).disabled(page == 0).on_click(cx.listener(|this, _, _, cx| {
-                                    this.page = this.page.saturating_sub(1);
-                                    this.load_page(cx);
-                                    cx.notify();
-                                })))
-                                .child(format!("{} / {pages}", page + 1))
-                                .child(icons::button("books-next", "chevron-right", icons::DEFAULT, icons::boxes::ICON_BUTTON, muted).disabled(page + 1 >= pages).on_click(cx.listener(|this, _, _, cx| {
-                                    this.page += 1;
-                                    this.load_page(cx);
-                                    cx.notify();
-                                }))),
-                        ),
-                )
-            })
+                                .py(px(10.))
+                                .px(px(pad))
+                                .border_t_1()
+                                .border_color(c.border)
+                                .text_style(ui::Type::Small)
+                                .text_color(c.muted_foreground)
+                                .child(format!("{total} {}", if total == 1 { "book" } else { "books" }))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(10.))
+                                        .child(ui::Button::new("books-previous").icon("chevron-left").quiet().disabled(page == 0).on_click(cx.listener(|this, _, _, cx| this.turn_page(-1, cx))))
+                                        .child(format!("{} / {pages}", page + 1))
+                                        .child(ui::Button::new("books-next").icon("chevron-right").quiet().disabled(page + 1 >= pages).on_click(cx.listener(|this, _, _, cx| this.turn_page(1, cx)))),
+                                ),
+                        )
+                    }),
+            )
+            .children(over)
     }
 }
 
@@ -569,16 +1308,4 @@ fn open_listener(path: String, cx: &mut Context<BooksPane>) -> impl Fn(&ClickEve
         let options = crate::workspace::LinkOptions { keep: true, ..crate::workspace::LinkOptions::from_modifiers(event.modifiers()) };
         cx.emit(BooksPaneEvent::Open { path: path.clone(), options });
     })
-}
-
-fn muted_color(k: &crate::appearance::Colors) -> note_model::palette::Color {
-    k.palette().get(Var::Muted).unwrap_or(note_model::palette::Color::TRANSPARENT)
-}
-
-fn text_color(k: &crate::appearance::Colors) -> note_model::palette::Color {
-    k.palette().get(Var::Text).unwrap_or(note_model::palette::Color::WHITE)
-}
-
-fn surface_color(k: &crate::appearance::Colors) -> note_model::palette::Color {
-    k.palette().get(Var::NoteSurface).unwrap_or(note_model::palette::Color::TRANSPARENT)
 }
