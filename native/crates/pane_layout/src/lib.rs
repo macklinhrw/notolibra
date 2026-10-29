@@ -7,6 +7,7 @@
 //! | --- | --- |
 //! | [`layout`] | `panes.ts` (descriptors), `layout.ts` (`decodeLayout`), Dockview's serialized grid |
 //! | [`geometry`] | `geometry.ts`: split, move, close, swap, step, edge and resize planning |
+//! | [`floating`] | native only: floating groups and where they dock again |
 //! | [`placement`] | `placement.ts`: the drag hit test and its labels |
 //! | [`sizing`] | `sizing.ts`, `sizing-align.ts`: durable sizes, hidden reservations |
 //! | [`tab_strip`] | `tab-strip.ts`'s planner |
@@ -19,6 +20,7 @@
 //! Electron one: `{ panels, grid: { root, width, height, orientation },
 //! activeGroup }`, sizes in pixels along each branch's axis.
 
+pub mod floating;
 pub mod geometry;
 pub mod layout;
 pub mod navigation;
@@ -30,7 +32,7 @@ pub mod toggle;
 pub mod workspaces;
 
 pub use geometry::{Bounds, DockPlan, Edge};
-pub use layout::{GridNode, Group, Layout, NodeData, Orientation, PaneDescriptor};
+pub use layout::{FloatingGroup, GridNode, Group, Layout, MinimizedGroup, NodeData, Orientation, PaneDescriptor};
 pub use placement::{Drag, Placement};
 
 /// Every pane keeps at least this much room (`minimumWidth`, `minimumHeight`).

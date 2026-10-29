@@ -17,6 +17,7 @@
 
 pub(crate) mod a11y;
 pub(crate) mod composition;
+pub(crate) mod corner_guard;
 pub(crate) mod dependencies;
 pub(crate) mod dispatch;
 pub(crate) mod global_id;

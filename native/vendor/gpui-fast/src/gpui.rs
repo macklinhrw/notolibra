@@ -124,6 +124,8 @@ pub use fast::layers::scene::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use fast::stats::LayoutStats;
+// Notolibra patch: the corner guard (vendor/README.md).
+pub use fast::corner_guard::{corner_faults, set_corner_guard};
 pub use geometry::*;
 pub use gestures::*;
 pub use global::*;

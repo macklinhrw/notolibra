@@ -207,14 +207,27 @@ async fn defaults(r: &mut Run, cx: &mut AsyncApp) {
     // (October 19, 2026), Chat since the chat port, and Edit layout, between
     // References and Chat as in the Electron app, since layout mode's port
     // (October 20, 2026).
-    let expected = ["new-note", "daily-note", "search", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "workspaces", "settings"];
+    let expected = ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "minimized", "workspaces", "settings"];
     r.d.ok("a vault without a ribbon key shows Macklin's layout", shown == expected, format!("{shown:?}"));
     let layout = r.ribbon(cx, |_, cx| Ribbon::layout(cx));
-    r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == 28, format!("{layout:?}"));
+    r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == 30, format!("{layout:?}"));
     let foot = r.button("settings", cx).map(|b| f32::from(b.bottom())).unwrap_or_default();
     let top = r.button("new-note", cx).map(|b| f32::from(b.top())).unwrap_or_default();
     r.d.ok("the first button sits 48px down and the last 8px above the foot", (top - 48.).abs() < 0.5 && (foot - 892.).abs() < 0.5, format!("{top} {foot}"));
     r.shot("default", strip(), cx).await;
+
+    // App launcher (October 27, 2026): the applet launcher popup, no tab added.
+    let panes = r.kinds(cx).len();
+    let at = r.center("launcher", cx);
+    r.click(at, cx);
+    r.d.frames(60, cx).await;
+    let open = cx.update(|cx| super::super::launcher_popup::current(cx).is_some());
+    r.d.ok("App launcher opens the launcher popup without adding a tab", open && r.kinds(cx).len() == panes, format!("open {open}, panes {panes} → {}", r.kinds(cx).len()));
+    r.shot("launcher", None, cx).await;
+    r.d.key(53, "\u{1b}", 0);
+    r.d.frames(60, cx).await;
+    let closed = cx.update(|cx| super::super::launcher_popup::current(cx).is_none());
+    r.d.ok("Escape closes it", closed, "still open");
 }
 
 async fn tooltips(r: &mut Run, cx: &mut AsyncApp) {
@@ -573,6 +586,10 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let footer = r.dialog(cx).map(|d| cx.update(|cx| d.read(cx).footer_for_test()));
     r.d.ok("the footer says the change saved", footer.as_deref() == Some("Changes saved"), format!("{footer:?}"));
     r.d.key(53, "\u{1b}", 0);
+    r.d.frames(100, cx).await;
+    // A clicked button in the dialog holds focus; Escape still closes it.
+    let closed = r.d.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx).is_none()).unwrap_or(false);
+    r.d.ok("Escape closes Settings after a button in it was clicked", closed, "still open");
     r.d.frames(150, cx).await;
 }
 

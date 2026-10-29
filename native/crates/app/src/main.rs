@@ -19,6 +19,8 @@
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
 mod app_theme;
+mod backdrop;
+mod look;
 // Creating and finding applet notes (artboards, libraries).
 mod applet_notes;
 // The clipboard behind a seam test runs replace (`app_clipboard::use_test_clipboard`).

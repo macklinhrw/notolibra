@@ -112,8 +112,7 @@ pub(super) async fn icons(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some((x, y)) = run.read(cx, |ws, _| {
         let group = super::note_group(ws, "Welcome")?;
         let rect = ws.group_rect(&group)?;
-        let inset = if (rect.x + rect.width) >= ws.layout.grid.width - 0.5 { 38. } else { 0. };
-        Some(((rect.x + rect.width) as f32 - 4. - 14. - inset + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5))
+        Some(((rect.x + rect.width) as f32 - 4. - 14. + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5))
     }) {
         run.mouse(mac::MouseKind::Down, x, y);
         run.mouse(mac::MouseKind::Up, x, y);
@@ -156,11 +155,8 @@ pub(super) async fn icons(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
 
     // The left pane toggle's target menu.
-    run.act(cx, |_, window, cx| {
-        let at = point(px(4. + 17.), px(48. + 16.));
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
-    });
+    // Outside the workspace's update: the menu reads the workspace.
+    click(run, point(px(4. + 17.), px(48. + 16.)), MouseButton::Right, cx);
     frames(run, 6, cx).await;
     run.shot("toggle-menu");
     run.key(53, "\u{1b}", 0);

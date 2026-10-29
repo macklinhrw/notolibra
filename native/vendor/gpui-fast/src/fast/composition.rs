@@ -72,6 +72,9 @@ struct CompositionSurfaceNode {
     kind: CompositionSurfaceKind,
     parent: Option<CompositionSurfaceId>,
     children: Vec<CompositionSurfaceId>,
+    // Notolibra patch: the surface's opacity, applied to it and its children
+    // as one group (vendor/README.md).
+    opacity: f32,
 }
 
 /// The surfaces of a window, as a forest ordered bottom to top.
@@ -103,6 +106,7 @@ impl CompositionTree {
             kind,
             parent,
             children: Vec::new(),
+            opacity: 1.,
         });
         self.siblings_mut(parent)?.push(surface);
         Ok(surface)
@@ -160,6 +164,16 @@ impl CompositionTree {
             .retain(|candidate| *candidate != surface);
         self.surface_mut(surface)?.parent = parent;
         self.siblings_mut(parent)?.push(surface);
+        Ok(())
+    }
+
+    // Notolibra patch: a surface's group opacity.
+    pub(crate) fn opacity(&self, surface: CompositionSurfaceId) -> Result<f32> {
+        Ok(self.surface(surface)?.opacity)
+    }
+
+    pub(crate) fn set_opacity(&mut self, surface: CompositionSurfaceId, opacity: f32) -> Result<()> {
+        self.surface_mut(surface)?.opacity = opacity.clamp(0., 1.);
         Ok(())
     }
 
@@ -424,6 +438,9 @@ pub struct PlatformCompositionSurface {
     /// Native or external surface bounds in window-content device pixels.
     /// GPUI surfaces use the full window and therefore have no explicit bounds.
     pub window_bounds: Option<Bounds<DevicePixels>>,
+    /// Notolibra patch: the surface's opacity, applied to it and its children
+    /// composited together (a group opacity).
+    pub opacity: f32,
     /// Renderer or attachment supplying this surface's content.
     pub content: PlatformCompositionSurfaceContent,
 }
@@ -1028,6 +1045,16 @@ impl WindowComposition<'_> {
         self.change_tree(|tree| tree.place_below(surface, sibling))
     }
 
+    /// Notolibra patch: sets a surface's opacity, applied to it and its
+    /// children composited together, as a compositor fades a window. Does
+    /// nothing when it is already that.
+    pub fn set_opacity(&self, surface: CompositionSurfaceId, opacity: f32) -> Result<()> {
+        if (self.state.borrow().tree.opacity(surface)? - opacity.clamp(0., 1.)).abs() < f32::EPSILON {
+            return Ok(());
+        }
+        self.change_tree(|tree| tree.set_opacity(surface, opacity))
+    }
+
     /// Moves `surface` under a new parent, placing it above existing children.
     pub fn reparent(
         &self,
@@ -1190,6 +1217,7 @@ impl WindowComposition<'_> {
                 parent_origin,
                 window_bounds,
                 content,
+                opacity: state.tree.opacity(id)?,
             });
         }
         self.platform_window.set_composition_order(&surfaces)?;
@@ -1310,6 +1338,12 @@ fn restack_native_surfaces(state: &mut WindowCompositionState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Notolibra patch: whether painting is on the overlay surface now.
+pub(crate) fn painting_on_overlay(window: &Window) -> bool {
+    let overlay = window.fast_composition.0.borrow().overlay_surface;
+    window.next_frame.fast_composition_starts.current() == Some(overlay)
 }
 
 /// Paints what follows, deferred and window-level draws, onto the overlay
@@ -1542,10 +1576,12 @@ pub(crate) fn event_target(window: &Window, event: &PlatformInput) -> Option<Com
             | PlatformInput::MouseUp(_)
             | PlatformInput::MouseMove(_)
             | PlatformInput::ScrollWheel(_)
+            // Notolibra patch: a pinch goes to the native surface under it, as a wheel does.
+            | PlatformInput::Pinch(_)
     ) {
         return None;
     }
-    let scroll = matches!(event, PlatformInput::ScrollWheel(_));
+    let scroll = matches!(event, PlatformInput::ScrollWheel(_) | PlatformInput::Pinch(_));
     if !scroll {
         let state = window.fast_composition.0.borrow();
         if let Some(captured) = state.pointer_capture {
@@ -1583,6 +1619,8 @@ pub(crate) fn dispatch_native(
             | PlatformInput::MouseMove(_)
             | PlatformInput::MouseExited(_)
             | PlatformInput::ScrollWheel(_)
+            // Notolibra patch: see `event_target`.
+            | PlatformInput::Pinch(_)
     );
     if !pointer || !window.fast_composition.0.borrow().enabled {
         return;

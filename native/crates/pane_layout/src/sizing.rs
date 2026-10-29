@@ -124,6 +124,8 @@ pub fn project_sizing(intent: &Layout, width: f64, height: f64) -> Layout {
     }
     let mut groups = Vec::new();
     shown_groups(&intent.grid.root, &mut groups);
+    // A floating group stays active.
+    groups.extend(intent.floating.iter().map(|f| f.group.id.clone()));
     let active_group = intent.active_group.clone().filter(|id| groups.contains(id)).or_else(|| groups.first().cloned());
     let mut out = intent.clone();
     out.active_group = active_group;

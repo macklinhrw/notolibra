@@ -1280,6 +1280,10 @@ pub struct Window {
     pub(crate) dirty_views: FxHashSet<EntityId>,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
+    // Notolibra patch: callbacks run after every draw (`Window::on_drawn`).
+    drawn_listeners: Rc<RefCell<Vec<Box<dyn FnMut(&mut Window, &mut App) + 'static>>>>,
+    // Notolibra patch: `with_soft_shadows_hidden`.
+    soft_shadows_hidden: bool,
     focus_lost_path: SmallVec<[FocusId; 8]>,
     pub(crate) default_prevented: bool,
     pub(crate) mouse_position: Point<Pixels>,
@@ -2201,6 +2205,8 @@ impl Window {
             dirty_views: FxHashSet::default(),
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
+            drawn_listeners: Default::default(),
+            soft_shadows_hidden: false,
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
             mouse_position,
@@ -2296,6 +2302,21 @@ pub struct ImageQuad {
 impl ImageQuad {
     /// Every edge antialiased.
     pub const ALL_EDGES: u8 = 0b1111;
+}
+
+/// Notolibra patch (vendor/README.md): how [`Window::paint_image_quad_blended`]
+/// combines an image with what's beneath, as CSS's `mix-blend-mode`. The
+/// image's alpha (with `ImageQuad::opacity` and edge coverage) is how far
+/// the blend goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageBlend {
+    /// Drawn over, as every other image.
+    #[default]
+    Normal,
+    /// Beneath times the image: black stays black.
+    Multiply,
+    /// One minus the product of the inverses: white stays white.
+    Screen,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -2777,6 +2798,34 @@ impl Window {
         AsyncWindowContext::new_context(cx.to_async(), self.handle)
     }
 
+    /// Notolibra patch: runs `listener` at the end of every draw of this
+    /// window, for as long as the window lives.
+    pub fn on_drawn(&self, listener: impl FnMut(&mut Window, &mut App) + 'static) {
+        self.drawn_listeners.borrow_mut().push(Box::new(listener));
+    }
+
+    /// Notolibra patch: paints `f` without blurred drop shadows (a ring, a
+    /// shadow with no blur, still draws). A translucent surface would show
+    /// its own shadow, which fills its whole rectangle, through itself.
+    pub fn with_soft_shadows_hidden<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let previous = mem::replace(&mut self.soft_shadows_hidden, true);
+        let result = f(self);
+        self.soft_shadows_hidden = previous;
+        result
+    }
+
+    /// Notolibra patch: whether the frame last drawn has the hitbox `id`
+    /// (a view drawn from its cache keeps its hitboxes' ids).
+    pub fn hitbox_drawn(&self, id: HitboxId) -> bool {
+        self.rendered_frame.hitboxes.iter().any(|hitbox| hitbox.id == id)
+    }
+
+    /// Notolibra patch: whether what paints now goes on the overlay surface
+    /// (deferred and window-level draws), above every native surface.
+    pub fn painting_on_overlay(&self) -> bool {
+        crate::fast::composition::painting_on_overlay(self)
+    }
+
     /// Schedule the given closure to be run directly after the current frame is rendered.
     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));
@@ -3125,6 +3174,12 @@ impl Window {
     /// Sets the application identifier.
     pub fn set_app_id(&mut self, app_id: &str) {
         self.platform_window.set_app_id(app_id);
+    }
+
+    /// Notolibra patch: the window background appearance, so a root that
+    /// fills the window can leave a transparent one clear.
+    pub fn background_appearance(&self) -> WindowBackgroundAppearance {
+        self.platform_window.background_appearance()
     }
 
     /// Sets the window background appearance.
@@ -3640,6 +3695,16 @@ impl Window {
             self.refresh();
         }
         self.needs_present.set(true);
+        // Notolibra patch: what asked to hear each draw (`on_drawn`).
+        let listeners = self.drawn_listeners.clone();
+        let mut running = mem::take(&mut *listeners.borrow_mut());
+        for listener in running.iter_mut() {
+            listener(self, cx);
+        }
+        let mut added = listeners.borrow_mut();
+        running.append(&mut added);
+        *added = running;
+        drop(added);
 
         #[cfg(feature = "profiler")]
         {
@@ -4309,7 +4374,9 @@ impl Window {
         result
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// Notolibra patch (public, for `gpui-component`'s `floating`): runs
+    /// `f` with what it paints faded by `opacity`.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -4402,7 +4469,8 @@ impl Window {
     /// Obtain the current element opacity. This method should only be called during the
     /// prepaint phase of element drawing.
     #[inline]
-    pub(crate) fn element_opacity(&self) -> f32 {
+    // Notolibra patch: public, for `gpui-component`'s `floating`.
+    pub fn element_opacity(&self) -> f32 {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.element_opacity
     }
@@ -4669,8 +4737,20 @@ impl Window {
         let opacity = self.element_opacity();
         let element_bounds = self.cover_bounds(bounds);
         let element_corner_radii = corner_radii.scale(scale_factor);
+        // Notolibra patch: the corner guard (`fast::corner_guard`).
+        crate::fast::corner_guard::check_shadows(
+            element_bounds,
+            &content_mask,
+            self.cover_bounds(Bounds::new(Point::default(), self.viewport_size())),
+            shadows,
+            scale_factor,
+        );
         for shadow in shadows {
             if shadow.inset {
+                continue;
+            }
+            // Notolibra patch: soft shadows hidden (`with_soft_shadows_hidden`).
+            if self.soft_shadows_hidden && shadow.blur_radius > Pixels::ZERO {
                 continue;
             }
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
@@ -4798,6 +4878,15 @@ impl Window {
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
+        // Notolibra patch: the corner guard (`fast::corner_guard`).
+        crate::fast::corner_guard::check_quad(
+            quad.bounds,
+            quad.corner_radii,
+            &quad.content_mask,
+            !quad.background.is_transparent()
+                || (!quad.border_color.is_transparent() && quad.border_widths.any(|width| width.0 > 0.)),
+            self.scale_factor(),
+        );
 
         if !quad.background.is_transparent() {
             self.next_frame.scene.insert_primitive(quad);
@@ -5265,6 +5354,18 @@ impl Window {
         data: Arc<RenderImage>,
         frame_index: usize,
     ) -> Result<()> {
+        self.paint_image_quad_blended(quad, ImageBlend::Normal, data, frame_index)
+    }
+
+    /// Notolibra patch (vendor/README.md): [`Window::paint_image_quad`],
+    /// blended with what's beneath as `blend` says.
+    pub fn paint_image_quad_blended(
+        &mut self,
+        quad: ImageQuad,
+        blend: ImageBlend,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
         let size = data.size(frame_index);
         let (image_w, image_h) = (size.width.0 as f32, size.height.0 as f32);
@@ -5319,6 +5420,11 @@ impl Window {
         if quad.nearest {
             flags |= PolychromeSprite::NEAREST;
         }
+        flags |= match blend {
+            ImageBlend::Normal => 0,
+            ImageBlend::Multiply => PolychromeSprite::MULTIPLY,
+            ImageBlend::Screen => PolychromeSprite::SCREEN,
+        };
         let opacity = self.element_opacity() * quad.opacity.clamp(0., 1.);
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,

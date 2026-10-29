@@ -17,6 +17,11 @@
 //!   along its strip and onto another after the page was clicked, had text
 //!   selected, lost a press's release or was hovered; then in a maximized
 //!   group, where it reorders but can't split the pane.
+//! - `strip-drag`: a full strip's second-to-last tab lifted; the other
+//!   tabs keep their places and sizes.
+//! - `tab-list`: List tabs with long titles; each row's title ends inside
+//!   the menu instead of running past its edge; so do the pane toggle's
+//!   target menu's labels, which hold those titles.
 //! - `keys`: ⌘\, ⇧⌘\, F6, ⇧F6, ⇧⌘M, ⇧⌘↵ and ⌘W through key events.
 //! - `divider`: a divider dragged 60px and back, pushing past a minimum,
 //!   and cancelled with Escape.
@@ -36,6 +41,9 @@
 //!   `workspaces-perf`: Zen-style workspaces (`check/workspaces.rs`).
 //! - `layout`: Edit layout's tiles, by pointer and keys
 //!   (`check/layout.rs`).
+//! - `float`: floating panes and the header's drawer (`check/floating.rs`).
+//! - `look`: pane opacity and blur (`check/look.rs`).
+//! - `minimize`: minimizing and restoring tabs and panes (`check/minimize.rs`).
 //! - `newtab`: the +'s choice of the Applets launcher or the home page,
 //!   the home page and the search engine (Settings → Web pages).
 //! - `icons`: pictures of every place the app draws icons, beside the
@@ -48,9 +56,13 @@
 //! Each check logs `panes: PASS` or `panes: FAIL`, then a summary.
 
 mod anchors;
+mod floating;
 mod icons;
+mod look;
+mod minimize;
 mod layout;
 mod tabs;
+mod triggers;
 mod workspaces;
 
 use super::{PaneContent, PaneWorkspace, perf};
@@ -215,6 +227,9 @@ impl PaneWorkspace {
     }
 
     fn group_rect(&self, group: &str) -> Option<geometry::Bounds> {
+        if let Some(rect) = self.float_rect(group) {
+            return Some(rect);
+        }
         let rect = geometry::group_bounds(&self.layout).get(group).copied()?;
         Some(if self.is_maximized(group) { self.area() } else { rect })
     }
@@ -269,7 +284,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut check = Check { passed: 0, failed: Vec::new() };
     let steps = std::env::var("NOTOLIBRA_PANES_TEST").unwrap_or_default();
     let steps: Vec<&str> = if steps == "1" || steps == "all" {
-        vec!["shots", "drag", "keys", "divider", "close", "drafts", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "idle", "anchors", "workspaces", "layout", "newtab", "persist"]
+        vec!["shots", "drag", "keys", "divider", "close", "drafts", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "strip-drag", "tab-list", "reopen", "idle", "anchors", "workspaces", "layout", "newtab", "float", "drawer-settings", "triggers", "look", "minimize", "persist"]
     } else {
         steps.split(',').collect()
     };
@@ -301,15 +316,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "keys" => keys(&run, &mut check, cx).await,
             "divider" => divider(&run, &mut check, cx).await,
             "close" => close(&run, &mut check, cx).await,
+            "reopen" => reopen(&run, &mut check, cx).await,
             "persist" => persist(&run, &mut check, cx, false).await,
             "drafts" => drafts(&run, &mut check, cx).await,
             "links" => links(&run, &mut check, cx).await,
             "anchors" => anchors::anchors(&run, &mut check, cx).await,
             "web-link" => web_link(&run, &mut check, cx).await,
+            "media-close" => media_close(&run, &mut check, cx).await,
+            "completion-ranking" => completion_ranking(&run, &mut check, cx).await,
+            "tag-click" => tag_click(&run, &mut check, cx).await,
             "page-reveal" => page_reveal(&run, &mut check, cx).await,
             "history" => history(&run, &mut check, cx).await,
             "toggles" => toggles(&run, &mut check, cx).await,
             "strip" => strip(&run, &mut check, cx).await,
+            "strip-drag" => strip_drag(&run, &mut check, cx).await,
+            "tab-list" => tab_list(&run, &mut check, cx).await,
             "idle" => idle(&run, &mut check, cx).await,
             "titlebar" => titlebar(&run, &mut check, cx).await,
             "page-tabdrag" => page_tab_drag(&run, &mut check, cx).await,
@@ -322,6 +343,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "workspaces" => workspaces::workspaces(&run, &mut check, cx).await,
             "layout" => layout::layout_editor(&run, &mut check, cx).await,
             "newtab" => new_tab_choice(&run, &mut check, cx).await,
+            "float" => floating::floating(&run, &mut check, cx).await,
+            "drawer-settings" => floating::drawer_settings(&run, &mut check, cx).await,
+            "triggers" => triggers::triggers(&run, &mut check, cx).await,
+            "look" => look::look(&run, &mut check, cx).await,
+            "minimize" => minimize::minimize(&run, &mut check, cx).await,
             "workspaces-persist" => workspaces::persist(&run, &mut check, cx, false).await,
             "workspaces-restore" => workspaces::persist(&run, &mut check, cx, true).await,
             "workspaces-perf" => workspaces::perf(&run, &mut check, cx).await,
@@ -351,6 +377,9 @@ async fn reset(run: &Run, cx: &mut AsyncApp) {
             ws.contents.remove(&id);
         }
         ws.maximized = None;
+        ws.drawer_open = None;
+        ws.look_panel = None;
+        ws.float_memory.clear();
         ws.split_origins.clear();
         let mut layout = super::default_layout(&vault, &url, size.0, size.1);
         for pane in layout.panels.values_mut() {
@@ -440,8 +469,7 @@ async fn shots(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some((x, y)) = run.read(cx, |ws, _| {
         let group = note_group(ws, "Welcome")?;
         let rect = ws.group_rect(&group)?;
-        let inset = if (rect.x + rect.width) >= ws.layout.grid.width - 0.5 { 38. } else { 0. };
-        Some(((rect.x + rect.width) as f32 - 4. - 14. - inset + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5))
+        Some(((rect.x + rect.width) as f32 - 4. - 14. + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5))
     }) {
         run.mouse(mac::MouseKind::Down, x, y);
         run.mouse(mac::MouseKind::Up, x, y);
@@ -449,8 +477,39 @@ async fn shots(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.wait(100, cx).await;
         run.draw();
         run.shot("pane-menu");
-        run.key(53, "\u{1b}", 0);
-        run.wait(50, cx).await;
+        // Tab ▸ and Pane ▸, opened by hovering their rows.
+        for (row, name) in [(1., "pane-menu-tab"), (2., "pane-menu-pane")] {
+            // Through gpui's dispatch: AppKit's synthetic moves don't hover here.
+            let at = point(px(x - 60.), px(y + 9. + row * 26.));
+            run.with_window(cx, |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            });
+            for _ in 0..8 {
+                run.draw();
+                run.wait(40, cx).await;
+            }
+            run.shot(name);
+        }
+        // Pane ▸ Maximize pane, its third row, clicked.
+        let group = run.read(cx, |ws, _| note_group(ws, "Welcome")).unwrap_or_default();
+        let at = point(px(x + 95.), px(y + 113.));
+        run.with_window(cx, |window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        });
+        run.settle(60, cx).await;
+        let maximized = run.read(cx, |ws, _| ws.is_maximized(&group));
+        check.ok("the ⋯ menu's Pane ▸ Maximize pane maximizes it", maximized, "not maximized");
+        if maximized {
+            run.act(cx, |ws, window, cx| ws.toggle_maximize(&group, window, cx));
+            run.settle(60, cx).await;
+        } else {
+            run.key(53, "\u{1b}", 0);
+            run.wait(50, cx).await;
+            run.key(53, "\u{1b}", 0);
+            run.wait(50, cx).await;
+        }
     }
     // Narrow: icon tabs once the note group is small.
     run.act(cx, |ws, window, cx| {
@@ -659,6 +718,33 @@ async fn divider(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     check.ok("pushing a neighbour stops at its minimum", browser.is_some_and(|w| (w - 180.).abs() < 0.5), format!("{browser:?}"));
     run.shot("divider");
+    // Hovered beside a page, the divider's highlight draws over the page
+    // (Macklin, October 21, 2026: it was "hidden underneath").
+    let rect = run.read(cx, |ws, _| ws.group_rect(&note_group)).unwrap_or_default();
+    let edge = (rect.x + rect.width) as f32 + ox;
+    run.mouse(mac::MouseKind::Moved, edge, 500.);
+    run.draw();
+    for _ in 0..30 {
+        run.nudge(cx);
+        run.draw();
+        run.wait(16, cx).await;
+    }
+    run.shot("divider-hover-page");
+    let accent = cx.update(|cx| crate::appearance::colors(cx)[note_model::palette::Var::Accent].to_rgb());
+    let window_width = run.with_window(cx, |window, _| f32::from(window.viewport_size().width)).unwrap_or(1.);
+    let file = run.dir.join(format!("{}-divider-hover-page.png", run.stem));
+    let sample = image::open(&file).ok().map(|image| {
+        let image = image.to_rgb8();
+        let scale = image.width() as f32 / window_width;
+        // Just inside the page, under the sash's right half.
+        let pixel = image.get_pixel(((edge + 1.) * scale) as u32, (500. * scale) as u32).0;
+        pixel
+    });
+    let expected = [accent.r, accent.g, accent.b].map(|c| (c * 255.).round() as i32);
+    let close = sample.is_some_and(|pixel| pixel.iter().zip(expected).all(|(got, want)| (*got as i32 - want).abs() <= 24));
+    check.ok("a hovered divider draws over the page beside it", close, format!("{sample:?}, accent {expected:?}"));
+    run.mouse(mac::MouseKind::Moved, edge - 200., 500.);
+    run.settle(10, cx).await;
 }
 
 async fn close(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -695,6 +781,61 @@ async fn close(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(80, cx).await;
     let grown = run.read(cx, |ws, _| ws.group_rect(&group).map(|r| r.x + r.width));
     check.ok("an empty group disappears and its neighbour absorbs it", run.read(cx, |ws, _| ws.layout.groups().len()) == groups - 1 && grown.is_some_and(|right| (right - ws_width(run, cx)).abs() < 0.5), run.read(cx, |ws, _| ws.summary()));
+}
+
+/// Recently closed tabs (`closed_tabs`): a closed tab is listed, ⌥⌘T brings
+/// it back where it was, kept, and an older one reopens from the list.
+async fn reopen(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    open_tabs(run, cx).await;
+    run.act(cx, |ws, _, _| ws.clear_closed_for_test());
+    let practice = run.read(cx, |ws, _| ws.pane_titled("Practice").first().cloned()).unwrap_or_default();
+    let place = |run: &Run, cx: &mut AsyncApp, id: &str| run.read(cx, |ws, _| ws.layout.group_of(id).map(|g| (g.id.clone(), g.views.iter().position(|v| v == id))));
+    let before = place(run, cx, &practice);
+    let resource = run.read(cx, |ws, _| ws.pane(&practice).and_then(|p| p.resource.clone()));
+    run.act(cx, |ws, window, cx| ws.close(&practice, window, cx));
+    run.settle(40, cx).await;
+    let closed = run.read(cx, |ws, _| ws.closed_titles_for_test());
+    check.ok("a closed tab is listed as recently closed", closed.first().map(String::as_str) == Some("Practice"), format!("{closed:?}"));
+    // ⌥⌘T, with a note focused, as Macklin would press it.
+    let reference = run.read(cx, |ws, _| ws.pane_titled("Reference").first().cloned()).unwrap_or_default();
+    run.act(cx, |ws, window, cx| ws.activate(&reference, true, window, cx));
+    run.settle(10, cx).await;
+    run.key(17, "t", mac::CMD | mac::ALT);
+    run.settle(60, cx).await;
+    let back = run.read(cx, |ws, _| ws.pane_titled("Practice").first().cloned());
+    let after = back.as_deref().and_then(|id| place(run, cx, id));
+    let same = back.as_deref().and_then(|id| run.read(cx, |ws, _| ws.pane(id).map(|p| (p.resource.clone(), p.is_preview()))));
+    check.ok("⌥⌘T reopens it in its group and place", after.is_some() && after == before, format!("{before:?} → {after:?}"));
+    check.ok("the reopened tab is the same file, kept", same == Some((resource, false)), format!("{same:?}"));
+    check.ok("a reopened tab leaves the list", run.read(cx, |ws, _| ws.closed_titles_for_test()).is_empty(), "still listed");
+    // Two closed: the older one reopens from the list.
+    let (practice, reference) = run.read(cx, |ws, _| (ws.pane_titled("Practice")[0].clone(), ws.pane_titled("Reference")[0].clone()));
+    run.act(cx, |ws, window, cx| {
+        ws.close(&practice, window, cx);
+        ws.close(&reference, window, cx);
+    });
+    run.settle(40, cx).await;
+    // The ⋯ menu's Recently closed, pictured (`reopen-menu`).
+    let group = run.read(cx, |ws, _| ws.active_pane().and_then(|id| ws.layout.group_of(&id).map(|g| g.id.clone()))).unwrap_or_default();
+    if let Some((x, y)) = run.read(cx, |ws, _| {
+        let rect = ws.group_rect(&group)?;
+        Some(((rect.x + rect.width) as f32 - 4. - 14. + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5))
+    }) {
+        run.mouse(mac::MouseKind::Down, x, y);
+        run.mouse(mac::MouseKind::Up, x, y);
+        run.draw();
+        run.wait(100, cx).await;
+        run.draw();
+        run.shot("reopen-menu");
+        run.key(53, "\u{1b}", 0);
+        run.wait(50, cx).await;
+    }
+    run.act(cx, |ws, window, cx| ws.reopen_closed(1, window, cx));
+    run.settle(40, cx).await;
+    let (titles, open) = run.read(cx, |ws, _| (ws.closed_titles_for_test(), !ws.pane_titled("Practice").is_empty()));
+    check.ok("an older closed tab reopens from the list", open && titles == ["Reference"], format!("{titles:?}"));
+    run.act(cx, |ws, window, cx| ws.reopen_closed(0, window, cx));
+    run.settle(40, cx).await;
 }
 
 fn ws_width(run: &Run, cx: &mut AsyncApp) -> f64 {
@@ -1032,10 +1173,179 @@ async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("a mention opens at its offset", caret > 0, caret);
 }
 
+/// Clicking an inline tag (Macklin, October 20, 2026: a line ending in
+/// `#second-brain` opened from anywhere right of it, and the tag said
+/// "This link type is not supported"). A click past the tag's end does
+/// nothing; a click on it opens its page, made in the inbox when missing.
+async fn tag_click(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let vault = run.read(cx, |ws, _| ws.vault.clone());
+    let path = vault.join("Tags.md");
+    let _ = std::fs::write(&path, "- thoughts right now:\n  - #second-brain\n    - making applets\n");
+    let welcome = run.read(cx, |ws, _| ws.pane_titled("Welcome")[0].clone());
+    let mut shown = None;
+    run.act(cx, |ws, window, cx| shown = ws.open_note(&path, Some(&welcome), super::LinkOptions::default(), None, false, window, cx));
+    run.settle(60, cx).await;
+    let Some(pane) = shown else {
+        check.ok("the tags note opens", false, "");
+        return;
+    };
+    let resource = |run: &Run, cx: &mut AsyncApp| {
+        run.read(cx, |ws, _| ws.active_pane().and_then(|id| ws.pane(&id)).and_then(|p| p.resource.clone()))
+    };
+    let editor = run.read(cx, |ws, cx| match ws.contents.get(&pane) {
+        Some(PaneContent::Note(note)) => Some(note.read(cx).editor()),
+        _ => None,
+    });
+    let Some(editor) = editor else { return };
+    let text = cx.update(|cx| editor.read(cx).text().to_owned());
+    let tag = text.find("#second-brain").unwrap_or(0) as u32;
+    let end = tag + "#second-brain".len() as u32;
+    let (middle, after) = cx.update(|cx| (editor.read(cx).point_for_test(tag + 6), editor.read(cx).point_for_test(end)));
+    let (Some(middle), Some(after)) = (middle, after) else {
+        check.ok("the tag is laid out", false, "");
+        return;
+    };
+    // Well right of the tag, on its line.
+    let (x, y) = (f32::from(after.x) + 250., f32::from(after.y) + 8.);
+    run.mouse(mac::MouseKind::Down, x, y);
+    run.mouse(mac::MouseKind::Up, x, y);
+    run.settle(30, cx).await;
+    // It places the caret at the line's end, as a click on blank space does.
+    let still = resource(run, cx);
+    let caret = cx.update(|cx| editor.read(cx).selection().head);
+    check.ok("a click right of a tag puts the caret there, not opening it", still.as_deref() == Some("Tags.md") && caret == end, format!("{still:?}, caret {caret} (tag end {end})"));
+    let (x, y) = (f32::from(middle.x), f32::from(middle.y) + 8.);
+    run.mouse(mac::MouseKind::Down, x, y);
+    run.mouse(mac::MouseKind::Up, x, y);
+    let mut opened = None;
+    for _ in 0..100 {
+        run.settle(4, cx).await;
+        opened = resource(run, cx);
+        if opened.as_deref().is_some_and(|r| r.ends_with("second-brain.md")) {
+            break;
+        }
+        run.wait(20, cx).await;
+    }
+    check.ok("a click on a tag opens its page", opened.as_deref().is_some_and(|r| r.ends_with("second-brain.md")), format!("{opened:?}"));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// `[[` and `#` suggestions in the order Electron gives them
+/// (`completionRanking`): within a text-match tier, notes open in any tab
+/// (inactive ones too) first, then the newest. They came in name order
+/// (`[[`) and usage order (`#`) until October 20, 2026.
+async fn completion_ranking(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let vault = run.read(cx, |ws, _| ws.vault.clone());
+    // Made in this order, so their creation times are too.
+    for name in ["Rank Old", "Rank Mid", "Rank New"] {
+        let _ = std::fs::write(vault.join(format!("{name}.md")), format!("# {name}\n"));
+        run.wait(30, cx).await;
+    }
+    let welcome = run.read(cx, |ws, _| ws.pane_titled("Welcome")[0].clone());
+    let old = vault.join("Rank Old.md");
+    run.act(cx, |ws, window, cx| {
+        ws.open_note(&old, Some(&welcome), super::LinkOptions { keep: true, background: true, side: false }, None, false, window, cx);
+    });
+    run.settle(60, cx).await;
+    let editor = run.read(cx, |ws, cx| match ws.contents.get(&welcome) {
+        Some(PaneContent::Note(note)) => Some(note.read(cx).editor()),
+        _ => None,
+    });
+    let Some(editor) = editor else {
+        check.ok("the Welcome note is open", false, "");
+        return;
+    };
+    let original = cx.update(|cx| editor.read(cx).text().to_owned());
+    let rows = |cx: &mut AsyncApp| cx.update(|cx| editor.read(cx).completion_rows_for_test().unwrap_or_default());
+    let mut found = Vec::new();
+    for (label, query, keys) in [("[[", "[[rank", vec![(33u16, "["), (33, "[")]), ("#", "#rank", vec![(20, "#")])] {
+        // The new notes reach suggestions once the index has read them.
+        for _ in 0..100 {
+            run.act(cx, |ws, window, cx| {
+                ws.activate(&welcome, true, window, cx);
+                editor.update(cx, |editor, cx| {
+                    editor.set_text(format!("{original}\n"), cx);
+                    editor.place_caret_for_test(original.len() as u32 + 1, cx);
+                })
+            });
+            run.draw();
+            for (code, text) in &keys {
+                mac::post_key(run.ns(), true, *code, text);
+                mac::post_key(run.ns(), false, *code, text);
+                run.draw();
+            }
+            type_text(run, "rank");
+            found = rows(cx);
+            if found.len() >= 3 {
+                break;
+            }
+            run.wait(50, cx).await;
+        }
+        let prefix = if label == "#" { "#" } else { "" };
+        let expected: Vec<String> = ["Rank Old", "Rank New", "Rank Mid"].iter().map(|name| format!("{prefix}{name}")).collect();
+        check.ok(
+            &format!("{label} suggestions: the open note first, then the newest ({query})"),
+            found.get(..3) == Some(&expected[..]),
+            format!("{found:?}"),
+        );
+    }
+    run.act(cx, |_, _, cx| editor.update(cx, |editor, cx| editor.set_text(original.clone(), cx)));
+}
+
 /// A web link from a note's second tab, with no browser open: the page
 /// opens in a split, and the note's group keeps showing that tab. (It fell
 /// back to the group's first tab until October 18, 2026: the new pane
 /// passes through the group on its way to the split.)
+/// Closing a tab while its page plays media (Macklin, October 20, 2026:
+/// "the app just crashed when i closed a browser tab", with a page playing
+/// and in macOS's Now Playing). A local page loops a tone too quiet to hear
+/// (amplitude 2 of 32,767) with a media session and artwork; the tab is
+/// closed while it plays, several times, and the run lives on. Run with
+/// `NOTOLIBRA_ENGINE_SWITCHES=autoplay-policy=no-user-gesture-required`.
+async fn media_close(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let dir = std::env::temp_dir().join(format!("notolibra-media-close-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    // Two seconds of a 440 Hz tone, 8 kHz mono, as a WAV.
+    let rate = 8000u32;
+    let samples: Vec<i16> = (0..rate * 2).map(|i| ((i as f32 * 440. * std::f32::consts::TAU / rate as f32).sin() * 2.) as i16).collect();
+    let mut wav = Vec::new();
+    let data_len = samples.len() as u32 * 2;
+    for part in [&b"RIFF"[..], &(36 + data_len).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &rate.to_le_bytes(), &(rate * 2).to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &data_len.to_le_bytes()] {
+        wav.extend_from_slice(part);
+    }
+    for sample in samples {
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+    let _ = std::fs::write(dir.join("tone.wav"), wav);
+    let page = r#"<!doctype html><title>loading</title><audio id=a src="tone.wav" loop autoplay></audio><script>
+navigator.mediaSession.metadata = new MediaMetadata({ title: 'Tone', artist: 'Check', artwork: [{ src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="teal"/></svg>', sizes: '96x96', type: 'image/svg+xml' }] });
+a.play().then(() => document.title = 'playing', e => document.title = 'blocked ' + e.name);
+</script>"#;
+    let _ = std::fs::write(dir.join("page.html"), page);
+    // `NOTOLIBRA_MEDIA_CLOSE_URL`: a real page instead (a live stream).
+    let custom = std::env::var("NOTOLIBRA_MEDIA_CLOSE_URL").ok();
+    let url = custom.clone().unwrap_or_else(|| format!("file://{}", dir.join("page.html").display()));
+    let settle_ms = if custom.is_some() { 12_000 } else { 2_500 };
+    let cycles = std::env::var("NOTOLIBRA_MEDIA_CLOSE_CYCLES").ok().and_then(|n| n.parse().ok()).unwrap_or(4usize);
+    for cycle in 0..cycles {
+        run.act(cx, |ws, window, cx| ws.open_url(&url, None, window, cx));
+        run.settle(60, cx).await;
+        run.wait(settle_ms, cx).await;
+        let id = run.read(cx, |ws, _| ws.active_pane().filter(|id| ws.layout.panels[id].kind == "browser")).unwrap_or_default();
+        let title = run.read(cx, |ws, cx| match ws.contents.get(&id) {
+            Some(super::PaneContent::Browser(browser)) => browser.read(cx).title.to_string(),
+            _ => String::new(),
+        });
+        log::info!("panes: media-close cycle {cycle}: tab {id} titled {title:?}; closing it");
+        run.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+        run.settle(60, cx).await;
+        run.wait(1500, cx).await;
+        let gone = run.read(cx, |ws, _| !ws.layout.panels.contains_key(&id));
+        check.ok(&format!("a tab playing media closes (cycle {cycle})"), gone && (custom.is_some() || title == "playing"), format!("gone {gone}, title {title:?}"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 async fn web_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let browsers: Vec<String> = run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.layout.panels[id].kind == "browser").collect());
     for id in browsers {
@@ -1208,6 +1518,278 @@ async fn strip(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = std::fs::remove_file(run.read(cx, |ws, _| ws.vault.join("Gone.md")));
 }
 
+/// List tabs with titles longer than the menu: each title ends inside it
+/// (Macklin, October 22, 2026: "this text overflows"; a row's title ran
+/// past the menu's right edge, taking its close button with it). The menu
+/// opens leftward from the button, so nothing of it belongs right of the
+/// button: the columns there must look as they did before it opened.
+async fn tab_list(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let names: Vec<String> = (1..=6).map(|i| format!("A very long note title that runs well past the edge of the tab list {i}")).collect();
+    run.act(cx, |ws, window, cx| {
+        let vault = ws.vault.clone();
+        for name in &names {
+            let path = vault.join(format!("{name}.md"));
+            let _ = std::fs::write(&path, "# Long\n");
+            ws.open_file(&path, true, window, cx);
+        }
+    });
+    run.settle(60, cx).await;
+    let group = run.read(cx, |ws, _| note_group(ws, "Welcome")).unwrap_or_default();
+    run.act(cx, |ws, window, cx| {
+        let width = ws.group_rect(&group).map_or(0., |r| r.width);
+        ws.resize_edge(&group, Edge::Right, 520. - width, window, cx);
+    });
+    run.settle(60, cx).await;
+    // Active tabs: List tabs, Maximize and Pane actions, 28 points each
+    // with 2 between, the last 4 from the edge (`render_header`).
+    let Some((x, y, top)) = run.read(cx, |ws, _| {
+        let rect = ws.group_rect(&group)?;
+        Some(((rect.x + rect.width) as f32 - 4. - 14. - 60. + f32::from(ws.drag.origin().x), rect.y as f32 + 19.5, rect.y as f32))
+    }) else {
+        check.ok("List tabs keeps long titles inside the menu", false, "no group");
+        return;
+    };
+    run.shot("tab-list-closed");
+    run.mouse(mac::MouseKind::Down, x, y);
+    run.mouse(mac::MouseKind::Up, x, y);
+    run.draw();
+    run.wait(100, cx).await;
+    run.draw();
+    run.shot("tab-list");
+    run.key(53, "\u{1b}", 0);
+    run.wait(50, cx).await;
+    let window_width = run.with_window(cx, |window, _| f32::from(window.viewport_size().width)).unwrap_or(1.);
+    let load = |shot: &str| image::open(run.dir.join(format!("{}-{shot}.png", run.stem))).ok().map(|i| i.to_rgb8());
+    let (Some(closed), Some(open)) = (load("tab-list-closed"), load("tab-list")) else {
+        check.ok("List tabs keeps long titles inside the menu", false, "no pictures");
+        return;
+    };
+    let scale = open.width() as f32 / window_width;
+    // The strongest difference between the pictures over a region.
+    let most = |x0: f32, x1: f32| {
+        let (mut most, mut py) = (0, top + 44.);
+        while py < top + 44. + names.len() as f32 * 26. {
+            let mut px = x0;
+            while px < x1 {
+                let (ix, iy) = ((px * scale) as u32, (py * scale) as u32);
+                if ix < open.width() && iy < open.height() {
+                    let diff: i32 = open.get_pixel(ix, iy).0.iter().zip(closed.get_pixel(ix, iy).0).map(|(a, b)| (*a as i32 - b as i32).abs()).sum();
+                    most = most.max(diff);
+                }
+                px += 1.;
+            }
+            py += 1.;
+        }
+        most
+    };
+    // Inside: the rows' text; beyond (past the shadow): nothing.
+    let (inside, beyond) = (most(x - 200., x), most(x + 14. + 24., x + 14. + 240.));
+    check.ok("List tabs opens", inside > 150, format!("strongest change inside the menu {inside}"));
+    check.ok("List tabs keeps long titles inside the menu", beyond < 60, format!("strongest change right of it {beyond}"));
+    // The left pane toggle's target menu: plain rows whose labels hold
+    // every tab title of a pane ("Pane 1 — A very long note title…, …"),
+    // in a menu at most 340 wide. They end in "…" inside it.
+    let _ = run.window.update(cx, |_, window, cx| {
+        let at = point(px(4. + 17.), px(48. + 16.));
+        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    });
+    run.draw();
+    run.wait(100, cx).await;
+    run.draw();
+    run.shot("tab-list-toggle");
+    run.key(53, "\u{1b}", 0);
+    run.wait(50, cx).await;
+    let Some(toggle) = load("tab-list-toggle") else {
+        check.ok("the toggle's target menu keeps long labels inside it", false, "no picture");
+        return;
+    };
+    let (mut beyond, mut inside) = (0, 0);
+    let mut py = 64. + 40.;
+    while py < 64. + 40. + 3. * 26. {
+        let mut px = 21. + 40.;
+        while px < 21. + 340. + 300. {
+            let (ix, iy) = ((px * scale) as u32, (py * scale) as u32);
+            if ix < toggle.width() && iy < toggle.height() {
+                let diff: i32 = toggle.get_pixel(ix, iy).0.iter().zip(closed.get_pixel(ix, iy).0).map(|(a, b)| (*a as i32 - b as i32).abs()).sum();
+                if px < 21. + 300. {
+                    inside = inside.max(diff);
+                } else if px > 21. + 340. + 40. {
+                    beyond = beyond.max(diff);
+                }
+            }
+            px += 1.;
+        }
+        py += 1.;
+    }
+    check.ok("the toggle's target menu opens", inside > 150, format!("strongest change inside the menu {inside}"));
+    check.ok("the toggle's target menu keeps long labels inside it", beyond < 60, format!("strongest change right of it {beyond}"));
+}
+
+/// A cut title fades out at its end, as Chrome's do, with no "…"
+/// (Macklin, October 21, 2026), and an inactive tab's runs on where its
+/// hidden close button goes: the label's last 5 points are near the
+/// background, where an ellipsis's dots would be. Hovered, the title
+/// retreats before the close button, as T3 Code's thread rows do (the
+/// same day): nothing between the fade's end and the button but the
+/// background, and the button's ×.
+async fn strip_fade(run: &Run, check: &mut Check, views: &[String], name: &str, cx: &mut AsyncApp) {
+    let Some(pane) = views.iter().find(|view| run.read(cx, |ws, _| ws.title(view).title.as_ref() == name)).cloned() else {
+        check.ok("a cut tab title fades out", false, format!("no tab {name}"));
+        return;
+    };
+    let (rect, center, origin) = run.read(cx, |ws, _| (ws.motion_tab(&pane), ws.tab_center(&pane), f32::from(ws.drag.origin().x)));
+    let (Some((x, width)), Some((_, cy))) = (rect, center) else {
+        check.ok("a cut tab title fades out", false, "no tab rect");
+        return;
+    };
+    // The label's furthest end, under the hidden close button, at the
+    // tab's padding (render_tab).
+    let label_end = x + origin + width - 8.;
+    let window_width = run.with_window(cx, |window, _| f32::from(window.viewport_size().width)).unwrap_or(1.);
+    // Each column's strongest difference from the tab's background, from 60
+    // points before the label's end to it: `at(n)` is n points before it.
+    let columns = |shot: &str| {
+        let file = run.dir.join(format!("{}-{shot}.png", run.stem));
+        image::open(&file).ok().map(|image| {
+            let image = image.to_rgb8();
+            let scale = image.width() as f32 / window_width;
+            let pixel = |px: f32, py: f32| image.get_pixel((px * scale) as u32, (py * scale) as u32).0;
+            let background = pixel(label_end + 4., cy);
+            let column = |px: f32| (-7..=7).map(|dy| pixel(px, cy + dy as f32).iter().zip(background).map(|(a, b)| (*a as i32 - b as i32).abs()).sum::<i32>()).max().unwrap_or(0);
+            (0..=60).map(|n| column(label_end - n as f32)).collect::<Vec<i32>>()
+        })
+    };
+    let most = |columns: &[i32], from: usize, to: usize| columns[to..=from].iter().copied().max().unwrap_or(0);
+
+    run.mouse(mac::MouseKind::Moved, 5., cy + 300.);
+    run.settle(20, cx).await;
+    run.shot("strip-fade");
+    // The text, where the hidden close button goes (the title runs on), the end.
+    let resting = columns("strip-fade").map(|c| (most(&c, 60, 25), most(&c, 27, 18), most(&c, 5, 0)));
+    check.ok(
+        "a cut tab title fades out, without an ellipsis",
+        width < 140. && resting.is_some_and(|(text, under, end)| text > 120 && under * 5 > text * 2 && end * 5 < text * 2),
+        format!("tab width {width}, contrast of the text, under the close button and at the end {resting:?}"),
+    );
+
+    // Hidden windows have no pointer over them: the hover is set directly.
+    run.act(cx, |ws, _, cx| {
+        ws.hovered_tab = Some(pane.clone());
+        cx.notify();
+    });
+    run.settle(20, cx).await;
+    run.shot("strip-fade-hover");
+    // The text, the gap before the button (the fade ends 29 points before
+    // the label's end), the ×.
+    let hovered = columns("strip-fade-hover").map(|c| (most(&c, 60, 36), most(&c, 28, 24), most(&c, 16, 6)));
+    check.ok(
+        "hovered, a cut tab title retreats before its close button",
+        hovered.is_some_and(|(text, gap, close)| text > 120 && gap * 5 < text && close * 5 > text),
+        format!("contrast of the text, the gap and the close button {hovered:?}"),
+    );
+    run.act(cx, |ws, _, cx| {
+        ws.hovered_tab = None;
+        cx.notify();
+    });
+    run.settle(10, cx).await;
+}
+
+/// A tab lifted from a full strip leaves its place open and the others as
+/// they were (Macklin, October 21, 2026: "when you drag a tab it shifts the
+/// sizes of the rest of the tabs, they should stay same size"; the last tab
+/// went out of view).
+async fn strip_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let names: Vec<String> = (1..=4).map(|i| format!("Strip tab number {i}")).collect();
+    run.act(cx, |ws, window, cx| {
+        let vault = ws.vault.clone();
+        if let Some(welcome) = ws.pane_titled("Welcome").first().cloned() {
+            ws.activate(&welcome, true, window, cx);
+        }
+        for name in &names {
+            let path = vault.join(format!("{name}.md"));
+            let _ = std::fs::write(&path, "# Strip\n");
+            ws.open_file(&path, true, window, cx);
+        }
+    });
+    let group = run.read(cx, |ws, _| note_group(ws, "Welcome")).unwrap_or_default();
+    // Shrunk labels, then the active tab with icons.
+    for (width, mode) in [(640., "shrunk"), (400., "icons")] {
+        run.act(cx, |ws, window, cx| {
+            let now = ws.group_rect(&group).map_or(0., |r| r.width);
+            ws.resize_edge(&group, Edge::Right, width - now, window, cx);
+        });
+        run.settle(60, cx).await;
+        let views = run.read(cx, |ws, _| ws.layout.group(&group).map(|g| g.views.clone()).unwrap_or_default());
+        let rects = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| views.iter().map(|v| ws.motion_tab(v)).collect::<Vec<_>>());
+        let lifted = views.len().saturating_sub(2);
+        let Some((x, y)) = views.get(lifted).and_then(|pane| run.read(cx, |ws, _| ws.tab_center(pane))) else {
+            check.ok(&format!("{mode}: a lifted tab leaves the others in place"), false, format!("{} tabs", views.len()));
+            continue;
+        };
+        if mode == "shrunk" {
+            strip_fade(run, check, &views, &names[0], cx).await;
+        }
+        // A lifted tab's slot is the compact, icon-only tab, active before
+        // or not; it expands once dropped (Macklin, October 29, 2026: "it
+        // should only expand after dropping").
+        let compact = pane_layout::tab_strip::ICON as f32;
+        // The press activates the tab; the strip as it then is.
+        run.mouse(mac::MouseKind::Down, x, y);
+        run.settle(60, cx).await;
+        let before = rects(run, cx);
+        let shift = before[lifted].map_or(0., |r| r.1) - compact;
+        for step in 1..=4 {
+            run.mouse(mac::MouseKind::Dragged, x + 3. * step as f32, y);
+            run.nudge(cx);
+            run.draw();
+            run.wait(8, cx).await;
+        }
+        run.settle(60, cx).await;
+        let lifting = run.read(cx, |ws, _| ws.drag.dragged_pane());
+        let during = rects(run, cx);
+        run.shot(&format!("strip-drag-{mode}"));
+        // The image under the pointer is just the icon, in a square centred
+        // on it (Macklin, October 21, 2026: the title hid the strips).
+        let image = run.read(cx, |ws, _| ws.drag.ghost().map(|(_, at, side)| (at + ws.drag.origin(), side)));
+        let pointer = (x + 12., y);
+        let centred = image.is_some_and(|(at, side)| {
+            side == super::drag::GHOST && (f32::from(at.x) + side / 2. - pointer.0).abs() < 1. && (f32::from(at.y) + side / 2. - pointer.1).abs() < 1.
+        });
+        check.ok(&format!("{mode}: the dragged tab shows as its icon in a square on the pointer"), centred, format!("{image:?}, pointer {pointer:?}"));
+        let moved: Vec<String> = views
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != lifted)
+            .filter_map(|(i, view)| match (before[i], during[i]) {
+                (Some(a), Some(b)) if (a.0 - if i > lifted { shift } else { 0. } - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5 => None,
+                (a, b) => Some(format!("{} {a:?} → {b:?}", run.read(cx, |ws, _| ws.title(view).title.to_string()))),
+            })
+            .collect();
+        let labelled = before.iter().flatten().filter(|(_, w)| *w > 40.).count();
+        let shaped = if mode == "shrunk" { labelled == views.len() } else { labelled == 1 };
+        check.ok(
+            &format!("{mode}: a lifted tab's slot is the compact tab; the others keep their sizes"),
+            lifting.as_deref() == views.get(lifted).map(String::as_str) && shaped && moved.is_empty() && shift > 1.,
+            format!("lifting {}, {labelled} labelled of {} at {:?}, slot {compact} (shift {shift}), moved {moved:?}", lifting.is_some(), views.len(), run.read(cx, |ws, _| ws.group_rect(&group).map(|r| r.width))),
+        );
+        run.key(53, "\u{1b}", 0);
+        run.mouse(mac::MouseKind::Up, x + 12., y);
+        run.settle(30, cx).await;
+        let after = rects(run, cx);
+        check.ok(&format!("{mode}: cancelled, the strip is as it was"), after == before, format!("{before:?} → {after:?}"));
+    }
+    run.act(cx, |ws, window, cx| {
+        for name in &names {
+            if let Some(pane) = ws.pane_titled(name).first().cloned() {
+                ws.close(&pane, window, cx);
+            }
+            let _ = std::fs::remove_file(ws.vault.join(format!("{name}.md")));
+        }
+    });
+    run.settle(60, cx).await;
+}
+
 /// The workspace never builds again for its contents' own changes: idle
 /// frames, editor scrolling and typing leave it alone.
 async fn idle(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -1352,26 +1934,29 @@ async fn titlebar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.draw();
         check.ok("pressing the titlebar's empty space moves the window", super::perf::WINDOW_MOVES.load(Ordering::Relaxed) == moves + 1, "no move");
     }
-    // The right pane toggle and a top-row ⋯ still take clicks.
+    // The top-right header's drawer (at the window's edge since the right
+    // pane toggle moved into it) and its Show or hide pane take clicks.
     let width = run.read(cx, |ws, _| ws.layout.grid.width as f32 + f32::from(ws.drag.origin().x));
     let browser = run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "browser").and_then(|id| ws.layout.group_of(&id).map(|g| g.id.clone()))).unwrap_or_default();
     run.act(cx, |ws, _, cx| ws.set_toggle_target(super::toggles::Slot::Right, Some(pane_layout::toggle::ToggleTarget::Group(browser.clone())), cx));
     run.draw();
-    run.mouse(mac::MouseKind::Moved, width - 18., 19.);
-    run.draw();
-    run.mouse(mac::MouseKind::Down, width - 18., 19.);
-    run.draw();
-    run.mouse(mac::MouseKind::Up, width - 18., 19.);
-    run.draw();
-    log::info!("panes: right toggle clicked at {} (window {}): shown {}", width - 18., run.read(cx, |ws, _| ws.layout.grid.width), run.read(cx, |ws, _| ws.is_group_visible(&browser)));
+    let control = (width - 4. - 28. - 2. - 14., 19.5);
+    for at in [control, (control.0, control.1 + 35. + 4. * 30.)] {
+        run.mouse(mac::MouseKind::Moved, at.0, at.1);
+        run.draw();
+        run.mouse(mac::MouseKind::Down, at.0, at.1);
+        run.draw();
+        run.mouse(mac::MouseKind::Up, at.0, at.1);
+        run.draw();
+        run.settle(20, cx).await;
+    }
     run.settle(60, cx).await;
     run.wait(50, cx).await;
     run.draw();
     let hidden = run.read(cx, |ws, _| !ws.is_group_visible(&browser));
-    log::info!("panes: after the right toggle: {}", run.read(cx, |ws, _| ws.summary()));
     run.act(cx, |ws, window, cx| ws.toggle_pane(super::toggles::Slot::Right, window, cx));
     run.settle(60, cx).await;
-    check.ok("the right pane toggle in the titlebar row works", hidden, hidden);
+    check.ok("the top-right drawer's Show or hide pane works", hidden, hidden);
     if let Some((x, y)) = run.read(cx, |ws, _| {
         let group = ws.layout.group_of(&ids.0)?.id.clone();
         let rect = ws.group_rect(&group)?;
@@ -1562,17 +2147,24 @@ async fn page_tab_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     use crate::browsing::settings as web;
     use note_model::settings::SettingValue;
-    use super::address_bar;
+    use super::{address_bar, launcher_popup};
+    // What a new tab opened over the window, and how many tabs it added.
     let new_tab = |run: &Run, cx: &mut AsyncApp| {
-        let mut id = None;
+        let panes = run.read(cx, |ws, _| ws.layout.panels.len());
         run.act(cx, |ws, window, cx| {
             let group = ws.active_group();
-            id = ws.open_new_tab(group.as_deref(), window, cx);
+            ws.open_new_tab(group.as_deref(), window, cx);
         });
-        id.and_then(|id| run.read(cx, |ws, _| ws.pane(&id).map(|p| (id.clone(), p.kind.clone(), p.resource.clone()))))
+        let shown = cx.update(|cx| if launcher_popup::current(cx).is_some() { Some("launcher") } else if address_bar::current().is_some() { Some("address bar") } else { None });
+        (shown, run.read(cx, |ws, _| ws.layout.panels.len()) - panes)
+    };
+    let close_popup = |run: &Run, cx: &mut AsyncApp| {
+        run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::close_dialog(window, cx));
     };
     let first = new_tab(run, cx);
-    check.ok("a new tab opens Applets by default", first.as_ref().is_some_and(|p| p.1 == "launcher"), format!("{first:?}"));
+    check.ok("a new tab opens the Applets popup by default, adding no tab", first == (Some("launcher"), 0), format!("{first:?}"));
+    close_popup(run, cx);
+    run.settle(20, cx).await;
     // As a normal run sees it: no page named by a check.
     let named = run.read(cx, |ws, _| ws.default_url.clone());
     run.act(cx, |ws, _, _| ws.default_url.clear());
@@ -1584,7 +2176,7 @@ async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(20, cx).await;
     let bar = address_bar::current();
     let open = run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
-    check.ok("with the address bar chosen, a new tab opens the bar and no tab yet", none.is_none() && bar.is_some() && open && tabs(run, cx) == before, format!("{none:?}, bar {}, dialog {open}", bar.is_some()));
+    check.ok("with the address bar chosen, a new tab opens the bar and no tab yet", none == (Some("address bar"), 0) && bar.is_some() && open && tabs(run, cx) == before, format!("{none:?}, bar {}, dialog {open}", bar.is_some()));
     run.shot("newtab-address-bar");
     let focused = address_bar::current().and_then(|bar| run.with_window(cx, |window, cx| bar.read(cx).focused_for_test(window, cx))).unwrap_or(false);
     check.ok("the bar's field has the keys", focused, "not focused");
@@ -1621,7 +2213,9 @@ async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("a home page set in Settings is kept", web::home_page() == "https://example.invalid/home", web::home_page());
     let _ = web::save("browserNewTab", &SettingValue::Id("launcher"));
     let back = new_tab(run, cx);
-    check.ok("switching back opens Applets again", back.as_ref().is_some_and(|p| p.1 == "launcher"), format!("{back:?}"));
+    check.ok("switching back opens Applets again", back == (Some("launcher"), 0), format!("{back:?}"));
+    close_popup(run, cx);
+    run.settle(20, cx).await;
     check.ok("searches go to Google unless set", web::search_url("notes app").starts_with("https://www.google.com/search?q=notes+app"), web::search_url("notes app"));
     let _ = web::save("browserSearchEngine", &SettingValue::Id("duckduckgo"));
     check.ok("DuckDuckGo can be chosen", web::search_url("notes app") == "https://duckduckgo.com/?q=notes+app", web::search_url("notes app"));
@@ -1629,7 +2223,7 @@ async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = web::save("browserSearchEngine", &SettingValue::Id("google"));
     let _ = crate::browsing::store().set_setting("home-page", "");
     run.act(cx, |ws, _, _| ws.default_url = named);
-    for id in [first.map(|p| p.0), back.map(|p| p.0), typed].into_iter().flatten() {
+    for id in typed {
         run.act(cx, |ws, window, cx| ws.close(&id, window, cx));
     }
     run.settle(30, cx).await;

@@ -14,6 +14,11 @@
 //! disappearance included, and the drop commits that same plan. Escape
 //! cancels.
 //!
+//! Floating panes (`floats`) lie above the rest: over one, a tab goes into
+//! its strip at the pointer, or anywhere in its body at the end of its tabs;
+//! floating panes take no splits. Its header's empty space moves it and its
+//! edges resize it, following the pointer; Escape puts it back.
+//!
 //! A divider drag moves its boundary through `resize_group_edge` from the
 //! layout at the press, so each move is planned from the same start and the
 //! boundary stays under the pointer. Escape restores the start.
@@ -64,6 +69,15 @@ pub struct StripSlot {
     pub width: f32,
 }
 
+/// A floating pane moved by its header, or resized by an edge or corner
+/// (`edges`: left, right, top, bottom).
+struct FloatDrag {
+    group: String,
+    edges: Option<(bool, bool, bool, bool)>,
+    start: Point<Pixels>,
+    from: LayoutBounds,
+}
+
 struct DividerDrag {
     key: String,
     group: String,
@@ -77,6 +91,7 @@ pub struct DragState {
     pending: Option<Pending>,
     tab: Option<TabDrag>,
     divider: Option<DividerDrag>,
+    float: Option<FloatDrag>,
     /// The panes' area's origin in the window, from its last prepaint.
     origin: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
 }
@@ -91,12 +106,24 @@ impl DragState {
     }
 
     pub fn active(&self) -> bool {
-        self.pending.is_some() || self.tab.is_some() || self.divider.is_some()
+        self.pending.is_some() || self.tab.is_some() || self.divider.is_some() || self.float.is_some()
+    }
+
+    /// The floating pane being moved or resized: drawn where the pointer
+    /// puts it, without gliding.
+    pub fn held_float(&self) -> Option<String> {
+        self.float.as_ref().map(|f| f.group.clone())
     }
 
     /// The tab lifted out of its strip.
     pub fn dragged_pane(&self) -> Option<String> {
         self.tab.as_ref().filter(|drag| drag.item.panel.is_some()).map(|drag| drag.pane.clone())
+    }
+
+    /// The pane under the pointer's tab image: the dragged tab, or a whole
+    /// group's active tab.
+    pub fn lifted_pane(&self) -> Option<String> {
+        self.tab.as_ref().map(|drag| drag.pane.clone())
     }
 
     /// The gap a hovered strip opens.
@@ -124,8 +151,20 @@ impl DragState {
     /// The dragged tab's image: its pane, top-left in the workspace, width.
     pub fn ghost(&self) -> Option<(String, Point<Pixels>, f32)> {
         let drag = self.tab.as_ref()?;
-        Some((drag.pane.clone(), drag.pointer - drag.grab, drag.width))
+        let (at, width) = ghost_rect(drag);
+        Some((drag.pane.clone(), at, width))
     }
+}
+
+/// The side of the dragged tab's image: just its icon, in a square, so its
+/// title doesn't cover the strips it passes over (Macklin, October 21, 2026:
+/// "it should shrink to just the icon/a square so the tab text doesn't get
+/// in the way of me seeing the tabs im dragging it into").
+pub const GHOST: f32 = 32.;
+
+/// The image's top-left and width: centred on the pointer.
+fn ghost_rect(drag: &TabDrag) -> (Point<Pixels>, f32) {
+    (drag.pointer - point(px(GHOST / 2.), px(GHOST / 2.)), GHOST)
 }
 
 /// Follows the pointer window-wide while a drag is pending or
@@ -166,10 +205,39 @@ impl PaneWorkspace {
         cx.notify();
     }
 
+    /// A press on a floating pane's header space: it follows the pointer.
+    pub(super) fn float_header_pressed(&mut self, group: &str, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_float(group, None, event, window, cx);
+    }
+
+    /// A press on a floating pane's edge or corner: it resizes.
+    pub(super) fn float_edge_pressed(&mut self, group: &str, edges: (bool, bool, bool, bool), event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_float(group, Some(edges), event, window, cx);
+    }
+
+    fn press_float(&mut self, group: &str, edges: Option<(bool, bool, bool, bool)>, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(from) = self.layout.floating(group).map(|f| f.bounds) else { return };
+        // Maximized, it stays put; the press still makes it active.
+        if self.is_maximized(group) {
+            if let Some(active) = self.layout.group(group).and_then(|g| g.active_view.clone()) {
+                self.activate(&active, false, window, cx);
+            }
+            return;
+        }
+        if let Some(active) = self.layout.group(group).and_then(|g| g.active_view.clone()) {
+            self.activate(&active, false, window, cx);
+        }
+        self.drag.float = Some(FloatDrag { group: group.to_owned(), edges, start: event.position, from });
+        cx.notify();
+    }
+
     /// A tab's drawn top-left in the workspace, and its width.
     fn tab_origin(&self, pane: &str, group: &str) -> Option<(Point<Pixels>, f32)> {
         let (x, width) = self.motion_tab(pane)?;
-        let rect = geometry::group_bounds(&self.layout).get(group).copied()?;
+        let rect = match self.float_rect(group) {
+            Some(rect) => rect,
+            None => geometry::group_bounds(&self.layout).get(group).copied()?,
+        };
         let y = if self.is_maximized(group) { 0. } else { rect.y as f32 };
         Some((point(px(x), px(y)), width))
     }
@@ -185,9 +253,46 @@ impl PaneWorkspace {
     }
 
     fn pointer_moved(&mut self, position: Point<Pixels>, pressed: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !pressed && (self.drag.pending.is_some() || self.drag.divider.is_some() || self.drag.tab.is_some()) {
+        if !pressed && (self.drag.pending.is_some() || self.drag.divider.is_some() || self.drag.tab.is_some() || self.drag.float.is_some()) {
             // The release never arrived (another app took the pointer).
             self.pointer_released(position, window, cx);
+            return;
+        }
+        if let Some(float) = &self.drag.float {
+            let delta = position - float.start;
+            let (dx, dy) = (f64::from(f32::from(delta.x)), f64::from(f32::from(delta.y)));
+            let from = float.from;
+            let next = match float.edges {
+                None => LayoutBounds::new(from.x + dx, from.y + dy, from.width, from.height),
+                Some((left, right, top, bottom)) => {
+                    // The opposite edge stays put, down to the minimum size.
+                    let (min_w, min_h) = (pane_layout::MIN_WIDTH, pane_layout::MIN_HEIGHT);
+                    let mut next = from;
+                    if left {
+                        let dx = dx.min(from.width - min_w).max(-from.x);
+                        next.x = from.x + dx;
+                        next.width = from.width - dx;
+                    }
+                    if right {
+                        next.width = (from.width + dx).max(min_w).min(self.layout.grid.width - from.x);
+                    }
+                    if top {
+                        let dy = dy.min(from.height - min_h).max(-from.y);
+                        next.y = from.y + dy;
+                        next.height = from.height - dy;
+                    }
+                    if bottom {
+                        next.height = (from.height + dy).max(min_h).min(self.layout.grid.height - from.y);
+                    }
+                    next
+                }
+            };
+            let (width, height) = (self.layout.grid.width, self.layout.grid.height);
+            let group = float.group.clone();
+            if let Some(floating) = self.layout.floating_mut(&group) {
+                floating.bounds = pane_layout::floating::clamp_bounds(next, width, height);
+            }
+            cx.notify();
             return;
         }
         if let Some(divider) = &self.drag.divider {
@@ -243,8 +348,29 @@ impl PaneWorkspace {
                 .filter(|(id, rect)| rect.width > 0. && rect.height > 0. && self.layout.visible_groups().iter().any(|g| &g.id == id))
                 .collect(),
         };
-        let header = rects.iter().find(|(_, r)| x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + HEADER_HEIGHT as f64).cloned();
-        let target = if let Some((group, rect)) = header {
+        // Floating panes are above the rest: the topmost under the pointer
+        // takes the tab, in its strip or anywhere in its body.
+        let float = self
+            .layout
+            .floating
+            .iter()
+            .rev()
+            .filter_map(|f| Some((f.group.id.clone(), self.float_rect(&f.group.id)?)))
+            .find(|(_, rect)| rect.contains(x, y));
+        let float_body = float.clone().filter(|(_, r)| y > r.y + HEADER_HEIGHT as f64);
+        let header = match &float {
+            Some(_) => float.clone().filter(|(_, r)| y <= r.y + HEADER_HEIGHT as f64),
+            None => rects.iter().find(|(_, r)| x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + HEADER_HEIGHT as f64).cloned(),
+        };
+        let target = if let Some((group, _)) = float_body {
+            // The body adds the tab at the end; its own pane, nothing.
+            if group == item.group {
+                None
+            } else {
+                let placement = Placement::Combine { group, index: None };
+                placement::plan_placement(&self.layout, &item, &placement).map(|plan| Target { placement, plan: Some(plan), slot: None })
+            }
+        } else if let Some((group, rect)) = header {
             // Tab strips take tabs at the pointer's position.
             let same = group == item.group;
             if same && item.panel.is_none() {
@@ -255,7 +381,7 @@ impl PaneWorkspace {
                 // goes after every other tab whose middle the pointer passed.
                 let views: Vec<String> = self.layout.group(&group).map(|g| g.views.clone()).unwrap_or_default();
                 let active = self.layout.group(&group).and_then(|g| g.active_view.clone());
-                let (left, right) = self.header_insets(super::render::to_pixels(rect));
+                let (left, right) = if self.layout.is_floating(&group) { (0., 0.) } else { self.header_insets(super::render::to_pixels(rect)) };
                 let strip = self.strip(&group, &views, active.as_deref(), rect.width as f32 - left - right, None, window);
                 let pointer = (x - rect.x) as f32 - left + strip.scroll;
                 let k = strip.tabs.iter().filter(|t| !(same && t.pane == pane) && t.x + t.width / 2. < pointer).count();
@@ -289,6 +415,13 @@ impl PaneWorkspace {
 
     fn pointer_released(&mut self, _: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.drag.pending = None;
+        if let Some(float) = self.drag.float.take() {
+            if self.layout.floating(&float.group).is_some_and(|f| f.bounds != float.from) {
+                self.persist();
+            }
+            cx.notify();
+            return;
+        }
         if let Some(divider) = self.drag.divider.take() {
             // The finished drag becomes the durable sizes.
             self.intent = Some(pane_layout::sizing::reconcile_sizing(&self.aligned_intent(&divider.layout), &divider.layout, &self.layout));
@@ -300,9 +433,9 @@ impl PaneWorkspace {
             cx.notify();
             return;
         };
-        let ghost = drag.pointer - drag.grab;
         if drag.item.panel.is_some() {
-            self.motion.land_tab(&drag.pane, f32::from(ghost.x), drag.width);
+            let (ghost, width) = ghost_rect(&drag);
+            self.motion.land_tab(&drag.pane, f32::from(ghost.x), width);
         }
         match drag.target {
             Some(Target { plan: Some(plan), placement, slot }) => {
@@ -319,6 +452,11 @@ impl PaneWorkspace {
 
     pub(super) fn cancel_drag(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.drag.pending = None;
+        if let Some(float) = self.drag.float.take()
+            && let Some(floating) = self.layout.floating_mut(&float.group)
+        {
+            floating.bounds = float.from;
+        }
         if let Some(divider) = self.drag.divider.take() {
             self.render_geometry(divider.layout);
             self.motion.snap_next();
@@ -326,8 +464,8 @@ impl PaneWorkspace {
         if let Some(drag) = self.drag.tab.take()
             && drag.item.panel.is_some()
         {
-            let ghost = drag.pointer - drag.grab;
-            self.motion.land_tab(&drag.pane, f32::from(ghost.x), drag.width);
+            let (ghost, width) = ghost_rect(&drag);
+            self.motion.land_tab(&drag.pane, f32::from(ghost.x), width);
         }
         self.motion.hide_preview();
         cx.notify();

@@ -28,21 +28,21 @@ impl Bounds {
         x >= self.x && x <= self.x + self.width && y >= self.y && y <= self.y + self.height
     }
 
-    fn len(&self, axis: Axis) -> f64 {
+    pub(crate) fn len(&self, axis: Axis) -> f64 {
         match axis {
             Axis::Width => self.width,
             Axis::Height => self.height,
         }
     }
 
-    fn start(&self, axis: Axis) -> f64 {
+    pub(crate) fn start(&self, axis: Axis) -> f64 {
         match axis {
             Axis::Width => self.x,
             Axis::Height => self.y,
         }
     }
 
-    fn with_len(mut self, axis: Axis, value: f64) -> Self {
+    pub(crate) fn with_len(mut self, axis: Axis, value: f64) -> Self {
         match axis {
             Axis::Width => self.width = value,
             Axis::Height => self.height = value,
@@ -50,7 +50,7 @@ impl Bounds {
         self
     }
 
-    fn with_start(mut self, axis: Axis, value: f64) -> Self {
+    pub(crate) fn with_start(mut self, axis: Axis, value: f64) -> Self {
         match axis {
             Axis::Width => self.x = value,
             Axis::Height => self.y = value,
@@ -109,45 +109,45 @@ impl Axis {
     }
 }
 
-fn axis_for(edge: Edge) -> Axis {
+pub(crate) fn axis_for(edge: Edge) -> Axis {
     if edge.horizontal() { Axis::Width } else { Axis::Height }
 }
 
 /// A node of the working tree: its rectangle, and for a hidden node the
 /// length it keeps for when it shows again.
 #[derive(Clone, Debug)]
-struct Node {
-    rect: Bounds,
-    hidden_size: Option<f64>,
-    body: Body,
+pub(crate) struct Node {
+    pub(crate) rect: Bounds,
+    pub(crate) hidden_size: Option<f64>,
+    pub(crate) body: Body,
 }
 
 #[derive(Clone, Debug)]
-enum Body {
+pub(crate) enum Body {
     Group(Group),
     Split { axis: Axis, children: Vec<Node> },
 }
 
 impl Node {
-    fn shown(&self) -> bool {
+    pub(crate) fn shown(&self) -> bool {
         self.hidden_size.is_none()
     }
 
-    fn group(&self) -> Option<&Group> {
+    pub(crate) fn group(&self) -> Option<&Group> {
         match &self.body {
             Body::Group(group) => Some(group),
             Body::Split { .. } => None,
         }
     }
 
-    fn leaves(&self) -> Vec<&Node> {
+    pub(crate) fn leaves(&self) -> Vec<&Node> {
         match &self.body {
             Body::Group(_) => vec![self],
             Body::Split { children, .. } => children.iter().flat_map(Node::leaves).collect(),
         }
     }
 
-    fn has_group(&self, id: &str) -> bool {
+    pub(crate) fn has_group(&self, id: &str) -> bool {
         match &self.body {
             Body::Group(group) => group.id == id,
             Body::Split { children, .. } => children.iter().any(|child| child.has_group(id)),
@@ -172,7 +172,7 @@ impl Node {
         }
     }
 
-    fn group_mut(&mut self) -> Option<&mut Group> {
+    pub(crate) fn group_mut(&mut self) -> Option<&mut Group> {
         match &mut self.body {
             Body::Group(group) => Some(group),
             Body::Split { .. } => None,
@@ -203,7 +203,7 @@ fn read(node: &GridNode, axis: Axis, rect: Bounds) -> Node {
 }
 
 /// Lays a node out in `rect`, its children keeping their proportions.
-fn resize(node: &mut Node, rect: Bounds) {
+pub(crate) fn resize(node: &mut Node, rect: Bounds) {
     let old = node.rect;
     if let Body::Split { axis, children } = &mut node.body {
         let axis = *axis;
@@ -218,7 +218,7 @@ fn resize(node: &mut Node, rect: Bounds) {
 }
 
 /// Puts a split's children end to end from its start, at their lengths.
-fn reposition(node: &mut Node) {
+pub(crate) fn reposition(node: &mut Node) {
     let start = node.rect;
     if let Body::Split { axis, children } = &mut node.body {
         let axis = *axis;
@@ -232,7 +232,7 @@ fn reposition(node: &mut Node) {
 }
 
 /// Flattens nested splits along one axis and lifts a sole child.
-fn compact(node: Node) -> Node {
+pub(crate) fn compact(node: Node) -> Node {
     let Node { rect, hidden_size, body } = node;
     match body {
         Body::Group(_) => Node { rect, hidden_size, body },
@@ -254,7 +254,7 @@ fn compact(node: Node) -> Node {
     }
 }
 
-fn tree(layout: &Layout) -> Node {
+pub(crate) fn tree(layout: &Layout) -> Node {
     compact(read(
         &layout.grid.root,
         Axis::of(layout.grid.orientation),
@@ -273,7 +273,7 @@ fn write(node: &Node, parent_axis: Axis) -> GridNode {
     }
 }
 
-fn save(layout: &Layout, node: Node, active_group: Option<String>) -> Layout {
+pub(crate) fn save(layout: &Layout, node: Node, active_group: Option<String>) -> Layout {
     let node = compact(node);
     let (axis, root) = match &node.body {
         Body::Split { axis, .. } => (*axis, write(&node, axis.other())),
@@ -291,6 +291,10 @@ fn save(layout: &Layout, node: Node, active_group: Option<String>) -> Layout {
             orientation: if axis == Axis::Width { Orientation::Horizontal } else { Orientation::Vertical },
         },
         active_group,
+        floating: layout.floating.clone(),
+        opacity: layout.opacity.clone(),
+        blur: layout.blur.clone(),
+        minimized: layout.minimized.clone(),
     }
 }
 
@@ -320,15 +324,15 @@ fn grow_destination(node: &mut Node, axis: Axis, amount: f64, target: &str, lead
 
 /// Who receives a closed group's space: the group it was split from, else
 /// the nearest sibling that is not purely tools, else the nearest sibling.
-struct ClosePolicy<'a> {
-    origin: Option<&'a str>,
-    fixed: HashSet<String>,
+pub(crate) struct ClosePolicy<'a> {
+    pub(crate) origin: Option<&'a str>,
+    pub(crate) fixed: HashSet<String>,
 }
 
 /// Removes a group. Merges prefer their destination's branch; closing
 /// follows the close policy; otherwise the next visible sibling absorbs the
 /// space, falling back to the previous one.
-fn remove_group(mut node: Node, id: &str, merge_target: Option<&str>, policy: Option<&ClosePolicy>) -> Option<Node> {
+pub(crate) fn remove_group(mut node: Node, id: &str, merge_target: Option<&str>, policy: Option<&ClosePolicy>) -> Option<Node> {
     let Body::Split { axis, children } = &mut node.body else {
         return if node.group().is_some_and(|group| group.id == id) { None } else { Some(node) };
     };
@@ -379,12 +383,12 @@ fn remove_group(mut node: Node, id: &str, merge_target: Option<&str>, policy: Op
 
 /// The arrangement's shape and tab order, without sizes.
 #[derive(PartialEq)]
-enum Topology {
+pub(crate) enum Topology {
     Views(Vec<String>),
     Split(Axis, Vec<Topology>),
 }
 
-fn topology(node: &Node) -> Topology {
+pub(crate) fn topology(node: &Node) -> Topology {
     match &node.body {
         Body::Group(group) => Topology::Views(group.views.clone()),
         Body::Split { axis, children } => Topology::Split(*axis, children.iter().map(topology).collect()),
@@ -433,7 +437,7 @@ pub fn group_rects(layout: &Layout) -> Vec<(String, Bounds)> {
 }
 
 /// Groups made only of tool panes keep their size when a neighbour closes.
-fn tool_groups(layout: &Layout, root: &Node) -> HashSet<String> {
+pub(crate) fn tool_groups(layout: &Layout, root: &Node) -> HashSet<String> {
     root.leaves()
         .into_iter()
         .filter_map(Node::group)
@@ -450,6 +454,9 @@ fn tool_groups(layout: &Layout, root: &Node) -> HashSet<String> {
 /// split, else to the nearest non-tool sibling. A closed active tab is
 /// replaced by `active_view` when it survives, else its left neighbour.
 pub fn close_geometry(layout: &Layout, pane: &str, active_view: Option<&str>, origin: Option<&str>) -> Layout {
+    if layout.floating.iter().any(|f| f.group.views.iter().any(|v| v == pane)) || layout.minimized.iter().any(|m| m.group.views.iter().any(|v| v == pane)) {
+        return crate::floating::close_floating(layout, pane, active_view);
+    }
     let mut root = tree(layout);
     let Some(source) = root.leaf_with_view_mut(pane) else {
         return layout.clone();
@@ -519,8 +526,25 @@ fn fresh_group_id(root: &Node, active: &str) -> String {
 }
 
 /// `planDock`: moves a tab (`panel`), or a whole group, beside or into
-/// `target`. The source group disappearing is part of the plan.
+/// `target`. The source group disappearing is part of the plan. A floating
+/// source leaves its floating group; a floating target takes tabs only
+/// (`crate::floating`).
 pub fn plan_dock(
+    layout: &Layout,
+    source_id: &str,
+    panel: Option<&str>,
+    target_id: Option<&str>,
+    position: Position,
+    index: Option<usize>,
+) -> Option<DockPlan> {
+    if !layout.floating.is_empty() {
+        return crate::floating::plan_dock(layout, source_id, panel, target_id, position, index);
+    }
+    plan_dock_tiled(layout, source_id, panel, target_id, position, index)
+}
+
+/// [`plan_dock`] within the split tree.
+pub(crate) fn plan_dock_tiled(
     layout: &Layout,
     source_id: &str,
     panel: Option<&str>,
@@ -614,6 +638,9 @@ pub fn plan_dock(
 
 /// `planReorder`: one tab to `index` within its own group.
 pub fn plan_reorder(layout: &Layout, group_id: &str, panel: &str, index: usize) -> Option<DockPlan> {
+    if layout.is_floating(group_id) {
+        return crate::floating::plan_reorder(layout, group_id, panel, index);
+    }
     let mut root = tree(layout);
     let node = root.leaf_mut(group_id)?;
     let rect = node.rect;
@@ -817,15 +844,26 @@ fn shrink_along(node: &mut Node, axis: Axis, from_start: bool, amount: f64) {
 /// height or width), keeping its size up to 40% of the workspace and taking
 /// space from the nearest content.
 pub fn plan_edge(layout: &Layout, source_id: &str, panel: Option<&str>, side: Edge) -> Option<DockPlan> {
+    if let Some(floating) = layout.floating(source_id) {
+        // As long as it was floating.
+        let wanted = if side.horizontal() { floating.bounds.width } else { floating.bounds.height };
+        return crate::floating::through_tree(layout, source_id, |tiled| plan_edge_from(tiled, source_id, panel, side, Some(wanted)));
+    }
+    plan_edge_from(layout, source_id, panel, side, None)
+}
+
+/// [`plan_edge`]; a source standing in for a floating group (hidden, so
+/// with no length of its own) asks for `wanted`.
+fn plan_edge_from(layout: &Layout, source_id: &str, panel: Option<&str>, side: Edge, wanted: Option<f64>) -> Option<DockPlan> {
     let mut root = tree(layout);
     let before = topology(&root);
     let source_node = root.leaf_mut(source_id)?;
-    if !source_node.shown() {
+    if !source_node.shown() && wanted.is_none() {
         return None;
     }
     let axis = axis_for(side);
     let start = side.leading();
-    let wanted = source_node.rect.len(axis);
+    let wanted = wanted.unwrap_or(source_node.rect.len(axis));
     let source = source_node.group_mut()?;
     let ids: Vec<String> = match panel {
         Some(panel) => source.views.iter().filter(|v| *v == panel).cloned().collect(),

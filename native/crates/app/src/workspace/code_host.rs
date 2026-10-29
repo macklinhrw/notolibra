@@ -131,7 +131,7 @@ impl PaneWorkspace {
         let group = self.document_group(from);
         if !options.background
             && let Some(group) = &group
-            && self.maximized.as_ref().is_some_and(|m| m != group)
+            && self.hidden_by_maximize(group)
         {
             self.maximized = None;
         }

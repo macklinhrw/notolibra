@@ -208,6 +208,19 @@ pub(super) async fn workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
     };
     check.ok("hovering the button opens the list after its delay, without taking focus", !early && opened.is_some() && !focused, format!("early {early}, open {}, focused {focused}", opened.is_some()));
     run.shot("workspaces-hover");
+    // Moving from the button into the list keeps it open past the close delay.
+    let list = opened.as_ref().map(|panel| cx.update(|cx| panel.read(cx).drawn.get()));
+    if let Some(list) = list {
+        let (lx, ly) = (f32::from(list.left()) + 40., f32::from(list.bottom()) - 20.);
+        for step in 1..=6 {
+            let t = step as f32 / 6.;
+            hover(run, cx, cx0 + (lx - cx0) * t, cy0 + (ly - cy0) * t);
+            run.wait(16, cx).await;
+        }
+        run.wait(400, cx).await;
+        frames(run, 3, cx).await;
+        check.ok("moving from the button into the list keeps it open", switcher(run, cx).is_some(), format!("closed; list at {list:?}"));
+    }
     hover(run, cx, 600., 500.);
     run.wait(400, cx).await;
     frames(run, 3, cx).await;

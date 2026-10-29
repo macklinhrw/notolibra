@@ -15,20 +15,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::icons;
 use gpui_kit::base::{Root, RootPlugin};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Escape as InputEscape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::{ThemeId, Var};
+use note_model::palette::ThemeId;
 use note_model::settings::{SettingValue, Settings};
+use ui::StyledExt as _;
+use ui::ScrollableElement as _;
 
 /// The thin scrollbar's gutter (`scrollbar-gutter: stable`).
 const GUTTER: Pixels = px(11.);
-
-/// `font: 13px/1.5 -apple-system` on the root, which the dialog inherits.
-const UI_FONT: &str = ".SystemUIFont";
 
 actions!(settings_dialog, [CloseSettings]);
 
@@ -37,6 +33,9 @@ pub enum Category {
     General,
     /// The ribbon's arrangement (`crate::workspace::ribbon::builder`).
     Ribbon,
+    /// The pane header's drawer (`crate::workspace::floats`), in the
+    /// ribbon's builder: app-wide, not the vault's.
+    PaneDrawer,
     Editor,
     Math,
     /// Notes & templates (`crate::launcher::creation_settings`).
@@ -60,12 +59,13 @@ pub enum Category {
 impl Category {
     /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 15] = [Category::General, Category::Ribbon, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 16] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
 
     pub fn label(self) -> &'static str {
         match self {
             Category::General => "General",
             Category::Ribbon => "Ribbon",
+            Category::PaneDrawer => "Pane drawer",
             Category::Editor => "Editor",
             Category::Math => "Math",
             Category::Notes => "Notes & templates",
@@ -86,6 +86,7 @@ impl Category {
         match self {
             Category::General => "Your vault, your files, your workspace.",
             Category::Ribbon => "Choose your shortcuts and put them in reach.",
+            Category::PaneDrawer => "Choose the buttons in each pane's drawer, beside Pane actions. Saved for the app, not this vault.",
             Category::Editor => "Make writing feel right.",
             Category::Math => "Render equations and type LaTeX with fewer keystrokes.",
             Category::Notes => "Unique notes, templates, daily notes, and periodic reviews.",
@@ -107,6 +108,7 @@ impl Category {
         match self {
             Category::General => "settings-2",
             Category::Ribbon => "panel-left",
+            Category::PaneDrawer => "panels-top-left",
             Category::Editor | Category::Math => "text-cursor-input",
             Category::Notes => "book-open",
             Category::Calendar => "calendar-days",
@@ -548,7 +550,7 @@ struct Drag {
 }
 
 pub struct SettingsDialog {
-    focus_handle: FocusHandle,
+    pub focus_handle: FocusHandle,
     category: Category,
     query: Entity<InputState>,
     /// The footer's state: a save failed (`error`), or one succeeded.
@@ -564,6 +566,8 @@ pub struct SettingsDialog {
     creation: Option<Entity<crate::launcher::creation_settings::CreationSettingsForm>>,
     /// Settings → Ribbon, once shown, and its saves (for the footer).
     ribbon: Option<(Entity<crate::workspace::ribbon::builder::RibbonBuilder>, Subscription)>,
+    /// Settings → Pane drawer, the same way.
+    drawer: Option<(Entity<crate::workspace::ribbon::builder::RibbonBuilder>, Subscription)>,
     scroll: ScrollHandle,
     _subscription: Subscription,
 }
@@ -590,6 +594,7 @@ impl SettingsDialog {
             range_focus: HashMap::new(),
             creation: None,
             ribbon: None,
+            drawer: None,
             scroll: ScrollHandle::new(),
             _subscription: subscription,
         }
@@ -604,13 +609,21 @@ impl SettingsDialog {
         self.ribbon.as_ref().map(|(builder, _)| builder.clone())
     }
 
-    /// Settings → Ribbon: the builder, made on first use, told the search.
-    fn ribbon_element(&mut self, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        use crate::workspace::ribbon::builder::{BuilderEvent, RibbonBuilder};
-        let builder = match &self.ribbon {
+    /// Settings → Pane drawer, once shown, for verification runs.
+    pub fn drawer_builder(&self) -> Option<Entity<crate::workspace::ribbon::builder::RibbonBuilder>> {
+        self.drawer.as_ref().map(|(builder, _)| builder.clone())
+    }
+
+    /// Settings → Ribbon or Pane drawer: the builder, made on first use,
+    /// told the search.
+    fn builder_element(&mut self, drawer: bool, query: &str, cx: &mut Context<Self>) -> AnyElement {
+        use crate::workspace::ribbon::builder::{BuilderEvent, RIBBON, RibbonBuilder};
+        let slot = if drawer { &self.drawer } else { &self.ribbon };
+        let builder = match slot {
             Some((builder, _)) => builder.clone(),
             None => {
-                let builder = cx.new(RibbonBuilder::new);
+                let catalog = if drawer { &crate::workspace::floats::CATALOG } else { &RIBBON };
+                let builder = cx.new(|cx| RibbonBuilder::with(catalog, cx));
                 let subscription = cx.subscribe(&builder, |this: &mut Self, _, event: &BuilderEvent, cx| {
                     let BuilderEvent::Saved(result) = event;
                     match result {
@@ -625,7 +638,11 @@ impl SettingsDialog {
                     }
                     cx.notify();
                 });
-                self.ribbon = Some((builder.clone(), subscription));
+                if drawer {
+                    self.drawer = Some((builder.clone(), subscription));
+                } else {
+                    self.ribbon = Some((builder.clone(), subscription));
+                }
                 builder
             }
         };
@@ -767,58 +784,8 @@ impl SettingsDialog {
     }
 }
 
-/// The palette roles the dialog uses, read as each render starts.
-#[derive(Clone, Copy)]
-struct Pal {
-    sidebar: Hsla,
-    window: Hsla,
-    border: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    accent: Hsla,
-    accent_soft: Hsla,
-    accent_ink: Hsla,
-    hover: Hsla,
-    hover_text: Hsla,
-    control_border: Hsla,
-    note_link: Hsla,
-    note_text: Hsla,
-    green: Hsla,
-    danger: Hsla,
-    scrollbar: Hsla,
-}
 
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = crate::appearance::colors(cx);
-        Pal {
-            sidebar: c[Var::Sidebar],
-            window: c[Var::Window],
-            border: c[Var::Border],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            accent: c[Var::Accent],
-            accent_soft: c[Var::AccentSoft],
-            accent_ink: c[Var::AccentInk],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
-            control_border: c[Var::ControlBorder],
-            note_link: c[Var::NoteLink],
-            note_text: c[Var::NoteText],
-            green: c[Var::Green],
-            danger: c[Var::Danger],
-            scrollbar: c[Var::Scrollbar],
-        }
-    }
-}
 
-/// `SettingsDialog.tsx` passes sizes from 14 to 24px, but `svg { width: 16px;
-/// height: 16px }` overrides Lucide's attributes, so Electron draws every
-/// icon here at 16px (`capture-electron-icons.mjs`); only the select's
-/// arrow, Chromium's rather than an `svg`, keeps its own size.
-fn icon(name: &str, color: Hsla) -> Svg {
-    icons::icon(name, icons::DEFAULT, color)
-}
 
 /// Chromium's dark-scheme range colours (the native control, not theme
 /// roles): the unfilled track and its border, and the disabled fill.
@@ -829,35 +796,11 @@ const DISABLED_BORDER: u32 = 0x626262;
 const DISABLED_FILL: u32 = 0x757575;
 
 impl SettingsDialog {
-    /// A `<select>`: `choices` are labels and whether each is chosen.
-    fn select(&self, key: &'static str, label: SharedString, choices: Vec<(SharedString, bool)>, pal: Pal, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+    /// A select: `choices` are labels and whether each is chosen.
+    fn select(&self, key: &'static str, _label: SharedString, choices: Vec<(SharedString, bool)>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
         let bounds = self.bounds.clone();
-        let pick = std::rc::Rc::new(pick);
-        // `.setting-control select`: 175px, 7px 10px, `--window` on
-        // `--control-border`, Chromium's menu-list arrow at the right.
-        let select = Button::new(SharedString::from(format!("settings-select-{key}")))
-            .ghost()
-            .w(px(175.))
-            .h(px(33.))
-            // Chromium insets the text 5px more than the padding and
-            // draws its arrow 4px from the edge.
-            .pl(px(15.))
-            .pr(px(4.))
-            .bg(pal.window)
-            .border_1()
-            .border_color(pal.control_border)
-            .rounded(px(5.))
-            .text_color(pal.text)
-            .text_size(px(13.))
-            .child(div().flex().w_full().min_w_0().items_center().justify_between().child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label)).child(icons::icon("chevron-down", icons::NAV, pal.text)))
-            .dropdown_menu(move |mut menu, _, _| {
-                for (ix, (label, checked)) in choices.iter().cloned().enumerate() {
-                    let pick = pick.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| pick(ix, window, cx)));
-                }
-                menu
-            })
-            .into_any_element();
+        let selected = choices.iter().position(|(_, chosen)| *chosen);
+        let select = ui::Select::new(SharedString::from(format!("settings-select-{key}"))).options(choices.into_iter().map(|(label, _)| label)).selected(selected).w(px(200.)).on_change(move |ix, window, cx| pick(*ix, window, cx));
         div()
             .relative()
             .child(select)
@@ -865,33 +808,22 @@ impl SettingsDialog {
             .into_any_element()
     }
 
-    fn render_control(&mut self, control: &Control, pal: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_control(&mut self, control: &Control, pal: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let _ = window;
         match control.clone() {
             Control::Toggle { key, value } => {
                 let bounds = self.bounds.clone();
-                let focus = self.range_focus.entry(key).or_insert_with(|| cx.focus_handle()).clone();
-                // `.settings-toggle`: 36×21, a 15px knob that slides 13px.
                 div()
-                    .id(SharedString::from(format!("settings-toggle-{key}")))
-                    .track_focus(&focus)
-                    .w(px(36.))
-                    .h(px(21.))
-                    .p(px(2.))
-                    .border_1()
-                    .rounded(px(12.))
-                    .border_color(if value { pal.accent } else { pal.control_border })
-                    .bg(if value { pal.accent } else { pal.hover })
-                    .cursor_pointer()
-                    .child(div().size(px(15.)).rounded_full().bg(if value { pal.accent_ink } else { pal.text }).when(value, |knob| knob.ml(px(13.))))
+                    .relative()
+                    .child(ui::Switch::new(SharedString::from(format!("settings-toggle-{key}"))).checked(value).accessibility_label(key).on_change(cx.listener(move |this, on: &bool, _, cx| this.save(key, SettingValue::Bool(*on), cx))))
                     .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                    .on_click(cx.listener(move |this, _, _, cx| this.save(key, SettingValue::Bool(!value), cx)))
                     .into_any_element()
             }
             Control::Select { key, options, current } => {
                 let label = options.iter().find(|(id, _)| *id == current).map(|(_, label)| *label).unwrap_or(current);
                 let entity = cx.entity();
                 let choices = options.iter().map(|(id, label)| (SharedString::from(*label), *id == current)).collect();
-                self.select(key, label.into(), choices, pal, move |ix, _, cx| {
+                self.select(key, label.into(), choices, move |ix, _, cx| {
                     entity.update(cx, |this, cx| this.save(key, SettingValue::Id(options[ix].0), cx));
                 })
             }
@@ -901,7 +833,7 @@ impl SettingsDialog {
                 let label = choices.iter().find(|(choice, _)| *choice == current).map(|(_, label)| label.clone()).unwrap_or_else(|| "Automatic".into());
                 let entity = cx.entity();
                 let items = choices.iter().map(|(choice, label)| (SharedString::from(label.clone()), *choice == current)).collect();
-                self.select("chatNewChatModel", label.into(), items, pal, move |ix, _, cx| {
+                self.select("chatNewChatModel", label.into(), items, move |ix, _, cx| {
                     crate::chat::model_picker::set_new_chat_setting(choices[ix].0.clone());
                     entity.update(cx, |this, cx| {
                         this.error = None;
@@ -912,145 +844,53 @@ impl SettingsDialog {
             }
             Control::Range { key, value, min, max, step, unit, disabled } => {
                 let draft = self.drafts.get(key).copied().unwrap_or(value);
-                let t = ((draft - min) / (max - min)).clamp(0., 1.);
-                let focus = self.range_focus.entry(key).or_insert_with(|| cx.focus_handle()).clone();
                 let registry = self.bounds.clone();
-                let (fill, track, border) = if disabled {
-                    (rgb(DISABLED_FILL).into(), rgb(DISABLED_TRACK).into(), rgb(DISABLED_BORDER).into())
-                } else {
-                    (pal.accent, Hsla::from(rgb(TRACK)), Hsla::from(rgb(TRACK_BORDER)))
-                };
-                let focused = focus.is_focused(window);
-                let dragging = self.drag.as_ref().is_some_and(|drag| drag.key == key);
-                let entity = cx.entity();
-                let drag_control = control.clone();
-                // `.settings-range`: 200px, a 132px track, the value in a 50px output.
-                let slider = div()
-                    .id(SharedString::from(format!("settings-range-{key}")))
-                    .track_focus(&focus)
-                    .relative()
+                let slider = ui::Slider::new(SharedString::from(format!("settings-range-{key}")), draft)
+                    .range(min, max)
+                    .step(step)
+                    .disabled(disabled)
                     .w(px(132.))
-                    .h(px(18.))
-                    .when(!disabled, |s| s.cursor_pointer())
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                registry.borrow_mut().insert(key, bounds);
-                            },
-                            move |bounds, _, window, _| {
-                                // While dragged, the pointer is followed anywhere in the
-                                // window until the button is up, as a native range does.
-                                if dragging {
-                                    let (moved, released) = (entity.clone(), entity.clone());
-                                    let control = drag_control.clone();
-                                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                        if phase == DispatchPhase::Capture {
-                                            moved.update(cx, |this, cx| {
-                                                this.drag_to(event.position.x, &control);
-                                                cx.notify();
-                                            });
-                                        }
-                                    });
-                                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                                        if phase == DispatchPhase::Capture {
-                                            released.update(cx, |this, cx| {
-                                                if let Some(drag) = this.drag.take() {
-                                                    this.commit_range(drag.key, cx);
-                                                }
-                                            });
-                                        }
-                                    });
-                                }
-                                let thumb = px(16.);
-                                let track_h = px(8.);
-                                let top = bounds.top() + (bounds.size.height - track_h) / 2.;
-                                let track_bounds = Bounds::new(point(bounds.left(), top), size(bounds.size.width, track_h));
-                                window.paint_quad(quad(track_bounds, track_h / 2., track, px(1.), border, Default::default()));
-                                let x = bounds.left() + thumb / 2. + (bounds.size.width - thumb) * t;
-                                let filled = Bounds::new(point(bounds.left(), top), size(x - bounds.left(), track_h));
-                                window.paint_quad(quad(filled, track_h / 2., fill, px(0.), transparent_black(), Default::default()));
-                                let thumb_bounds = Bounds::new(point(x - thumb / 2., bounds.top() + (bounds.size.height - thumb) / 2.), size(thumb, thumb));
-                                window.paint_quad(quad(thumb_bounds, thumb / 2., fill, px(0.), transparent_black(), Default::default()));
-                                if focused {
-                                    // `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`.
-                                    let ring = Bounds::new(thumb_bounds.origin - point(px(4.), px(4.)), thumb_bounds.size + size(px(8.), px(8.)));
-                                    window.paint_quad(quad(ring, px(12.), transparent_black(), px(2.), fill, Default::default()));
-                                }
-                            },
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-                    .when(!disabled, |s| {
-                        let control = control.clone();
-                        s.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                let Some(track) = this.bounds.borrow().get(key).copied() else { return };
-                                this.drag = Some(Drag { key, track });
-                                this.drag_to(event.position.x, &control);
-                                window.focus(&this.range_focus[key], cx);
-                                cx.notify();
-                            }),
-                        )
-                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                            let delta = match event.keystroke.key.as_str() {
-                                "right" | "up" => step,
-                                "left" | "down" => -step,
-                                _ => return,
-                            };
-                            cx.stop_propagation();
-                            let current = this.drafts.get(key).copied().unwrap_or(value);
-                            let next = (((current + delta) / step).round() * step).clamp(min, max);
-                            this.drafts.insert(key, next);
-                            // `onKeyUp={commit}`: each step saves.
-                            this.commit_range(key, cx);
-                        }))
-                    });
+                    .on_change(cx.listener(move |this, next: &f32, _, cx| {
+                        let track = this.bounds.borrow().get(key).copied().unwrap_or_default();
+                        this.drag = Some(Drag { key, track });
+                        this.drafts.insert(key, *next);
+                        cx.notify();
+                    }))
+                    .on_commit(cx.listener(move |this, next: &f32, _, cx| {
+                        this.drag = None;
+                        this.drafts.insert(key, *next);
+                        this.commit_range(key, cx);
+                    }));
                 div()
                     .flex()
                     .items_center()
                     .gap(px(12.))
                     .w(px(200.))
-                    .child(slider)
-                    .child(div().min_w(px(50.)).text_right().text_size(px(12.)).child(range_text(draft, unit)))
+                    .child(div().relative().child(slider).child(canvas(move |bounds, _, _| { registry.borrow_mut().insert(key, bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
+                    .child(div().min_w(px(50.)).text_right().text_style(ui::Type::Small).child(range_text(draft, unit)))
                     .into_any_element()
             }
-            Control::Value(text) => div().text_size(px(12.)).child(text).into_any_element(),
+            Control::Value(text) => div().text_style(ui::Type::Small).child(text).into_any_element(),
             Control::Vault(name) => div()
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .text_size(px(12.))
+                .text_style(ui::Type::Small)
                 .whitespace_nowrap()
-                .child(name.clone())
-                .child(
-                    div()
-                        .id("change-vault")
-                        .px(px(10.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(pal.control_border)
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(pal.hover).text_color(pal.hover_text))
-                        .child("Change…")
-                        .on_click(|_, window, cx| {
-                            close_in(window, cx);
-                            window.dispatch_action(Box::new(crate::appearance::OpenVault), cx);
-                        }),
-                )
+                .child(ui::Icon::new("folder").size(ui::IconSize::Sm))
+                .child(div().min_w_0().truncate().child(name.clone()))
+                .child(ui::Button::new("change-vault").label("Change…").outline().small().on_click(|_, window, cx| {
+                    close_in(window, cx);
+                    window.dispatch_action(Box::new(crate::appearance::OpenVault), cx);
+                }))
                 .into_any_element(),
             Control::Fixed(text) => div()
                 .flex()
                 .items_center()
                 .gap(px(5.))
-                .text_size(px(12.))
+                .text_style(ui::Type::Small)
                 .whitespace_nowrap()
-                .child(icon("check", pal.green))
+                .child(ui::Icon::new("check").size(ui::IconSize::Sm).color(pal.success))
                 .child(text)
                 .into_any_element(),
             Control::Creation => crate::launcher::creation_settings::form(&mut self.creation, window, cx).into_any_element(),
@@ -1059,26 +899,13 @@ impl SettingsDialog {
             Control::Organize(id, _) => crate::organize::settings::control(id, window, cx),
             Control::Browsing(id) => crate::browsing::settings::control(id, close_in, window, cx),
             Control::Keys(keys) => {
-                let text = keys.replace("Mod", "⌘").replace('+', " + ");
-                // `.settings-shortcut kbd`.
-                div()
-                    .whitespace_nowrap()
-                    .text_size(px(12.))
-                    .line_height(px(12. * 1.6))
-                    .text_color(pal.muted)
-                    .border_1()
-                    .border_color(pal.control_border)
-                    .rounded(px(4.))
-                    .px(px(7.))
-                    .py(px(2.))
-                    .bg(pal.window)
-                    .child(text)
-                    .into_any_element()
+                let text = keys.replace("Mod", "⌘").replace("Shift", "⇧").replace("Alt", "⌥").replace("Ctrl", "⌃").replace('+', " ");
+                ui::Kbd::new(text).into_any_element()
             }
         }
     }
 
-    fn render_preview(&self, pal: Pal, cx: &App) -> AnyElement {
+    fn render_preview(&self, pal: ui::Colors, cx: &App) -> AnyElement {
         let settings = crate::appearance::settings(cx);
         let family = crate::editor::theme::body_family(settings.font_family);
         let (size, line) = (settings.font_size, settings.font_size * settings.line_height);
@@ -1087,8 +914,8 @@ impl SettingsDialog {
         let paragraph = |text: &'static str| div().font_family(family.clone()).text_size(px(size)).line_height(px(line)).child(text);
         div()
             .mt(px(28.))
-            .text_color(pal.note_text)
-            .child(div().font_family(UI_FONT).text_size(px(14.)).line_height(px(14. * 1.4)).font_weight(FontWeight::MEDIUM).mb(px(16.)).child("Note preview"))
+            .text_color(pal.document_foreground)
+            .child(div().font_family(::ui::FONT).text_size(px(14.)).line_height(px(14. * 1.4)).font_weight(FontWeight::MEDIUM).mb(px(16.)).child("Note preview"))
             .child(
                 div()
                     .font_family(family.clone())
@@ -1100,7 +927,7 @@ impl SettingsDialog {
                     .child("A little room for your thoughts"),
             )
             .child(paragraph("Collect an idea, follow a connection, and leave space for the next one. Your notes should feel comfortable to read."))
-            .child(paragraph("Live-preview headings stay compact while you write. Reading view keeps the full heading hierarchy.").text_color(pal.muted).pt(px(14.)))
+            .child(paragraph("Live-preview headings stay compact while you write. Reading view keeps the full heading hierarchy.").text_color(pal.muted_foreground).pt(px(14.)))
             .into_any_element()
     }
 }
@@ -1113,7 +940,7 @@ impl Focusable for SettingsDialog {
 
 impl Render for SettingsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = Pal::new(cx);
+        let pal = *ui::colors(cx);
         let viewport = window.viewport_size();
         // `width: min(980px, calc(100vw - 48px)); height: min(710px, calc(100vh - 64px))`.
         let width = px(980.).min(viewport.width - px(48.)).max(px(0.));
@@ -1122,36 +949,27 @@ impl Render for SettingsDialog {
         let searching = !terms.is_empty();
         let query = self.query.read(cx).value().to_string();
         // `ribbonMatches`: the ribbon's icons count as matches.
-        let ribbon_matches = if searching || self.category == Category::Ribbon {
-            crate::workspace::ribbon::builder::RibbonBuilder::match_count(if searching { &query } else { "" }, cx)
-        } else {
-            0
+        let builder_matches = |catalog: &crate::workspace::ribbon::builder::Catalog, category: Category| {
+            if searching || self.category == category {
+                crate::workspace::ribbon::builder::RibbonBuilder::match_count(catalog, if searching { &query } else { "" }, cx)
+            } else {
+                0
+            }
         };
-        let match_count = rows.len() + ribbon_matches;
+        let ribbon_matches = builder_matches(&crate::workspace::ribbon::builder::RIBBON, Category::Ribbon);
+        let drawer_matches = builder_matches(&crate::workspace::floats::CATALOG, Category::PaneDrawer);
+        let match_count = rows.len() + ribbon_matches + drawer_matches;
 
         let nav = div().id("settings-nav").flex_1().overflow_y_scroll().flex().flex_col().gap(px(4.)).min_h_0().children(Category::ALL.into_iter().map(|category| {
             let current = !searching && category == self.category;
-            div()
-                .id(SharedString::from(format!("settings-category-{}", category.label())))
+            ui::ListItem::new(SharedString::from(format!("settings-category-{}", category.label())), category.label())
+                .icon(category.icon())
+                .with_size(ui::Size::Lg)
+                .selected(current)
                 .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .line_height(px(19.5))
-                .text_color(if current { pal.text } else { pal.muted })
-                .when(current, |b| b.bg(pal.accent_soft))
-                .when(!current, |b| b.hover(move |s| s.bg(pal.hover).text_color(pal.hover_text)))
-                .child(icon(category.icon(), if current { pal.text } else { pal.muted }))
-                .child(category.label())
                 .on_click(cx.listener(move |this, _, window, cx| this.set_category(category, window, cx)))
         }));
         let vault = crate::appearance::vault(cx).and_then(|v| v.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let search_focused = self.query.read(cx).focus_handle(cx).is_focused(window);
         let sidebar = div()
             .flex()
             .flex_col()
@@ -1161,43 +979,17 @@ impl Render for SettingsDialog {
             .pt(px(28.))
             .px(px(14.))
             .pb(px(18.))
-            .bg(pal.window)
+            .bg(pal.background)
             .border_r_1()
             .border_color(pal.border)
-            .child(div().mx(px(12.)).mb(px(22.)).text_size(px(19.)).line_height(px(28.5)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+            .child(div().mx(px(12.)).mb(px(20.)).text_style(ui::Type::Heading).child("Settings"))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .mb(px(20.))
-                    .px(px(9.))
-                    .min_h(px(36.))
-                    .border_1()
-                    .border_color(if search_focused { pal.accent } else { pal.border })
-                    .rounded(px(6.))
-                    .text_color(pal.muted)
-                    .child(icon("search", pal.muted))
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.query).appearance(false).px_0().py_0().text_size(px(12.)).text_color(pal.text)))
-                    .when(!query.is_empty(), |field| {
-                        field.child(
-                            div()
-                                .id("settings-search-clear")
-                                .w(px(20.))
-                                .h(px(26.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(6.))
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(pal.hover))
-                                .child(icon("x", pal.muted))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.query.update(cx, |state, cx| state.set_value("", window, cx));
-                                    cx.notify();
-                                })),
-                        )
-                    }),
+                ui::TextField::new(&self.query).with_size(ui::Size::Lg).leading_icon("search").mb(px(16.)).when(!query.is_empty(), |field| {
+                    field.trailing(ui::Button::new("settings-search-clear").icon("x").quiet().xsmall().tooltip("Clear search").on_click(cx.listener(|this, _, window, cx| {
+                        this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                        cx.notify();
+                    })))
+                }),
             )
             .child(nav)
             .child(
@@ -1210,17 +1002,9 @@ impl Render for SettingsDialog {
                     .pt(px(18.))
                     .px(px(12.))
                     .min_w_0()
-                    .text_color(pal.muted)
-                    .child(icon("folder", pal.muted))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_size(px(13.))
-                            .line_height(px(19.5))
-                            .child(div().truncate().child(vault))
-                            .child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).child("Vault preferences")),
-                    ),
+                    .text_color(pal.muted_foreground)
+                    .child(ui::Icon::new("folder"))
+                    .child(div().min_w_0().overflow_hidden().text_style(ui::Type::Body).child(div().truncate().text_color(pal.foreground).child(vault)).child(div().text_style(ui::Type::Caption).child("Vault preferences"))),
             );
 
         let current = self.category;
@@ -1242,48 +1026,33 @@ impl Render for SettingsDialog {
             .child(
                 div()
                     .min_w_0()
-                    .child(div().mb(px(8.)).text_size(px(23.)).line_height(px(23. * 1.25)).font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(pal.muted).child(subtitle)),
+                    .child(div().mb(px(6.)).text_style(ui::Type::Display).child(title))
+                    .child(div().text_style(ui::Type::Body).text_color(pal.muted_foreground).child(subtitle)),
             )
-            .child(
-                // `IconButton` (`.icon-button`: 30px, 5px padding, `--muted`).
-                div()
-                    .id("settings-close")
-                    .flex_shrink_0()
-                    .mt(px(-8.))
-                    .mr(px(-12.))
-                    .size(px(icons::boxes::ICON_BUTTON))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(pal.hover))
-                    .child(icon("x", pal.muted))
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Close settings").key_binding(None).build(window, cx))
-                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-            );
+            .child(ui::Button::new("settings-close").icon("x").quiet().flex_shrink_0().mt(px(-6.)).mr(px(-10.)).tooltip_with(::ui::Tip::new("Close settings").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))));
 
         let mut content_children: Vec<AnyElement> = Vec::new();
-        if let Some((builder, _)) = &self.ribbon {
+        for (builder, _) in self.ribbon.iter().chain(self.drawer.iter()) {
             let query = if searching { query.clone() } else { String::new() };
             builder.update(cx, |builder, cx| builder.set_query(&query, cx));
         }
-        if ribbon_matches > 0 {
-            let element = self.ribbon_element(if searching { &query } else { "" }, cx);
-            content_children.push(div().pb(px(20.)).child(element).into_any_element());
+        for (drawer, matches) in [(false, ribbon_matches), (true, drawer_matches)] {
+            if matches > 0 {
+                let element = self.builder_element(drawer, if searching { &query } else { "" }, cx);
+                content_children.push(div().pb(px(20.)).child(element).into_any_element());
+            }
         }
         for row in &rows {
             let control = self.render_control(&row.control, pal, window, cx);
             let shortcut = matches!(row.control, Control::Keys(_));
             let copy = div()
+                .flex()
+                .flex_col()
                 .min_w_0()
                 .flex_1()
-                .when(searching, |c| {
-                    c.child(div().mb(px(5.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.note_link).child(row.category.label()))
-                })
-                .child(div().text_size(px(14.)).line_height(px(14. * 1.4)).font_weight(FontWeight::MEDIUM).child(row.title))
-                .when(!shortcut, |c| c.child(div().mt(px(5.)).text_size(px(12.)).line_height(px(12. * 1.6)).text_color(pal.muted).child(row.description.clone())));
+                .when(searching, |c| c.child(ui::Badge::new(row.category.label()).tone(ui::Tone::Accent).self_start().mb(px(6.))))
+                .child(div().text_style(ui::Type::Large).font_weight(FontWeight::MEDIUM).child(row.title))
+                .when(!shortcut, |c| c.child(div().mt(px(4.)).text_style(ui::Type::Small).text_color(pal.muted_foreground).child(row.description.clone())));
             // Notes & templates' row is a block: its form below the copy.
             let block = matches!(row.control, Control::Creation | Control::Organize(_, true));
             content_children.push(
@@ -1295,7 +1064,7 @@ impl Render for SettingsDialog {
                     .border_b_1()
                     .border_color(pal.border)
                     .child(copy)
-                    .child(if block { div().w_full().child(control) } else { div().flex_none().max_w(relative(0.48)).text_color(pal.muted).child(control) })
+                    .child(if block { div().w_full().child(control) } else { div().flex_none().max_w(relative(0.48)).text_color(pal.muted_foreground).child(control) })
                     .into_any_element(),
             );
         }
@@ -1305,43 +1074,19 @@ impl Render for SettingsDialog {
         if !searching && current == Category::Hotkeys {
             content_children.push(
                 // `.settings-help` under `dialog p { margin: 0 0 23px }`.
-                div()
-                    .pt(px(14.))
-                    .mb(px(23.))
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(pal.muted)
-                    .child("Shortcuts are shown for reference. These bindings aren’t customizable yet.")
-                    .into_any_element(),
+                ui::Callout::new("Shortcuts are shown for reference. These bindings aren’t customizable yet.").tone(ui::Tone::Neutral).mt(px(16.)).into_any_element(),
             );
         }
         if match_count == 0 {
             content_children.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
+                ui::EmptyState::new("No settings found")
+                    .icon("search")
+                    .description("Try “font”, “inbox”, or “keyboard”.")
+                    .action(ui::Button::new("settings-clear-search").label("Clear search").outline().small().on_click(cx.listener(|this, _, window, cx| {
+                        this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                        cx.notify();
+                    })))
                     .py(px(60.))
-                    .text_color(pal.muted)
-                    .child(icon("search", pal.muted))
-                    .child(div().my(px(16.)).text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(pal.text).child("No settings found"))
-                    // `.settings-empty p` under `dialog p { line-height: 1.7; margin: 0 0 23px }`.
-                    .child(div().mb(px(23.)).text_size(px(13.)).line_height(px(13. * 1.7)).child("Try “font”, “inbox”, or “keyboard”."))
-                    .child(
-                        div()
-                            .id("settings-clear-search")
-                            .px(px(10.))
-                            .py(px(7.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .text_color(pal.text)
-                            .hover(move |s| s.bg(pal.hover).text_color(pal.hover_text))
-                            .child("Clear search")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.query.update(cx, |state, cx| state.set_value("", window, cx));
-                                cx.notify();
-                            })),
-                    )
                     .into_any_element(),
             );
         }
@@ -1351,45 +1096,21 @@ impl Render for SettingsDialog {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            // `padding: 0 30px 28px; scrollbar-gutter: stable`: the thin
-            // scrollbar's 11px are kept at the right.
+            .vertical_scrollbar(&self.scroll)
+            // The thin scrollbar's gutter is kept at the right.
             .pl(px(30.))
             .pr(px(30.) + GUTTER)
             .pb(px(28.))
             .children(content_children);
-        let scroll = self.scroll.clone();
-        let thumb_color = pal.scrollbar;
-        // Chromium's thin scrollbar: a 6px `--scrollbar` thumb centred in the gutter.
-        let scrollbar = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let max = scroll.max_offset().y;
-                if max <= px(0.) {
-                    return;
-                }
-                let inset = px(3.);
-                let track = bounds.size.height - inset * 2.;
-                let length = (track * (f32::from(bounds.size.height) / f32::from(bounds.size.height + max))).max(px(24.));
-                let offset = (-scroll.offset().y).clamp(px(0.), max);
-                let top = bounds.top() + inset + (track - length) * (f32::from(offset) / f32::from(max));
-                let thumb = Bounds::new(point(bounds.right() - GUTTER / 2. - px(3.), top), size(px(6.), length));
-                window.paint_quad(quad(thumb, px(3.), thumb_color, px(0.), transparent_black(), Default::default()));
-            },
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-
         // `dialog p { font-size: 13px }` (the global dialog rule) with
         // `.settings-footer p`'s line height; the version keeps 11px.
         let status: AnyElement = match &self.error {
-            Some(error) => div().text_color(pal.danger).child(format!("Couldn’t save. {error} Try the control again.")).into_any_element(),
-            None if self.saved => div().flex().items_center().gap(px(6.)).child(icon("check", pal.muted)).child("Changes saved").into_any_element(),
+            Some(error) => div().flex().items_center().gap(px(6.)).text_color(pal.danger).child(ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(pal.danger)).child(div().min_w_0().child(format!("Couldn’t save. {error} Try the control again."))).into_any_element(),
+            None if self.saved => div().flex().items_center().gap(px(6.)).child(ui::Icon::new("check").size(ui::IconSize::Sm).color(pal.success)).child("Changes saved").into_any_element(),
             None if self.category == Category::Notes => div().child("Use Save note settings to apply changes").into_any_element(),
             None => div().child("Changes save automatically").into_any_element(),
         };
-        let status = div().text_size(px(13.)).line_height(px(19.5)).child(status);
+        let status = div().min_w_0().text_style(ui::Type::Body).child(status);
         let footer = div()
             .flex()
             .items_center()
@@ -1401,11 +1122,10 @@ impl Render for SettingsDialog {
             .flex_shrink_0()
             .border_t_1()
             .border_color(pal.border)
-            .text_color(pal.muted)
-            .text_size(px(11.))
-            .line_height(px(16.5))
+            .text_color(pal.muted_foreground)
+            .text_style(ui::Type::Caption)
             .child(status)
-            .child(div().whitespace_nowrap().child(format!("Notolibra · {}", env!("CARGO_PKG_VERSION"))));
+            .child(div().flex_none().whitespace_nowrap().child(format!("Notolibra · {}", env!("CARGO_PKG_VERSION"))));
 
         let main = div()
             .relative()
@@ -1415,7 +1135,7 @@ impl Render for SettingsDialog {
             .min_w_0()
             .min_h_0()
             .child(header)
-            .child(div().relative().flex_1().min_h_0().flex().flex_col().child(content).child(scrollbar))
+            .child(div().relative().flex_1().min_h_0().flex().flex_col().child(content))
             .child(footer);
 
         let panel = div()
@@ -1426,14 +1146,12 @@ impl Render for SettingsDialog {
             .overflow_hidden()
             .border_1()
             .border_color(pal.border)
-            .rounded(px(12.))
-            .bg(pal.sidebar)
-            .text_color(pal.text)
-            .font_family(UI_FONT)
-            .text_size(px(13.))
-            .line_height(px(19.5))
-            // `box-shadow: 0 24px 80px #0008`, in every theme.
-            .shadow(vec![BoxShadow::new(px(0.), px(24.), rgba(0x00000088).into()).blur_radius(px(80.))])
+            .rounded(ui::radius::XL)
+            .bg(pal.surface_sunken)
+            .text_color(pal.foreground)
+            .font_family(ui::FONT)
+            .text_style(ui::Type::Body)
+            .shadow(ui::Elevation::Lg.shadows())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(sidebar)
             .child(main);
@@ -1491,8 +1209,8 @@ mod tests {
         assert_eq!(rows.iter().filter(|r| r.category == Category::Math).count(), 12);
         assert_eq!(rows.iter().find(|r| r.id == "vault").unwrap().control, Control::Vault("Notes".into()));
         for category in Category::ALL {
-            // Hotkeys' and Ribbon's content isn't rows.
-            assert!(matches!(category, Category::Hotkeys | Category::Ribbon) || rows.iter().any(|r| r.category == category), "{category:?}");
+            // Hotkeys', Ribbon's and Pane drawer's content isn't rows.
+            assert!(matches!(category, Category::Hotkeys | Category::Ribbon | Category::PaneDrawer) || rows.iter().any(|r| r.category == category), "{category:?}");
         }
     }
 }

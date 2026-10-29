@@ -151,7 +151,7 @@ mod tests {
         let settings = read_settings(text).unwrap();
         assert_eq!(settings.ribbon, Some(entries(&[("search", true), ("future-thing", false), ("settings", false)])));
         let layout = settings.ribbon_layout();
-        assert_eq!(layout.len(), 29);
+        assert_eq!(layout.len(), 31);
         assert_eq!(layout[1].id, "future-thing");
         for bad in ["ribbon: search", "ribbon:\n  - id: search", "ribbon:\n  - id: 3\n    visible: true", "ribbon:\n  - visible: true", "ribbon:\n  - id: search\n    visible: yes"] {
             let text = format!("---\n{bad}\nfontSize: 18\n---\n");
@@ -170,7 +170,8 @@ mod tests {
         let layout = move_item(&complete(&read_settings(text).unwrap().ribbon.unwrap()), "settings", Some("search"));
         let out = set_ribbon(text, &layout).unwrap();
         assert!(out.starts_with("---\ntheme: gruvbox\nribbon:\n  - id: settings\n    visible: true\n  - id: search\n    visible: true\n  - id: new-note\n"), "{out}");
-        assert!(out.ends_with("    visible: false\nfontSize: 18\n---\nBody\n"), "{out}");
+        // The launcher, completed last, is shown.
+        assert!(out.ends_with("  - id: launcher\n    visible: true\nfontSize: 18\n---\nBody\n"), "{out}");
         assert_eq!(read_settings(&out).unwrap().ribbon.unwrap(), layout);
         assert_eq!(read_settings(&out).unwrap().font_size, 18.);
         // Added when missing; a file with nothing gets the default body.

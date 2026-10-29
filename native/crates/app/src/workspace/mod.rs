@@ -23,13 +23,19 @@
 // The Artboard and Library applets from the launcher.
 mod applet_host;
 mod browsing_host;
+mod closed_tabs;
 mod code_host;
 mod drag;
 mod epub_host;
+mod design_host;
 mod feeds_host;
+pub mod pane_layers;
+pub mod floats;
+mod look_panel;
 mod chat_context;
 mod chat_host;
 pub mod address_bar;
+pub mod launcher_popup;
 mod launcher_host;
 pub mod layout_editor;
 mod lifecycle;
@@ -44,6 +50,7 @@ mod spaces;
 mod store;
 mod switching;
 mod terminal_host;
+mod tool_access;
 mod toggles;
 mod tools_host;
 mod vault;
@@ -52,7 +59,9 @@ pub mod zen;
 pub use launcher_host::Done as CreationDone;
 #[cfg(target_os = "macos")]
 pub use launcher_host::check as launcher_check;
+pub use chat_context::{CurrentTab, WebPageSource};
 pub use notes::LinkOptions;
+pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
 pub use spaces::{SpacesImported, install_fallback as install_workspace_keys};
 pub use render::{HEADER_HEIGHT, RIBBON, TRAFFIC_LIGHTS};
 pub use zen::ToggleZenMode;
@@ -100,7 +109,7 @@ use std::time::{Duration, Instant};
 
 actions!(
     pane_workspace,
-    [SplitRight, SplitDown, ToggleMaximize, FocusNextGroup, FocusPreviousGroup, CloseTab, KeepOpen, NewTab]
+    [SplitRight, SplitDown, ToggleMaximize, ToggleFloat, FocusNextGroup, FocusPreviousGroup, CloseTab, KeepOpen, NewTab, ReopenClosedTab]
 );
 
 const CONTEXT: &str = "PaneWorkspace";
@@ -114,9 +123,14 @@ pub fn init(cx: &mut App) {
         // Shift with a symbol arrives as the shifted symbol: ⇧⌘\ is ⌘|.
         KeyBinding::new("cmd-|", SplitDown, c),
         KeyBinding::new("cmd-shift-m", ToggleMaximize, c),
+        // Float the active tab, or dock the active floating pane (`floats`):
+        // Hyprland's `togglefloating` is Super+V; nothing else binds ⌃⌘V.
+        KeyBinding::new("ctrl-cmd-v", ToggleFloat, c),
         KeyBinding::new("f6", FocusNextGroup, c),
         KeyBinding::new("shift-f6", FocusPreviousGroup, c),
         KeyBinding::new("cmd-w", CloseTab, c),
+        // ⇧⌘T, the browsers' Reopen closed tab, inserts a template here.
+        KeyBinding::new("alt-cmd-t", ReopenClosedTab, c),
         KeyBinding::new("cmd-shift-enter", KeepOpen, c),
         KeyBinding::new("cmd-t", NewTab, c),
         // Zen mode (`zen`): Z for Zen. ⌃⌘F is macOS's full screen, ⇧⌘F
@@ -155,12 +169,41 @@ pub enum PaneContent {
     Feeds(Entity<crate::feeds::FeedsPane>),
     /// The Piano applet (`crate::piano`, `feeds_host`).
     Piano(Entity<crate::piano::PianoPane>),
+    /// The Design system applet: the component gallery (`ui::gallery`, `design_host`).
+    Design(Entity<ui::gallery::Gallery>),
+    /// The Agent tools applet: the app tools' developer screen (`crate::app_tools::screen`, `design_host`).
+    AgentTools(Entity<crate::app_tools::screen::AgentToolsPane>),
     /// The Chat applet (`crate::chat`, `chat_host`).
     Chat(Entity<crate::chat::ChatPane>),
     /// A note whose file is missing; it keeps its pane and can be retried.
     Missing,
     /// A kind this version can't show; its descriptor is kept as it was.
     Unavailable,
+}
+
+impl PaneContent {
+    /// The view's entity, for a content that has one.
+    pub fn entity_id(&self) -> Option<EntityId> {
+        Some(match self {
+            PaneContent::Note(v) => v.entity_id(),
+            PaneContent::Browser(v) => v.entity_id(),
+            PaneContent::Files(v) => v.entity_id(),
+            PaneContent::Launcher(v) => v.entity_id(),
+            PaneContent::Epub(v) => v.entity_id(),
+            PaneContent::Books(v) => v.entity_id(),
+            PaneContent::Pdf(v) => v.entity_id(),
+            PaneContent::Code(v) => v.entity_id(),
+            PaneContent::Terminal(v) => v.entity_id(),
+            PaneContent::Tool(v) => v.view().entity_id(),
+            PaneContent::Organize(v) => v.view().entity_id(),
+            PaneContent::Feeds(v) => v.entity_id(),
+            PaneContent::Piano(v) => v.entity_id(),
+            PaneContent::Design(v) => v.entity_id(),
+            PaneContent::AgentTools(v) => v.entity_id(),
+            PaneContent::Chat(v) => v.entity_id(),
+            PaneContent::Missing | PaneContent::Unavailable => return None,
+        })
+    }
 }
 
 /// What a tab shows of its pane.
@@ -170,6 +213,19 @@ pub struct TabTitle {
     pub dirty: bool,
     /// A web page's favicon, drawn in place of the globe.
     pub favicon: Option<std::sync::Arc<gpui_kit::Image>>,
+}
+
+/// A tab's title before its view gives one (`PaneDescriptor::title`): a page
+/// that never saved its title takes the one history keeps, so an unloaded tab
+/// isn't named by its address.
+fn descriptor_title(pane: &PaneDescriptor) -> String {
+    let saved = pane.state.get("title").and_then(serde_json::Value::as_str).is_some_and(|t| !t.is_empty());
+    if pane.kind == "browser" && !saved
+        && let Some(title) = pane.resource.as_deref().filter(|r| !r.is_empty()).and_then(crate::browsing::stored_page_title)
+    {
+        return title;
+    }
+    pane.title()
 }
 
 /// What the workspace tells its host.
@@ -195,10 +251,34 @@ pub struct PaneWorkspace {
     measured: Option<Layout>,
     contents: HashMap<String, PaneContent>,
     subscriptions: HashMap<String, Vec<Subscription>>,
+    /// The window's dialogs opening and closing.
+    pub(super) dialogs: Option<Subscription>,
     titles: HashMap<String, TabTitle>,
     recency: TabRecency,
+    /// Tabs closed this session, newest last (`closed_tabs`).
+    closed_tabs: Vec<closed_tabs::ClosedTab>,
     /// The group shown over the whole workspace. Temporary: not saved.
     maximized: Option<String>,
+    /// The group whose header drawer (`floats`) is open, and whether it
+    /// lists Show or hide pane's targets (a right-click on that button).
+    drawer_open: Option<String>,
+    drawer_choosing: bool,
+    /// The tiled group last active: where a floating pane docks when
+    /// nothing it remembers is left.
+    last_tiled_group: Option<String>,
+    /// Where each floating pane or floated tab was last, so floating it
+    /// again puts it there. This session only.
+    float_memory: HashMap<String, LayoutBounds>,
+    /// The layer each group's view was drawn on last frame (`pane_layers`):
+    /// a view moved to another is drawn afresh there, as a cached view
+    /// replays its last drawing where it was.
+    layer_keys: HashMap<String, String>,
+    /// Browser panes told their pane is translucent (`BrowserPane::set_translucent`).
+    translucent_browsers: HashSet<String>,
+    /// Pane settings, while open (`look_panel`). Temporary: not saved.
+    look_panel: Option<look_panel::LookPanel>,
+    /// The panes' composition surfaces (`pane_layers`).
+    pane_layers: pane_layers::PaneLayers,
     /// New group → the group whose space it was split from, so closing it
     /// returns the space there.
     split_origins: HashMap<String, String>,
@@ -215,6 +295,9 @@ pub struct PaneWorkspace {
     shown_browsers: HashSet<String>,
     /// Browser panes frozen while their panes move (`BrowserPane::freeze`).
     frozen_browsers: HashSet<String>,
+    /// The tab under the pointer: its close button shows and its title
+    /// retreats from it (`render_tab`).
+    hovered_tab: Option<String>,
     restoring: bool,
     /// Back and forward per group (`navigation.ts`); `navigating` while a
     /// change shouldn't count as a visit.
@@ -224,6 +307,8 @@ pub struct PaneWorkspace {
     drafts: HashMap<String, notes::SharedDraft>,
     /// Per note pane: whether another mounted view shares its draft.
     shared: HashMap<String, std::rc::Rc<std::cell::Cell<bool>>>,
+    /// Every note tab's path, for ranking suggestions (`completionRanking`).
+    open_notes: crate::note_pane::OpenNotes,
     /// Mention offsets to show once a pane has its view.
     pending_offsets: HashMap<String, usize>,
     /// Link fragments and viewports to show, and each note pane's fragment.
@@ -246,6 +331,19 @@ pub struct PaneWorkspace {
 impl PaneWorkspace {
     /// `layout_dir` holds the saved layouts (see [`store`]).
     pub fn new(vault: PathBuf, layout_dir: &Path, default_url: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        floats::load_drawer(cx);
+        // A translucent modal dialog is blurred beneath as a floating pane
+        // is (`render`): its panel reports where it is, and the dialogs
+        // opening or closing forget what they reported (`observe_dialogs`,
+        // once the window's root exists, on the first render).
+        let this = cx.entity().downgrade();
+        ::ui::on_dialog_frames(window, move |_, cx| {
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+        // The app tools find the window's workspace there (`chat::notify::workspace_for`).
+        crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
+        // A chat set to resume when a usage limit resets starts its vault's chats now.
+        crate::chat::limits::wake_scheduled(&vault, cx);
         // The active workspace's layout (`spaces`; Default's is the vault's
         // layout from before workspaces).
         let mut list = store::WorkspaceListStore::new(layout_dir, &vault);
@@ -280,9 +378,19 @@ impl PaneWorkspace {
             measured: None,
             contents: HashMap::new(),
             subscriptions: HashMap::new(),
+            dialogs: None,
             titles: HashMap::new(),
             recency: TabRecency::default(),
+            closed_tabs: Vec::new(),
             maximized: None,
+            drawer_open: None,
+            drawer_choosing: false,
+            last_tiled_group: None,
+            float_memory: HashMap::new(),
+            pane_layers: Default::default(),
+            look_panel: None,
+            layer_keys: HashMap::new(),
+            translucent_browsers: HashSet::new(),
             split_origins: saved.split_origins,
             last_note_group: None,
             focused_note: saved.focused_note,
@@ -293,11 +401,13 @@ impl PaneWorkspace {
             status,
             shown_browsers: HashSet::new(),
             frozen_browsers: HashSet::new(),
+            hovered_tab: None,
             restoring: true,
             navigation: Default::default(),
             navigating: false,
             drafts: HashMap::new(),
             shared: HashMap::new(),
+            open_notes: Default::default(),
             pending_offsets: HashMap::new(),
             note_locations: Default::default(),
             toggles: saved.toggles,
@@ -325,7 +435,10 @@ impl PaneWorkspace {
                     }
                     if keystroke.key == "escape" {
                         let _ = workspace.update(cx, |this, cx| {
-                            if this.drag.active() {
+                            if this.look_panel.is_some() {
+                                this.close_pane_settings(cx);
+                                cx.stop_propagation();
+                            } else if this.drag.active() {
                                 this.cancel_drag(window, cx);
                                 cx.stop_propagation();
                             }
@@ -351,7 +464,12 @@ impl PaneWorkspace {
         // Display the durable sizes at this window's size.
         let mut intent = intent;
         intent.panels = layout.panels.clone();
+        intent.floating = layout.floating.clone();
+        intent.opacity = layout.opacity.clone();
+        intent.minimized = layout.minimized.clone();
+        intent.blur = layout.blur.clone();
         this.layout = project_sizing(&intent, width, height);
+        this.clamp_floats();
         this.intent = Some(intent);
         this.measured = Some(this.layout.clone());
         for group in this.layout.groups() {
@@ -372,6 +490,11 @@ impl PaneWorkspace {
     }
 
     // Reading the arrangement.
+
+    /// The group a pane is in.
+    pub fn group_of_pane(&self, id: &str) -> Option<String> {
+        self.layout.group_of(id).map(|g| g.id.clone())
+    }
 
     pub fn pane(&self, id: &str) -> Option<&PaneDescriptor> {
         self.layout.panels.get(id)
@@ -423,7 +546,7 @@ impl PaneWorkspace {
 
     pub fn title(&self, id: &str) -> TabTitle {
         self.titles.get(id).cloned().unwrap_or_else(|| TabTitle {
-            title: self.pane(id).map(|pane| pane.title()).unwrap_or_default().into(),
+            title: self.pane(id).map(descriptor_title).unwrap_or_default().into(),
             dirty: false,
             favicon: None,
         })
@@ -478,6 +601,8 @@ impl PaneWorkspace {
                 } else {
                     let vault = self.vault.clone();
                     let note = cx.new(|cx| NotePane::new_at(vault, Some(path), window, cx));
+                    let open_notes = self.open_notes.clone();
+                    note.update(cx, |note, cx| note.set_open_notes(open_notes, cx));
                     let pane_id = id.to_owned();
                     subscriptions.push(cx.subscribe_in(&note, window, move |this, _, event: &NotePaneEvent, window, cx| match event {
                         NotePaneEvent::OpenUrl(url) => this.open_url(url, Some(&pane_id), window, cx),
@@ -490,17 +615,15 @@ impl PaneWorkspace {
                             this.open_note_at(path, Some(&pane_id), *options, target, false, window, cx);
                         }
                         NotePaneEvent::Navigate(direction) => this.navigate(&pane_id, *direction, window, cx),
-                        NotePaneEvent::OpenBook { path, fragment, options } => {
-                            if let Ok(relative) = path.strip_prefix(&this.vault).map(|p| p.to_string_lossy().replace('\\', "/")) {
-                                this.open_epub(&relative, Some(&pane_id), *options, Some(fragment), window, cx);
-                            }
-                        }
-                        NotePaneEvent::OpenPdf { path, fragment, options } => {
-                            if let Ok(relative) = path.strip_prefix(&this.vault).map(|p| p.to_string_lossy().replace('\\', "/")) {
-                                this.open_pdf(&relative, Some(&pane_id), *options, Some(fragment), false, window, cx);
-                            }
+                        NotePaneEvent::Follow { destination, options } => {
+                            this.follow_destination(destination.clone(), Some(&pane_id), *options, window, cx);
                         }
                         NotePaneEvent::Reveal(path) => this.reveal_in_files(path, window, cx),
+                        NotePaneEvent::RevealLink { from, target, place } => this.reveal_link(from, target, *place, window, cx),
+                        NotePaneEvent::Trashed(path) => {
+                            let change = crate::explorer::FilesChange { moved: Vec::new(), removed: vec![path.clone()], external: false };
+                            this.files_changed(&change, window, cx);
+                        }
                     }));
                     // Only what the tab shows: the title, the unsaved dot and
                     // the open file. Notes notify on every edit; this checks
@@ -539,6 +662,8 @@ impl PaneWorkspace {
             "browser" => {
                 let url = pane.resource.clone().unwrap_or_else(|| self.home_url());
                 let browser = cx.new(|cx| BrowserPane::new(&url, window, cx));
+                // Which chat may act in it (`app_tools::tab_control`).
+                subscriptions.push(self.watch_tab_control(&browser, &pane.state, cx));
                 let pane_id = id.to_owned();
                 subscriptions.push(cx.subscribe_in(&browser, window, move |this, browser, event: &BrowserPaneEvent, window, cx| match event {
                     BrowserPaneEvent::TitleChanged => this.refresh_title(&pane_id, cx),
@@ -558,6 +683,17 @@ impl PaneWorkspace {
                         };
                         browser.update(cx, |browser, cx| browser.pdf_feedback(&message, cx));
                     }
+                    BrowserPaneEvent::PageSaved(path) => {
+                        let shown = path.trim_end_matches(".md");
+                        this.show_status(format!("Saved to {shown}"), cx);
+                    }
+                    // A saved page's note, in a tab beside the page.
+                    BrowserPaneEvent::OpenNote(path) => {
+                        let path = this.vault.join(path);
+                        this.open_note(&path, Some(&pane_id), LinkOptions { keep: true, ..LinkOptions::default() }, None, false, window, cx);
+                    }
+                    BrowserPaneEvent::Status(message) => this.show_status(message.clone(), cx),
+                    BrowserPaneEvent::MarkedArea(area) => this.add_marked_area_to_chat(&pane_id, area.clone(), window, cx),
                 }));
                 PaneContent::Browser(browser)
             }
@@ -583,7 +719,7 @@ impl PaneWorkspace {
                         this.open_tool("search", state, None, window, cx);
                     }
                 }));
-                let active = self.active_note_path(cx);
+                let active = self.active_file_path(cx);
                 explorer.update(cx, |explorer, cx| explorer.set_active(active.as_deref(), cx));
                 subscriptions.push(launcher_host::watch_busy(&explorer, cx));
                 PaneContent::Files(explorer)
@@ -633,6 +769,8 @@ impl PaneWorkspace {
                 subscriptions.extend(piano);
                 content
             }
+            "design-system" => self.mount_design(window, cx),
+            "agent-tools" => PaneContent::AgentTools(cx.new(|cx| crate::app_tools::screen::AgentToolsPane::new(window, cx))),
             "chat" => {
                 let (content, chat) = self.mount_chat(id, window, cx);
                 subscriptions.extend(chat);
@@ -669,8 +807,10 @@ impl PaneWorkspace {
     fn refresh_title(&mut self, id: &str, cx: &mut Context<Self>) {
         log::trace!("workspace: refresh title {id}");
         let Some(pane) = self.layout.panels.get(id) else { return };
-        let mut title = TabTitle { title: pane.title().into(), dirty: false, favicon: None };
+        let mut title = TabTitle { title: descriptor_title(pane).into(), dirty: false, favicon: None };
         let mut resource = None;
+        // A page's own title, saved with its tab for when it's unloaded.
+        let mut page_title = None;
         match self.contents.get(id) {
             Some(PaneContent::Note(note)) => {
                 let note = note.read(cx);
@@ -686,12 +826,23 @@ impl PaneWorkspace {
             }
             Some(PaneContent::Browser(browser)) => {
                 let browser = browser.read(cx);
-                title.title = browser.title.clone();
                 let (url, icon_url, icon) = {
                     let state = browser.page_state();
                     let state = state.lock().unwrap();
                     (state.url.clone(), state.favicon_url.clone(), state.favicon.clone())
                 };
+                // Until the page names itself the view shows "New tab" or
+                // its address: the saved or history title stands in.
+                let live = browser.title.clone();
+                let named = !live.is_empty() && *live != *url && &*live != "New tab";
+                if named {
+                    title.title = live.clone();
+                    page_title = Some(live.to_string());
+                } else if !url.is_empty() && pane.resource.as_deref() != Some(url.as_str()) {
+                    title.title = crate::browsing::stored_page_title(&url).unwrap_or_else(|| url.clone()).into();
+                } else if pane.resource.is_none() {
+                    title.title = live;
+                }
                 title.favicon = icon.map(|png| crate::browsing::page_icon(&icon_url, &png));
                 if !url.is_empty() {
                     resource = Some(url);
@@ -712,11 +863,25 @@ impl PaneWorkspace {
         {
             let note = pane.kind == "note";
             pane.resource = Some(resource);
+            // The saved title was the previous address's.
+            if pane.kind == "browser" && page_title.is_none() {
+                pane.state.remove("title");
+            }
             changed = true;
             if note {
                 self.sync_explorers(cx);
             }
             self.persist();
+        }
+        if let Some(live) = page_title
+            && let Some(pane) = self.layout.panels.get_mut(id)
+        {
+            let saved = pane.state.get("title").and_then(serde_json::Value::as_str).unwrap_or("");
+            // An imported tab's "folder › title" keeps its folder.
+            if saved != live && !saved.ends_with(&format!(" › {live}")) {
+                pane.state.insert("title".into(), serde_json::Value::String(live));
+                self.persist();
+            }
         }
         if changed {
             self.titles.insert(id.to_owned(), title);
@@ -724,12 +889,18 @@ impl PaneWorkspace {
         }
     }
 
-    fn active_note_path(&self, cx: &App) -> Option<PathBuf> {
-        let group = self.last_note_group.clone().or_else(|| self.active_group())?;
-        let id = self.layout.group(&group)?.active_view.clone()?;
-        match self.contents.get(&id) {
+    /// The file Files reveals and marks current: of the open files (notes,
+    /// drawings and artboards, PDFs, books, code; `PaneDescriptor::is_file`),
+    /// the one viewed last, preferring one its group shows (Macklin, October
+    /// 21, 2026: "it should let me reveal any file i have open, like pdfs,
+    /// epubs, regular notes, etc -- and should be last focused/eligable
+    /// window"; it was the note in the last note group, and nothing else).
+    fn active_file_path(&self, cx: &App) -> Option<PathBuf> {
+        let shown = |id: &str| self.layout.group_of(id).is_some_and(|g| g.active_view.as_deref() == Some(id));
+        let id = self.layout.panels.iter().filter(|(_, pane)| pane.is_file()).max_by_key(|(id, _)| (self.recency.rank(id), shown(id)))?.0;
+        match self.contents.get(id) {
             Some(PaneContent::Note(note)) => note.read(cx).open_path(),
-            _ => None,
+            _ => self.layout.panels.get(id).and_then(|pane| pane.resource.as_deref()).map(|relative| self.vault.join(relative)),
         }
     }
 
@@ -742,7 +913,7 @@ impl PaneWorkspace {
     /// Tells each Files view which note is current (cheap when it's the
     /// same: `set_active` returns at once).
     fn sync_files_views(&mut self, cx: &mut Context<Self>) {
-        let active = self.active_note_path(cx);
+        let active = self.active_file_path(cx);
         for content in self.contents.values() {
             if let PaneContent::Files(explorer) = content {
                 explorer.update(cx, |explorer, cx| explorer.set_active(active.as_deref(), cx));
@@ -854,7 +1025,7 @@ impl PaneWorkspace {
             .map(|group| group.id.clone())
             .collect();
         for group in emptied {
-            self.new_tab(Some(&group), window, cx);
+            self.open_launcher_tab(Some(&group), window, cx);
         }
         // The operation saved their drafts first (`flush_for_explorer`).
         for id in closing {
@@ -937,6 +1108,9 @@ impl PaneWorkspace {
     /// Drops split origins and remembered things of groups that are gone.
     fn forget_stale(&mut self) {
         let groups: HashSet<String> = self.layout.groups().iter().map(|g| g.id.clone()).collect();
+        let minimized: HashSet<String> = self.layout.minimized.iter().map(|m| m.group.id.clone()).collect();
+        self.layout.opacity.retain(|id, _| groups.contains(id) || minimized.contains(id));
+        self.layout.blur.retain(|id, _| groups.contains(id) || minimized.contains(id));
         self.split_origins.retain(|id, origin| groups.contains(id) && groups.contains(origin));
         if self.last_note_group.as_ref().is_some_and(|g| !groups.contains(g)) {
             self.last_note_group = None;
@@ -970,6 +1144,9 @@ impl PaneWorkspace {
     }
 
     fn persist(&mut self) {
+        // Every layout change persists: the open notes follow it here.
+        let open = self.layout.panels.values().filter(|pane| pane.kind == "note").filter_map(|pane| pane.resource.clone());
+        *self.open_notes.borrow_mut() = open.collect();
         if self.restoring {
             return;
         }
@@ -994,6 +1171,7 @@ impl PaneWorkspace {
         let mut next = project_sizing(&intent, width, height);
         next.panels = panels;
         self.layout = next;
+        self.clamp_floats();
         self.measured = Some(self.layout.clone());
     }
 
@@ -1023,7 +1201,7 @@ impl PaneWorkspace {
 
     pub fn activate(&mut self, id: &str, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(group) = self.layout.group_of(id).map(|g| g.id.clone()) else { return };
-        if self.maximized.as_ref().is_some_and(|m| m != &group) {
+        if self.hidden_by_maximize(&group) {
             self.maximized = None;
         }
         let changed = self.layout.active_group.as_deref() != Some(&group)
@@ -1032,6 +1210,11 @@ impl PaneWorkspace {
             g.active_view = Some(id.to_owned());
         }
         self.layout.active_group = Some(group.clone());
+        // A floating pane activated comes to the top (`floats`).
+        let changed = self.raise_float(&group) || changed;
+        if !self.layout.is_floating(&group) {
+            self.last_tiled_group = Some(group.clone());
+        }
         if changed {
             self.recency.viewed(id);
             if !self.navigating && !self.restoring {
@@ -1097,6 +1280,8 @@ impl PaneWorkspace {
             Some(PaneContent::Feeds(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Chat(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Piano(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
+            Some(PaneContent::Design(view)) => window.focus(&view.focus_handle(cx), cx),
+            Some(PaneContent::AgentTools(view)) => window.focus(&view.focus_handle(cx), cx),
             _ => window.focus(&self.focus_handle, cx),
         }
     }
@@ -1156,6 +1341,8 @@ impl PaneWorkspace {
         }
         if !inactive {
             self.recency.viewed(&id);
+            // Files' current file is the file viewed last.
+            self.sync_files_views(cx);
         }
         id
     }
@@ -1182,17 +1369,27 @@ impl PaneWorkspace {
     /// browser pane beside the origin's group. It never replaces an open
     /// page (it did until October 20, 2026).
     pub fn open_url(&mut self, url: &str, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        // A chat or message link (`brain-chat:`, `brain-chat-message:`) opens the chat.
+        if self.open_chat_link(url, window, cx) {
+            return;
+        }
+        self.open_page(url, from, window, cx);
+    }
+
+    /// [`Self::open_url`], returning the new browser pane.
+    pub(super) fn open_page(&mut self, url: &str, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> String {
         if let Some(group) = self.recent_browser_pane().and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone())) {
             self.show_group(&group, cx);
-            self.add(PaneDescriptor::browser(url), Some(&group), None, false, window, cx);
+            let id = self.add(PaneDescriptor::browser(url), Some(&group), None, false, window, cx);
             self.persist();
-            return;
+            return id;
         }
         let origin = from.and_then(|id| self.layout.group_of(id)).map(|g| g.id.clone()).or_else(|| self.active_group());
         let id = self.add(PaneDescriptor::browser(url), origin.as_deref(), origin.as_ref().map(|_| Edge::Right), false, window, cx);
         let group = self.layout.group_of(&id).map(|g| g.id.clone());
         self.record_split(group, origin.as_deref());
         self.persist();
+        id
     }
 
     /// A new tab in a group (the header's +, ⌘T, Workspace views): the
@@ -1250,26 +1447,20 @@ impl PaneWorkspace {
         {
             // As the Electron prompt does, the default keeps editing:
             // Enter and Escape keep the tab (the explorer's `trash_dialog`).
-            use gpui_kit::component::{WindowExt as _, button::{Button, ButtonVariants as _}, dialog::DialogFooter};
             let workspace = cx.entity().downgrade();
             let id = id.to_owned();
             let title = self.title(&id).title;
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let (workspace, id) = (workspace.clone(), id.clone());
-                let footer = DialogFooter::new()
-                    .child(Button::new("discard-confirm").label("Discard").on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let _ = workspace.update(cx, |this, cx| this.remove(&id, window, cx));
-                    }))
-                    .child(Button::new("discard-cancel").label("Keep editing").primary().on_click(|_, window, cx| window.close_dialog(cx)));
-                alert
-                    .title(format!("Discard unsaved changes to “{title}”?"))
-                    .description(message.clone())
-                    .footer(footer)
-                    .on_ok(|_, _, _| true)
+            let question = ui::Confirm::new("discard", format!("Discard unsaved changes to “{title}”?")).description(message).confirm("Discard").cancel("Keep editing").danger().default_cancel();
+            ui::confirm(window, cx, question, move |window, cx| {
+                let _ = workspace.update(cx, |this, cx| {
+                    this.remember_closed(&id);
+                    this.remove(&id, window, cx)
+                });
             });
             return;
         }
+        self.remember_closed(id);
+        self.forget_terminal(id);
         self.remove(id, window, cx);
     }
 
@@ -1427,6 +1618,7 @@ impl PaneWorkspace {
         self.record_split(moved, origin.as_deref());
         if let Some(panel) = plan.panel_ids.first() {
             self.recency.viewed(panel);
+            self.sync_files_views(cx);
             // Edit layout keeps the keys (and pages stay hidden).
             if self.layout_editor.is_none() {
                 self.focus_pane(panel, window, cx);
@@ -1582,6 +1774,12 @@ impl PaneWorkspace {
             panels: self.layout.panels.clone(),
             grid: Grid { root: GridNode::branch(height, children), width, height, orientation: Orientation::Horizontal },
             active_group: None,
+            // Floating panes are reflowed with the rest; groups keep their opacity.
+            floating: Vec::new(),
+            opacity: self.layout.opacity.clone(),
+            blur: self.layout.blur.clone(),
+            // Minimized tabs stay minimized.
+            minimized: self.layout.minimized.clone(),
         };
         next.active_group = documents.first().or(order.first()).and_then(|id| next.group_of(id)).map(|g| g.id.clone());
         // A reset is deliberate: the durable sizes start again from it.

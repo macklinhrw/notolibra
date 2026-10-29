@@ -178,6 +178,45 @@ pub(super) async fn layout_editor(run: &Run, check: &mut Check, cx: &mut AsyncAp
     run.settle(60, cx).await;
     let (visible, tiles_after, state) = (run.read(cx, |ws, _| ws.is_group_visible(&files)), run.read(cx, |ws, _| ws.layout_tiles_for_test().len()), editor(run, cx));
     check.ok("a hidden pane's Show button shows it, as one change", visible && tiles_after == tiles + 1 && state.is_some_and(|s| s.2), format!("{visible} {tiles} → {tiles_after}"));
+
+    // A card lists a pane's first three tabs and "+N"; "+N" lists them all
+    // (October 21, 2026: the tiles listed every title).
+    let added: Vec<String> = ["Layout tab one", "Layout tab two", "Layout tab three"].iter().map(|s| s.to_string()).collect();
+    run.act(cx, |ws, window, cx| {
+        let vault = ws.vault.clone();
+        for name in &added {
+            let path = vault.join(format!("{name}.md"));
+            let _ = std::fs::write(&path, "# More\n");
+            ws.open_file(&path, true, window, cx);
+        }
+    });
+    run.settle(60, cx).await;
+    let group = run.read(cx, |ws, _| ws.pane_titled(&added[0]).first().and_then(|p| ws.layout.group_of(p)).map(|g| (g.id.clone(), g.views.clone())));
+    let painted = |run: &Run, cx: &mut AsyncApp, views: &[String]| {
+        for _ in 0..3 {
+            run.draw();
+        }
+        run.read(cx, |ws, _| views.iter().filter(|v| ws.layout_chip_for_test(v).is_some()).count())
+    };
+    if let Some((group, views)) = group {
+        let first = painted(run, cx, &views);
+        run.act(cx, |ws, _, cx| ws.editor_toggle_tabs(&group, cx));
+        run.settle(10, cx).await;
+        let all = painted(run, cx, &views);
+        run.shot("layout-editor-all-tabs");
+        check.ok("a card lists three tabs, then all of them after +N", views.len() > 3 && first == 3 && all == views.len(), format!("{} tabs: {first} then {all}", views.len()));
+    } else {
+        check.ok("a card lists three tabs, then all of them after +N", false, "no group");
+    }
+    run.act(cx, |ws, window, cx| {
+        for name in &added {
+            if let Some(pane) = ws.pane_titled(name).first().cloned() {
+                ws.close(&pane, window, cx);
+            }
+            let _ = std::fs::remove_file(ws.vault.join(format!("{name}.md")));
+        }
+    });
+    run.settle(30, cx).await;
     run.act(cx, |ws, window, cx| ws.toggle_layout_editor(window, cx));
     run.settle(30, cx).await;
 }

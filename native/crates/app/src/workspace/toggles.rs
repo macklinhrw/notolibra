@@ -28,8 +28,9 @@ pub enum Slot {
 }
 
 impl PaneWorkspace {
+    /// The split tree's groups: floating panes can't be hidden.
     fn group_ids(&self) -> Vec<String> {
-        self.layout.groups().iter().map(|g| g.id.clone()).collect()
+        self.layout.tiled_groups().iter().map(|g| g.id.clone()).collect()
     }
 
     /// The slot's target, among the groups that still exist.
@@ -42,7 +43,7 @@ impl PaneWorkspace {
             let kinds: &[&str] = if slot == Slot::Left { &["files"] } else { &["outline", "calendar"] };
             return self
                 .layout
-                .groups()
+                .tiled_groups()
                 .iter()
                 .find(|g| g.views.iter().any(|v| self.pane(v).is_some_and(|p| kinds.contains(&p.kind.as_str()))))
                 .map(|g| ToggleTarget::Group(g.id.clone()));

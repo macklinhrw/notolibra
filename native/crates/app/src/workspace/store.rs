@@ -123,6 +123,10 @@ impl LayoutStore {
             // The intent's descriptors are the layout's.
             let mut intent = intent.clone();
             intent.panels = layout.panels.clone();
+            intent.floating = layout.floating.clone();
+            intent.opacity = layout.opacity.clone();
+            intent.minimized = layout.minimized.clone();
+            intent.blur = layout.blur.clone();
             value["sizingIntent"] = intent.to_value();
         }
         value["splitOrigins"] = json!(split_origins);

@@ -237,6 +237,55 @@ fn same_page(a: &str, b: &str) -> bool {
     key(a) == key(b)
 }
 
+/// One tab of a workspace, as the palette's Open tabs lists it.
+pub(super) struct SpaceTab {
+    pub pane: String,
+    pub title: String,
+    pub kind: String,
+    /// A file's vault path or a page's address.
+    pub resource: Option<String>,
+    /// 1-based group number in tree order.
+    pub group: usize,
+    pub hidden: bool,
+    pub active: bool,
+    /// Its view is built (else never shown since launch, or unloaded).
+    pub built: bool,
+    pub viewed: u64,
+    /// Unsaved edits (the tab's dot).
+    pub dirty: bool,
+    /// A page's favicon, as its tab shows it.
+    pub favicon: Option<std::sync::Arc<gpui_kit::Image>>,
+}
+
+/// A workspace's tabs from its pane state, in tree and tab order.
+fn tabs_in(layout: &Layout, titles: &HashMap<String, TabTitle>, contents: &HashMap<String, PaneContent>, recency: &TabRecency, active: Option<&str>) -> Vec<SpaceTab> {
+    let visible: HashSet<String> = layout.visible_groups().iter().map(|g| g.id.clone()).collect();
+    layout
+        .groups()
+        .iter()
+        .enumerate()
+        .flat_map(|(index, group)| {
+            let hidden = !visible.contains(&group.id);
+            group.views.iter().filter_map(move |pane| {
+                let descriptor = layout.panels.get(pane)?;
+                Some(SpaceTab {
+                    pane: pane.clone(),
+                    title: titles.get(pane).map(|t| t.title.to_string()).unwrap_or_else(|| super::descriptor_title(descriptor)),
+                    kind: descriptor.kind.clone(),
+                    resource: (descriptor.is_file() || descriptor.kind == "browser").then(|| descriptor.resource.clone()).flatten().filter(|r| !r.is_empty()),
+                    group: index + 1,
+                    hidden,
+                    active: active == Some(pane.as_str()),
+                    built: contents.contains_key(pane),
+                    viewed: recency.rank(pane),
+                    dirty: titles.get(pane).is_some_and(|t| t.dirty),
+                    favicon: titles.get(pane).and_then(|t| t.favicon.clone()),
+                })
+            })
+        })
+        .collect()
+}
+
 /// What an import of Zen's spaces did (`import_zen_spaces`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SpacesImported {
@@ -276,7 +325,7 @@ impl PaneWorkspace {
             .flat_map(|g| g.views.iter())
             .filter_map(|pane| {
                 let descriptor = space.layout.panels.get(pane)?;
-                let title = space.titles.get(pane).map(|t| t.title.to_string()).unwrap_or_else(|| descriptor.title());
+                let title = space.titles.get(pane).map(|t| t.title.to_string()).unwrap_or_else(|| super::descriptor_title(descriptor));
                 let kept = descriptor.state.get("kept") == Some(&serde_json::Value::Bool(true));
                 Some((pane.clone(), descriptor.kind.clone(), title, kept, space.contents.contains_key(pane)))
             })
@@ -287,7 +336,7 @@ impl PaneWorkspace {
     pub fn hidden_active_tab_for_check(&self, id: &str) -> Option<String> {
         let space = self.spaces.stashed.get(id)?;
         let group = space.layout.group(space.layout.active_group.as_deref()?)?;
-        Some(space.layout.panels.get(group.active_view.as_deref()?)?.title())
+        Some(super::descriptor_title(space.layout.panels.get(group.active_view.as_deref()?)?))
     }
 
     /// The file holding the list, for checks.
@@ -300,6 +349,26 @@ impl PaneWorkspace {
         let mut out = vec![(self.spaces.model.active.clone(), self.contents.len())];
         out.extend(self.spaces.stashed.iter().map(|(id, space)| (id.clone(), space.contents.len())));
         out
+    }
+
+    /// Every workspace with the tabs known without reading a file (the ⌘K
+    /// palette's Open tabs): the shown one's and every visited or prepared
+    /// one's; `None` for a workspace whose layout hasn't been read yet.
+    pub(super) fn every_workspace_tabs(&self) -> Vec<(WorkspaceEntry, Option<Vec<SpaceTab>>)> {
+        self.spaces
+            .model
+            .list
+            .iter()
+            .map(|entry| {
+                let tabs = if entry.id == self.spaces.model.active {
+                    let active = self.active_pane();
+                    Some(tabs_in(&self.layout, &self.titles, &self.contents, &self.recency, active.as_deref()))
+                } else {
+                    self.spaces.stashed.get(&entry.id).map(|space| tabs_in(&space.layout, &space.titles, &space.contents, &space.recency, None))
+                };
+                (entry.clone(), tabs)
+            })
+            .collect()
     }
 
     // Exchanging the shown workspace's state.
@@ -378,6 +447,10 @@ impl PaneWorkspace {
         };
         let mut intent = saved.intent.filter(|_| saved.layout.is_some()).unwrap_or_else(|| initial_sizing(&layout));
         intent.panels = layout.panels.clone();
+        intent.floating = layout.floating.clone();
+        intent.opacity = layout.opacity.clone();
+        intent.minimized = layout.minimized.clone();
+        intent.blur = layout.blur.clone();
         let projected = project_sizing(&intent, width, height);
         let mut recency = TabRecency::default();
         for group in projected.groups() {
@@ -633,6 +706,16 @@ impl PaneWorkspace {
             let before = self.spaces.model.list[index.saturating_sub(1)].id.clone();
             self.switch_workspace(&before, window, cx);
         }
+        // Its terminals' saved histories, built or not.
+        let layout = match self.spaces.stashed.get(id) {
+            Some(space) => Some(space.layout.clone()),
+            None => store::LayoutStore::for_workspace(&self.layout_dir, &self.vault, id).load().layout,
+        };
+        for pane in layout.iter().flat_map(|layout| layout.panels.values()).filter(|p| p.kind == "terminal") {
+            if let Some(terminal) = pane.state.get("terminalId").and_then(serde_json::Value::as_str) {
+                crate::terminal::saved::forget(terminal);
+            }
+        }
         if let Some(mut space) = self.spaces.stashed.remove(id) {
             for (pane, content) in space.contents.drain() {
                 self.forget_lifecycle(&pane);
@@ -807,7 +890,8 @@ impl PaneWorkspace {
             for (_, content) in space.contents.drain() {
                 match content {
                     PaneContent::Browser(browser) => browser.update(cx, |browser, _| browser.close_page()),
-                    PaneContent::Terminal(terminal) => terminal.update(cx, |terminal, _| terminal.shutdown()),
+                    // Saved, to come back with the vault.
+                    PaneContent::Terminal(terminal) => terminal.update(cx, |terminal, _| terminal.suspend()),
                     _ => {}
                 }
             }
@@ -942,6 +1026,21 @@ mod tests {
         assert!(same_page("https://a.com/", "https://a.com"));
         assert!(same_page("https://a.com/x#top", "https://a.com/x"));
         assert!(!same_page("https://a.com/x", "https://a.com/y"));
+    }
+
+    #[test]
+    fn an_unloaded_page_is_titled_by_its_saved_title_then_history_then_address() {
+        use browser_data::history::{Transition, Visit};
+        use pane_layout::layout::PaneDescriptor;
+        let visited = "https://titles.example/visited";
+        let visit = Visit { url: visited.into(), title: Some("Visited page".into()), time: 1, transition: Transition::Typed };
+        crate::browsing::store().record_visit(&visit).unwrap();
+        assert_eq!(super::super::descriptor_title(&PaneDescriptor::browser(visited)), "Visited page");
+        let mut saved = PaneDescriptor::browser(visited);
+        saved.state.insert("title".into(), "Saved title".into());
+        assert_eq!(super::super::descriptor_title(&saved), "Saved title");
+        let unknown = "https://titles.example/never";
+        assert_eq!(super::super::descriptor_title(&PaneDescriptor::browser(unknown)), unknown);
     }
 
     #[test]

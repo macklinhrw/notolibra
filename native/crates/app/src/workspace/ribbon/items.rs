@@ -29,7 +29,7 @@ const fn item(id: &'static str, title: &'static str, icon: &'static str, shortcu
 }
 
 /// Every action, in `ribbonIds`' order.
-pub const ITEMS: [Item; 28] = [
+pub const ITEMS: [Item; 30] = [
     item("new-note", "Create new note", "file-plus-corner", Some("⌘N"), None, true),
     item("daily-note", "Open today’s note", "calendar-days", Some("⌘⇧D"), None, true),
     item("search", "Search notes", "search", Some("⌘K"), None, true),
@@ -49,6 +49,8 @@ pub const ITEMS: [Item; 28] = [
     // Zen-style workspaces (docs/workspaces.md; `workspace::spaces`).
     item("workspaces", "Workspaces", "layers", None, Some("⌃⌥Q / ⌃⌥E to switch"), true),
     item("notifications", "Notifications", "bell", None, None, true),
+    // Minimized tabs and panes, to restore (`workspace::floats`).
+    item("minimized", "Minimized tabs", "eye", None, Some("Restore a minimized tab or pane"), true),
     item("workspace", "Workspace views", "panels-top-left", None, None, true),
     item("settings", "Settings", "settings-2", Some("⌘,"), None, true),
     item("recent-references", "Recent references", "network", None, Some("Notes and tags linked recently"), true),
@@ -62,6 +64,8 @@ pub const ITEMS: [Item; 28] = [
     item("timer", "Timer", "hourglass", None, Some("Countdown timers with an alert, and a stopwatch"), true),
     item("piano", "Piano", "piano", None, Some("See what you play on a MIDI keyboard, and record it as plain text"), true),
     item("code", "Code", "code-xml", None, Some("Edit code files with highlighting and language servers"), true),
+    // The applet launcher popup, as ⌘T opens it (`workspace::launcher_popup`).
+    item("launcher", "App launcher", "layout-grid", None, Some("Open an applet in a new tab"), true),
 ];
 
 pub fn get(id: &str) -> Option<&'static Item> {

@@ -6,6 +6,8 @@
 //! different ids and the same resource. Group and split positions are never a
 //! source reference.
 
+use crate::floating::DockAnchor;
+use crate::geometry::Bounds;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 
@@ -110,6 +112,8 @@ impl PaneDescriptor {
             "timer" => "Timer".into(),
             "feeds" => "Feeds".into(),
             "piano" => "Piano".into(),
+            "design-system" => "Design system".into(),
+            "agent-tools" => "Agent tools".into(),
             "chat" => "Chat".into(),
             "terminal" => self.state.get("label").and_then(Value::as_str).unwrap_or("Terminal").to_owned(),
             other => other.to_owned(),
@@ -222,7 +226,43 @@ pub struct Layout {
     pub panels: BTreeMap<String, PaneDescriptor>,
     pub grid: Grid,
     pub active_group: Option<String>,
+    /// Groups floating over the split tree, bottom to top ([`crate::floating`]).
+    pub floating: Vec<FloatingGroup>,
+    /// Groups' own opacities (0.2–1), where set; the rest take the app's
+    /// default. Saved as `groupOpacity` (native only).
+    pub opacity: BTreeMap<String, f32>,
+    /// Groups' own blur choice, where set (`false`: no blur behind it,
+    /// whatever the app's). Saved as `groupBlur` (native only).
+    pub blur: BTreeMap<String, bool>,
+    /// Groups minimized out of sight, oldest first ([`crate::floating`]).
+    /// Not among [`Layout::groups`]: nothing shows or reaches them until
+    /// they are restored. Saved as `minimizedGroups` (native only).
+    pub minimized: Vec<MinimizedGroup>,
 }
+
+/// A minimized group: where it floated (`bounds`, to float there again), or
+/// else where it docks back (`anchor`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinimizedGroup {
+    pub group: Group,
+    pub bounds: Option<Bounds>,
+    pub anchor: Option<DockAnchor>,
+}
+
+/// The range a group's opacity is kept in.
+pub const OPACITY_RANGE: (f32, f32) = (0.2, 1.);
+
+/// A group floating over the split tree (Dockview's `floatingGroups`): its
+/// rectangle in the workspace, and where it docks again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FloatingGroup {
+    pub group: Group,
+    pub bounds: Bounds,
+    pub anchor: Option<DockAnchor>,
+}
+
+/// At most this many groups float at once.
+pub const MAX_FLOATING: usize = 20;
 
 impl Layout {
     /// An empty workspace of the given size.
@@ -236,10 +276,27 @@ impl Layout {
                 orientation: Orientation::Horizontal,
             },
             active_group: None,
+            floating: Vec::new(),
+            opacity: BTreeMap::new(),
+            blur: BTreeMap::new(),
+            minimized: Vec::new(),
         }
     }
 
+    /// The minimized group `id`.
+    pub fn minimized_group(&self, id: &str) -> Option<&MinimizedGroup> {
+        self.minimized.iter().find(|m| m.group.id == id)
+    }
+
+    /// Every group: the split tree's, then the floating ones.
     pub fn groups(&self) -> Vec<&Group> {
+        let mut groups = self.grid.root.groups();
+        groups.extend(self.floating.iter().map(|f| &f.group));
+        groups
+    }
+
+    /// The split tree's groups alone.
+    pub fn tiled_groups(&self) -> Vec<&Group> {
         self.grid.root.groups()
     }
 
@@ -248,7 +305,21 @@ impl Layout {
     }
 
     pub fn group_mut(&mut self, id: &str) -> Option<&mut Group> {
-        self.grid.root.groups_mut().into_iter().find(|group| group.id == id)
+        let floating = self.floating.iter_mut().map(|f| &mut f.group);
+        self.grid.root.groups_mut().into_iter().chain(floating).find(|group| group.id == id)
+    }
+
+    /// The floating group `id`, if it floats.
+    pub fn floating(&self, id: &str) -> Option<&FloatingGroup> {
+        self.floating.iter().find(|f| f.group.id == id)
+    }
+
+    pub fn floating_mut(&mut self, id: &str) -> Option<&mut FloatingGroup> {
+        self.floating.iter_mut().find(|f| f.group.id == id)
+    }
+
+    pub fn is_floating(&self, id: &str) -> bool {
+        self.floating(id).is_some()
     }
 
     /// The group holding a pane.
@@ -256,7 +327,8 @@ impl Layout {
         self.groups().into_iter().find(|group| group.views.iter().any(|view| view == pane))
     }
 
-    /// The groups currently shown (not hidden, alone or in a hidden branch).
+    /// The groups currently shown (not hidden, alone or in a hidden branch),
+    /// the floating ones last.
     pub fn visible_groups(&self) -> Vec<&Group> {
         fn walk<'a>(node: &'a GridNode, shown: bool, out: &mut Vec<&'a Group>) {
             let shown = shown && node.visible;
@@ -268,6 +340,7 @@ impl Layout {
         }
         let mut out = Vec::new();
         walk(&self.grid.root, true, &mut out);
+        out.extend(self.floating.iter().map(|f| &f.group));
         out
     }
 
@@ -302,6 +375,18 @@ impl Layout {
         });
         if let Some(active) = &self.active_group {
             out["activeGroup"] = Value::String(active.clone());
+        }
+        if !self.floating.is_empty() {
+            out["floatingGroups"] = Value::Array(self.floating.iter().map(floating_value).collect());
+        }
+        if !self.opacity.is_empty() {
+            out["groupOpacity"] = json!(self.opacity);
+        }
+        if !self.blur.is_empty() {
+            out["groupBlur"] = json!(self.blur);
+        }
+        if !self.minimized.is_empty() {
+            out["minimizedGroups"] = Value::Array(self.minimized.iter().map(minimized_value).collect());
         }
         out
     }
@@ -355,8 +440,112 @@ impl Layout {
                 orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") { Orientation::Vertical } else { Orientation::Horizontal },
             },
             active_group: object.get("activeGroup").and_then(Value::as_str).map(str::to_owned),
+            floating: object
+                .get("floatingGroups")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(read_floating).collect())
+                .unwrap_or_default(),
+            opacity: read_opacity(object.get("groupOpacity")),
+            blur: read_blur(object.get("groupBlur")),
+            minimized: object
+                .get("minimizedGroups")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(read_minimized).collect())
+                .unwrap_or_default(),
         })
     }
+}
+
+/// Dockview's `{ data: { id, views, activeView }, position: { left, top,
+/// width, height } }`, with the dock anchor beside it.
+fn floating_value(floating: &FloatingGroup) -> Value {
+    let group = &floating.group;
+    let mut data = json!({ "id": group.id, "views": group.views });
+    if let Some(active) = &group.active_view {
+        data["activeView"] = Value::String(active.clone());
+    }
+    let b = floating.bounds;
+    let mut out = json!({ "data": data, "position": { "left": b.x, "top": b.y, "width": b.width, "height": b.height } });
+    if let Some(anchor) = &floating.anchor {
+        out["anchor"] = anchor.to_value();
+    }
+    out
+}
+
+/// `{ data, position?, anchor? }`, as a floating group's, without a
+/// position when it docks back.
+fn minimized_value(minimized: &MinimizedGroup) -> Value {
+    let group = &minimized.group;
+    let mut data = json!({ "id": group.id, "views": group.views });
+    if let Some(active) = &group.active_view {
+        data["activeView"] = Value::String(active.clone());
+    }
+    let mut out = json!({ "data": data });
+    if let Some(b) = minimized.bounds {
+        out["position"] = json!({ "left": b.x, "top": b.y, "width": b.width, "height": b.height });
+    }
+    if let Some(anchor) = &minimized.anchor {
+        out["anchor"] = anchor.to_value();
+    }
+    out
+}
+
+/// A minimized group as saved, unchecked beyond its shape.
+fn read_minimized(raw: &Value) -> Option<MinimizedGroup> {
+    let data = raw.get("data")?;
+    let views: Vec<String> = data.get("views")?.as_array()?.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    let bounds = raw.get("position").and_then(|position| {
+        let number = |key: &str| position.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
+        Some(Bounds::new(number("left")?, number("top")?, number("width")?, number("height")?)).filter(|b| b.width > 0. && b.height > 0.)
+    });
+    Some(MinimizedGroup {
+        group: Group { id: data.get("id")?.as_str()?.to_owned(), active_view: data.get("activeView").and_then(Value::as_str).map(str::to_owned), views },
+        bounds,
+        anchor: raw.get("anchor").and_then(DockAnchor::parse),
+    })
+}
+
+/// Groups' blur choices as saved: booleans.
+fn read_blur(value: Option<&Value>) -> BTreeMap<String, bool> {
+    value
+        .and_then(Value::as_object)
+        .map(|map| map.iter().filter_map(|(id, v)| Some((id.clone(), v.as_bool()?))).take(400).collect())
+        .unwrap_or_default()
+}
+
+/// Groups' opacities as saved: finite numbers, kept in range.
+fn read_opacity(value: Option<&Value>) -> BTreeMap<String, f32> {
+    value
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(id, v)| Some((id.clone(), v.as_f64().filter(|v| v.is_finite())? as f32)))
+                .map(|(id, v)| (id, v.clamp(OPACITY_RANGE.0, OPACITY_RANGE.1)))
+                .take(400)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A floating group as saved, unchecked beyond its shape.
+fn read_floating(raw: &Value) -> Option<FloatingGroup> {
+    let data = raw.get("data")?;
+    let views: Vec<String> = data.get("views")?.as_array()?.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    let position = raw.get("position")?;
+    let number = |key: &str| position.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
+    let bounds = Bounds::new(number("left")?, number("top")?, number("width")?, number("height")?);
+    if bounds.width <= 0. || bounds.height <= 0. {
+        return None;
+    }
+    Some(FloatingGroup {
+        group: Group {
+            id: data.get("id")?.as_str()?.to_owned(),
+            active_view: data.get("activeView").and_then(Value::as_str).map(str::to_owned),
+            views,
+        },
+        bounds,
+        anchor: raw.get("anchor").and_then(DockAnchor::parse),
+    })
 }
 
 fn node_value(node: &GridNode) -> Value {
@@ -473,13 +662,61 @@ pub fn decode_layout(value: &Value) -> Option<Layout> {
         })
     }
     let root = walk(grid.get("root")?, 0, &mut count, &panels, &mut used, &mut groups, &size)?;
+    let mut floating = Vec::new();
+    if let Some(list) = layout.get("floatingGroups") {
+        let list = list.as_array()?;
+        if list.len() > MAX_FLOATING {
+            return None;
+        }
+        for raw in list {
+            let mut float = read_floating(raw)?;
+            let group = &mut float.group;
+            if group.id.is_empty() || groups.contains(&group.id) || group.views.is_empty() {
+                return None;
+            }
+            for view in &group.views {
+                if !panels.contains_key(view) || !used.insert(view.clone()) {
+                    return None;
+                }
+            }
+            if !group.active_view.as_ref().is_some_and(|active| group.views.contains(active)) {
+                group.active_view = group.views.first().cloned();
+            }
+            groups.insert(group.id.clone());
+            floating.push(float);
+        }
+    }
+    let mut minimized = Vec::new();
+    if let Some(list) = layout.get("minimizedGroups") {
+        let list = list.as_array()?;
+        if list.len() > 100 {
+            return None;
+        }
+        for raw in list {
+            let mut item = read_minimized(raw)?;
+            let group = &mut item.group;
+            if group.id.is_empty() || groups.contains(&group.id) || group.views.is_empty() {
+                return None;
+            }
+            for view in &group.views {
+                if !panels.contains_key(view) || !used.insert(view.clone()) {
+                    return None;
+                }
+            }
+            if !group.active_view.as_ref().is_some_and(|active| group.views.contains(active)) {
+                group.active_view = group.views.first().cloned();
+            }
+            groups.insert(group.id.clone());
+            minimized.push(item);
+        }
+    }
     if used.len() != panels.len() {
         return None;
     }
     let active_group = layout
         .get("activeGroup")
         .and_then(Value::as_str)
-        .filter(|id| groups.contains(*id))
+        .filter(|id| groups.contains(*id) && !minimized.iter().any(|m: &MinimizedGroup| m.group.id == *id))
         .map(str::to_owned);
     Some(Layout {
         panels,
@@ -490,6 +727,11 @@ pub fn decode_layout(value: &Value) -> Option<Layout> {
             orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") { Orientation::Vertical } else { Orientation::Horizontal },
         },
         active_group,
+        floating,
+        // Only the groups that are there.
+        opacity: read_opacity(layout.get("groupOpacity")).into_iter().filter(|(id, _)| groups.contains(id)).collect(),
+        blur: read_blur(layout.get("groupBlur")).into_iter().filter(|(id, _)| groups.contains(id)).collect(),
+        minimized,
     })
 }
 
@@ -569,6 +811,25 @@ mod tests {
         let mut group = fixture();
         group["layout"]["activeGroup"] = json!("missing");
         assert_eq!(decode_layout(&group).unwrap().active_group, None);
+    }
+
+    #[test]
+    fn keeps_groups_opacity_in_range_and_only_for_groups_that_are_there() {
+        let mut saved = fixture();
+        saved["layout"]["groupOpacity"] = json!({ "left": 0.5, "right": 0.05, "gone": 0.7, "bad": "x" });
+        let decoded = decode_layout(&saved).unwrap();
+        assert_eq!(decoded.opacity.get("left"), Some(&0.5));
+        assert_eq!(decoded.opacity.get("right"), Some(&OPACITY_RANGE.0));
+        assert_eq!(decoded.opacity.len(), 2);
+        assert_eq!(decode_layout(&encode_layout(&decoded)).unwrap(), decoded);
+        // Plans keep them.
+        let swapped = crate::geometry::plan_swap(&decoded, "left", "right").unwrap().layout;
+        assert_eq!(swapped.opacity, decoded.opacity);
+        // Blur choices too.
+        let mut saved = fixture();
+        saved["layout"]["groupBlur"] = json!({ "left": false, "gone": false, "bad": 3 });
+        let decoded = decode_layout(&saved).unwrap();
+        assert_eq!(decoded.blur.into_iter().collect::<Vec<_>>(), [("left".to_owned(), false)]);
     }
 
     #[test]

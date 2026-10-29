@@ -200,6 +200,19 @@ extern "C" fn overlay_hit_test(this: &Object, _: Sel, point: NSPoint) -> id {
     {
         this as *const Object as id
     } else {
+        // Notolibra patch: native views inside this surface (a page in a
+        // faded pane) take the points they cover.
+        unsafe {
+            let subviews: id = msg_send![this, subviews];
+            let count: usize = msg_send![subviews, count];
+            for index in (0..count).rev() {
+                let child: id = msg_send![subviews, objectAtIndex: index];
+                let hit: id = msg_send![child, hitTest: local];
+                if !hit.is_null() {
+                    return hit;
+                }
+            }
+        }
         nil
     }
 }
@@ -816,6 +829,12 @@ pub(crate) fn set_composition_order(
             };
             let frame: NSRect = msg_send![native_view, convertRect: window_frame toView: parent];
             let _: () = msg_send![view, setFrame: frame];
+            // Notolibra patch: the surface's group opacity (gpui-fast's
+            // `WindowComposition::set_opacity`).
+            let alpha: f64 = msg_send![view, alphaValue];
+            if (alpha - surface.opacity as f64).abs() > 1e-4 {
+                let _: () = msg_send![view, setAlphaValue: surface.opacity as f64];
+            }
         }
     }
     Ok(())
@@ -856,6 +875,12 @@ unsafe fn create_gpui_surface(
         view.setAutoresizingMask_(NSViewWidthSizable | NSViewHeightSizable);
         view.setWantsLayer(YES);
         let _: () = msg_send![view, setLayer: renderer.layer_ptr()];
+        // Notolibra patch: a surface faded with `set_opacity` composites its
+        // drawing and the native views inside it as one image.
+        let layer: id = msg_send![view, layer];
+        if !layer.is_null() {
+            let _: () = msg_send![layer, setAllowsGroupOpacity: YES];
+        }
         let _: () = msg_send![
             view,
             setLayerContentsRedrawPolicy: NSViewLayerContentsRedrawDuringViewResize

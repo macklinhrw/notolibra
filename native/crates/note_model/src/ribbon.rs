@@ -17,7 +17,7 @@
 //! - [`move_item`] is `moveRibbonItem`.
 
 /// `ribbonIds`, in order.
-pub const RIBBON_IDS: [&str; 28] = [
+pub const RIBBON_IDS: [&str; 30] = [
     "new-note",
     "daily-note",
     "search",
@@ -34,6 +34,7 @@ pub const RIBBON_IDS: [&str; 28] = [
     "space",
     "workspaces",
     "notifications",
+    "minimized",
     "workspace",
     "settings",
     "recent-references",
@@ -46,6 +47,8 @@ pub const RIBBON_IDS: [&str; 28] = [
     "timer",
     "piano",
     "code",
+    // The native app's own (October 27, 2026): the applet launcher popup.
+    "launcher",
 ];
 
 /// The flexible space: it separates the ribbon's top and bottom groups.
@@ -66,10 +69,11 @@ impl RibbonEntry {
 
 /// Macklin's layout (his vault's `ribbon`, October 18, 2026), in order.
 /// Piano and Code weren't in it; [`complete`] adds them, hidden.
-pub const DEFAULT: [(&str, bool); 26] = [
+pub const DEFAULT: [(&str, bool); 28] = [
     ("new-note", true),
     ("daily-note", true),
     ("search", true),
+    ("launcher", true),
     ("note-options", false),
     ("activity", true),
     ("references", true),
@@ -89,6 +93,7 @@ pub const DEFAULT: [(&str, bool); 26] = [
     ("outline", false),
     ("pomodoro", true),
     ("notifications", true),
+    ("minimized", true),
     ("workspaces", true),
     ("settings", true),
     ("terminal", false),
@@ -165,6 +170,7 @@ pub fn label(id: &str) -> Option<&'static str> {
         "left-pane" => "Left pane toggle",
         "space" => "Flexible space",
         "notifications" => "Notifications",
+        "minimized" => "Minimized tabs",
         "workspace" => "Workspace views",
         "recent-references" => "Recent references",
         "bookmarks" => "Bookmarks",
@@ -178,6 +184,7 @@ pub fn label(id: &str) -> Option<&'static str> {
         "terminal" => "Terminal",
         "workspaces" => "Workspaces",
         "settings" => "Open settings",
+        "launcher" => "App launcher",
         _ => return None,
     })
 }
@@ -212,11 +219,11 @@ mod tests {
     #[test]
     fn the_default_is_macklins_layout_completed() {
         let default = default_ribbon();
-        assert_eq!(default.len(), 28);
-        assert_eq!(&ids(&default)[..26], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
-        assert_eq!(&default[26..], &layout(&[("piano", false), ("code", false)])[..]);
+        assert_eq!(default.len(), 30);
+        assert_eq!(&ids(&default)[..28], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
+        assert_eq!(&default[28..], &layout(&[("piano", false), ("code", false)])[..]);
         let shown: Vec<&str> = default.iter().filter(|e| e.visible).map(|e| e.id.as_str()).collect();
-        assert_eq!(shown, ["new-note", "daily-note", "search", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "workspaces", "settings"]);
+        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "minimized", "workspaces", "settings"]);
         // Every id once.
         let mut sorted = ids(&default);
         sorted.sort();
@@ -230,7 +237,7 @@ mod tests {
     fn complete_adds_missing_actions_in_catalog_order() {
         let partial = layout(&[("search", false), ("settings", true)]);
         let done = complete(&partial);
-        assert_eq!(done.len(), 28);
+        assert_eq!(done.len(), 30);
         assert_eq!(&done[..2], &partial[..]);
         assert_eq!(ids(&done)[2..5], ["new-note", "daily-note", "note-options"]);
         assert!(done.iter().find(|e| e.id == "chat").unwrap().visible);
@@ -245,7 +252,7 @@ mod tests {
         let done = complete(&odd);
         assert_eq!(ids(&done)[..3], ["search", "future-thing", "settings"]);
         assert!(done[0].visible);
-        assert_eq!(done.len(), 29);
+        assert_eq!(done.len(), 31);
         assert_eq!(done.iter().filter(|e| e.id == "search").count(), 1);
     }
 
@@ -269,7 +276,7 @@ mod tests {
     #[test]
     fn matching_follows_labels() {
         let all = default_ribbon();
-        assert_eq!(matching(&all, "ribbon").len(), 28);
+        assert_eq!(matching(&all, "ribbon").len(), 30);
         assert_eq!(ids(&matching(&all, "flexible space")), ["space"]);
         assert!(matching(&all, "ribbon nonexistent").is_empty());
         assert_eq!(ids(&matching(&all, "note")), ["new-note", "daily-note", "search", "note-options", "activity"]);
