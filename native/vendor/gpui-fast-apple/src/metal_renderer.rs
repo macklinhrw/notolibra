@@ -5,6 +5,7 @@ use block2::RcBlock;
 use core_graphics::geometry::CGSize;
 use gpui::{
     AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, PaintSurface, Path, Point,
+    PolychromeSprite,
     PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
@@ -128,6 +129,9 @@ pub struct MetalRenderer {
     underlines_pipeline_state: metal::RenderPipelineState,
     monochrome_sprites_pipeline_state: metal::RenderPipelineState,
     pub(crate) polychrome_sprites_pipeline_state: metal::RenderPipelineState,
+    // Notolibra patch (vendor/README.md): the blended sprites' pipelines.
+    polychrome_multiply_pipeline_state: metal::RenderPipelineState,
+    polychrome_screen_pipeline_state: metal::RenderPipelineState,
     surfaces_pipeline_state: metal::RenderPipelineState,
     pub(crate) unit_vertices: metal::Buffer,
     #[allow(clippy::arc_with_non_send_sync)]
@@ -357,6 +361,24 @@ impl MetalRenderer {
             "polychrome_sprite_fragment",
             MTLPixelFormat::BGRA8Unorm,
         );
+        // Notolibra patch: multiply is beneath × colour; screen is colour +
+        // beneath × (1 − colour). Beneath's alpha is kept.
+        let polychrome_multiply_pipeline_state = build_blend_pipeline_state(
+            &device,
+            &library,
+            "polychrome_sprites_multiply",
+            MTLPixelFormat::BGRA8Unorm,
+            metal::MTLBlendFactor::Zero,
+            metal::MTLBlendFactor::SourceColor,
+        );
+        let polychrome_screen_pipeline_state = build_blend_pipeline_state(
+            &device,
+            &library,
+            "polychrome_sprites_screen",
+            MTLPixelFormat::BGRA8Unorm,
+            metal::MTLBlendFactor::One,
+            metal::MTLBlendFactor::OneMinusSourceColor,
+        );
         let surfaces_pipeline_state = build_pipeline_state(
             &device,
             &library,
@@ -404,6 +426,8 @@ impl MetalRenderer {
             underlines_pipeline_state,
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
+            polychrome_multiply_pipeline_state,
+            polychrome_screen_pipeline_state,
             surfaces_pipeline_state,
             unit_vertices,
             instance_buffer_pool,
@@ -1200,6 +1224,44 @@ impl MetalRenderer {
         );
         command_encoder.set_fragment_texture(SpriteInputIndex::AtlasTexture as u64, Some(&texture));
 
+        // Notolibra patch (vendor/README.md): runs of blended sprites switch
+        // to their pipeline; order within the batch is kept.
+        let blend = PolychromeSprite::MULTIPLY | PolychromeSprite::SCREEN;
+        // SAFETY: `write_instances` copied this frame's sprites into this
+        // CPU-visible buffer at this offset, and `sprites` indexes them.
+        let written = unsafe {
+            slice::from_raw_parts(
+                (instance_bindings.polychrome_sprites.buffer.contents() as *const u8)
+                    .add(instance_bindings.polychrome_sprites.offset)
+                    .cast::<PolychromeSprite>(),
+                sprites.end,
+            )
+        };
+        if written[sprites.clone()].iter().any(|sprite| sprite.flags & blend != 0) {
+            let mut start = sprites.start;
+            while start < sprites.end {
+                let mode = written[start].flags & blend;
+                let mut end = start + 1;
+                while end < sprites.end && written[end].flags & blend == mode {
+                    end += 1;
+                }
+                command_encoder.set_render_pipeline_state(match mode {
+                    0 => &self.polychrome_sprites_pipeline_state,
+                    PolychromeSprite::MULTIPLY => &self.polychrome_multiply_pipeline_state,
+                    _ => &self.polychrome_screen_pipeline_state,
+                });
+                command_encoder.draw_primitives_instanced_base_instance(
+                    metal::MTLPrimitiveType::Triangle,
+                    0,
+                    6,
+                    (end - start) as u64,
+                    start as u64,
+                );
+                start = end;
+            }
+            return;
+        }
+
         command_encoder.draw_primitives_instanced_base_instance(
             metal::MTLPrimitiveType::Triangle,
             0,
@@ -1397,6 +1459,40 @@ fn build_pipeline_state(
     color_attachment.set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
     color_attachment.set_destination_alpha_blend_factor(metal::MTLBlendFactor::One);
 
+    device
+        .new_render_pipeline_state(&descriptor)
+        .expect("could not create render pipeline state")
+}
+
+/// Notolibra patch (vendor/README.md): the polychrome sprite pipeline with
+/// its colour blended by `source` and `destination` (beneath's alpha kept).
+fn build_blend_pipeline_state(
+    device: &metal::DeviceRef,
+    library: &metal::LibraryRef,
+    label: &str,
+    pixel_format: metal::MTLPixelFormat,
+    source: metal::MTLBlendFactor,
+    destination: metal::MTLBlendFactor,
+) -> metal::RenderPipelineState {
+    let vertex_fn = library
+        .get_function("polychrome_sprite_vertex", None)
+        .expect("error locating vertex function");
+    let fragment_fn = library
+        .get_function("polychrome_sprite_fragment", None)
+        .expect("error locating fragment function");
+    let descriptor = metal::RenderPipelineDescriptor::new();
+    descriptor.set_label(label);
+    descriptor.set_vertex_function(Some(vertex_fn.as_ref()));
+    descriptor.set_fragment_function(Some(fragment_fn.as_ref()));
+    let color_attachment = descriptor.color_attachments().object_at(0).unwrap();
+    color_attachment.set_pixel_format(pixel_format);
+    color_attachment.set_blending_enabled(true);
+    color_attachment.set_rgb_blend_operation(metal::MTLBlendOperation::Add);
+    color_attachment.set_alpha_blend_operation(metal::MTLBlendOperation::Add);
+    color_attachment.set_source_rgb_blend_factor(source);
+    color_attachment.set_destination_rgb_blend_factor(destination);
+    color_attachment.set_source_alpha_blend_factor(metal::MTLBlendFactor::Zero);
+    color_attachment.set_destination_alpha_blend_factor(metal::MTLBlendFactor::One);
     device
         .new_render_pipeline_state(&descriptor)
         .expect("could not create render pipeline state")

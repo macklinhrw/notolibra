@@ -4,20 +4,19 @@
 //! the sidebar beside it, the opening and failure message (`.pdf-message`),
 //! the feedback toast (`.pdf-feedback`) and the selection menu.
 //!
-//! Differences from the Electron toolbar: its two option forms (view and
-//! capture options) are menus with submenus here, and "Add to chat" is left
-//! out until the native app has chat.
+//! The toolbar follows PDF Expert's rather than Electron's since October
+//! 24, 2026 (Macklin: "matching a lot of PDF expert behavior on
+//! controls"): one zoom control (a field and a menu), the highlights note,
+//! dark pages, search and a menu of the rest. Colours show on the
+//! selection bar, and the page number in the corner (`overlays`).
 
 use super::layout::{ScrollMode, SpreadMode};
-use super::links::{self, CopyFormat, DisplayFormat};
+use super::links;
 use super::{PdfPane, Status};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::input::InputState;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use note_model::palette::Var;
 
 /// `.icon-button` in the toolbar: a 30 px box with a 15 px icon.
 const BUTTON: f32 = crate::icons::boxes::ICON_BUTTON;
@@ -26,8 +25,8 @@ impl PdfPane {
     /// A toolbar button: `--muted`, hover tint, `aria-pressed` in the accent
     /// on `--accent-soft`, dimmed when disabled.
     fn tool(&self, id: &'static str, icon: &'static str, label: &'static str, enabled: bool, pressed: bool, cx: &mut Context<Self>, on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> Stateful<Div> {
-        let colors = crate::appearance::colors(cx).clone();
-        let (muted, hover, accent, soft) = (colors[Var::Muted], colors[Var::Hover], colors[Var::Accent], colors[Var::AccentSoft]);
+        let colors = *::ui::colors(cx);
+        let (muted, hover, accent, soft) = (colors.muted_foreground, colors.hover, colors.accent, colors.accent_soft);
         div()
             .id(id)
             .flex()
@@ -39,8 +38,8 @@ impl PdfPane {
             .when(pressed, |this| this.bg(soft))
             .when(!enabled, |this| this.opacity(0.4))
             .when(enabled && !pressed, |this| this.hover(move |s| s.bg(hover)))
-            .child(crate::icons::icon(icon, crate::icons::PANE, if pressed { accent } else { muted }))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx))
+            .child(::ui::Icon::new(icon).size_px(px(crate::icons::PANE)).color(if pressed { accent } else { muted }))
+            .tooltip(move |window, cx| ::ui::Tip::new(label).build(window, cx))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if enabled {
@@ -50,8 +49,8 @@ impl PdfPane {
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
-        let (muted, hover, hover_text) = (colors[Var::Muted], colors[Var::Hover], colors[Var::HoverText]);
+        let colors = *::ui::colors(cx);
+        let (muted, hover, hover_text) = (colors.muted_foreground, colors.hover, colors.hover_foreground);
         let (back, forward) = self.history;
         let nav = |id: &'static str, icon: &'static str, enabled: bool, direction: i32, cx: &mut Context<Self>| {
             div()
@@ -63,7 +62,7 @@ impl PdfPane {
                 .rounded(px(5.))
                 .when(!enabled, |this| this.opacity(0.4))
                 .when(enabled, |this| this.hover(|s| s.bg(hover).text_color(hover_text)))
-                .child(crate::icons::icon(icon, crate::icons::NAV, muted))
+                .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(muted))
                 .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
                     if enabled && event.standard_click() {
                         cx.emit(super::PdfPaneEvent::Navigate(direction));
@@ -75,214 +74,142 @@ impl PdfPane {
             .flex_shrink_0()
             .px(px(16.))
             .items_center()
-            .bg(colors[Var::NoteSurface])
+            .bg(colors.document)
             .child(div().w(px(116.)).flex_none().flex().gap(px(2.)).child(nav("pdf-back", "arrow-left", back, -1, cx)).child(nav("pdf-forward", "arrow-right", forward, 1, cx)))
-            .child(div().flex_1().min_w_0().flex().justify_center().overflow_hidden().whitespace_nowrap().text_ellipsis().px(px(12.)).text_size(px(12.)).text_color(muted).child(self.path.clone()))
+            // The path in its own box, so it shrinks and ends in an ellipsis rather
+            // than overflowing both sides of the centred row (as `note_pane`'s).
+            .child(div().flex_1().min_w_0().flex().justify_center().overflow_hidden().whitespace_nowrap().text_ellipsis().px(px(12.)).text_size(px(12.)).text_color(muted).child(div().min_w_0().overflow_hidden().child(self.path.clone())))
             .child(div().w(px(116.)).flex_none())
     }
 
     fn render_toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let ready = self.is_ready();
-        let pages = self.page_count();
-        let page = self.page;
         let has_passages = !self.passages.is_empty();
-        let field = |input: &Entity<InputState>| {
-            div()
-                .w(px(44.))
-                .flex_none()
-                .child(Input::new(input).small().text_size(px(12.)).disabled(!ready))
-        };
-        let small = |text: String| div().flex_none().text_size(px(12.)).text_color(colors[Var::Muted]).whitespace_nowrap().child(text);
-        let zoom = self.zoom.clone();
         let pane = cx.entity();
-        // The zoom `<select>`: presets and the current custom value.
-        let zoom_select = {
+        // PDF Expert's one zoom control (`PDFZoomToolbarItemView`): the
+        // percentage to type, and a menu with zoom in and out, the fits
+        // and the levels.
+        let zoom_menu = {
             let pane = pane.clone();
-            let current = zoom.clone();
-            gpui_kit::component::button::Button::new("pdf-zoom-select")
-                .label(links::zoom_label(&zoom))
-                .small()
-                .outline()
-                .dropdown_caret(true)
-                .w(px(94.))
-                .disabled(!ready)
-                .dropdown_menu(move |mut menu, _, _| {
-                    let mut values: Vec<String> = links::ZOOM_VALUES.iter().map(|v| (*v).to_owned()).collect();
-                    if !values.contains(&current) {
-                        values.insert(0, current.clone());
+            let current = self.zoom.clone();
+            ::ui::Button::new("pdf-zoom-menu").icon("chevron-down").quiet().xsmall().disabled(!ready).dropdown_menu(move |mut menu, _, _| {
+                let (zoom_in, zoom_out) = (pane.clone(), pane.clone());
+                menu = menu
+                    .item(PopupMenuItem::new("Zoom In  ⌘+").on_click(move |_, _, cx| zoom_in.update(cx, |pane, cx| pane.step_zoom(1, cx))))
+                    .item(PopupMenuItem::new("Zoom Out  ⌘−").on_click(move |_, _, cx| zoom_out.update(cx, |pane, cx| pane.step_zoom(-1, cx))))
+                    .separator();
+                for (index, value) in links::ZOOM_VALUES.iter().enumerate() {
+                    if index == 2 {
+                        menu = menu.separator();
                     }
-                    for value in values {
-                        let pane = pane.clone();
-                        let checked = value == current;
-                        menu = menu.item(PopupMenuItem::new(links::zoom_label(&value)).checked(checked).on_click(move |_, _, cx| {
-                            pane.update(cx, |pane, cx| pane.set_zoom(&value, cx));
-                        }));
-                    }
-                    menu
-                })
-        };
-        let palette = {
-            let mut group = h_flex().gap(px(2.)).items_center();
-            let choices: Vec<(String, Option<String>)> = std::iter::once((String::new(), None)).chain(links::COLORS.iter().map(|(name, hex)| ((*name).to_owned(), Some((*hex).to_owned())))).collect();
-            for (index, (name, fill)) in choices.into_iter().enumerate() {
-                let pressed = self.prefs.color == name;
-                let ring = colors[Var::Accent];
-                let swatch = div().size(px(20.)).rounded_full().border_1().border_color(colors[Var::Muted]).when_some(fill.as_deref().and_then(links::rgb), |this, [r, g, b]| {
-                    this.bg(Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: 1. })
-                });
-                let label: SharedString = if name.is_empty() { "No highlight color".into() } else { format!("{name} — select color and copy").into() };
-                let value = name.clone();
-                group = group.child(
-                    div()
-                        .id(("pdf-color", index))
-                        .size(px(28.))
-                        .p(px(4.))
-                        .rounded(px(5.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(pressed, |this| this.border_1().border_color(ring))
-                        .hover(|s| s.bg(colors[Var::Hover]))
-                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
-                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_color(&value, cx)))
-                        .child(swatch),
-                );
-            }
-            group
-        };
-        let view_options = {
-            let pane = pane.clone();
-            let (scroll, spread) = (self.scroll_mode, self.spread_mode);
-            crate::icons::button("pdf-view-options", "ellipsis", crate::icons::PANE, BUTTON, colors[Var::Muted]).dropdown_menu(move |menu, window, cx| {
-                let (scroll_pane, spread_pane, first, last) = (pane.clone(), pane.clone(), pane.clone(), pane.clone());
-                menu.submenu("Scroll", window, cx, move |mut menu, _, _| {
-                    for (mode, label) in ScrollMode::LABELS {
-                        let pane = scroll_pane.clone();
-                        menu = menu.item(PopupMenuItem::new(label).checked(mode == scroll).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_modes(mode, spread, cx))));
-                    }
-                    menu
-                })
-                .submenu("Spreads", window, cx, move |mut menu, _, _| {
-                    for (mode, label) in SpreadMode::LABELS {
-                        let pane = spread_pane.clone();
-                        menu = menu.item(PopupMenuItem::new(label).checked(mode == spread).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_modes(scroll, mode, cx))));
-                    }
-                    menu
-                })
-                .separator()
-                .item(PopupMenuItem::new("First page").on_click(move |_, _, cx| first.update(cx, |pane, cx| pane.go(1, cx))))
-                .item(PopupMenuItem::new("Last page").on_click(move |_, _, cx| last.update(cx, |pane, cx| {
-                    let count = pane.page_count();
-                    pane.go(count, cx)
-                })))
+                    let pane = pane.clone();
+                    let value = (*value).to_owned();
+                    let label = match value.as_str() {
+                        "page-width" => "Fit Width".to_owned(),
+                        "page-fit" => "Fit Page".to_owned(),
+                        _ => links::zoom_label(&value),
+                    };
+                    menu = menu.item(PopupMenuItem::new(label).checked(value == current).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_zoom(&value, cx))));
+                }
+                menu
             })
         };
-        let capture_options = {
+        let zoom = ::ui::TextField::new(&self.zoom_input)
+            .xsmall()
+            .disabled(!ready)
+            .w(px(84.))
+            .flex_none()
+            .trailing(zoom_menu);
+        let more = {
             let pane = pane.clone();
-            let (format, display, auto) = (self.prefs.format, self.prefs.display, self.prefs.auto_copy);
-            crate::icons::button("pdf-capture-options", "chevron-down", crate::icons::PANE, BUTTON, colors[Var::Muted]).dropdown_menu(move |menu, window, cx| {
-                let (format_pane, display_pane, auto_pane) = (pane.clone(), pane.clone(), pane.clone());
-                menu.submenu("Copy format", window, cx, move |mut menu, _, _| {
-                    for value in CopyFormat::ALL {
-                        let pane = format_pane.clone();
-                        menu = menu.item(PopupMenuItem::new(value.label()).checked(value == format).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_format(value, cx))));
-                    }
+            let (scroll, spread) = (self.scroll_mode, self.spread_mode);
+            let (web, rect_mode) = (self.web.is_some(), self.rect_mode);
+            ::ui::Button::new("pdf-more").icon("ellipsis").quiet().tooltip("More").dropdown_menu(move |menu, window, cx| {
+                let (rotate, area, link, scroll_pane, spread_pane, first, last) = (pane.clone(), pane.clone(), pane.clone(), pane.clone(), pane.clone(), pane.clone(), pane.clone());
+                let menu = menu.item(PopupMenuItem::new("Rotate clockwise").on_click(move |_, _, cx| rotate.update(cx, |pane, cx| pane.rotate(cx))));
+                let menu = if web {
                     menu
-                })
-                .submenu("Link text", window, cx, move |mut menu, _, _| {
-                    for value in DisplayFormat::ALL {
-                        let pane = display_pane.clone();
-                        menu = menu.item(PopupMenuItem::new(value.label()).checked(value == display).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_display(value, cx))));
-                    }
-                    menu
-                })
-                .item(PopupMenuItem::new("Copy when text is selected").checked(auto).on_click(move |_, _, cx| auto_pane.update(cx, |pane, cx| pane.set_auto_copy(!auto, cx))))
-                .separator()
-                .label("Choose a color to copy a source link with that highlight color.")
+                } else {
+                    menu.item(PopupMenuItem::new("Select an area").checked(rect_mode).on_click(move |_, _, cx| area.update(cx, |pane, cx| pane.toggle_rect_mode(cx))))
+                        .item(PopupMenuItem::new("Copy link to page").on_click(move |_, _, cx| link.update(cx, |pane, cx| pane.copy_link(false, cx))))
+                };
+                menu.separator()
+                    .submenu("Scroll", window, cx, move |mut menu, _, _| {
+                        for (mode, label) in ScrollMode::LABELS {
+                            let pane = scroll_pane.clone();
+                            menu = menu.item(PopupMenuItem::new(label).checked(mode == scroll).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_modes(mode, spread, cx))));
+                        }
+                        menu
+                    })
+                    .submenu("Spreads", window, cx, move |mut menu, _, _| {
+                        for (mode, label) in SpreadMode::LABELS {
+                            let pane = spread_pane.clone();
+                            menu = menu.item(PopupMenuItem::new(label).checked(mode == spread).on_click(move |_, _, cx| pane.update(cx, |pane, cx| pane.set_modes(scroll, mode, cx))));
+                        }
+                        menu
+                    })
+                    .separator()
+                    .item(PopupMenuItem::new("First page").on_click(move |_, _, cx| first.update(cx, |pane, cx| pane.jump_to_page(1, cx))))
+                    .item(PopupMenuItem::new("Last page").on_click(move |_, _, cx| last.update(cx, |pane, cx| {
+                        let count = pane.page_count();
+                        pane.jump_to_page(count, cx)
+                    })))
             })
         };
         let _ = window;
-        let link_label = self.link_label();
         let web = self.web.is_some();
+        let note = self.highlights_note().is_some();
         h_flex()
-            .flex_wrap()
             .flex_shrink_0()
             .items_center()
             .gap(px(6.))
             .px(px(12.))
             .py(px(7.))
             .border_b_1()
-            .border_color(colors[Var::Border])
-            .bg(colors[Var::Sidebar])
-            .child(self.tool("pdf-sidebar-toggle", "panel-left", "Thumbnails and outline", ready, self.prefs.sidebar, cx, |this, _, cx| {
+            .border_color(colors.border)
+            .bg(colors.surface_sunken)
+            .child(self.tool("pdf-sidebar-toggle", "panel-left", "Thumbnails, outline and highlights", ready, self.prefs.sidebar, cx, |this, _, cx| {
                 let open = !this.prefs.sidebar;
                 this.toggle_sidebar(open, cx)
             }))
+            .child(zoom)
+            // PDF Expert's zoom out and in beside the field, as one group.
             .child(
                 h_flex()
-                    .gap(px(4.))
+                    .flex_none()
                     .items_center()
-                    .child(self.tool("pdf-zoom-out", "zoom-out", "Zoom out", ready, false, cx, |this, _, cx| this.step_zoom(-1, cx)))
-                    .child(field(&self.zoom_input))
-                    .child(small("%".into()))
-                    .child(self.tool("pdf-zoom-in", "zoom-in", "Zoom in", ready, false, cx, |this, _, cx| this.step_zoom(1, cx))),
+                    .child(self.tool("pdf-zoom-out", "minus", "Zoom out (⌘−)", ready, false, cx, |this, _, cx| this.step_zoom(-1, cx)))
+                    .child(div().w(px(1.)).h(px(16.)).bg(colors.border))
+                    .child(self.tool("pdf-zoom-in", "plus", "Zoom in (⌘+)", ready, false, cx, |this, _, cx| this.step_zoom(1, cx))),
             )
-            .child(
-                h_flex()
-                    .gap(px(4.))
-                    .items_center()
-                    .child(self.tool("pdf-previous", "chevron-left", "Previous page", ready && page > 1, false, cx, |this, _, cx| this.go(this.page - 1, cx)))
-                    .child(field(&self.page_input))
-                    .child(small(format!("/ {}", if pages > 0 { pages.to_string() } else { "—".into() })))
-                    .child(self.tool("pdf-next", "chevron-right", "Next page", ready && page < pages, false, cx, |this, _, cx| this.go(this.page + 1, cx))),
-            )
-            .child(zoom_select)
-            .child(self.tool("pdf-search", "search", "Search PDF (⌘F)", ready, self.search.open, cx, |this, window, cx| {
-                if this.search.open { this.close_search(window, cx) } else { this.open_search(window, cx) }
-            }))
-            .child(self.tool("pdf-rotate", "rotate-cw", "Rotate clockwise", ready, false, cx, |this, _, cx| this.rotate(cx)))
+            .child(div().flex_1())
+            .when(!web, |bar| {
+                // Select an area (also in ⋯): a box for the chat, a highlight
+                // or a link, as the browser's Mark an area button.
+                let marking = self.rect_mode;
+                bar.child(self.tool("pdf-area", "square-dashed-mouse-pointer", if marking { "Cancel selecting an area" } else { "Select an area for the chat or a highlight" }, ready, marking, cx, |this, _, cx| this.toggle_rect_mode(cx)))
+            })
+            .when(!web, |bar| {
+                bar.child(self.tool("pdf-highlights-note", "notebook-pen", if note { "Open highlights note" } else { "Highlights note: made with the first highlight" }, ready && note, false, cx, |this, _, cx| this.open_highlights_note(cx)))
+            })
             .child(self.tool("pdf-dark", "moon", if self.prefs.dark { "Show original PDF colors" } else { "Darken PDF pages and images" }, true, self.prefs.dark, cx, |this, _, cx| {
                 let dark = !this.prefs.dark;
                 this.set_dark(dark, cx)
             }))
-            // Captures need the PDF in the vault (its source links name it):
-            // a web PDF offers Save to vault instead.
-            .when(!web, |bar| {
-                bar.child(palette)
-                    .child(self.tool("pdf-rectangle", "scan", "Drag an area to copy its source link", ready, self.rect_mode, cx, |this, _, cx| this.toggle_rect_mode(cx)))
-                    .child(self.tool("pdf-annotate", "square-pen", "Create a linked note for your quote and comment", ready, false, cx, |this, _, cx| this.annotate(cx)))
-            })
-            .child(view_options)
-            .when(!web, |bar| bar.child(capture_options))
+            .child(self.tool("pdf-search", "search", "Search PDF (⌘F)", ready, self.search.open, cx, |this, window, cx| {
+                if this.search.open { this.close_search(window, cx) } else { this.open_search(window, cx) }
+            }))
+            .child(more)
             .when(web, |bar| {
-                bar.child(
-                    h_flex()
-                        .ml_auto()
-                        .gap(px(2.))
-                        .items_center()
-                        .child(self.tool("pdf-copy-text", "copy", "Copy the selected text", has_passages, false, cx, |this, window, cx| this.on_copy(&super::Copy, window, cx)))
-                        .child(self.tool("pdf-download", "download", "Download: save a copy in your downloads folder", ready, false, cx, |_, _, cx| cx.emit(super::PdfPaneEvent::Download)))
-                        .child(self.tool("pdf-save-to-vault", "folder-input", "Save to vault: copy this PDF into the vault's attachments", ready, false, cx, |_, _, cx| cx.emit(super::PdfPaneEvent::SaveToVault))),
-                )
+                bar.child(self.tool("pdf-copy-text", "copy", "Copy the selected text", has_passages, false, cx, |this, window, cx| this.on_copy(&super::Copy, window, cx)))
+                    .child(self.tool("pdf-download", "download", "Download: save a copy in your downloads folder", ready, false, cx, |_, _, cx| cx.emit(super::PdfPaneEvent::Download)))
+                    .child(self.tool("pdf-save-to-vault", "folder-input", "Save to vault: copy this PDF into the vault's attachments", ready, false, cx, |_, _, cx| cx.emit(super::PdfPaneEvent::SaveToVault)))
             })
-            .when(!web, |bar| bar.child(
-                h_flex()
-                    .ml_auto()
-                    .gap(px(2.))
-                    .items_center()
-                    .child(self.tool("pdf-copy-selection", "copy", "Copy selection using chosen format", ready, false, cx, |this, _, cx| {
-                        let passages = this.passages.clone();
-                        this.capture(&passages, None, cx)
-                    }))
-                    .child(self.tool("pdf-copy-quote", "quote", "Copy selected text as a quote with its source link", has_passages, false, cx, |this, _, cx| this.copy_link(true, cx)))
-                    .child(self.tool("pdf-copy-link", "link", link_label, ready, false, cx, |this, _, cx| this.copy_link(false, cx))),
-            ))
     }
 
     fn render_search(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let status = if self.search.query.is_empty() { String::new() } else { format!("{} / {}", self.search.number(), self.search.total()) };
         h_flex()
             .flex_shrink_0()
@@ -291,17 +218,16 @@ impl PdfPane {
             .px(px(12.))
             .py(px(8.))
             .border_b_1()
-            .border_color(colors[Var::Border])
-            .child(crate::icons::icon("search", crate::icons::PANE, colors[Var::Muted]))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.search_input).small()))
-            .child(div().text_size(px(12.)).text_color(colors[Var::Muted]).whitespace_nowrap().child(status))
+            .border_color(colors.border)
+            .child(::ui::TextField::new(&self.search_input).leading_icon("search").xsmall().flex_1().min_w_0())
+            .child(div().text_size(px(12.)).text_color(colors.muted_foreground).whitespace_nowrap().child(status))
             .child(self.tool("pdf-search-previous", "chevron-left", "Previous match", true, false, cx, |this, _, cx| this.find_again(true, cx)))
             .child(self.tool("pdf-search-next", "chevron-right", "Next match", true, false, cx, |this, _, cx| this.find_again(false, cx)))
             .child(self.tool("pdf-search-close", "x", "Close PDF search", true, false, cx, |this, window, cx| this.close_search(window, cx)))
     }
 
     fn render_message(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let base = || {
             v_flex()
                 .absolute()
@@ -310,21 +236,19 @@ impl PdfPane {
                 .justify_center()
                 .p(px(24.))
                 .gap(px(8.))
-                .bg(colors[Var::NoteSurface])
-                .text_color(colors[Var::Text])
+                .bg(colors.document)
+                .text_color(colors.foreground)
         };
         match &self.status {
             Status::Ready => None,
-            Status::Opening => Some(base().text_size(px(13.)).child("Opening PDF…").into_any_element()),
+            Status::Opening => Some(base().child(::ui::EmptyState::new("Opening PDF…").icon("file-text")).into_any_element()),
             Status::Failed(message) => Some(
                 base()
-                    .child(div().font_weight(FontWeight::BOLD).child("Couldn’t open this PDF"))
-                    .child(div().max_w(px(320.)).text_center().text_color(colors[Var::Muted]).child(message.clone()))
                     .child(
-                        gpui_kit::component::button::Button::new("pdf-retry")
-                            .label("Try again")
-                            .small()
-                            .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+                        ::ui::EmptyState::new("Couldn’t open this PDF")
+                            .icon("file-x")
+                            .description(message.clone())
+                            .action(::ui::Button::new("pdf-retry").label("Try again").icon("rotate-cw").secondary().on_click(cx.listener(|this, _, _, cx| this.reload(cx)))),
                     )
                     .into_any_element(),
             ),
@@ -333,18 +257,18 @@ impl PdfPane {
 
     fn render_feedback(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (message, _) = self.feedback.as_ref()?;
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         Some(
             div().absolute().bottom(px(18.)).left_0().right_0().flex().justify_center().child(
                 div()
                     .px(px(14.))
                     .py(px(8.))
                     .rounded(px(6.))
-                    .bg(colors[Var::Sidebar])
+                    .bg(colors.surface_sunken)
                     .border_1()
-                    .border_color(colors[Var::Border])
+                    .border_color(colors.border)
                     .text_size(px(12.))
-                    .text_color(colors[Var::Text])
+                    .text_color(colors.foreground)
                     .whitespace_nowrap()
                     .shadow_md()
                     .child(message.clone()),
@@ -355,10 +279,9 @@ impl PdfPane {
     /// The selection menu (`ExplorerMenu` with the PDF's items).
     fn render_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let position = self.menu?;
-        let colors = crate::appearance::colors(cx).clone();
-        let format = self.prefs.format.label().to_lowercase();
+        let colors = *::ui::colors(cx);
         let has = !self.passages.is_empty();
-        let item = |id: &'static str, icon: &'static str, label: String, enabled: bool, cx: &mut Context<Self>, action: fn(&mut Self, &mut Context<Self>)| {
+        let item = |id: &'static str, icon: &'static str, label: String, enabled: bool, cx: &mut Context<Self>, action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             h_flex()
                 .id(id)
                 .gap(px(8.))
@@ -367,14 +290,14 @@ impl PdfPane {
                 .rounded(px(4.))
                 .items_center()
                 .text_size(px(12.5))
-                .text_color(colors[Var::Text])
+                .text_color(colors.foreground)
                 .when(!enabled, |this| this.opacity(0.45))
-                .when(enabled, |this| this.hover(|s| s.bg(colors[Var::Hover])))
-                .child(crate::icons::icon(icon, crate::icons::NAV, colors[Var::Muted]))
+                .when(enabled, |this| this.hover(|s| s.bg(colors.hover)))
+                .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(colors.muted_foreground))
                 .child(label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     if enabled {
-                        action(this, cx);
+                        action(this, window, cx);
                     }
                     this.menu = None;
                     cx.notify();
@@ -390,16 +313,16 @@ impl PdfPane {
                     .min_w(px(220.))
                     .p(px(4.))
                     .rounded(px(6.))
-                    .bg(colors[Var::Pane])
+                    .bg(colors.surface)
                     .border_1()
-                    .border_color(colors[Var::Border])
+                    .border_color(colors.border)
                     .shadow_lg()
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                         this.menu = None;
                         cx.notify();
                     }))
                     .when(web, |menu| {
-                        menu.child(item("pdf-menu-copy-text", "copy", "Copy".into(), has, cx, |this, cx| {
+                        menu.child(item("pdf-menu-copy-text", "copy", "Copy".into(), has, cx, |this, _, cx| {
                             let text = this.selected_text();
                             if !text.is_empty() {
                                 super::copy_text(text, cx);
@@ -407,13 +330,20 @@ impl PdfPane {
                         }))
                     })
                     .when(!web, |menu| {
-                        menu.child(item("pdf-menu-copy", "copy", format!("Copy selection ({format})"), true, cx, |this, cx| {
-                            let passages = this.passages.clone();
-                            this.capture(&passages, None, cx)
+                        // Add to chat (⌘L): the selection, or the PDF, as chips in the current chat.
+                        menu.child(item("pdf-menu-chat", "message-square-plus", if has { "Add selection to chat" } else { "Add PDF to chat" }.into(), true, cx, |this, window, cx| {
+                            window.focus(&this.focus_handle.clone(), cx);
+                            window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
                         }))
-                        .child(item("pdf-menu-annotate", "square-pen", "Annotate in note".into(), true, cx, |this, cx| this.annotate(cx)))
-                        .child(item("pdf-menu-quote", "copy", "Copy quote with source link".into(), has, cx, |this, cx| this.copy_link(true, cx)))
-                        .child(item("pdf-menu-link", "link", link_label, true, cx, |this, cx| this.copy_link(false, cx)))
+                        .child(item("pdf-menu-copy-text", "copy", "Copy".into(), has, cx, |this, window, cx| this.on_copy(&super::Copy, window, cx)))
+                        .child(item("pdf-menu-copy", "quote", "Copy quote with link".into(), has || self.area.is_some(), cx, |this, _, cx| {
+                            let passages = this.passages.clone();
+                            this.capture(&passages, cx)
+                        }))
+                        .child(item("pdf-menu-link", "link", link_label, true, cx, |this, _, cx| this.copy_link(false, cx)))
+                        .when(self.highlights_note().is_some(), |menu| {
+                            menu.child(item("pdf-menu-note", "notebook-pen", "Open highlights note".into(), true, cx, |this, _, cx| this.open_highlights_note(cx)))
+                        })
                     }),
             ),
         ))
@@ -429,7 +359,7 @@ impl PdfPane {
         }
         if self.pending_zoom_input && !self.zoom_input.read(cx).focus_handle(cx).is_focused(window) {
             self.pending_zoom_input = false;
-            let zoom = ((self.scale * 100.).round() as i64).to_string();
+            let zoom = format!("{}%", (self.scale * 100.).round() as i64);
             self.zoom_input.update(cx, |input, cx| input.set_value(zoom, window, cx));
         }
     }
@@ -445,10 +375,74 @@ impl PdfPane {
             cx.notify();
             return;
         }
+        if self.page_entry {
+            self.page_entry = false;
+            self.pending_page_input = true;
+            self.focus(window, cx);
+            cx.notify();
+            return;
+        }
+        if self.editor.is_some() {
+            self.close_editor(cx);
+            return;
+        }
+        if self.bar {
+            self.bar = false;
+            self.set_selection(None, cx);
+        }
         if self.search.open {
             self.close_search(window, cx);
         }
         self.clear_area(cx);
+    }
+
+    fn on_save_trace(&mut self, _: &super::SaveTrace, _: &mut Window, cx: &mut Context<Self>) {
+        log::info!("pdf: ⌥⇧⌘Z: saving the zoom trace");
+        self.save_trace(true, cx);
+    }
+
+    /// Saves the zoom trace (`super::trace`): asked for (⌥⇧⌘Z),
+    /// to `zoom-<time>.jsonl` with a message; after every pinch, quietly, to
+    /// `latest.jsonl` (the one before kept as `previous.jsonl`).
+    pub fn save_trace(&mut self, asked: bool, cx: &mut Context<Self>) {
+        let Some(dir) = crate::vaults::support_dir().map(|dir| dir.join("pdf-traces")) else {
+            if asked {
+                self.show_feedback("Couldn’t save the zoom trace: no support folder", cx);
+            }
+            return;
+        };
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let file = if asked { dir.join(format!("zoom-{stamp}.jsonl")) } else { dir.join("latest.jsonl") };
+        let header = serde_json::json!({ "kind": "pdf", "path": self.path, "dpr": self.dpr, "saved": stamp }).to_string();
+        let text = format!("{header}\n{}", self.trace.lines());
+        let task = cx.background_executor().spawn({
+            let file = file.clone();
+            async move {
+                std::fs::create_dir_all(&dir)?;
+                if !asked && file.is_file() {
+                    let _ = std::fs::rename(&file, dir.join("previous.jsonl"));
+                }
+                std::fs::write(&file, text)
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let saved = task.await;
+            let _ = this.update(cx, |this, cx| match saved {
+                Ok(()) => {
+                    log::info!("pdf: zoom trace saved to {}", file.display());
+                    if asked {
+                        this.show_feedback(&format!("Zoom trace saved: {}", file.display()), cx);
+                    }
+                }
+                Err(error) => {
+                    log::error!("pdf: zoom trace: {error}");
+                    if asked {
+                        this.show_feedback(&format!("Couldn’t save the zoom trace: {error}"), cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn on_zoom_in(&mut self, _: &super::ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
@@ -519,7 +513,7 @@ impl PdfPane {
 impl Render for PdfPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_fields(window, cx);
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let sidebar = self.prefs.sidebar && self.is_ready();
         // At 560 px or narrower, the sidebar overlays the reader
         // (`@container pdf-pane (max-width: 560px)`).
@@ -532,6 +526,7 @@ impl Render for PdfPane {
             .on_action(cx.listener(Self::on_find))
             .on_action(cx.listener(Self::on_cancel))
             .on_action(cx.listener(Self::on_zoom_in))
+            .on_action(cx.listener(Self::on_save_trace))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_reset))
             .on_action(cx.listener(Self::on_next_page))
@@ -546,7 +541,7 @@ impl Render for PdfPane {
             .on_action(cx.listener(Self::on_bottom))
             .size_full()
             .relative()
-            .bg(colors[Var::NoteSurface])
+            .bg(colors.document)
             .child({
                 let cell = self.bounds.clone();
                 canvas(move |bounds, _, _| cell.set(bounds), |_, _, _, _| {}).absolute().size_full()
@@ -573,6 +568,8 @@ impl Render for PdfPane {
                             .relative()
                             .track_focus(&self.focus_handle)
                             .child(self.canvas.clone().cached(StyleRefinement::default().size_full()))
+                            .children(self.render_floating(cx))
+                            .children(self.render_balloons(window, cx))
                             .children(self.render_message(cx))
                             .children(self.render_feedback(cx)),
                     ),

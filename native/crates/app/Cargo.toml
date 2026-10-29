@@ -104,7 +104,7 @@ regex = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }
 objc2-app-kit = { workspace = true, features = ["NSView", "NSResponder", "NSApplication", "NSWindow"] }
 # Video frames for gpui's `paint_surface` (Zlib/Apache-2.0/MIT; already gpui's).
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }

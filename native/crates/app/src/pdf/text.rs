@@ -110,9 +110,113 @@ impl ItemBox {
 }
 
 /// A page's spans; `None` for empty items (the text layer appends no span
-/// for them, only their line break).
+/// for them, only their line break). Spans group into visual lines and
+/// lines into blocks (a column's run of lines), as PDF Expert's page
+/// content does (words → lines → blocks), so a point between spans finds
+/// the line it's on in its own column, never a line of the next column
+/// that happens to share its height.
 pub struct PageGeometry {
     pub boxes: Vec<Option<ItemBox>>,
+    pub lines: Vec<Line>,
+    pub blocks: Vec<Block>,
+    /// Each span's line.
+    line_of: Vec<Option<usize>>,
+}
+
+/// Spans along one baseline band, consecutive in reading order.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub items: Vec<usize>,
+    /// Page units `[x, y, w, h]`: the spans' painted boxes together.
+    pub rect: [f64; 4],
+    /// Upright text (rotated spans each make a line of their own).
+    pub upright: bool,
+}
+
+/// Lines stacked one under another with overlapping extents: a paragraph
+/// or a column's run of them.
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub lines: std::ops::Range<usize>,
+    pub rect: [f64; 4],
+}
+
+fn union(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    let (x0, y0) = (a[0].min(b[0]), a[1].min(b[1]));
+    let (x1, y1) = ((a[0] + a[2]).max(b[0] + b[2]), (a[1] + a[3]).max(b[1] + b[3]));
+    [x0, y0, x1 - x0, y1 - y0]
+}
+
+/// How far `[a0, a1]` and `[b0, b1]` overlap (negative: the gap between).
+fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
+    a1.min(b1) - a0.max(b0)
+}
+
+/// The distance from `v` to `[a, b]` (0 inside).
+fn outside(v: f64, a: f64, b: f64) -> f64 {
+    if v < a { a - v } else if v > b { v - b } else { 0. }
+}
+
+impl PageGeometry {
+    fn new(boxes: Vec<Option<ItemBox>>) -> PageGeometry {
+        let mut lines: Vec<Line> = Vec::new();
+        let mut line_of = vec![None; boxes.len()];
+        for (index, item) in boxes.iter().enumerate() {
+            let Some(item) = item else { continue };
+            let rect = item.range_rect(0, item.edges.len().saturating_sub(1) as u32);
+            let upright = item.angle.abs() < 1e-3;
+            let joins = lines.last().is_some_and(|line| {
+                let r = line.rect;
+                let height = r[3].min(rect[3]).max(1e-6);
+                // On the line's band (a superscript or a smaller font
+                // still overlaps it), to its right, and no further than
+                // a wide space or two: a table's next cell, or the next
+                // column at the same height, starts a line of its own.
+                line.upright
+                    && upright
+                    && overlap(r[1], r[1] + r[3], rect[1], rect[1] + rect[3]) >= 0.3 * height
+                    && rect[0] >= r[0] + r[2] - 0.5 * r[3].max(rect[3])
+                    && rect[0] - (r[0] + r[2]) <= 1.5 * r[3].max(rect[3])
+            });
+            if joins {
+                let line = lines.last_mut().unwrap();
+                line.items.push(index);
+                line.rect = union(line.rect, rect);
+            } else {
+                lines.push(Line { items: vec![index], rect, upright });
+            }
+            line_of[index] = Some(lines.len() - 1);
+        }
+        let mut blocks: Vec<Block> = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let r = line.rect;
+            let joins = blocks.last().is_some_and(|block| {
+                let last = &lines[block.lines.end - 1];
+                let l = last.rect;
+                // Below the block's last line, within about a line's
+                // height, and mostly within the block across (a centred
+                // page number under a column starts its own).
+                last.upright
+                    && line.upright
+                    && r[1] >= l[1]
+                    && r[1] - (l[1] + l[3]) <= 0.8 * l[3].max(r[3])
+                    && overlap(block.rect[0], block.rect[0] + block.rect[2], r[0], r[0] + r[2]) >= 0.5 * r[2].min(block.rect[2])
+            });
+            if joins {
+                let block = blocks.last_mut().unwrap();
+                block.lines.end = index + 1;
+                block.rect = union(block.rect, r);
+            } else {
+                blocks.push(Block { lines: index..index + 1, rect: r });
+            }
+        }
+        PageGeometry { boxes, lines, blocks, line_of }
+    }
+
+    /// The line a span is on.
+    pub fn line_of(&self, item: usize) -> Option<usize> {
+        self.line_of.get(item).copied().flatten()
+    }
 }
 
 /// `Util.transform`.
@@ -173,7 +277,7 @@ pub fn geometry(text: &PageText, measure: &mut dyn Measure) -> PageGeometry {
             Some(ItemBox { left, top, angle, edges, content_top, content_height: content })
         })
         .collect();
-    PageGeometry { boxes }
+    PageGeometry::new(boxes)
 }
 
 /// `shouldScaleText`.
@@ -206,27 +310,117 @@ pub fn hit(geometry: &PageGeometry, x: f64, y: f64) -> Option<(usize, u32)> {
     best
 }
 
-/// Where a drag at a page-unit point puts the selection's end: the span
-/// under it, else the nearest span on the point's line, else the nearest
-/// span (as a browser extends a selection over a text layer's gaps).
+/// Where a press or drag at a page-unit point puts a selection's end, as
+/// PDF Expert resolves a point (page → block → line → character): the span
+/// under it; else, in the block the point is in (or the nearest block),
+/// the line whose band is nearest the point, and on it the nearest
+/// character. Between two lines of a column the point stays in that
+/// column, and past a short line's end it ends that line.
 pub fn nearest(geometry: &PageGeometry, x: f64, y: f64) -> Option<(usize, u32)> {
     if let Some(found) = hit(geometry, x, y) {
         return Some(found);
     }
+    // Outside every block, height counts double: level with a heading's
+    // end is nearer that heading than the paragraph a little below.
+    let distance = |r: &[f64; 4]| outside(x, r[0], r[0] + r[2]).hypot(2. * outside(y, r[1], r[1] + r[3]));
+    // The block: one the point is in (several overlap rarely: the one
+    // with a line nearest the point), else the nearest.
+    let line_distance = |line: &Line| {
+        let r = line.rect;
+        (outside(y, r[1], r[1] + r[3]), outside(x, r[0], r[0] + r[2]))
+    };
+    let block = geometry
+        .blocks
+        .iter()
+        .map(|block| {
+            let d = distance(&block.rect);
+            let inner = geometry.lines[block.lines.clone()].iter().map(|l| line_distance(l).0).fold(f64::MAX, f64::min);
+            (d, inner, block)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))?
+        .2;
+    // The line: the nearest band, then the nearest across.
+    let line = geometry.lines[block.lines.clone()].iter().min_by(|a, b| {
+        let (a, b) = (line_distance(a), line_distance(b));
+        a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+    })?;
+    // The span on it nearest along the baseline, and the offset there.
     let mut best: Option<(f64, usize, u32)> = None;
-    for (index, item) in geometry.boxes.iter().enumerate() {
-        let Some(item) = item else { continue };
-        let (u, v) = item.local(x, y);
-        let across = if v < item.content_top { item.content_top - v } else if v > item.content_top + item.content_height { v - item.content_top - item.content_height } else { 0. };
-        let along = if u < 0. { -u } else if u > item.width() { u - item.width() } else { 0. };
-        // Lines first: a span on the pointer's line wins over a closer one
-        // above or below.
-        let score = across * 1000. + along;
-        if best.is_none_or(|b| score < b.0) {
-            best = Some((score, index, item.offset_at(u.clamp(0., item.width()))));
+    for &index in &line.items {
+        let Some(item) = &geometry.boxes[index] else { continue };
+        let (u, _) = item.local(x, y);
+        let along = outside(u, 0., item.width());
+        if best.is_none_or(|b| along < b.0) {
+            best = Some((along, index, item.offset_at(u.clamp(0., item.width()))));
         }
     }
     best.map(|(_, index, offset)| (index, offset))
+}
+
+/// The page-unit rectangles that paint item ranges (`(item, from, to)`, in
+/// order) as PDF Expert paints a selection: one per visual line, from the
+/// first range's start to the last range's end on it, so the spaces between
+/// spans are covered, and the line's full height, so a line is one even
+/// band. Bands of neighbouring lines that overlap, or leave leading
+/// between them (under three quarters of a line), meet halfway, so a paragraph
+/// paints as one shape; overlapping bands of one baseline merge. Nothing
+/// is painted twice.
+pub fn paint_rects(geometry: &PageGeometry, ranges: impl IntoIterator<Item = (usize, u32, u32)>) -> Vec<[f64; 4]> {
+    let mut out: Vec<(Option<usize>, [f64; 4])> = Vec::new();
+    for (item, from, to) in ranges {
+        let Some(Some(b)) = geometry.boxes.get(item) else { continue };
+        if to <= from {
+            continue;
+        }
+        let r = b.range_rect(from, to);
+        if !(r[2] > 0. && r[3] > 0.) {
+            continue;
+        }
+        match geometry.line_of(item).map(|l| (l, &geometry.lines[l])) {
+            Some((index, line)) if line.upright => {
+                let band = [r[0], line.rect[1], r[2], line.rect[3]];
+                match out.last_mut() {
+                    Some((Some(last), rect)) if *last == index => *rect = union(*rect, band),
+                    _ => out.push((Some(index), band)),
+                }
+            }
+            _ => out.push((None, r)),
+        }
+    }
+    let mut rects: Vec<[f64; 4]> = Vec::with_capacity(out.len());
+    for (_, mut r) in out {
+        // Merge into a band it mostly shares a baseline with.
+        if let Some(same) = rects.iter_mut().find(|q| {
+            overlap(q[0], q[0] + q[2], r[0], r[0] + r[2]) >= 0. && overlap(q[1], q[1] + q[3], r[1], r[1] + r[3]) >= 0.5 * q[3].min(r[3])
+        }) {
+            *same = union(*same, r);
+            continue;
+        }
+        // Meet the bands it overlaps, or nearly touches, halfway.
+        for q in rects.iter_mut() {
+            if overlap(q[0], q[0] + q[2], r[0], r[0] + r[2]) <= 0. {
+                continue;
+            }
+            let shared = overlap(q[1], q[1] + q[3], r[1], r[1] + r[3]);
+            if shared <= -0.75 * q[3].min(r[3]) {
+                continue;
+            }
+            if q[1] <= r[1] {
+                let middle = r[1] + shared / 2.;
+                q[3] = middle - q[1];
+                r[3] = r[1] + r[3] - middle;
+                r[1] = middle;
+            } else {
+                let middle = q[1] + shared / 2.;
+                r[3] = middle - r[1];
+                q[3] = q[1] + q[3] - middle;
+                q[1] = middle;
+            }
+        }
+        rects.push(r);
+    }
+    rects.retain(|r| r[2] > 0. && r[3] > 0.);
+    rects
 }
 
 /// `selectedPassages` for a selection from `start` to `end` (ordered):
@@ -307,6 +501,46 @@ pub fn tuple_ranges(items: &[TextItem], selection: Selection) -> Vec<(usize, u32
             (to > from && !item.text.is_empty()).then_some((i as usize, from, to.min(item.units)))
         })
         .collect()
+}
+
+/// Item ranges with a colour each, flattened so no character is covered
+/// twice: where ranges overlap, the later one's colour wins. Returns each
+/// colour's ranges in order, for [`paint_rects`]. Highlights of the same
+/// words from several notes paint once, not darker (Macklin, October 25,
+/// 2026: "shouldn't get double strength highlighted").
+pub fn layered<C: Clone + PartialEq>(spans: &[(usize, u32, u32, C)]) -> Vec<(C, Vec<(usize, u32, u32)>)> {
+    let mut items: Vec<usize> = spans.iter().filter(|s| s.2 > s.1).map(|s| s.0).collect();
+    items.sort_unstable();
+    items.dedup();
+    let mut out: Vec<(C, Vec<(usize, u32, u32)>)> = Vec::new();
+    for item in items {
+        let on: Vec<&(usize, u32, u32, C)> = spans.iter().filter(|s| s.0 == item && s.2 > s.1).collect();
+        let mut cuts: Vec<u32> = on.iter().flat_map(|s| [s.1, s.2]).collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut run: Option<(u32, u32, &C)> = None;
+        let flush = |run: Option<(u32, u32, &C)>, out: &mut Vec<(C, Vec<(usize, u32, u32)>)>| {
+            if let Some((from, to, color)) = run {
+                match out.iter_mut().find(|(c, _)| c == color) {
+                    Some((_, ranges)) => ranges.push((item, from, to)),
+                    None => out.push((color.clone(), vec![(item, from, to)])),
+                }
+            }
+        };
+        for pair in cuts.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            let top = on.iter().rev().find(|s| s.1 <= from && to <= s.2).map(|s| &s.3);
+            run = match (run, top) {
+                (Some((start, end, color)), Some(top)) if end == from && color == top => Some((start, to, color)),
+                (run, top) => {
+                    flush(run, &mut out);
+                    top.map(|top| (from, to, top))
+                }
+            };
+        }
+        flush(run, &mut out);
+    }
+    out
 }
 
 /// Whether a selection tuple still fits the page's items (outdated links
@@ -470,6 +704,18 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    #[test]
+    fn overlapping_highlights_paint_once() {
+        // Two notes highlight overlapping words yellow; a third, later,
+        // highlights some of them red.
+        let spans = [(0, 0, 10, "yellow"), (0, 5, 20, "yellow"), (1, 0, 4, "yellow"), (0, 8, 12, "red")];
+        assert_eq!(layered(&spans), vec![("yellow", vec![(0, 0, 8), (0, 12, 20), (1, 0, 4)]), ("red", vec![(0, 8, 12)])]);
+        // Same colour, same words, twice: one range.
+        assert_eq!(layered(&[(3, 2, 9, 1), (3, 2, 9, 1)]), vec![(1, vec![(3, 2, 9)])]);
+        // A gap between ranges stays unpainted.
+        assert_eq!(layered(&[(0, 0, 2, 1), (0, 4, 6, 1)]), vec![(1, vec![(0, 0, 2), (0, 4, 6)])]);
+    }
+
     /// Every character 0.5 em wide; ascent 0.75, descent 0.25.
     struct Fixed;
 
@@ -533,6 +779,116 @@ mod tests {
         let p = passages(TextPos { page: 0, item: 4, offset: 5 }, TextPos { page: 1, item: 0, offset: 7 }, &get);
         assert_eq!(p.iter().map(|p| (p.page, p.selection)).collect::<Vec<_>>(), [(1, [4, 5, 4, 38]), (2, [0, 0, 0, 7])]);
         assert_eq!(passage_text(&page.items, [0, 0, 4, 4]), "Reading and remembering - 2\nA useful passage on page 2.\nKnowledge grows through connections.\nCopy");
+    }
+
+    /// Two columns whose lines sit half a line apart, so every gap between
+    /// two lines of one column is level with a line of the other (the
+    /// paper where a drag below a line jumped to the other column).
+    fn two_columns() -> PageText {
+        let mut styles = HashMap::new();
+        styles.insert("f".into(), super::super::model::TextStyle { family: "serif".into(), ascent: 0.9, descent: -0.2, vertical: false });
+        let mut items = Vec::new();
+        for (x, first) in [(50., 700.), (300., 694.)] {
+            for line in 0..4 {
+                let y = first - 12. * line as f64;
+                // Two spans per line with a space's gap, the last line short.
+                let (a, b) = if line == 3 { ("short", 25.) } else { ("words on a", 50.) };
+                items.push(item(a, x, y, 10., b, false));
+                items.push(item("line here", x + b + 3., y, 10., 45., true));
+            }
+        }
+        PageText { view: [0., 0., 612., 792.], rotate: 0, items, styles }
+    }
+
+    #[test]
+    fn drags_between_lines_stay_in_their_column() {
+        let g = geometry(&two_columns(), &mut Fixed);
+        assert_eq!(g.lines.len(), 8, "one line per baseline per column");
+        assert_eq!(g.blocks.len(), 2, "one block per column");
+        // Right column, first line at baseline 694: its band is 90.5–100.5,
+        // the next 102.5–112.5; the left column's second line (96.5–106.5)
+        // covers the gap between them.
+        let (x, y) = (360., 101.5);
+        assert_eq!(hit(&g, x, y), None, "between the lines");
+        let (item, _) = nearest(&g, x, y).unwrap();
+        assert!(item >= 8, "stays in the right column, got item {item}");
+        // In the right margin, level with that gap: still the right column.
+        let (item, offset) = nearest(&g, 560., 101.5).unwrap();
+        assert!(item >= 8, "got item {item}");
+        assert!(offset > 0);
+        // Past the end of a column's short last line: that line's end.
+        let short = &g.lines[3];
+        let y = short.rect[1] + short.rect[3] / 2.;
+        assert_eq!(nearest(&g, 220., y), Some((7, 9)));
+        // Left of a column, level with a line: that line's start.
+        assert_eq!(nearest(&g, 290., g.lines[5].rect[1] + 1.), Some((10, 0)));
+    }
+
+    #[test]
+    fn paint_rects_are_one_even_band_per_line() {
+        let page = two_columns();
+        let g = geometry(&page, &mut Fixed);
+        // The left column's first two lines, whole: two spans each.
+        let rects = paint_rects(&g, [(0, 0, 10), (1, 0, 9), (2, 0, 10), (3, 0, 9)]);
+        assert_eq!(rects.len(), 2, "{rects:?}");
+        let (a, b) = (rects[0], rects[1]);
+        // Across the space between the spans.
+        assert!((a[0] - 50.).abs() < 0.1 && (a[0] + a[2] - 148.).abs() < 0.1, "{a:?}");
+        // The lines meet halfway across their leading: no gap, no overlap.
+        assert!((a[1] + a[3] - b[1]).abs() < 1e-9, "{a:?} {b:?}");
+        assert!((a[3] - b[3]).abs() < 1e-9);
+        // A selection inside one span: one band, the line's full height.
+        let word = paint_rects(&g, [(0, 0, 5)]);
+        assert_eq!(word.len(), 1);
+        assert!((word[0][3] - g.lines[0].rect[3]).abs() < 1e-9);
+        // Overlapping duplicates of one span paint once.
+        let twice = paint_rects(&g, [(0, 0, 5), (0, 0, 5)]);
+        assert_eq!(twice.len(), 1);
+    }
+
+    /// Every gap between two lines of a block of a real PDF
+    /// (`NOTOLIBRA_PDF_PROBE=<pdf>`), probed across the block and in the
+    /// margins beside it: the selection's end stays in the block.
+    /// `NOTOLIBRA_PDF_PROBE_PAGE=<n>` lists page n's blocks and lines.
+    #[test]
+    #[ignore]
+    fn gaps_of_a_real_pdf_stay_in_their_block() {
+        let Ok(path) = std::env::var("NOTOLIBRA_PDF_PROBE") else { return };
+        let pages = super::super::model::extract_all(&std::fs::read(path).unwrap()).unwrap();
+        let (mut probes, mut strays) = (0, 0);
+        let dump: Option<usize> = std::env::var("NOTOLIBRA_PDF_PROBE_PAGE").ok().and_then(|p| p.parse().ok());
+        for (page, text) in pages.iter().enumerate() {
+            let g = geometry(text, &mut Fixed);
+            if dump == Some(page + 1) {
+                for block in &g.blocks {
+                    eprintln!("block {:?} lines {:?}", block.rect.map(|v| v.round()), block.lines);
+                    for line in &g.lines[block.lines.clone()] {
+                        eprintln!("    {:?} {:?}", line.rect.map(|v| v.round()), line.items.iter().map(|&i| text.items[i].text.as_str()).collect::<Vec<_>>());
+                    }
+                }
+            }
+            for block in &g.blocks {
+                for pair in block.lines.start..block.lines.end.saturating_sub(1) {
+                    let (a, b) = (g.lines[pair].rect, g.lines[pair + 1].rect);
+                    let y = (a[1] + a[3] + b[1]) / 2.;
+                    let r = block.rect;
+                    for x in [r[0] - 3., r[0] + r[2] * 0.25, r[0] + r[2] * 0.5, r[0] + r[2] * 0.75, r[0] + r[2] + 3.] {
+                        probes += 1;
+                        let Some((item, _)) = nearest(&g, x, y) else { continue };
+                        let line = g.line_of(item).unwrap();
+                        if !block.lines.contains(&line) {
+                            strays += 1;
+                            eprintln!("page {}: ({x:.0}, {y:.0}) between {:?} and {:?} went to {:?}", page + 1, text.items[g.lines[pair].items[0]].text, text.items[g.lines[pair + 1].items[0]].text, text.items[item].text);
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("{} pages, {probes} probes, {strays} left their block", pages.len());
+        // Figures and listings, whose "blocks" are guesses, may lose a few
+        // (the paper of October 24, 2026: 3 of 8,470; the earlier rule,
+        // nearest line band anywhere on the page, lost 5,768).
+        assert!(strays * 1000 <= probes, "{strays} of {probes}");
     }
 
     #[test]

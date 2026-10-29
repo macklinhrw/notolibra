@@ -16,22 +16,43 @@ use std::path::Path;
 
 /// `pdf`'s annotations, in note order then reference order. Blocks (it
 /// waits briefly for the index's first scan); call it off the UI thread.
+#[cfg(test)]
 pub fn annotations(vault: &Path, pdf: &str) -> Vec<Annotation> {
+    scan(vault, pdf).0
+}
+
+/// [`annotations`], and the PDF's highlights note (`super::highlights_note`):
+/// the note whose `pdf:` property links the PDF (the first by path when
+/// several do).
+pub fn scan(vault: &Path, pdf: &str) -> (Vec<Annotation>, Option<String>) {
     let index = crate::index::of(vault);
     index.wait_ready(std::time::Duration::from_secs(10));
     let resolver = index.pdf_resolver();
     let mut records = index.records();
     records.sort_by(|a, b| a.path.cmp(&b.path));
     let mut out = Vec::new();
+    let mut highlights_note = None;
     for note in &records {
         for reference in note.references.iter() {
             // `.pdf` survives the wiki links' encoding.
             if reference.target.to_ascii_lowercase().contains(".pdf") {
+                if highlights_note.is_none() && names_pdf(&note.path, reference, pdf, &resolver) {
+                    highlights_note = Some(note.path.clone());
+                }
                 collect(&note.path, reference, pdf, &resolver, &mut out);
             }
         }
     }
-    out
+    (out, highlights_note)
+}
+
+/// Whether a reference is a `pdf:` property linking `pdf`.
+fn names_pdf(note: &str, reference: &NoteReference, pdf: &str, resolver: &PageResolver) -> bool {
+    let context = &reference.excerpt.context;
+    !reference.target.contains('#')
+        && context.first().map(String::as_str) == Some("Properties")
+        && context.get(1).map(String::as_str) == Some(super::highlights_note::PROPERTY)
+        && resolver.resolve(note, &reference.target).as_deref() == Some(pdf)
 }
 
 /// `collect`: one reference, if it names `pdf` with a fragment.
@@ -88,6 +109,14 @@ mod tests {
         index.flush();
         let found = annotations(&vault, "Papers/Reading.pdf");
         assert_eq!(found.iter().map(|a| a.location.page).collect::<Vec<_>>(), [5]);
+        // The highlights note names its PDF with `pdf:`.
+        assert_eq!(scan(&vault, "Papers/Reading.pdf").1, None);
+        std::fs::create_dir_all(vault.join("Book notes/Reading")).unwrap();
+        std::fs::write(vault.join("Book notes/Reading/Reading.md"), super::super::highlights_note::template("Papers/Reading.pdf")).unwrap();
+        index.touched(["Book notes/Reading/Reading.md".to_owned()]);
+        index.flush();
+        assert_eq!(scan(&vault, "Papers/Reading.pdf").1.as_deref(), Some("Book notes/Reading/Reading.md"));
+        assert_eq!(scan(&vault, "Other.pdf").1, None);
         let _ = std::fs::remove_dir_all(&vault);
     }
 }

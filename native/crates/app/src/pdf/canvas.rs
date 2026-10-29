@@ -11,8 +11,9 @@
 use super::layout::Rect;
 use super::render::{self, Job, PreviewKey, TILE, TileKey};
 use super::text::{self, Family, Measure, TextPos};
-use super::{Drag, PdfPane, Request, SidebarMode, priority};
+use super::{Drag, PdfPane, Request, priority};
 use gpui_kit::*;
+use gpui_kit::gpui::{ImageBlend, ImageQuad};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -42,10 +43,18 @@ mod colors {
             (true, true) => rgb(117, 212, 158, 128. / 255.),
         }
     }
-    /// A palette colour at `4d` alpha (`${color}4d`).
+    /// A palette colour at `4d` alpha (`${color}4d`), as `.pdf-note-highlight`
+    /// paints it: multiplied on a light page, screened on a dark one.
     pub fn tint(hex: &str) -> Hsla {
         let [r, g, b] = super::super::links::rgb(hex).unwrap_or([255, 208, 0]);
         rgb(r, g, b, 77. / 255.)
+    }
+    /// The selection: the accent, multiplied at a quarter on a light page
+    /// (PDF Expert multiplies by an opaque `(0.80, 0.87, 0.97)`, the blue
+    /// accent a quarter of the way from white), screened at 40% on a dark
+    /// one, so the text under it keeps its colour.
+    pub fn selection(accent: Hsla, dark: bool) -> Hsla {
+        accent.opacity(if dark { 0.4 } else { 0.25 })
     }
     pub fn solid(hex: &str) -> Hsla {
         let [r, g, b] = super::super::links::rgb(hex).unwrap_or([255, 208, 0]);
@@ -73,6 +82,9 @@ impl Render for PdfCanvas {
 /// What a frame draws, in window coordinates.
 enum Draw {
     Quad(Bounds<Pixels>, Hsla),
+    /// A highlighter: the colour blended into the page beneath (multiply on
+    /// a light page, screen on a dark one), so the text keeps its colour.
+    Tint(Bounds<Pixels>, Hsla, ImageBlend),
     Image { clip: Bounds<Pixels>, bounds: Bounds<Pixels>, image: Arc<RenderImage> },
     Outline(Bounds<Pixels>, Hsla, f32),
 }
@@ -219,25 +231,46 @@ impl PdfPane {
         links.iter().find(|link| px_ >= link.rect[0] && px_ <= link.rect[2] && py_ >= link.rect[1] && py_ <= link.rect[3]).cloned()
     }
 
-    /// The note-backed highlights under a window point (`highlightLocationsAt`).
-    fn highlights_at(&mut self, at: Point<Pixels>, window: &mut Window) -> Vec<String> {
-        let Some((page, x, y)) = self.page_at(at) else { return Vec::new() };
-        let Some(locations) = self.highlights.get(&(page + 1)).cloned() else { return Vec::new() };
-        let mut keys = Vec::new();
-        let at_content = (x, y);
-        for location in locations {
-            let rects = self.location_rects(page, &location, window);
-            if rects.iter().any(|r| {
-                let r = self.window_rect_to_local(page, *r);
-                at_content.0 >= r.0 && at_content.0 <= r.0 + r.2 && at_content.1 >= r.1 && at_content.1 <= r.1 + r.3
-            }) {
-                let key = super::links::location_key(&location);
-                if !keys.contains(&key) {
-                    keys.push(key);
-                }
+    /// The note-backed highlight drawn last (on top) under a window point.
+    fn highlight_at(&mut self, at: Point<Pixels>, window: &mut Window) -> Option<super::links::Location> {
+        let (page, x, y) = self.page_at(at)?;
+        let locations = self.highlights.get(&(page + 1)).cloned()?;
+        locations.into_iter().rev().find(|location| {
+            let mut rects = self.location_rects(page, location, window);
+            if let Some(rect) = location.rect
+                && let Some(b) = self.area_rect(page, rect)
+            {
+                rects.push(b);
             }
+            rects.iter().any(|r| {
+                let r = self.window_rect_to_local(page, *r);
+                x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
+            })
+        })
+    }
+
+    /// Where the selection bar or a highlight's editor points: the first
+    /// line of the passage (or the area), in window coordinates.
+    fn overlay_target(&mut self, window: &mut Window) -> Option<Bounds<Pixels>> {
+        if self.bar {
+            if let Some(area) = self.area.clone()
+                && let Some(rect) = area.rect
+            {
+                return self.area_rect(area.page as usize - 1, rect);
+            }
+            let passage = self.passages.first()?.clone();
+            let location = super::links::Location { page: passage.page, selection: Some(passage.selection), ..Default::default() };
+            return self.location_rects(passage.page as usize - 1, &location, window).into_iter().next();
         }
-        keys
+        let location = self.editor.clone()?;
+        let page = location.page as usize - 1;
+        let mut rects = self.location_rects(page, &location, window);
+        if let Some(rect) = location.rect
+            && let Some(b) = self.area_rect(page, rect)
+        {
+            rects.push(b);
+        }
+        rects.into_iter().next()
     }
 
     fn window_rect_to_local(&self, page: usize, b: Bounds<Pixels>) -> (f64, f64, f64, f64) {
@@ -254,16 +287,20 @@ impl PdfPane {
             && text::tuple_valid(&text.items, selection)
             && let Some(geometry) = self.page_geometry(page, window)
         {
-            for (item, from, to) in text::tuple_ranges(&text.items, selection) {
-                if let Some(Some(b)) = geometry.boxes.get(item) {
-                    let r = b.range_rect(from, to);
-                    if r[2] > 0. && r[3] > 0. && let Some(bounds) = self.unit_rect_to_window(page, r) {
-                        out.push(bounds);
-                    }
+            for r in text::paint_rects(&geometry, text::tuple_ranges(&text.items, selection)) {
+                if let Some(bounds) = self.unit_rect_to_window(page, r) {
+                    out.push(bounds);
                 }
             }
         }
         out
+    }
+
+    /// How highlights blend into the page: multiplied on a light page,
+    /// screened on a dark one (`mix-blend-mode` in the Electron app's
+    /// pdf.css).
+    fn highlight_blend(&self) -> ImageBlend {
+        if self.prefs.dark { ImageBlend::Screen } else { ImageBlend::Multiply }
     }
 
     /// An area's window rectangle (PDF user space through the viewport).
@@ -281,12 +318,15 @@ impl PdfPane {
     pub(super) fn frame(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Frame {
         let started = Instant::now();
         self.last_frame = Some(started);
+        // What the pane's own view shows (page balloon, history balloon),
+        // to tell it after this frame if a jump here changed it.
+        let shown = (self.page, self.nav_back.len(), self.nav_forward.len(), self.nav_shown);
         self.cache.clock += 1;
         self.origin = bounds.origin;
         self.dpr = window.scale_factor() as f64;
         let viewport = (f64::from(f32::from(bounds.size.width)), f64::from(f32::from(bounds.size.height)));
         let mut draws = Vec::new();
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let mut frame = Frame { draws: Vec::new(), cursor: CursorStyle::Arrow, thumbs: (None, None), retired: self.cache.retire() };
         if !self.is_ready_for_layout() || viewport.0 < 1. || viewport.1 < 1. {
             return frame;
@@ -376,22 +416,39 @@ impl PdfPane {
             let visible_local = viewport_rect.intersection(&r).map(|i| Rect { x: i.x - r.x, y: i.y - r.y, w: i.w, h: i.h }).unwrap_or_default();
             let clip = page_bounds;
             let drawn_before = draws.len();
-            if let Some((image, _)) = self.cache.preview(&PreviewKey { page, rotation, dark, width: preview_width }) {
-                draws.push(Draw::Image { clip, bounds: page_bounds, image });
-            }
-            // Earlier zooms' tiles under the current ones.
+            // The current zoom's tiles over earlier zooms', nearest first,
+            // down to the first that covers the page's visible part (and
+            // the preview under them when none does). Drawing every zoom
+            // cached stacked hundreds of tiles and, as drawn tiles count as
+            // used, kept the cache from ever dropping them.
             let mut scales = self.cache.scales(page, rotation, dark);
             scales.sort_by_key(|s| (*s as i64 - render_key as i64).abs());
-            scales.reverse();
+            let mut layers = Vec::new();
+            let mut covered = false;
             for scale in scales {
                 // Current tiles map one device pixel to one; earlier zooms'
                 // stretch by the ratio of the scales.
                 let factor = if scale == render_key { self.scale / self.render_scale / self.dpr } else { css / (scale as f64 / 1000.) };
                 let t = TILE as f64 * factor;
-                let (c0, c1) = ((visible_local.x / t).floor() as i64, (visible_local.right() / t).ceil() as i64);
-                let (r0, r1) = ((visible_local.y / t).floor() as i64, (visible_local.bottom() / t).ceil() as i64);
-                for row in r0.max(0)..r1.max(0) {
-                    for col in c0.max(0)..c1.max(0) {
+                // The page's last column and row, however the view rounds.
+                let (cols, rows) = ((r.w / t - 1e-6).ceil() as i64, (r.h / t - 1e-6).ceil() as i64);
+                let (c0, c1) = ((visible_local.x / t).floor().max(0.) as i64, ((visible_local.right() / t).ceil() as i64).min(cols));
+                let (r0, r1) = ((visible_local.y / t).floor().max(0.) as i64, ((visible_local.bottom() / t).ceil() as i64).min(rows));
+                let grid = (c0, c1, r0, r1);
+                let complete = (r0..r1).all(|row| (c0..c1).all(|col| self.cache.has_tile(&TileKey { page, scale, rotation, dark, col: col as u16, row: row as u16 })));
+                layers.push((scale, factor, grid));
+                if complete {
+                    covered = true;
+                    break;
+                }
+            }
+            if !covered && let Some((image, _)) = self.cache.preview(&PreviewKey { page, rotation, dark, width: preview_width }) {
+                draws.push(Draw::Image { clip, bounds: page_bounds, image });
+            }
+            for (scale, factor, (c0, c1, r0, r1)) in layers.into_iter().rev() {
+                let t = TILE as f64 * factor;
+                for row in r0..r1 {
+                    for col in c0..c1 {
                         let key = TileKey { page, scale, rotation, dark, col: col as u16, row: row as u16 };
                         if let Some((image, (w, h))) = self.cache.tile(&key) {
                             let bounds = self.content_to_window(r.x + col as f64 * t, r.y + row as f64 * t, w as f64 * factor, h as f64 * factor);
@@ -433,19 +490,44 @@ impl PdfPane {
         // Overlays: note highlights, search matches, the followed source,
         // the selection, the area.
         let visible_pages: Vec<usize> = visible.iter().map(|v| v.index).collect();
+        let blend = self.highlight_blend();
         for &page in &visible_pages {
+            // The page's highlights and the followed source, flattened so
+            // words several notes highlight paint once (`text::layered`);
+            // the source, last, shows over them.
+            let mut spans: Vec<(usize, u32, u32, Hsla)> = Vec::new();
+            let mut spans_of = |this: &Self, location: &super::links::Location, color: Hsla| {
+                if let Some(selection) = location.selection
+                    && let Some(text) = this.texts.get(&page)
+                    && text::tuple_valid(&text.items, selection)
+                {
+                    spans.extend(text::tuple_ranges(&text.items, selection).into_iter().map(|(item, from, to)| (item, from, to, color)));
+                }
+            };
             if let Some(locations) = self.highlights.get(&(page + 1)).cloned() {
                 for location in locations {
                     let color = location.color.clone().unwrap_or_else(|| super::links::DEFAULT_COLOR.into());
-                    if location.selection.is_some() {
-                        for b in self.location_rects(page, &location, window) {
-                            draws.push(Draw::Quad(b, colors::tint(&color)));
-                        }
-                    }
+                    spans_of(self, &location, colors::tint(&color));
                     if let Some(rect) = location.rect
                         && let Some(b) = self.area_rect(page, rect)
                     {
                         draws.push(Draw::Outline(b, colors::solid(&color), 2.));
+                    }
+                }
+            }
+            if let Some(source) = self.source.clone()
+                && source.page as usize == page + 1
+            {
+                spans_of(self, &source, source.color.as_deref().map(colors::tint).unwrap_or_else(colors::source));
+            }
+            if !spans.is_empty()
+                && let Some(geometry) = self.page_geometry(page, window)
+            {
+                for (color, ranges) in text::layered(&spans) {
+                    for r in text::paint_rects(&geometry, ranges) {
+                        if let Some(b) = self.unit_rect_to_window(page, r) {
+                            draws.push(Draw::Tint(b, color, blend));
+                        }
                     }
                 }
             }
@@ -454,10 +536,8 @@ impl PdfPane {
             {
                 for (index, ranges) in matches.iter().enumerate() {
                     let selected = self.search.current == Some((page, index));
-                    for &(item, from, to) in ranges {
-                        if let Some(Some(b)) = geometry.boxes.get(item)
-                            && let Some(bounds) = self.unit_rect_to_window(page, b.range_rect(from, to))
-                        {
+                    for r in text::paint_rects(&geometry, ranges.iter().copied()) {
+                        if let Some(bounds) = self.unit_rect_to_window(page, r) {
                             draws.push(Draw::Quad(bounds, colors::search(selected, dark)));
                         }
                     }
@@ -467,10 +547,6 @@ impl PdfPane {
         if let Some(source) = self.source.clone() {
             let page = source.page as usize - 1;
             if visible_pages.contains(&page) {
-                let color = source.color.as_deref().map(colors::tint).unwrap_or_else(colors::source);
-                for b in self.location_rects(page, &source, window) {
-                    draws.push(Draw::Quad(b, color));
-                }
                 if let Some(rect) = source.rect
                     && let Some(b) = self.area_rect(page, rect)
                 {
@@ -479,26 +555,24 @@ impl PdfPane {
             }
         }
         if let Some((start, end)) = self.ordered() {
-            // `color-mix(in srgb, AccentColor, transparent 50%)`: the
-            // system's accent, as Chromium reads it.
-            let selection = system_accent().unwrap_or(colors[note_model::palette::Var::Accent]).opacity(0.5);
+            // The system's accent (Chromium's `AccentColor`), blended as
+            // the highlights are.
+            let selection = colors::selection(system_accent().unwrap_or(colors.accent), dark);
             for page in start.page..=end.page {
                 if !visible_pages.contains(&page) {
                     continue;
                 }
                 let Some(text) = self.texts.get(&page).cloned() else { continue };
                 let Some(geometry) = self.page_geometry(page, window) else { continue };
-                for (item, data) in text.items.iter().enumerate() {
-                    let at = |p: &TextPos| (p.page, p.item, p.offset);
-                    let lo = if (page, item) == (start.page, start.item) { start.offset } else if (page, item, 0) > at(&start) { 0 } else { continue };
-                    let hi = if (page, item) == (end.page, end.item) { end.offset } else if (page, item, data.units) < at(&end) { data.units } else { continue };
-                    if hi <= lo {
-                        continue;
-                    }
-                    if let Some(Some(b)) = geometry.boxes.get(item)
-                        && let Some(bounds) = self.unit_rect_to_window(page, b.range_rect(lo, hi))
-                    {
-                        draws.push(Draw::Quad(bounds, selection));
+                let at = |p: &TextPos| (p.page, p.item, p.offset);
+                let ranges = text.items.iter().enumerate().filter_map(|(item, data)| {
+                    let lo = if (page, item) == (start.page, start.item) { start.offset } else if (page, item, 0) > at(&start) { 0 } else { return None };
+                    let hi = if (page, item) == (end.page, end.item) { end.offset } else if (page, item, data.units) < at(&end) { data.units } else { return None };
+                    (hi > lo).then_some((item, lo, hi))
+                });
+                for r in text::paint_rects(&geometry, ranges) {
+                    if let Some(bounds) = self.unit_rect_to_window(page, r) {
+                        draws.push(Draw::Tint(bounds, selection, blend));
                     }
                 }
             }
@@ -514,11 +588,11 @@ impl PdfPane {
             && let Some(Some(r)) = self.layout.pages.get(*page)
         {
             let b = self.content_to_window(r.x + start.0.min(end.0), r.y + start.1.min(end.1), (end.0 - start.0).abs(), (end.1 - start.1).abs());
-            draws.push(Draw::Outline(b, colors[note_model::palette::Var::Accent], 2.));
+            draws.push(Draw::Outline(b, colors.accent, 2.));
         }
         // Scrollbars (the overlay scrollbar's thumb, in `--scrollbar`).
         let (max_x, max_y) = self.max_scroll();
-        let thumb = colors[note_model::palette::Var::Scrollbar];
+        let thumb = colors.scrollbar;
         if max_y > 0. {
             let h = (viewport.1 * viewport.1 / self.layout.height).max(24.);
             let y = (viewport.1 - h) * self.scroll.1 / max_y;
@@ -543,8 +617,44 @@ impl PdfPane {
         };
         frame.draws = draws;
         frame.retired.extend(self.cache.retire());
+        // The selection bar and the editor follow what they point at.
+        // A notify made while the reading area draws is dropped, so the
+        // pane is told once this frame is done.
+        let anchor = if self.bar || self.editor.is_some() { self.overlay_target(window) } else { None };
+        let moved = anchor != self.overlay_anchor;
+        self.overlay_anchor = anchor;
+        // A location shown, or a reveal scrolled, during this frame changed
+        // the page or the history.
+        if moved || shown != (self.page, self.nav_back.len(), self.nav_forward.len(), self.nav_shown) {
+            let pane = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = pane.update(cx, |_, cx| cx.notify());
+            });
+        }
         if crate::workspace::perf::ENABLED.load(std::sync::atomic::Ordering::Relaxed) || self.timing_enabled {
             self.timing.frames.push((started, started.elapsed().as_secs_f64() * 1000.));
+        }
+        {
+            let at = |y: f64| {
+                let pages: Vec<(usize, Rect)> = self.layout.pages.iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))).collect();
+                pages.iter().find(|(_, r)| y >= r.y && y < r.bottom()).or_else(|| pages.iter().rev().find(|(_, r)| r.y <= y)).map_or(0., |(i, r)| *i as f64 + (y - r.y) / r.h)
+            };
+            let (top, middle) = (at(self.scroll.1), at(self.scroll.1 + self.viewport.1 / 2.));
+            if self.timing_enabled {
+                self.timing.view_trace.push((self.scale, top, middle));
+            }
+            // The zoom trace: what this frame drew, and where.
+            let images: Vec<[f32; 4]> = frame.draws.iter().filter_map(|d| match d {
+                Draw::Image { bounds, .. } => Some([f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)]),
+                _ => None,
+            }).collect();
+            let first = visible.first().map(|v| (v.index, [v.rect.x, v.rect.y, v.rect.w, v.rect.h]));
+            self.trace.push(serde_json::json!({
+                "kind": "frame", "scale": self.scale, "render_scale": self.render_scale, "zoom": self.zoom,
+                "scroll": [self.scroll.0, self.scroll.1], "origin": [f32::from(self.origin.x), f32::from(self.origin.y)],
+                "viewport": [self.viewport.0, self.viewport.1], "top": top, "middle": middle, "first_page": first,
+                "render_key": render_key, "images": images.len(), "image_bounds": images.iter().take(24).collect::<Vec<_>>(),
+            }));
         }
         frame
     }
@@ -817,6 +927,8 @@ impl PdfPane {
     pub(super) fn mouse_down(&mut self, event: &MouseDownEvent, thumbs: (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>), window: &mut Window, cx: &mut Context<Self>) {
         self.focus(window, cx);
         self.menu = None;
+        self.bar = false;
+        self.close_editor(cx);
         if let Some(b) = thumbs.0
             && b.contains(&event.position)
         {
@@ -956,21 +1068,24 @@ impl PdfPane {
                 let round = |v: f64| (v * 100.).round() / 100.;
                 let rect = [round(a.0.min(z.0)), round(a.1.min(z.1)), round(a.0.max(z.0)), round(a.1.max(z.1))];
                 let location = super::links::Location { page: page as u32 + 1, rect: Some(rect), ..Default::default() };
-                self.area = Some(location.clone());
+                self.area = Some(location);
                 self.rect_mode = false;
                 self.set_selection(None, cx);
-                let fragment = format!("page={}&rect={}", page + 1, rect.iter().map(|v| note_model::frontmatter::js_number(*v)).collect::<Vec<_>>().join(","));
-                self.locate(&fragment, cx);
-                self.show_feedback("Area selected — copy its source link", cx);
+                // The selection bar offers the area's colours and copy.
+                self.bar = true;
+                self.overlay_anchor = self.overlay_target(window);
+                cx.notify();
+                self.canvas.update(cx, |_, cx| cx.notify());
             }
             Some(Drag::Text { moved: true, .. }) => {
-                // `captureSelection`.
+                // A finished selection: the selection bar over it.
                 if !self.passages.is_empty() {
                     self.area = None;
-                    if self.prefs.auto_copy {
-                        let passages = self.passages.clone();
-                        self.capture(&passages, None, cx);
-                    }
+                    self.bar = true;
+                    // Placed now, so this release draws it (not the next event).
+                    self.overlay_anchor = self.overlay_target(window);
+                    cx.notify();
+                    self.canvas.update(cx, |_, cx| cx.notify());
                 }
             }
             Some(Drag::Text { moved: false, start, .. }) | Some(Drag::Press { start }) => {
@@ -983,17 +1098,10 @@ impl PdfPane {
                     self.follow(&link, cx);
                     return;
                 }
-                let keys = self.highlights_at(position, window);
-                if !keys.is_empty() {
-                    self.selected_highlights = keys;
-                    self.prefs.sidebar = true;
-                    self.prefs.sidebar_mode = SidebarMode::Annotations;
-                    let mut state = serde_json::Map::new();
-                    state.insert("pdfSidebar".into(), serde_json::Value::Bool(true));
-                    state.insert("pdfSidebarMode".into(), serde_json::Value::from("annotations"));
-                    cx.emit(super::PdfPaneEvent::State(state));
-                    self.sidebar_view.update(cx, |sidebar, cx| sidebar.reset_for_selection(cx));
-                    cx.notify();
+                // A highlight: its editor (the top one where several overlap).
+                if let Some(location) = self.highlight_at(position, window) {
+                    self.open_editor(location, cx);
+                    self.overlay_anchor = self.overlay_target(window);
                 }
             }
             _ => {}
@@ -1023,6 +1131,28 @@ impl PdfPane {
         self.menu = Some(position);
         cx.notify();
     }
+}
+
+/// A colour as a one-pixel opaque image, for [`Draw::Tint`] (blended
+/// drawing is an image's; its alpha is the quad's opacity). A handful of
+/// colours ever exist: the palette, the source highlight and the accent.
+fn swatch(color: Hsla) -> Arc<RenderImage> {
+    thread_local! {
+        static SWATCHES: std::cell::RefCell<HashMap<[u8; 3], Arc<RenderImage>>> = Default::default();
+    }
+    let rgba = color.to_rgb();
+    let key = [rgba.r, rgba.g, rgba.b].map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+    SWATCHES.with(|swatches| {
+        swatches
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                // BGRA, as the page tiles.
+                let pixel = image::RgbaImage::from_raw(1, 1, vec![key[2], key[1], key[0], 255]).expect("one pixel");
+                Arc::new(RenderImage::new(vec![image::Frame::new(pixel)]))
+            })
+            .clone()
+    })
 }
 
 /// The system accent colour (`NSColor.controlAccentColor`), in sRGB.
@@ -1104,14 +1234,26 @@ impl Element for PdfElement {
         }
         let (focus, surface) = {
             let pane = pane.read(cx);
-            (pane.focus_handle.clone(), crate::appearance::colors(cx)[note_model::palette::Var::NoteSurface])
+            (pane.focus_handle.clone(), ::ui::colors(cx).document)
         };
         window.set_cursor_style(frame.cursor, &hitbox);
         window.paint_quad(fill(bounds, surface));
+        let scale = window.scale_factor();
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for draw in &frame.draws {
                 match draw {
                     Draw::Quad(b, color) => window.paint_quad(fill(*b, *color)),
+                    Draw::Tint(b, color, blend) => {
+                        // On whole device pixels, unsmoothed: bands that
+                        // meet share an edge exactly, with no seam.
+                        let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+                        let (x0, y0) = (snap(b.origin.x), snap(b.origin.y));
+                        let (x1, y1) = (snap(b.origin.x + b.size.width), snap(b.origin.y + b.size.height));
+                        if x1 > x0 && y1 > y0 {
+                            let quad = ImageQuad { origin: point(x0, y0), u: point(x1 - x0, px(0.)), v: point(px(0.), y1 - y0), source: None, opacity: color.a, grayscale: false, nearest: true, edges: 0 };
+                            let _ = window.paint_image_quad_blended(quad, *blend, swatch(*color), 0);
+                        }
+                    }
                     Draw::Image { clip, bounds, image } => {
                         let _ = window.paint_image(*clip, *bounds, Corners::default(), image.clone(), 0, false);
                     }
@@ -1179,7 +1321,10 @@ impl Element for PdfElement {
             move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let delta = event.delta.pixel_delta(px(40.));
-                    pane.update(cx, |pane, cx| pane.scroll_by(-f64::from(f32::from(delta.x)), -f64::from(f32::from(delta.y)), cx));
+                    pane.update(cx, |pane, cx| {
+                        pane.trace.push(serde_json::json!({ "kind": "scroll", "dx": f32::from(delta.x), "dy": f32::from(delta.y), "phase": format!("{:?}", event.touch_phase), "x": f32::from(event.position.x), "y": f32::from(event.position.y) }));
+                        pane.scroll_by(-f64::from(f32::from(delta.x)), -f64::from(f32::from(delta.y)), cx)
+                    });
                     cx.stop_propagation();
                 }
             }
@@ -1192,7 +1337,10 @@ impl Element for PdfElement {
                 // lag a gesture that starts without the pointer moving.
                 if phase == DispatchPhase::Bubble && (hitbox.is_hovered(window) || hitbox.bounds.contains(&event.position)) {
                     let ended = matches!(event.phase, TouchPhase::Ended);
-                    pane.update(cx, |pane, cx| pane.pinch(1. + event.delta as f64, event.position, ended, cx));
+                    pane.update(cx, |pane, cx| {
+                        pane.trace.push(serde_json::json!({ "kind": "pinch", "delta": event.delta, "phase": format!("{:?}", event.phase), "x": f32::from(event.position.x), "y": f32::from(event.position.y) }));
+                        pane.pinch(1. + event.delta as f64, event.position, ended, cx)
+                    });
                     cx.stop_propagation();
                 }
             }

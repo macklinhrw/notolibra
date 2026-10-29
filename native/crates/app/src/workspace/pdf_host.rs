@@ -10,7 +10,6 @@ use gpui_kit::*;
 use pane_layout::geometry::Edge;
 use pane_layout::layout::PaneDescriptor;
 use serde_json::{Map, Value};
-use vault_ops::creation::{CreateKind, CreateRequest};
 
 /// A `location` request: the fragment to show and a serial, so the same
 /// fragment followed twice still shows.
@@ -48,12 +47,6 @@ impl PaneWorkspace {
                 this.open_note(path, Some(&pane_id), LinkOptions { keep: true, ..Default::default() }, Some(*offset), false, window, cx);
             }
             PdfPaneEvent::Navigate(direction) => this.navigate(&pane_id, *direction, window, cx),
-            // `createConfigured({ kind: 'unique', content })`, opened kept
-            // beside the PDF with the caret at the end.
-            PdfPaneEvent::Annotate(content) => {
-                let request = CreateRequest { content: Some(content.clone()), ..CreateRequest::new(CreateKind::Unique) };
-                this.create_note(request, Some(pane_id.clone()), None, window, cx);
-            }
             // Only a web PDF's (in a browser pane) offers these.
             PdfPaneEvent::Download | PdfPaneEvent::SaveToVault => {}
         });
@@ -83,13 +76,19 @@ impl PaneWorkspace {
         let group = self.document_group(from);
         if !options.background
             && let Some(group) = &group
-            && self.maximized.as_ref().is_some_and(|m| m != group)
+            && self.hidden_by_maximize(group)
         {
             self.maximized = None;
         }
+        // A pane already showing the PDF, in the origin's group first, else
+        // in any group (as the ebook reader's `revealTarget`): a highlight's
+        // link in its note goes to the page in the open PDF, and only a PDF
+        // not open anywhere opens a tab (Macklin, October 24, 2026).
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
-        let existing = (!options.side).then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "pdf" && p.resource.as_deref() == Some(relative))).cloned()).flatten();
+        let shows = |id: &String| self.layout.panels.get(id).is_some_and(|p| p.kind == "pdf" && p.resource.as_deref() == Some(relative));
+        let existing = (!options.side).then(|| views.iter().find(|id| shows(id)).cloned().or_else(|| self.ordered_panes().into_iter().find(|id| shows(id)))).flatten();
         if let Some(existing) = existing {
+            let group = self.layout.group_of(&existing).map(|g| g.id.clone()).or(group);
             if keep {
                 self.keep(&existing, cx);
             }
@@ -101,13 +100,7 @@ impl PaneWorkspace {
                     pane.state.insert("location".into(), value.clone());
                 }
                 if let Some(pdf) = self.pdf(&existing) {
-                    let fragment = fragment.to_owned();
-                    pdf.update(cx, |pdf, cx| {
-                        pdf.take_location(&value);
-                        if pdf.is_ready() {
-                            pdf.locate(&fragment, cx);
-                        }
-                    });
+                    pdf.update(cx, |pdf, cx| pdf.show_location(&value, cx));
                 }
             }
             if !options.background {

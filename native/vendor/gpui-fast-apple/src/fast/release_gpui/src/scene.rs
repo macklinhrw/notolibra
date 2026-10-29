@@ -787,6 +787,14 @@ impl PolychromeSprite {
     pub const EDGE_V0: u32 = 16;
     /// Notolibra patch: the edge at v = 1 is antialiased.
     pub const EDGE_V1: u32 = 32;
+    /// Notolibra patch: with `TRANSFORMED`, multiplies what's beneath by the
+    /// sprite's colour (`mix-blend-mode: multiply`): a highlighter on a
+    /// light page, which never tints the black text under it.
+    pub const MULTIPLY: u32 = 64;
+    /// Notolibra patch: with `TRANSFORMED`, screens what's beneath with the
+    /// sprite's colour (`mix-blend-mode: screen`): a highlighter on a dark
+    /// page, which lifts the paper and never dims the light text.
+    pub const SCREEN: u32 = 128;
 }
 
 impl From<PolychromeSprite> for Primitive {

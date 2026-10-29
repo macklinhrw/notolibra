@@ -19,7 +19,7 @@
 //!   past is dropped before it starts.
 //! - **Memory.** Tiles and previews have byte budgets; the least recently
 //!   drawn go first, never ones drawn in the current frame. Dropped images
-//!   leave gpui's atlas too (`Cache::retire`).
+//!   leave gpui's atlas too, a few frames later (`Cache::retire`).
 
 use super::engine::{self, Document, PageBox};
 use futures::channel::mpsc::UnboundedSender;
@@ -341,6 +341,10 @@ impl Entry {
     }
 }
 
+/// Frames a retired image stays in gpui's atlas: Metal keeps up to three
+/// drawables in flight, so a frame four on is past every one that drew it.
+const RETIRE_FRAMES: u64 = 4;
+
 /// The bitmaps kept on the UI thread.
 #[derive(Default)]
 pub struct Cache {
@@ -350,8 +354,9 @@ pub struct Cache {
     preview_bytes: usize,
     /// The frame counter: entries drawn this frame are never evicted.
     pub clock: u64,
-    /// Images dropped from the cache, to drop from gpui's atlas.
-    retired: Vec<Arc<RenderImage>>,
+    /// Images dropped from the cache, with the frame they left it in, to
+    /// drop from gpui's atlas once no frame in flight can still draw them.
+    retired: Vec<(u64, Arc<RenderImage>)>,
     /// Per page: the scales it has tiles at (for stale drawing).
     scales: HashMap<(u32, u16, bool), HashSet<u32>>,
 }
@@ -363,7 +368,7 @@ impl Cache {
         self.scales.entry((key.page, key.rotation, key.dark)).or_default().insert(key.scale);
         if let Some(old) = self.tiles.insert(key, entry) {
             self.tile_bytes -= old.bytes();
-            self.retired.push(old.image);
+            self.retire_image(old.image);
         }
     }
 
@@ -372,7 +377,7 @@ impl Cache {
         self.preview_bytes += entry.bytes();
         if let Some(old) = self.previews.insert(key, entry) {
             self.preview_bytes -= old.bytes();
-            self.retired.push(old.image);
+            self.retire_image(old.image);
         }
     }
 
@@ -446,7 +451,7 @@ impl Cache {
                 }
                 if let Some(entry) = self.previews.remove(&key) {
                     self.preview_bytes -= entry.bytes();
-                    self.retired.push(entry.image);
+                    self.retire_image(entry.image);
                 }
             }
         }
@@ -455,7 +460,7 @@ impl Cache {
     fn remove_tile(&mut self, key: &TileKey) {
         if let Some(entry) = self.tiles.remove(key) {
             self.tile_bytes -= entry.bytes();
-            self.retired.push(entry.image);
+            self.retire_image(entry.image);
             let still = self.tiles.keys().any(|k| k.page == key.page && k.scale == key.scale && k.rotation == key.rotation && k.dark == key.dark);
             if !still && let Some(scales) = self.scales.get_mut(&(key.page, key.rotation, key.dark)) {
                 scales.remove(&key.scale);
@@ -474,27 +479,35 @@ impl Cache {
         for key in previews {
             if let Some(entry) = self.previews.remove(&key) {
                 self.preview_bytes -= entry.bytes();
-                self.retired.push(entry.image);
+                self.retire_image(entry.image);
             }
         }
     }
 
     /// Everything, for a reload or close.
     pub fn clear(&mut self) {
-        for (_, entry) in self.tiles.drain() {
-            self.retired.push(entry.image);
-        }
-        for (_, entry) in self.previews.drain() {
-            self.retired.push(entry.image);
-        }
+        let clock = self.clock;
+        let images = self.tiles.drain().map(|(_, e)| e.image).chain(self.previews.drain().map(|(_, e)| e.image));
+        self.retired.extend(images.map(|image| (clock, image)));
         self.tile_bytes = 0;
         self.preview_bytes = 0;
         self.scales.clear();
     }
 
-    /// Images to drop from gpui's atlas.
+    fn retire_image(&mut self, image: Arc<RenderImage>) {
+        self.retired.push((self.clock, image));
+    }
+
+    /// Images to drop from gpui's atlas: those retired `RETIRE_FRAMES`
+    /// frames ago. gpui commits a frame to the GPU without waiting for it,
+    /// and an image dropped at once frees its place in the atlas for the
+    /// next tile, whose pixels are written straight in; a frame still on
+    /// the GPU then shows that tile in the old one's place.
     pub fn retire(&mut self) -> Vec<Arc<RenderImage>> {
-        std::mem::take(&mut self.retired)
+        let clock = self.clock;
+        let (due, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retired).into_iter().partition(|(at, _)| at + RETIRE_FRAMES <= clock);
+        self.retired = kept;
+        due.into_iter().map(|(_, image)| image).collect()
     }
 
     pub fn bytes(&self) -> (usize, usize) {

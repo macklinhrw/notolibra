@@ -772,6 +772,16 @@ fragment float4 polychrome_sprite_fragment(
       color.rgb = float3(grayscale);
     }
     color.a *= sprite.opacity * coverage;
+    // Notolibra patch: blended sprites (MULTIPLY, SCREEN) are drawn by
+    // pipelines whose blend factors take the colour as the factor itself:
+    // multiply gives beneath × rgb, screen rgb + beneath × (1 − rgb). Alpha
+    // fades each toward leaving beneath unchanged.
+    if (sprite.flags & 64u) {
+      return float4(mix(float3(1.0), color.rgb, color.a), 1.0);
+    }
+    if (sprite.flags & 128u) {
+      return float4(color.rgb * color.a, 1.0);
+    }
     return color;
   }
   float4 sample =

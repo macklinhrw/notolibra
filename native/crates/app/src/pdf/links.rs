@@ -16,62 +16,6 @@ pub const COLORS: [(&str, &str); 4] = [("Yellow", "#ffd000"), ("Red", "#ea5252")
 /// The highlight colour a location without one is painted in (`#ffd000`).
 pub const DEFAULT_COLOR: &str = COLORS[0].1;
 
-/// `copyFormats`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CopyFormat {
-    #[default]
-    SameLine,
-    Quote,
-    Link,
-    Callout,
-    QuoteInCallout,
-}
-
-impl CopyFormat {
-    pub const ALL: [CopyFormat; 5] = [CopyFormat::SameLine, CopyFormat::Quote, CopyFormat::Link, CopyFormat::Callout, CopyFormat::QuoteInCallout];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            CopyFormat::SameLine => "Same line",
-            CopyFormat::Quote => "Quote",
-            CopyFormat::Link => "Link",
-            CopyFormat::Callout => "Callout",
-            CopyFormat::QuoteInCallout => "Quote in callout",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<CopyFormat> {
-        CopyFormat::ALL.into_iter().find(|format| format.label() == value)
-    }
-}
-
-/// `displayFormats`: the link's alias.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DisplayFormat {
-    TitleAndPage,
-    #[default]
-    Page,
-    Text,
-    None,
-}
-
-impl DisplayFormat {
-    pub const ALL: [DisplayFormat; 4] = [DisplayFormat::TitleAndPage, DisplayFormat::Page, DisplayFormat::Text, DisplayFormat::None];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            DisplayFormat::TitleAndPage => "Title & page",
-            DisplayFormat::Page => "Page",
-            DisplayFormat::Text => "Text",
-            DisplayFormat::None => "None",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<DisplayFormat> {
-        DisplayFormat::ALL.into_iter().find(|format| format.label() == value)
-    }
-}
-
 /// `pdfColor`: a `#rrggbb` value as given, or a palette name's value.
 pub fn pdf_color(value: Option<&str>) -> Option<String> {
     let value = value?;
@@ -225,31 +169,18 @@ fn lines(text: &str) -> Vec<&str> {
     text.trim().split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect()
 }
 
-/// `formattedCapture`: a passage or area in the chosen copy format.
-pub fn formatted_capture(path: &str, location: &Location, text: &str, format: CopyFormat, display: DisplayFormat, page_label: Option<&str>) -> String {
+/// A passage (or an area) as a quote and its source link on one line,
+/// `“text” ([[/x.pdf#page=…|p.N]])`: the PDF++ "same line" copy format
+/// with a `p.N` alias, the one format the pane copies and the highlights
+/// note keeps (October 24, 2026; the other formats and aliases were
+/// options of the clipboard workflow it replaced). An area is its link.
+pub fn quote_line(path: &str, location: &Location, text: &str, page_label: Option<&str>) -> String {
     let page_label = page_label.map(str::to_owned).unwrap_or_else(|| location.page.to_string());
-    let name = title(path);
-    let label = match display {
-        DisplayFormat::TitleAndPage => format!("{name}, p.{page_label}"),
-        DisplayFormat::Page => format!("p.{page_label}"),
-        DisplayFormat::Text => text.to_owned(),
-        DisplayFormat::None => String::new(),
-    };
-    let link = source_link(path, location.page, location.selection, location.color.as_deref(), location.rect, Some(&label));
-    if format == CopyFormat::Link || text.trim().is_empty() {
+    let link = source_link(path, location.page, location.selection, location.color.as_deref(), location.rect, Some(&format!("p.{page_label}")));
+    if text.trim().is_empty() {
         return link;
     }
-    let lines = lines(text);
-    match format {
-        CopyFormat::SameLine => format!("“{}” ({link})", lines.join(" ")),
-        CopyFormat::Quote => format!("{}\n\n{link}", lines.iter().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n")),
-        _ => {
-            let nested = format == CopyFormat::QuoteInCallout;
-            let color = location.color.as_deref().map(|c| format!("|{}", c.replacen('#', "", 1))).unwrap_or_default();
-            let body = lines.iter().map(|line| format!("{} {line}", if nested { "> >" } else { ">" })).collect::<Vec<_>>().join("\n");
-            format!("> [!PDF{color}] {link}\n{body}{}", if nested { "\n> \n> " } else { "" })
-        }
-    }
+    format!("“{}” ({link})", lines(text).join(" "))
 }
 
 /// `pdfQuote`: each passage as a blockquote and its source link.
@@ -427,27 +358,12 @@ mod tests {
     }
 
     #[test]
-    fn formats_captures() {
+    fn quotes_on_one_line() {
         let location = Location { page: 2, selection: Some([2, 0, 2, 27]), rect: None, color: Some("Red".into()) };
-        let text = "A useful passage on page 2.";
-        assert_eq!(
-            formatted_capture("Reading.pdf", &location, text, CopyFormat::SameLine, DisplayFormat::Page, None),
-            "“A useful passage on page 2.” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.2]])"
-        );
-        assert_eq!(
-            formatted_capture("Reading.pdf", &location, "one\r\ntwo", CopyFormat::Quote, DisplayFormat::TitleAndPage, Some("ii")),
-            "> one\n> two\n\n[[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|Reading, p.ii]]"
-        );
-        assert_eq!(
-            formatted_capture("Reading.pdf", &location, text, CopyFormat::Callout, DisplayFormat::TitleAndPage, None),
-            "> [!PDF|Red] [[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|Reading, p.2]]\n> A useful passage on page 2."
-        );
-        assert_eq!(
-            formatted_capture("Reading.pdf", &Location { color: Some("#ffd000".into()), ..location.clone() }, text, CopyFormat::QuoteInCallout, DisplayFormat::None, None),
-            "> [!PDF|ffd000] [[/Reading.pdf#page=2&selection=2,0,2,27&color=%23ffd000]]\n> > A useful passage on page 2.\n> \n> "
-        );
+        assert_eq!(quote_line("Reading.pdf", &location, "A useful passage on page 2.", None), "“A useful passage on page 2.” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.2]])");
+        assert_eq!(quote_line("Reading.pdf", &location, "one\r\ntwo", Some("ii")), "“one two” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.ii]])");
         let area = Location { page: 2, selection: None, rect: Some([60., 350., 300., 490.]), color: None };
-        assert_eq!(formatted_capture("Reading.pdf", &area, "", CopyFormat::Quote, DisplayFormat::Page, None), "[[/Reading.pdf#page=2&rect=60,350,300,490|p.2]]");
+        assert_eq!(quote_line("Reading.pdf", &area, "", None), "[[/Reading.pdf#page=2&rect=60,350,300,490|p.2]]");
     }
 
     #[test]

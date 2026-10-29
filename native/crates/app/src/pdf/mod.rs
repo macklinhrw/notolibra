@@ -25,9 +25,13 @@ mod assets;
 pub mod bytes;
 mod canvas;
 pub mod engine;
+pub mod highlights_note;
 mod js;
 #[cfg(target_os = "macos")]
 mod engine_mac;
+mod highlighting;
+mod overlays;
+mod trace;
 pub mod layout;
 pub mod links;
 pub mod model;
@@ -44,7 +48,7 @@ use futures::StreamExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use layout::{CSS_PER_POINT, PageLayout, Rect, ScrollMode, SpreadMode};
-use links::{Annotation, CopyFormat, DisplayFormat, Location, Passage};
+use links::{Annotation, Location, Passage};
 use model::{DocumentModel, Link, ModelEvent, OutlineItem, PageText, Request, priority};
 use render::{Cache, RenderEvent, RenderService};
 use serde_json::{Map, Value};
@@ -60,7 +64,7 @@ pub use sidebar::PdfSidebar;
 
 actions!(
     pdf_pane,
-    [Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel]
+    [Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace]
 );
 
 const CONTEXT: &str = "PdfPane";
@@ -76,6 +80,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-+", ZoomIn, c),
         KeyBinding::new("cmd--", ZoomOut, c),
         KeyBinding::new("cmd-0", ZoomReset, c),
+        KeyBinding::new("cmd-alt-shift-z", SaveTrace, c),
         KeyBinding::new("pagedown", NextPage, c),
         KeyBinding::new("pageup", PreviousPage, c),
         KeyBinding::new("cmd-c", Copy, c),
@@ -99,8 +104,6 @@ pub enum PdfPaneEvent {
     OpenNote { path: PathBuf, offset: usize },
     /// Back or forward in the group's history.
     Navigate(i32),
-    /// A unique note with this content, opened for writing ("Annotate in note").
-    Annotate(String),
     /// A web PDF's Download: a copy in the downloads folder.
     Download,
     /// A web PDF's Save to vault: a copy in the vault's attachment folder.
@@ -147,10 +150,9 @@ pub struct Prefs {
     pub sidebar: bool,
     pub sidebar_mode: SidebarMode,
     pub sidebar_width: f64,
+    /// The last highlight colour, a palette name (`pdfColor`), offered
+    /// first on the selection bar.
     pub color: String,
-    pub format: CopyFormat,
-    pub display: DisplayFormat,
-    pub auto_copy: bool,
 }
 
 /// What opening is doing.
@@ -232,6 +234,10 @@ pub struct Timing {
     /// The text index: how long it took, and whether from the cache.
     pub index: Option<(Duration, bool)>,
     pub frames: Vec<(Instant, f64)>,
+    /// Per drawn frame (the check only): the scale, and where the view's
+    /// top-left and centre are in the document, as page index plus the
+    /// fraction down that page.
+    pub view_trace: Vec<(f64, f64, f64)>,
 }
 
 pub struct PdfPane {
@@ -288,7 +294,6 @@ pub struct PdfPane {
     annotations: Arc<Vec<Annotation>>,
     /// Per page: note-backed locations, one per visual location.
     highlights: HashMap<usize, Vec<Location>>,
-    selected_highlights: Vec<String>,
     /// A followed source link's location, highlighted until cleared.
     source: Option<Location>,
     reveal: bool,
@@ -297,6 +302,42 @@ pub struct PdfPane {
     area: Option<Location>,
     rect_mode: bool,
     feedback: Option<(SharedString, Instant)>,
+    /// The PDF's highlights note (`highlights_note`), as the vault's notes
+    /// name it, and one this pane created before the index has it.
+    highlights_note: Option<String>,
+    created_note: Option<String>,
+    /// Edits of the highlights note, applied one at a time off the UI thread.
+    note_edits: std::collections::VecDeque<highlighting::NoteEdit>,
+    editing_note: bool,
+    /// The selection bar shows over a finished selection or area.
+    bar: bool,
+    /// The highlight whose editor is open (clicked on the page).
+    editor: Option<Location>,
+    /// Where the bar or editor points, in window coordinates, as the last
+    /// frame drew it.
+    overlay_anchor: Option<Bounds<Pixels>>,
+    /// What the last render drew floating: `"bar"`, `"editor"` or nothing
+    /// (the check asks).
+    floating_drawn: Option<&'static str>,
+    /// The last seconds of pinches, scrolls and frames (`trace`).
+    trace: trace::Trace,
+    /// The trace's save after the last pinch (a new pinch postpones it).
+    trace_save: Option<Task<()>>,
+    /// The page the last render's page balloon showed, and whether it drew
+    /// the history balloon (the check asks).
+    balloons_drawn: (usize, bool),
+    /// The page balloon is a field (typing a page to go to).
+    page_entry: bool,
+    /// When the zoom last changed: its balloon shows for a moment.
+    zoom_shown: Option<Instant>,
+    /// The pane's navigation history, as PDF Expert's
+    /// `NavigationHistoryBalloonTip` offers it: where each jump (a link in
+    /// the PDF or from a note, the outline, a thumbnail, a typed page) left
+    /// from, and where going back left from.
+    nav_back: Vec<highlighting::Spot>,
+    nav_forward: Vec<highlighting::Spot>,
+    /// The Back/Forward balloon shows (from a jump until dismissed).
+    nav_shown: bool,
     history: (bool, bool),
     /// When the reading area last drew: a hidden tab stops polling.
     last_frame: Option<Instant>,
@@ -357,7 +398,6 @@ impl PdfPane {
         let folder = file.parent().map(Path::to_path_buf).unwrap_or_default();
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let mut state = Map::new();
-        state.insert("pdfAutoCopy".into(), Value::Bool(false));
         if let Some((_, fragment)) = url.split_once('#').filter(|(_, fragment)| !fragment.is_empty()) {
             let mut location = Map::new();
             location.insert("fragment".into(), Value::String(fragment.to_owned()));
@@ -386,10 +426,7 @@ impl PdfPane {
                 _ => SidebarMode::Thumbnails,
             },
             sidebar_width: get("pdfSidebarWidth").and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(300., |v| v.clamp(220., 600.)),
-            color: get("pdfColor").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            format: get("pdfCopyFormat").and_then(Value::as_str).and_then(CopyFormat::parse).unwrap_or_default(),
-            display: get("pdfDisplayFormat").and_then(Value::as_str).and_then(DisplayFormat::parse).unwrap_or_default(),
-            auto_copy: get("pdfAutoCopy") != Some(&Value::Bool(false)),
+            color: get("pdfColor").and_then(Value::as_str).filter(|c| links::COLORS.iter().any(|(name, _)| name == c)).unwrap_or(links::COLORS[0].0).to_owned(),
         };
         let page_input = cx.new(|cx| InputState::new(window, cx).default_value(page.to_string()));
         let zoom_input = cx.new(|cx| InputState::new(window, cx).default_value("100"));
@@ -398,15 +435,18 @@ impl PdfPane {
         let canvas = cx.new(|_| PdfCanvas::new(pane.clone()));
         let sidebar_view = cx.new(|cx| PdfSidebar::new(pane.clone(), window, cx));
         let mut subscriptions = Vec::new();
+        // The page balloon's field: Enter goes there; leaving it closes it.
         subscriptions.push(cx.subscribe_in(&page_input, window, |this, input, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => {
                 let value = input.read(cx).value().to_string();
+                this.page_entry = false;
                 this.go_to_input(&value, window, cx);
                 this.focus(window, cx);
             }
             InputEvent::Blur => {
-                let value = input.read(cx).value().to_string();
-                this.go_to_input(&value, window, cx);
+                this.page_entry = false;
+                this.pending_page_input = true;
+                cx.notify();
             }
             _ => {}
         }));
@@ -488,13 +528,28 @@ impl PdfPane {
             search: Search::default(),
             annotations: Arc::new(Vec::new()),
             highlights: HashMap::new(),
-            selected_highlights: Vec::new(),
             source: None,
             reveal: false,
             location_serial: None,
             area: None,
             rect_mode: false,
             feedback: None,
+            highlights_note: None,
+            created_note: None,
+            note_edits: Default::default(),
+            editing_note: false,
+            bar: false,
+            editor: None,
+            overlay_anchor: None,
+            floating_drawn: None,
+            trace: Default::default(),
+            trace_save: None,
+            balloons_drawn: (0, false),
+            page_entry: false,
+            zoom_shown: None,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_shown: false,
             history: (false, false),
             last_frame: None,
             scroll_sample: None,
@@ -773,10 +828,13 @@ impl PdfPane {
             return;
         }
         let (vault, path) = (self.vault.clone(), self.path.clone());
-        let task = cx.background_executor().spawn(async move { annotations::annotations(&vault, &path) });
+        let task = cx.background_executor().spawn(async move { annotations::scan(&vault, &path) });
         cx.spawn(async move |this, cx| {
-            let found = task.await;
-            let _ = this.update(cx, |this, cx| this.set_annotations(found, cx));
+            let (found, note) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.set_highlights_note(note, cx);
+                this.set_annotations(found, cx)
+            });
         })
         .detach();
     }
@@ -784,6 +842,13 @@ impl PdfPane {
     fn set_annotations(&mut self, found: Vec<Annotation>, cx: &mut Context<Self>) {
         if *self.annotations == found {
             return;
+        }
+        // An editor whose highlight went (removed here or elsewhere) closes.
+        if let Some(editing) = &self.editor
+            && !found.iter().any(|a| links::location_key(&a.location) == links::location_key(editing))
+        {
+            self.editor = None;
+            cx.notify();
         }
         let mut pages: HashMap<usize, Vec<Location>> = HashMap::new();
         for item in &found {
@@ -1064,7 +1129,7 @@ impl PdfPane {
         let value = value.trim();
         let number = value.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.round().max(1.) as usize).or_else(|| self.labels.as_ref().and_then(|labels| labels.iter().position(|l| l == value).map(|i| i + 1)));
         match number {
-            Some(number) => self.go(number, cx),
+            Some(number) => self.jump_to_page(number, cx),
             None => {
                 self.pending_page_input = true;
                 cx.notify();
@@ -1112,6 +1177,7 @@ impl PdfPane {
             self.relayout();
         }
         self.zoom_settled(cx);
+        self.show_zoom(cx);
     }
 
     /// A zoom applied: tiles at the new scale are asked for at once.
@@ -1156,22 +1222,33 @@ impl PdfPane {
         if !ended {
             self.render_scale = sharp;
         }
-        // Map the content point through its page.
+        // Map the content point through its page, or the nearest page when
+        // it's beside or between pages (a whole-document ratio drifted by up
+        // to a fiftieth of a page there, as the borders and gaps don't scale).
         let mut target = (cx_ * ratio, cy_ * ratio);
-        for (index, rect) in before.pages.iter().enumerate() {
-            if let (Some(old), Some(Some(new))) = (rect, self.layout.pages.get(index))
-                && old.contains(cx_, cy_)
-            {
-                target = (new.x + (cx_ - old.x) * new.w / old.w, new.y + (cy_ - old.y) * new.h / old.h);
-                break;
-            }
+        let distance = |r: &Rect| (r.x - cx_).max(0.).max(cx_ - r.right()).hypot((r.y - cy_).max(0.).max(cy_ - r.bottom()));
+        let nearest = before
+            .pages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, rect)| Some((index, (*rect)?, self.layout.pages.get(index).copied().flatten()?)))
+            .min_by(|a, b| distance(&a.1).total_cmp(&distance(&b.1)));
+        if let Some((_, old, new)) = nearest {
+            target = (new.x + (cx_ - old.x) * new.w / old.w, new.y + (cy_ - old.y) * new.h / old.h);
         }
         self.scroll = (target.0 - px_, target.1 - py_);
         self.clamp_scroll();
         self.update_current_page(cx);
         self.pending_zoom_input = true;
+        self.show_zoom(cx);
         cx.notify();
         self.canvas.update(cx, |_, cx| cx.notify());
+        // The trace, 1.5 s after the gesture's last event (with the frames
+        // after it), however the gesture ended.
+        self.trace_save = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |this, cx| this.save_trace(false, cx));
+        }));
         if ended {
             self.zoom_settled(cx);
         } else {
@@ -1227,9 +1304,6 @@ impl PdfPane {
     pub fn toggle_sidebar(&mut self, open: bool, cx: &mut Context<Self>) {
         self.prefs.sidebar = open;
         self.patch("pdfSidebar", Value::Bool(open), cx);
-        if !open {
-            self.selected_highlights.clear();
-        }
         cx.notify();
         self.sidebar_view.update(cx, |_, cx| cx.notify());
     }
@@ -1251,32 +1325,12 @@ impl PdfPane {
         self.sidebar_view.update(cx, |_, cx| cx.notify());
     }
 
-    pub fn set_color(&mut self, color: &str, cx: &mut Context<Self>) {
-        self.prefs.color = color.to_owned();
-        self.patch("pdfColor", Value::from(color), cx);
-        if !self.passages.is_empty() || self.area.is_some() {
-            let passages = self.passages.clone();
-            self.capture(&passages, Some(color.to_owned()), cx);
+    /// Remembers the last highlight colour (`pdfColor`).
+    pub(super) fn remember_color(&mut self, color: &str, cx: &mut Context<Self>) {
+        if self.prefs.color != color {
+            self.prefs.color = color.to_owned();
+            self.patch("pdfColor", Value::from(color), cx);
         }
-        cx.notify();
-    }
-
-    pub fn set_format(&mut self, format: CopyFormat, cx: &mut Context<Self>) {
-        self.prefs.format = format;
-        self.patch("pdfCopyFormat", Value::from(format.label()), cx);
-        cx.notify();
-    }
-
-    pub fn set_display(&mut self, display: DisplayFormat, cx: &mut Context<Self>) {
-        self.prefs.display = display;
-        self.patch("pdfDisplayFormat", Value::from(display.label()), cx);
-        cx.notify();
-    }
-
-    pub fn set_auto_copy(&mut self, auto: bool, cx: &mut Context<Self>) {
-        self.prefs.auto_copy = auto;
-        self.patch("pdfAutoCopy", Value::Bool(auto), cx);
-        cx.notify();
     }
 
     // Locations (`locate`, `clearLocation`).
@@ -1292,12 +1346,22 @@ impl PdfPane {
         self.pending_locate = Some(fragment.to_owned());
     }
 
+    /// A `location` for an open pane: shown at its next frame (once, by its
+    /// serial).
+    pub fn show_location(&mut self, value: &Value, cx: &mut Context<Self>) {
+        self.take_location(value);
+        cx.notify();
+        self.canvas.update(cx, |_, cx| cx.notify());
+    }
+
     /// Shows a fragment: its page, its passage or area highlighted and
     /// scrolled into view once its text is known.
     pub fn locate(&mut self, fragment: &str, cx: &mut Context<Self>) {
         let mut location = links::location(fragment);
         location.page = location.page.min(self.page_count().max(1) as u32);
+        let from = self.here();
         self.go(location.page as usize, cx);
+        self.record_jump(from, cx);
         self.source = Some(location.clone());
         self.reveal = true;
         self.request(Request::Text(location.page as usize - 1), priority::VISIBLE);
@@ -1309,6 +1373,9 @@ impl PdfPane {
 
     fn set_selection(&mut self, selection: Option<(TextPos, TextPos)>, cx: &mut Context<Self>) {
         self.selection = selection;
+        if selection.is_none() && self.area.is_none() {
+            self.bar = false;
+        }
         self.passages = self.selected_passages();
         self.canvas.update(cx, |_, cx| cx.notify());
         cx.notify();
@@ -1341,10 +1408,40 @@ impl PdfPane {
         self.labels.as_ref().and_then(|labels| labels.get(page as usize - 1)).cloned()
     }
 
-    /// `capture`: the selection, area or page in the chosen copy format.
-    pub fn capture(&mut self, passages: &[Passage], color: Option<String>, cx: &mut Context<Self>) {
-        let color = color.unwrap_or_else(|| self.prefs.color.clone());
-        let color = (!color.is_empty()).then_some(color);
+    /// Every page's label, when the PDF has them (the chat's reader tools).
+    pub fn labels(&self) -> Option<&[String]> {
+        self.labels.as_deref()
+    }
+
+    /// The outline, once the model has read it (the sidebar asks for it).
+    pub fn outline(&self) -> Option<Arc<Vec<OutlineItem>>> {
+        match &self.outline {
+            Some(Ok(items)) => Some(items.clone()),
+            _ => None,
+        }
+    }
+
+    /// The text index, once started; a clone keeps it open.
+    pub fn text_index(&self) -> Option<textindex::TextIndex> {
+        self.doc.as_ref()?.index.clone()
+    }
+
+    pub fn rotation(&self) -> u16 {
+        self.rotation
+    }
+
+    /// Copies the selected text alone (the selection bar's Copy).
+    pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        let text = self.selected_text();
+        if !text.is_empty() {
+            copy_text(text, cx);
+            self.show_feedback("Copied", cx);
+        }
+    }
+
+    /// `capture`: the selection, area or page as a quote with its source
+    /// link, in the default copy format (same line, `p.N`).
+    pub fn capture(&mut self, passages: &[Passage], cx: &mut Context<Self>) {
         let locations: Vec<(Location, String)> = if passages.is_empty() {
             let base = self.area.clone().unwrap_or(Location { page: self.page as u32, ..Default::default() });
             vec![(base, String::new())]
@@ -1355,8 +1452,7 @@ impl PdfPane {
             .into_iter()
             .map(|(location, text)| {
                 let label = self.label(location.page);
-                let location = Location { color: color.clone(), ..location };
-                links::formatted_capture(&self.path, &location, &text, self.prefs.format, self.prefs.display, label.as_deref())
+                links::quote_line(&self.path, &location, &highlights_note::one_line(&text), label.as_deref())
             })
             .collect::<Vec<_>>()
             .join("\n\n");
@@ -1366,7 +1462,7 @@ impl PdfPane {
 
     /// `copy(quote)`: Copy quote, or Copy link (to the area, selection or page).
     pub fn copy_link(&mut self, quote: bool, cx: &mut Context<Self>) {
-        let color = (!self.prefs.color.is_empty()).then(|| self.prefs.color.clone());
+        let color: Option<String> = None;
         let text = if quote {
             links::quote(&self.path, &self.passages)
         } else if let Some(area) = &self.area {
@@ -1381,6 +1477,48 @@ impl PdfPane {
         self.menu = None;
     }
 
+    /// The area marked with Select an area, while it's shown: its page
+    /// (1-based) and rectangle in PDF points.
+    pub fn marked_area(&self) -> Option<(u32, [f64; 4])> {
+        self.area.as_ref().and_then(|area| Some((area.page, area.rect?)))
+    }
+
+    /// The text inside the marked area, from the text index: the items
+    /// whose middle is in it, in reading order. Empty until the page is
+    /// indexed, or for a figure.
+    pub fn marked_area_text(&self) -> String {
+        let Some((page, rect)) = self.marked_area() else { return String::new() };
+        let Some(text) = self.text_index().and_then(|index| index.page(page as usize - 1)) else { return String::new() };
+        text_in_rect(&text, rect)
+    }
+
+    /// The marked area drawn as a PNG at 2 pixels a point (capped at 2400
+    /// pixels a side), on white, off the UI thread; for chat.
+    pub fn marked_area_picture(&self, cx: &App) -> Option<Task<Option<Vec<u8>>>> {
+        let (page, rect) = self.marked_area()?;
+        let doc = self.doc.as_ref()?;
+        let page_box = *doc.boxes.get(page as usize - 1)?;
+        let bytes = doc.bytes.clone();
+        let rotation = self.rotation as i32;
+        Some(cx.background_spawn(async move {
+            let (w, h) = ((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs());
+            let scale = 2f64.min(2400. / w.max(h).max(1.));
+            let (t, _, _) = engine::viewport(page_box.view, page_box.rotate + rotation, scale);
+            let (x1, y1) = engine::apply(&t, rect[0], rect[1]);
+            let (x2, y2) = engine::apply(&t, rect[2], rect[3]);
+            let (left, top) = (x1.min(x2).floor(), y1.min(y2).floor());
+            let (width, height) = (((x1.max(x2)).ceil() - left) as u32, ((y1.max(y2)).ceil() - top) as u32);
+            if width == 0 || height == 0 {
+                return None;
+            }
+            let document = engine::open(bytes).ok()?;
+            let mut pixels = vec![0u8; width as usize * height as usize * 4];
+            document.render(page as usize - 1, engine::translate(t, -left, -top), width, height, &mut pixels).ok()?;
+            // Drawn on white, so every pixel is opaque: premultiplied is straight.
+            image_cache::decode::encode_png(&image_cache::Bitmap { width, height, bgra: pixels }).ok()
+        }))
+    }
+
     pub fn link_label(&self) -> &'static str {
         if self.area.is_some() {
             "Copy link to area"
@@ -1389,28 +1527,6 @@ impl PdfPane {
         } else {
             "Copy link to page"
         }
-    }
-
-    /// "Annotate in note": the passages (or area, or page) as quotes with
-    /// their source links, in a new note.
-    pub fn annotate(&mut self, cx: &mut Context<Self>) {
-        let color = (!self.prefs.color.is_empty()).then(|| self.prefs.color.clone());
-        let selected: Vec<(Location, String)> = if self.passages.is_empty() {
-            vec![(self.area.clone().unwrap_or(Location { page: self.page as u32, ..Default::default() }), String::new())]
-        } else {
-            self.passages.iter().map(|p| (Location { page: p.page, selection: Some(p.selection), ..Default::default() }, p.text.clone())).collect()
-        };
-        let content = selected
-            .into_iter()
-            .map(|(location, text)| {
-                let label = self.label(location.page);
-                links::formatted_capture(&self.path, &Location { color: color.clone(), ..location }, &text, CopyFormat::Quote, self.prefs.display, label.as_deref())
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n")
-            + "\n\n";
-        self.menu = None;
-        cx.emit(PdfPaneEvent::Annotate(content));
     }
 
     pub fn show_feedback(&mut self, message: &str, cx: &mut Context<Self>) {
@@ -1648,6 +1764,12 @@ impl PdfPane {
 
     /// `linkService.goToDestination`, then `scrollPageIntoView`.
     pub fn go_to_destination(&mut self, dest: &model::Destination, cx: &mut Context<Self>) {
+        let from = self.here();
+        self.show_destination(dest, cx);
+        self.record_jump(from, cx);
+    }
+
+    fn show_destination(&mut self, dest: &model::Destination, cx: &mut Context<Self>) {
         let index = dest.page as usize - 1;
         if index >= self.page_count() {
             return;
@@ -1840,12 +1962,61 @@ impl PdfPane {
         self.rotation
     }
 
+    pub fn viewport_for_test(&self) -> (f64, f64) {
+        self.viewport
+    }
+
+    pub fn scroll_for_test(&self) -> (f64, f64) {
+        self.scroll
+    }
+
     pub fn page_rects_for_test(&self) -> Vec<layout::Rect> {
         self.layout.pages.iter().flatten().copied().collect()
     }
 
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()
+    }
+
+    /// Whether the selection bar is up (and pointing at something).
+    pub fn selection_bar_open(&self) -> bool {
+        self.bar && self.overlay_anchor.is_some()
+    }
+
+    /// The page balloon's page and whether the history balloon showed, as
+    /// the pane last drew them.
+    pub fn balloons_drawn(&self) -> (usize, bool) {
+        self.balloons_drawn
+    }
+
+    /// What the last render of the pane drew over the page.
+    pub fn floating_drawn(&self) -> Option<&'static str> {
+        self.floating_drawn
+    }
+
+    /// The highlight whose editor is open.
+    pub fn editor_location(&self) -> Option<Location> {
+        self.editor.clone().filter(|_| self.overlay_anchor.is_some())
+    }
+
+    /// The page balloon's field is open.
+    pub fn page_entry_open(&self) -> bool {
+        self.page_entry
+    }
+
+    /// The zoom balloon is showing.
+    pub fn zoom_balloon(&self) -> bool {
+        self.zoom_shown.is_some()
+    }
+
+    /// The zoom trace as it would be saved (`trace`).
+    pub fn trace_text(&self) -> String {
+        self.trace.lines()
+    }
+
+    /// The page the Back balloon returns to.
+    pub fn back_page(&self) -> Option<usize> {
+        self.nav_back.last().map(|spot| spot.page)
     }
 
     /// The middle of the sidebar's resize edge, in window coordinates.
@@ -1856,6 +2027,26 @@ impl PdfPane {
 
     pub fn sidebar_width(&self) -> f64 {
         self.prefs.sidebar_width
+    }
+
+    /// For the columns check, on page `page` (0-based): the right-most
+    /// block of at least six lines; the window point of its first line's
+    /// start; a point in the margin just right of it, level with the gap
+    /// between its second and third lines; its items; and the tuple of its
+    /// fourth to sixth lines, to highlight.
+    pub fn column_probe_for_test(&mut self, page: usize, window: &mut Window) -> Option<(Point<Pixels>, Point<Pixels>, Vec<usize>, links::Selection)> {
+        let geometry = self.page_geometry(page, window)?;
+        let text = self.texts.get(&page)?.clone();
+        let block = geometry.blocks.iter().filter(|b| b.lines.len() >= 6).max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))?;
+        let lines = &geometry.lines[block.lines.clone()];
+        let first = *lines[0].items.first()?;
+        let start = self.text_point_for_test(page, first, 0, window)?;
+        let (a, b) = (lines[1].rect, lines[2].rect);
+        let gap = [block.rect[0] + block.rect[2] + 4., (a[1] + a[3] + b[1]) / 2., 0.01, 0.01];
+        let to = self.unit_rect_to_window(page, gap)?.origin;
+        let items = lines.iter().flat_map(|l| l.items.iter().copied()).collect();
+        let (from, last) = (*lines[3].items.first()?, *lines[5].items.last()?);
+        Some((start, to, items, [from as u32, 0, last as u32, text.items[last].units]))
     }
 
     /// The window point of a text offset (the start of its glyph, at the
@@ -1924,3 +2115,21 @@ fn load(vault: &Path, relative: &str, first_page: usize) -> Result<Loaded, Strin
     Ok(Loaded { bytes, document, boxes, boxes_exact, stamp })
 }
 
+/// The text of `page` inside `rect` (PDF points): items whose middle is in
+/// it, a line break after each line's end.
+fn text_in_rect(page: &PageText, rect: [f64; 4]) -> String {
+    let (x0, x1) = (rect[0].min(rect[2]), rect[0].max(rect[2]));
+    let (y0, y1) = (rect[1].min(rect[3]), rect[1].max(rect[3]));
+    let mut out = String::new();
+    for item in &page.items {
+        let (x, y) = (item.transform[4] + item.width / 2., item.transform[5] + item.height / 2.);
+        if x < x0 || x > x1 || y < y0 || y > y1 {
+            continue;
+        }
+        out.push_str(&item.text);
+        if item.has_eol {
+            out.push('\n');
+        }
+    }
+    out.trim().to_owned()
+}

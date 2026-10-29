@@ -47,6 +47,8 @@ Copied from crates.io `gpui-fast` 0.1.9 (Apache-2.0, https://github.com/longbrid
 
   Each fault is logged once as `corners: FAIL …` with logical bounds (at most 32) and kept for `corner_faults()`. `capture::move_offscreen` turns it on for every hidden run. Found by the launcher popup's corners (October 22, 2026): its wrapper's shadow was clipped by the dialog's content box. With the old layout restored, the guard reports that fault; with the fix, it reports none. gpui-fast's own test suite doesn't build from this copy (missing example assets), so the geometry was checked separately.
 
+- **Eighth patch** (`src/scene.rs`, `PolychromeSprite::MULTIPLY` and `SCREEN`; `src/window.rs`, `ImageBlend` and `Window::paint_image_quad_blended`, which `paint_image_quad` now calls with `ImageBlend::Normal`; marked "Notolibra patch"): upstream blends every sprite over what's beneath. A highlighter laid over a page tints the text under it: on the PDF pane's dark pages a yellow note highlight turned white text yellow and dim, and the selection turned it blue (Macklin, October 24, 2026: "the color doesn't seem to be quite what I would expect"). The Electron app's highlights use CSS `mix-blend-mode` (multiply on light pages, screen on dark ones), and PDF Expert multiplies its selection into the page (docs/research/teardowns/pdf-expert, section 6). A transformed image quad can now be multiplied or screened into what's beneath; its alpha is how far. The shader and pipeline half is in `gpui-fast-apple` (below). `NOTOLIBRA_PDF_TEST=columns` draws both (native/README.md, PDF pane); `NOTOLIBRA_IMAGES_TEST=1` still passes its 26 checks.
+
 Remove this vendored copy when upstream fixes it (not yet reported upstream).
 
 ## gpui-fast-apple 0.1.9
@@ -56,6 +58,7 @@ Copied from crates.io `gpui-fast-apple` 0.1.9 (Apache-2.0, https://github.com/lo
 - **Vertex:** a `TRANSFORMED` polychrome sprite's corners are its parallelogram's, pushed out a pixel along the antialiased edges; the fragment gets each corner's u, v.
 - **Fragment:** the texel at (u, v) within `source`, kept half a texel inside the tile so neighbouring atlas tiles never bleed in, sampled by a nearest sampler with `NEAREST`; coverage along antialiased edges from `fwidth`, so turned images have smooth edges and the seams between an image's tiles don't show. Untransformed sprites take upstream's path.
 - `build.rs` generates the shader header from the scene types with cbindgen; `src/fast/release_gpui/src/scene.rs` is a copy of `gpui-fast/src/scene.rs` for it, and must match it.
+- **Blending** (gpui-fast's eighth patch; `src/shaders.metal` and `src/metal_renderer.rs`, marked "Notolibra patch"): a `MULTIPLY` sprite's fragment is its colour faded toward white by its alpha, drawn by a pipeline whose blend factors are zero and the source colour (beneath × colour); a `SCREEN` sprite's is its colour times its alpha, drawn with one and one minus the source colour (colour + beneath × (1 − colour)). Both keep beneath's alpha. `draw_polychrome_sprites` reads the batch's flags back from the frame's instance buffer and switches pipeline for each run of blended sprites, keeping their order; a batch without them draws as before.
 
 Remove this copy with gpui-fast's fifth patch.
 

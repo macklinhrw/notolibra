@@ -7,12 +7,10 @@
 use super::links::{self, Grouping, Scope};
 use super::render::PreviewKey;
 use super::{PdfPane, SidebarMode};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use note_model::palette::Var;
 
 /// A drag of the sidebar's edge.
 #[derive(Clone, Copy)]
@@ -60,16 +58,8 @@ impl PdfSidebar {
         }
     }
 
-    /// Clicking a highlight shows its sources, whatever the earlier search.
-    pub fn reset_for_selection(&mut self, cx: &mut Context<Self>) {
-        self.query.clear();
-        self.scope = Scope::All;
-        self.limit = 50;
-        cx.notify();
-    }
-
     fn tab(&self, id: &'static str, icon: &'static str, label: &'static str, pressed: bool, cx: &mut Context<Self>, mode: Option<SidebarMode>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let pane = self.pane.clone();
         div()
             .id(id)
@@ -79,10 +69,10 @@ impl PdfSidebar {
             .items_center()
             .justify_center()
             .rounded(px(5.))
-            .when(pressed, |this| this.bg(colors[Var::AccentSoft]))
-            .when(!pressed, |this| this.hover(|s| s.bg(colors[Var::Hover])))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx))
-            .child(crate::icons::icon(icon, crate::icons::DEFAULT, if pressed { colors[Var::Accent] } else { colors[Var::Muted] }))
+            .when(pressed, |this| this.bg(colors.accent_soft))
+            .when(!pressed, |this| this.hover(|s| s.bg(colors.hover)))
+            .tooltip(move |window, cx| ::ui::Tip::new(label).build(window, cx))
+            .child(::ui::Icon::new(icon).color(if pressed { colors.accent } else { colors.muted_foreground }))
             .on_click(move |_, _, cx| {
                 let _ = pane.update(cx, |pane, cx| match mode {
                     Some(mode) => pane.set_sidebar_mode(mode, cx),
@@ -100,7 +90,7 @@ impl PdfSidebar {
         let weak = pane.downgrade();
         list(self.thumbnails.clone(), move |index, window, cx| {
             let Some(pane) = weak.upgrade() else { return div().into_any_element() };
-            let colors = crate::appearance::colors(cx).clone();
+            let colors = *::ui::colors(cx);
             let (image, size, current, ratio) = pane.update(cx, |pane, cx| {
                 let width = (super::render::PREVIEW_WIDTH * window.scale_factor() as f64).round() as u32;
                 let key = PreviewKey { page: index as u32, rotation: pane.rotation, dark: pane.prefs.dark, width };
@@ -124,8 +114,8 @@ impl PdfSidebar {
                         .p(px(8.))
                         .min_h(px(190.))
                         .rounded(px(5.))
-                        .when(current, |this| this.bg(colors[Var::AccentSoft]).text_color(colors[Var::Accent]))
-                        .when(!current, |this| this.hover(|s| s.bg(colors[Var::Hover])))
+                        .when(current, |this| this.bg(colors.accent_soft).text_color(colors.accent))
+                        .when(!current, |this| this.hover(|s| s.bg(colors.hover)))
                         .child(match image {
                             Some(image) => img(ImageSource::Render(image)).w(px(super::render::PREVIEW_WIDTH as f32)).h(px(height)).into_any_element(),
                             None => div().w(px(super::render::PREVIEW_WIDTH as f32)).h(px(height)).into_any_element(),
@@ -134,7 +124,7 @@ impl PdfSidebar {
                         .on_click({
                             let pane = pane.downgrade();
                             move |_, _, cx| {
-                                let _ = pane.update(cx, |pane, cx| pane.go(index + 1, cx));
+                                let _ = pane.update(cx, |pane, cx| pane.jump_to_page(index + 1, cx));
                             }
                         }),
                 )
@@ -145,8 +135,8 @@ impl PdfSidebar {
     }
 
     fn render_outline(&mut self, pane: &Entity<PdfPane>, cx: &mut Context<Self>) -> AnyElement {
-        let colors = crate::appearance::colors(cx).clone();
-        let muted = colors[Var::Muted];
+        let colors = *::ui::colors(cx);
+        let muted = colors.muted_foreground;
         let (outline, collapsed) = {
             let pane = pane.read(cx);
             (pane.outline.clone(), pane.collapsed.clone())
@@ -168,8 +158,8 @@ impl PdfSidebar {
                     }
                 }
                 walk(&items, Vec::new(), 0, &collapsed, &mut rows);
-                let text = colors[Var::Text];
-                let hover = colors[Var::Hover];
+                let text = colors.foreground;
+                let hover = colors.hover;
                 v_flex()
                     .children(rows.into_iter().enumerate().map(|(row, (path, depth, item))| {
                         let open = !collapsed.contains(&path);
@@ -188,7 +178,7 @@ impl PdfSidebar {
                                     .flex_none()
                                     .pt(px(5.))
                                     .when(has_children, |this| {
-                                        this.child(crate::icons::icon(if open { "chevron-down" } else { "chevron-right" }, 10., muted)).on_click(move |_, _, cx| {
+                                        this.child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(10.)).color(muted)).on_click(move |_, _, cx| {
                                             let path = path.clone();
                                             let _ = toggle_pane.update(cx, |pane, cx| {
                                                 if !pane.collapsed.remove(&path) {
@@ -229,22 +219,22 @@ impl PdfSidebar {
     }
 
     fn render_annotations(&mut self, pane: &Entity<PdfPane>, cx: &mut Context<Self>) -> AnyElement {
-        let colors = crate::appearance::colors(cx).clone();
-        let (annotations, current, selected) = {
+        let colors = *::ui::colors(cx);
+        let (annotations, current) = {
             let pane = pane.read(cx);
-            (pane.annotations.clone(), pane.page as u32, pane.selected_highlights.clone())
+            (pane.annotations.clone(), pane.page as u32)
         };
-        let filtered = links::browse(&annotations, &self.query, self.scope, current, &selected, self.grouping);
+        let filtered = links::browse(&annotations, &self.query, self.scope, current, &[], self.grouping);
         let notes = filtered.iter().map(|a| &a.path).collect::<std::collections::HashSet<_>>().len();
         let shown: Vec<&links::Annotation> = filtered.iter().take(self.limit).copied().collect();
         let groups = links::groups(&shown, self.grouping);
-        let (muted, text, accent, border) = (colors[Var::Muted], colors[Var::Text], colors[Var::Accent], colors[Var::Border]);
+        let (muted, text, accent, border) = (colors.muted_foreground, colors.foreground, colors.accent, colors.border);
         let weak = pane.downgrade();
         let heading = v_flex()
             .px(px(14.))
             .pt(px(16.))
             .pb(px(10.))
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(text).mb(px(4.)).child(if selected.is_empty() { "Linked annotations" } else { "Highlight sources" }))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(text).mb(px(4.)).child("Linked annotations"))
             .child(div().text_size(px(12.)).text_color(muted).child(format!(
                 "{} {} in {} {}",
                 filtered.len(),
@@ -252,36 +242,21 @@ impl PdfSidebar {
                 notes,
                 if notes == 1 { "note" } else { "notes" }
             )))
-            .when(!selected.is_empty(), |this| {
-                let pane = weak.clone();
-                this.child(div().id("pdf-all-annotations").mt(px(8.)).py(px(4.)).text_size(px(12.)).text_color(accent).child("Show all annotations").on_click(move |_, _, cx| {
-                    let _ = pane.update(cx, |pane, cx| {
-                        pane.selected_highlights.clear();
-                        pane.sidebar_view.update(cx, |_, cx| cx.notify());
-                    });
-                }))
-            })
-            .when(selected.is_empty() && !annotations.is_empty(), |this| this.child(div().mt(px(8.)).text_size(px(12.)).text_color(muted).child("Click a highlight to see its source notes.")));
+            .when(!annotations.is_empty(), |this| this.child(div().mt(px(8.)).text_size(px(12.)).text_color(muted).child("Click a highlight on the page to recolour, copy or remove it.")));
         let sidebar = cx.entity();
         let select = |id: &'static str, label: &'static str, value: String, items: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)>| {
             let sidebar = sidebar.clone();
             let items = std::rc::Rc::new(items);
-            v_flex().flex_1().min_w_0().gap(px(4.)).child(div().text_size(px(12.)).text_color(muted).child(label)).child(
-                gpui_kit::component::button::Button::new(id).label(value.clone()).small().outline().dropdown_caret(true).w_full().dropdown_menu(move |mut menu, _, _| {
-                    for index in 0..items.len() {
-                        let (sidebar, items) = (sidebar.clone(), items.clone());
-                        let label = items[index].0.clone();
-                        menu = menu.item(PopupMenuItem::new(label.clone()).checked(label == value).on_click(move |_, _, cx| {
-                            sidebar.update(cx, |sidebar, cx| {
-                                (items[index].1)(sidebar);
-                                sidebar.limit = 50;
-                                cx.notify();
-                            });
-                        }));
-                    }
-                    menu
-                }),
-            )
+            let selected = items.iter().position(|(label, _)| *label == value);
+            let options: Vec<String> = items.iter().map(|(label, _)| label.clone()).collect();
+            ::ui::Field::new(label).flex_1().min_w_0().control(::ui::Select::new(id).options(options).selected(selected).xsmall().w_full().on_change(move |index: &usize, _, cx| {
+                let (index, items) = (*index, items.clone());
+                sidebar.update(cx, |sidebar, cx| {
+                    (items[index].1)(sidebar);
+                    sidebar.limit = 50;
+                    cx.notify();
+                });
+            }))
         };
         let scope_label = Scope::ALL.iter().find(|(s, _)| *s == self.scope).map_or("All references", |(_, l)| l).to_owned();
         let scopes: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)> = Scope::ALL.iter().map(|&(scope, label)| (label.to_owned(), Box::new(move |s: &mut PdfSidebar| s.scope = scope) as Box<dyn Fn(&mut PdfSidebar)>)).collect();
@@ -295,25 +270,14 @@ impl PdfSidebar {
             .pb(px(12.))
             .border_b_1()
             .border_color(border)
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .pl(px(8.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(border)
-                    .bg(colors[Var::Window])
-                    .child(crate::icons::icon("search", crate::icons::NAV, muted))
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).text_size(px(12.)))),
-            )
+            .child(::ui::TextField::new(&self.search).leading_icon("search").small().cleanable())
             .child(h_flex().gap(px(8.)).mt(px(10.)).child(select("pdf-annotation-scope", "Show", scope_label, scopes)).child(select("pdf-annotation-group", "Group by", grouping_label, groupings)));
         let results = if filtered.is_empty() {
             let empty = annotations.is_empty();
             v_flex()
                 .py(px(24.))
                 .gap(px(6.))
-                .child(crate::icons::icon("file-text", 22., muted))
+                .child(::ui::Icon::new("file-text").size_px(px(22.)).color(muted))
                 .child(div().mt(px(6.)).text_size(px(13.)).text_color(text).child(if empty { "No linked annotations yet" } else { "No matching annotations" }))
                 .child(div().text_size(px(12.)).text_color(muted).child(if empty {
                     "Copy a PDF source link into a note, or select a passage and choose Annotate in note."
@@ -355,9 +319,9 @@ impl PdfSidebar {
                                             .py(px(4.))
                                             .rounded(px(4.))
                                             .text_color(accent)
-                                            .hover(|s| s.bg(colors[Var::Hover]))
+                                            .hover(|s| s.bg(colors.hover))
                                             .child(format!("Page {}", item.location.page))
-                                            .child(crate::icons::icon("arrow-up-right", 13., accent))
+                                            .child(::ui::Icon::new("arrow-up-right").size_px(px(13.)).color(accent))
                                             .on_click(move |_, _, cx| {
                                                 let fragment = links::location_fragment(&location);
                                                 let _ = show.update(cx, |pane, cx| {
@@ -383,10 +347,10 @@ impl PdfSidebar {
                                     .rounded(px(4.))
                                     .text_size(px(12.))
                                     .text_color(accent)
-                                    .hover(|s| s.bg(colors[Var::Hover]))
-                                    .child(crate::icons::icon("file-text", 13., accent))
+                                    .hover(|s| s.bg(colors.hover))
+                                    .child(::ui::Icon::new("file-text").size_px(px(13.)).color(accent))
                                     .child("Open source note")
-                                    .child(crate::icons::icon("arrow-up-right", 13., accent))
+                                    .child(::ui::Icon::new("arrow-up-right").size_px(px(13.)).color(accent))
                                     .on_click(move |_, _, cx| {
                                         let note = note.clone();
                                         let _ = open.update(cx, |pane, cx| {
@@ -401,8 +365,9 @@ impl PdfSidebar {
             if filtered.len() > self.limit {
                 let remaining = filtered.len() - self.limit;
                 column = column.child(
-                    gpui_kit::component::button::Button::new("pdf-more-annotations")
+                    ::ui::Button::new("pdf-more-annotations")
                         .label(format!("Show more annotations ({remaining} remaining)"))
+                        .ghost()
                         .small()
                         .w_full()
                         .mt(px(12.))
@@ -424,9 +389,9 @@ impl PdfSidebar {
     }
 
     fn render_resize(&self, pane: &Entity<PdfPane>, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let active = self.resize.is_some() || self.handle_focus.is_focused(window);
-        let (soft, accent) = (colors[Var::AccentSoft], colors[Var::Accent]);
+        let (soft, accent) = (colors.accent_soft, colors.accent);
         let weak = pane.downgrade();
         let sidebar = cx.entity().downgrade();
         div()
@@ -515,7 +480,7 @@ impl PdfSidebar {
 impl Render for PdfSidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(pane) = self.pane.upgrade() else { return div().into_any_element() };
-        let colors = crate::appearance::colors(cx).clone();
+        let colors = *::ui::colors(cx);
         let mode = pane.read(cx).prefs.sidebar_mode;
         let content = match mode {
             SidebarMode::Thumbnails => div().size_full().p(px(8.)).child(self.render_thumbnails(&pane, cx)).into_any_element(),
@@ -526,15 +491,15 @@ impl Render for PdfSidebar {
             .relative()
             .size_full()
             .border_r_1()
-            .border_color(colors[Var::Border])
-            .bg(colors[Var::Sidebar])
+            .border_color(colors.border)
+            .bg(colors.surface_sunken)
             .child(
                 h_flex()
                     .flex_none()
                     .gap(px(4.))
                     .p(px(8.))
                     .border_b_1()
-                    .border_color(colors[Var::Border])
+                    .border_color(colors.border)
                     .child(self.tab("pdf-tab-thumbnails", "panels-top-left", "Page thumbnails", mode == SidebarMode::Thumbnails, cx, Some(SidebarMode::Thumbnails)))
                     .child(self.tab("pdf-tab-outline", "list", "Table of contents", mode == SidebarMode::Outline, cx, Some(SidebarMode::Outline)))
                     .child(self.tab("pdf-tab-annotations", "messages-square", "Linked annotations", mode == SidebarMode::Annotations, cx, Some(SidebarMode::Annotations)))
