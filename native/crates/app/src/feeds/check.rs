@@ -189,7 +189,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(600, cx).await;
 
     // Open from a new tab's launcher, by typing its name.
-    d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     d.frames(200, cx).await;
     d.type_text("feeds");
     d.frames(150, cx).await;
@@ -401,7 +403,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Unloading lets go of the view; showing the tab again comes back where it was.
     with(&view, cx, |p, cx| p.open_for_test("Cells", cx));
     d.frames(200, cx).await;
-    d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     d.frames(200, cx).await;
     let unloaded = d.act(cx, |ws, _, cx| ws.unload_for_test(&id, cx)).unwrap_or(false);
     d.ok("a hidden Feeds tab unloads", unloaded && !d.read(cx, |ws, _| ws.mounted_for_test(&id)), "kept");

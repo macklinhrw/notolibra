@@ -508,12 +508,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
     // Tabs: a new tab shows full-window, ⌃Tab brings the page back.
     let page_id = run.zen(cx).3;
-    mac::post_key_with(ns, 17, "t", mac::CMD);
+    // A launcher tab (⌘T opens the launcher popup, which adds no tab).
+    let _ = window.update(cx, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.open_launcher_tab(None, window, cx);
+        })
+    });
     run.frames(400, cx).await;
     let (on, _, settled, shown, _) = run.zen(cx);
     let kind = |id: &Option<String>, cx: &mut AsyncApp| id.as_ref().and_then(|id| cx.update(|cx| workspace.read(cx).pane(id).map(|p| p.kind.clone())));
     let launcher = shown.clone();
-    check.expect("⌘T's new tab shows in Zen mode", on && settled && kind(&shown, cx).as_deref() == Some("launcher"), format!("{:?}", kind(&shown, cx)));
+    check.expect("a new launcher tab shows in Zen mode", on && settled && kind(&shown, cx).as_deref() == Some("launcher"), format!("{:?}", kind(&shown, cx)));
     run.picture("new-tab");
     let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("ctrl-tab").unwrap(), cx));
     run.frames(300, cx).await;

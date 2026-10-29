@@ -321,7 +321,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let created = Instant::now();
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
-            let id = ws.open_new_tab(None, window, cx);
+            let id = ws.open_launcher_tab(None, window, cx);
             ws.new_artboard_for_test(id.as_deref(), window, cx);
         })
     });

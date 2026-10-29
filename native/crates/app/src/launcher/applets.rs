@@ -118,12 +118,17 @@ pub const APPLETS: &[Applet] = &[
     Applet { id: "import-browser", name: "Import from another browser", description: "Bookmarks, history and open tabs from Zen or Firefox", category: Category::System, icon: "import", tone: Tone::Green, action: Action::ImportBrowserData },
     Applet { id: "open-vault", name: "Open vault", description: "Switch to another folder of notes", category: Category::System, icon: "folder-open", tone: Tone::Warm, action: Action::OpenVault },
     Applet { id: "settings", name: "Settings", description: "Appearance, editing, shortcuts and vault preferences", category: Category::System, icon: "settings-2", tone: Tone::Accent, action: Action::Settings },
+    Applet { id: "design-system", name: "Design system", description: "Every interface component and token, in every state", category: Category::System, icon: "swatch-book", tone: Tone::Accent, action: Action::Tool { kind: "design-system", mode: None } },
+    Applet { id: "agent-tools", name: "Agent tools", description: "Every tool the chat's agents can call: descriptions, schemas, a runner and the latest calls", category: Category::System, icon: "wrench", tone: Tone::Green, action: Action::Tool { kind: "agent-tools", mode: None } },
 ];
 
 /// `findLauncherApplets(query, category)`: the category's applets whose
 /// name, description and category hold every word of the query, an exact
-/// name first, then names starting with it.
-pub fn find(query: &str, category: Category) -> Vec<&'static Applet> {
+/// name first, then names starting with it. Within each of those, the
+/// applets in `recent` (ids, most recently used first) come first in its
+/// order, then the rest in list order (Macklin, October 21, 2026: "sort by
+/// most recently used as its default view").
+pub fn find(query: &str, category: Category, recent: &[String]) -> Vec<&'static Applet> {
     let term = query.trim().to_lowercase();
     let words: Vec<&str> = term.split_whitespace().collect();
     let rank = |name: &str| {
@@ -144,8 +149,9 @@ pub fn find(query: &str, category: Category) -> Vec<&'static Applet> {
             words.iter().all(|word| text.contains(word))
         })
         .collect();
+    let used = |id: &str| recent.iter().position(|recent| recent == id).unwrap_or(usize::MAX);
     // A stable sort, as `Array.prototype.sort` is.
-    found.sort_by_key(|applet| rank(applet.name));
+    found.sort_by_key(|applet| (rank(applet.name), used(applet.id)));
     found
 }
 
@@ -159,21 +165,34 @@ mod tests {
 
     #[test]
     fn searches_names_descriptions_and_categories() {
-        assert_eq!(find("", Category::All).len(), APPLETS.len());
-        assert_eq!(names(find("today journal", Category::All)), ["Daily note"]);
-        assert_eq!(names(find("ORGANIZE", Category::All)), ["Photo Library", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline"]);
-        assert_eq!(names(find("nothing matches this", Category::All)), Vec::<&str>::new());
-        assert_eq!(names(find("", Category::Notes)), ["New note", "Daily note", "Drawing", "Artboard", "Recent notes"]);
+        assert_eq!(find("", Category::All, &[]).len(), APPLETS.len());
+        assert_eq!(names(find("today journal", Category::All, &[])), ["Daily note"]);
+        assert_eq!(names(find("ORGANIZE", Category::All, &[])), ["Photo Library", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline"]);
+        assert_eq!(names(find("nothing matches this", Category::All, &[])), Vec::<&str>::new());
+        assert_eq!(names(find("", Category::Notes, &[])), ["New note", "Daily note", "Drawing", "Artboard", "Recent notes"]);
         // The notes' Bookmarks first; the browser's after it.
-        assert_eq!(names(find("bookmark", Category::All)), ["Bookmarks", "Bookmarks Browser", "Web bookmarks", "Import from another browser"]);
-        assert_eq!(names(find("history", Category::All))[0], "Web History");
-        assert_eq!(names(find("recent", Category::All)), ["Recent notes", "Recent references", "Recent history"]);
-        assert_eq!(names(find("", Category::System)), ["Code", "Terminal", "Import from another browser", "Open vault", "Settings"]);
+        assert_eq!(names(find("bookmark", Category::All, &[])), ["Bookmarks", "Bookmarks Browser", "Web bookmarks", "Import from another browser"]);
+        assert_eq!(names(find("history", Category::All, &[]))[0], "Web History");
+        assert_eq!(names(find("recent", Category::All, &[])), ["Recent notes", "Recent references", "Recent history"]);
+        assert_eq!(names(find("", Category::System, &[])), ["Code", "Terminal", "Import from another browser", "Open vault", "Settings", "Design system", "Agent tools"]);
         // Exact names, then prefixes, then the rest in list order.
-        assert_eq!(names(find("settings", Category::All)), ["Settings"]);
-        assert_eq!(names(find("note", Category::All))[..2], ["New note", "Daily note"]);
-        assert_eq!(names(find("files", Category::All))[0], "Files");
-        assert_eq!(names(find("  web  ", Category::All))[0], "Web page");
-        assert_eq!(names(find("files", Category::Notes)), Vec::<&str>::new());
+        assert_eq!(names(find("settings", Category::All, &[])), ["Settings"]);
+        assert_eq!(names(find("note", Category::All, &[]))[..2], ["New note", "Daily note"]);
+        assert_eq!(names(find("files", Category::All, &[]))[0], "Files");
+        assert_eq!(names(find("  web  ", Category::All, &[]))[0], "Web page");
+        assert_eq!(names(find("files", Category::Notes, &[])), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_most_recently_used_come_first() {
+        let recent: Vec<String> = ["tasks", "daily-note", "gone-applet"].map(String::from).into();
+        let all = names(find("", Category::All, &recent));
+        assert_eq!(all[..4], ["Tasks", "Daily note", "New note", "Drawing"]);
+        assert_eq!(all.len(), APPLETS.len());
+        assert_eq!(names(find("", Category::Notes, &recent)), ["Daily note", "New note", "Drawing", "Artboard", "Recent notes"]);
+        // Exact names and prefixes still lead a search.
+        assert_eq!(names(find("note", Category::All, &recent))[..3], ["Daily note", "New note", "Drawing"]);
+        assert_eq!(names(find("ta", Category::All, &recent))[0], "Tasks");
+        assert_eq!(names(find("settings", Category::All, &recent)), ["Settings"]);
     }
 }

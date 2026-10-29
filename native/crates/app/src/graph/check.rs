@@ -384,7 +384,7 @@ async fn launch(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let (graph, kind_after, _) = run.active(cx);
     let title = run.read(cx, |ws, _| ws.title(&graph).title.to_string());
-    check.ok("the Vault graph applet takes its launcher's tab", kind == "launcher" && kind_after == "graph" && graph == launcher && title == "Vault graph", format!("{kind} → {kind_after}, {title}"));
+    check.ok("the Vault graph applet opens from the launcher popup as a new tab", kind == "note" && kind_after == "graph" && graph != launcher && title == "Vault graph", format!("{kind} → {kind_after}, {title}"));
 }
 
 async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {

@@ -239,8 +239,20 @@ impl Driver {
         }
     }
 
+    /// The totals, with the corner guard's faults as one more check
+    /// (`capture::move_offscreen`; docs/design-system.md, Corners and shadows).
     pub fn summary(&self) {
-        log::info!("{}: {} passed, {} failed {:?}", self.tag, self.passed, self.failed.len(), self.failed);
+        let (mut passed, mut failed) = (self.passed, self.failed.clone());
+        let name = "no fill past a rounded corner and no cut shadow (corner guard)";
+        let faults = corner_faults();
+        if faults.is_empty() {
+            passed += 1;
+            log::info!("{}: PASS {name}", self.tag);
+        } else {
+            log::error!("{}: FAIL {name}: {}", self.tag, faults.join(" | "));
+            failed.push(name.to_owned());
+        }
+        log::info!("{}: {} passed, {} failed {:?}", self.tag, passed, failed.len(), failed);
     }
 }
 
@@ -346,7 +358,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
 /// The start page from a new tab's launcher; a file from its template.
 async fn start_page(run: &mut Run, cx: &mut AsyncApp) {
-    run.d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    run.d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     run.d.frames(200, cx).await;
     run.d.type_text("code");
     run.d.frames(100, cx).await;
@@ -831,7 +845,9 @@ async fn shots(run: &mut Run, cx: &mut AsyncApp) {
     run.d.key(53, "\u{1b}", 0);
     // The start page, maximized.
     maximized(run, false, cx);
-    run.d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    run.d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     run.d.frames(200, cx).await;
     run.d.type_text("code");
     run.d.key(36, "\r", 0);

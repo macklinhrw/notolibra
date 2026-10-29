@@ -54,6 +54,9 @@ pub fn scratch_vault() -> PathBuf {
 }
 
 /// Every file in the vault, for "nothing was written" checks.
+/// The launcher popup, for `launcher_read` and `launcher_act`.
+const POPUP: &str = "popup";
+
 fn files(vault: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![vault.to_path_buf()];
@@ -169,7 +172,7 @@ impl Run {
         let id = id.to_owned();
         self.window
             .update(cx, |_, window, cx| {
-                let launcher = workspace.read(cx).launcher(&id)?;
+                let launcher = if id == POPUP { super::super::launcher_popup::current(cx)? } else { workspace.read(cx).launcher(&id)? };
                 Some(f(launcher.read(cx), window, cx))
             })
             .ok()
@@ -180,18 +183,40 @@ impl Run {
         let workspace = self.workspace.clone();
         let id = id.to_owned();
         let _ = self.window.update(cx, |_, window, cx| {
-            if let Some(launcher) = workspace.read(cx).launcher(&id) {
+            let launcher = if id == POPUP { super::super::launcher_popup::current(cx) } else { workspace.read(cx).launcher(&id) };
+            if let Some(launcher) = launcher {
                 launcher.update(cx, |launcher, cx| f(launcher, window, cx));
             }
         });
     }
 
-    /// ⌘T: opens a launcher, and how long until its frame was drawn.
-    fn new_tab(&self, cx: &mut AsyncApp) -> (String, Duration) {
+    /// ⌘T: opens the launcher popup ([`POPUP`] names it), and how long
+    /// until its frame was drawn.
+    fn new_tab(&self, _: &mut AsyncApp) -> (String, Duration) {
         let started = Instant::now();
         self.key(17, "t", mac::CMD);
         let took = started.elapsed();
-        (self.active(cx).0, took)
+        (POPUP.to_owned(), took)
+    }
+
+    /// Whether the launcher popup is open.
+    fn popup_open(&self, cx: &mut AsyncApp) -> bool {
+        let dialog = self.window.update(cx, |_, window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
+        dialog && cx.update(|cx| super::super::launcher_popup::current(cx).is_some())
+    }
+
+    fn close_popup(&self, cx: &mut AsyncApp) {
+        let _ = self.window.update(cx, |_, window, cx| gpui_kit::component::WindowExt::close_dialog(window, cx));
+    }
+
+    /// A launcher tab in the active group (what fills an emptied group).
+    fn launcher_tab(&self, cx: &mut AsyncApp) -> String {
+        let workspace = self.workspace.clone();
+        self.window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_launcher_tab(None, window, cx))).ok().flatten().unwrap_or_default()
+    }
+
+    fn group_of(&self, cx: &mut AsyncApp, pane: &str) -> Option<String> {
+        self.read(cx, |ws, _| ws.layout.group_of(pane).map(|g| g.id.clone()))
     }
 
     /// Waits until the active pane is a note (a creation finished).
@@ -252,22 +277,28 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(100, cx).await;
     let before = files(&vault);
     let group_before = run.read(cx, |ws, _| ws.active_group());
+    let _ = cx.update(launcher::recent::clear_for_test);
     launcher::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    let panes_before = run.read(cx, |ws, _| ws.layout.panels.len());
     let (tab, opened) = run.new_tab(cx);
     let renders = launcher::perf::RENDERS.lock().unwrap().len();
-    let kind = run.read(cx, |ws, _| ws.pane(&tab).map(|p| p.kind.clone()));
-    check.ok("⌘T opens a launcher in the active group", kind.as_deref() == Some("launcher") && run.read(cx, |ws, _| ws.active_group()) == group_before, format!("{kind:?}"));
+    let open = run.popup_open(cx);
+    let panes = run.read(cx, |ws, _| ws.layout.panels.len());
+    check.ok("⌘T opens the launcher popup and adds no tab", open && panes == panes_before && run.read(cx, |ws, _| ws.active_group()) == group_before, format!("open {open}, {panes_before} → {panes} panes"));
     check.ok("the launcher draws in the frame that opens it", renders >= 1 && opened < Duration::from_millis(50), format!("{renders} renders, {:.1} ms", opened.as_secs_f64() * 1000.));
     log::info!("launcher: ⌘T to drawn frame {:.2} ms", opened.as_secs_f64() * 1000.);
     check.ok("a new tab creates no file", files(&vault) == before, format!("{:?}", files(&vault)));
     let focused = run.launcher_read(cx, &tab, |l, w, cx| l.focused(w, cx)).flatten();
     check.ok("the search field takes focus", focused.as_deref() == Some("search"), format!("{focused:?}"));
-    let title = run.read(cx, |ws, _| ws.title(&tab).title.to_string());
-    check.ok("its tab is titled New tab", title == "New tab", &title);
+    let note_still = run.read(cx, |ws, _| ws.active_pane()) == Some(note.clone());
+    check.ok("the tab underneath stays active", note_still, "changed");
     run.frames(300, cx).await;
     run.shot("launcher");
     let all = run.launcher_read(cx, &tab, |l, _, cx| l.shown(cx)).unwrap_or_default();
-    check.ok("it lists the native applets", all == ["New note", "Daily note", "Drawing", "Artboard", "Photo Library", "Recent notes", "Search", "Web page", "Web History", "Web bookmarks", "Feeds", "Ebook reader", "Vault graph", "References", "Recent references", "Piano", "Bookmarks", "Recent history", "Tasks", "Schedule", "Pomodoro", "Timer", "Files", "Calendar", "Outline", "Code", "Terminal", "Import from another browser", "Open vault", "Settings"], format!("{all:?}"));
+    let mut listed: Vec<&str> = launcher::applets::APPLETS.iter().map(|applet| applet.name).collect();
+    listed.sort_by_key(|name| name.to_lowercase());
+    let recents = run.launcher_read(cx, &tab, |l, _, cx| l.recent_row(cx)).unwrap_or_default();
+    check.ok("it lists every applet by name, with no recents row before any is used", all == listed && recents.is_empty(), format!("{all:?}, recents {recents:?}"));
 
     // Search, Escape, the empty state and categories.
     let started = Instant::now();
@@ -292,32 +323,46 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.launcher_act(cx, &tab, |l, _, cx| l.set_category(launcher::applets::Category::Notes, cx));
     run.frames(100, cx).await;
     let shown = run.launcher_read(cx, &tab, |l, _, cx| l.shown(cx)).unwrap_or_default();
-    check.ok("the Notes category filters", shown == ["New note", "Daily note", "Drawing", "Artboard", "Recent notes"], format!("{shown:?}"));
+    check.ok("the Notes category filters", shown == ["Artboard", "Daily note", "Drawing", "New note", "Recent notes"], format!("{shown:?}"));
     run.shot("notes");
     run.launcher_act(cx, &tab, |l, _, cx| l.set_category(launcher::applets::Category::All, cx));
 
-    // Arrow keys over the laid-out grid.
+    // rofi's keys: typing stays in the field, the arrows move the chosen
+    // tile, Tab changes the category.
     run.launcher_act(cx, &tab, |l, window, cx| l.focus_search(window, cx));
     run.frames(50, cx).await;
-    let focus = |run: &Run, cx: &mut AsyncApp| run.launcher_read(cx, &tab, |l, w, cx| l.focused(w, cx)).flatten().unwrap_or_default();
-    run.key(125, "\u{F701}", 0);
-    let first = focus(&run, cx);
+    let chosen = |run: &Run, cx: &mut AsyncApp| run.launcher_read(cx, &tab, |l, _, cx| l.selected_name(cx)).flatten().unwrap_or_default();
+    let first = chosen(&run, cx);
     run.key(124, "\u{F703}", 0);
-    let second = focus(&run, cx);
+    let right = chosen(&run, cx);
+    run.key(125, "\u{F701}", 0);
+    let down = chosen(&run, cx);
     run.frames(100, cx).await;
     run.shot("focus");
-    run.key(119, "\u{F72B}", 0);
-    let last = focus(&run, cx);
-    run.key(115, "\u{F729}", 0);
-    let home = focus(&run, cx);
     run.key(126, "\u{F700}", 0);
-    let up = focus(&run, cx);
-    check.ok("Down enters the grid at the first applet", first == "New note", &first);
-    check.ok("Right moves to the next applet", second == "Daily note", &second);
-    check.ok("End and Home go to the ends", last == "Settings" && home == "New note", format!("{last} {home}"));
-    check.ok("Up from the first row returns to search", up == "search", &up);
-    let columns = run.launcher_read(cx, &tab, |l, _, _| l.columns()).unwrap_or_default();
-    log::info!("launcher: {columns} columns at 1100×900");
+    let up = chosen(&run, cx);
+    run.key(123, "\u{F702}", 0);
+    run.key(123, "\u{F702}", 0);
+    let left = chosen(&run, cx);
+    let focused = run.launcher_read(cx, &tab, |l, w, cx| l.focused(w, cx)).flatten();
+    let columns = (3..=7).find(|c| down == listed.get(1 + c).copied().unwrap_or_default()).unwrap_or(0);
+    check.ok("the first applet is chosen", first == listed[0], &first);
+    check.ok("Right chooses the next applet", right == listed[1], &right);
+    check.ok("Down chooses the one below, Up comes back", columns > 0 && up == listed[1], format!("{down}, {up}"));
+    check.ok("Left stops at the first, and the field keeps the keys", left == listed[0] && focused.as_deref() == Some("search"), format!("{left}, {focused:?}"));
+    run.key(48, "\t", 0);
+    let category = run.launcher_read(cx, &tab, |l, _, _| l.category());
+    run.key(48, "\t", mac::SHIFT);
+    let back = run.launcher_read(cx, &tab, |l, _, _| l.category());
+    check.ok("Tab and Shift-Tab change the category", category == Some(launcher::applets::Category::Notes) && back == Some(launcher::applets::Category::All), format!("{category:?} {back:?}"));
+    // Escape with nothing typed closes the popup and opens nothing.
+    let panes_before = run.read(cx, |ws, _| ws.layout.panels.len());
+    run.key(53, "\u{1b}", 0);
+    run.frames(100, cx).await;
+    let closed = !run.popup_open(cx);
+    check.ok("Escape with nothing typed closes the popup", closed && run.read(cx, |ws, _| ws.layout.panels.len()) == panes_before, format!("closed {closed}"));
+    let (tab, _) = run.new_tab(cx);
+    run.frames(100, cx).await;
 
     // Themes.
     for theme in note_model::palette::ThemeId::ALL {
@@ -334,8 +379,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.key(36, "\r", 0);
     let created = run.until_note(cx).await;
     let (pane, kind) = run.active(cx);
-    check.ok("Enter launches New note in the launcher's tab", created && pane == tab && kind == "note", format!("{pane} {kind}"));
-    let state = run.note_state(cx, &tab);
+    let closed = !run.popup_open(cx);
+    check.ok("Enter launches New note as a new tab in the group, closing the popup", created && closed && kind == "note" && pane != note && run.group_of(cx, &pane) == group_before, format!("{pane} {kind}, closed {closed}"));
+    let state = run.note_state(cx, &pane);
     let file = state.as_ref().map(|s| s.0.clone()).unwrap_or_default();
     let name_ok = file.strip_prefix("Inbox/Zettels/").and_then(|n| n.strip_suffix(".md")).is_some_and(|n| n.len() == 12 && n.bytes().all(|b| b.is_ascii_digit()));
     check.ok("the unique note is named by the format in the unique folder", name_ok, &file);
@@ -357,7 +403,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     if let Some((written, shown)) = timing {
         log::info!("launcher: unique note written in {:.1} ms, editable in {:.1} ms", written.as_secs_f64() * 1000., shown.as_secs_f64() * 1000.);
     }
-    let kept = run.read(cx, |ws, _| ws.pane(&tab).is_some_and(|p| !p.is_preview()));
+    let kept = run.read(cx, |ws, _| ws.pane(&pane).is_some_and(|p| !p.is_preview()));
     check.ok("the new note's tab is kept", kept, "a preview");
 
     // Daily note, then again: the same file, untouched.
@@ -368,7 +414,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let text = std::fs::read_to_string(vault.join(&daily)).unwrap_or_default();
     let day_heading = format!("# {}", chrono::Local::now().format("%A, %B %-d"));
     check.ok("Daily note creates today's note from its template", created && text.starts_with(&day_heading) && text.contains("## Journal"), &text);
-    check.ok("the daily note took the launcher's tab", run.active(cx).0 == tab, run.active(cx).0);
+    let daily_pane = run.active(cx).0;
+    check.ok("the daily note opens as a tab in the group", run.group_of(cx, &daily_pane) == group_before && !run.popup_open(cx), &daily_pane);
     std::fs::write(vault.join(&daily), "My real entry\n").unwrap();
     run.frames(1700, cx).await;
     let (again, _) = run.new_tab(cx);
@@ -376,6 +423,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.until_note(cx).await;
     let journal = std::fs::read_dir(vault.join("Journal")).map(|d| d.count()).unwrap_or(0);
     check.ok("the second Daily note reopens it unchanged", journal == 1 && std::fs::read_to_string(vault.join(&daily)).unwrap_or_default() == "My real entry\n", format!("{journal} files"));
+
+    // The most recently used applets come first, and the order is saved.
+    let (recent_tab, _) = run.new_tab(cx);
+    let recents = run.launcher_read(cx, &recent_tab, |l, _, cx| l.recent_row(cx)).unwrap_or_default();
+    let chosen = run.launcher_read(cx, &recent_tab, |l, _, cx| l.selected_name(cx)).flatten();
+    check.ok("the popup's first row is the most recently used, and the last is chosen", recents == ["Daily note", "New note"] && chosen == Some("Daily note"), format!("{recents:?}, {chosen:?}"));
+    run.frames(200, cx).await;
+    let saved = crate::vaults::support_dir().map(crate::launcher::recent::read_in).unwrap_or_default();
+    check.ok("the order is saved in the support folder", saved == ["daily-note", "new-note"], format!("{saved:?}"));
+    run.shot("recent");
+    run.close_popup(cx);
+    run.frames(100, cx).await;
 
     // ⌘N from a note: a new kept tab in the note's group.
     let (from, _) = run.active(cx);
@@ -452,22 +511,90 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         check.ok("Insert template closed", launcher::creation_dialog::current().is_none(), "still open");
     }
 
-    // Files and a web page in place of launchers.
+    // Files and a web page from the popup: new tabs in the group.
+    let panes_before = run.read(cx, |ws, _| ws.layout.panels.len());
+    let group = run.read(cx, |ws, _| ws.active_group());
     let (tab, _) = run.new_tab(cx);
     run.launcher_act(cx, &tab, |l, _, cx| l.launch_named("Files", cx));
     run.frames(200, cx).await;
+    let (files_pane, kind) = run.active(cx);
+    let panes = run.read(cx, |ws, _| ws.layout.panels.len());
+    check.ok(
+        "Files opens as a new tab in the group, closing the popup",
+        kind == "files" && panes == panes_before + 1 && run.group_of(cx, &files_pane) == group && !run.popup_open(cx),
+        format!("{kind}, {panes_before} → {panes} panes"),
+    );
+    run.act(cx, |ws, window, cx| ws.close(&files_pane, window, cx));
+    run.frames(100, cx).await;
+    // Terminal, with a terminal already open: another terminal, a new tab in
+    // the group (Macklin, October 21, 2026: "it doesn't create another
+    // terminal window it just focuses the existing").
+    // SAFETY: set before this run's terminals spawn; nothing reads it concurrently.
+    unsafe { std::env::set_var("NOTOLIBRA_TERMINAL_SHELL", "/bin/sh") };
+    let terminals = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| ws.layout.panels.iter().filter(|(_, p)| p.kind == "terminal").map(|(id, _)| id.clone()).collect::<Vec<_>>());
+    let mut opened = Vec::new();
+    for _ in 0..2 {
+        let (tab, _) = run.new_tab(cx);
+        run.launcher_act(cx, &tab, |l, _, cx| l.launch_named("Terminal", cx));
+        run.frames(300, cx).await;
+        opened.push(run.active(cx));
+    }
+    let all = terminals(&run, cx);
+    let groups: Vec<Option<String>> = opened.iter().map(|(id, _)| run.group_of(cx, id)).collect();
+    check.ok(
+        "Terminal from the popup opens another terminal, as a new tab in the group",
+        all.len() == 2 && opened[0].0 != opened[1].0 && opened.iter().all(|(_, kind)| kind == "terminal") && groups[0] == group && groups[1] == group,
+        format!("{} terminals, opened {opened:?} in {groups:?}", all.len()),
+    );
+    for id in all {
+        run.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+    }
+    run.frames(100, cx).await;
+    // In a launcher tab (an emptied group's), Files takes the launcher's tab.
+    let tab = run.launcher_tab(cx);
+    run.frames(100, cx).await;
+    run.launcher_act(cx, &tab, |l, _, cx| l.launch_named("Files", cx));
+    run.frames(200, cx).await;
     let kind = run.read(cx, |ws, _| ws.pane(&tab).map(|p| p.kind.clone()));
-    check.ok("Files replaces the launcher in its tab", kind.as_deref() == Some("files"), format!("{kind:?}"));
+    check.ok("in a launcher tab, Files replaces the launcher", kind.as_deref() == Some("files"), format!("{kind:?}"));
+    run.act(cx, |ws, window, cx| ws.close(&tab, window, cx));
+    run.frames(100, cx).await;
+    // Web page opens the address bar; the page chosen is a new tab.
+    let panes_before = run.read(cx, |ws, _| ws.layout.panels.len());
+    let group = run.read(cx, |ws, _| ws.active_group());
     let (tab, _) = run.new_tab(cx);
     run.launcher_act(cx, &tab, |l, _, cx| l.launch_named("Web page", cx));
     run.frames(200, cx).await;
-    let kind = run.read(cx, |ws, _| ws.pane(&tab).map(|p| p.kind.clone()));
-    check.ok("Web page replaces the launcher in its tab", kind.as_deref() == Some("browser"), format!("{kind:?}"));
-    run.act(cx, |ws, window, cx| ws.close(&tab, window, cx));
+    let bar = super::super::address_bar::current();
+    let dialog = run.window.update(cx, |_, window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
+    let panes = run.read(cx, |ws, _| ws.layout.panels.len());
+    check.ok("Web page opens the address bar in the popup's place, no tab yet", bar.is_some() && dialog && !run.popup_open(cx) && panes == panes_before, format!("bar {}, dialog {dialog}, {panes_before} → {panes}", bar.is_some()));
+    let focused = bar.as_ref().and_then(|bar| run.window.update(cx, |_, window, cx| bar.read(cx).focused_for_test(window, cx)).ok()).unwrap_or(false);
+    check.ok("the bar's field has the keys", focused, "not focused");
+    run.shot("web-page-bar");
+    if let Some(bar) = &bar {
+        let _ = run.window.update(cx, |_, window, cx| bar.update(cx, |bar, cx| bar.type_for_test("example.invalid/from-applets", window, cx)));
+        run.frames(200, cx).await;
+        let _ = run.window.update(cx, |_, window, cx| bar.update(cx, |bar, cx| bar.enter_for_test(window, cx)));
+    }
+    run.frames(200, cx).await;
+    let page = run.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/from-applets"));
+    let panes = run.read(cx, |ws, _| ws.layout.panels.len());
+    let page_group = match &page {
+        Some(page) => run.group_of(cx, page),
+        None => None,
+    };
+    check.ok("the address entered opens as a new tab in the group", page.is_some() && page_group == group && panes == panes_before + 1, format!("{page:?} in {page_group:?}, {panes_before} → {panes} panes"));
+    if let Some(page) = page {
+        run.act(cx, |ws, window, cx| ws.close(&page, window, cx));
+    }
     run.frames(200, cx).await;
 
-    // Narrow: a smaller window, then a split.
-    let (tab, _) = run.new_tab(cx);
+    // Narrow: a smaller window, then a split, with a launcher tab.
+    let tab = run.launcher_tab(cx);
+    run.frames(200, cx).await;
+    let wide_columns = run.launcher_read(cx, &tab, |l, _, _| l.columns()).unwrap_or_default();
+    log::info!("launcher: {wide_columns} columns at 1100×900");
     // Electron's 1000×740 leaves its documents 416 points.
     mac::set_content_size(run.ns(), 700., 740.);
     run.frames(400, cx).await;
@@ -481,7 +608,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.shot("split");
     let split = run.active(cx).0;
     let split_columns = run.launcher_read(cx, &split, |l, _, _| l.columns()).unwrap_or_default();
-    check.ok("a narrow pane gets fewer columns", split_columns > 0 && split_columns < columns.max(2), format!("{split_columns} vs {columns}"));
+    check.ok("a narrow pane gets fewer columns", split_columns > 0 && split_columns < wide_columns, format!("{split_columns} vs {wide_columns} at full width"));
 
     // Settings → Notes & templates: a saved folder is where ⌘N creates.
     let _ = run.window.update(cx, |_, window, cx| crate::settings_dialog::open_in(window, cx));
@@ -556,8 +683,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let count = files(&vault).len();
     run.launcher_act(cx, &tab, |l, _, cx| l.launch_named("Daily note", cx));
     run.frames(300, cx).await;
-    check.ok("disabled daily notes leave the launcher and create nothing", run.active(cx).1 == "launcher" && files(&vault).len() == count, run.active(cx).1);
+    let open = run.popup_open(cx);
+    check.ok("disabled daily notes leave the launcher and create nothing", open && files(&vault).len() == count, format!("open {open}"));
     run.shot("daily-disabled");
+    run.close_popup(cx);
 
     // Timings.
     let renders: Vec<Duration> = launcher::perf::RENDERS.lock().unwrap().clone();
@@ -566,6 +695,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
         log::info!("launcher: {} renders, p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms", ms.len(), ms[ms.len() / 2], ms[ms.len() * 95 / 100], ms[ms.len() - 1]);
     }
+    let faults = corner_faults();
+    check.ok("no fill past a rounded corner and no cut shadow (corner guard)", faults.is_empty(), faults.join(" | "));
     log::info!("launcher: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
     let _ = std::fs::remove_dir_all(scratch_dir());
 }

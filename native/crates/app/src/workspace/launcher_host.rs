@@ -4,10 +4,13 @@
 //! `create`, `startNew` and shortcuts do (src/workspace/docking.ts,
 //! src/App.tsx).
 //!
-//! - A new tab is a `launcher` pane; it creates no files.
-//! - Choosing a tool replaces the launcher in its own tab and group (same
-//!   pane id), even when that tool is open elsewhere. Settings and Open
-//!   vault leave it.
+//! - A new tab is the launcher popup (`launcher_popup`); choosing an
+//!   applet there opens it as a new tab in the group the popup came from,
+//!   even when it is open elsewhere (`launch_into`). Neither creates files.
+//! - A `launcher` pane is left where a group needs something to show (a
+//!   group a file operation emptied, a new workspace, restored layouts);
+//!   choosing a tool there replaces the launcher in its own tab and group
+//!   (same pane id). Settings and Open vault leave it.
 //! - New note (⌘N, the launcher) makes a unique note at once, or opens the
 //!   creation dialog when `newNoteMode` is `named`; ⇧⌘N opens the dialog;
 //!   Daily note (⇧⌘D, the launcher) opens or creates today's.
@@ -73,6 +76,7 @@ impl PaneWorkspace {
         let pane_id = id.to_owned();
         let subscription = cx.subscribe_in(&launcher, window, move |this, _, event: &LauncherEvent, window, cx| match event {
             LauncherEvent::Launch(action) => this.launch(&pane_id, *action, window, cx),
+            LauncherEvent::Dismiss => {}
         });
         (PaneContent::Launcher(launcher), vec![subscription])
     }
@@ -85,22 +89,78 @@ impl PaneWorkspace {
         }
     }
 
-    /// `openNewTab`: a launcher in a group (the header's +, ⌘T, Workspace
-    /// views → New tab), focused on its search field.
-    pub fn open_new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    /// `openNewTab` (the header's +, ⌘T, Workspace views → New tab): the
+    /// launcher popup, or the address bar as chosen in Settings → Web pages
+    /// or from the +'s menu. The tab opens once something is chosen.
+    pub fn open_new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let group = group.map(str::to_owned).or_else(|| self.active_group());
+        let workspace = cx.entity().downgrade();
+        if crate::browsing::settings::new_tab_opens_page() {
+            super::address_bar::open(workspace, group, window, cx);
+        } else {
+            let started = Instant::now();
+            super::launcher_popup::open(workspace, group, window, cx);
+            log::info!("launcher: popup opened in {:.2} ms", started.elapsed().as_secs_f64() * 1000.);
+        }
+    }
+
+    /// A launcher tab in a group, focused on its search field: what fills a
+    /// group that needs something to show.
+    pub fn open_launcher_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
         let started = Instant::now();
         let group = group.map(str::to_owned).or_else(|| self.active_group());
-        // Or the address bar, as chosen in Settings → Web pages or from the
-        // +'s menu: the tab opens once an address is chosen (`address_bar`).
-        if crate::browsing::settings::new_tab_opens_page() {
-            let workspace = cx.entity().downgrade();
-            super::address_bar::open(workspace, group, window, cx);
-            return None;
-        }
         let id = self.add(PaneDescriptor::new("launcher"), group.as_deref(), None, false, window, cx);
         self.focus_pane(&id, window, cx);
         log::info!("launcher: new tab in {:.2} ms", started.elapsed().as_secs_f64() * 1000.);
         Some(id)
+    }
+
+    /// An applet chosen in the launcher popup: a new tab in `group` (or the
+    /// active group), as a launcher tab there would have become.
+    pub(super) fn launch_into(&mut self, group: Option<&str>, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let group = group.filter(|g| self.layout.group(g).is_some()).map(str::to_owned).or_else(|| self.active_group());
+        let new_tab = |this: &mut Self, pane: PaneDescriptor, window: &mut Window, cx: &mut Context<Self>| {
+            if let Some(group) = &group {
+                this.show_group(group, cx);
+            }
+            let id = this.add(pane, group.as_deref(), None, false, window, cx);
+            this.focus_pane(&id, window, cx);
+        };
+        // What opens beside the active pane opens in the popup's group.
+        if let Some(active) = group.as_ref().and_then(|g| self.layout.group(g)).and_then(|g| g.active_view.clone())
+            && self.active_pane().as_deref() != Some(active.as_str())
+        {
+            self.activate(&active, true, window, cx);
+        }
+        match action {
+            Action::Files => new_tab(self, PaneDescriptor::new("files"), window, cx),
+            Action::Books => new_tab(self, PaneDescriptor::new("ebooks"), window, cx),
+            Action::Tool { kind, mode } => {
+                let mut pane = PaneDescriptor::new(kind);
+                pane.state = mode.map(|mode| crate::tools::patch("mode", serde_json::Value::String(mode.into()))).unwrap_or_default();
+                new_tab(self, pane, window, cx);
+            }
+            Action::WebPage => super::address_bar::open(cx.entity().downgrade(), group, window, cx),
+            Action::NewNote => self.new_note(None, window, cx),
+            Action::DailyNote => self.daily_note(None, window, cx),
+            Action::Settings => crate::settings_dialog::open(cx),
+            Action::ImportBrowserData => crate::browsing::import_dialog::open(cx.entity().downgrade(), window, cx),
+            Action::OpenVault => self.choose_vault(window, cx),
+            Action::Drawing => self.new_drawing(None, window, cx),
+            Action::Artboard => self.new_artboard(None, window, cx),
+            Action::Library => self.open_library(None, window, cx),
+            Action::Code => {
+                self.open_code_start(None, window, cx);
+            }
+            // Another terminal each time, as a tab in the group (Macklin,
+            // October 21, 2026: it "just focuses the existing").
+            Action::Terminal => {
+                let mut pane = PaneDescriptor::new("terminal");
+                pane.state = self.terminal_state();
+                new_tab(self, pane, window, cx);
+                self.persist();
+            }
+        }
     }
 
     fn launch(&mut self, from: &str, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,10 +168,8 @@ impl PaneWorkspace {
             Action::NewNote => self.new_note(Some(from), window, cx),
             Action::DailyNote => self.daily_note(Some(from), window, cx),
             Action::Files => self.replace_pane(from, PaneDescriptor::new("files"), window, cx),
-            Action::WebPage => {
-                let url = self.home_url();
-                self.replace_pane(from, PaneDescriptor::browser(&url), window, cx);
-            }
+            // The address bar; the page chosen takes the launcher's tab.
+            Action::WebPage => super::address_bar::open_in_place(cx.entity().downgrade(), from.to_owned(), window, cx),
             // Deferred inside: the click is still updating this window.
             Action::Settings => crate::settings_dialog::open(cx),
             Action::ImportBrowserData => crate::browsing::import_dialog::open(cx.entity().downgrade(), window, cx),

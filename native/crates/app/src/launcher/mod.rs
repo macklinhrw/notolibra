@@ -3,12 +3,19 @@
 //! `panes.css` draw it (docs/product-design.md, "New-tab launcher" 0.2.88,
 //! "Applications launcher" 0.2.158 and "Applet terminology").
 //!
-//! - **Look:** an "Applets" heading with a search field, wrapping category
-//!   buttons between two rules, and a grid of 72px rounded icon tiles tinted
-//!   from the theme (`--accent`, `--green`, `--warning` at 16% over
-//!   `--pane`, 42% over `--border` for the edge) with labels below and the
-//!   description as a tooltip. At 580px or narrower (`@container`) the
-//!   paddings, the 58px tiles and the 98px columns of the narrow rule apply.
+//! - **Look** (Launchpad's, chosen October 21, 2026 from mockups of rofi
+//!   layouts; newmanls' `launchpad.rasi`, behaviour only): a backdrop washed
+//!   with the accent at the top and the warning colour at the foot, a 260px
+//!   search pill centred at the top, the categories as chips under it, and
+//!   a grid of at most six columns of 56px rounded icons tinted from the
+//!   theme (`--accent`, `--green`, `--warning` at 16% over `--pane`, 42%
+//!   over `--border` for the edge, the glyph in the tone) with soft shadows,
+//!   names below and the description as a tooltip. At 580px or narrower
+//!   the 48px icons and 86px columns apply. Until then it had an "Applets"
+//!   heading, categories between two rules and 72px tiles.
+//! - **Order:** the most recently launched applets first, then the rest in
+//!   list order ([`recent`]); a search puts exact names, then names starting
+//!   with it, first.
 //! - **Search** filters names, descriptions and categories in memory
 //!   ([`applets::find`]); nothing reads the vault, so the pane draws in its
 //!   first frame.
@@ -31,24 +38,29 @@ pub mod applets;
 pub mod creation_dialog;
 pub mod creation_settings;
 pub mod path_picker;
+mod popup_view;
+pub use popup_view::POPUP_CORNER;
+pub mod recent;
 
-use crate::{appearance, icons};
+use crate::appearance;
 use applets::{Action, Applet, Category, Tone};
-use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, IndentInline, Input, InputEvent, InputState, MoveDown, OutdentInline};
+use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, IndentInline, InputEvent, InputState, MoveDown, OutdentInline};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use note_model::palette::{Var, mix};
 use note_model::settings::Settings;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
+use ui::StyledExt as _;
 
 actions!(launcher, [GridLeft, GridRight, GridUp, GridDown, GridHome, GridEnd, Activate, NextControl, PreviousControl]);
 
-const UI_FONT: &str = ".SystemUIFont";
 /// `@container (max-width: 580px)`.
 const NARROW: f32 = 580.;
+/// The grid's widest: six of Launchpad's columns.
+const MAX_WIDTH: f32 = 780.;
+const SEARCH_WIDTH: f32 = 260.;
 
 /// The note-creation settings and whether a creation is under way, for the
 /// launcher, ⌘N and the creation dialog.
@@ -158,12 +170,15 @@ pub fn init(cx: &mut App) {
     ]);
     cx.observe_global::<appearance::Appearance>(refresh_settings).detach();
     creation_dialog::init(cx);
+    recent::init(cx);
     refresh_settings(cx);
 }
 
 /// What the launcher asks of its workspace.
 pub enum LauncherEvent {
     Launch(Action),
+    /// Escape with nothing typed, in the popup: close it.
+    Dismiss,
 }
 
 impl EventEmitter<LauncherEvent> for LauncherPane {}
@@ -202,6 +217,15 @@ pub struct LauncherPane {
     grid: Vec<Placed>,
     /// Focus moved by the keyboard: draw the focus ring (`:focus-visible`).
     keyboard: bool,
+    /// Shown as the new-tab popup (`workspace::launcher_popup`) rather
+    /// than in a tab: macOS's Applications panel (`popup_view`), and Escape
+    /// with nothing typed closes it.
+    popup: bool,
+    /// The popup's chosen tile, an index into [`popup_view::Shown`]'s items.
+    selected: usize,
+    /// Each popup tile's bounds and the scroll area's, at the last paint.
+    popup_bounds: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
+    popup_viewport: Rc<Cell<Bounds<Pixels>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -209,15 +233,27 @@ impl LauncherPane {
     /// `width` is the pane's width when it is created, so the first frame
     /// lays the grid out at its final column count.
     pub fn new(width: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search applets…"));
+        Self::build(width, false, window, cx)
+    }
+
+    /// The new-tab popup's launcher (`workspace::launcher_popup`).
+    pub fn popup(width: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(width, true, window, cx)
+    }
+
+    fn build(width: f32, popup: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = if popup { "Applets" } else { "Search applets…" };
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.subscribe(&query, |this: &mut Self, _, event: &InputEvent, cx| {
                 if let InputEvent::Change = event {
                     this.scroll.set_offset(point(px(0.), px(0.)));
+                    this.selected = 0;
                     cx.notify();
                 }
             }),
             cx.observe_global::<CreationState>(|_, cx| cx.notify()),
+            cx.observe_global::<recent::RecentApplets>(|_, cx| cx.notify()),
             cx.observe_global::<appearance::Appearance>(|_, cx| cx.notify()),
         ];
         LauncherPane {
@@ -232,6 +268,10 @@ impl LauncherPane {
             scroll: ScrollHandle::new(),
             grid: Vec::new(),
             keyboard: false,
+            popup,
+            selected: 0,
+            popup_bounds: Rc::new(RefCell::new(HashMap::new())),
+            popup_viewport: Rc::new(Cell::new(Bounds::default())),
             _subscriptions: subscriptions,
         }
     }
@@ -244,9 +284,14 @@ impl LauncherPane {
         self.category
     }
 
-    /// The applets shown, in order, for verification runs.
+    /// The applets shown, in order, for verification runs (in the popup,
+    /// its grid without the recents row).
     pub fn shown(&self, cx: &App) -> Vec<&'static str> {
-        applets::find(&self.query_text(cx), self.category).iter().map(|applet| applet.name).collect()
+        if self.popup {
+            let shown = self.popup_items(cx);
+            return shown.items[shown.recents..].iter().map(|applet| applet.name).collect();
+        }
+        applets::find(&self.query_text(cx), self.category, recent::ids(cx)).iter().map(|applet| applet.name).collect()
     }
 
     /// The focused tile's name, or `search`, for verification runs.
@@ -266,6 +311,8 @@ impl LauncherPane {
 
     pub fn set_category(&mut self, category: Category, cx: &mut Context<Self>) {
         self.category = category;
+        self.selected = 0;
+        self.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }
 
@@ -399,6 +446,7 @@ impl LauncherPane {
     fn launch(&mut self, applet: &'static Applet, cx: &mut Context<Self>) {
         if Self::enabled(applet, cx) {
             log::info!("launcher: {}", applet.name);
+            recent::used(applet.id, cx);
             cx.emit(LauncherEvent::Launch(applet.action));
         }
     }
@@ -445,67 +493,71 @@ impl Focusable for LauncherPane {
     }
 }
 
-/// The theme roles the launcher draws with (`panes.css`).
-struct Pal {
-    sidebar: Hsla,
-    window: Hsla,
-    border: Hsla,
-    control_border: Hsla,
-    text: Hsla,
-    muted: Hsla,
-    hover: Hsla,
-    hover_text: Hsla,
-    tool_hover: Hsla,
-    tool_hover_text: Hsla,
-    tab_active: Hsla,
-    tab_active_text: Hsla,
-    focus_ring: Hsla,
-    /// Each tone's tile fill and edge.
-    tiles: [(Hsla, Hsla); 3],
+/// The launcher's Launchpad look: washes of the text colour over the
+/// sidebar, and a tinted gradient behind everything.
+struct Look {
+    /// The backdrop's gradient: the accent's tint at the top, the
+    /// warning's at the foot, over the sidebar.
+    backdrop: (Hsla, Hsla, Hsla),
+    /// The search pill.
+    wash: Hsla,
+    wash_edge: Hsla,
+    /// A tile under the pointer or the keys.
+    tile_hover: Hsla,
+    /// The popup's panel, its chosen tile and its chosen category.
+    panel: Hsla,
+    tile_on: Hsla,
+    chip_on: Hsla,
 }
 
-impl Pal {
-    fn new(cx: &App) -> Pal {
-        let c = appearance::colors(cx);
-        let p = c.palette();
-        let color = |var| p.get(var).unwrap_or(note_model::palette::Color::TRANSPARENT);
-        let tile = |tint| (appearance::hsla(mix(color(tint), 0.16, color(Var::Pane))), appearance::hsla(mix(color(tint), 0.42, color(Var::Border))));
-        Pal {
-            sidebar: c[Var::Sidebar],
-            window: c[Var::Window],
-            border: c[Var::Border],
-            control_border: c[Var::ControlBorder],
-            text: c[Var::Text],
-            muted: c[Var::Muted],
-            hover: c[Var::Hover],
-            hover_text: c[Var::HoverText],
-            tool_hover: c[Var::ToolHover],
-            tool_hover_text: c[Var::ToolHoverText],
-            tab_active: c[Var::TabActiveSurface],
-            tab_active_text: c[Var::TabActiveText],
-            focus_ring: c[Var::TabFocusRing],
-            tiles: [tile(Var::Accent), tile(Var::Green), tile(Var::Warning)],
+impl Look {
+    fn new(c: &ui::Colors) -> Look {
+        let washed = |amount| ui::theme::mix(c.surface_sunken, c.foreground, amount);
+        Look {
+            backdrop: (ui::theme::mix(c.surface_sunken, c.accent, 0.08), c.surface_sunken, ui::theme::mix(c.surface_sunken, c.warning, 0.06)),
+            wash: washed(0.065),
+            wash_edge: washed(0.11),
+            // The floating material's (`ui::Colors::floating_*`), in the
+            // popup and the tab alike.
+            tile_hover: c.floating_hover(),
+            panel: c.floating(),
+            tile_on: c.floating_selected(),
+            chip_on: c.floating_selected(),
         }
     }
-
-    fn tile(&self, tone: Tone) -> (Hsla, Hsla) {
-        self.tiles[match tone {
-            Tone::Accent => 0,
-            Tone::Green => 1,
-            Tone::Warm => 2,
-        }]
-    }
 }
 
-/// `outline: 2px solid var(--tab-focus-ring); outline-offset: 2px` around a
-/// box with corners of `radius`.
-fn ring(color: Hsla, radius: f32) -> Div {
-    div().absolute().top(px(-4.)).bottom(px(-4.)).left(px(-4.)).right(px(-4.)).border_2().border_color(color).rounded(px(radius + 4.))
+/// An applet's icon: Launchpad's large tinted tile with a soft shadow.
+fn applet_icon(applet: &Applet, size: f32, corner: f32, glyph: f32, c: &ui::Colors) -> ui::IconTile {
+    let tint = tone(applet.tone).solid(c).0;
+    ui::IconTile::new(applet.icon)
+        .color(tint)
+        .box_size(px(size))
+        .glyph(px(glyph))
+        .rounded(px(corner))
+        .bg(ui::theme::mix(c.surface, tint, 0.16))
+        .border_1()
+        .border_color(ui::theme::mix(c.border, tint, 0.42))
+        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.32), offset: point(px(0.), px(6.)), blur_radius: px(16.), spread_radius: px(0.), inset: false }])
+}
+
+/// An applet's tile tone as `ui`'s.
+fn tone(tone: Tone) -> ui::Tone {
+    match tone {
+        Tone::Accent => ui::Tone::Accent,
+        Tone::Green => ui::Tone::Success,
+        Tone::Warm => ui::Tone::Warning,
+    }
 }
 
 impl Render for LauncherPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let started = Instant::now();
+        if self.popup {
+            let element = self.render_popup(window, cx);
+            perf::record(started);
+            return element;
+        }
         // A width measured at the last paint wins over the creation hint.
         let measured = self.measured.get();
         if measured > 0. {
@@ -513,12 +565,13 @@ impl Render for LauncherPane {
         }
         let width = self.width;
         let narrow = width <= NARROW;
-        let pal = Pal::new(cx);
+        let c = *ui::colors(cx);
+        let look = Look::new(&c);
         let query = self.query_text(cx);
-        let found = applets::find(&query, self.category);
-        let (pad_x, pad_y) = if narrow { (16., 24.) } else { (28., 36.) };
-        let available = (width.min(1120.) - 2. * pad_x).max(0.);
-        let (min_column, column_gap, row_gap) = if narrow { (98., 8., 12.) } else { (126., 14., 24.) };
+        let found = applets::find(&query, self.category, recent::ids(cx));
+        let (pad_x, pad_y) = if narrow { (14., 18.) } else { (26., 26.) };
+        let available = (width.min(MAX_WIDTH) - 2. * pad_x).max(0.);
+        let (min_column, column_gap, row_gap) = if narrow { (86., 6., 10.) } else { (104., 8., 14.) };
         let columns = (((available + column_gap) / (min_column + column_gap)).floor() as usize).max(1);
         let column_width = ((available - column_gap * (columns - 1) as f32) / columns as f32).max(0.);
         self.grid = found
@@ -534,21 +587,13 @@ impl Render for LauncherPane {
         let clear = (!query.is_empty()).then(|| {
             let handle = self.handle(&Self::control_key(Control::Clear), cx);
             let focused = keyboard && handle.is_focused(window);
-            div()
-                .id("launcher-clear")
+            ui::Button::new("launcher-clear")
+                .icon("x")
+                .quiet()
+                .small()
                 .track_focus(&handle)
-                .key_context("LauncherButton")
-                .relative()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(24.))
-                .rounded(px(6.))
-                .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                .child(icons::icon("x", icons::DEFAULT, pal.muted))
-                .when(focused, |this| this.child(ring(pal.focus_ring, 6.)))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Clear applet search").build(window, cx))
+                .force_state(focused.then_some(ui::Interaction::FocusVisible))
+                .tooltip("Clear applet search")
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.query.update(cx, |state, cx| {
                         state.set_value("", window, cx);
@@ -556,27 +601,15 @@ impl Render for LauncherPane {
                     });
                 }))
         });
+        // The search pill: a field washed into the backdrop.
+        let field = ui::TextField::new(&self.query).with_size(ui::Size::Lg).leading_icon("search").w_full().rounded(px(9.)).bg(look.wash).border_color(look.wash_edge).when_some(clear, |field, clear| field.trailing(clear));
+        let _ = search_focused;
         let search = div()
             .id("launcher-search")
             .relative()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .when(narrow, |this| this.w_full())
-            .when(!narrow, |this| this.ml_auto().w(px(280f32.min(available))))
+            .w(px(SEARCH_WIDTH.min(available)))
             .min_w_0()
-            // `padding: 10px 0` around a 14px input's normal line, and the border.
-            .h(px(43.))
-            .px(px(10.))
-            .border_1()
-            .border_color(pal.control_border)
-            .rounded(px(8.))
-            .bg(pal.window)
-            .text_color(pal.muted)
-            .child(icons::icon("search", 17., pal.muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.query).appearance(false).px_0().text_size(px(14.)).text_color(pal.text)))
-            .children(clear)
-            .when(search_focused, |this| this.child(ring(pal.focus_ring, 8.)))
+            .child(field)
             // Down enters the grid, Enter launches the first result, Escape
             // clears; Tab leaves the field rather than indenting.
             .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
@@ -594,7 +627,11 @@ impl Render for LauncherPane {
             }))
             .capture_action(cx.listener(|this, _: &InputEscape, window, cx| {
                 cx.stop_propagation();
-                this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                if this.popup && this.query_text(cx).is_empty() {
+                    cx.emit(LauncherEvent::Dismiss);
+                } else {
+                    this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                }
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                 cx.stop_propagation();
@@ -604,53 +641,34 @@ impl Render for LauncherPane {
                 cx.stop_propagation();
                 this.tab(true, window, cx);
             }));
-        let heading = div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(icons::icon("layout-grid", 28., pal.muted))
-            .child(div().text_size(px(if narrow { 24. } else { 28. })).font_weight(FontWeight::MEDIUM).text_color(pal.text).child("Applets"));
-        let header = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(if narrow { 18. } else { 20. }))
-            .pb(px(if narrow { 20. } else { 24. }))
-            .child(heading)
-            .child(search);
+        let header = div().flex().justify_center().child(search);
 
-        // The category buttons.
-        let mut categories = div().flex().flex_wrap().gap(px(8.)).border_t_1().border_b_1().border_color(pal.border).py(px(14.));
+        // The categories, as chips under the search.
+        let mut categories = div().flex().flex_wrap().justify_center().gap(px(6.)).pt(px(12.)).pb(px(4.));
         for (index, category) in Category::ALL.iter().copied().enumerate() {
             let handle = self.handle(&Self::control_key(Control::Category(index)), cx);
             let pressed = self.category == category;
             let focused = keyboard && handle.is_focused(window);
             categories = categories.child(
-                div()
-                    .id(SharedString::from(format!("launcher-category-{index}")))
+                ui::Button::new(SharedString::from(format!("launcher-category-{index}")))
+                    .label(category.label())
+                    .quiet()
+                    .small()
+                    .selected(pressed)
+                    .rounded_full()
                     .track_focus(&handle)
-                    .key_context("LauncherButton")
-                    .relative()
-                    .px(px(12.))
-                    .py(px(7.))
-                    .rounded(px(7.))
-                    .text_size(px(13.))
-                    .line_height(px(19.5))
-                    .cursor_pointer()
-                    .when(pressed, |this| this.bg(pal.tab_active).text_color(pal.tab_active_text).font_weight(FontWeight::SEMIBOLD))
-                    .when(!pressed, |this| this.text_color(pal.text))
-                    .hover(|s| s.bg(pal.tool_hover).text_color(pal.tool_hover_text))
-                    .when(focused, |this| this.child(ring(pal.focus_ring, 7.)))
-                    .child(category.label())
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.keyboard = false))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_category(category, cx))),
+                    .force_state(focused.then_some(ui::Interaction::FocusVisible))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.keyboard = false;
+                        this.set_category(category, cx)
+                    })),
             );
         }
 
-        // The grid, row by row at the computed columns, as
-        // `repeat(auto-fill, minmax(126px, 1fr))` places it.
-        let (tile_size, tile_radius, glyph, label_size) = if narrow { (58., 15., 28., 13.) } else { (72., 18., 34., 14.) };
-        let mut rows = div().flex().flex_col().gap(px(row_gap)).pt(px(if narrow { 18. } else { 28. }));
+        // The grid, row by row at the computed columns: Launchpad's large
+        // icons with soft shadows and their names below.
+        let (tile_size, tile_radius, glyph) = if narrow { (48., 13., 22.) } else { (56., 15., 26.) };
+        let mut rows = div().flex().flex_col().gap(px(row_gap)).pt(px(if narrow { 12. } else { 18. }));
         for chunk in found.chunks(columns) {
             let mut row = div().flex().gap(px(column_gap)).items_start();
             for applet in chunk {
@@ -658,7 +676,6 @@ impl Render for LauncherPane {
                 let handle = self.handle(&Self::control_key(Control::Tile(applet.id)), cx);
                 let enabled = Self::enabled(applet, cx);
                 let focused = keyboard && handle.is_focused(window);
-                let (fill, edge) = pal.tile(applet.tone);
                 let description: SharedString = if applet.action == Action::DailyNote && !daily_enabled { "Enable daily notes in Settings".into() } else { applet.description.into() };
                 let bounds = self.bounds.clone();
                 row = row.child(
@@ -672,39 +689,19 @@ impl Render for LauncherPane {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(12.))
-                        .pt(px(14.))
-                        .pb(px(14.))
-                        .px(px(6.))
-                        .rounded(px(10.))
-                        .text_color(pal.text)
-                        .when(enabled, |this| this.cursor_pointer().hover(|s| s.bg(pal.tool_hover).text_color(pal.tool_hover_text)))
+                        .gap(px(7.))
+                        .py(px(8.))
+                        .px(px(4.))
+                        .rounded(px(14.))
+                        .text_color(c.foreground)
+                        .when(enabled, |this| this.cursor_pointer().hover(move |s| s.bg(look.tile_hover)))
+                        .when(focused, |this| this.bg(look.tile_hover))
                         .when(!enabled, |this| this.opacity(0.5))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(tile_size))
-                                .flex_none()
-                                .rounded(px(tile_radius))
-                                .bg(fill)
-                                .border_1()
-                                .border_color(edge)
-                                .child(icons::icon(applet.icon, glyph, pal.tool_hover_text)),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .text_center()
-                                .text_size(px(label_size))
-                                .line_height(px(label_size * 1.35))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(applet.name),
-                        )
-                        .when(focused, |this| this.child(ring(pal.focus_ring, 10.)))
+                        .child(applet_icon(applet, tile_size, tile_radius, glyph, &c))
+                        .child(div().w_full().text_center().text_style(if narrow { ui::Type::Caption } else { ui::Type::Small }).child(applet.name))
+                        .when(focused, |this| this.child(ui::focus::ring(px(14.), c.ring)))
                         .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(applet.id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(description.clone()).build(window, cx))
+                        .tooltip(move |window, cx| ::ui::Tip::new(description.clone()).build(window, cx))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.keyboard = false))
                         .on_click(cx.listener(move |this, _, _, cx| this.launch(applet, cx))),
                 );
@@ -725,30 +722,18 @@ impl Render for LauncherPane {
             let handle = self.handle(&Self::control_key(Control::ShowAll), cx);
             let focused = keyboard && handle.is_focused(window);
             let trimmed = query.trim().to_owned();
-            div()
-                .py(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(pal.text)
-                .text_size(px(13.))
-                .line_height(px(19.5))
-                .child(div().my(px(13.)).text_center().child(if trimmed.is_empty() { "No applets found.".to_owned() } else { format!("No applets found for “{trimmed}”.") }))
-                .child(
-                    div()
-                        .id("launcher-show-all")
+            ui::EmptyState::new(if trimmed.is_empty() { "No applets found".to_owned() } else { format!("No applets found for “{trimmed}”") })
+                .icon("search")
+                .action(
+                    ui::Button::new("launcher-show-all")
+                        .label("Show all applets")
+                        .outline()
+                        .small()
                         .track_focus(&handle)
-                        .key_context("LauncherButton")
-                        .relative()
-                        .px(px(10.))
-                        .py(px(7.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(pal.hover).text_color(pal.hover_text))
-                        .when(focused, |this| this.child(ring(pal.focus_ring, 6.)))
-                        .child("Show all applets")
+                        .force_state(focused.then_some(ui::Interaction::FocusVisible))
                         .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx))),
                 )
+                .py(px(32.))
         });
 
         let measured = self.measured.clone();
@@ -757,7 +742,7 @@ impl Render for LauncherPane {
         let laid_out = width;
         let content = div()
             .w_full()
-            .max_w(px(1120.))
+            .max_w(px(MAX_WIDTH))
             .mx_auto()
             .px(px(pad_x))
             .py(px(pad_y))
@@ -770,8 +755,10 @@ impl Render for LauncherPane {
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
-            .bg(pal.sidebar)
-            .font_family(UI_FONT)
+            .bg(linear_gradient(160., linear_color_stop(look.backdrop.0, 0.), linear_color_stop(look.backdrop.1, 0.55)))
+            .font_family(::ui::FONT)
+            // The warm wash at the foot, under the content.
+            .child(div().absolute().inset_0().bg(linear_gradient(160., linear_color_stop(transparent_black(), 0.5), linear_color_stop(look.backdrop.2, 1.))))
             .on_action(cx.listener(|this, _: &Activate, window, cx| this.activate(window, cx)))
             .on_action(cx.listener(|this, _: &NextControl, window, cx| this.tab(false, window, cx)))
             .on_action(cx.listener(|this, _: &PreviousControl, window, cx| this.tab(true, window, cx)))
@@ -799,7 +786,7 @@ impl Render for LauncherPane {
             );
         log::trace!("launcher: render {:.2} ms", started.elapsed().as_secs_f64() * 1000.);
         perf::record(started);
-        element
+        element.into_any_element()
     }
 }
 

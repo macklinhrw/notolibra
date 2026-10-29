@@ -48,7 +48,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     };
     let vault = d.read(cx, |ws, _| ws.vault().to_owned());
     d.frames(500, cx).await;
-    d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     d.frames(200, cx).await;
     d.type_text("piano");
     d.frames(150, cx).await;
