@@ -57,6 +57,8 @@ pub enum OrganizeEvent {
     Open { path: String, offset: usize },
     /// Opens an applet (`openTool('pomodoro')`), with its state.
     OpenApplet { kind: &'static str, state: serde_json::Map<String, Value> },
+    /// Brings a chat up (its notification was clicked; `crate::chat::notify`).
+    OpenChat(String),
 }
 
 impl EventEmitter<OrganizeEvent> for Organize {}
@@ -91,7 +93,14 @@ pub struct Revisions {
     pub today: u64,
 }
 
+/// How long each scheduler pass that notified or chimed held the UI thread
+/// (milliseconds), for verification runs: a notification must not hold up
+/// typing.
+pub static ALERT_COSTS: std::sync::Mutex<Vec<f64>> = std::sync::Mutex::new(Vec::new());
+
 pub struct Organize {
+    /// Set when this scheduler pass notified or chimed.
+    alerted: std::cell::Cell<bool>,
     pub vault: PathBuf,
     hash: String,
     pub settings: Settings,
@@ -224,8 +233,11 @@ impl Organize {
         } else {
             system_sink(wake.clone())
         };
+        // Rendered on the chime's thread now, so the first chime starts at once.
+        sink.prepare_chime(settings.notification_volume as f64);
         let store = TaskStore::new(&folder, data, clock::zone(), Arc::new(clock::now_ms));
         let mut this = Organize {
+            alerted: std::cell::Cell::new(false),
             vault: vault.clone(),
             hash,
             settings,
@@ -263,7 +275,11 @@ impl Organize {
             wake,
             message: None,
             loops: Vec::new(),
-            subscriptions: Vec::new(),
+            // The last state saved reaches the disk before the app goes.
+            subscriptions: vec![cx.on_app_quit(|_, _| {
+                saver::flush();
+                async {}
+            })],
             drafts_soon: None,
             scanning: (false, false),
             rescan: (false, false),
@@ -350,6 +366,9 @@ impl Organize {
         }
         let folder_changed = tasks_folder_of(&next.tasks_folder) != self.folder();
         let sync_changed = (next.tasks_sync, next.tasks_sync_url.clone()) != (self.settings.tasks_sync, self.settings.tasks_sync_url.clone());
+        if next.notification_volume != self.settings.notification_volume {
+            self.sink.prepare_chime(next.notification_volume as f64);
+        }
         self.settings = next;
         self.store.folder = self.folder();
         self.revisions.settings += 1;
@@ -596,9 +615,7 @@ impl Organize {
             "stopwatch": self.stopwatch.to_json(),
             "notifications": self.notifications.to_json(),
         });
-        if let Err(error) = super::notes::write_file(&dir.join("organize").join(format!("{}.json", self.hash)), &value.to_string()) {
-            log::error!("organize: {error}");
-        }
+        saver::save(dir.join("organize").join(format!("{}.json", self.hash)), value.to_string());
     }
 
     /// `useTaskLog`: each day's log note follows the ledger. Only days whose
@@ -769,11 +786,12 @@ impl Organize {
             self.post(&Posted { id: format!("pomodoro:{}", finished.ended_at), title, body });
         }
         if self.settings.notification_sound {
-            self.sink.chime(self.settings.notification_volume as f64);
+            self.chime();
         }
     }
 
     fn post(&self, posted: &Posted) {
+        self.alerted.set(true);
         if let Err(error) = self.sink.notify(posted) {
             log::warn!("organize: {error}");
         }
@@ -844,6 +862,10 @@ impl Organize {
 
     fn clicked(&mut self, id: &str, cx: &mut Context<Self>) {
         log::info!("organize: notification clicked: {id}");
+        if let Some(thread) = id.strip_prefix("chat:") {
+            cx.emit(OrganizeEvent::OpenChat(thread.to_owned()));
+            return;
+        }
         if id.starts_with("pomodoro:") {
             cx.emit(OrganizeEvent::OpenApplet { kind: "pomodoro", state: serde_json::Map::new() });
             return;
@@ -879,6 +901,21 @@ impl Organize {
 
     /// Does what is due and returns how long to sleep.
     fn tick(&mut self, cx: &mut Context<Self>) -> Duration {
+        let started = std::time::Instant::now();
+        self.alerted.set(false);
+        let sleep = self.schedule(cx);
+        if self.alerted.get() && verification() {
+            ALERT_COSTS.lock().unwrap().push(started.elapsed().as_secs_f64() * 1000.);
+        }
+        sleep
+    }
+
+    fn chime(&self) {
+        self.alerted.set(true);
+        self.sink.chime(self.settings.notification_volume as f64);
+    }
+
+    fn schedule(&mut self, cx: &mut Context<Self>) -> Duration {
         let now = clock::now_ms();
         let mut next: Vec<i64> = Vec::new();
         let today = clock::today();
@@ -896,11 +933,18 @@ impl Organize {
             self.revisions.pomodoro += 1;
             self.save_local();
             self.announce_phase(&finished);
-            if finished.phase == pomo::Phase::Focus
-                && self.settings.pomodoro_log
-                && let Err(error) = self.log_session(&finished, cx)
-            {
-                self.message = Some(format!("The focus session couldn’t be logged. {error}"));
+            // The log note is written in a turn of its own, after the
+            // notification, so keys waiting meanwhile go first.
+            if finished.phase == pomo::Phase::Focus && self.settings.pomodoro_log {
+                cx.spawn(async move |this, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Err(error) = this.log_session(&finished, cx) {
+                            this.message = Some(format!("The focus session couldn’t be logged. {error}"));
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
             }
             cx.notify();
         }
@@ -948,7 +992,7 @@ impl Organize {
             if now - latest <= organize::timer::ANNOUNCE_WINDOW {
                 if self.last_chime.is_none_or(|last| now - last >= organize::timer::CHIME_EVERY - 50) {
                     if self.settings.notification_sound {
-                        self.sink.chime(self.settings.notification_volume as f64);
+                        self.chime();
                     }
                     self.last_chime = Some(now);
                 }
@@ -975,7 +1019,7 @@ impl Organize {
             }
             if fresh {
                 if self.settings.notification_sound {
-                    self.sink.chime(self.settings.notification_volume as f64);
+                    self.chime();
                 }
                 self.revisions.notifications += 1;
                 cx.notify();
@@ -1173,4 +1217,56 @@ fn system_sink(wake: UnboundedSender<Wake>) -> (Arc<dyn Sink>, Option<Arc<Record
 fn system_sink(_: UnboundedSender<Wake>) -> (Arc<dyn Sink>, Option<Arc<Recorder>>) {
     let recorder = Arc::new(Recorder::default());
     (recorder.clone(), Some(recorder))
+}
+
+/// Saves the app's own Organize state (timers, the Pomodoro, notifications)
+/// on a thread of its own, in order: a save took 0.2–1.9 ms on the UI thread,
+/// several times as a notification fired (October 21, 2026).
+mod saver {
+    use std::path::PathBuf;
+    use std::sync::mpsc::{Sender, channel};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    enum Job {
+        Write(PathBuf, String),
+        Flush(Sender<()>),
+    }
+
+    fn jobs() -> &'static Mutex<Sender<Job>> {
+        static JOBS: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+        JOBS.get_or_init(|| {
+            let (sender, receiver) = channel::<Job>();
+            let spawned = std::thread::Builder::new().name("organize-save".into()).spawn(move || {
+                for job in receiver {
+                    match job {
+                        Job::Write(path, text) => {
+                            if let Err(error) = super::super::notes::write_file(&path, &text) {
+                                log::error!("organize: {error}");
+                            }
+                        }
+                        Job::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            });
+            if let Err(error) = spawned {
+                log::error!("organize: no thread to save on: {error}");
+            }
+            Mutex::new(sender)
+        })
+    }
+
+    pub fn save(path: PathBuf, text: String) {
+        let _ = jobs().lock().unwrap().send(Job::Write(path, text));
+    }
+
+    /// Waits (up to two seconds) for the saves sent so far.
+    pub fn flush() {
+        let (done, finished) = channel();
+        if jobs().lock().unwrap().send(Job::Flush(done)).is_ok() {
+            let _ = finished.recv_timeout(Duration::from_secs(2));
+        }
+    }
 }

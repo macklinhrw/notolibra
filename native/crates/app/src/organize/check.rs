@@ -97,7 +97,9 @@ async fn advance(d: &Driver, ms: i64, cx: &mut AsyncApp) {
 
 /// Opens an applet from a new tab's launcher, by typing its name.
 async fn from_launcher(d: &mut Driver, name: &str, kind: &str, cx: &mut AsyncApp) -> Option<(String, OrganizeView)> {
-    d.act(cx, |ws, window, cx| ws.new_tab(None, window, cx));
+    d.act(cx, |ws, window, cx| {
+        ws.open_launcher_tab(None, window, cx);
+    });
     d.frames(200, cx).await;
     d.type_text(name);
     d.frames(150, cx).await;
@@ -141,8 +143,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     pomodoro(&mut d, &vault, &today, cx).await;
     timer(&mut d, cx).await;
     notifications(&mut d, &vault, cx).await;
+    // Every scheduler pass above that notified or chimed (a focus session's
+    // end with its log note, a timer, its repeated chimes, a due task) held
+    // the UI thread briefly (Macklin, October 21, 2026: "when a
+    // notification sounds/triggers, it seems to cause a bit of lag to my
+    // typing, it should never interrupt").
+    let costs = super::service::ALERT_COSTS.lock().unwrap().clone();
+    let worst = costs.iter().copied().fold(0., f64::max);
+    log::info!("organize: alert costs {costs:?}");
+    d.ok("a notification or chime holds the UI thread under 1 ms", costs.len() >= 4 && worst < 1., format!("{} alerts, worst {worst:.2} ms: {costs:.2?}", costs.len()));
     settings(&mut d, cx).await;
     sync(&mut d, &vault, cx).await;
+    chat_tools(&mut d, &vault, &today, cx).await;
     d.summary();
 }
 
@@ -156,6 +168,29 @@ async fn tasks(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp) {
     let has = |rows: &[String], text: &str| rows.iter().any(|r| r.contains(text));
     d.ok("Today lists overdue and today's tasks, sub-tasks under theirs", has(&today_rows, "Renew passport") && has(&today_rows, "Call the bank") && has(&today_rows, "Water the plants") && has(&today_rows, "Plant tulips") && !has(&today_rows, "Review slides"), format!("{today_rows:?}"));
     d.shot("tasks-today", pane_bounds(), cx).await;
+    // Re-plan clicked twice: open, then closed, not opened again (`ui::press`).
+    let replan = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).replan_menu_for_test());
+    let (button, _) = replan(cx);
+    let click = |d: &Driver, cx: &mut AsyncApp| {
+        let at = button.center();
+        d.with_window(cx, |window, cx| {
+            for input in [
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+                PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+            ] {
+                window.dispatch_event(input, cx);
+            }
+        });
+        d.draw();
+    };
+    click(d, cx);
+    d.frames(150, cx).await;
+    let opened = replan(cx).1;
+    click(d, cx);
+    d.frames(150, cx).await;
+    let closed = !replan(cx).1;
+    d.ok("Re-plan clicked again closes its menu, not opening it again", button.size.width > px(0.) && opened && closed, format!("{button:?} opened {opened}, closed {closed}"));
     for (view, name) in [(View::Inbox, "inbox"), (View::Upcoming, "upcoming"), (View::Project("Tasks/Home.md".into()), "project")] {
         let view2 = view.clone();
         cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(view2, cx)));
@@ -379,9 +414,11 @@ async fn notifications(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let o = organize(cx);
     let seen = d.until(5000, cx, |cx| cx.update(|cx| o.read(cx).index.tasks.iter().any(|t| t.title.contains("Take out the bins")))).await.is_some();
     d.ok("a task written to its note is read", seen, "not read");
+    // Only this task counts: the fixture's own timed tasks (Plant tulips at
+    // 14:00) can come due meanwhile when the run starts shortly before.
     let before = posted(cx).len();
     advance(d, 60_000, cx).await;
-    let early = posted(cx).len() == before;
+    let early = !posted(cx).iter().skip(before).any(|n| n.contains("Take out the bins"));
     advance(d, 70_000, cx).await;
     let notes = posted(cx);
     d.ok("a due task notifies at its time, not before", early && notes.iter().skip(before).any(|n| n.contains("Take out the bins")), format!("{notes:?}"));
@@ -660,3 +697,80 @@ async fn widget_drag(d: &mut Driver, cx: &mut AsyncApp) {
     d.frames(300, cx).await;
 }
 
+
+/// The Tasks applet in chat: Schedule's Ask chat puts a Tasks chip in the
+/// chat, captured at send with the days, the guide and the planning rules;
+/// and the chat's ten task tools change tasks through the applet's actions
+/// (`organize::agent`, answered as the chat's tool host answers them).
+async fn chat_tools(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp) {
+    use super::agent::{describe, run_tool};
+    let Some((_, OrganizeView::Tasks(pane))) = from_launcher(d, "Schedule", "schedule", cx).await else { return };
+    let calendar = cx.update(|cx| pane.read(cx).calendar.clone());
+    let mut state = serde_json::Map::new();
+    state.insert("mode".into(), json!("week"));
+    state.insert("anchor".into(), json!(today));
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+    d.frames(200, cx).await;
+    cx.update(|cx| calendar.update(cx, |c, cx| c.ask_chat(cx)));
+    d.frames(600, cx).await;
+    let chat = d.read(cx, |ws, _| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)));
+    let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
+    let chip = records.iter().find(|r| r.kind == "tasks");
+    let week = organize::format::week_start(today, cx.update(|cx| crate::appearance::settings(cx).calendar_monday));
+    d.ok(
+        "Schedule's Ask chat puts the week in the chat as a Tasks chip",
+        chip.is_some_and(|c| c.text("from") == Some(week.as_str()) && c.text("to") == Some(add_days(&week, 6).as_str()) && c.text("title").is_some_and(|t| t.starts_with("Tasks · week of"))),
+        format!("{records:?}"),
+    );
+    d.shot("ask-chat", None, cx).await;
+    let text = cx.update(|cx| describe(today, today, Some("Inbox"), cx));
+    d.ok(
+        "the chip's capture lists the day with ids, the guide and the rules",
+        text.contains("— today:") && text.contains("Call the bank (id ") && text.contains("open tasks in Inbox") && text.contains("How tasks work in this vault") && text.contains("planning rules"),
+        &text,
+    );
+
+    let call = |name: &str, args: Value, cx: &mut AsyncApp| cx.update(|cx| run_tool(name, &args, cx));
+    let schedule = call("tasks_schedule", json!({}), cx);
+    d.ok("tasks_schedule reads today's routines and tasks", schedule.success && schedule.text.contains("Water the plants") && schedule.text.contains("(id "), &schedule.text);
+    let added = call("task_add", json!({ "title": "Stretch", "date": today, "time": "16:00", "duration": 20, "project": "Health", "labels": ["body"] }), cx);
+    let health = read(vault, "Tasks/Health.md");
+    d.ok(
+        "task_add creates the project and writes the timed task",
+        added.success && health.lines().any(|l| l.starts_with("- [ ] Stretch #body") && l.contains(&format!("📅 {today}")) && l.contains("⏰ 16:00") && l.contains("⏱ 20m")),
+        format!("{} / {health}", added.text),
+    );
+    let found = call("tasks_find", json!({ "query": "stretch" }), cx);
+    let id_of = |text: &str| text.split("(id ").nth(1).and_then(|r| r.split(';').next()).unwrap_or("").to_owned();
+    let stretch = id_of(&found.text);
+    d.ok("tasks_find finds it with its id and project", found.success && !stretch.is_empty() && found.text.contains("Health"), &found.text);
+    let updated = call("task_update", json!({ "id": stretch, "time": "16:30" }), cx);
+    d.ok("task_update retimes it", updated.success && read(vault, "Tasks/Health.md").contains("⏰ 16:30"), &updated.text);
+    let water = cx.update(|cx| organize_of(cx).read(cx).index.tasks.iter().find(|t| t.title.starts_with("Water the plants")).and_then(|t| t.id.clone())).unwrap_or_default();
+    let skipped = call("task_skip", json!({ "id": water, "date": today }), cx);
+    let day = call("tasks_schedule", json!({ "from": today }), cx);
+    d.ok("task_skip skips today's routine only", skipped.success && day.text.lines().any(|l| l.contains("[skipped]") && l.contains("Water the plants")), &day.text);
+    let reset = call("day_reset", json!({ "date": today }), cx);
+    let day = call("tasks_schedule", json!({ "from": today }), cx);
+    d.ok("day_reset restores it", reset.success && reset.text.contains("1 skip restored") && !day.text.contains("[skipped]"), format!("{} / {}", reset.text, day.text));
+    let tomorrow = add_days(today, 1);
+    let moved = call("task_move_occurrence", json!({ "id": water, "date": tomorrow, "time": "09:00" }), cx);
+    let next = call("tasks_schedule", json!({ "from": tomorrow }), cx);
+    d.ok(
+        "task_move_occurrence retimes one day's occurrence",
+        moved.success && next.text.lines().any(|l| l.contains("09:00") && l.contains("Water the plants")) && read(vault, "Tasks/Home.md").contains("⏰ 08:00"),
+        &next.text,
+    );
+    let routine = call("task_complete", json!({ "id": water }), cx);
+    d.ok("task_complete asks for a routine's date", !routine.success && routine.text.contains("give the occurrence `date`"), &routine.text);
+    let done = call("task_complete", json!({ "id": stretch }), cx);
+    d.ok("task_complete checks a task off", done.success && read(vault, "Tasks/Health.md").contains("- [x] Stretch"), &done.text);
+    let deleted = call("task_delete", json!({ "id": stretch }), cx);
+    d.ok("task_delete removes it", deleted.success && !read(vault, "Tasks/Health.md").contains("Stretch"), &deleted.text);
+    let missing = call("task_update", json!({ "id": "nope", "time": "10:00" }), cx);
+    d.ok("an unknown id fails with a hint", !missing.success && missing.text.contains("tasks_find"), &missing.text);
+}
+
+fn organize_of(cx: &App) -> Entity<Organize> {
+    Organize::current(cx).expect("organize")
+}

@@ -16,8 +16,10 @@ pub struct Posted {
 pub trait Sink: Send + Sync {
     /// Shows a system notification; an error says why macOS refused it.
     fn notify(&self, posted: &Posted) -> Result<(), String>;
-    /// Plays the chime at `volume` (0–100).
+    /// Plays the chime at `volume` (0–100), without waiting for it.
     fn chime(&self, volume: f64);
+    /// Readies the chime at `volume` so its first ring starts at once.
+    fn prepare_chime(&self, _volume: f64) {}
     /// Opens System Settings → Notifications for the app.
     fn open_settings(&self) {}
 }
@@ -52,8 +54,9 @@ pub use mac::System;
 #[cfg(target_os = "macos")]
 mod mac {
     //! `UNUserNotificationCenter` (silent notifications; the app plays its
-    //! own chime) and `NSSound` for the chime. Clicks come back through the
-    //! center's delegate as the notification's id.
+    //! own chime) and `AVAudioPlayer` for the chime, on the chime's own
+    //! thread (`chime::Chimer`). Clicks come back through the center's
+    //! delegate as the notification's id.
 
     use super::{Posted, Sink};
     use objc2::rc::Retained;
@@ -64,11 +67,41 @@ mod mac {
 
     #[link(name = "UserNotifications", kind = "framework")]
     unsafe extern "C" {}
+    #[link(name = "AVFoundation", kind = "framework")]
+    unsafe extern "C" {}
 
     type Clicked = Box<dyn Fn(String) + Send + Sync>;
     static CLICKED: OnceLock<Clicked> = OnceLock::new();
-    /// Sounds playing, kept alive until done.
-    static PLAYING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    /// Plays a WAV with `AVAudioPlayer` (on the chime's thread), keeping the
+    /// last few players alive until they finish.
+    fn player() -> impl Fn(&[u8]) + Send + 'static {
+        let mut playing: Vec<usize> = Vec::new();
+        let playing = std::cell::RefCell::new(std::mem::take(&mut playing));
+        move |bytes: &[u8]| {
+            objc2::rc::autoreleasepool(|_| {
+                let (Some(data_class), Some(player_class)) = (AnyClass::get(c"NSData"), AnyClass::get(c"AVAudioPlayer")) else { return };
+                // SAFETY: an NSData copy of the WAV, and a player made from it, played and released later.
+                unsafe {
+                    let data: *mut AnyObject = msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
+                    let player: *mut AnyObject = msg_send![player_class, alloc];
+                    let mut error: *mut AnyObject = std::ptr::null_mut();
+                    let player: *mut AnyObject = msg_send![player, initWithData: data, error: &mut error];
+                    if player.is_null() {
+                        log::warn!("organize: the chime can't play: {}", if error.is_null() { String::new() } else { rust_string(msg_send![error, localizedDescription]) });
+                        return;
+                    }
+                    let _: Bool = msg_send![player, play];
+                    let mut playing = playing.borrow_mut();
+                    playing.push(player as usize);
+                    // Chimes finished long ago are released (each lasts under two seconds).
+                    while playing.len() > 4 {
+                        let old = playing.remove(0) as *mut AnyObject;
+                        objc2::ffi::objc_release(old.cast());
+                    }
+                }
+            });
+        }
+    }
 
     fn nsstring(text: &str) -> *mut AnyObject {
         let text = CString::new(text.replace('\0', "")).unwrap_or_default();
@@ -154,9 +187,41 @@ mod mac {
         unsafe { Retained::from_raw(object) }
     }
 
+    /// The player on a thread of its own, as the chime's thread runs it: a
+    /// silent chime (volume 0) starts playing. Touches the audio device, so
+    /// run by hand: `cargo test -p notolibra-native -- --ignored plays_off_the_main_thread`.
+    #[test]
+    #[ignore]
+    fn plays_off_the_main_thread() {
+        let bytes = super::super::chime::wav(0.);
+        let started = std::thread::spawn(move || {
+            objc2::rc::autoreleasepool(|_| {
+                let (data_class, player_class) = (AnyClass::get(c"NSData").unwrap(), AnyClass::get(c"AVAudioPlayer").unwrap());
+                // SAFETY: as `player` does.
+                unsafe {
+                    let data: *mut AnyObject = msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
+                    let player: *mut AnyObject = msg_send![player_class, alloc];
+                    let mut error: *mut AnyObject = std::ptr::null_mut();
+                    let player: *mut AnyObject = msg_send![player, initWithData: data, error: &mut error];
+                    assert!(!player.is_null(), "no player");
+                    let played: Bool = msg_send![player, play];
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let playing: Bool = msg_send![player, isPlaying];
+                    let at: f64 = msg_send![player, currentTime];
+                    objc2::ffi::objc_release(player.cast());
+                    (played.as_bool(), playing.as_bool(), at)
+                }
+            })
+        })
+        .join()
+        .unwrap();
+        assert!(started.0 && started.1 && started.2 > 0.1, "{started:?}");
+    }
+
     pub struct System {
         center: Option<usize>,
         error: Mutex<Option<String>>,
+        chimer: super::super::chime::Chimer,
     }
 
     // SAFETY: the center is used on the main thread only (gpui's).
@@ -170,10 +235,10 @@ mod mac {
             let _ = CLICKED.set(Box::new(clicked));
             if !bundled() {
                 log::warn!("organize: not running from an app bundle; system notifications are off");
-                return System { center: None, error: Mutex::new(Some("System notifications need the app bundle (cargo run -p bundle).".into())) };
+                return System { center: None, error: Mutex::new(Some("System notifications need the app bundle (cargo run -p bundle).".into())), chimer: super::super::chime::Chimer::new(player()) };
             }
             let Some(class) = AnyClass::get(c"UNUserNotificationCenter") else {
-                return System { center: None, error: Mutex::new(Some("This system does not support notifications.".into())) };
+                return System { center: None, error: Mutex::new(Some("This system does not support notifications.".into())), chimer: super::super::chime::Chimer::new(player()) };
             };
             // SAFETY: the current center of an app bundle, with a delegate kept for the process.
             let center: *mut AnyObject = unsafe { msg_send![class, currentNotificationCenter] };
@@ -193,7 +258,7 @@ mod mac {
                 let options: usize = (1 << 2) | 1;
                 let _: () = msg_send![center, requestAuthorizationWithOptions: options, completionHandler: &*answer];
             }
-            System { center: Some(center as usize), error: Mutex::new(None) }
+            System { center: Some(center as usize), error: Mutex::new(None), chimer: super::super::chime::Chimer::new(player()) }
         }
     }
 
@@ -222,26 +287,11 @@ mod mac {
         }
 
         fn chime(&self, volume: f64) {
-            let bytes = super::super::chime::wav(volume);
-            let Some(data_class) = AnyClass::get(c"NSData") else { return };
-            let Some(sound_class) = AnyClass::get(c"NSSound") else { return };
-            // SAFETY: an NSData copy of the WAV, an NSSound from it, played and released later.
-            unsafe {
-                let data: *mut AnyObject = msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
-                let sound: *mut AnyObject = msg_send![sound_class, alloc];
-                let sound: *mut AnyObject = msg_send![sound, initWithData: data];
-                if sound.is_null() {
-                    return;
-                }
-                let _: Bool = msg_send![sound, play];
-                let mut playing = PLAYING.lock().unwrap();
-                playing.push(sound as usize);
-                // Sounds finished long ago are released (each chime lasts under two seconds).
-                while playing.len() > 4 {
-                    let old = playing.remove(0) as *mut AnyObject;
-                    objc2::ffi::objc_release(old.cast());
-                }
-            }
+            self.chimer.ring(volume);
+        }
+
+        fn prepare_chime(&self, volume: f64) {
+            self.chimer.prepare(volume);
         }
 
         fn open_settings(&self) {

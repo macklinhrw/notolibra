@@ -1,7 +1,7 @@
 //! `cargo run -p bundle [-- --release] [--out <dir>]`: package the prototype as
 //! `bundle/notolibra-native.app` with the browser engine,
 //! NotolibraEngine.framework, from an engine build (`NOTOLIBRA_ENGINE_OUT`,
-//! default the newer of `~/chromium/src/out/ReleaseTest` and `out/Dev`). Build the app first
+//! default `~/chromium/src/out/ReleaseTest`, refused if older than `out/Dev`). Build the app first
 //! (`cargo build [--release]`).
 
 use anyhow::Context as _;
@@ -43,8 +43,8 @@ fn main() -> anyhow::Result<()> {
         std::fs::write(contents.join("Info.plist"), info_plist())?;
         // The app icon, made by docs/brand/icon/make-icon.mjs.
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/AppIcon.icns"), contents.join("Resources/AppIcon.icns"))?;
-        sign_for_jit(&app)?;
         package_engine(&app, &engine)?;
+        sign(&app)?;
         println!("{}", app.display());
     }
     Ok(())
@@ -76,7 +76,6 @@ fn info_plist() -> String {
         plist.push_str(&usage(key, value));
     }
     plist.push_str("\t<key>LSEnvironment</key>\n\t<dict>\n\t\t<key>MallocNanoZone</key>\n\t\t<string>0</string>\n\t</dict>\n");
-    plist.push_str("\t<key>LSFileQuarantineEnabled</key>\n\t<true/>\n");
     plist.push_str("\t<key>NSSupportsAutomaticGraphicsSwitching</key>\n\t<true/>\n");
     for key in [
         "NSCameraUsageDescription",
@@ -91,11 +90,22 @@ fn info_plist() -> String {
     plist
 }
 
-/// Ad-hoc signs the app's executable with the one entitlement it needs:
-/// `allow-jit`, without which JavaScriptCore (the PDF pane's PDF.js) runs
-/// interpreted, five to eight times slower.
+/// Signs the app, last, so its seal covers the engine copied in, with the
+/// one entitlement it needs: `allow-jit`, without which JavaScriptCore (the
+/// PDF pane's PDF.js) runs interpreted, five to eight times slower.
+///
+/// The signature comes from a fixed local identity ([`local_identity`]), so
+/// macOS's privacy settings (Files and Folders, Accessibility, the camera…)
+/// know each new build as the same app. Until October 25, 2026 the bundle was
+/// signed ad hoc, which names an app by its binary's hash: every rebuild was
+/// a new app to them and lost its permissions. `NOTOLIBRA_SIGN_IDENTITY`
+/// picks another identity (a certificate's name or SHA-1), `-` signs ad hoc.
 #[cfg(target_os = "macos")]
-fn sign_for_jit(app: &Path) -> anyhow::Result<()> {
+fn sign(app: &Path) -> anyhow::Result<()> {
+    let identity = match std::env::var("NOTOLIBRA_SIGN_IDENTITY") {
+        Ok(identity) => identity,
+        Err(_) => local_identity().context("setting up the local signing identity (NOTOLIBRA_SIGN_IDENTITY=- signs ad hoc)")?,
+    };
     let entitlements = std::env::temp_dir().join(format!("notolibra-entitlements-{}.plist", std::process::id()));
     std::fs::write(
         &entitlements,
@@ -106,36 +116,151 @@ fn sign_for_jit(app: &Path) -> anyhow::Result<()> {
         ),
     )?;
     let status = std::process::Command::new("codesign")
-        .args(["--force", "--sign", "-", "--entitlements"])
+        .args(["--force", "--sign", &identity, "--entitlements"])
         .arg(&entitlements)
-        .arg(app.join("Contents/MacOS").join(EXECUTABLE))
+        .arg(app)
         .status();
     let _ = std::fs::remove_file(&entitlements);
     anyhow::ensure!(status?.success(), "codesign failed");
+    let status = std::process::Command::new("codesign").args(["--verify", "--strict"]).arg(app).status()?;
+    anyhow::ensure!(status.success(), "the signed app doesn't verify");
     Ok(())
 }
 
-/// The engine build to package: `NOTOLIBRA_ENGINE_OUT`, else whichever of
-/// `~/chromium/src/out/ReleaseTest` (optimized) and `out/Dev` holds the more
-/// recently built framework, so a stale optimized build isn't packaged over
-/// a newer development one.
+/// The name of the local signing certificate.
+const LOCAL_IDENTITY: &str = "Notolibra Local Code Signing";
+
+/// The SHA-1 of the local signing identity, made the first time: a
+/// self-signed code signing certificate in a keychain of its own
+/// (`~/Library/Application Support/Notolibra Native Prototype/signing`),
+/// whose random password sits beside it, so signing never asks for one or
+/// shows a dialog. Nothing has to trust the certificate: macOS only
+/// compares later builds' signatures with it. codesign finds identities only
+/// in the keychain search list, so the keychain joins it.
+#[cfg(target_os = "macos")]
+fn local_identity() -> anyhow::Result<String> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("no HOME")?);
+    let dir = home.join("Library/Application Support/Notolibra Native Prototype/signing");
+    let keychain = dir.join("notolibra-signing.keychain-db");
+    let password_file = dir.join("keychain-password");
+    let keychain_arg = keychain.to_string_lossy().into_owned();
+    if !keychain.exists() {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        std::fs::create_dir_all(&dir)?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        let mut bytes = [0u8; 24];
+        std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut bytes)?;
+        let password: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&password_file)?, password.as_bytes())?;
+        // The system's LibreSSL: OpenSSL 3 and later write PKCS #12 files
+        // the keychain can't import.
+        let config = dir.join("certificate.cnf");
+        std::fs::write(
+            &config,
+            format!(
+                "[req]\ndistinguished_name = dn\nx509_extensions = ext\nprompt = no\n[dn]\nCN = {LOCAL_IDENTITY}\n[ext]\nbasicConstraints = critical,CA:false\nkeyUsage = critical,digitalSignature\nextendedKeyUsage = critical,codeSigning\n"
+            ),
+        )?;
+        let (key, certificate, bundle) = (dir.join("key.pem"), dir.join("certificate.pem"), dir.join("identity.p12"));
+        let made = (|| -> anyhow::Result<()> {
+            run("/usr/bin/openssl", &["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "36500", "-config", &arg(&config), "-keyout", &arg(&key), "-out", &arg(&certificate)])?;
+            let pass = format!("pass:{password}");
+            run("/usr/bin/openssl", &["pkcs12", "-export", "-inkey", &arg(&key), "-in", &arg(&certificate), "-name", LOCAL_IDENTITY, "-passout", &pass, "-out", &arg(&bundle)])?;
+            run("security", &["create-keychain", "-p", &password, &keychain_arg])?;
+            // No automatic locking; signing unlocks it anyway.
+            run("security", &["set-keychain-settings", &keychain_arg])?;
+            run("security", &["unlock-keychain", "-p", &password, &keychain_arg])?;
+            run("security", &["import", &arg(&bundle), "-k", &keychain_arg, "-P", &password, "-T", "/usr/bin/codesign"])?;
+            run("security", &["set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", &password, &keychain_arg])?;
+            Ok(())
+        })();
+        for file in [&config, &key, &certificate, &bundle] {
+            let _ = std::fs::remove_file(file);
+        }
+        if let Err(error) = made {
+            let _ = std::process::Command::new("security").args(["delete-keychain", &keychain_arg]).status();
+            let _ = std::fs::remove_file(&keychain);
+            return Err(error);
+        }
+        println!("made the signing identity \"{LOCAL_IDENTITY}\" in {}", keychain.display());
+    }
+    let password = std::fs::read_to_string(&password_file).with_context(|| format!("reading {}", password_file.display()))?;
+    run("security", &["unlock-keychain", "-p", password.trim(), &keychain_arg])?;
+    let listed = run("security", &["list-keychains", "-d", "user"])?;
+    let mut search: Vec<String> = listed.lines().map(|line| line.trim().trim_matches('"').to_owned()).filter(|line| !line.is_empty()).collect();
+    if !search.iter().any(|path| Path::new(path) == keychain) {
+        search.push(keychain_arg.clone());
+        let mut args = vec!["list-keychains", "-d", "user", "-s"];
+        args.extend(search.iter().map(String::as_str));
+        run("security", &args)?;
+    }
+    let identities = run("security", &["find-identity", "-p", "codesigning", &keychain_arg])?;
+    identities
+        .lines()
+        .find(|line| line.contains(&format!("\"{LOCAL_IDENTITY}\"")))
+        .and_then(|line| line.split_whitespace().nth(1))
+        .map(str::to_owned)
+        .with_context(|| format!("no \"{LOCAL_IDENTITY}\" in {}", keychain.display()))
+}
+
+#[cfg(target_os = "macos")]
+fn arg(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Runs a command, returning its output, or its error output as the error.
+#[cfg(target_os = "macos")]
+fn run(program: &str, args: &[&str]) -> anyhow::Result<String> {
+    let output = std::process::Command::new(program).args(args).output().with_context(|| format!("running {program}"))?;
+    anyhow::ensure!(output.status.success(), "{program} {} failed: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&output.stderr).trim());
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The engine build to package: `NOTOLIBRA_ENGINE_OUT`, else the optimized
+/// `~/chromium/src/out/ReleaseTest`, never the development build on its own
+/// accord. `out/Dev` has DCHECKs on, and a failed one stops the page's
+/// renderer ("This page crashed") where Chrome carries on: in October 2026
+/// a newer `out/Dev` was packaged over a stale ReleaseTest for days, and
+/// delta.dev, dpm.lol, Reddit and a streamed video crashed on debug-only
+/// checks.
+/// A ReleaseTest older than `out/Dev`'s engine is refused rather than
+/// packaged, so recent engine changes aren't silently left out.
 fn engine_out() -> anyhow::Result<PathBuf> {
-    let out = std::env::var_os("NOTOLIBRA_ENGINE_OUT").map(PathBuf::from).unwrap_or_else(|| {
-        let src = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("chromium/src");
-        let built = |dir: &PathBuf| std::fs::metadata(dir.join("NotolibraEngine.framework/NotolibraEngine")).and_then(|m| m.modified()).ok();
-        [src.join("out/ReleaseTest"), src.join("out/Dev")]
-            .into_iter()
-            .filter_map(|dir| built(&dir).map(|time| (time, dir)))
-            .max_by_key(|(time, _)| *time)
-            .map(|(_, dir)| dir)
-            .unwrap_or_else(|| src.join("out/Dev"))
-    });
-    anyhow::ensure!(
-        out.join("NotolibraEngine.framework/NotolibraEngine").exists(),
-        "no NotolibraEngine build in {}: build it in the engine repository (`scripts/build notolibra/engine`) or set NOTOLIBRA_ENGINE_OUT",
-        out.display()
-    );
-    Ok(out)
+    if let Some(out) = std::env::var_os("NOTOLIBRA_ENGINE_OUT").map(PathBuf::from) {
+        anyhow::ensure!(out.join("NotolibraEngine.framework/NotolibraEngine").exists(), "no NotolibraEngine build in {}", out.display());
+        return Ok(out);
+    }
+    let src = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("chromium/src");
+    let (release, dev) = (src.join("out/ReleaseTest"), src.join("out/Dev"));
+    let build = "`scripts/build --config release_test notolibra/engine` in the engine repository";
+    let dev_choice = format!("or set NOTOLIBRA_ENGINE_OUT={} to package the development engine, DCHECKs and all", dev.display());
+    let Some(release_built) = modified(&release.join("NotolibraEngine.framework/NotolibraEngine")) else {
+        anyhow::bail!("no optimized engine build in {}: build it with {build}, {dev_choice}", release.display());
+    };
+    // A development build is a component build: a Blink or V8 change relinks
+    // their libraries, not the framework, so its newest library counts too.
+    let dev_built = std::fs::read_dir(&dev)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "dylib"))
+        .chain([dev.join("NotolibraEngine.framework/NotolibraEngine")])
+        .filter_map(|path| modified(&path).map(|time| (time, path)))
+        .max_by_key(|(time, _)| *time);
+    if let Some((dev_time, newest)) = dev_built {
+        anyhow::ensure!(
+            dev_time <= release_built,
+            "{} is older than the development engine ({} was built after it): rebuild it with {build} (minutes when only a few files changed), {dev_choice}",
+            release.display(),
+            newest.display()
+        );
+    }
+    Ok(release)
+}
+
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
 /// Copies NotolibraEngine.framework (with its helper app inside) into the

@@ -28,6 +28,8 @@ mod app_clipboard;
 // The Artboard applet (docs/artboard.md), hosted by note panes.
 mod artboard;
 mod appearance;
+// Panics and native crashes, with the last log lines (`panics.log`).
+mod crash_log;
 mod ad_block;
 mod block_index;
 mod block_picker;
@@ -105,23 +107,6 @@ mod zen_check;
 use gpui_kit::*;
 use std::path::PathBuf;
 
-/// Appends each panic, with its thread and backtrace, to `file` before
-/// the usual report: an app opened from the Finder has no terminal for
-/// stderr, and macOS stops keeping crash reports after a few a day.
-fn install_panic_log(file: PathBuf) {
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        use std::io::Write as _;
-        let thread = std::thread::current();
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        let entry = format!("[{}] thread '{}' {info}\n{backtrace}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), thread.name().unwrap_or("<unnamed>"));
-        if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
-            let _ = log.write_all(entry.as_bytes());
-        }
-        report(info);
-    }));
-}
-
 fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     window_check::watch_main_thread();
@@ -130,12 +115,16 @@ fn main() -> anyhow::Result<()> {
             use std::io::Write as _;
             // gpui's `log_err` records carry no target (its crates live
             // outside a `crates/` folder), so say where they came from.
-            if record.target().is_empty() {
+            let line = if record.target().is_empty() {
                 let (file, line) = (record.file().unwrap_or("?"), record.line().unwrap_or(0));
-                writeln!(buf, "[{} {:<5}] {} ({file}:{line})", buf.timestamp(), record.level(), record.args())
+                format!("[{} {:<5}] {} ({file}:{line})", buf.timestamp(), record.level(), record.args())
             } else {
-                writeln!(buf, "[{} {:<5} {}] {}", buf.timestamp(), record.level(), record.target(), record.args())
-            }
+                format!("[{} {:<5} {}] {}", buf.timestamp(), record.level(), record.target(), record.args())
+            };
+            let written = writeln!(buf, "{line}");
+            // Kept for a crash record (`crash_log`).
+            crash_log::remember(line);
+            written
         })
         .init();
     let capture_path = std::env::var_os("NOTOLIBRA_CAPTURE").map(PathBuf::from);
@@ -158,7 +147,30 @@ fn main() -> anyhow::Result<()> {
         if capture_path.is_some() { cache_root.clone() } else { cache_root.parent().unwrap_or(&cache_root).to_owned() }
     });
     vaults::set_support_dir(support_dir.clone());
-    install_panic_log(support_dir.join("panics.log"));
+    crash_log::install(support_dir.join("panics.log"));
+    // Checks that a crash is recorded (verification runs only).
+    if capture_path.is_some() {
+        log::info!("crash test: the log line before the crash");
+        match std::env::var("NOTOLIBRA_CRASH_TEST").as_deref() {
+            // SAFETY: none; a deliberate bad write.
+            Ok("segv") => unsafe { std::ptr::null_mut::<u8>().add(16).write_volatile(1) },
+            Ok("abort") => std::process::abort(),
+            Ok("panic") => panic!("crash test"),
+            // After the engine has started (it may install handlers of its own).
+            Ok("segv-later") => {
+                std::thread::spawn(|| {
+                    while !engine_notolibra::context_ready() {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    log::info!("crash test: crashing now, after the engine started");
+                    // SAFETY: none; a deliberate bad write.
+                    unsafe { std::ptr::null_mut::<u8>().add(16).write_volatile(1) }
+                });
+            }
+            _ => {}
+        }
+    }
     let vault_test = capture_path.as_ref().and_then(|_| std::env::var("NOTOLIBRA_VAULT_TEST").ok());
     // Why the remembered vault didn't open, to show once the window is up.
     let mut launch_message = None;
