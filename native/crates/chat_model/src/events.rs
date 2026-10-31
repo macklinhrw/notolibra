@@ -240,12 +240,26 @@ pub enum ProviderCall {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TitleRequest {
     pub provider: ProviderId,
+    /// The model and effort (Settings → Text generation); `None`: the
+    /// provider's cheap default (`text_generation::TextModel::default_for`).
+    pub model: Option<String>,
+    pub effort: Option<String>,
     pub prompt: String,
     /// Pictures to look at: file names in the chat's image folder from the
     /// engine, absolute paths once the service has resolved them (Codex only).
     pub images: Vec<String>,
     /// The run is stopped after this long and reported as failed.
     pub timeout_ms: u64,
+}
+
+impl TitleRequest {
+    /// The provider, model and effort the run uses.
+    pub fn text_model(&self) -> crate::text_generation::TextModel {
+        match &self.model {
+            Some(model) => crate::text_generation::TextModel { provider: self.provider, model: model.clone(), effort: self.effort.clone() },
+            None => crate::text_generation::TextModel::default_for(self.provider),
+        }
+    }
 }
 
 /// What a finished effect reports back.

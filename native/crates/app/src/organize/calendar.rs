@@ -1171,6 +1171,7 @@ impl CalendarView {
                 cx.emit(CalendarEvent::Add(QuickAddDefaults { project: inbox, schedule: Schedule { date: Some(add_day.clone()), ..Schedule::default() }, ..QuickAddDefaults::default() }));
             })));
         // A right-click menu: a right-click elsewhere opens it there.
+        // press-outside: a right-click menu, no trigger to toggle.
         Some(::ui::popover_at("cal-menu", menu.at, surface, close).into_any_element())
     }
 

@@ -410,7 +410,8 @@ fn long_reply(words: usize) -> String {
 /// `codex exec … --output-last-message <file> -` (a title run): the prompt
 /// from stdin, the answer `{"title": …}` with the prompt's last
 /// `TITLE[words]` written to the file. `TITLEDELAY` waits 3 s first and
-/// `TITLEBROKEN` fails. `codex mcp list --json` lists no servers.
+/// `TITLEBROKEN` fails. A note-suggestion schema also gets the prompt's last
+/// `TAGS[a,b]` and `RELATED[A|B]`. `codex mcp list --json` lists no servers.
 fn exec(args: &[String]) {
     let mut prompt = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut prompt);
@@ -427,11 +428,22 @@ fn exec(args: &[String]) {
         std::process::exit(1);
     }
     let title = prompt.rmatch_indices("TITLE[").find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned())).unwrap_or_default();
+    // A note-suggestion schema (one asking for `tags`): `TAGS[a,b]` and `RELATED[A|B]` too.
+    let schema = args.iter().position(|a| a == "--output-schema").and_then(|i| args.get(i + 1)).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let answer = if schema.contains("\"tags\"") {
+        let list = |marker: &str, split: char| -> Vec<String> {
+            let inside = prompt.rmatch_indices(marker).find_map(|(at, _)| prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())).unwrap_or_default();
+            inside.split(split).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+        };
+        json!({ "title": title, "tags": list("TAGS[", ','), "related": list("RELATED[", '|') })
+    } else {
+        json!({ "title": title })
+    };
     let out = args.iter().position(|a| a == "--output-last-message" || a == "-o").and_then(|i| args.get(i + 1));
     if let Some(out) = out {
-        let _ = std::fs::write(out, json!({ "title": title }).to_string());
+        let _ = std::fs::write(out, answer.to_string());
     }
-    println!("{}", json!({ "title": title }));
+    println!("{answer}");
 }
 
 fn main() {

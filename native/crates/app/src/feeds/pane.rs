@@ -125,6 +125,11 @@ pub struct FeedsPane {
 impl EventEmitter<FeedsEvent> for FeedsPane {}
 
 impl FeedsPane {
+    /// The reader's header, which plays podcast episodes (the ribbon's Audio panel's Show).
+    pub fn header_id(&self) -> EntityId {
+        self.header.entity_id()
+    }
+
     pub fn new(state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> FeedsPane {
         let feeds = Feeds::get(cx);
         let images = Images::get(cx);

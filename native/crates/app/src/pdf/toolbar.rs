@@ -14,6 +14,7 @@ use super::layout::{ScrollMode, SpreadMode};
 use super::links;
 use super::{PdfPane, Status};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use ui::press::PressOutside as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -317,7 +318,8 @@ impl PdfPane {
                     .border_1()
                     .border_color(colors.border)
                     .shadow_lg()
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    // press-outside: a right-click menu, no trigger to toggle.
+                    .close_on_press_outside("pdf-menu", cx.listener(|this, _, _, cx| {
                         this.menu = None;
                         cx.notify();
                     }))

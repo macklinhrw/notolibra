@@ -53,6 +53,7 @@ mod terminal_host;
 mod tool_access;
 mod toggles;
 mod tools_host;
+mod tutor_host;
 mod vault;
 pub mod zen;
 
@@ -169,12 +170,16 @@ pub enum PaneContent {
     Feeds(Entity<crate::feeds::FeedsPane>),
     /// The Piano applet (`crate::piano`, `feeds_host`).
     Piano(Entity<crate::piano::PianoPane>),
+    /// The Learn applet (`crate::learn`).
+    Learn(Entity<crate::learn::LearnPane>),
     /// The Design system applet: the component gallery (`ui::gallery`, `design_host`).
     Design(Entity<ui::gallery::Gallery>),
     /// The Agent tools applet: the app tools' developer screen (`crate::app_tools::screen`, `design_host`).
     AgentTools(Entity<crate::app_tools::screen::AgentToolsPane>),
     /// The Chat applet (`crate::chat`, `chat_host`).
     Chat(Entity<crate::chat::ChatPane>),
+    /// The Tutor applet: a lesson's chats (`crate::learn::tutor_pane`, `tutor_host`).
+    Tutor(Entity<crate::learn::TutorPane>),
     /// A note whose file is missing; it keeps its pane and can be retried.
     Missing,
     /// A kind this version can't show; its descriptor is kept as it was.
@@ -198,9 +203,11 @@ impl PaneContent {
             PaneContent::Organize(v) => v.view().entity_id(),
             PaneContent::Feeds(v) => v.entity_id(),
             PaneContent::Piano(v) => v.entity_id(),
+            PaneContent::Learn(v) => v.entity_id(),
             PaneContent::Design(v) => v.entity_id(),
             PaneContent::AgentTools(v) => v.entity_id(),
             PaneContent::Chat(v) => v.entity_id(),
+            PaneContent::Tutor(v) => v.entity_id(),
             PaneContent::Missing | PaneContent::Unavailable => return None,
         })
     }
@@ -344,6 +351,8 @@ impl PaneWorkspace {
         crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
         // A chat set to resume when a usage limit resets starts its vault's chats now.
         crate::chat::limits::wake_scheduled(&vault, cx);
+        // A lesson's agents cut off by the app closing resume now.
+        crate::learn::agents::wake_closed(&vault, cx);
         // The active workspace's layout (`spaces`; Default's is the vault's
         // layout from before workspaces).
         let mut list = store::WorkspaceListStore::new(layout_dir, &vault);
@@ -693,6 +702,7 @@ impl PaneWorkspace {
                         this.open_note(&path, Some(&pane_id), LinkOptions { keep: true, ..LinkOptions::default() }, None, false, window, cx);
                     }
                     BrowserPaneEvent::Status(message) => this.show_status(message.clone(), cx),
+                    BrowserPaneEvent::Explainer(request) => this.explainer_request(&pane_id, request, window, cx),
                     BrowserPaneEvent::MarkedArea(area) => this.add_marked_area_to_chat(&pane_id, area.clone(), window, cx),
                 }));
                 PaneContent::Browser(browser)
@@ -769,11 +779,21 @@ impl PaneWorkspace {
                 subscriptions.extend(piano);
                 content
             }
+            "learn" => {
+                let (content, learn) = self.mount_learn(id, window, cx);
+                subscriptions.extend(learn);
+                content
+            }
             "design-system" => self.mount_design(window, cx),
             "agent-tools" => PaneContent::AgentTools(cx.new(|cx| crate::app_tools::screen::AgentToolsPane::new(window, cx))),
             "chat" => {
                 let (content, chat) = self.mount_chat(id, window, cx);
                 subscriptions.extend(chat);
+                content
+            }
+            "tutor" => {
+                let (content, tutor) = self.mount_tutor(id, window, cx);
+                subscriptions.extend(tutor);
                 content
             }
             kind if crate::tools::is_tool(kind) => {
@@ -941,7 +961,7 @@ impl PaneWorkspace {
             note.update(cx, |note, cx| note.flush_for_explorer(cx))?;
             // Other views of the note take the saved state now, not after
             // this update: otherwise the next one would find the file changed
-            // under its draft and stop as a conflict.
+            // under its draft and merge it again for nothing.
             if self.shared.get(&id).is_some_and(|shared| shared.get()) {
                 self.sync_drafts(&id, cx);
             }
@@ -1280,6 +1300,8 @@ impl PaneWorkspace {
             Some(PaneContent::Feeds(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Chat(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Piano(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
+            Some(PaneContent::Learn(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
+            Some(PaneContent::Tutor(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Design(view)) => window.focus(&view.focus_handle(cx), cx),
             Some(PaneContent::AgentTools(view)) => window.focus(&view.focus_handle(cx), cx),
             _ => window.focus(&self.focus_handle, cx),

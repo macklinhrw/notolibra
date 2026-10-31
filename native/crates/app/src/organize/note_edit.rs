@@ -8,20 +8,22 @@ use super::NotePane;
 use gpui_kit::*;
 
 impl NotePane {
-    /// The open note's whole text as edited (LF), and whether it changed on
-    /// disk under unsaved edits (a conflict, which edits must not build on).
-    pub fn organize_draft(&self, cx: &App) -> (String, bool) {
-        (self.text(cx), self.conflict)
+    /// The open note's whole text as edited (LF). Edits build on it
+    /// whatever happened on disk: disk changes merge into it.
+    pub fn organize_draft(&self, cx: &App) -> String {
+        self.text(cx)
     }
 
     /// Replaces the note's text with `text` (an edit made by an applet), as
-    /// one more change to its draft, and saves it as typing would.
+    /// one more change to its draft (and its shared text CRDT), and saves it
+    /// as typing would.
     pub fn apply_organize_edit(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.replace("\r\n", "\n");
         if self.text(cx) == text {
             return;
         }
         self.layout(&text, false, cx);
+        self.push_text(cx);
         self.schedule_save(cx);
         cx.notify();
     }

@@ -9,7 +9,7 @@ use crate::types::ContextRecord;
 use regex::Regex;
 use std::sync::LazyLock;
 
-pub const CONTEXT_KINDS: [&str; 14] = [
+pub const CONTEXT_KINDS: [&str; 16] = [
     "note",
     "document",
     "note-selection",
@@ -25,6 +25,9 @@ pub const CONTEXT_KINDS: [&str; 14] = [
     // Another chat (`@`), and a passage quoted from a chat (Cite).
     "chat",
     "chat-quote",
+    // Learn's Add to Tutor: a passage of an explainer, and an atom.
+    "explainer-selection",
+    "learn-atom",
 ];
 
 static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
@@ -91,6 +94,10 @@ pub fn record_label(record: &ContextRecord) -> String {
         "code-selection" | "terminal-selection" => format!("{title} {}", lines(int(record, "lineStart"), int(record, "lineEnd"))),
         "reply-selection" => format!("{title} selection"),
         "chat-quote" => quote_label(record),
+        "explainer-selection" => match learn_place(record) {
+            Some(place) => format!("{title} · {place}"),
+            None => format!("{title} selection"),
+        },
         "document" => match record.object("position").and_then(|p| p.get("chapter")).and_then(|c| c.as_str()).filter(|c| !c.is_empty()) {
             Some(chapter) => format!("{title} · {chapter}"),
             None => title,
@@ -131,8 +138,10 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
             "web"
         } else if kind == "chat" {
             "chat"
-        } else if kind == "chat-quote" {
+        } else if kind == "chat-quote" || kind == "explainer-selection" {
             "quote"
+        } else if kind == "learn-atom" {
+            "atom"
         } else {
             "note"
         };
@@ -190,6 +199,12 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
             };
             ChipParts { badge: "quote".into(), title: quote_label(record), scope: Some(title.clone()).filter(|t| !t.is_empty()), live: false, path: None, excerpt: Some(excerpt) }
         }
+        // Learn's Add to Tutor: a passage of an explainer, and an atom.
+        "explainer-selection" => parts("quote", Some(learn_place(record).unwrap_or_else(|| "selection".into())), false, path, text),
+        "learn-atom" => {
+            let excerpt = record.text("question").or(record.text("description")).map(|t| t.chars().take(280).collect());
+            parts("atom", Some(record.text("atomKind").unwrap_or("atom").to_owned()), false, path, excerpt)
+        }
         "web-page" => {
             let url = record.text("url").unwrap_or("");
             let host = url.split("://").nth(1).and_then(|rest| rest.split(['/', '?', '#']).next()).map(|h| h.trim_start_matches("www.").to_owned()).filter(|h| !h.is_empty());
@@ -203,6 +218,15 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
 
 /// A citation's label (T3's `assistantCitationLabel`): its comment, else
 /// its text, one line, at most 64 characters.
+/// Where an explainer passage is: "§2 Controls", else its figure.
+fn learn_place(record: &ContextRecord) -> Option<String> {
+    let section = record.number("sectionNumber").map(|n| {
+        let title = record.text("sectionTitle").unwrap_or("").trim();
+        if title.is_empty() { format!("§{}", n as i64) } else { format!("§{} {title}", n as i64) }
+    });
+    section.or_else(|| record.text("figure").filter(|f| !f.is_empty()).map(str::to_owned))
+}
+
 pub fn quote_label(record: &ContextRecord) -> String {
     let comment = record.text("comment").map(str::trim).filter(|c| !c.is_empty());
     let preview = collapse_whitespace(comment.unwrap_or_else(|| record.text("text").unwrap_or("")));
@@ -566,6 +590,50 @@ fn payload(record: &ContextRecord) -> String {
                 out.push(ctext("text"));
             }
         }
+        "explainer-selection" => {
+            out.push(format!("explainer: [[{}|{}]]", text("path"), text("title")));
+            if !text("lesson").is_empty() {
+                out.push(format!("lesson: [[{}|{}]]", text("lesson").trim_end_matches(".md"), text("lessonTitle")));
+            }
+            let mut at = Vec::new();
+            if let Some(n) = record.number("sectionNumber") {
+                at.push(format!("section {} “{}”", n as i64, text("sectionTitle")));
+            }
+            if !text("figure").is_empty() {
+                at.push(format!("in {}", text("figure")));
+            }
+            if !text("block").is_empty() {
+                at.push(format!("({})", text("block")));
+            }
+            if !at.is_empty() {
+                out.push(format!("where: {}", at.join(" ")));
+            }
+            out.push("the passage the learner selected and wants to discuss:".into());
+            out.push(indent(&text("text")));
+        }
+        "learn-atom" => {
+            let kind = text("atomKind");
+            out.push(format!("{kind} atom: [[{}|{}]]", text("path").trim_end_matches(".md"), text("title")));
+            if !text("lesson").is_empty() {
+                out.push(format!("lesson: [[{}|{}]]", text("lesson").trim_end_matches(".md"), text("lessonTitle")));
+            }
+            if !text("from").is_empty() {
+                out.push(format!("attached from: {}", text("from")));
+            }
+            if !text("description").is_empty() {
+                out.push("what mastering it looks like:".into());
+                out.push(indent(&text("description")));
+            }
+            if !text("question").is_empty() {
+                out.push("question:".into());
+                out.push(indent(&text("question")));
+            }
+            if !text("answer").is_empty() {
+                let seen = record.fields.get("revealed").and_then(|v| v.as_bool()).unwrap_or(false);
+                out.push(if seen { "answer (the learner has seen it):".into() } else { "answer (the learner hasn't seen it yet: don't give it away unless they ask for it):".into() });
+                out.push(indent(&text("answer")));
+            }
+        }
         "reply-selection" => {
             out.push("source: your own earlier reply in this conversation".into());
             out.push("quoted text:".into());
@@ -685,6 +753,24 @@ mod tests {
 
     fn record(value: serde_json::Value) -> ContextRecord {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn learn_passages_and_atoms_name_their_place() {
+        let passage = record(json!({ "kind": "explainer-selection", "id": "e1", "path": "Learning/L/Content/Chain rule.html", "title": "Chain rule", "text": "local derivative times upstream", "sectionNumber": 2, "sectionTitle": "The rule", "figure": "Figure 3", "block": "caption", "lesson": "Learning/L/L.md", "lessonTitle": "L" }));
+        assert_eq!(record_label(&passage), "Chain rule · §2 The rule");
+        let link = context_link("explainer-selection", "e1", &record_label(&passage));
+        assert_eq!(context_references(&format!("{link} why?")).first().map(|r| r.kind.as_str()), Some("explainer-selection"));
+        assert!(project_prompt(&format!("{link} why?"), std::slice::from_ref(&passage), None).contains("kind=\"explainer-selection\""));
+        let chip = chip_parts(Some(&passage), "explainer-selection", "");
+        assert_eq!((chip.badge.as_str(), chip.scope.as_deref()), ("quote", Some("§2 The rule")));
+        let text = payload(&passage);
+        assert!(text.contains("explainer: [[Learning/L/Content/Chain rule.html|Chain rule]]") && text.contains("where: section 2 “The rule” in Figure 3 (caption)") && text.contains("lesson: [[Learning/L/L|L]]") && text.contains("local derivative times upstream"), "{text}");
+        let atom = record(json!({ "kind": "learn-atom", "id": "a1", "path": "Learning/L/Atoms/Memory/Fact.md", "title": "Fact", "atomKind": "memory", "question": "What?", "answer": "This.", "revealed": false }));
+        assert_eq!(record_label(&atom), "Fact");
+        assert_eq!(chip_parts(Some(&atom), "learn-atom", "").badge, "atom");
+        let text = payload(&atom);
+        assert!(text.contains("memory atom: [[Learning/L/Atoms/Memory/Fact|Fact]]") && text.contains("hasn't seen it yet") && text.contains("This."), "{text}");
     }
 
     #[test]

@@ -8,6 +8,8 @@ description = "Vault file operations for the native explorer: listing, move/copy
 [dependencies]
 # Link rewriting (`renameLinks`, `pageResolver`), frontmatter edits and the name collator.
 note_model = { path = "../note_model" }
+# A link rewrite merges into a note that changed since it was planned.
+text_crdt = { path = "../text_crdt" }
 # Journal blobs are named by their SHA-256, as the Electron journal's are (MIT/Apache-2.0).
 sha2 = "0.10"
 # Which notes might link to moved files, in one pass over each note (MIT/Unlicense; already regex's).

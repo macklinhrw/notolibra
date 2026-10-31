@@ -325,6 +325,43 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let gone = left.get() == 0 && run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("dialog-blur-0").is_none());
     check.ok("closed, the dialog's blur goes", gone, "still there");
 
+    // A dialog closing as another opens, in one update (the launcher's Web
+    // page opening the address bar): the closed one's panel and blur go, and
+    // only the new one's blur shows (Macklin, October 30, 2026: "the old blur
+    // cutout from the applet launcher doesn't dissapear"). Dialogs were
+    // followed by their count, which this leaves unchanged.
+    run.act(cx, |_, window, cx| crate::workspace::launcher_popup::open(cx.entity().downgrade(), None, window, cx));
+    for _ in 0..12 {
+        run.nudge(cx);
+        run.draw();
+        run.wait(40, cx).await;
+    }
+    let launcher_panel = std::cell::Cell::new(None);
+    run.act(cx, |_, window, _| launcher_panel.set(::ui::dialog_frames(window).first().map(|(b, _)| *b)));
+    run.act(cx, |_, window, cx| {
+        ::ui::close_dialog(window, cx);
+        crate::workspace::address_bar::open(cx.entity().downgrade(), None, window, cx);
+    });
+    for _ in 0..12 {
+        run.nudge(cx);
+        run.draw();
+        run.wait(40, cx).await;
+    }
+    let _ = picture(run, "look-dialog-swap", cx).await;
+    let panels = std::cell::RefCell::new(Vec::new());
+    run.act(cx, |_, window, _| *panels.borrow_mut() = ::ui::dialog_frames(window).into_iter().map(|(b, _)| b).collect());
+    let panels = panels.into_inner();
+    let blur = run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("dialog-blur-0"));
+    let launcher_panel = launcher_panel.get();
+    let swapped = launcher_panel.is_some() && !panels.iter().any(|b| Some(*b) == launcher_panel) && blur.is_none_or(|b| Some(b) != launcher_panel && panels.contains(&b));
+    check.ok("a dialog closing as another opens takes its blur with it; only the new one's shows", swapped, format!("launcher {launcher_panel:?}, panels now {panels:?}, blur {blur:?}"));
+    run.act(cx, |_, window, cx| ::ui::close_dialog(window, cx));
+    for _ in 0..8 {
+        run.nudge(cx);
+        run.draw();
+        run.wait(40, cx).await;
+    }
+
     // The search palette, its own layer, the same; with no dim behind it.
     run.act(cx, |ws, window, cx| ws.open_palette(crate::tools::palette::Mode::All, window, cx));
     for _ in 0..12 {

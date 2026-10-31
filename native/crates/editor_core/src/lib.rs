@@ -44,7 +44,7 @@ mod tests;
 
 pub use change::{ChangeDesc, ChangeSet, ChangeSpec, MapMode};
 pub use doc::{Document, Line, normalize_line_breaks};
-pub use history::{History, HistoryConfig, redo, undo};
+pub use history::{History, HistoryConfig, HistoryStep, redo, undo};
 pub use input::{
     CompositionPhase, EditorCommand, compose, insert_text, insert_text_in_range, paste, run_command,
 };

@@ -43,7 +43,7 @@ fn view_of(d: &Driver, tab: &str, cx: &mut AsyncApp) -> Option<EntityId> {
 
 pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     // Visible terminals only at the user's request, in the guide and the descriptions.
-    let guide = super::super::guide();
+    let guide = super::super::guide(crate::chat::Space::Chat);
     let described = ["open_terminal", "run_in_terminal", "send_terminal_keys", "close_terminal"].iter().all(|name| super::super::find(name).is_some_and(|t| t.description.contains("Only when the user asks")));
     d.ok(
         "the guide and the acting terminal tools keep visible terminals to the user's requests (own shell otherwise)",

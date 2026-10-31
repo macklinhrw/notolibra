@@ -287,6 +287,20 @@ pub trait Page: Send + Sync {
     fn evaluate_in_frame(&self, _id: &str, _script: &str, done: EvalDone) {
         done(Err("This page can't run the app's scripts in its frames.".into()));
     }
+    /// Mutes or unmutes everything the page plays, where the page can't
+    /// undo it (the engine's tab mute). Returns false when the engine can't.
+    fn set_audio_muted(&self, _muted: bool) -> bool {
+        false
+    }
+    /// Whether the page makes sound now, whatever plays it; `None` when
+    /// the engine can't say.
+    fn audible(&self) -> Option<bool> {
+        None
+    }
+    /// Pauses or resumes the page's media session. Returns false when the engine can't.
+    fn media_control(&self, _pause: bool) -> bool {
+        false
+    }
 }
 
 /// What `Page::evaluate` hands back: the script's result as JSON, or why
@@ -449,6 +463,9 @@ pub struct PageState {
     pub blocked: u32,
     /// What dark mode for web pages did on the page (`dark_mode`).
     pub dark: crate::dark_mode::PageStatus,
+    /// What explainers asked of the app (`EXPLAINER_MESSAGE`): JSON with
+    /// `page` and `link` (a wiki link's target) or `quiz` (a skill).
+    pub explainer_requests: Vec<String>,
     /// What verification runs' probes reported (`TEST_MESSAGE`).
     pub test_reports: Vec<String>,
     /// The page has painted content (its first contentful paint, or it
@@ -510,6 +527,70 @@ pub struct PageState {
     /// until that document paints, so the page never shows the PDF's empty
     /// document or a blank frame meanwhile.
     pub pdf_leaving: Option<std::time::Instant>,
+    /// The page's media, as `AUDIO_SCRIPT` reports it (the ribbon's Audio panel).
+    pub audio: PageAudio,
+}
+
+/// What a page's `<audio>` and `<video>` elements are doing, frame by frame
+/// (`AUDIO_SCRIPT`), and what the Audio panel did to the page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageAudio {
+    /// Frame id → (playing, playing with sound, paused by the app).
+    pub frames: std::collections::HashMap<String, (u32, u32, u32)>,
+    /// Muted from the Audio panel: the engine mutes the whole tab; an
+    /// engine without that mutes media elements, and frames that commit
+    /// later start muted too.
+    pub muted: bool,
+    /// Paused from the Audio panel (until Play, or another page commits).
+    pub paused: bool,
+    /// When the engine last heard the page: it stays listed a while after,
+    /// so quiet moments and a loop's restart don't drop its row.
+    pub heard: Option<std::time::Instant>,
+}
+
+/// How long a page stays listed after its last sound.
+const HEARD_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl PageAudio {
+    fn total(&self, pick: impl Fn(&(u32, u32, u32)) -> u32) -> u32 {
+        self.frames.values().map(pick).sum()
+    }
+
+    pub fn playing(&self) -> bool {
+        self.total(|f| f.0) > 0
+    }
+
+    pub fn audible(&self) -> bool {
+        self.total(|f| f.1) > 0
+    }
+
+    /// Media the app paused, which Play resumes.
+    pub fn held(&self) -> bool {
+        self.total(|f| f.2) > 0
+    }
+
+    /// Whether the Audio panel lists the page: sound playing (`audible`,
+    /// the engine's word when it has one), or the panel muted or paused it.
+    /// Silent autoplaying previews aren't listed.
+    pub fn listed(&self, audible: Option<bool>) -> bool {
+        match audible {
+            Some(_) => self.sounding(audible) || self.muted || self.paused,
+            None => self.audible() || self.held() || (self.muted && self.playing()),
+        }
+    }
+
+    /// Whether the page is playing sound: the engine heard it (or did in
+    /// the last few seconds), or its media elements play with sound.
+    pub fn sounding(&self, audible: Option<bool>) -> bool {
+        audible == Some(true) || self.audible() || self.heard.is_some_and(|at| at.elapsed() < HEARD_FOR)
+    }
+
+    /// Notes what the engine hears now (`sounding`).
+    pub fn hear(&mut self, audible: Option<bool>) {
+        if audible == Some(true) {
+            self.heard = Some(std::time::Instant::now());
+        }
+    }
 }
 
 /// Why a page's renderer went away (`PageState::crashed`).
@@ -667,6 +748,14 @@ const SCROLL_MESSAGE: &str = "\u{1}notolibra-scroll ";
 
 /// Prefix of the console messages verification runs' probes send.
 pub const TEST_MESSAGE: &str = "\u{1}notolibra-test ";
+
+/// An explainer's request of the app (a wiki link or quiz link clicked),
+/// from the explainer format's runtime (`learn::explainer`, `askApp`).
+const EXPLAINER_MESSAGE: &str = "\u{1}notolibra-explainer ";
+
+/// Tells pages from the disk (explainers) that they're in the app, so their
+/// wiki and quiz links ask the app (`EXPLAINER_MESSAGE`) instead of leaving.
+const APP_FLAG_SCRIPT: &str = "window.__notolibraApp = true;";
 
 /// The console message `PAINT_SCRIPT` sends at the page's first contentful paint.
 const PAINT_MESSAGE: &str = "\u{1}notolibra-painted";
@@ -833,6 +922,132 @@ pub const PDF_EMBED_SCRIPT: &str = r#"(() => {
   if (document.documentElement) scan(document);
 })();"#;
 
+/// Prefix of the console messages `AUDIO_SCRIPT` sends: how many media
+/// elements play, how many of those with sound, and how many the app paused.
+const AUDIO_MESSAGE: &str = "\u{1}notolibra-audio ";
+
+/// Watches the frame's `<audio>` and `<video>` elements (also ones never
+/// added to the document, through `play()`) and reports what they do
+/// (`AUDIO_MESSAGE`) when it changes, for the ribbon's Audio panel. Its
+/// `mute`, `pause` and `resume` are what the panel's buttons call
+/// ([`audio_script`]): unmuting and resuming touch only what the app muted
+/// or paused, so a page's own muted previews stay muted. Web Audio isn't
+/// seen. Runs in every frame at document start
+/// (`engine_notolibra::document_start`).
+pub const AUDIO_SCRIPT: &str = r#"(() => {
+  if (window.__notolibraAudio) return;
+  const media = new Set();
+  const events = ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied'];
+  let muted = false, last = '';
+  const send = text => console.log('\u0001notolibra-audio ' + text);
+  const report = () => {
+    let playing = 0, audible = 0, held = 0;
+    for (const m of media) {
+      if (!m.paused && !m.ended) { playing++; if (!m.muted && m.volume > 0) audible++; }
+      else if (m.__notolibraHeld) held++;
+      else if (!m.isConnected) media.delete(m);
+    }
+    const text = playing + ' ' + audible + ' ' + held;
+    if (text !== last) { last = text; send(text); }
+  };
+  const silence = m => { if (muted && !m.muted) { m.__notolibraMuted = true; m.muted = true; } };
+  const changed = event => {
+    const m = event.target;
+    if (!(m instanceof HTMLMediaElement)) return;
+    seen(m);
+    if (event.type === 'play') { m.__notolibraHeld = false; silence(m); }
+    report();
+  };
+  const seen = m => {
+    if (media.has(m)) return;
+    media.add(m);
+    for (const type of events) m.addEventListener(type, changed, true);
+  };
+  for (const type of events) window.addEventListener(type, changed, true);
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { seen(this); silence(this); return play.apply(this, arguments); };
+  window.addEventListener('pagehide', () => { last = ''; send('0 0 0'); }, true);
+  Object.defineProperty(window, '__notolibraAudio', { value: {
+    mute(on) {
+      muted = on;
+      for (const m of media) {
+        if (on) silence(m);
+        else if (m.__notolibraMuted) { m.__notolibraMuted = false; m.muted = false; }
+      }
+      report();
+    },
+    pause() { for (const m of media) if (!m.paused && !m.ended) { m.__notolibraHeld = true; m.pause(); } report(); },
+    resume() { for (const m of media) if (m.__notolibraHeld) { m.__notolibraHeld = false; m.play().catch(() => {}); } report(); },
+  } });
+})();"#;
+
+/// The script that runs one of `AUDIO_SCRIPT`'s controls in a frame.
+pub fn audio_script(control: crate::audio::Control) -> &'static str {
+    use crate::audio::Control;
+    match control {
+        Control::Play => "window.__notolibraAudio && window.__notolibraAudio.resume()",
+        Control::Pause => "window.__notolibraAudio && window.__notolibraAudio.pause()",
+        Control::Mute(true) => "window.__notolibraAudio && window.__notolibraAudio.mute(true)",
+        Control::Mute(false) => "window.__notolibraAudio && window.__notolibraAudio.mute(false)",
+    }
+}
+
+/// An Audio panel control. Mute is the engine's tab mute, which nothing
+/// the page does can undo; Pause and Play go to the page's media session
+/// and to its media elements (`AUDIO_SCRIPT`). An engine without tab muting
+/// mutes the media elements, in every frame and in frames that commit later
+/// (`frame_committed`).
+pub fn control_audio(page: &SharedPage, control: crate::audio::Control) {
+    use crate::audio::Control;
+    let handle = {
+        let mut state = page.lock().unwrap();
+        match control {
+            Control::Mute(on) => state.audio.muted = on,
+            Control::Pause => {
+                state.audio.paused = true;
+                state.audio.heard = None;
+            }
+            Control::Play => state.audio.paused = false,
+        }
+        state.dirty = true;
+        state.page.clone()
+    };
+    let Some(handle) = handle.filter(|h| h.is_valid()) else { return };
+    let in_frames = match control {
+        Control::Mute(on) => !handle.set_audio_muted(on),
+        Control::Pause | Control::Play => {
+            handle.media_control(control == Control::Pause);
+            true
+        }
+    };
+    if in_frames {
+        let script = audio_script(control);
+        for frame in handle.frames() {
+            handle.run_script_in_frame(&frame.id, script);
+        }
+    }
+}
+
+/// A frame committed a new document: its media start over (the main
+/// frame's commit ends its children too), muted if the page is.
+pub fn frame_committed(page: &SharedPage, handle: &PageHandle, frame: &str, main: bool) {
+    let muted = {
+        let mut state = page.lock().unwrap();
+        if main {
+            state.audio.frames.clear();
+            state.audio.paused = false;
+        } else {
+            state.audio.frames.remove(frame);
+        }
+        state.dirty = true;
+        state.audio.muted
+    };
+    // The engine's tab mute lasts across navigations by itself.
+    if muted && handle.audible().is_none() {
+        handle.run_script_in_frame(frame, audio_script(crate::audio::Control::Mute(true)));
+    }
+}
+
 /// A frame started loading a new document: the ad blocker's element hiding,
 /// and in the main frame the scrollbar's and the reveal's scripts.
 pub fn load_started(handle: &PageHandle, frame: &str, frame_url: &str, top_url: &str, main: bool) {
@@ -840,6 +1055,9 @@ pub fn load_started(handle: &PageHandle, frame: &str, frame_url: &str, top_url: 
     if main {
         handle.run_script_in_frame(frame, SCROLL_SCRIPT);
         handle.run_script_in_frame(frame, PAINT_SCRIPT);
+        if top_url.starts_with("file://") {
+            handle.run_script_in_frame(frame, APP_FLAG_SCRIPT);
+        }
     }
 }
 
@@ -896,8 +1114,33 @@ pub fn console_message(page: &SharedPage, handle: &PageHandle, message: &str, so
         }
         return true;
     }
+    if let Some(counts) = message.strip_prefix(AUDIO_MESSAGE) {
+        let numbers: Vec<u32> = counts.split(' ').filter_map(|n| n.parse().ok()).collect();
+        if let (&[playing, audible, held], Some(frame)) = (numbers.as_slice(), source_frame) {
+            let frame = frame.to_owned();
+            update(page, |state| {
+                if playing + held == 0 {
+                    state.audio.frames.remove(&frame);
+                } else {
+                    state.audio.frames.insert(frame, (playing, audible, held));
+                }
+            });
+        }
+        return true;
+    }
     if message == PAINT_MESSAGE {
         update(page, |state| state.painted = true);
+        return true;
+    }
+    if let Some(request) = message.strip_prefix(EXPLAINER_MESSAGE) {
+        // Only pages from the disk speak for the vault.
+        let request = request.to_owned();
+        update(page, |state| {
+            if state.url.starts_with("file://") {
+                state.explainer_requests.push(request);
+                state.dirty = true;
+            }
+        });
         return true;
     }
     if let Some(report) = message.strip_prefix(TEST_MESSAGE) {

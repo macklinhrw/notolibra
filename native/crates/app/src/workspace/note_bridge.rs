@@ -10,15 +10,16 @@ use gpui_kit::*;
 use std::time::Instant;
 
 /// One note's draft as a view holds it: the text (the whole note, LF) and
-/// its save and conflict state. Views of one note share it (`use-workspace.ts`
-/// keeps one draft per resource).
+/// its save state. Views of one note share it (`use-workspace.ts` keeps one
+/// draft per resource); its text is also the note's shared text CRDT
+/// (`crate::text_files`).
 #[derive(Clone, PartialEq)]
 pub struct DraftState {
     text: String,
     saved: String,
     disk: String,
     crlf: bool,
-    conflict: bool,
+    unreadable: bool,
     unsaved_since: Option<Instant>,
 }
 
@@ -34,10 +35,10 @@ pub struct NoteSnapshot {
 }
 
 impl NotePane {
-    /// Whether the note has edits not yet written (or kept back by a
-    /// conflict): such a view is never unloaded.
+    /// Whether the note has edits not yet written (or kept back because its
+    /// file can't be read): such a view is never unloaded.
     pub fn has_unsaved(&self, cx: &App) -> bool {
-        self.open.is_some() && (self.conflict || self.text(cx) != self.saved_text || self.applet_pending(cx))
+        self.open.is_some() && (self.unreadable || self.text(cx) != self.saved_text || self.applet_pending(cx))
     }
 
     pub fn snapshot(&self, cx: &App) -> NoteSnapshot {
@@ -67,7 +68,7 @@ impl NotePane {
             saved: self.saved_text.clone(),
             disk: self.disk_text.clone(),
             crlf: self.crlf,
-            conflict: self.conflict,
+            unreadable: self.unreadable,
             unsaved_since: self.unsaved_since,
         }
     }
@@ -80,27 +81,28 @@ impl NotePane {
 
     /// Takes another view's draft of the same note: its text arrives as
     /// remote changes (`shared-draft.ts`: outside this view's undo history,
-    /// which maps across them, with the caret kept), and its save and
-    /// conflict state replace this view's. The view that edited saves; this
-    /// one drops a pending save. Returns whether anything changed.
+    /// which maps across them, with the caret kept; usually the shared text
+    /// CRDT has brought it already), and its save state replaces this
+    /// view's. The view that edited saves; this one drops a pending save.
+    /// Returns whether anything changed.
     pub fn adopt_draft(&mut self, draft: &DraftState, cx: &mut Context<Self>) -> bool {
         let mut changed = false;
-        if self.text(cx) != draft.text {
+        if !self.shows(&draft.text, cx) {
             self.layout(&draft.text, false, cx);
             changed = true;
         }
-        if self.saved_text != draft.saved || self.disk_text != draft.disk || self.crlf != draft.crlf || self.conflict != draft.conflict {
+        if self.saved_text != draft.saved || self.disk_text != draft.disk || self.crlf != draft.crlf || self.unreadable != draft.unreadable {
             self.saved_text = draft.saved.clone();
             self.disk_text = draft.disk.clone();
             self.crlf = draft.crlf;
-            if self.conflict != draft.conflict {
-                self.status = if draft.conflict {
-                    "This note changed on disk. Your edits are kept but not saved: reload or keep your version from the ⋯ menu.".into()
+            if self.unreadable != draft.unreadable {
+                self.status = if draft.unreadable {
+                    "This note's file can't be read. Your text is kept here: reload or keep your version from the ⋯ menu.".into()
                 } else {
                     SharedString::default()
                 };
             }
-            self.conflict = draft.conflict;
+            self.unreadable = draft.unreadable;
             changed = true;
         }
         if changed {

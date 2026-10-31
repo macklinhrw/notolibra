@@ -472,7 +472,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.ok("the work log names the calls from the catalogue", titles.contains(&"Edited Welcome".to_owned()) && titles.contains(&"Checked the open tabs".to_owned()), format!("{titles:?}"));
         let start = std::fs::read_to_string(scratch.join("codex.jsonl")).unwrap_or_default();
         let offered = start.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|e| e["method"] == "thread/start").map(|e| e["params"]["dynamicTools"][0]["tools"].as_array().map(|t| t.len()).unwrap_or(0)).unwrap_or(0);
-        d.ok("Codex is offered the whole catalogue", offered == super::catalogue().len(), format!("{offered} of {}", super::catalogue().len()));
+        // Everything but Learn's tools, which only Learn's lesson agents get.
+        let chat_tools = super::catalogue().iter().filter(|t| t.category.offered_in(crate::chat::Space::Chat)).count();
+        d.ok("Codex is offered the Chat applet's whole catalogue", offered == chat_tools, format!("{offered} of {chat_tools}"));
     } else {
         d.ok("the chat hub opens", false, "no hub");
     }

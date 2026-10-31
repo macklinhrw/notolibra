@@ -258,8 +258,10 @@ fn a_lost_resume_is_noted_and_an_exit_fails_the_running_turn() {
     record.meta.note = Some(ChatNote { path: "Conversations/x.md".into(), through: 0 });
     h.stored.insert("old".into(), record.clone());
     h.command(Command::Insert(Box::new(record)));
-    // Restored from disk: a running turn is interrupted.
+    // Restored from disk: a running turn is interrupted, marked cut off by the app closing
+    // until something runs again.
     assert_eq!(h.record("old").turns[0].state, TurnState::Interrupted);
+    assert!(h.record("old").closed_mid_reply());
     h.command(Command::Send { thread: "old".into(), client_id: "u1".into(), text: "Again".into(), context: Vec::new(), workspace: None });
     let effects = h.drain();
     let (start, spec) = effects.iter().find_map(|e| match e {
@@ -267,6 +269,7 @@ fn a_lost_resume_is_noted_and_an_exit_fails_the_running_turn() {
         _ => None,
     }).unwrap();
     assert_eq!(spec.resume.as_deref(), Some("pt-seed"));
+    assert!(!h.record("old").closed_mid_reply(), "sending picks it up");
     h.complete(start, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt-new".into(), resumed: false, model: None })));
     let notice = h.record("old").activities.iter().find(|a| a.kind == ActivityKind::Notice).unwrap();
     assert!(notice.title.starts_with("Codex could not restore this conversation’s history"));
@@ -1119,4 +1122,28 @@ fn codex_gets_files_by_path_only_and_queued_files_wait_with_their_message() {
     let input = sent_turn(&h.drain());
     assert_eq!(input.files.iter().map(|f| (f.path.as_str(), f.document)).collect::<Vec<_>>(), [("a-Paper.pdf", false)]);
     assert_eq!(h.record("t").messages.iter().find(|m| m.id == "q1").and_then(|m| m.files.clone()).map(|f| f.len()), Some(1));
+}
+
+#[test]
+fn a_roles_instructions_join_its_sessions() {
+    let mut h = Harness::new();
+    let mut roles = HashMap::new();
+    roles.insert("tutor".to_owned(), Arc::<str>::from("You are the lesson's tutor."));
+    h.engine.set_roles(roles);
+    for (id, role) in [("plain", None), ("tutor", Some("tutor")), ("unknown", Some("nobody"))] {
+        h.command(Command::Create { id: id.into(), settings: SettingsPatch::default() });
+        h.command(Command::SetRole { thread: id.into(), role: role.map(str::to_owned) });
+        assert_eq!(h.record(id).meta.role().as_deref(), role, "{id}: the role is kept in the record");
+        h.command(Command::Send { thread: id.into(), client_id: "u1".into(), text: "Hello".into(), context: Vec::new(), workspace: None });
+        let spec = h.drain().iter().find_map(|e| match e {
+            Effect::StartSession { spec, .. } => Some(spec.clone()),
+            _ => None,
+        }).unwrap();
+        assert_eq!(spec.instructions.ends_with("You are the lesson's tutor."), id == "tutor", "{id}");
+        // A role's chat is one of Learn's: Learn's standing instructions, with its links opening in Learn.
+        let learn = id == "tutor";
+        assert_eq!(spec.instructions.starts_with("You work inside Notolibra's Learn applet"), learn, "{id}: Learn's standing instructions come first");
+        assert_eq!(spec.instructions.starts_with("You are the AI assistant inside Notolibra"), !learn, "{id}: other chats keep the chat's");
+        assert_eq!(spec.instructions.contains("Links in Learn."), learn, "{id}");
+    }
 }

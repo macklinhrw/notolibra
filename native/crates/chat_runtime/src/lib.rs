@@ -23,4 +23,4 @@ pub mod titles;
 pub mod tools;
 pub mod transport;
 
-pub use service::{ChatService, LimitsState, Update, Waker};
+pub use service::{ChatService, LimitsState, TextModelSource, Update, Waker};

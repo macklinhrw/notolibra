@@ -57,6 +57,15 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
         "/opened" => ("200 OK", html("<title>opened</title><script>setTimeout(() => document.title = 'opened:' + !!window.opener, 500)</script>"), vec![]),
         "/favicon" => ("200 OK", html("<title>favicon</title><link rel=icon href=/icon.png><p>icon</p>"), vec![]),
         "/icon.png" => ("200 OK", String::new(), vec![("Content-Type", "image/png".into())]),
+        // A looping tone (made in the page) and a silent frame from another
+        // site: the ribbon's Audio panel (`audio`).
+        "/audio" => ("200 OK", html("<title>audio</title><script>\
+            const rate = 8000, n = rate; const b = new ArrayBuffer(44 + n * 2), d = new DataView(b); const w = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));\
+            w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);\
+            for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 16, true);\
+            const a = document.createElement('audio'); a.loop = true; a.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); document.documentElement.appendChild(a);\
+            a.play().then(() => document.title = 'audio:playing', e => document.title = 'audio:' + e.name);\
+            document.write('<iframe src=\"http://localhost:' + location.port + '/inner\"></iframe>');</script>"), vec![]),
         "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
         "/tab" => ("200 OK", html("<title>tab</title><input id=a onfocus=\"document.title='tab:a'\" style='position:absolute;left:40px;top:40px;width:200px;height:36px'><input id=b onfocus=\"document.title='tab:b'\" style='position:absolute;left:40px;top:120px;width:200px;height:36px'>"), vec![]),
         // A page on 127.0.0.1 holding a frame from localhost, another site,
@@ -212,6 +221,76 @@ fn serve() -> Option<u16> {
     Some(port)
 }
 
+/// `NOTOLIBRA_ENGINE_UI_TEST=audio` (with `NOTOLIBRA_ENGINE_SWITCHES=autoplay-policy=no-user-gesture-required`; the tone is at about -69 dBFS, just over Chromium's audible threshold, since `mute-audio` makes every page silent to the engine):
+/// the ribbon's Audio panel's controls on a page playing a tone. After
+/// each, the page stays listed, in the state the control asked for.
+async fn audio(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
+    // The ribbon's Audio button and its count, pictured after a second's count.
+    let picture = |name: &str, cx: &mut AsyncApp| {
+        if let Some(ns) = mac::ns_window_of(window, cx) {
+            mac::draw_frame(ns);
+            let file = path.with_file_name(format!("{}-{name}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
+            let _ = mac::save_window_png(ns, &file);
+            log::info!("engine-ui: saved {}", file.display());
+        }
+    };
+    use crate::audio::Control;
+    let executor = cx.background_executor().clone();
+    let timer = |ms| executor.timer(Duration::from_millis(ms));
+    let mut check = Check { passed: Vec::new(), failed: Vec::new() };
+    let Some(port) = serve() else { return };
+    let state = cx.update(|cx| browser.read(cx).page_state());
+    cx.update(|cx| browser.read(cx).navigate(&format!("http://127.0.0.1:{port}/audio")));
+    let listed = |cx: &mut AsyncApp| cx.update(|cx| crate::audio::sources(cx)).into_iter().map(|s| (s.key.clone(), s.playing, s.muted)).collect::<Vec<_>>();
+    let mut key = None;
+    for i in 0..50 {
+        timer(200).await;
+        let now = listed(cx);
+        log::info!("engine-ui: audio wait {i}: {now:?}");
+        if let Some((k, ..)) = now.into_iter().next() {
+            key = Some(k);
+            break;
+        }
+    }
+    let frames = || {
+        let audio = state.lock().unwrap().audio.clone();
+        format!("{:?} muted {} paused {}", audio.frames, audio.muted, audio.paused)
+    };
+    let title = state.lock().unwrap().title.clone();
+    log::info!("engine-ui: audio page '{title}' {}", frames());
+    check.expect("a playing page is listed", key.is_some(), frames());
+    let Some(key) = key else { return };
+    timer(1500).await;
+    if let Some(ns) = mac::ns_window_of(window, cx) {
+        mac::draw_frame(ns);
+    }
+    timer(500).await;
+    picture("audio-playing", cx);
+    for (control, playing, muted) in [(Control::Pause, false, false), (Control::Play, true, false), (Control::Mute(true), true, true), (Control::Mute(false), true, false)] {
+        cx.update(|cx| crate::audio::control(&key, control, cx));
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            timer(150).await;
+            seen.push(format!("{:?} {}", listed(cx), frames()));
+        }
+        log::info!("engine-ui: after {control:?}:\n  {}", seen.join("\n  "));
+        if control == Control::Pause {
+            picture("audio-paused", cx);
+        }
+        if control == Control::Mute(true) {
+            // The page unmutes itself, as Twitch's player does: the tab stays muted.
+            cx.update(|cx| browser.read(cx).run_script("document.querySelectorAll('audio').forEach(a => { a.muted = false; a.volume = 1 })"));
+            timer(600).await;
+            let audible = cx.update(|cx| browser.read(cx).page_state().lock().unwrap().page.clone()).and_then(|h| h.audible());
+            log::info!("engine-ui: page unmuted itself: {:?} audible {audible:?}", listed(cx));
+        }
+        let now = listed(cx);
+        check.expect(&format!("{control:?} keeps the page listed"), seen.iter().all(|s| !s.starts_with("[]")) && now.len() == 1, seen.join(" | "));
+        check.expect(&format!("{control:?} shows its state"), now.first().is_some_and(|(_, p, m)| (*p, *m) == (playing, muted)), format!("{now:?}"));
+    }
+    log::info!("engine-ui: audio {} passed, {} failed {:?}", check.passed.len(), check.failed.len(), check.failed);
+}
+
 /// `NOTOLIBRA_ENGINE_UI_TEST=twitch`: Twitch's front page plays its live
 /// stream in the pane, muted: the video's time advances, frames decode and
 /// no media error (stock Chromium builds have no H.264 or AAC: error #4000).
@@ -352,6 +431,10 @@ async fn google(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pa
 pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
     if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("google") {
         google(browser, window, path, cx).await;
+        return;
+    }
+    if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("audio") {
+        audio(browser, window, path, cx).await;
         return;
     }
     if std::env::var("NOTOLIBRA_ENGINE_UI_TEST").as_deref() == Ok("twitch") {

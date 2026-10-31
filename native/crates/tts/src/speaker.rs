@@ -56,6 +56,8 @@ struct Queue {
     /// device's rate differs).
     cursor: f64,
     paused: bool,
+    /// Plays on in silence (the app's Audio panel); a new `play` unmutes.
+    muted: bool,
     /// The sentence sounding now.
     playing: Option<u64>,
     /// Every sentence is synthesized: an empty queue then means done.
@@ -126,6 +128,7 @@ impl Speaker {
             queue.pieces.clear();
             queue.cursor = 0.;
             queue.paused = false;
+            queue.muted = false;
             queue.playing = None;
             queue.complete = false;
             queue.finished_sent = false;
@@ -150,6 +153,15 @@ impl Speaker {
 
     pub fn paused(&self) -> bool {
         self.queue.lock().unwrap().paused
+    }
+
+    /// Keeps reading, silently (or aloud again).
+    pub fn set_muted(&self, muted: bool) {
+        self.queue.lock().unwrap().muted = muted;
+    }
+
+    pub fn muted(&self) -> bool {
+        self.queue.lock().unwrap().muted
     }
 
     /// Durations scaled by 1 / `speed` from the next sentence on.
@@ -227,7 +239,7 @@ fn sampler(queue: Arc<Mutex<Queue>>, rate: f64) -> impl Fn() -> f32 + Send + 'st
             let a = piece[i];
             let b = piece.get(i + 1).copied().or_else(|| q.pieces.get(1).and_then(|(_, p)| p.first().copied())).unwrap_or(a);
             q.cursor += step;
-            return a + (b - a) * frac;
+            return if q.muted { 0. } else { a + (b - a) * frac };
         }
     }
 }

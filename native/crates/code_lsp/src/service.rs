@@ -288,6 +288,12 @@ impl LanguageServers {
     /// Opens a document at version 1. A server for its language starts if
     /// none is running for its project.
     pub fn open(&self, path: &str, absolute: &Path, language_id: &str, text: Rope) {
+        self.open_at(path, absolute, language_id, text, 1);
+    }
+
+    /// Opens a document whose text is already at `version` (an editor that
+    /// had it open without a server), so answers' versions stay the editor's.
+    pub fn open_at(&self, path: &str, absolute: &Path, language_id: &str, text: Rope, version: u64) {
         self.close(path);
         let shared = &self.shared;
         let mut inner = shared.inner.lock().unwrap();
@@ -300,7 +306,7 @@ impl LanguageServers {
             uri: file_uri(absolute),
             lsp_language: spec.as_ref().map_or_else(|| language_id.to_owned(), |spec| spec.lsp_language(language_id, absolute)),
             mirror: text,
-            version: 1,
+            version: version.max(1),
             revisions: VecDeque::new(),
             server: None,
             opened: false,

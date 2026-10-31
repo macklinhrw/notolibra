@@ -2,6 +2,7 @@
 //! `src/drawings/` modules map one to one: `model.ts` → [`model`], `format.ts` → [`format`].
 
 pub mod format;
+pub mod merge;
 pub mod model;
 pub mod references;
 pub mod geometry;

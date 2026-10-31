@@ -282,7 +282,7 @@ impl CodeEditor {
         manual: bool,
         cx: &mut Context<Self>,
     ) -> Option<(Option<std::pin::Pin<Box<dyn std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>>>>>, usize, bool)> {
-        if self.selections().len() != 1 {
+        if self.plain || self.selections().len() != 1 {
             self.completion.close();
             cx.notify();
             return None;
@@ -503,7 +503,7 @@ impl CodeEditor {
     /// The pointer rests at `offset`: problems there and the server's text,
     /// after 400 ms.
     pub(super) fn schedule_hover(&mut self, offset: usize, cx: &mut Context<Self>) {
-        if self.hover.offset == Some(offset) {
+        if self.plain || self.hover.offset == Some(offset) {
             return;
         }
         let was = self.hover.visible();

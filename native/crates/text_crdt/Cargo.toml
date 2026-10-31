@@ -1,0 +1,8 @@
+[package]
+name = "text_crdt"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The app's text CRDT, without gpui: Tessera's sequence CRDT (src/text) ported to Rust, with a file's disk and draft replicas, op exchange, word diffs and per-replica undo"
+
+[dependencies]

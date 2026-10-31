@@ -66,6 +66,7 @@ pub mod ribbon;
 pub mod settings;
 pub mod creation;
 pub mod search;
+pub mod suggest;
 pub mod outline;
 pub mod anchors;
 pub mod activity;

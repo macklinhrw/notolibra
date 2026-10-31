@@ -50,6 +50,7 @@ impl NotePane {
                     return;
                 }
                 applet.text = text.clone();
+                self.push_text(cx);
                 self.schedule_save(cx);
                 crate::index::DraftsChanged::bump(cx);
                 cx.notify();
@@ -66,6 +67,7 @@ impl NotePane {
         if let Some(applet) = self.applet.as_mut()
             && applet.commit(cx)
         {
+            self.push_text(cx);
             crate::index::DraftsChanged::bump(cx);
         }
     }

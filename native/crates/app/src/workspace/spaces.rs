@@ -298,6 +298,38 @@ pub struct SpacesImported {
 }
 
 impl PaneWorkspace {
+    /// The pane that shows `owner` (a pane's view, a note's editor, the
+    /// Feeds reader's header), and the hidden workspace holding it, if not
+    /// the shown one: what the ribbon's Audio panel shows for a source.
+    pub fn pane_of_entity(&self, owner: EntityId, cx: &App) -> Option<(Option<String>, String)> {
+        let holds = |content: &PaneContent| {
+            content.entity_id() == Some(owner)
+                || match content {
+                    PaneContent::Note(note) => note.read(cx).editor().entity_id() == owner,
+                    PaneContent::Feeds(feeds) => feeds.read(cx).header_id() == owner,
+                    _ => false,
+                }
+        };
+        let find = |contents: &HashMap<String, PaneContent>| contents.iter().find(|(_, c)| holds(c)).map(|(id, _)| id.clone());
+        if let Some(pane) = find(&self.contents) {
+            return Some((None, pane));
+        }
+        self.spaces.stashed.iter().find_map(|(space, stashed)| find(&stashed.contents).map(|pane| (Some(space.clone()), pane)))
+    }
+
+    /// Shows and focuses the pane that shows `owner` (`pane_of_entity`),
+    /// switching workspace first when it's in another. Returns whether one did.
+    pub fn reveal_entity(&mut self, owner: EntityId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((space, pane)) = self.pane_of_entity(owner, cx) else { return false };
+        if let Some(space) = space
+            && !self.switch_workspace(&space, window, cx)
+        {
+            return false;
+        }
+        self.activate(&pane, true, window, cx);
+        true
+    }
+
     // Reading.
 
     /// The vault's workspaces, in order, and the active one's id.

@@ -295,7 +295,7 @@ impl PaneWorkspace {
         pane.state = state;
         let id = match kind {
             // Full-size applets open among the documents.
-            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" | "design-system" | "agent-tools" => {
+            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" | "learn" | "design-system" | "agent-tools" => {
                 let group = self.document_group(None).or_else(|| self.active_group());
                 if let Some(group) = &group {
                     self.show_group(group, cx);
@@ -303,10 +303,13 @@ impl PaneWorkspace {
                 self.add(pane, group.as_deref(), None, false, window, cx)
             }
             // A conversation sits beside the documents it discusses
-            // (Electron's docking: right of the active group, 36% clamped to 360–520).
-            "chat" => {
+            // (Electron's docking: right of the active group, 36% clamped to 360–520);
+            // a lesson's tutor beside Learn or the explainer it discusses.
+            "chat" | "tutor" => {
                 self.maximized = None;
-                let origin = self.document_group(from).or_else(|| self.active_group());
+                // A Tutor pane opens beside the pane it came from (Learn, an explainer's browser tab).
+                let beside = if kind == "tutor" { from.and_then(|f| self.layout.group_of(f)).map(|g| g.id.clone()) } else { None };
+                let origin = beside.or_else(|| self.document_group(from)).or_else(|| self.active_group());
                 let id = self.add(pane, origin.as_deref(), origin.as_ref().map(|_| Edge::Right), false, window, cx);
                 if origin.is_some()
                     && let Some(group) = self.layout.group_of(&id).map(|g| g.id.clone())
@@ -383,6 +386,7 @@ impl PaneWorkspace {
         }
         self.patch_organize(id, state, cx);
         self.patch_feeds(id, state, cx);
+        self.patch_tutor(id, state, window, cx);
         self.persist();
     }
 

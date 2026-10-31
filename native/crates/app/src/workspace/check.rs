@@ -22,6 +22,9 @@
 //! - `tab-list`: List tabs with long titles; each row's title ends inside
 //!   the menu instead of running past its edge; so do the pane toggle's
 //!   target menu's labels, which hold those titles.
+//! - `merge`: the note's text CRDT (`crate::text_files`): a change on disk
+//!   under unsaved typing merging in two views, overlapping edits, an
+//!   in-app writer, and a file that stops being text (the banner).
 //! - `keys`: ⌘\, ⇧⌘\, F6, ⇧F6, ⇧⌘M, ⇧⌘↵ and ⌘W through key events.
 //! - `divider`: a divider dragged 60px and back, pushing past a minimum,
 //!   and cancelled with Escape.
@@ -284,7 +287,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut check = Check { passed: 0, failed: Vec::new() };
     let steps = std::env::var("NOTOLIBRA_PANES_TEST").unwrap_or_default();
     let steps: Vec<&str> = if steps == "1" || steps == "all" {
-        vec!["shots", "drag", "keys", "divider", "close", "drafts", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "strip-drag", "tab-list", "reopen", "idle", "anchors", "workspaces", "layout", "newtab", "float", "drawer-settings", "triggers", "look", "minimize", "persist"]
+        vec!["shots", "drag", "keys", "divider", "close", "drafts", "merge", "links", "web-link", "page-reveal", "history", "toggles", "toggle-motion", "titlebar", "page-tabdrag", "strip", "strip-drag", "tab-list", "reopen", "idle", "anchors", "workspaces", "layout", "newtab", "float", "drawer-settings", "triggers", "look", "minimize", "persist"]
     } else {
         steps.split(',').collect()
     };
@@ -319,6 +322,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "reopen" => reopen(&run, &mut check, cx).await,
             "persist" => persist(&run, &mut check, cx, false).await,
             "drafts" => drafts(&run, &mut check, cx).await,
+            "merge" => merge(&run, &mut check, cx).await,
             "links" => links(&run, &mut check, cx).await,
             "anchors" => anchors::anchors(&run, &mut check, cx).await,
             "web-link" => web_link(&run, &mut check, cx).await,
@@ -1133,6 +1137,237 @@ async fn drafts(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("closing a duplicate keeps the draft", kept.contains(" more") && run.read(cx, |ws, _| ws.pane(&b).is_none()), format!("{:?}", kept.chars().rev().take(12).collect::<String>()));
 }
 
+/// Changes from outside merge into a note's unsaved edits, in its text
+/// CRDT shared by every view (`crate::text_files`, docs/note-merging.md):
+/// another program's edit, both sides changing the same words, a writer
+/// inside the app, and the one banner left (a file that isn't text).
+async fn merge(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    let a = run.read(cx, |ws, _| ws.pane_titled("Welcome")[0].clone());
+    run.act(cx, |ws, window, cx| ws.split(&a, Edge::Right, true, window, cx));
+    run.settle(60, cx).await;
+    let b = run.read(cx, |ws, _| ws.pane_titled("Welcome").into_iter().find(|id| *id != a)).unwrap_or_default();
+    let file = run.read(cx, |ws, _| ws.vault.join("Welcome.md"));
+    let original = std::fs::read_to_string(&file).unwrap_or_default();
+    let note = |run: &Run, cx: &mut AsyncApp, id: &str| run.read(cx, |ws, _| match ws.contents.get(id) {
+        Some(PaneContent::Note(note)) => Some(note.clone()),
+        _ => None,
+    });
+    let (Some(view_a), Some(view_b)) = (note(run, cx, &a), note(run, cx, &b)) else {
+        check.ok("two views of the note", false, "");
+        return;
+    };
+    let banners = |cx: &mut AsyncApp| cx.update(|cx| (view_a.read(cx).status_for_test().to_string(), view_b.read(cx).status_for_test().to_string()));
+    let until = async |run: &Run, cx: &mut AsyncApp, ms: u64, test: &dyn Fn(&mut AsyncApp) -> bool| {
+        for _ in 0..ms / 50 {
+            if test(cx) {
+                return true;
+            }
+            run.wait(50, cx).await;
+            run.draw();
+        }
+        test(cx)
+    };
+    // Typing at the end of one view, unsaved, while another program
+    // rewrites the heading.
+    run.act(cx, |ws, window, cx| {
+        ws.activate(&a, true, window, cx);
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&a) {
+            let editor = note.read(cx).editor();
+            let end = editor.read(cx).text().len() as u32;
+            editor.update(cx, |editor, cx| editor.place_caret_for_test(end, cx));
+        }
+    });
+    run.draw();
+    type_text(run, " typed");
+    let outside = original.replacen("# A connected workspace", "# A connected workspace, renamed outside", 1);
+    let _ = std::fs::write(&file, &outside);
+    let both = |text: &str| text.contains("# A connected workspace, renamed outside\n") && text.ends_with(" typed");
+    let merged = until(run, cx, 3000, &|cx| both(&note_text(run, cx, &a)) && both(&note_text(run, cx, &b))).await;
+    check.ok("a change on disk under unsaved typing merges with it, in both views", merged, format!("{:?}", note_text(run, cx, &b)));
+    let (text, head) = run.read(cx, |ws, cx| match ws.contents.get(&a) {
+        Some(PaneContent::Note(note)) => (note.read(cx).editor().read(cx).text().len(), note.read(cx).editor().read(cx).selection().head as usize),
+        _ => (0, 0),
+    });
+    check.ok("the caret stays after the typing", head == text, format!("{head} of {text}"));
+    let shown = banners(cx);
+    check.ok("no banner", shown.0.is_empty() && shown.1.is_empty(), format!("{shown:?}"));
+    type_text(run, " more");
+    let saved = until(run, cx, 3000, &|_| std::fs::read_to_string(&file).is_ok_and(|disk| disk.contains("# A connected workspace, renamed outside\n") && disk.ends_with(" typed more"))).await;
+    let dirty = run.read(cx, |ws, _| (ws.title(&a).dirty, ws.title(&b).dirty));
+    check.ok("typing carries on in place, and the merged note saves", saved && dirty == (false, false), format!("{dirty:?} {:?}", std::fs::read_to_string(&file).ok()));
+    run.shot("merge");
+    // Both sides change the same words: both sides' text is kept.
+    let at = note_text(run, cx, &a).find("Keep notes").map(|i| i + "Keep notes".len()).unwrap_or(0) as u32;
+    run.act(cx, |ws, _, cx| {
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&a) {
+            note.read(cx).editor().update(cx, |editor, cx| editor.place_caret_for_test(at, cx));
+        }
+    });
+    run.draw();
+    type_text(run, " here");
+    let disk = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::write(&file, disk.replacen("Keep notes", "Keep files", 1));
+    let kept = until(run, cx, 3000, &|cx| note_text(run, cx, &a).contains("Keep files here and references") && note_text(run, cx, &b).contains("Keep files here and references")).await;
+    check.ok("overlapping edits keep both sides' text (typed after a word the disk replaced)", kept, format!("{:?}", note_text(run, cx, &a).lines().find(|l| l.starts_with("Keep")).map(str::to_owned)));
+    let saved = until(run, cx, 3000, &|_| std::fs::read_to_string(&file).is_ok_and(|disk| disk.contains("Keep files here and"))).await;
+    // A writer inside the app (Learn, an agent's tool) that read the file
+    // before this typing merges with it instead of overwriting it.
+    let base = std::fs::read_to_string(&file).unwrap_or_default();
+    run.act(cx, |ws, _, cx| {
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&a) {
+            let editor = note.read(cx).editor();
+            let end = editor.read(cx).text().len() as u32;
+            editor.update(cx, |editor, cx| editor.place_caret_for_test(end, cx));
+        }
+    });
+    run.draw();
+    type_text(run, " again");
+    let written = cx.update(|cx| crate::text_files::write_merged(&file, Some(&base), &base.replacen("- Read the source", "- Read the source twice", 1), cx));
+    run.draw();
+    let text = note_text(run, cx, &b);
+    check.ok(
+        "an in-app writer's whole-file write merges into the open draft",
+        saved && written == Ok(crate::text_files::Written::Draft) && text.contains("- Read the source twice") && text.ends_with(" again"),
+        format!("{written:?} {text:?}"),
+    );
+    // Undo goes through the CRDT's own undo: a word deleted and brought
+    // back with ⌘Z is the same characters again, so a disk change to it
+    // lands on it, even while the draft also differs elsewhere. (When the
+    // editor's undo made new ops, the disk's word landed beside it.)
+    let _ = until(run, cx, 3000, &|cx| std::fs::read_to_string(&file).is_ok_and(|disk| disk == note_text(run, cx, &a))).await;
+    run.act(cx, |ws, _, cx| {
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&a) {
+            let editor = note.read(cx).editor();
+            let end = editor.read(cx).text().len() as u32;
+            editor.update(cx, |editor, cx| editor.place_caret_for_test(end, cx));
+        }
+    });
+    run.draw();
+    type_text(run, " delta");
+    let word = note_text(run, cx, &a).find("source twice").unwrap_or(0) as u32;
+    run.act(cx, |ws, _, cx| {
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&a) {
+            note.read(cx).editor().update(cx, |editor, cx| editor.select_for_test(word, word + "source ".len() as u32, cx));
+        }
+    });
+    run.draw();
+    mac::post_key_with(run.ns(), 51, "\u{7f}", 0);
+    run.draw();
+    let deleted = note_text(run, cx, &a).contains("- Read the twice");
+    mac::post_key_with(run.ns(), 6, "z", 1 << 20);
+    run.draw();
+    let restored = note_text(run, cx, &a).contains("- Read the source twice") && note_text(run, cx, &a).ends_with(" delta");
+    let disk = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::write(&file, disk.replacen("source twice", "SOURCE twice", 1));
+    let right = |text: &str| text.contains("- Read the SOURCE twice\n") && text.ends_with(" delta");
+    let landed = until(run, cx, 3000, &|cx| right(&note_text(run, cx, &a)) && right(&note_text(run, cx, &b))).await;
+    let saved = until(run, cx, 3000, &|_| std::fs::read_to_string(&file).is_ok_and(|disk| right(&disk))).await;
+    check.ok(
+        "a word deleted and undone takes a disk change to it in place, in both views, beside other unsaved typing",
+        deleted && restored && landed && saved,
+        format!("deleted {deleted}, restored {restored}, saved {saved}: {:?}", note_text(run, cx, &b).lines().find(|l| l.starts_with("- Read")).map(str::to_owned)),
+    );
+    // Undo and redo after the disk change: only this view's typing goes and comes back.
+    mac::post_key_with(run.ns(), 6, "z", 1 << 20);
+    run.draw();
+    let undone = until(run, cx, 2000, &|cx| { let t = note_text(run, cx, &b); t.contains("- Read the SOURCE twice") && !t.ends_with(" delta") }).await;
+    mac::post_key_with(run.ns(), 6, "z", (1 << 20) | (1 << 17));
+    run.draw();
+    let redone = until(run, cx, 2000, &|cx| right(&note_text(run, cx, &b))).await;
+    check.ok("undo and redo after a disk change take back and restore only this view's typing, in both views", undone && redone, format!("{:?}", note_text(run, cx, &b)));
+    let _ = until(run, cx, 3000, &|cx| std::fs::read_to_string(&file).is_ok_and(|disk| disk == note_text(run, cx, &a))).await;
+    // The one banner left: the file's text can't be read.
+    let before = note_text(run, cx, &a);
+    let _ = std::fs::write(&file, [0xff, 0xfe, b'\n']);
+    let shown = until(run, cx, 3000, &|cx| { let (x, y) = banners(cx); !x.is_empty() && !y.is_empty() }).await;
+    let kept = note_text(run, cx, &a) == before;
+    check.ok("a file that isn't text any more shows the banner, in both views, and keeps the text", shown && kept, format!("{:?}", banners(cx)));
+    run.shot("merge-unreadable");
+    // Back to the original note: readable again, the banner goes and the
+    // change merges; then the draft is set back and saved.
+    let _ = std::fs::write(&file, &original);
+    let cleared = until(run, cx, 3000, &|cx| { let (x, y) = banners(cx); x.is_empty() && y.is_empty() }).await;
+    check.ok("a readable file again clears the banner", cleared, format!("{:?}", banners(cx)));
+    cx.update(|cx| view_a.update(cx, |note, cx| note.apply_organize_edit(&original, cx)));
+    let restored = until(run, cx, 3000, &|_| std::fs::read_to_string(&file).ok().as_deref() == Some(original.as_str())).await;
+    check.ok("set back", restored && note_text(run, cx, &b) == original, "");
+    run.act(cx, |ws, window, cx| ws.close(&b, window, cx));
+    run.settle(20, cx).await;
+    structured_merge(run, check, &a, cx).await;
+}
+
+/// Drawings, artboards and libraries open in their applets merge a disk
+/// change with unsaved edits by record (docs/note-merging.md, Native app →
+/// Structured notes): both sides' records are kept, the header's bounds
+/// are recomputed, and the merge saves; a disk text the applet can't read
+/// is set aside, recoverable, and the edits are kept.
+async fn structured_merge(run: &Run, check: &mut Check, from: &str, cx: &mut AsyncApp) {
+    let vault = run.read(cx, |ws, _| ws.vault.clone());
+    let shape = |id: &str, index: &str, x: f64| format!(r#"{{"id":"{id}","type":"geo","index":"{index}","x":{x},"y":0,"color":"black","size":"m","fill":"none","dash":"draw","geo":"rectangle","w":100,"h":50,"font":"draw","align":"middle","verticalAlign":"middle","label":""}}"#);
+    let item = |id: &str, z: &str, x: f64| format!(r#"{{"id":"{id}","type":"note","z":"{z}","x":{x},"y":0,"added":1,"text":"{id}","w":100,"h":50,"color":"none"}}"#);
+    let entry = |id: &str, value: f64| format!(r#"{{"id":"{id}","src":"[[Lib/{id}.png]]","name":"{id} {value}","ext":"png","size":1,"added":1,"modified":1}}"#);
+    for kind in ["drawing", "artboard", "library"] {
+        let format = crate::note_applet::record_format(kind).expect("a structured kind");
+        // A note as its applet saves it, with records `a` and `b` at these values.
+        let note = |a: f64, b: f64| {
+            let (list, records) = match kind {
+                "drawing" => ("shapes", [shape("a", "a1", a), shape("b", "a2", b)]),
+                "artboard" => ("items", [item("a", "a0", a), item("b", "a1", b)]),
+                _ => ("items", [entry("a", a), entry("b", b)]),
+            };
+            let raw = format!("---\n{kind}: v1\n---\nNotes.\n%%\n```{kind}\n{{\"version\":1,\"{list}\":[\n{}\n]}}\n```\n%%\n", records.join(",\n"));
+            format.read(&raw).map(|parts| format.write(&parts)).unwrap_or(raw)
+        };
+        let path = vault.join(format!("Merge {kind}.md"));
+        let base = note(1., 2.);
+        let _ = std::fs::write(&path, &base);
+        let mut shown = None;
+        run.act(cx, |ws, window, cx| shown = ws.open_note(&path, Some(from), super::LinkOptions { keep: true, background: false, side: false }, None, false, window, cx));
+        run.settle(60, cx).await;
+        let view = shown.and_then(|id| run.read(cx, |ws, _| match ws.contents.get(&id) {
+            Some(PaneContent::Note(note)) => Some((id.clone(), note.clone())),
+            _ => None,
+        }));
+        let Some((pane, view)) = view else {
+            check.ok(&format!("{kind}: the note opens"), false, "");
+            continue;
+        };
+        let applet = cx.update(|cx| view.read(cx).applet_kind());
+        // Unsaved edits to `a`, and another program's change to `b` (each
+        // moves the board's extent, so the header's bounds change on both sides).
+        let (ours, theirs, both) = (note(-4., 2.), note(1., 5.), note(-4., 5.));
+        cx.update(|cx| view.update(cx, |note, cx| note.apply_organize_edit(&ours, cx)));
+        let _ = std::fs::write(&path, &theirs);
+        let draft = |cx: &mut AsyncApp| cx.update(|cx| view.read(cx).chat_text(cx).map(|(text, _)| text).unwrap_or_default());
+        let merged = until_true(run, cx, 4000, &|cx| draft(cx) == both).await;
+        let saved = until_true(run, cx, 3000, &|_| std::fs::read_to_string(&path).ok().as_deref() == Some(both.as_str())).await;
+        check.ok(&format!("{kind}: a disk change merges with the applet's unsaved edits by record, bounds recomputed, and saves"), applet == Some(kind) && merged && saved, format!("{applet:?} merged {merged} saved {saved}: {:?}", std::fs::read_to_string(&path).ok()));
+        // The disk's text can't be read: the edits stay and are saved, and the disk's text is set aside.
+        let mine = note(-9., 5.);
+        let broken = format!("---\n{kind}: v1\n---\n%%\n```{kind}\n{{\"version\":1, broken\n```\n%%\n");
+        cx.update(|cx| view.update(cx, |note, cx| note.apply_organize_edit(&mine, cx)));
+        let _ = std::fs::write(&path, &broken);
+        let kept = until_true(run, cx, 4000, &|_| std::fs::read_to_string(&path).ok().as_deref() == Some(mine.as_str())).await;
+        let folder = crate::text_files::set_aside_folder();
+        let name = format!("Merge {kind}.md");
+        let aside = std::fs::read_dir(&folder).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().ends_with(&name) && std::fs::read_to_string(e.path()).ok().as_deref() == Some(broken.as_str()));
+        check.ok(&format!("{kind}: a disk text the applet can't read is set aside and the edits saved"), kept && aside && draft(cx) == mine, format!("kept {kept} aside {aside} in {}", folder.display()));
+        run.act(cx, |ws, window, cx| ws.close(&pane, window, cx));
+        run.settle(20, cx).await;
+    }
+}
+
+async fn until_true(run: &Run, cx: &mut AsyncApp, ms: u64, test: &dyn Fn(&mut AsyncApp) -> bool) -> bool {
+    for _ in 0..ms / 50 {
+        if test(cx) {
+            return true;
+        }
+        run.wait(50, cx).await;
+        run.draw();
+    }
+    test(cx)
+}
+
 /// Links open in the originating note's group (`openNote`).
 async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let welcome = run.read(cx, |ws, _| ws.pane_titled("Welcome")[0].clone());
@@ -1773,6 +2008,25 @@ async fn strip_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             lifting.as_deref() == views.get(lifted).map(String::as_str) && shaped && moved.is_empty() && shift > 1.,
             format!("lifting {}, {labelled} labelled of {} at {:?}, slot {compact} (shift {shift}), moved {moved:?}", lifting.is_some(), views.len(), run.read(cx, |ws, _| ws.group_rect(&group).map(|r| r.width))),
         );
+        // At the end of the last tab, the gap opens after it (Macklin,
+        // October 29, 2026: dragged all the way right, a tab "is not hitting
+        // the correct slot"; measured with the wide active tab still in
+        // place, the last tab's middle was beyond the strip's end).
+        let last = views.len() - 1;
+        // Just past the strip's end as drawn while the tab is lifted, and at
+        // least an icon's width from the lift.
+        let end = during[last].map(|(at, width)| (at + width + 4. + run.read(cx, |ws, _| f32::from(ws.drag.origin().x))).max(x + 12. + compact + 4.));
+        if let Some(end) = end {
+            for step in 1..=6 {
+                run.mouse(mac::MouseKind::Dragged, x + 12. + (end - x - 12.) * step as f32 / 6., y);
+                run.nudge(cx);
+                run.draw();
+                run.wait(8, cx).await;
+            }
+            run.settle(30, cx).await;
+        }
+        let slot = run.read(cx, |ws, _| ws.drag.slot_for(&group).map(|s| s.index));
+        check.ok(&format!("{mode}: at the strip's end, the gap opens after the last tab"), slot == Some(last), format!("slot {slot:?}, want {last}, end {end:?}"));
         run.key(53, "\u{1b}", 0);
         run.mouse(mac::MouseKind::Up, x + 12., y);
         run.settle(30, cx).await;

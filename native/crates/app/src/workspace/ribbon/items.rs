@@ -29,7 +29,7 @@ const fn item(id: &'static str, title: &'static str, icon: &'static str, shortcu
 }
 
 /// Every action, in `ribbonIds`' order.
-pub const ITEMS: [Item; 30] = [
+pub const ITEMS: [Item; 31] = [
     item("new-note", "Create new note", "file-plus-corner", Some("⌘N"), None, true),
     item("daily-note", "Open today’s note", "calendar-days", Some("⌘⇧D"), None, true),
     item("search", "Search notes", "search", Some("⌘K"), None, true),
@@ -66,6 +66,8 @@ pub const ITEMS: [Item; 30] = [
     item("code", "Code", "code-xml", None, Some("Edit code files with highlighting and language servers"), true),
     // The applet launcher popup, as ⌘T opens it (`workspace::launcher_popup`).
     item("launcher", "App launcher", "layout-grid", None, Some("Open an applet in a new tab"), true),
+    // What is playing in pages and applets, to pause or mute (`ribbon::audio`).
+    item("audio", "Audio", "volume-2", None, Some("Pause or mute what’s playing"), true),
 ];
 
 pub fn get(id: &str) -> Option<&'static Item> {

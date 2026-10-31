@@ -2,11 +2,13 @@
 //! thread titles, behaviour only): the one-shot run's flags, the title
 //! naming the conversation note, a rename made meanwhile winning, a failure
 //! keeping the first message's words, Regenerate renaming the chat only,
-//! and the Settings switch. The fakes answer with the prompt's last
-//! `TITLE[words]`.
+//! the Settings switch, and Settings → Text generation's model and effort
+//! reaching each CLI (with the fallback when its provider is unavailable).
+//! The fakes answer with the prompt's last `TITLE[words]`.
 
 mod common;
 
+use chat_model::text_generation::TextModel;
 use chat_model::*;
 use chat_runtime::ChatService;
 use common::*;
@@ -18,6 +20,10 @@ const CLAUDE: &str = "71e1e500-0000-4000-8000-0000000000c2";
 const RENAMED: &str = "71e1e500-0000-4000-8000-0000000000c3";
 const FAILED: &str = "71e1e500-0000-4000-8000-0000000000c4";
 const OFF: &str = "71e1e500-0000-4000-8000-0000000000c5";
+const CHOSEN_CODEX: &str = "71e1e500-0000-4000-8000-0000000000c6";
+const CHOSEN_CLAUDE: &str = "71e1e500-0000-4000-8000-0000000000c7";
+const FALLBACK: &str = "71e1e500-0000-4000-8000-0000000000c8";
+const REGENERATED: &str = "71e1e500-0000-4000-8000-0000000000c9";
 
 fn noted(service: &ChatService, id: &str) -> Option<String> {
     let r = record(service, id);
@@ -67,6 +73,7 @@ fn titles_are_generated_name_the_note_and_regenerate() {
         assert!(args.iter().any(|a| a == flag), "{flag} in {args:?}");
     }
     assert_eq!((arg_after(&args, "--model"), arg_after(&args, "--tools"), arg_after(&args, "--output-format")), (Some("haiku"), Some(""), Some("json")));
+    assert!(!args.iter().any(|a| a == "--effort"), "Haiku's default takes no effort: {args:?}");
     // The chat's own session isn't the title run.
     assert!(log_of(&root.join("claude.jsonl")).iter().any(|e| e["type"] == "launch"));
 
@@ -104,5 +111,52 @@ fn titles_are_generated_name_the_note_and_regenerate() {
     wait(&mut service, "the note without a generated title", |s| noted(s, OFF).is_some());
     assert_eq!(record(&service, OFF).meta.title, "no title please TITLE[Should not appear]");
     assert_eq!(log_of(&root.join("codex.jsonl")).into_iter().filter(|e| e["method"] == "exec").count(), runs);
+    std::fs::write(vault.join(".second-brain/settings.md"), "---\nchatGeneratedTitles: true\n---\n").unwrap();
+
+    // Settings → Text generation: the chosen model and effort, whatever the chat's provider.
+    let chosen = Arc::new(std::sync::Mutex::new(TextModel { provider: ProviderId::Codex, model: "fake-large".into(), effort: Some("high".into()) }));
+    let source = chosen.clone();
+    service.set_text_model(Arc::new(move || source.lock().unwrap().clone()));
+    command(&mut service, Command::Create { id: CHOSEN_CODEX.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } });
+    send_to(&mut service, CHOSEN_CODEX, "u1", "a Claude chat titled by Codex TITLE[Chosen Codex]");
+    wait(&mut service, "the chosen Codex title", |s| record(s, CHOSEN_CODEX).meta.title == "Chosen Codex");
+    let exec = log_of(&root.join("codex.jsonl")).into_iter().filter(|e| e["method"] == "exec").last().unwrap();
+    let args = exec["args"].as_array().unwrap().clone();
+    assert_eq!(arg_after(&args, "--model"), Some("fake-large"));
+    assert!(args.iter().any(|a| a == "model_reasoning_effort=\"high\""), "{args:?}");
+    assert!(!args.iter().any(|a| a == "model_reasoning_effort=\"low\""), "{args:?}");
+
+    *chosen.lock().unwrap() = TextModel { provider: ProviderId::Claude, model: "claude-sonnet-5-5".into(), effort: Some("low".into()) };
+    command(&mut service, Command::Create { id: CHOSEN_CLAUDE.into(), settings: SettingsPatch::default() });
+    send_to(&mut service, CHOSEN_CLAUDE, "u1", "a Codex chat titled by Claude TITLE[Chosen Claude]");
+    wait(&mut service, "the chosen Claude title", |s| record(s, CHOSEN_CLAUDE).meta.title == "Chosen Claude");
+    let run = log_of(&root.join("claude.jsonl")).into_iter().filter(|e| e["type"] == "title").last().unwrap();
+    let args = run["args"].as_array().unwrap().clone();
+    assert_eq!((arg_after(&args, "--model"), arg_after(&args, "--effort")), (Some("claude-sonnet-5-5"), Some("low")));
+
+    // Regenerate title uses it too.
+    *chosen.lock().unwrap() = TextModel { provider: ProviderId::Claude, model: "claude-opus-5-5".into(), effort: Some("max".into()) };
+    command(&mut service, Command::Create { id: REGENERATED.into(), settings: SettingsPatch::default() });
+    send_to(&mut service, REGENERATED, "u1", "first TITLE[Before]");
+    wait(&mut service, "the first title", |s| record(s, REGENERATED).meta.title == "Before" && idle_with(s, REGENERATED, 1));
+    send_to(&mut service, REGENERATED, "u2", "more TITLE[After]");
+    wait(&mut service, "the second reply", |s| idle_with(s, REGENERATED, 2));
+    command(&mut service, Command::RegenerateTitle { thread: REGENERATED.into() });
+    wait(&mut service, "the regenerated title", |s| record(s, REGENERATED).meta.title == "After");
+    let run = log_of(&root.join("claude.jsonl")).into_iter().filter(|e| e["type"] == "title").last().unwrap();
+    let args = run["args"].as_array().unwrap().clone();
+    assert_eq!((arg_after(&args, "--model"), arg_after(&args, "--effort")), (Some("claude-opus-5-5"), Some("max")));
+
+    // Its provider unavailable: an available provider's cheap model instead.
+    service.claude = ProviderStatus::failed(ProviderState::Unauthenticated, None);
+    service.codex.state = ProviderState::Ready;
+    assert_eq!(service.text_model(), Some(TextModel::default_for(ProviderId::Codex)));
+    command(&mut service, Command::Create { id: FALLBACK.into(), settings: SettingsPatch::default() });
+    send_to(&mut service, FALLBACK, "u1", "the fallback TITLE[Fallback Title]");
+    wait(&mut service, "the fallback title", |s| record(s, FALLBACK).meta.title == "Fallback Title");
+    let exec = log_of(&root.join("codex.jsonl")).into_iter().filter(|e| e["method"] == "exec").last().unwrap();
+    let args = exec["args"].as_array().unwrap().clone();
+    assert_eq!(arg_after(&args, "--model"), Some(chat_runtime::titles::CODEX_TITLE_MODEL));
+    assert!(args.iter().any(|a| a == "model_reasoning_effort=\"low\""), "{args:?}");
     service.shutdown();
 }

@@ -52,6 +52,12 @@ struct TabDrag {
     width: f32,
     /// The dragged tab's index in its group when the drag began.
     from: usize,
+    /// Where the tab was drawn before it lifted (left, right, in the
+    /// workspace), and the pointer's x at the lift: until the pointer leaves
+    /// that place or moves an icon's width, the gap stays at it.
+    home: (f32, f32),
+    lift_x: f32,
+    left_home: bool,
     target: Option<Target>,
 }
 
@@ -324,6 +330,12 @@ impl PaneWorkspace {
                 grab: pending.grab,
                 width: pending.width,
                 from,
+                home: {
+                    let left = f32::from((pending.start - self.drag.origin()).x - pending.grab.x);
+                    (left, left + pending.width)
+                },
+                lift_x: f32::from((position - self.drag.origin()).x),
+                left_home: false,
                 target: None,
             });
         }
@@ -338,6 +350,15 @@ impl PaneWorkspace {
         let Some(drag) = &self.drag.tab else { return };
         let item = drag.item.clone();
         let (pane, from, width) = (drag.pane.clone(), drag.from, drag.width);
+        let held = {
+            let (home, lift_x) = (drag.home, drag.lift_x);
+            let x = f32::from(local.x);
+            let left = drag.left_home || x < home.0 || x >= home.1 || (x - lift_x).abs() >= pane_layout::tab_strip::ICON as f32;
+            if let Some(drag) = &mut self.drag.tab {
+                drag.left_home = left;
+            }
+            !left
+        };
         let (x, y) = (f64::from(f32::from(local.x)), f64::from(f32::from(local.y)));
         // A maximized group covers the area, alone.
         let maximized = self.maximized.clone();
@@ -376,15 +397,25 @@ impl PaneWorkspace {
             if same && item.panel.is_none() {
                 None
             } else {
-                // Positions as the strip shows them before the drag (its own
-                // tab still in place, as Dockview's strip keeps it): the tab
-                // goes after every other tab whose middle the pointer passed.
+                // The other tabs at the sizes the strip draws them while a
+                // tab is lifted (`render_header`: planned with the lifted tab
+                // in, which then shrinks to an icon-wide gap), laid end to end
+                // without the gap. The tab goes after every other tab whose
+                // middle the pointer passed. Measured with the lifted tab at
+                // its old, often wide, place, the tabs after it sat further
+                // right than drawn, so the end of a full strip couldn't be
+                // reached (October 29, 2026). Just after the lift the gap stays
+                // at the tab's place (`held`): a wide tab shrinks to the gap,
+                // and the pointer is then over its neighbour.
                 let views: Vec<String> = self.layout.group(&group).map(|g| g.views.clone()).unwrap_or_default();
                 let active = self.layout.group(&group).and_then(|g| g.active_view.clone());
+                let mut planned: Vec<String> = views.iter().filter(|v| !(item.panel.is_some() && **v == pane)).cloned().collect();
+                planned.push(pane.clone());
                 let (left, right) = if self.layout.is_floating(&group) { (0., 0.) } else { self.header_insets(super::render::to_pixels(rect)) };
-                let strip = self.strip(&group, &views, active.as_deref(), rect.width as f32 - left - right, None, window);
+                let mut strip = self.strip(&group, &planned, active.as_deref(), rect.width as f32 - left - right, None, window);
+                strip.tabs.pop();
                 let pointer = (x - rect.x) as f32 - left + strip.scroll;
-                let k = strip.tabs.iter().filter(|t| !(same && t.pane == pane) && t.x + t.width / 2. < pointer).count();
+                let k = if same && item.panel.is_some() && held { from } else { strip.tabs.iter().filter(|t| t.x + t.width / 2. < pointer).count() };
                 let index = if same && k >= from { k + 1 } else { k };
                 let unchanged = same && (index == from || index == from + 1);
                 let placement = Placement::Combine { group: group.clone(), index: Some(index) };

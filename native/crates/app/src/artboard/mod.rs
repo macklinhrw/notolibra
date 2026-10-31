@@ -14,7 +14,7 @@
 //! - **The note** ([`ArtboardView`]): hosted by the note pane
 //!   (`crate::note_applet`); edits are written as Markdown to the shared
 //!   draft 300 ms after they settle, at most every 2 s, never mid-gesture or
-//!   mid-note (`commitDelay`, `commitMaxWait`), so autosave, conflicts and
+//!   mid-note (`commitDelay`, `commitMaxWait`), so autosave, merging disk changes and
 //!   close protection work as for notes.
 //! - **Files** ([`io`]): pasted, dropped and downloaded images saved as
 //!   attachments; vault images linked where they are.

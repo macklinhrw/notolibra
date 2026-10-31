@@ -377,6 +377,10 @@ pub const NE_MEDIA_NONE: i32 = 0;
 pub const NE_MEDIA_IMAGE: i32 = 1;
 pub const NE_MEDIA_VIDEO: i32 = 2;
 pub const NE_MEDIA_AUDIO: i32 = 3;
+
+/// `ne_tab_media_control`'s controls (`ne_media_control`).
+pub const NE_MEDIA_PAUSE: i32 = 1;
+pub const NE_MEDIA_RESUME: i32 = 2;
 pub const NE_MEDIA_CANVAS: i32 = 4;
 pub const NE_MEDIA_OTHER: i32 = 5;
 
@@ -667,11 +671,14 @@ pub type ne_storage_import_fn =
     Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, result: *const ne_storage_import_result)>;
 
 macro_rules! api {
-    ($( $name:ident : fn($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? ;)*) => {
-        /// The engine's functions, resolved from the loaded framework.
+    ($( $name:ident : fn($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? ;)*
+     @optional { $( $opt:ident : fn($($oarg:ident : $oty:ty),* $(,)?) $(-> $oret:ty)? ;)* }) => {
+        /// The engine's functions, resolved from the loaded framework. The
+        /// optional ones are those an engine built before them lacks.
         #[allow(clippy::type_complexity)]
         pub struct Api {
             $( pub $name: unsafe extern "C" fn($($ty),*) $(-> $ret)?, )*
+            $( pub $opt: Option<unsafe extern "C" fn($($oty),*) $(-> $oret)?>, )*
             /// The framework that was loaded.
             pub framework: PathBuf,
         }
@@ -689,6 +696,13 @@ macro_rules! api {
                         }
                         // SAFETY: the symbol has this signature in ne_engine.h.
                         unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($ty),*) $(-> $ret)?>(pointer) }
+                    }, )*
+                    $( $opt: {
+                        let symbol = concat!(stringify!($opt), "\0");
+                        // SAFETY: a live dlopen handle and a NUL-terminated name.
+                        let pointer = unsafe { dlsym(handle, symbol.as_ptr() as *const c_char) };
+                        // SAFETY: the symbol, when present, has this signature in ne_engine.h.
+                        (!pointer.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($oty),*) $(-> $oret)?>(pointer) })
                     }, )*
                     framework,
                 })
@@ -747,6 +761,12 @@ api! {
     ne_profile_set_site_feature: fn(profile: *mut ne_profile, host: ne_string_view, feature: ne_feature, enabled: bool);
     ne_profile_import_cookies: fn(profile: *mut ne_profile, cookies: *const ne_cookie, count: usize, done: ne_cookie_import_fn, user_data: *mut c_void);
     ne_profile_import_local_storage: fn(profile: *mut ne_profile, origins: *const ne_storage_origin, count: usize, overwrite: bool, done: ne_storage_import_fn, user_data: *mut c_void);
+    @optional {
+        // October 30, 2026: the ribbon's Audio panel.
+        ne_tab_set_audio_muted: fn(tab: *mut ne_tab, muted: bool);
+        ne_tab_is_audible: fn(tab: *mut ne_tab) -> bool;
+        ne_tab_media_control: fn(tab: *mut ne_tab, control: i32);
+    }
 }
 
 unsafe extern "C" {

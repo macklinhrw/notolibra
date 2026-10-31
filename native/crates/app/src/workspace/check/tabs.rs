@@ -428,7 +428,9 @@ pub(super) async fn unload(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             run.wait(20, cx).await;
         }
     }
-    // An edit the disk then contradicts: kept unsaved (a conflict).
+    // An edit over a file whose text can't be read any more (not UTF-8):
+    // kept unsaved, with the one banner left. (Any readable change on disk
+    // merges and saves, `crate::text_files`.)
     switch(run, &group, &dirty, cx).await;
     let dirty_file = run.read(cx, |ws, _| ws.vault.join(&dirty.name));
     let original = std::fs::read_to_string(&dirty_file).unwrap_or_default();
@@ -439,7 +441,7 @@ pub(super) async fn unload(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             });
         }
     });
-    let _ = std::fs::write(&dirty_file, format!("{original}\nChanged elsewhere.\n"));
+    let _ = std::fs::write(&dirty_file, [0xff, 0xfe, b'\n']);
     run.wait(700, cx).await;
     // The visible tab: the first (Welcome).
     let first = run.read(cx, |ws, _| ws.layout.group(&group).and_then(|g| g.views.first().cloned())).unwrap_or_default();

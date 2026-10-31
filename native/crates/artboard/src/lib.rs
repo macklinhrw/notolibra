@@ -24,6 +24,7 @@ pub mod fractional;
 pub mod geometry;
 mod js;
 pub mod layout;
+pub mod merge;
 pub mod model;
 pub mod snapping;
 pub mod store;

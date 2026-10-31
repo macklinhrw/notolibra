@@ -44,6 +44,8 @@
 //! With `--json-schema` it is a title run (generated chat titles): it reads
 //! the prompt from stdin and answers with the prompt's last `TITLE[words]`
 //! (`TITLEDELAY` waits 3 s first, `TITLEBROKEN` fails), logged as `title`.
+//! A note-suggestion schema (one asking for `tags`) also gets the prompt's
+//! last `TAGS[a,b]` and `RELATED[Title A|Title B]`.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -802,7 +804,22 @@ fn title_run(args: &[String]) {
         std::process::exit(1);
     }
     let title = fake_title(&prompt);
-    println!("{}", json!({ "type": "result", "subtype": "success", "is_error": false, "result": json!({ "title": title }).to_string(), "structured_output": { "title": title } }));
+    let schema = args.iter().position(|a| a == "--json-schema").and_then(|i| args.get(i + 1)).map(String::as_str).unwrap_or("");
+    let answer = fake_answer(&prompt, schema, &title);
+    println!("{}", json!({ "type": "result", "subtype": "success", "is_error": false, "result": answer.to_string(), "structured_output": answer }));
+}
+
+/// The answer object: `{"title"}`, and for a note-suggestion schema (one
+/// asking for `tags`) the prompt's last `TAGS[a,b]` and `RELATED[A|B]`.
+fn fake_answer(prompt: &str, schema: &str, title: &str) -> serde_json::Value {
+    if !schema.contains("\"tags\"") {
+        return json!({ "title": title });
+    }
+    let list = |marker: &str, split: char| -> Vec<String> {
+        let inside = prompt.rmatch_indices(marker).find_map(|(at, _)| prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())).unwrap_or_default();
+        inside.split(split).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    };
+    json!({ "title": title, "tags": list("TAGS[", ','), "related": list("RELATED[", '|') })
 }
 
 /// The last `TITLE[…]` in a title prompt.

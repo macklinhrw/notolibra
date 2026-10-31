@@ -234,6 +234,7 @@ impl Render for BellPanel {
             .relative()
             .track_focus(&self.focus)
             // A press elsewhere closes it; the bell's own press toggles it (`activate`).
+            // press-outside: the bell is excluded by its bounds and toggles it itself.
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 let on_bell = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("notifications", cx).is_some_and(|b| b.contains(&event.position)));
                 if !on_bell {

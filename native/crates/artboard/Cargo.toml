@@ -8,6 +8,8 @@ description = "The Artboard applet without gpui: the board note's format, items,
 [dependencies]
 # JSON read and written exactly as JavaScript does, so boards round-trip byte for byte with the Electron app.
 canvas_core = { path = "../canvas_core" }
+# Record-level merges of artboard notes (`merge`).
+text_crdt = { path = "../text_crdt" }
 # The format's patterns (`isArtboard`, the fenced block, Markdown escaping).
 regex = "1"
 # Freehand points packed as base64 (`encodePoints`).

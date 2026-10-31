@@ -36,6 +36,7 @@ pub mod fractional;
 pub mod grid;
 pub mod js;
 pub mod layout;
+pub mod merge;
 pub mod model;
 pub mod palette;
 pub mod query;

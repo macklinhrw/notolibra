@@ -1,20 +1,27 @@
-//! Generated chat titles (docs/native-chat.md, "Generated titles"): one
-//! short run of the chat's own provider through its local CLI login, after
+//! Generated chat titles (docs/native-chat.md, "Generated titles"), and any
+//! other one-shot question to a small model ([`ask_json`]; note
+//! suggestions): one short run of the chat's own provider through its local CLI login, after
 //! T3 Code's thread titles (`apps/server/src/textGeneration`, read at
 //! 125b619; behaviour only, nothing copied).
 //!
-//! - **Claude Code:** `claude -p` with a JSON schema for the answer, a small
-//!   model (`haiku`), no tools, no slash commands, no MCP servers, hooks
-//!   off and no saved session, in an empty folder of its own.
-//! - **Codex:** `codex exec --ephemeral` with a small model at low effort,
-//!   read-only, plugins, apps and the user's MCP servers off, the answer's
-//!   schema in a file and the last message written to another.
+//! - **Claude Code:** `claude -p` with a JSON schema for the answer, the
+//!   model (`--model`, `haiku` by default) and effort (`--effort`, when
+//!   chosen), no tools, no slash commands, no MCP servers, hooks off and no
+//!   saved session, in an empty folder of its own.
+//! - **Codex:** `codex exec --ephemeral` with the model (`--model`,
+//!   `gpt-6-luna` by default) and effort (`model_reasoning_effort`, `low` by
+//!   default), read-only, plugins, apps and the user's MCP servers off, the
+//!   answer's schema in a file and the last message written to another.
+//!
+//! The model is Settings → Text generation's ([`TextModel`],
+//! `chat_model::text_generation`); the constants below are the defaults.
 //!
 //! The prompt goes in on stdin. A run that outlives its timeout is stopped
 //! (its whole process group) and reported as failed; the engine then keeps
 //! the provisional title.
 
 use crate::process::{Launch, login_path};
+use chat_model::text_generation::TextModel;
 use chat_model::{ProviderId, TitleRequest};
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -24,22 +31,69 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Claude's small, fast model (an alias the CLI resolves to the current Haiku).
-pub const CLAUDE_TITLE_MODEL: &str = "haiku";
+/// Claude's small, fast model (an alias the CLI resolves to the current
+/// Haiku): the default when nothing is chosen.
+pub const CLAUDE_TITLE_MODEL: &str = chat_model::text_generation::CLAUDE_TEXT_MODEL;
 /// Codex's small model for text generation (T3 Code's default) and its effort.
-pub const CODEX_TITLE_MODEL: &str = "gpt-6-luna";
-pub const CODEX_TITLE_EFFORT: &str = "low";
+pub const CODEX_TITLE_MODEL: &str = chat_model::text_generation::CODEX_TEXT_MODEL;
+pub const CODEX_TITLE_EFFORT: &str = chat_model::text_generation::CODEX_TEXT_EFFORT;
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
 
 /// Runs the title request with `launch` (the provider's CLI); the model's
 /// answer, raw (the engine sanitises it).
 pub fn generate(launch: &Launch, request: &TitleRequest) -> Result<String, String> {
+    let answer = run_once(launch, &request.text_model(), &request.prompt, SCHEMA, &request.images, request.timeout_ms)?;
+    Ok(match answer {
+        Answer::Object(object) => object.get("title").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| object.to_string()),
+        Answer::Text(text) => text,
+    })
+}
+
+/// A title for something other than a chat (a new lesson): `prompt` run
+/// as a title request with `model`, the answer cleaned
+/// (`instructions::sanitize_title`). Blocks; run it off the UI thread.
+pub fn generate_title(model: &TextModel, prompt: String, timeout_ms: u64) -> Result<String, String> {
+    let launch = resolve(model.provider)?;
+    let request = TitleRequest { provider: model.provider, model: Some(model.model.clone()), effort: model.effort.clone(), prompt, images: Vec::new(), timeout_ms };
+    let raw = generate(&launch, &request)?;
+    chat_model::instructions::sanitize_title(&raw).ok_or_else(|| "The model gave no usable title.".to_owned())
+}
+
+/// One short question to `model` through its provider's local CLI login, answered as JSON matching `schema` (a JSON Schema object whose
+/// properties are all required, as Codex's structured output wants): the
+/// same run as a title's (no tools, an empty folder, nothing saved, stopped
+/// after `timeout_ms`). Note suggestions use it (`note_model::suggest`).
+/// Blocks; run it off the UI thread.
+pub fn ask_json(model: &TextModel, prompt: &str, schema: &str, timeout_ms: u64) -> Result<Value, String> {
+    let launch = resolve(model.provider)?;
+    match run_once(&launch, model, prompt, schema, &[], timeout_ms)? {
+        Answer::Object(object) => Ok(object),
+        Answer::Text(text) => serde_json::from_str::<Value>(text.trim()).ok().filter(Value::is_object).ok_or_else(|| "The model answered in an unexpected format.".to_owned()),
+    }
+}
+
+fn resolve(provider: ProviderId) -> Result<Launch, String> {
+    match provider {
+        ProviderId::Codex => crate::process::resolve_codex(),
+        ProviderId::Claude => crate::process::resolve_claude(),
+    }
+}
+
+/// What a one-shot run answered: the structured object (Claude Code's
+/// `structured_output`), or the text it wrote (Codex's last message, or
+/// Claude's result without one).
+enum Answer {
+    Object(Value),
+    Text(String),
+}
+
+fn run_once(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, images: &[String], timeout_ms: u64) -> Result<Answer, String> {
     let folder = Scratch::new()?;
-    let limit = Duration::from_millis(request.timeout_ms);
-    match request.provider {
-        ProviderId::Claude => claude(launch, request, &folder.0, limit),
-        ProviderId::Codex => codex(launch, request, &folder.0, limit),
+    let limit = Duration::from_millis(timeout_ms);
+    match model.provider {
+        ProviderId::Claude => claude(launch, model, prompt, schema, &folder.0, limit),
+        ProviderId::Codex => codex(launch, model, prompt, schema, images, &folder.0, limit).map(Answer::Text),
     }
 }
 
@@ -61,15 +115,15 @@ impl Drop for Scratch {
     }
 }
 
-fn claude(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) -> Result<String, String> {
-    let args = [
+fn claude(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, cwd: &Path, limit: Duration) -> Result<Answer, String> {
+    let mut args = vec![
         "-p",
         "--output-format",
         "json",
         "--json-schema",
-        SCHEMA,
+        schema,
         "--model",
-        CLAUDE_TITLE_MODEL,
+        model.model.as_str(),
         "--tools",
         "",
         "--disable-slash-commands",
@@ -80,8 +134,12 @@ fn claude(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) 
         "--settings",
         r#"{"disableAllHooks":true}"#,
     ];
+    // As a chat passes it (`claude::launch_args`); the model's default otherwise.
+    if let Some(effort) = &model.effort {
+        args.extend(["--effort", effort.as_str()]);
+    }
     let env = [("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")];
-    let output = run(launch, &args, cwd, &env, &request.prompt, limit)?;
+    let output = run(launch, &args, cwd, &env, prompt, limit)?;
     let stdout = output.stdout.trim();
     let parsed: Option<Value> = serde_json::from_str(stdout).ok();
     // One result object, or (with --verbose) every message with the result last.
@@ -92,27 +150,27 @@ fn claude(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) 
     };
     if !output.success || result.as_ref().is_some_and(|r| r.get("is_error") == Some(&Value::Bool(true))) {
         let detail = result.as_ref().and_then(|r| r.get("result")).and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
-        return Err(format!("Claude Code could not write a title: {}", detail.unwrap_or_else(|| output.detail())));
+        return Err(format!("Claude Code could not answer: {}", detail.unwrap_or_else(|| output.detail())));
     }
     let result = result.ok_or_else(|| "Claude Code answered in an unexpected format.".to_owned())?;
-    if let Some(title) = result.get("structured_output").and_then(|s| s.get("title")).and_then(Value::as_str) {
-        return Ok(title.to_owned());
+    if let Some(object) = result.get("structured_output").filter(|s| s.is_object()) {
+        return Ok(Answer::Object(object.clone()));
     }
-    result.get("result").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "Claude Code gave no title.".to_owned())
+    result.get("result").and_then(Value::as_str).map(|text| Answer::Text(text.to_owned())).ok_or_else(|| "Claude Code gave no answer.".to_owned())
 }
 
-fn codex(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) -> Result<String, String> {
+fn codex(launch: &Launch, model: &TextModel, prompt: &str, schema_text: &str, images: &[String], cwd: &Path, limit: Duration) -> Result<String, String> {
     let started = Instant::now();
     let schema = cwd.join("schema.json");
     let answer = cwd.join("answer.json");
-    std::fs::write(&schema, SCHEMA).map_err(|e| e.to_string())?;
+    std::fs::write(&schema, schema_text).map_err(|e| e.to_string())?;
     std::fs::write(&answer, "").map_err(|e| e.to_string())?;
     // A user's MCP server could act on the prompt: those enabled are turned
     // off by name (Codex merges `mcp_servers={}` rather than replacing it).
     let servers = codex_mcp_servers(launch, cwd, Duration::from_secs(10).min(limit));
     let off = (!servers.is_empty())
         .then(|| format!("mcp_servers={{{}}}", servers.iter().map(|name| format!("{}={{enabled=false}}", serde_json::to_string(name).unwrap_or_default())).collect::<Vec<_>>().join(",")));
-    let effort = format!("model_reasoning_effort=\"{CODEX_TITLE_EFFORT}\"");
+    let effort = model.effort.as_ref().map(|effort| format!("model_reasoning_effort={}", serde_json::to_string(effort).unwrap_or_default()));
     let mut args: Vec<&str> = vec!["exec", "--config", "features.plugins=false", "--config", "features.apps=false"];
     if let Some(off) = &off {
         args.extend(["--config", off.as_str()]);
@@ -124,25 +182,28 @@ fn codex(launch: &Launch, request: &TitleRequest, cwd: &Path, limit: Duration) -
         "-s",
         "read-only",
         "--model",
-        CODEX_TITLE_MODEL,
-        "--config",
-        effort.as_str(),
+        model.model.as_str(),
+    ]);
+    if let Some(effort) = &effort {
+        args.extend(["--config", effort.as_str()]);
+    }
+    args.extend([
         "--output-schema",
         schema_path.as_str(),
         "--output-last-message",
         answer_path.as_str(),
     ]);
-    for image in &request.images {
+    for image in images {
         args.extend(["--image", image.as_str()]);
     }
     args.push("-");
-    let output = run(launch, &args, cwd, &[], &request.prompt, limit.saturating_sub(started.elapsed()))?;
+    let output = run(launch, &args, cwd, &[], prompt, limit.saturating_sub(started.elapsed()))?;
     if !output.success {
-        return Err(format!("Codex could not write a title: {}", output.detail()));
+        return Err(format!("Codex could not answer: {}", output.detail()));
     }
     let text = std::fs::read_to_string(&answer).map_err(|e| format!("Codex's answer could not be read: {e}"))?;
     if text.trim().is_empty() {
-        return Err("Codex gave no title.".into());
+        return Err("Codex gave no answer.".into());
     }
     Ok(text)
 }
@@ -229,7 +290,7 @@ fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: 
                 unsafe { libc::kill(-pid, libc::SIGKILL) };
                 let _ = child.wait();
                 let _ = writer.join();
-                return Err(format!("The title run took longer than {} s and was stopped.", limit.as_secs()));
+                return Err(format!("The run took longer than {} s and was stopped.", limit.as_secs()));
             }
             Err(error) => return Err(error.to_string()),
         }

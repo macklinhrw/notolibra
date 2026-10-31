@@ -1,0 +1,21 @@
+[package]
+name = "learn"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Learn applet's model, without gpui: lessons and their skill and memory atoms as Markdown notes, FSRS-7 scheduling, the lesson graph and the day's reviews"
+
+[dependencies]
+# Frontmatter reading and editing, as Properties does (`note_model::frontmatter`).
+note_model = { path = "../note_model" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# FSRS-7 (BSD-3-Clause), Open Spaced Repetition's fsrs-rs. FSRS-7 is on its
+# main branch only (the crate on crates.io, 6.6.2, is FSRS-6), so it is pinned
+# to the commit of October 28, 2026 (`crontab (#468)`); see docs/learn.md.
+fsrs = { git = "https://github.com/open-spaced-repetition/fsrs-rs", rev = "3be7d2af54fd186fc6a5cbb4e8c393bc9c19ca4e" }
+# Explainers: parsing an explainer to check it against the format, as
+# web_note parses pages (html5ever, MIT/Apache-2.0).
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+# Reading progress kept by the app (`explainer::reading::Progress`).
+serde = { version = "1", features = ["derive"] }

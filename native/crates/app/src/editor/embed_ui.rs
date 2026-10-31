@@ -477,6 +477,7 @@ impl NoteEditor {
     fn player_press(&mut self, embed: &EmbedBox, info: &MediaInfo, position: Point<Pixels>, cx: &mut Context<Self>) {
         let bounds = embed.target().unwrap_or_else(|| embed.host());
         let Some(zone) = control_at(bounds, info.video, position) else { return };
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
         let entry = match self.media.ui.players.entry(player_key(&info.url, embed.view.instance)) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
@@ -503,6 +504,38 @@ impl NoteEditor {
             }
             Zone::Track(fraction) => player.seek(fraction * info.duration),
             Zone::Mute => player.set_muted(!player.muted()),
+        }
+        cx.notify();
+    }
+
+    /// The note's audio and video embeds that have played (the ribbon's Audio panel).
+    fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
+        let mut sources: Vec<crate::audio::Source> = self
+            .media
+            .ui
+            .players
+            .iter()
+            .filter(|(_, entry)| entry.player.playing() || entry.player.time() > 0.)
+            .map(|(key, entry)| {
+                let url = key.split_once(':').map_or(key.as_str(), |(_, url)| url);
+                let name = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
+                let name = name.replace("%20", " ");
+                let mut source = crate::audio::Source::new(key.clone(), crate::audio::Kind::Embed, name, "In a note");
+                source.playing = entry.player.playing();
+                source.muted = entry.player.muted();
+                source
+            })
+            .collect();
+        sources.sort_by(|a, b| a.key.cmp(&b.key));
+        sources
+    }
+
+    fn control_audio(&mut self, key: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
+        let Some(entry) = self.media.ui.players.get(key) else { return };
+        match control {
+            crate::audio::Control::Play => entry.player.play(),
+            crate::audio::Control::Pause => entry.player.pause(),
+            crate::audio::Control::Mute(on) => entry.player.set_muted(on),
         }
         cx.notify();
     }

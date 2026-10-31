@@ -79,6 +79,10 @@ mod organize_edit;
 // Artboards and libraries shown in place of the editor (`crate::note_applet`).
 #[path = "note_applet/pane.rs"]
 mod applet_pane;
+
+// Suggested title, tags and related notes (`crate::note_suggest`).
+#[path = "note_suggest/pane.rs"]
+mod suggest_pane;
 pub use workspace_bridge::{DraftState, NoteSnapshot};
 
 pub fn init(cx: &mut App) {
@@ -108,9 +112,17 @@ pub struct NotePane {
     /// The file uses CRLF line endings; the editor works in LF, and saves
     /// write CRLF back.
     crlf: bool,
-    /// The file changed on disk while there were unsaved edits: saving
-    /// stops until the user reloads or keeps their version.
-    conflict: bool,
+    /// The file's new text can't be read (deleted, not UTF-8): saving stops
+    /// until the user reloads or keeps their version. Every other change
+    /// on disk merges into the draft (`crate::text_files`).
+    unreadable: bool,
+    /// The note's text CRDT, shared with every other view and writer of
+    /// the file (`crate::text_files`).
+    shared: Option<Entity<crate::text_files::TextFile>>,
+    _shared: Option<Subscription>,
+    /// "Keep my version" over an unreadable file: the next save writes
+    /// without reading what's there.
+    overwrite: bool,
     /// A rename running off the UI thread: saving waits for it.
     renaming: Option<Renaming>,
     /// The title and Properties, drawn above the editor's text.
@@ -150,9 +162,16 @@ impl NotePane {
         // arrive as the index's change events (until October 18, 2026 each
         // pane looked at the disk every 1.5 s).
         let changes = cx.subscribe(&index, |this, _, change: &Arc<vault_index::Change>, cx| this.index_changed(change, cx));
-        let editor = cx.new(|cx| NoteEditor::new(String::new(), cx));
+        let editor = cx.new(|cx| {
+            let mut editor = NoteEditor::new(String::new(), cx);
+            editor.record_text_edits();
+            editor
+        });
         cx.subscribe_in(&editor, window, |this, _, event: &EditorEvent, window, cx| match event {
             EditorEvent::Changed => {
+                // Typing reaches the text CRDT as the editor's exact edits,
+                // before anything lays the note out again.
+                this.push_typing(cx);
                 this.body_changed(cx);
                 this.schedule_save(cx);
                 // Views overlaying drafts on the index (Organize) look again.
@@ -178,6 +197,7 @@ impl NotePane {
             PropertiesEvent::ShowSource => this.set_view(ViewMode::Source, cx),
             PropertiesEvent::Follow(target) => this.follow_link(target, window, cx),
             PropertiesEvent::OpenUrl(url) => cx.emit(NotePaneEvent::OpenUrl(url.clone())),
+            PropertiesEvent::Suggest => this.suggest(cx),
         })
         .detach();
         // The header draws inside the editor's element: a change to it alone
@@ -203,7 +223,10 @@ impl NotePane {
             save_task: None,
             disk_text: String::new(),
             crlf: false,
-            conflict: false,
+            unreadable: false,
+            shared: None,
+            _shared: None,
+            overwrite: false,
             renaming: None,
             properties,
             prefix: String::new(),
@@ -325,13 +348,26 @@ impl NotePane {
                 self.crlf = raw.contains("\r\n");
                 let text = raw.replace("\r\n", "\n");
                 self.disk_text = raw;
-                self.conflict = false;
+                self.unreadable = false;
                 let (vault, note) = (self.vault.clone(), self.relative(&path));
                 self.editor.update(cx, |editor, _| editor.set_media_source(vault, note));
                 self.status = SharedString::default();
+                // Another view or writer may have the file open, with
+                // unsaved edits: this view shows that draft, the disk's
+                // text merged in.
+                let shared = crate::text_files::TextFile::open(&path, &text, cx);
+                let draft = shared.read(cx).text().to_owned();
+                self.share(shared, cx);
+                // Suggestions were for the note shown before.
+                if self.open.as_ref() != Some(&path) {
+                    self.properties.update(cx, |properties, cx| properties.clear_suggestions(cx));
+                }
                 self.open = Some(path);
-                self.layout(&text, true, cx);
+                self.layout(&draft, true, cx);
                 self.saved_text = text;
+                if draft != self.saved_text {
+                    self.schedule_save(cx);
+                }
                 self.index_tags(cx);
                 let target = self.open.as_ref().map(|path| self.relative(path));
                 self.mentions.open(target, _window, cx, |pane| &mut pane.mentions);
@@ -366,8 +402,9 @@ impl NotePane {
         let Some(path) = self.open.clone() else {
             return;
         };
-        let text = self.text(cx);
-        if text == self.saved_text || self.conflict {
+        let mut text = self.text(cx);
+        self.check_shared(&text, cx);
+        if text == self.saved_text || self.unreadable {
             return;
         }
         // Opened in a vault that has since been switched away from (its
@@ -376,12 +413,22 @@ impl NotePane {
             log::warn!("note: not saving {}: another vault is open", path.display());
             return;
         }
-        // Never overwrite a change made on disk since we last read or wrote.
-        if self.renaming.is_none() && std::fs::read_to_string(&path).is_ok_and(|disk| disk != self.disk_text) {
-            self.conflict = true;
-            self.status = "This note changed on disk. Your edits are kept but not saved: reload or keep your version from the ⋯ menu.".into();
-            cx.notify();
-            return;
+        // A change made on disk since we last read or wrote merges into the
+        // draft first, and the merged text is what's written: nothing on
+        // either side is overwritten (docs/note-merging.md).
+        if self.renaming.is_none() && !std::mem::take(&mut self.overwrite) {
+            match read_text(&path) {
+                Ok(raw) if raw != self.disk_text => {
+                    self.merge_disk(raw, cx);
+                    text = self.text(cx);
+                    if text == self.saved_text {
+                        return;
+                    }
+                }
+                // Deleted: saving brings it back.
+                Ok(_) | Err(Unreadable::Deleted) => {}
+                Err(problem) => return self.mark_unreadable(problem, cx),
+            }
         }
         let encoded = if self.crlf { text.replace('\n', "\r\n") } else { text.clone() };
         if let Some(renaming) = &mut self.renaming {
@@ -389,9 +436,13 @@ impl NotePane {
             renaming.pending = Some(encoded);
             return;
         }
+        let mark = self.shared.as_ref().map(|shared| shared.read(cx).mark());
         match std::fs::write(&path, &encoded) {
             Ok(()) => {
                 self.disk_text = encoded;
+                if let (Some(shared), Some(mark)) = (&self.shared, mark) {
+                    shared.update(cx, |file, _| file.saved(mark, &text));
+                }
                 self.saved_text = text;
                 crate::index::DraftsChanged::bump(cx);
                 self.mentions.saved(self.relative(&path), self.disk_text.clone(), cx, |pane| &mut pane.mentions);
@@ -431,11 +482,6 @@ impl NotePane {
 
     fn delete_open(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.open.clone() else { return };
-        if self.conflict {
-            self.status = "Reload the changed note before deleting it.".into();
-            cx.notify();
-            return;
-        }
         self.save_now(cx);
         if self.dirty(cx) {
             self.status = "This note could not be saved. Resolve the save error before deleting it.".into();
@@ -450,6 +496,8 @@ impl NotePane {
         let relative = self.relative(&path).replace('\\', "/");
         self.index.read(cx).index.touched([relative.clone()]);
         self.open = None;
+        self.shared = None;
+        self._shared = None;
         self.status = SharedString::default();
         self.saved_text.clear();
         self.disk_text.clear();
@@ -461,54 +509,96 @@ impl NotePane {
         cx.notify();
     }
 
-    /// Picks up external edits: reloads quietly when there are no unsaved
-    /// edits, otherwise marks a conflict (as the Electron app does, it never
-    /// silently overwrites either side).
+    /// Picks up a change on disk: it merges into the draft, unsaved edits
+    /// and all (docs/note-merging.md). Only a file whose new text can't be
+    /// read stops saving, with the banner.
     fn check_disk(&mut self, cx: &mut Context<Self>) {
         // A rename moves and rewrites the file; `finish_rename` reads it.
         if self.renaming.is_some() {
             return;
         }
         let Some(path) = self.open.clone() else { return };
-        let Ok(raw) = std::fs::read_to_string(&path) else { return };
-        if raw == self.disk_text {
-            return;
-        }
-        let unsaved = self.text(cx) != self.saved_text;
-        if unsaved {
-            if !self.conflict {
-                self.conflict = true;
-                self.status = "This note changed on disk. Your edits are kept but not saved: reload or keep your version from the ⋯ menu.".into();
-                cx.notify();
+        match read_text(&path) {
+            Ok(raw) if raw != self.disk_text => {
+                self.commit_applet(cx);
+                self.merge_disk(raw, cx);
             }
-            return;
+            Ok(_) => {}
+            // Files' change handling marks a deleted note (`files_changed`).
+            Err(Unreadable::Deleted) => {}
+            Err(problem) => self.mark_unreadable(problem, cx),
         }
-        self.reload_from_disk(raw, cx);
     }
 
-    /// Takes the disk's text, keeping the caret and scroll position mapped.
-    fn reload_from_disk(&mut self, raw: String, cx: &mut Context<Self>) {
+    /// The file now holds `raw`: its changes merge with the draft's unsaved
+    /// edits in the note's text CRDT, every view shows the result (caret and
+    /// undo kept), and a draft that still differs from the file saves as
+    /// typing does.
+    fn merge_disk(&mut self, raw: String, cx: &mut Context<Self>) {
         self.crlf = raw.contains("\r\n");
         let text = raw.replace("\r\n", "\n");
+        let id = cx.entity_id();
+        let draft = match &self.shared {
+            // A drawing, artboard or library merges by record
+            // (`TextFile::ingest`, docs/note-merging.md → Structured notes).
+            Some(shared) => shared.update(cx, |file, cx| {
+                file.ingest(&text, Some(id), cx);
+                file.text().to_owned()
+            }),
+            None => text.clone(),
+        };
+        self.disk_text = raw;
+        self.saved_text = text;
+        if self.unreadable {
+            self.unreadable = false;
+            self.status = SharedString::default();
+        }
+        if !self.shows(&draft, cx) {
+            self.layout(&draft, false, cx);
+        }
+        if draft != self.saved_text {
+            self.schedule_save(cx);
+        }
+        crate::index::DraftsChanged::bump(cx);
+        cx.notify();
+    }
+
+    /// The file's new text can't be read: the draft is kept, unsaved, and
+    /// the banner says why.
+    fn mark_unreadable(&mut self, problem: Unreadable, cx: &mut Context<Self>) {
+        let name = self.open.as_ref().map(|path| self.relative(path)).unwrap_or_default();
+        self.unreadable = true;
+        self.status = problem.message(&name).into();
+        cx.notify();
+    }
+
+    /// The banner's "Reload from disk": the draft becomes the file's text.
+    fn resolve_reload(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.open.clone() else { return };
+        let raw = match read_text(&path) {
+            Ok(raw) => raw,
+            Err(problem) => return self.mark_unreadable(problem, cx),
+        };
+        self.crlf = raw.contains("\r\n");
+        let text = raw.replace("\r\n", "\n");
+        if let Some(shared) = &self.shared {
+            let id = cx.entity_id();
+            shared.update(cx, |file, cx| file.force(&text, &text, Some(id), cx));
+        }
         self.layout(&text, false, cx);
         self.saved_text = text;
         self.disk_text = raw;
-        self.conflict = false;
+        self.unreadable = false;
         self.status = SharedString::default();
         cx.notify();
     }
 
-    fn resolve_reload(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.open.clone() else { return };
-        if let Ok(raw) = std::fs::read_to_string(&path) {
-            self.reload_from_disk(raw, cx);
-        }
-    }
-
+    /// The banner's "Keep my version": the draft is written over whatever
+    /// is (or isn't) there.
     fn resolve_keep_mine(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.open.clone() else { return };
-        self.disk_text = std::fs::read_to_string(&path).unwrap_or_default();
-        self.conflict = false;
+        self.unreadable = false;
+        self.overwrite = true;
+        self.status = SharedString::default();
         self.save_now(cx);
     }
 
@@ -678,14 +768,19 @@ impl RenamePlan {
             None => vault_ops::links::scan_source(root, &paths),
         };
         let read = |note: &str| vault_ops::links::read_note(root, note);
-        let changes: Vec<(String, String, String)> = vault_ops::links::plan_rewrites(root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
+        let mut changes: Vec<(String, String, String)> = vault_ops::links::plan_rewrites(root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
             .into_iter()
             .map(|r| (r.note, r.before, r.after))
             .collect();
-        // Check the whole plan before changing any file.
-        for (file, before, _) in &changes {
-            if std::fs::read_to_string(root.join(file)).ok().as_deref() != Some(before.as_str()) {
-                return Err(RENAME_CONFLICT.into());
+        // Check the whole plan before changing any file. A note changed
+        // since it was planned keeps that change: the link rewrite merges
+        // into its new text (the text CRDT's rule, `text_crdt::merge3`).
+        // Only one that can't be read any more stops the rename.
+        for (file, before, after) in &mut changes {
+            let Ok(current) = std::fs::read_to_string(root.join(&*file)) else { return Err(RENAME_CONFLICT.into()) };
+            if current != *before {
+                *after = text_crdt::merge3(before, after, &current);
+                *before = current;
             }
         }
         let mut written: Vec<(String, String, String)> = Vec::new();
@@ -735,8 +830,9 @@ impl RenamePlan {
 }
 
 const RENAME_EXISTS: &str = "A file with this name already exists in this folder. Choose another name.";
+const RENAME_UNSAVED: &str = "This note couldn’t be saved, so it can’t be renamed yet. Your edits are still here.";
 const RENAME_CONFLICT: &str =
-    "A note changed outside the editor. Reload its disk version before renaming. Your edits are still here.";
+    "A linking note can’t be read any more, so its links weren’t rewritten. Your edits are still here.";
 
 impl NotePane {
     /// The whole note: the frontmatter the pane holds and the editor's text
@@ -800,7 +896,124 @@ impl NotePane {
         let (title, prefix) = (self.title_text(), self.prefix.clone());
         let editable = mode == ViewMode::Live;
         self.properties.update(cx, |properties, cx| properties.set_note(&title, &prefix, editable, warning, cx));
+        // The editor now shows `text` whole; its caller tells the shared
+        // text about it (or it came from there).
+        self.editor.update(cx, |editor, _| {
+            editor.take_text_edits();
+        });
         cx.notify();
+    }
+
+    /// Holds the file's shared text and follows its changes.
+    fn share(&mut self, shared: Entity<crate::text_files::TextFile>, cx: &mut Context<Self>) {
+        if self.shared.as_ref() == Some(&shared) {
+            return;
+        }
+        self._shared = Some(cx.subscribe(&shared, |this, shared, event: &crate::text_files::TextFileChanged, cx| this.shared_changed(shared, event, cx)));
+        self.shared = Some(shared);
+    }
+
+    /// Another view's typing, a code document's, or a writer's change to
+    /// the open draft: this view shows it, outside its undo history with
+    /// the caret kept. A writer's change saves as typing does (another
+    /// view's typing is saved by that view).
+    fn shared_changed(&mut self, shared: Entity<crate::text_files::TextFile>, event: &crate::text_files::TextFileChanged, cx: &mut Context<Self>) {
+        if event.from == Some(cx.entity_id()) || self.shared.as_ref() != Some(&shared) {
+            return;
+        }
+        let draft = shared.read(cx).text().to_owned();
+        if self.shows(&draft, cx) {
+            return;
+        }
+        self.layout(&draft, false, cx);
+        if event.from.is_none() && draft != self.saved_text {
+            self.schedule_save(cx);
+        }
+        crate::index::DraftsChanged::bump(cx);
+    }
+
+    /// Whether the view's text is `text`, without building it.
+    fn shows(&self, text: &str, cx: &App) -> bool {
+        if let Some(applet) = &self.applet {
+            return applet.text == text;
+        }
+        let body = self.editor.read(cx).text();
+        text.len() == self.prefix.len() + body.len() && text.starts_with(self.prefix.as_str()) && &text[self.prefix.len()..] == body
+    }
+
+    /// Typing: the editor's exact edits go to the shared text, offset by
+    /// the frontmatter the pane holds, each with its undo history step: an
+    /// undo or redo flips the ops of the steps it takes back (the CRDT's own
+    /// undo) instead of making new ones. When the edits can't be known, or
+    /// don't add up to the view's text, the text is diffed instead. A flip
+    /// that comes out differently from the editor's own undo (another view
+    /// typed inside the text it takes back) is shown as the CRDT has it,
+    /// outside the undo history.
+    fn push_typing(&mut self, cx: &mut Context<Self>) {
+        let edits = self.editor.update(cx, |editor, _| editor.take_text_edits());
+        let Some(shared) = self.shared.clone() else { return };
+        if self.applet.is_some() {
+            return;
+        }
+        let id = cx.entity_id();
+        let offset = self.prefix.len();
+        let expected = offset + self.editor.read(cx).text().len();
+        if let crate::editor::model::TextEdits::On(groups) = edits {
+            let undoing = groups.iter().any(|g| matches!(g.step, editor_core::HistoryStep::Undo(_) | editor_core::HistoryStep::Redo(_)));
+            let groups: Vec<crate::text_files::StepEdit> = groups
+                .into_iter()
+                .map(|group| crate::text_files::StepEdit {
+                    edits: group.edits.into_iter().map(|e| text_crdt::Edit { start: e.start + offset, end: e.end + offset, text: e.text }).collect(),
+                    step: group.step,
+                })
+                .collect();
+            let fits = shared.update(cx, |file, cx| {
+                if !groups.is_empty() {
+                    file.edit_steps(groups, id, cx);
+                }
+                file.text().len() == expected
+            });
+            if undoing {
+                let text = shared.read(cx).text().to_owned();
+                if !self.shows(&text, cx) {
+                    self.layout(&text, false, cx);
+                }
+                return;
+            }
+            if fits {
+                return;
+            }
+            log::warn!("note: the editor's edits didn't add up to its text; diffing instead");
+        }
+        self.push_text(cx);
+    }
+
+    /// The view's whole text changed outside typing (Properties, an applet,
+    /// an Organize or agent edit): the shared text takes it, diffed.
+    fn push_text(&mut self, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, _| {
+            editor.take_text_edits();
+        });
+        let Some(shared) = self.shared.clone() else { return };
+        let text = self.text(cx);
+        let id = cx.entity_id();
+        shared.update(cx, |file, cx| {
+            if file.text() != text {
+                file.edit_text(&text, Some(id), cx);
+            }
+        });
+    }
+
+    /// Before saving: the shared text must be this view's. A difference is
+    /// a missed edit, repaired by diffing.
+    fn check_shared(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(shared) = self.shared.clone()
+            && shared.read(cx).text() != text
+        {
+            log::warn!("note: the shared text missed an edit; diffing it in");
+            let id = cx.entity_id();
+            shared.update(cx, |file, cx| file.edit_text(text, Some(id), cx));
+        }
     }
 
     /// The editor's text changed: frontmatter typed at the top of the note,
@@ -827,6 +1040,7 @@ impl NotePane {
         let body = self.editor.read(cx).text().to_owned();
         let text = format!("{header}{body}");
         self.layout(&text, false, cx);
+        self.push_text(cx);
         self.schedule_save(cx);
         crate::index::DraftsChanged::bump(cx);
     }
@@ -916,10 +1130,11 @@ impl NotePane {
         if to_path == from_path {
             return Ok(None);
         }
-        // Unsaved edits are saved first (`requireDraft`); a conflict stops it.
+        // Unsaved edits are saved first (`requireDraft`); a file that can't
+        // be read or written stops it.
         self.save_now(cx);
-        if self.conflict || self.text(cx) != self.saved_text {
-            return Err(RENAME_CONFLICT.into());
+        if self.unreadable || self.text(cx) != self.saved_text {
+            return Err(RENAME_UNSAVED.into());
         }
         let root = self.vault.clone();
         let relative = |path: &Path| path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
@@ -968,6 +1183,7 @@ impl NotePane {
         let RenamePlan { index, from, to, to_path, from_path, .. } = plan;
         log::info!("note: renamed {from} to {to}, {} links rewritten, in {:.1} ms (off the UI thread)", changes.len(), took.as_secs_f64() * 1000.);
         index.moved(&[(from.clone(), to.clone())]);
+        crate::text_files::TextFile::moved(&from_path, &to_path, cx);
         index.touched(changes.iter().map(|(file, _, _)| if *file == from { to.clone() } else { file.clone() }));
         if self.open.as_ref() != Some(&from_path) {
             // The pane moved on meanwhile: what it saved for this note goes
@@ -987,21 +1203,18 @@ impl NotePane {
             return;
         }
         self.open = Some(to_path.clone());
+        // The title field shows the new name, however the rename was asked for.
+        let title = self.title_text();
+        self.properties.update(cx, |properties, cx| properties.renamed(&title, cx));
         let (vault, note) = (self.vault.clone(), self.relative(&to_path));
         self.editor.update(cx, |editor, _| editor.set_media_source(vault, note));
         self.applet_moved(cx);
         self.update_catalog(cx);
-        if let Ok(raw) = std::fs::read_to_string(&to_path) {
-            let text = raw.replace("\r\n", "\n");
-            if text != self.saved_text && self.text(cx) == self.saved_text {
-                // Its own links were rewritten, and nothing was typed since.
-                self.crlf = raw.contains("\r\n");
-                self.layout(&text, false, cx);
-            } else if text != self.saved_text {
-                log::warn!("note: {to}'s links to itself were rewritten while it was edited; the edits win");
-            }
-            self.saved_text = text;
-            self.disk_text = raw;
+        // Its own links were rewritten: that merges with what was typed meanwhile.
+        if let Ok(raw) = std::fs::read_to_string(&to_path)
+            && raw != self.disk_text
+        {
+            self.merge_disk(raw, cx);
         }
         self.index_tags(cx);
         self.status = SharedString::default();
@@ -1055,7 +1268,7 @@ impl NotePane {
             .map(|path| self.relative(path))
             .unwrap_or_default();
         let mode = self.view;
-        let conflict = self.conflict;
+        let unreadable = self.unreadable;
         let dirty = self.dirty(cx);
         let failed = self.status.starts_with("Cannot save");
         let has_note = self.open.is_some();
@@ -1130,6 +1343,13 @@ impl NotePane {
                                 .item(item(read, "icons/book-open.svg", ViewMode::Reading))
                                 .item(item("Markdown source", "icons/code-xml.svg", ViewMode::Source))
                         });
+                        let suggest = pane.clone();
+                        let menu = menu.item(
+                            PopupMenuItem::new("Suggest title, tags and related notes")
+                                .icon(::ui::menu::icon("sparkles"))
+                                .disabled(!has_note || applet.is_some() || unreadable)
+                                .on_click(move |_, _, cx| suggest.update(cx, |pane, cx| pane.suggest(cx))),
+                        );
                         let save = pane.clone();
                         let label = if failed { "Retry saving note" } else if dirty { "Save now" } else { "All changes saved" };
                         let menu = menu.item(
@@ -1164,7 +1384,8 @@ impl NotePane {
                                 .disabled(!has_note)
                                 .on_click(move |_, window, cx| delete.update(cx, |pane, cx| pane.confirm_delete(window, cx))),
                         );
-                        if !conflict {
+                        // The banner's choices, while the file's text can't be read.
+                        if !unreadable {
                             return menu;
                         }
                         let (reload, keep) = (pane.clone(), pane.clone());
@@ -1181,7 +1402,8 @@ impl NotePane {
 }
 
 impl NotePane {
-    /// A problem worth reporting (`status`: a failed save, a conflict, a link
+    /// A problem worth reporting (`status`: a failed save, a file that
+    /// can't be read, a link
     /// that leads nowhere), as the Electron app's `.error-banner`: the
     /// warning colour on its tinted surface, the alert icon, the message and
     /// a dismiss button. Successes say nothing, so there is no status bar.
@@ -1238,6 +1460,34 @@ impl Render for NotePane {
                 None => div().flex_1().min_h_0().child(self.editor.clone()),
             })
     }
+}
+
+/// Why a note's file can't be read: the one case that still shows a banner
+/// (every readable change merges).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unreadable {
+    Deleted,
+    NotText,
+    Failed,
+}
+
+impl Unreadable {
+    fn message(self, name: &str) -> String {
+        match self {
+            Unreadable::Deleted => format!("{name} was deleted outside this editor. Its text is kept here: keep your version from the ⋯ menu to save it again."),
+            Unreadable::NotText => format!("{name} no longer holds UTF-8 text on disk. Your text is kept here: reload or keep your version from the ⋯ menu."),
+            Unreadable::Failed => format!("{name} can't be read from disk. Your text is kept here: reload or keep your version from the ⋯ menu."),
+        }
+    }
+}
+
+/// A note's file as text.
+pub(crate) fn read_text(path: &Path) -> Result<String, Unreadable> {
+    std::fs::read_to_string(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => Unreadable::Deleted,
+        std::io::ErrorKind::InvalidData => Unreadable::NotText,
+        _ => Unreadable::Failed,
+    })
 }
 
 /// Moves a file to the system Trash (`shell.trashItem`).

@@ -36,6 +36,7 @@
 //! views of their own (`badges`), which redraw once a minute (or when what
 //! they show changes), not every second.
 
+mod audio;
 mod badges;
 mod bell;
 pub mod builder;
@@ -140,6 +141,8 @@ struct Drag {
 enum Popup {
     Menu(Entity<PopupMenu>, Point<Pixels>, Subscription),
     Bell(Entity<bell::BellPanel>, Bounds<Pixels>),
+    /// The Audio button's panel: what is playing.
+    Audio(Entity<audio::AudioPanel>, Bounds<Pixels>),
     /// The workspace switcher beside its button; `sticky` once clicked open
     /// (it no longer closes when the pointer leaves).
     Switcher(Entity<switcher::SwitcherPanel>, Bounds<Pixels>, bool),
@@ -177,6 +180,7 @@ pub struct Ribbon {
     error: Option<SharedString>,
     pomodoro: Entity<badges::PomodoroBadge>,
     bell: Entity<badges::BellBadge>,
+    audio: Entity<badges::AudioBadge>,
     /// Frames drawn, for verification runs.
     pub renders: usize,
     /// Losing the window's focus cancels a drag (observed from the first frame).
@@ -201,7 +205,7 @@ impl Ribbon {
                     if this.press.is_some() || this.drag.is_some() {
                         this.cancel(cx);
                         cx.stop_propagation();
-                    } else if matches!(this.popup, Some(Popup::Bell(..))) {
+                    } else if matches!(this.popup, Some(Popup::Bell(..) | Popup::Audio(..))) {
                         this.close_popup(window, cx);
                         cx.stop_propagation();
                     } else if let Some(Popup::Switcher(panel, ..)) = &this.popup {
@@ -245,6 +249,7 @@ impl Ribbon {
             error: None,
             pomodoro: cx.new(badges::PomodoroBadge::new),
             bell: cx.new(badges::BellBadge::new),
+            audio: cx.new(badges::AudioBadge::new),
             renders: 0,
             activation: None,
             switcher_hover: (false, false),
@@ -297,7 +302,11 @@ impl Ribbon {
         self.close_tip(Some(id));
         // The bell's own press toggles its panel when it clicks (`activate`),
         // and the workspace switcher's button its list.
-        if self.popup.is_some() && !(id == "notifications" && matches!(self.popup, Some(Popup::Bell(..)))) && !(id == "workspaces" && matches!(self.popup, Some(Popup::Switcher(..)))) {
+        if self.popup.is_some()
+            && !(id == "notifications" && matches!(self.popup, Some(Popup::Bell(..))))
+            && !(id == "audio" && matches!(self.popup, Some(Popup::Audio(..))))
+            && !(id == "workspaces" && matches!(self.popup, Some(Popup::Switcher(..))))
+        {
             // The press closes the open menu; on that menu's own button it
             // leaves it closed (`ui::press`; the menu's dismissal goes with
             // its subscription here).
@@ -467,6 +476,7 @@ impl Ribbon {
         match self.popup.as_ref()? {
             Popup::Menu(..) => Some(if self.menu_kind == "toggle" { "left-pane" } else { self.menu_kind }),
             Popup::Bell(..) => Some("notifications"),
+            Popup::Audio(..) => Some("audio"),
             Popup::Switcher(..) => Some("workspaces"),
         }
     }
@@ -499,6 +509,14 @@ impl Ribbon {
             "notifications" => {
                 let unread = self.bell.read(cx).unread;
                 (item.title.to_owned(), None, Some(if unread > 0 { format!("{unread} new") } else { "Due tasks and reminders".to_owned() }))
+            }
+            "audio" => {
+                let playing = self.audio.read(cx).playing;
+                (item.title.to_owned(), None, Some(match playing {
+                    0 => item.hint.unwrap_or_default().to_owned(),
+                    1 => "1 playing".to_owned(),
+                    n => format!("{n} playing"),
+                }))
             }
             _ => (item.title.to_owned(), item.shortcut, item.hint.map(str::to_owned)),
         }
@@ -590,6 +608,18 @@ impl Ribbon {
                 panel.update(cx, |panel, cx| panel.opened(cx));
                 window.focus(&panel.focus_handle(cx), cx);
                 self.popup = Some(Popup::Bell(panel, button));
+            }
+            "audio" => {
+                let Some(button) = button else { return };
+                if matches!(self.popup, Some(Popup::Audio(..))) {
+                    self.close_popup(window, cx);
+                    return;
+                }
+                let me = cx.entity().downgrade();
+                let workspace = self.workspace.clone();
+                let panel = cx.new(|cx| audio::AudioPanel::new(workspace, me, cx));
+                window.focus(&panel.focus_handle(cx), cx);
+                self.popup = Some(Popup::Audio(panel, button));
             }
             "layout" => {
                 let _ = self.workspace.update(cx, |ws, cx| ws.toggle_layout_editor(window, cx));
@@ -766,6 +796,19 @@ impl Ribbon {
     /// The bell's panel closed itself (an item opened, Escape).
     fn bell_closed(&mut self, cx: &mut Context<Self>) {
         if matches!(self.popup, Some(Popup::Bell(..))) {
+            self.popup = None;
+            cx.notify();
+        }
+    }
+
+    /// The Audio panel changed what plays: the badge counts again now.
+    fn audio_changed(&mut self, cx: &mut Context<Self>) {
+        self.audio.update(cx, |badge, cx| badge.recount(cx));
+    }
+
+    /// The Audio panel closed itself (a source shown, a press elsewhere).
+    fn audio_closed(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.popup, Some(Popup::Audio(..))) {
             self.popup = None;
             cx.notify();
         }
@@ -1214,6 +1257,8 @@ impl Render for Ribbon {
                     button = button.child(self.pomodoro.clone());
                 } else if id == "notifications" {
                     button = button.child(self.bell.clone());
+                } else if id == "audio" {
+                    button = button.child(self.audio.clone());
                 } else if id == "minimized"
                     && let Some(count) = self.workspace.upgrade().map(|ws| ws.read(cx).layout.minimized.len()).filter(|n| *n > 0)
                 {
@@ -1313,6 +1358,10 @@ impl Render for Ribbon {
             }
             Some(Popup::Bell(panel, button)) => {
                 // `side="right" align="end"`: beside the button, its foot level with the button's.
+                root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+            }
+            Some(Popup::Audio(panel, button)) => {
+                // As the bell's: beside the button, its foot level with the button's.
                 root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
             }
             None => {}

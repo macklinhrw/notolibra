@@ -284,7 +284,7 @@ impl EpubPane {
         if bounds.size.width <= px(0.) {
             return;
         }
-        let fraction = (f32::from(position.x - bounds.left()) / f32::from(bounds.size.width)).clamp(0., 1.);
+        let fraction = crate::reading::track_fraction(bounds, position.x);
         // `max="1000" step="1"`.
         let fraction = (fraction * 1000.).round() / 1000.;
         self.scrub = (!done).then_some(fraction);
@@ -297,19 +297,7 @@ impl EpubPane {
     }
 }
 
-fn duration(minutes: f64) -> String {
-    let rounded = minutes.round() as i64;
-    if rounded < 1 {
-        return "Less than a minute".into();
-    }
-    if rounded < 60 {
-        format!("{rounded} min")
-    } else if rounded % 60 == 0 {
-        format!("{} h", rounded / 60)
-    } else {
-        format!("{} h {} min", rounded / 60, rounded % 60)
-    }
-}
+use crate::reading::duration;
 
 impl Render for EpubPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -650,12 +638,7 @@ impl Render for EpubPane {
                     .h(px(14.))
                     .opacity(opacity)
                     .when(ready && !fixed, |this| this.cursor_pointer())
-                    .child(canvas(move |bounds, _, _| scrub_bounds.set(bounds), move |bounds, _, window, _| {
-                        let track = Bounds::new(point(bounds.left(), bounds.center().y - px(1.5)), size(bounds.size.width, px(3.)));
-                        window.paint_quad(gpui_kit::fill(track, hsla(c.line)).corner_radii(px(2.)));
-                        let done = Bounds::new(track.origin, size(track.size.width * fraction.clamp(0., 1.) as f32, track.size.height));
-                        window.paint_quad(gpui_kit::fill(done, hsla(c.muted)).corner_radii(px(2.)));
-                    }).size_full())
+                    .child(canvas(move |bounds, _, _| scrub_bounds.set(bounds), move |bounds, _, window, _| crate::reading::paint_track(bounds, fraction as f32, hsla(c.line), hsla(c.muted), window)).size_full())
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         if this.status == Status::Ready && !this.fixed() {

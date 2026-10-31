@@ -58,6 +58,7 @@ impl EpubPane {
     /// else from the page shown.
     pub(crate) fn read_aloud(&mut self, from: Option<String>, cx: &mut Context<Self>) {
         let Some(worker) = &self.worker else { return };
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
         self.speech_requests += 1;
         let request = self.speech_requests;
         worker.send(Command::Speech { request, from, section: None });
@@ -174,6 +175,24 @@ impl EpubPane {
             }
         }
         cx.notify();
+    }
+
+    /// The book, while it is read aloud (the ribbon's Audio panel).
+    fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
+        let Some(reading) = &self.reading else { return Vec::new() };
+        let mut source = crate::audio::Source::new("read-aloud", crate::audio::Kind::ReadAloud, self.title().to_string(), "Read aloud");
+        source.playing = !reading.paused;
+        source.muted = Speaker::shared().muted();
+        vec![source]
+    }
+
+    fn control_audio(&mut self, _: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
+        let paused = self.reading.as_ref().map(|r| r.paused);
+        match (control, paused) {
+            (crate::audio::Control::Play, Some(true)) | (crate::audio::Control::Pause, Some(false)) => self.toggle_reading_pause(cx),
+            (crate::audio::Control::Mute(on), Some(_)) => Speaker::shared().set_muted(on),
+            _ => {}
+        }
     }
 
     pub(crate) fn toggle_reading_pause(&mut self, cx: &mut Context<Self>) {

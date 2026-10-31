@@ -6,6 +6,8 @@ publish.workspace = true
 description = "UI-free 2D canvas foundation for the Drawing and Artboard applets: geometry, camera, spatial index, fractional z-order, ink outlines, undo history, JS-compatible JSON, text layout and CPU rasterization"
 
 [dependencies]
+# Records for the text CRDT's record-level merge of structured notes (`records`).
+text_crdt = { path = "../text_crdt" }
 # CPU rasterizer for canvas tiles, embed previews and PNG export (Apache-2.0/MIT; already in the tree through epub_engine).
 vello_cpu = { version = "0.3", default-features = false, features = ["std", "text", "u8_pipeline"] }
 # Text shaping, measurement and font fallback (Apache-2.0/MIT; vendored, see vendor/README.md).

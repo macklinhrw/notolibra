@@ -64,7 +64,26 @@ pub struct Model {
     /// How the text changed since version `.0`, joined across transactions,
     /// for a view that updates only what changed ([`Self::take_edit`]).
     edit: Option<(u64, markdown::Edit)>,
+    /// Each document change's exact edits (offsets in the text before it),
+    /// for the note's text CRDT (`crate::text_files`), while a pane records
+    /// them ([`Self::record_text_edits`]). `Lost` when too many piled up
+    /// untaken: the pane then diffs instead.
+    text_edits: TextEdits,
 }
+
+/// The exact edits waiting for the note's text CRDT.
+#[derive(Clone, Debug, Default)]
+pub enum TextEdits {
+    #[default]
+    Off,
+    /// Each transaction's edits, with its undo history step (so an undo
+    /// reaches the CRDT as a flip of the ops it takes back).
+    On(Vec<crate::text_files::StepEdit>),
+    Lost,
+}
+
+/// Untaken edit groups kept before giving up on them.
+const TEXT_EDITS_LIMIT: usize = 4096;
 
 impl Model {
     pub fn new(text: String) -> Self {
@@ -77,6 +96,24 @@ impl Model {
             snippet: None,
             focus_scope: None,
             edit: None,
+            text_edits: TextEdits::Off,
+        }
+    }
+
+    /// Starts recording each change's exact edits for [`Self::take_text_edits`].
+    pub fn record_text_edits(&mut self) {
+        if matches!(self.text_edits, TextEdits::Off) {
+            self.text_edits = TextEdits::On(Vec::new());
+        }
+    }
+
+    /// The changes made since the last call, each as edits in the text
+    /// before it; `Lost` when they can't be known (too many untaken).
+    pub fn take_text_edits(&mut self) -> TextEdits {
+        match &mut self.text_edits {
+            TextEdits::Off => TextEdits::Off,
+            TextEdits::On(groups) => TextEdits::On(std::mem::take(groups)),
+            TextEdits::Lost => std::mem::replace(&mut self.text_edits, TextEdits::On(Vec::new())),
         }
     }
 
@@ -86,6 +123,9 @@ impl Model {
     pub fn replacing(text: String, previous: &Model) -> Self {
         let mut model = Model::new(text);
         model.version = previous.version + 1;
+        if !matches!(previous.text_edits, TextEdits::Off) {
+            model.text_edits = TextEdits::On(Vec::new());
+        }
         model.state.reconfigure(previous.state.config().clone());
         model.math = previous.math.clone();
         model
@@ -264,6 +304,15 @@ impl Model {
                 |_, from_a, to_a, from_b, to_b, _| changes.push((from_a, to_a, to_b - from_b)),
                 false,
             );
+            if let TextEdits::On(groups) = &mut self.text_edits {
+                if groups.len() >= TEXT_EDITS_LIMIT {
+                    self.text_edits = TextEdits::Lost;
+                } else {
+                    let mut edits = Vec::new();
+                    applied.changes.iter_changes(|_, start, end, _, _, text| edits.push(text_crdt::Edit { start, end, text: text.to_owned() }), false);
+                    groups.push(crate::text_files::StepEdit { edits, step: applied.history_step.clone() });
+                }
+            }
             let mut first: Option<usize> = None;
             let mut last = (0, 0);
             applied.changes.iter_changed_ranges(

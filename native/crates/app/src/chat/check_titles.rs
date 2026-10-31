@@ -163,6 +163,90 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     let settings = note_model::settings::Settings::default();
     let row = crate::settings_dialog::rows(&settings, None).into_iter().find(|row| row.id == "chatGeneratedTitles");
     r.d.ok("Settings → Chat has “Name new chats for me”, on by default", row.is_some_and(|row| matches!(row.control, crate::settings_dialog::Control::Toggle { value: true, .. })), "no row");
+
+    text_model_steps(r, pane, cx).await;
+}
+
+/// A new chat's first message, and its title once generated.
+async fn titled(r: &Run, pane: &Entity<ChatPane>, message: &str, title: &str, cx: &mut AsyncApp) -> bool {
+    new_chat(r, pane, cx).await;
+    r.focus(pane, cx);
+    r.d.type_text(message);
+    r.d.key(RETURN, "\r", 0);
+    r.d.until(8000, cx, |cx| title_and_note(r, pane, cx).0 == title).await.is_some()
+}
+
+fn claude_titles() -> Vec<serde_json::Value> {
+    let log = scratch_dir().join("claude.jsonl");
+    std::fs::read_to_string(log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == "title").collect()
+}
+
+fn arg_after<'a>(args: &'a [serde_json::Value], flag: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).and_then(serde_json::Value::as_str)
+}
+
+/// Settings → Text generation, through clicks and keys: the chosen model
+/// and effort write the titles, whatever the chat's provider; an
+/// unavailable provider falls back; Reset returns to the default.
+async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    use crate::chat::model_picker::{self, TextFeature};
+    use crate::settings_dialog::text_check;
+    use chat_model::text_generation::TextModel;
+    let hub = cx.update(|cx| pane.read(cx).hub().clone());
+    let opened = text_check::open(&r.d, cx).await;
+    let ready = r.d.until(10000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready && hub.read(cx).service.codex.state == ProviderState::Ready)).await.is_some();
+    let default = cx.update(|cx| model_picker::text_model(TextFeature::Text, cx));
+    r.d.ok("Settings → Text generation's default is the small model of the provider new chats start on (Codex here)", opened && ready && default == TextModel::default_for(ProviderId::Codex), format!("{opened} {ready} {default:?}"));
+    let chosen = text_check::choose_model(&r.d, TextFeature::Text, "fake model", cx).await;
+    let effort = text_check::choose_effort(&r.d, TextFeature::Text, "high", cx).await;
+    text_check::close(&r.d, cx).await;
+    let done = titled(r, pane, "plan the porch paint TITLE[Porch Paint]", "Porch Paint", cx).await;
+    let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
+    r.d.ok(
+        "the text generation model and effort chosen in Settings write the title (Codex: --model and model_reasoning_effort)",
+        chosen && effort && done && arg_after(&flags, "--model") == Some("fake-model") && flags.iter().any(|a| a == "model_reasoning_effort=\"high\""),
+        format!("{chosen} {effort} {done} {flags:?}"),
+    );
+
+    // Claude's Opus at Max: a Codex chat's title comes from Claude.
+    text_check::open(&r.d, cx).await;
+    let chosen = text_check::choose_model(&r.d, TextFeature::Text, "opus", cx).await;
+    let effort = text_check::choose_effort(&r.d, TextFeature::Text, "max", cx).await;
+    text_check::close(&r.d, cx).await;
+    let before = claude_titles().len();
+    let done = titled(r, pane, "fix the gutter TITLE[Gutter Repair]", "Gutter Repair", cx).await;
+    let codex_chat = cx.update(|cx| pane.read(cx).settings_for_test(cx)).provider() == ProviderId::Codex;
+    let runs = claude_titles();
+    let flags = runs.last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
+    r.d.ok(
+        "a Codex chat's title is written by the chosen Claude model at its effort (--model, --effort)",
+        chosen && effort && done && codex_chat && runs.len() == before + 1 && arg_after(&flags, "--model") == Some("claude-opus-5-5") && arg_after(&flags, "--effort") == Some("max"),
+        format!("{chosen} {effort} {done} codex chat {codex_chat} {flags:?}"),
+    );
+
+    // Claude signed out: Codex's small model instead.
+    hub.update(cx, |hub, _| hub.service.claude = ProviderStatus::failed(ProviderState::Unauthenticated, None));
+    let done = titled(r, pane, "sort the seed packets TITLE[Seed Packets]", "Seed Packets", cx).await;
+    let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
+    r.d.ok(
+        "with the chosen provider signed out, the title falls back to an available provider's small model",
+        done && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && flags.iter().any(|a| a == "model_reasoning_effort=\"low\"") && claude_titles().len() == before + 1,
+        format!("{done} {flags:?}"),
+    );
+    hub.update(cx, |hub, _| hub.service.probe_provider(ProviderId::Claude));
+    r.d.until(5000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready)).await;
+
+    // Reset: the default again.
+    text_check::open(&r.d, cx).await;
+    let reset = text_check::click_part(&r.d, TextFeature::Text, crate::settings_dialog::TextPart::Reset, cx).await;
+    text_check::close(&r.d, cx).await;
+    let done = titled(r, pane, "water the ferns TITLE[Fern Watering]", "Fern Watering", cx).await;
+    let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
+    r.d.ok(
+        "Reset returns titles to the default small model",
+        reset && model_picker::text_model_setting(TextFeature::Text).is_none() && done && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && claude_titles().len() == before + 1,
+        format!("{reset} {done} {flags:?}"),
+    );
 }
 
 fn note_path_of(names: &[String], title: &str) -> String {

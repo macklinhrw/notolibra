@@ -1,6 +1,6 @@
 //! The Tasks applet's actions (`taskActions` and `undoTaskChange` in
 //! `src/tasks/store.ts`), over a [`Notes`] store: the app's goes through
-//! open notes' drafts (so autosave, conflicts and open editors behave as
+//! open notes' drafts (so autosave, merging and open editors behave as
 //! for typing) and the files; tests use one in memory. Each action is one
 //! step of undo history, named for the task it changed, and records its
 //! occurrences in the completion ledger ([`TaskStore::data`]).

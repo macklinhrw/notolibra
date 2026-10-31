@@ -12,6 +12,8 @@ description = "The Markdown editor's document model, without gpui"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 unicode-segmentation = "1.12"
 markdown = { path = "../markdown" }
+# The text diff (`diff_text`) lives with the text CRDT.
+text_crdt = { path = "../text_crdt" }
 # Regular-expression search (`@codemirror/search` uses JavaScript RegExps; fancy-regex
 # covers their lookaround and backreferences; MIT).
 fancy-regex = "0.19"

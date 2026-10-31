@@ -29,8 +29,8 @@ impl NotePane {
     /// Saves pending edits before an explorer operation, as the Electron
     /// app flushes drafts first. An unsaved note stops the operation.
     pub fn flush_for_explorer(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.conflict {
-            return Err("The open note changed on disk. Reload it or keep your version before changing files.".into());
+        if self.unreadable {
+            return Err("The open note's file can't be read. Reload it or keep your version before changing files.".into());
         }
         self.save_now(cx);
         if self.dirty(cx) {
@@ -49,17 +49,16 @@ impl NotePane {
             let removed = change.removed.iter().any(|gone| vault_ops::paths::within(&relative, gone));
             if moved != relative {
                 let to = self.vault.join(&moved);
+                crate::text_files::TextFile::moved(&open, &to, cx);
                 self.open = Some(to.clone());
                 let (vault, note) = (self.vault.clone(), moved.clone());
                 self.editor.update(cx, |editor, _| editor.set_media_source(vault, note));
-                // Take a rewrite of the moved note's links (rebased to
-                // absolute paths) unless there are unsaved edits, which the
-                // usual conflict check then protects.
+                // A rewrite of the moved note's links (rebased to absolute
+                // paths) merges with any unsaved edits.
                 if let Ok(raw) = std::fs::read_to_string(&to)
                     && raw != self.disk_text
-                    && !self.dirty(cx)
                 {
-                    self.reload_from_disk(raw, cx);
+                    self.merge_disk(raw, cx);
                 }
                 self.status = SharedString::default();
                 self.mentions.open(Some(moved), window, cx, |pane| &mut pane.mentions);
@@ -74,14 +73,13 @@ impl NotePane {
                 // vault's first note, and its tab followed.)
                 self.saved_text.clear();
                 self.disk_text.clear();
-                self.conflict = true;
-                self.status = format!("{relative} was deleted outside this editor. Its text is kept here: keep your version from the ⋯ menu to save it again.").into();
+                self.mark_unreadable(super::Unreadable::Deleted, cx);
             } else if let Ok(raw) = std::fs::read_to_string(&open)
                 && raw != self.disk_text
-                && !self.dirty(cx)
             {
-                // Its links to moved files were rewritten.
-                self.reload_from_disk(raw, cx);
+                // Its links to moved files were rewritten: that merges with
+                // any unsaved edits.
+                self.merge_disk(raw, cx);
             }
         }
         self.update_catalog(cx);

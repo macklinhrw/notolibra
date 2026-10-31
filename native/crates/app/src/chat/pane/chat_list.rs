@@ -300,6 +300,28 @@ impl ChatPane {
         self.width.get() >= DOCK_WIDTH
     }
 
+    /// The chats the list shows: the space's, or the embedding applet's scope.
+    fn listed_chats(&self, cx: &App) -> Vec<ThreadSummary> {
+        let mut list = listed(&self.hub.read(cx).service.summaries());
+        if let Some(scope) = &self.scope {
+            list.retain(|s| scope.contains(&s.id));
+        }
+        list
+    }
+
+    /// Verification runs: the chats the list holds, by id.
+    pub fn listed_ids_for_test(&self, cx: &App) -> Vec<String> {
+        self.listed_chats(cx).into_iter().map(|s| s.id).collect()
+    }
+
+    /// Narrows the list to `chats` (an embedding applet's, such as a lesson's).
+    pub fn set_scope(&mut self, chats: Vec<String>, cx: &mut Context<Self>) {
+        if self.scope.as_ref() != Some(&chats) {
+            self.scope = Some(chats);
+            cx.notify();
+        }
+    }
+
     pub fn chat_list_shown(&self) -> bool {
         if self.docks() { self.chats.docked_open } else { self.chats.drawer_open }
     }
@@ -307,7 +329,7 @@ impl ChatPane {
     /// The sections as shown: Pinned and the active chats in the order
     /// you dragged them into.
     fn chat_groups(&self, cx: &App) -> lifecycle::Groups {
-        lifecycle::group_threads_ordered(&listed(&self.hub.read(cx).service.summaries()), now_ms(), &self.chats.query, &self.chats.order)
+        lifecycle::group_threads_ordered(&self.listed_chats(cx), now_ms(), &self.chats.query, &self.chats.order)
     }
 
     /// The chats in the list's order: pinned, the rest, then the Settled
@@ -601,7 +623,7 @@ impl ChatPane {
     pub(super) fn render_chat_list(&mut self, pal: ::ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let now_wall = now_ms();
         let now = Instant::now();
-        let summaries = listed(&self.hub.read(cx).service.summaries());
+        let summaries = self.listed_chats(cx);
         let groups = lifecycle::group_threads_ordered(&summaries, now_wall, &self.chats.query, &self.chats.order);
         self.tick_chat_list(summaries.iter().any(|s| s.status.busy()), cx);
         // Messages across chats (`chat_search`), below the chats the query names.

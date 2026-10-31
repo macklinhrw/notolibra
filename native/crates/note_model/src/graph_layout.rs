@@ -15,6 +15,13 @@
 //!   resolved once, as d3 does, in linear time.
 //! - New nodes start on d3's phyllotaxis spiral; nodes of the previous graph
 //!   keep their positions. A dragged node is pinned (`fx`, `fy`).
+//! - **Opt-in, for other graphs** (the Learn applet's lessons): collision
+//!   radii and link length of the caller's own ([`Simulation::set_radii`],
+//!   [`Simulation::set_link_distance`]), a target point per node
+//!   ([`Simulation::set_targets`], `forceX`/`forceY`), and groups, each
+//!   pulled toward its own centre of mass ([`Simulation::set_groups`], as a
+//!   `forceX`/`forceY` aimed at the group's centroid each tick). The vault
+//!   graph uses neither.
 
 /// d3's `lcg()`: the deterministic source of jiggle.
 #[derive(Clone, Debug)]
@@ -80,6 +87,15 @@ pub struct Simulation {
     /// `count[source] / (count[source] + count[target])`.
     bias: Vec<f64>,
     radius: Vec<f64>,
+    /// Each node's group, and the pull toward its group's centre.
+    groups: Vec<Option<u32>>,
+    group_strength: f64,
+    link_distance: f64,
+    /// Each node's target point, and the pull toward it on each axis.
+    targets: Vec<Option<(f64, f64)>>,
+    target_strength: (f64, f64),
+    /// Per-node strengths, in place of `target_strength` (empty: none).
+    node_strength: Vec<(f64, f64)>,
     pub alpha: f64,
     random: Lcg,
     // Scratch, kept between ticks.
@@ -123,6 +139,12 @@ impl Simulation {
             links,
             bias,
             radius: degrees.iter().map(|&d| f64::from(crate::graph::collision_radius(d))).collect(),
+            groups: Vec::new(),
+            group_strength: 0.,
+            link_distance: LINK_DISTANCE,
+            targets: Vec::new(),
+            target_strength: (0., 0.),
+            node_strength: Vec::new(),
             alpha: ALPHA_START,
             random: Lcg(1),
             quads: Vec::new(),
@@ -140,6 +162,47 @@ impl Simulation {
 
     pub fn is_empty(&self) -> bool {
         self.x.is_empty()
+    }
+
+    /// Collision radii of the caller's own, one per node (larger drawn nodes).
+    pub fn set_radii(&mut self, radii: Vec<f64>) {
+        if radii.len() == self.len() {
+            self.radius = radii;
+        }
+    }
+
+    /// Groups (`None` for a node in none): each tick, every grouped node is
+    /// pulled toward its group's centre of mass with `strength` (scaled by
+    /// alpha, as d3's positioning forces are), so a group gathers.
+    pub fn set_groups(&mut self, groups: Vec<Option<u32>>, strength: f64) {
+        if groups.len() == self.len() {
+            self.groups = groups;
+            self.group_strength = strength;
+        }
+    }
+
+    /// A target point per node (`None` for a free node), pulled toward with
+    /// `strength_x` and `strength_y` (d3's `forceX` and `forceY` with a
+    /// point per node): a strong x and a soft y keep a layered order while
+    /// the other forces still space the nodes out.
+    pub fn set_targets(&mut self, targets: Vec<Option<(f64, f64)>>, strength_x: f64, strength_y: f64) {
+        if targets.len() == self.len() {
+            self.targets = targets;
+            self.target_strength = (strength_x, strength_y);
+        }
+    }
+
+    /// Each node's own pull toward its target, `(x, y)`, in place of the
+    /// strengths [`Simulation::set_targets`] gave (a row held firmer than others).
+    pub fn set_target_strengths(&mut self, strengths: Vec<(f64, f64)>) {
+        if strengths.len() == self.len() {
+            self.node_strength = strengths;
+        }
+    }
+
+    /// Links' resting length, in place of [`LINK_DISTANCE`] (larger nodes).
+    pub fn set_link_distance(&mut self, distance: f64) {
+        self.link_distance = distance;
     }
 
     /// Whether it has cooled (`alpha < alphaMin`): d3's timer stops here.
@@ -182,6 +245,8 @@ impl Simulation {
         for i in 0..self.len() {
             self.vy[i] += (0. - self.y[i]) * CENTER_STRENGTH * alpha;
         }
+        self.gather(alpha);
+        self.aim(alpha);
         self.collide();
         for i in 0..self.len() {
             match self.fixed[i] {
@@ -201,6 +266,42 @@ impl Simulation {
         }
     }
 
+    /// Pulls each node with a target toward it.
+    fn aim(&mut self, alpha: f64) {
+        for (i, target) in self.targets.iter().enumerate() {
+            let (sx, sy) = self.node_strength.get(i).copied().unwrap_or(self.target_strength);
+            if let Some((tx, ty)) = target {
+                self.vx[i] += (tx - self.x[i]) * sx * alpha;
+                self.vy[i] += (ty - self.y[i]) * sy * alpha;
+            }
+        }
+    }
+
+    /// Pulls each grouped node toward its group's centroid.
+    fn gather(&mut self, alpha: f64) {
+        if self.group_strength == 0. || self.groups.is_empty() {
+            return;
+        }
+        let mut sums: std::collections::HashMap<u32, (f64, f64, f64)> = std::collections::HashMap::new();
+        for (i, group) in self.groups.iter().enumerate() {
+            if let Some(g) = group {
+                let e = sums.entry(*g).or_insert((0., 0., 0.));
+                e.0 += self.x[i];
+                e.1 += self.y[i];
+                e.2 += 1.;
+            }
+        }
+        for i in 0..self.len() {
+            if let Some(g) = self.groups[i]
+                && let Some(&(sx, sy, n)) = sums.get(&g)
+                && n > 1.
+            {
+                self.vx[i] += (sx / n - self.x[i]) * self.group_strength * alpha;
+                self.vy[i] += (sy / n - self.y[i]) * self.group_strength * alpha;
+            }
+        }
+    }
+
     fn link(&mut self, alpha: f64) {
         for (k, &(s, t)) in self.links.iter().enumerate() {
             let (s, t) = (s as usize, t as usize);
@@ -213,7 +314,7 @@ impl Simulation {
                 y = self.random.jiggle();
             }
             let mut l = (x * x + y * y).sqrt();
-            l = (l - LINK_DISTANCE) / l * alpha * LINK_STRENGTH;
+            l = (l - self.link_distance) / l * alpha * LINK_STRENGTH;
             x *= l;
             y *= l;
             let b = self.bias[k];
@@ -597,5 +698,42 @@ mod tests {
         eprintln!("4,000 nodes, 8,000 links: {per_tick:.2} ms a tick");
         assert!(sim.x.iter().all(|x| x.is_finite()));
         assert!(per_tick < 200., "{per_tick}");
+    }
+
+    #[test]
+    fn a_group_gathers_and_radii_keep_nodes_apart() {
+        // Ten unlinked nodes; the even ones are a group.
+        let spread = |grouped: bool| {
+            let mut sim = Simulation::new(&[0; 10], Vec::new(), |_| None);
+            sim.set_radii(vec![30.; 10]);
+            if grouped {
+                sim.set_groups((0..10).map(|i| (i % 2 == 0).then_some(0)).collect(), 0.3);
+            }
+            while !sim.settled() {
+                sim.tick();
+            }
+            let members: Vec<usize> = (0..10).step_by(2).collect();
+            let (cx, cy) = (members.iter().map(|&i| sim.x[i]).sum::<f64>() / 5., members.iter().map(|&i| sim.y[i]).sum::<f64>() / 5.);
+            let mean = members.iter().map(|&i| (sim.x[i] - cx).hypot(sim.y[i] - cy)).sum::<f64>() / 5.;
+            let closest = (0..10).flat_map(|a| (0..10).filter(move |&b| b > a).map(move |b| (a, b))).map(|(a, b)| (sim.x[a] - sim.x[b]).hypot(sim.y[a] - sim.y[b])).fold(f64::INFINITY, f64::min);
+            (mean, closest)
+        };
+        let (apart, _) = spread(false);
+        let (together, closest) = spread(true);
+        assert!(together < apart * 0.8, "grouped {together:.1}, ungrouped {apart:.1}");
+        assert!(closest > 50., "nodes overlap: {closest:.1}");
+    }
+
+    #[test]
+    fn targets_hold_an_order() {
+        // A chain of five, each target 100 to the right of the last.
+        let links: Vec<(u32, u32)> = (0..4).map(|i| (i, i + 1)).collect();
+        let mut sim = Simulation::new(&[1, 2, 2, 2, 1], links, |_| None);
+        sim.set_targets((0..5).map(|i| Some((f64::from(i) * 100. - 200., 0.))).collect(), 0.6, 0.1);
+        while !sim.settled() {
+            sim.tick();
+        }
+        assert!((0..4).all(|i| sim.x[i] + 50. < sim.x[i + 1]), "{:?}", sim.x);
+        assert!(sim.y.iter().all(|y| y.abs() < 40.), "{:?}", sim.y);
     }
 }

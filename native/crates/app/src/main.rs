@@ -29,6 +29,7 @@ mod app_clipboard;
 // The Artboard applet (docs/artboard.md), hosted by note panes.
 mod artboard;
 mod appearance;
+mod audio;
 // Panics and native crashes, with the last log lines (`panics.log`).
 mod crash_log;
 mod ad_block;
@@ -40,6 +41,7 @@ mod browser_pane;
 // Browser history, bookmarks and importing from other browsers (`browser_data`).
 mod browsing;
 mod capture;
+mod cursor_probe;
 // The Chat applet (`chat::ChatPane`; docs/native-chat.md).
 mod chat;
 // The Code applet (`code::CodePane`) and the Terminal applet.
@@ -75,6 +77,8 @@ mod index;
 mod index_check;
 mod kind_notes;
 mod launcher;
+// The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
+mod learn;
 // The Library applet (docs/library.md), hosted by note panes.
 mod library;
 mod mentions;
@@ -82,6 +86,7 @@ mod month_page;
 // Artboards and libraries shown in note panes in place of the editor.
 mod note_applet;
 mod note_pane;
+mod note_suggest;
 mod organize;
 mod osr;
 mod pdf;
@@ -89,11 +94,13 @@ mod piano;
 mod design_check;
 mod design_debt;
 mod properties;
+mod reading;
 mod reference_index;
 mod save_page;
 mod save_page_runs;
 mod settings_dialog;
 mod terminal;
+mod text_files;
 mod tools;
 mod ubo_resources;
 mod vaults;
@@ -206,6 +213,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_PANES_TEST").is_some() {
                 // So does the pane workspace's.
                 workspace::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_SUGGEST_TEST").is_some() {
+                // Note suggestions' (a unique note, tagged and linked notes; `note_suggest::check`).
+                note_suggest::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_LAUNCHER_TEST").is_some() {
                 // And the launcher's (templates and creation settings).
                 workspace::launcher_check::scratch_vault()
@@ -239,6 +249,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_FEEDS_TEST").is_some() {
                 // The Feeds applet's (an empty vault; feeds from a local server).
                 feeds::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_LEARN_TEST").is_some() {
+                // The Learn applet's (an empty vault).
+                learn::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some() {
                 // The Piano applet's (an empty vault; a virtual MIDI keyboard).
                 piano::check::scratch_vault()
@@ -597,6 +610,24 @@ fn main() -> anyhow::Result<()> {
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
+        } else if std::env::var_os("NOTOLIBRA_CURSOR_PROBE").is_some() {
+            // Where gpui would show a resize cursor: see cursor_probe.
+            let window: AnyWindowHandle = window.into();
+            let _ = &workspace;
+            cx.spawn(async move |cx| {
+                cursor_probe::run(window, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_LEARN_TEST").is_some()
+        {
+            // The Learn applet: see learn::check.
+            cx.spawn(async move |cx| {
+                learn::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
         } else if let Some(path) = capture_path.clone()
             && std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some()
         {
@@ -648,6 +679,15 @@ fn main() -> anyhow::Result<()> {
             // The ribbon and Settings → Ribbon: see workspace::ribbon::check.
             cx.spawn(async move |cx| {
                 workspace::ribbon::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_SUGGEST_TEST").is_some()
+        {
+            // Note suggestions: see note_suggest::check.
+            cx.spawn(async move |cx| {
+                note_suggest::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

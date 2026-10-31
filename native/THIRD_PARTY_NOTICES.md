@@ -41,6 +41,7 @@ Direct dependencies of note:
 | `quick-xml` 0.41 (feeds and OPML, `crates/feeds`), `html5ever` 0.27 with `markup5ever_rcdom` 0.3 (article HTML; the versions already in the tree) | MIT; MIT OR Apache-2.0 |
 | `encoding_rs` 0.8 (a feed's declared charset) | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | `coremidi` 0.9.2 and `coremidi-sys` 3.2 (the Piano applet's MIDI input, `crates/piano`) | MIT |
+| `fsrs` (fsrs-rs, Open Spaced Repetition; FSRS-7 scheduling for the Learn applet, `crates/learn`), from GitHub at `3be7d2af54fd186fc6a5cbb4e8c393bc9c19ca4e` (main, October 28, 2026; FSRS-7 isn't released on crates.io), unmodified; with `ndarray` 0.17, `rayon`, `rand` 0.9, `rand_distr` 0.5, `wide` 0.7, `snafu` 0.9, `itertools` 0.15, `bytemuck` | BSD-3-Clause (`fsrs`); MIT and/or Apache-2.0, `bytemuck` Zlib OR Apache-2.0 OR MIT |
 | `wasmtime` 50 with Cranelift (runs the bundle's pdn engine in `crates/tts`'s comparison tests and benchmark only, feature `pdn-wasm`; not in the app) | Apache-2.0 WITH LLVM-exception |
 | `cpal` 0.18 (read-aloud audio output, `crates/tts`) | Apache-2.0 |
 | Merman 0.9.2 (`merman`, `merman-core`, `merman-render`, `dugong`, `dugong-graphlib`, `manatee`, `roughr-merman`; Mermaid diagrams, `crates/diagrams`) | MIT OR Apache-2.0 (`merman-unicode-linebreak`: Apache-2.0). Built without its ELK layout (`merman-elk-layered` is EPL-2.0) and math labels (OFL font data), so neither ships |

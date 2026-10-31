@@ -12,6 +12,10 @@
 //!     .on_change(cx.listener(|this, index: &usize, _, cx| this.set_kind(*index, cx)))
 //! ```
 //!
+//! [`FilterTabs::fill`] spreads the tabs across the whole width they are
+//! given, sharing it equally (a panel's tabs), so the track ends where the
+//! panel does rather than leaving a blank stretch after the last tab.
+//!
 //! The indicator is painted after layout, from the chosen tab's place in the
 //! same frame, so it never trails the tabs. It slides ([`SLIDE`], ease-out)
 //! only when another tab is chosen; when a tab only changes width (its count
@@ -76,6 +80,7 @@ pub struct FilterTabs {
     selected: usize,
     force: Option<(usize, Interaction)>,
     on_change: Option<Handler>,
+    fill: bool,
     style: StyleRefinement,
 }
 
@@ -128,7 +133,7 @@ impl Slide {
 
 impl FilterTabs {
     pub fn new(id: impl Into<ElementId>) -> FilterTabs {
-        FilterTabs { id: id.into(), tabs: Vec::new(), selected: 0, force: None, on_change: None, style: StyleRefinement::default() }
+        FilterTabs { id: id.into(), tabs: Vec::new(), selected: 0, force: None, on_change: None, fill: false, style: StyleRefinement::default() }
     }
 
     pub fn tab(mut self, tab: impl Into<FilterTab>) -> FilterTabs {
@@ -154,6 +159,13 @@ impl FilterTabs {
 
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> FilterTabs {
         self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Spreads the tabs across the full width, each an equal share with its
+    /// label centred (a panel's tabs), instead of sizing the track to them.
+    pub fn fill(mut self) -> FilterTabs {
+        self.fill = true;
         self
     }
 }
@@ -204,6 +216,7 @@ impl RenderOnce for FilterTabs {
             .flex()
             .items_center()
             .flex_none()
+            .when(self.fill, |d| d.w_full())
             .p(px(4.))
             .gap(px(2.))
             .rounded(radius::XL)
@@ -266,6 +279,7 @@ impl RenderOnce for FilterTabs {
                 .gap(px(6.))
                 .h(px(28.))
                 .px(px(11.))
+                .when(self.fill, |d| d.flex_1().min_w_0().justify_center())
                 .rounded(radius::LG)
                 .text_color(fg)
                 .whitespace_nowrap()

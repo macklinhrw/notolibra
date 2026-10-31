@@ -334,7 +334,14 @@ pub struct ChatService {
     tools: Option<Arc<dyn ToolHost>>,
     /// Search and usage-limit recovery (`extras`).
     extras: extras::Extras,
+    /// Settings → Text generation's model, asked before a title run
+    /// ([`ChatService::set_text_model`]); `None`: each chat's own provider's.
+    text_model: Option<TextModelSource>,
 }
+
+/// The chosen text generation model (saved or the default), read when
+/// needed: the app keeps it, app-wide.
+pub type TextModelSource = Arc<dyn Fn() -> chat_model::text_generation::TextModel + Send + Sync>;
 
 impl ChatService {
     /// The service for `vault`, storing under `support` (the app's support folder).
@@ -363,6 +370,7 @@ impl ChatService {
             limits: None,
             tools: None,
             extras: Default::default(),
+            text_model: None,
         })
     }
 
@@ -371,6 +379,30 @@ impl ChatService {
     pub fn set_tools(&mut self, tools: Arc<dyn ToolHost>, guide: &str) {
         self.engine.set_tool_guide(Some(guide.into()));
         self.tools = Some(tools);
+    }
+
+    /// Where titles' model comes from (Settings → Text generation). Before
+    /// each first message or Regenerate it is read and, when its provider
+    /// isn't installed or signed in, swapped for an available one's cheap
+    /// model (`text_generation::resolve`).
+    pub fn set_text_model(&mut self, source: TextModelSource) {
+        self.text_model = Some(source);
+    }
+
+    /// The model titles run on now: the source's, after the fallback.
+    pub fn text_model(&self) -> Option<chat_model::text_generation::TextModel> {
+        let chosen = (self.text_model.as_ref()?)();
+        Some(chat_model::text_generation::resolve(Some(&chosen), chosen.provider, |p| self.status(p).state))
+    }
+
+    /// Each role's instructions (`EngineConfig::roles`), for sessions started from now on.
+    pub fn set_roles(&mut self, roles: std::collections::HashMap<String, Arc<str>>) {
+        self.engine.set_roles(roles);
+    }
+
+    /// Whether this store has the chat (loaded or not).
+    pub fn has_thread(&self, id: &str) -> bool {
+        self.engine.thread(id).is_some() || self.stored.contains(id)
     }
 
     pub fn engine(&self) -> &ChatEngine {
@@ -485,6 +517,10 @@ impl ChatService {
             let settings = NoteSettings::read(&self.vault);
             self.engine.set_auto_compact(settings.auto_compact);
             self.engine.set_titles(settings.titles(), settings.title_instructions);
+            if matches!(command, Command::Send { .. } | Command::Queue { .. } | Command::RegenerateTitle { .. }) {
+                let model = self.text_model();
+                self.engine.set_text_model(model);
+            }
         }
         // A chat leaving memory keeps its place in the list, and is stored whole.
         let unloading = match &command {
@@ -654,8 +690,9 @@ impl ChatService {
                         let started = Instant::now();
                         let result = resolve(request.provider).and_then(|launch| crate::titles::generate(&launch, &request));
                         let ms = started.elapsed().as_millis();
+                        let model = request.text_model();
                         match &result {
-                            Ok(title) => log::info!("chat {thread}: {} wrote a title in {ms} ms: {}", request.provider.name(), title.trim()),
+                            Ok(title) => log::info!("chat {thread}: {} ({}) wrote a title in {ms} ms: {}", request.provider.name(), model.model, title.trim()),
                             // The provisional title stays; nothing is shown.
                             Err(error) => log::warn!("chat {thread}: no generated title after {ms} ms: {error}"),
                         }

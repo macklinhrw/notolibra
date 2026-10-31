@@ -75,7 +75,7 @@ pub use surface::{DragGhost, MenuRow, Panel, floating, floating_surface, measure
 pub use swatch::Swatch;
 pub use switch::Switch;
 pub use tabs::{TabItem, Tabs, TabsVariant};
-pub use text_area::TextArea;
+pub use text_area::{TextArea, TextareaState};
 pub use text_field::TextField;
 pub use text_input::{InputKey, TextInput, focus_input};
 pub use toast::Toast;

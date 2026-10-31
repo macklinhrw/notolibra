@@ -5839,6 +5839,11 @@ impl Window {
         subscription
     }
 
+    /// The cursor the last frame shows at the mouse's position (verification runs).
+    pub fn cursor_style_for_test(&self) -> CursorStyle {
+        self.rendered_frame.cursor_style(self).unwrap_or(CursorStyle::Arrow)
+    }
+
     fn reset_cursor_style(&self, cx: &mut App) {
         // Set the cursor only if we're the active window.
         if self.is_window_hovered() {

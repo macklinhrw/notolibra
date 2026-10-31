@@ -1,11 +1,12 @@
 //! The Code applet (docs/code.md; `src/code/CodePane.tsx`, `code.css`): a pane
 //! with a file edits it in a [`CodeEditor`] over a shared [`document::CodeDocument`],
-//! with the conflict banner and the status bar (position, indentation,
+//! with the banner for a file that can't be read and the status bar (position, indentation,
 //! language, problems, the language server, saved state); a pane without
 //! one is the start page ([`start::CodeStart`]), which creates files in the
 //! Code folder and lists the vault's code files.
 //!
-//! - [`document`]: the file, autosave, conflicts, problems, colours.
+//! - [`document`]: the file (a text CRDT shared with note views), autosave,
+//!   merging disk changes, problems, colours.
 //! - [`editor`], [`element`], [`popups`], [`find`]: the editor.
 //! - [`service`]: the vault's language servers and open documents.
 //! - [`settings`]: Settings → Code's controls.
@@ -217,15 +218,16 @@ impl CodePane {
         bar.child(div().ml_auto().child(saved))
     }
 
-    /// `.conflict-banner`: the file changed on disk under unsaved edits.
-    fn conflict_banner(&self, document: &Entity<CodeDocument>, _: &mut Context<Self>) -> impl IntoElement {
-        let (keep_disk, keep_mine) = (document.clone(), document.clone());
+    /// The banner for a file whose new text on disk can't be read (not
+    /// UTF-8, too large). Every readable change merges instead
+    /// (`crate::text_files`), so this is the only one.
+    fn unreadable_banner(&self, document: &Entity<CodeDocument>, reason: String, _: &mut Context<Self>) -> impl IntoElement {
+        let keep_mine = document.clone();
         let actions = div()
             .flex()
             .gap(px(8.))
-            .child(::ui::Button::new("code-load-disk").label("Load disk version").outline().xsmall().on_click(move |_, _, cx| keep_disk.update(cx, |d, cx| d.resolve_conflict(false, cx))))
-            .child(::ui::Button::new("code-keep-mine").label("Keep my edits").outline().xsmall().on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.resolve_conflict(true, cx))));
-        div().mx(px(10.)).mt(px(8.)).child(::ui::Callout::new("Your edits haven’t been saved over it.").title("This file changed on disk.").tone(::ui::Tone::Warning).action(actions))
+            .child(::ui::Button::new("code-keep-mine").label("Keep my edits").outline().xsmall().on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.overwrite(cx))));
+        div().mx(px(10.)).mt(px(8.)).child(::ui::Callout::new(format!("{reason} Your edits are kept here, not saved over it.")).title("This file can’t be read from disk.").tone(::ui::Tone::Warning).action(actions))
     }
 }
 
@@ -270,12 +272,12 @@ impl Render for CodePane {
             }
             Content::File { document, editor } => {
                 let (document, editor) = (document.clone(), editor.clone());
-                let conflict = document.read(cx).conflict;
+                let unreadable = document.read(cx).unreadable.clone();
                 let mut style = StyleRefinement::default();
                 style.size.width = Some(relative(1.).into());
                 style.size.height = Some(relative(1.).into());
                 let body = div().relative().flex_1().min_h_0().child(AnyView::from(editor.clone()).cached(style));
-                root.when(conflict, |root| root.child(self.conflict_banner(&document, cx)))
+                root.when_some(unreadable, |root, reason| root.child(self.unreadable_banner(&document, reason, cx)))
                     .child(body)
                     .child(self.status_bar(&editor, &document, cx))
                     .into_any_element()

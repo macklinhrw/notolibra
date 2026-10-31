@@ -26,6 +26,9 @@ pub(crate) fn init(cx: &mut App) {
 pub(crate) struct WindowState {
     pub(crate) active_sheet: Option<ActiveSheet>,
     pub(crate) active_dialogs: Vec<ActiveDialog>,
+    /// Notolibra patch: counts every dialog opened or closed, so an observer
+    /// hears a close and an open in the same update (the count unchanged).
+    pub(crate) dialog_changes: u64,
     pub(super) focused_input: Option<AnyInputState>,
     pub notification: Entity<NotificationList>,
     pub(crate) tooltip_overlay: Entity<gpui_base::TooltipOverlay>,
@@ -75,6 +78,7 @@ impl WindowState {
         Self {
             active_sheet: None,
             active_dialogs: Vec::new(),
+            dialog_changes: 0,
             focused_input: None,
             notification: cx.new(|cx| NotificationList::new(window, cx)),
             tooltip_overlay: cx
@@ -263,6 +267,7 @@ impl WindowState {
             selection_scope,
             build,
         ));
+        self.dialog_changes += 1;
         // Opening a modal confines selection to it; drop any background
         // selection so it cannot linger (or be copied) under the modal.
         gpui_base::TextSelection::clear(window, cx);
@@ -271,8 +276,11 @@ impl WindowState {
 
     fn close_dialog_internal(&mut self) -> Option<FocusHandle> {
         self.focused_input = None;
-        self.active_dialogs
-            .pop()
+        let closed = self.active_dialogs.pop();
+        if closed.is_some() {
+            self.dialog_changes += 1;
+        }
+        closed
             .and_then(|d| d.previous_focused_handle)
             .and_then(|h| h.upgrade())
     }
@@ -319,6 +327,9 @@ impl WindowState {
             .active_dialogs
             .first()
             .and_then(|d| d.previous_focused_handle.clone());
+        if !self.active_dialogs.is_empty() {
+            self.dialog_changes += 1;
+        }
         self.active_dialogs.clear();
         if let Some(handle) = previous_focused_handle.and_then(|h| h.upgrade()) {
             window.focus(&handle, cx);
@@ -480,8 +491,9 @@ impl Render for WindowState {
     }
 }
 
-/// Notolibra patch: runs `f` with the number of open dialogs whenever it
-/// changes, so a view under them can follow them (the workspace blurs what
+/// Notolibra patch: runs `f` with the number of open dialogs whenever a
+/// dialog opens or closes (even when another opens in the same update), so a
+/// view under them can follow them (the workspace blurs what
 /// is under a translucent dialog). The window's component state changes for
 /// other reasons too (focus, notifications); those don't call `f`. `None`
 /// before the window's root exists.
@@ -491,11 +503,14 @@ pub fn observe_dialogs<T: 'static>(
     mut f: impl FnMut(&mut T, usize, &mut Window, &mut Context<T>) + 'static,
 ) -> Option<Subscription> {
     let state = WindowState::entity(window, cx)?;
-    let mut last = state.read(cx).active_dialogs.len();
+    // Notolibra patch: any dialog opened or closed, not only a changed count
+    // (a dialog closing as another opens, in one update, left the count and
+    // so the closed one's blur in place).
+    let mut last = state.read(cx).dialog_changes;
     Some(cx.observe_in(&state, window, move |this, state, window, cx| {
-        let count = state.read(cx).active_dialogs.len();
-        if count != last {
-            last = count;
+        let (count, changes) = { let s = state.read(cx); (s.active_dialogs.len(), s.dialog_changes) };
+        if changes != last {
+            last = changes;
             f(this, count, window, cx);
         }
     }))

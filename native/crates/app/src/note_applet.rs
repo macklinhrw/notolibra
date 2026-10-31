@@ -2,14 +2,16 @@
 //! library, an artboard or a drawing (`isLibrary`, `isArtboard`,
 //! `isDrawing`) unless the pane is in Markdown source.
 //!
-//! The note pane keeps everything a note has: its file, the shared draft,
-//! autosave, conflicts, close protection, history, the toolbar and its View
-//! menu. The applet owns its own model and writes Markdown back when its
+//! The note pane keeps everything a note has: its file, the shared draft
+//! (its text CRDT, which merges disk changes, `crate::text_files`),
+//! autosave, close protection, history, the toolbar and its View menu. The applet owns its own model and writes Markdown back when its
 //! edits settle (`registerCommit`/`onChange` in the Electron views):
 //!
 //! - [`NoteApplet::load`] gives it the note's text whenever it changed
 //!   outside the applet (opening, another view's edit, a reload); the
 //!   applet ignores text it wrote itself.
+//! - A change on disk under unsaved applet edits merges by record
+//!   ([`record_format`], through the note's `TextFile`), never as text.
 //! - It emits [`NoteAppletEvent::Changed`] with the whole note after edits
 //!   settle; the pane takes that as the draft and saves as for typing.
 //! - [`NoteApplet::commit`] writes pending edits at once and returns the
@@ -57,6 +59,33 @@ pub trait NoteApplet: Render + EventEmitter<NoteAppletEvent> + Focusable + Sized
 /// The applet kinds this app shows, by frontmatter (`applet_kind`).
 pub fn kind_of(text: &str) -> Option<&'static str> {
     note_model::rename::applet_kind(text).filter(|kind| matches!(*kind, "artboard" | "library" | "drawing"))
+}
+
+/// The record format of a `kind` applet's note, for merging its versions
+/// by record instead of as text (docs/note-merging.md, Native app →
+/// Structured notes): shapes, items, folders by id; the header's bounds
+/// recomputed from the merged records.
+pub fn record_format(kind: &str) -> Option<&'static dyn text_crdt::RecordFormat> {
+    match kind {
+        "drawing" => Some(&drawing::merge::DrawingFormat),
+        "artboard" => Some(&artboard::merge::ArtboardFormat),
+        "library" => Some(&library::merge::LibraryFormat),
+        _ => None,
+    }
+}
+
+/// The record format for a note whose text is `text`, if it is an applet's.
+pub fn record_format_of(text: &str) -> Option<&'static dyn text_crdt::RecordFormat> {
+    kind_of(text).and_then(record_format)
+}
+
+/// A three-way merge for writers (`crate::text_files::write_merged`): by
+/// record when `ours` is an applet note and all three read, else as text.
+pub fn merge3(base: &str, ours: &str, theirs: &str) -> String {
+    match record_format_of(ours).or_else(|| record_format_of(theirs)) {
+        Some(format) => text_crdt::merge3_structured(format, base, ours, theirs),
+        None => text_crdt::merge3(base, ours, theirs),
+    }
 }
 
 /// An applet view held by a note pane, behind closures so the pane needn't

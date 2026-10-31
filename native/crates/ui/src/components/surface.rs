@@ -92,10 +92,8 @@ pub fn popover_at(key: impl Into<SharedString>, at: Point<Pixels>, content: impl
 /// [`popover_at`] with the corner of `content` placed at `at`.
 pub fn popover_anchored(key: impl Into<SharedString>, at: Point<Pixels>, anchor: Anchor, content: impl IntoElement, on_close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
     let key: SharedString = key.into();
-    deferred(anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(div().on_mouse_down_out(move |event, window, cx| {
-        crate::press::closed_by_press(key.clone(), event.position);
-        on_close(window, cx)
-    }).child(floating(crate::scope::floating_themed(content), radius::LG)))).with_priority(2)
+    use crate::press::PressOutside as _;
+    deferred(anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(div().close_on_press_outside(key, move |_, window, cx| on_close(window, cx)).child(floating(crate::scope::floating_themed(content), radius::LG)))).with_priority(2)
 }
 
 /// Records an element's window bounds each frame into `cell`, to anchor a

@@ -9,7 +9,8 @@
 //! its template, opens files from Files and from a note's link, checks the
 //! colours, types through real key events (pairs, indentation, Enter after
 //! `:`), undoes, finds and replaces, comments, adds cursors, follows the
-//! disk (a clean reload, a conflict and both choices), checks autosave and
+//! disk (a clean reload, merges with unsaved edits, overlapping edits, an
+//! unreadable file's banner), checks autosave and
 //! CRLF, the `openCodeInApplet` switch, Settings → Code, and, when the
 //! servers are installed, Pyright's and clangd's problems, hover,
 //! completion and go to definition (skipped with a note otherwise). It
@@ -534,34 +535,89 @@ async fn find_and_lines(run: &mut Run, cx: &mut AsyncApp) {
 
 async fn disk(run: &mut Run, cx: &mut AsyncApp) {
     // A clean file takes changes from disk; the cursor stays on its text.
+    // (The undos above save first: a change on disk under unsaved edits
+    // would merge with them instead, checked next.)
+    let document = run.code(cx).and_then(|c| cx.update(|cx| c.read(cx).document()));
+    let clean = run.d.until(4000, cx, |cx| document.as_ref().is_some_and(|d| cx.update(|cx| !d.read(cx).dirty))).await.is_some();
     let at = TWO_SUM.find("print").unwrap();
     run.caret(at, cx);
     let changed = TWO_SUM.replacen("import os", "import os, sys", 1);
     std::fs::write(run.vault.join("Code/two_sum.py"), &changed).unwrap();
     let reloaded = run.d.until(4000, cx, |cx| run.text(cx) == changed).await.is_some();
     let head = run.on_editor(cx, |e, _, _| e.primary().head).unwrap_or(0);
-    run.d.ok("a clean file follows the disk and the cursor stays put", reloaded && head == at + 5, format!("{reloaded} head {head} (want {})", at + 5));
-    // Unsaved edits and a disk change: a conflict, and autosave stops.
+    run.d.ok("a clean file follows the disk and the cursor stays put", clean && reloaded && head == at + 5, format!("clean {clean}, {reloaded} head {head} (want {}): {:?}", at + 5, run.text(cx)));
+    // Unsaved edits and a disk change elsewhere: they merge in the file's
+    // text CRDT, with no banner, and autosave writes the merged text.
+    let file = run.vault.join("Code/two_sum.py");
     run.d.type_text("#");
-    std::fs::write(run.vault.join("Code/two_sum.py"), TWO_SUM).unwrap();
-    let document = run.code(cx).and_then(|c| cx.update(|cx| c.read(cx).document()));
-    let conflict = run.d.until(4000, cx, |cx| document.as_ref().is_some_and(|d| cx.update(|cx| d.read(cx).conflict))).await.is_some();
+    std::fs::write(&file, TWO_SUM).unwrap();
+    let unreadable = |cx: &mut AsyncApp| document.as_ref().is_some_and(|d| cx.update(|cx| d.read(cx).unreadable.is_some()));
+    let merged = TWO_SUM.replacen("print", "#print", 1);
+    let shown = run.d.until(4000, cx, |cx| run.text(cx) == merged).await.is_some();
+    let saved = run.d.until(3000, cx, |_| run.disk("Code/two_sum.py") == merged).await.is_some();
+    let banner = unreadable(cx);
+    run.d.ok("a disk change under unsaved edits merges with them, and the merge saves", shown && saved && !banner, format!("shown {shown}, saved {saved}, banner {banner}: {:?}", run.text(cx).lines().next()));
+    run.shot("merged", cx).await;
+    // Both sides changed the same words: both sides' text is kept.
+    run.caret("import os".len(), cx);
+    run.d.type_text(", re");
+    std::fs::write(&file, merged.replacen("import os", "import sys", 1)).unwrap();
+    let both = merged.replacen("import os", "import sys, re", 1);
+    let shown = run.d.until(4000, cx, |cx| run.text(cx) == both).await.is_some();
+    let saved = run.d.until(3000, cx, |_| run.disk("Code/two_sum.py") == both).await.is_some();
+    run.d.ok("overlapping edits keep both sides' text (typed after a word the disk replaced)", shown && saved && !unreadable(cx), format!("{:?}", run.text(cx).lines().next()));
+    // A file whose new text can't be read: the one banner left; Keep my
+    // edits writes this version over it.
+    std::fs::write(&file, [0xff, 0xfe, b'x', b'\n']).unwrap();
+    let banner = run.d.until(4000, cx, |cx| unreadable(cx)).await.is_some();
     run.d.frames(300, cx).await;
-    run.d.ok("a disk change under unsaved edits is a conflict", conflict && run.disk("Code/two_sum.py") == TWO_SUM, format!("conflict {conflict}"));
-    run.shot("conflict", cx).await;
+    let untouched = std::fs::read(&file).ok() == Some(vec![0xff, 0xfe, b'x', b'\n']);
+    run.d.ok("a file that isn't UTF-8 any more shows the banner and isn't saved over", banner && untouched && run.text(cx) == both, format!("banner {banner}, untouched {untouched}"));
+    run.shot("unreadable", cx).await;
     if let Some(document) = &document {
-        cx.update(|cx| document.update(cx, |d, cx| d.resolve_conflict(true, cx)));
+        cx.update(|cx| document.update(cx, |d, cx| d.overwrite(cx)));
     }
     run.d.frames(100, cx).await;
-    run.d.ok("Keep my edits writes this version", run.disk("Code/two_sum.py") == run.text(cx) && run.text(cx).contains("#print"), "differs");
-    std::fs::write(run.vault.join("Code/two_sum.py"), TWO_SUM).unwrap();
+    run.d.ok("Keep my edits writes this version", run.disk("Code/two_sum.py") == both && !unreadable(cx), "differs");
+    // Back to the original: a clean document takes the disk's text.
+    std::fs::write(&file, TWO_SUM).unwrap();
+    let back = run.d.until(4000, cx, |cx| run.text(cx) == TWO_SUM).await.is_some();
+    run.d.ok("a clean document takes the disk's text again", back, "differs");
+    // Undo goes through the CRDT's own undo: a word deleted and brought
+    // back with ⌘Z is the same characters again, so a disk change to it
+    // lands on it, even while the draft also differs elsewhere. (When undo
+    // made new ops, "positions" landed beside the restored "indices".)
+    run.caret(TWO_SUM.len(), cx);
     run.d.type_text("x");
-    let conflict = run.d.until(4000, cx, |cx| document.as_ref().is_some_and(|d| cx.update(|cx| d.read(cx).conflict))).await.is_some();
-    if let Some(document) = &document {
-        cx.update(|cx| document.update(cx, |d, cx| d.resolve_conflict(false, cx)));
-    }
-    run.d.frames(100, cx).await;
-    run.d.ok("Load disk version takes the disk's", conflict && run.text(cx) == TWO_SUM, "differs");
+    let word = TWO_SUM.find("indices ").unwrap();
+    run.on_editor(cx, |editor, _, cx| editor.set_selection_for_test(word, word + "indices ".len(), cx));
+    run.d.key(51, "\u{7f}", 0);
+    let deleted = run.text(cx) == format!("{}x", TWO_SUM.replacen("indices ", "", 1));
+    run.d.key(6, "z", CMD);
+    let restored = run.text(cx) == format!("{TWO_SUM}x");
+    std::fs::write(&file, TWO_SUM.replacen("indices", "positions", 1)).unwrap();
+    let expected = format!("{}x", TWO_SUM.replacen("indices", "positions", 1));
+    let shown = run.d.until(4000, cx, |cx| run.text(cx) == expected).await.is_some();
+    let saved = run.d.until(3000, cx, |_| run.disk("Code/two_sum.py") == expected).await.is_some();
+    run.d.ok(
+        "a word deleted and undone takes a disk change to it in place, beside other unsaved typing",
+        deleted && restored && shown && saved,
+        format!("deleted {deleted}, restored {restored}, saved {saved}: {:?}", run.text(cx).lines().nth(4)),
+    );
+    // Undo and redo after that disk change: only this pane's typing comes and goes.
+    run.d.key(6, "z", CMD);
+    let undone = run.d.until(2000, cx, |cx| run.text(cx) == TWO_SUM.replacen("indices", "positions", 1)).await.is_some();
+    run.d.key(6, "z", CMD | SHIFT);
+    let redone = run.d.until(2000, cx, |cx| run.text(cx) == expected).await.is_some();
+    run.d.ok("undo and redo after a disk change take back and restore only the pane's typing", undone && redone, format!("{:?}", run.text(cx).lines().nth(4)));
+    std::fs::write(&file, TWO_SUM).unwrap();
+    run.on_editor(cx, |editor, _, cx| {
+        let len = editor.rope().len_bytes();
+        editor.set_selection_for_test(len - 1, len, cx);
+    });
+    run.d.key(51, "\u{7f}", 0);
+    let back = run.d.until(4000, cx, |_| run.disk("Code/two_sum.py") == TWO_SUM).await.is_some() && run.d.until(2000, cx, |cx| run.text(cx) == TWO_SUM).await.is_some();
+    run.d.ok("set back", back, format!("{:?}", run.text(cx)));
     // CRLF stays CRLF.
     if run.open("Code/crlf.py", cx).await {
         run.caret(5, cx);

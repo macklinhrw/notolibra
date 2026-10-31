@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 struct CodeService {
     vault: PathBuf,
     languages: Option<LanguageServers>,
+    /// Every open document, plain or full, by vault-relative path: one per
+    /// file, shared by every editor on it.
     documents: HashMap<String, WeakEntity<CodeDocument>>,
     /// Settings → Code's list, once found.
     servers: Option<Vec<ServerInfo>>,
@@ -65,7 +67,10 @@ pub fn languages(vault: &Path, cx: &mut App) -> Option<LanguageServers> {
         std::thread::spawn(move || old.dispose());
     }
     current.vault = vault.to_owned();
-    current.documents.clear();
+    // Documents stay listed (a plain one opened before any server must be
+    // found by the first Code pane); lookups check the vault, and dropped
+    // ones are pruned.
+    current.documents.retain(|_, d| d.upgrade().is_some());
     current.servers = None;
     let (sender, mut receiver) = futures::channel::mpsc::unbounded::<Event>();
     let toolchain = Arc::new(Toolchain::new(ToolchainOptions { login_shell: true, bundles: bundles() }));
@@ -83,6 +88,9 @@ pub fn languages(vault: &Path, cx: &mut App) -> Option<LanguageServers> {
                     Event::Diagnostics { path, .. } | Event::State { path, .. } => path.clone(),
                 };
                 let Some(document) = cx.global::<CodeService>().documents.get(&path).and_then(WeakEntity::upgrade) else { return };
+                if document.read(cx).languages().is_none() {
+                    return;
+                }
                 document.update(cx, |document, cx| match event {
                     Event::Diagnostics { version, diagnostics, .. } => document.set_problems(version, diagnostics, cx),
                     Event::State { state, .. } => document.set_server(state, cx),
@@ -94,10 +102,18 @@ pub fn languages(vault: &Path, cx: &mut App) -> Option<LanguageServers> {
     Some(languages)
 }
 
-/// The open document for a vault file, or a newly opened one.
+/// The open document for `path` in `vault`, if any.
+fn open_document(vault: &Path, path: &str, cx: &mut App) -> Option<Entity<CodeDocument>> {
+    let document = service(cx).documents.get(path).and_then(WeakEntity::upgrade)?;
+    (document.read(cx).vault == vault).then_some(document)
+}
+
+/// The open document for a vault file (made full if only plain editors had
+/// it), or a newly opened one.
 pub fn document(vault: &Path, path: &str, cx: &mut App) -> Result<Entity<CodeDocument>, String> {
     languages(vault, cx);
-    if let Some(document) = service(cx).documents.get(path).and_then(WeakEntity::upgrade) {
+    if let Some(document) = open_document(vault, path, cx) {
+        document.update(cx, |document, cx| document.make_full(cx));
         return Ok(document);
     }
     let (absolute, raw) = super::document::read(vault, path)?;
@@ -107,10 +123,26 @@ pub fn document(vault: &Path, path: &str, cx: &mut App) -> Result<Entity<CodeDoc
     Ok(document)
 }
 
+/// The document for a plain editor (`CodeEditor::plain`, which shows no
+/// colours, problems or completion): the open one, shared with any Code
+/// pane on the file, or a new one in plain mode (no language server, no
+/// colours) until a Code pane opens it too.
+pub fn plain_document(vault: &Path, path: &str, cx: &mut App) -> Result<Entity<CodeDocument>, String> {
+    if let Some(document) = open_document(vault, path, cx) {
+        return Ok(document);
+    }
+    let (absolute, raw) = super::document::read(vault, path)?;
+    let (owned, relative) = (vault.to_owned(), path.to_owned());
+    let document = cx.new(|cx| CodeDocument::with_mode(owned, relative, absolute, raw, super::document::Mode::Plain, cx));
+    service(cx).documents.insert(path.to_owned(), document.downgrade());
+    Ok(document)
+}
+
 /// Saves every open code file with unsaved edits (before file operations
-/// and quitting). Conflicts stay unsaved.
+/// and quitting). A file whose text can't be read stays unsaved.
 pub fn flush_all(cx: &mut App) -> Result<(), String> {
-    let documents: Vec<Entity<CodeDocument>> = service(cx).documents.values().filter_map(WeakEntity::upgrade).collect();
+    let service = service(cx);
+    let documents: Vec<Entity<CodeDocument>> = service.documents.values().filter_map(WeakEntity::upgrade).collect();
     let mut failed = None;
     for document in documents {
         if let Err(error) = document.update(cx, |document, cx| document.flush(cx)) {

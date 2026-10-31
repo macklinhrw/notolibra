@@ -17,7 +17,7 @@
 //! - [`move_item`] is `moveRibbonItem`.
 
 /// `ribbonIds`, in order.
-pub const RIBBON_IDS: [&str; 30] = [
+pub const RIBBON_IDS: [&str; 31] = [
     "new-note",
     "daily-note",
     "search",
@@ -49,6 +49,8 @@ pub const RIBBON_IDS: [&str; 30] = [
     "code",
     // The native app's own (October 27, 2026): the applet launcher popup.
     "launcher",
+    // The native app's own (October 30, 2026): what is playing, to pause or mute.
+    "audio",
 ];
 
 /// The flexible space: it separates the ribbon's top and bottom groups.
@@ -68,8 +70,9 @@ impl RibbonEntry {
 }
 
 /// Macklin's layout (his vault's `ribbon`, October 18, 2026), in order.
-/// Piano and Code weren't in it; [`complete`] adds them, hidden.
-pub const DEFAULT: [(&str, bool); 28] = [
+/// Piano and Code weren't in it; [`complete`] adds them, hidden. Audio
+/// (October 30, 2026) sits above the bell.
+pub const DEFAULT: [(&str, bool); 29] = [
     ("new-note", true),
     ("daily-note", true),
     ("search", true),
@@ -92,6 +95,7 @@ pub const DEFAULT: [(&str, bool); 28] = [
     ("calendar", false),
     ("outline", false),
     ("pomodoro", true),
+    ("audio", true),
     ("notifications", true),
     ("minimized", true),
     ("workspaces", true),
@@ -185,6 +189,7 @@ pub fn label(id: &str) -> Option<&'static str> {
         "workspaces" => "Workspaces",
         "settings" => "Open settings",
         "launcher" => "App launcher",
+        "audio" => "Audio",
         _ => return None,
     })
 }
@@ -219,11 +224,11 @@ mod tests {
     #[test]
     fn the_default_is_macklins_layout_completed() {
         let default = default_ribbon();
-        assert_eq!(default.len(), 30);
-        assert_eq!(&ids(&default)[..28], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
-        assert_eq!(&default[28..], &layout(&[("piano", false), ("code", false)])[..]);
+        assert_eq!(default.len(), 31);
+        assert_eq!(&ids(&default)[..29], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
+        assert_eq!(&default[29..], &layout(&[("piano", false), ("code", false)])[..]);
         let shown: Vec<&str> = default.iter().filter(|e| e.visible).map(|e| e.id.as_str()).collect();
-        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "minimized", "workspaces", "settings"]);
+        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "audio", "notifications", "minimized", "workspaces", "settings"]);
         // Every id once.
         let mut sorted = ids(&default);
         sorted.sort();
@@ -237,8 +242,10 @@ mod tests {
     fn complete_adds_missing_actions_in_catalog_order() {
         let partial = layout(&[("search", false), ("settings", true)]);
         let done = complete(&partial);
-        assert_eq!(done.len(), 30);
+        assert_eq!(done.len(), 31);
         assert_eq!(&done[..2], &partial[..]);
+        // Older layouts gain Audio, shown.
+        assert!(done.iter().find(|e| e.id == "audio").unwrap().visible);
         assert_eq!(ids(&done)[2..5], ["new-note", "daily-note", "note-options"]);
         assert!(done.iter().find(|e| e.id == "chat").unwrap().visible);
         assert!(!done.iter().find(|e| e.id == "files").unwrap().visible);
@@ -252,7 +259,7 @@ mod tests {
         let done = complete(&odd);
         assert_eq!(ids(&done)[..3], ["search", "future-thing", "settings"]);
         assert!(done[0].visible);
-        assert_eq!(done.len(), 31);
+        assert_eq!(done.len(), 32);
         assert_eq!(done.iter().filter(|e| e.id == "search").count(), 1);
     }
 
@@ -276,7 +283,7 @@ mod tests {
     #[test]
     fn matching_follows_labels() {
         let all = default_ribbon();
-        assert_eq!(matching(&all, "ribbon").len(), 30);
+        assert_eq!(matching(&all, "ribbon").len(), 31);
         assert_eq!(ids(&matching(&all, "flexible space")), ["space"]);
         assert!(matching(&all, "ribbon nonexistent").is_empty());
         assert_eq!(ids(&matching(&all, "note")), ["new-note", "daily-note", "search", "note-options", "activity"]);

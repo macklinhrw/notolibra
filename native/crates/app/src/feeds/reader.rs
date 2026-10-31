@@ -64,6 +64,7 @@ impl ReaderHeader {
     fn toggle(&mut self, cx: &mut Context<Self>) {
         let Some(url) = self.audio.clone() else { return };
         if self.player.is_none() {
+            crate::audio::register(cx, Self::audio_sources, Self::control_audio);
             self.player = Player::new(&url, false);
             let probe = cx.background_executor().spawn(async move { crate::editor::platform::probe_media(&url, false).ok().map(|p| p.duration) });
             cx.spawn(async move |this, cx| {
@@ -90,6 +91,26 @@ impl ReaderHeader {
                     }
                 }
             }));
+        }
+        cx.notify();
+    }
+
+    /// The episode, once started (the ribbon's Audio panel).
+    fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
+        let Some(player) = &self.player else { return Vec::new() };
+        let mut source = crate::audio::Source::new("episode", crate::audio::Kind::Podcast, self.title.clone(), self.source.clone());
+        source.playing = player.playing();
+        source.muted = player.muted();
+        vec![source]
+    }
+
+    fn control_audio(&mut self, _: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
+        let Some(player) = &self.player else { return };
+        match control {
+            crate::audio::Control::Mute(on) => player.set_muted(on),
+            crate::audio::Control::Play if !player.playing() => self.toggle(cx),
+            crate::audio::Control::Pause if player.playing() => self.toggle(cx),
+            _ => {}
         }
         cx.notify();
     }

@@ -22,7 +22,7 @@ pub struct PaneDescriptor {
 /// neighbour closes, and lend space last.
 pub const TOOL_KINDS: &[&str] = &[
     "files", "search", "bookmarks", "recent", "outline", "calendar", "activity", "references", "graph", "ebooks",
-    "chat", "tasks", "schedule", "pomodoro", "feeds", "terminal", "timer", "piano", "pavilion",
+    "chat", "tasks", "schedule", "pomodoro", "feeds", "terminal", "timer", "piano", "learn", "pavilion",
 ];
 
 pub fn is_tool_kind(kind: &str) -> bool {
@@ -112,9 +112,11 @@ impl PaneDescriptor {
             "timer" => "Timer".into(),
             "feeds" => "Feeds".into(),
             "piano" => "Piano".into(),
+            "learn" => "Learn".into(),
             "design-system" => "Design system".into(),
             "agent-tools" => "Agent tools".into(),
             "chat" => "Chat".into(),
+            "tutor" => "Tutor".into(),
             "terminal" => self.state.get("label").and_then(Value::as_str).unwrap_or("Terminal").to_owned(),
             other => other.to_owned(),
         }

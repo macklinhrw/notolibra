@@ -39,6 +39,8 @@ ureq = "3.4"
 markdown = { path = "../markdown" }
 live_preview = { path = "../live_preview" }
 editor_core = { path = "../editor_core" }
+# Every editable text document is a text CRDT (`text_files`, docs/note-merging.md).
+text_crdt = { path = "../text_crdt" }
 code_highlight = { path = "../code_highlight" }
 note_model = { path = "../note_model" }
 chat_model = { path = "../chat_model" }
@@ -98,6 +100,8 @@ drawing = { path = "../drawing" }
 feeds = { path = "../feeds" }
 # Saving a web page as a note: Defuddle's HTML to the vault's Markdown (`crate::save_page`).
 web_note = { path = "../web_note" }
+# The Learn applet's model: lessons, atoms, FSRS-7 (`crate::learn`, docs/learn.md).
+learn = { path = "../learn" }
 # The Piano applet's model and CoreMIDI input (`crate::piano`).
 piano = { path = "../piano" }
 # Feed addresses and the Discover screen's patterns (MIT/Apache-2.0; already in the tree).

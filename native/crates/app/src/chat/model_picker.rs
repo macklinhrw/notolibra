@@ -85,6 +85,29 @@ pub fn traits_trigger(traits: &[Trait], cx: &App) -> Stateful<Div> {
         .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
 }
 
+/// The traits menu's choices (a heading per trait, then its choices, the
+/// chosen one checked) as `ui` menu rows, for a popover outside the
+/// composer (Settings → Text generation's effort). `pick` gets the change;
+/// each choice's bounds go to `drawn` by its id, for verification runs.
+pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Bounds<Pixels>>>>, cx: &App, pick: impl Fn(SettingsPatch, &mut Window, &mut App) + Clone + 'static) -> Vec<AnyElement> {
+    let muted = ::ui::colors(cx).muted_foreground;
+    let mut rows = Vec::new();
+    for (at, t) in traits.iter().enumerate() {
+        rows.push(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(t.label).into_any_element());
+        for (index, choice) in t.options.iter().enumerate() {
+            let (patch, pick) = (t.patch(&choice.id), pick.clone());
+            let row = ::ui::MenuRow::new((prefix, at * 100 + index), choice.label.clone()).checked(t.value == choice.id).on_click(move |_, window, cx| pick(patch.clone(), window, cx));
+            let row = match &choice.description {
+                Some(description) => row.description(description.clone()).into_any_element(),
+                None => row.into_any_element(),
+            };
+            let (drawn, id) = (drawn.clone(), choice.id.clone());
+            rows.push(div().relative().child(row).child(canvas(move |b, _, _| { drawn.borrow_mut().insert(id.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()).into_any_element());
+        }
+    }
+    rows
+}
+
 /// What the chat's provider needs from the user, above the composer: not
 /// installed, signed out, unavailable, or (quietly) a CLI outside the tested range.
 pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) -> Option<AnyElement> {
@@ -231,6 +254,79 @@ pub fn set_new_chat_mode(mode: RuntimeMode) {
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
     if let Err(error) = std::fs::write(&file, serde_json::to_vec(&mode).unwrap_or_default()) {
         log::warn!("chat: could not save {NEW_CHAT_MODE}: {error}");
+    }
+}
+
+// ---- Settings → Text generation ----
+
+/// What a text generation choice is for (Settings → Text generation, after
+/// T3 Code `125b61954`'s `textGenerationModelSelection` and its per-feature
+/// override): titles and other generated text, or note suggestions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextFeature {
+    /// Chat titles, Learn's lesson titles and other generated text.
+    Text,
+    /// Note suggestions: the text generation model unless they have their own.
+    Suggestions,
+}
+
+impl TextFeature {
+    pub fn key(self) -> &'static str {
+        match self {
+            TextFeature::Text => "text",
+            TextFeature::Suggestions => "suggestions",
+        }
+    }
+
+    /// The file it is kept in, beside the new-chat model's.
+    fn file(self) -> &'static str {
+        match self {
+            TextFeature::Text => "chat-text-generation-model.json",
+            TextFeature::Suggestions => "chat-note-suggestions-model.json",
+        }
+    }
+}
+
+/// The saved choice: `None` is the default (Text: the cheap model of the
+/// provider new chats start on; Suggestions: the same as Text).
+pub fn text_model_setting(feature: TextFeature) -> Option<text_generation::TextModel> {
+    let bytes = std::fs::read(super::store_root().join(feature.file())).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Saves `choice` (`None`: back to the default; the reset action).
+pub fn set_text_model_setting(feature: TextFeature, choice: Option<text_generation::TextModel>) {
+    let file = super::store_root().join(feature.file());
+    let written = match &choice {
+        Some(choice) => std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|_| std::fs::write(&file, serde_json::to_vec(choice).unwrap_or_default())),
+        None => std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    if let Err(error) = written {
+        log::warn!("chat: could not save {}: {error}", feature.file());
+    }
+}
+
+/// The choice before availability is checked: the saved one, else the default.
+pub fn text_model_choice(feature: TextFeature) -> text_generation::TextModel {
+    match feature {
+        TextFeature::Suggestions => text_model_setting(TextFeature::Suggestions).unwrap_or_else(|| text_model_choice(TextFeature::Text)),
+        TextFeature::Text => text_model_setting(TextFeature::Text).unwrap_or_else(|| text_generation::TextModel::default_for(new_chat_model().0)),
+    }
+}
+
+/// The model `feature` runs on now: its choice, or an available provider's
+/// cheap model when the chosen provider isn't installed or signed in
+/// (`text_generation::resolve`, T3's `resolveAppModelSelectionState`).
+/// Availability is the open chat hub's; with none open, the choice stands.
+pub fn text_model(feature: TextFeature, cx: &App) -> text_generation::TextModel {
+    let choice = text_model_choice(feature);
+    let hub = crate::appearance::vault(cx).and_then(|vault| super::open_hub(vault, cx));
+    match hub {
+        Some(hub) => {
+            let service = &hub.read(cx).service;
+            text_generation::resolve(Some(&choice), choice.provider, |p| service.status(p).state)
+        }
+        None => choice,
     }
 }
 

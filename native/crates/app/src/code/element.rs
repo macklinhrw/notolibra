@@ -191,9 +191,9 @@ impl Element for CodeElement {
             editor.schedule_find_refresh(cx);
         });
         let (lh, cw) = (metrics.line_height, metrics.char_width);
-        let (scroll, rope, tab, document) = {
+        let (scroll, rope, tab, document, plain) = {
             let editor = self.editor.read(cx);
-            (editor.scroll, editor.rope().clone(), editor.tab_size(cx), editor.document.clone())
+            (editor.scroll, editor.rope().clone(), editor.tab_size(cx), editor.document.clone(), editor.plain)
         };
         let lines = rope.len_lines();
         let height = bounds.size.height;
@@ -201,7 +201,7 @@ impl Element for CodeElement {
         let last = (((f32::from(scroll.y + height) / f32::from(lh)).ceil() as usize) + 2).min(lines);
         let start = rope.line_to_byte(first.min(lines));
         let end = if last < lines { rope.line_to_byte(last) } else { rope.len_bytes() };
-        let tokens = document.update(cx, |document, cx| document.tokens(start, end, cx));
+        let tokens = if plain { Vec::new() } else { document.update(cx, |document, cx| document.tokens(start, end, cx)) };
         let origin = point(bounds.left() + px(GUTTER + CONTENT_LEFT) - scroll.x, bounds.top() - scroll.y);
         // Columns on screen, with a margin; wider rows are cut to these.
         let visible_from = (f32::from(scroll.x) / f32::from(cw)).floor().max(0.) as usize;
@@ -296,7 +296,7 @@ impl Element for CodeElement {
         let mut under = Vec::new();
         let mut squiggles = Vec::new();
         let doc = document.read(cx);
-        for problem in &doc.problems {
+        for problem in doc.problems.iter().filter(|_| !plain) {
             if problem.end < start || problem.start > end {
                 continue;
             }

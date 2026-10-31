@@ -134,7 +134,7 @@ impl PaneWorkspace {
         self.persist();
     }
 
-    fn chat_event(&mut self, pane: &str, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn chat_event(&mut self, pane: &str, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ChatEvent::State(patch) => {
                 if let Some(descriptor) = self.layout.panels.get_mut(pane) {
@@ -176,6 +176,8 @@ impl PaneWorkspace {
                 self.reveal_path(&path, *place, window, cx);
             }
             ChatEvent::RevealLink { target, place } => self.reveal_link("", target, *place, window, cx),
+            // Only embedded panes ask; the Chat applet's make their own.
+            ChatEvent::NewChat => {}
         }
     }
 }

@@ -5,7 +5,7 @@
 //! The vault index (`crate::index::of`, no gpui) answers off the UI thread;
 //! the UI thread only gathers the open notes' drafts first. Edits go
 //! through an open note's draft (`organize::notes::AppNotes`), so its
-//! editor, autosave and conflict checks behave as for typing.
+//! editor, autosave and merging behave as for typing.
 
 use super::{Args, Call, Category, Effect, Tool, ToolResult, background, boolean, clip, integer, note_arg, string};
 use gpui_kit::*;

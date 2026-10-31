@@ -54,6 +54,9 @@ pub enum BrowserPaneEvent {
     OpenNote(String),
     /// A message for the window's status line.
     Status(SharedString),
+    /// An explainer's link clicked (`browser_engine::PageState::explainer_requests`):
+    /// JSON with `page` and `link` or `quiz`.
+    Explainer(String),
     /// An area marked for the chat (`annotate`).
     MarkedArea(MarkedArea),
 }
@@ -229,6 +232,7 @@ impl BrowserPane {
         })
         .detach();
 
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
         let page = Arc::new(Mutex::new(PageState::default()));
         let dark_panel = cx.new(|_| crate::dark_mode_popover::DarkModePanel::new(page.clone()));
         Self {
@@ -304,6 +308,10 @@ impl BrowserPane {
                 state.painted = true;
                 state.dirty = true;
             }
+        }
+        let requests = std::mem::take(&mut self.page.lock().unwrap().explainer_requests);
+        for request in requests {
+            cx.emit(BrowserPaneEvent::Explainer(request));
         }
         {
             let mut state = self.page.lock().unwrap();
@@ -2473,6 +2481,32 @@ const CLAIM_LIFE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Claims the next download of `url` for `folder`; the slot gets the
 /// saved file's path when the engine starts saving it.
+impl BrowserPane {
+    /// The page, when it plays sound or the Audio panel paused or muted it.
+    fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
+        let mut state = self.page.lock().unwrap();
+        let audible = state.page.as_ref().filter(|h| h.is_valid()).and_then(|h| h.audible());
+        state.audio.hear(audible);
+        if !state.audio.listed(audible) {
+            return Vec::new();
+        }
+        let title = if state.title.is_empty() { state.url.clone() } else { state.title.clone() };
+        let mut source = crate::audio::Source::new("page", crate::audio::Kind::Page, title, browser_data::url::host(&state.url));
+        source.favicon = state.favicon.clone();
+        source.playing = match audible {
+            Some(_) => (state.audio.sounding(audible) && !state.audio.paused) || audible == Some(true) || (state.audio.muted && !state.audio.paused),
+            None => state.audio.playing(),
+        };
+        source.muted = state.audio.muted;
+        vec![source]
+    }
+
+    fn control_audio(&mut self, _: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
+        browser_engine::control_audio(&self.page, control);
+        cx.notify();
+    }
+}
+
 pub fn claim_download(url: &str, folder: PathBuf) -> Arc<Mutex<Option<PathBuf>>> {
     let saved = Arc::new(Mutex::new(None));
     let mut claims = CLAIMS.lock().unwrap();

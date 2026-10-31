@@ -790,6 +790,14 @@ impl ThreadRecord {
 
 pub const RECOVERED_REASON: &str = "Notolibra closed before this reply finished.";
 
+impl ThreadRecord {
+    /// Its last reply was cut off by the app closing ([`ThreadRecord::recover`])
+    /// and nothing has run since: it can pick up where it left off.
+    pub fn closed_mid_reply(&self) -> bool {
+        !self.meta.status.busy() && self.turns.last().is_some_and(|t| t.state == TurnState::Interrupted && t.error.as_deref() == Some(RECOVERED_REASON))
+    }
+}
+
 /// What a chat waits on the user for (`ChatApproval`); never persisted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

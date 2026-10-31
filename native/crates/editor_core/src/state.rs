@@ -16,7 +16,7 @@ use markdown::Tree;
 
 use crate::change::{ChangeDesc, ChangeSet, ChangeSpec};
 use crate::doc::{Document, Line, normalize_line_breaks};
-use crate::history::{FromHistory, History, HistoryConfig};
+use crate::history::{FromHistory, History, HistoryConfig, HistoryStep, Side, next_serial};
 use crate::pairs::{MarkdownPair, valid_pairs};
 use crate::selection::{EditorSelection, SelectionRange};
 
@@ -158,6 +158,10 @@ pub struct Transaction {
     /// Whether transaction filters run (`filter: false` skips them).
     pub filter: bool,
     pub(crate) from_history: Option<Box<FromHistory>>,
+    /// The change number the history records this under (0: none yet).
+    pub(crate) serial: u64,
+    /// Where the transaction stands in the undo history, once applied.
+    pub history_step: HistoryStep,
 }
 
 impl Transaction {
@@ -174,6 +178,8 @@ impl Transaction {
             time: None,
             filter: true,
             from_history: None,
+            serial: 0,
+            history_step: HistoryStep::None,
         }
     }
 
@@ -293,6 +299,8 @@ impl Transaction {
             time: self.time.or(next.time),
             filter: self.filter && next.filter,
             from_history: self.from_history.or(next.from_history),
+            serial: 0,
+            history_step: HistoryStep::None,
         }
     }
 }
@@ -614,7 +622,16 @@ impl EditorState {
         }
 
         if self.config.history {
+            if tr.doc_changed() && tr.from_history.is_none() && tr.add_to_history != Some(false) {
+                tr.serial = next_serial();
+            }
             self.history = self.history.update(self, &tr);
+            tr.history_step = match &tr.from_history {
+                Some(from) if tr.doc_changed() && from.side == Side::Done => HistoryStep::Undo(from.steps.clone()),
+                Some(from) if tr.doc_changed() => HistoryStep::Redo(from.steps.clone()),
+                None if tr.serial != 0 => HistoryStep::Recorded(tr.serial),
+                _ => HistoryStep::None,
+            };
         }
 
         if self.config.auto_pair {

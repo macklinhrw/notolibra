@@ -7,6 +7,8 @@ description = "The Drawing applet's model without UI: the Markdown file format s
 
 [dependencies]
 canvas_core = { path = "../canvas_core" }
+# Record-level merges of drawing notes (`merge`).
+text_crdt = { path = "../text_crdt" }
 markdown = { path = "../markdown" }
 live_preview = { path = "../live_preview" }
 note_model = { path = "../note_model" }

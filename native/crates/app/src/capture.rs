@@ -1798,21 +1798,29 @@ pub async fn editor_latency(
         // External edits: with nothing unsaved, the note reloads quietly.
         let disk = std::fs::read_to_string(&file).unwrap_or_default();
         let _ = std::fs::write(&file, format!("{disk}\nAn external line.\n"));
-        timer(2500).await;
-        let reloaded = cx.update(|cx| editor.read(cx).text().contains("An external line."));
-        log::info!("latency: external edit with nothing unsaved reloaded: {reloaded}");
-        // With unsaved edits, an external edit is a conflict: neither side is lost.
+        let written = std::time::Instant::now();
+        let mut reloaded = false;
+        while !reloaded && written.elapsed() < Duration::from_secs(8) {
+            timer(50).await;
+            reloaded = cx.update(|cx| editor.read(cx).text().contains("An external line."));
+        }
+        log::info!("latency: external edit with nothing unsaved reloaded: {reloaded}, after {:.0} ms", written.elapsed().as_secs_f64() * 1000.);
+        timer(500).await;
+        // With unsaved edits, an external edit merges with them in the
+        // note's text CRDT (`crate::text_files`): neither side is lost, and
+        // the merged note saves.
         key_for('q');
         mac::post_key(ns_window, true, 12, "q");
         mac::post_key(ns_window, false, 12, "q");
         mac::draw_frame(ns_window);
-        let _ = std::fs::write(&file, "Replaced outside the app.\n");
+        let disk = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::write(&file, format!("Added outside the app.\n{disk}"));
         timer(3000).await;
         let disk = std::fs::read_to_string(&file).unwrap_or_default();
-        let kept = cx.update(|cx| editor.read(cx).text().contains('q'));
+        let kept = cx.update(|cx| editor.read(cx).text().contains('q') && editor.read(cx).text().contains("Added outside the app."));
         log::info!(
-            "latency: external edit during unsaved edits: disk kept the outside version: {}, editor kept the edit: {kept}",
-            disk == "Replaced outside the app.\n"
+            "latency: external edit during unsaved edits merged: editor has both {kept}, saved file has both {}",
+            disk.contains("Added outside the app.") && disk.contains('q')
         );
         let _ = mac::save_window_png(ns_window, path);
     }

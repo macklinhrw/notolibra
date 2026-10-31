@@ -8,6 +8,8 @@ description = "The Library applet without gpui: the library note's format, items
 [dependencies]
 # JSON read and written exactly as JavaScript does, so libraries round-trip byte for byte with the Electron app.
 canvas_core = { path = "../canvas_core" }
+# Record-level merges of library notes (`merge`).
+text_crdt = { path = "../text_crdt" }
 # The format's patterns (`isLibrary`, the fenced block, Markdown escaping) and smart-folder `regex` rules.
 regex = "1"
 # Accent-insensitive search (`normalize('NFKD')` without marks).

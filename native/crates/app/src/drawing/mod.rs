@@ -6,7 +6,7 @@
 //!   (`crate::note_applet`): it reads the note into the editor, serializes
 //!   300 ms after edits settle (at most every 2 s, never mid-gesture) and hands
 //!   the Markdown to the pane, which saves it as it saves typing, so autosave,
-//!   shared drafts, conflicts and close protection behave as for notes. Its
+//!   shared drafts, merging disk changes and close protection behave as for notes. Its
 //!   floating chrome (toolbar, style panel, menus) is `chrome`.
 //! - [`canvas::DrawingCanvas`] draws and edits the canvas.
 //! - [`previews`] renders embed previews in notes, off the UI thread.

@@ -192,3 +192,65 @@ impl PaneWorkspace {
             .on_action(cx.listener(Self::on_clear_history))
     }
 }
+
+impl PaneWorkspace {
+    /// An explainer's link clicked in browser tab `pane` (`BrowserPaneEvent::Explainer`):
+    /// a wiki link opens as a note's link does, from the explainer's place in
+    /// the vault; a quiz link opens Learn on the skill's quiz.
+    pub(super) fn explainer_request(&mut self, pane: &str, request: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(request) = serde_json::from_str::<Value>(request) else { return };
+        let page = request["page"].as_str().unwrap_or_default();
+        let Some(from) = std::path::Path::new(page).strip_prefix(&self.vault).ok().map(|p| p.to_string_lossy().into_owned()) else {
+            self.show_status("This page isn't in the vault, so its links can't open notes.", cx);
+            return;
+        };
+        if let Some(target) = request["link"].as_str() {
+            self.open_link(&from, target, super::LinkOptions { keep: true, ..super::LinkOptions::default() }, Some(pane), window, cx);
+        } else if let Some(tutor) = request.get("tutor").filter(|t| t.is_object()) {
+            self.explainer_to_tutor(pane, &from, tutor, window, cx);
+        } else if let Some(skill) = request["quiz"].as_str()
+            && let Some(id) = self.open_tool("learn", Map::new(), Some(pane), window, cx)
+            && let Some(view) = self.learn_view(&id)
+        {
+            view.update(cx, |learn, cx| learn.open_skill_quiz(skill, &from, window, cx));
+        }
+    }
+}
+
+impl PaneWorkspace {
+    /// Add to Tutor from an explainer in the app's browser (`browser.js`'s
+    /// toolbar): the selection as a quote chip naming the explainer and its
+    /// place, in a Tutor pane on the explainer's lesson beside the tab.
+    fn explainer_to_tutor(&mut self, pane: &str, from: &str, tutor: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let text = tutor["text"].as_str().unwrap_or("").trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        // The deepest lesson folder holding the page.
+        let library = learn::library::Library::scan(&self.vault, chrono::Local::now().date_naive());
+        let lesson = library.lessons.iter().filter(|l| l.lesson.path.rsplit_once('/').is_some_and(|(folder, _)| from.starts_with(&format!("{folder}/")))).max_by_key(|l| l.lesson.path.len()).map(|l| l.lesson.clone());
+        let Some(lesson) = lesson else {
+            self.show_status("This explainer isn't in a lesson, so it has no tutor.", cx);
+            return;
+        };
+        let section = tutor["section"].as_object().and_then(|s| Some((s.get("number")?.as_u64()? as usize, s.get("title").and_then(Value::as_str).unwrap_or("").to_owned())));
+        let location = crate::learn::explainer::select::Location { section, figure: tutor["figure"].as_str().map(str::to_owned).filter(|f| !f.is_empty()), kind: block_kind(tutor["kind"].as_str().unwrap_or("")) };
+        let selected = crate::learn::explainer::select::Selected { text, start: location.clone(), end: location };
+        let fallback = from.rsplit('/').next().unwrap_or(from).trim_end_matches(".html").to_owned();
+        let title = tutor["title"].as_str().filter(|t| !t.trim().is_empty()).map(str::to_owned).unwrap_or(fallback);
+        let Some(record) = crate::learn::agents::explainer_record(from, &title, Some((&lesson.path, &lesson.title)), &selected) else { return };
+        self.open_tutor(&lesson.path, None, vec![record], Some(pane), window, cx);
+    }
+}
+
+/// The kinds of block the page's toolbar names, as the native view names them.
+fn block_kind(kind: &str) -> &'static str {
+    match kind {
+        "heading" => "heading",
+        "item" => "item",
+        "caption" => "caption",
+        "cell" => "cell",
+        "code" => "code",
+        _ => "paragraph",
+    }
+}

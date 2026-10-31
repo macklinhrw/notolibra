@@ -23,6 +23,9 @@ use serde::{Deserialize, Serialize};
 pub const CHAT_AGENT: &str = "chat";
 const DELEGATED_KEY: &str = "delegatedFrom";
 const SCHEDULED_KEY: &str = "scheduled";
+/// A chat's role (`ThreadMeta::role`): its standing instructions beyond
+/// everyone's, named so improved instructions reach chats made earlier.
+const ROLE_KEY: &str = "role";
 
 /// How deep chats may start chats: a chat the user started is depth 0, the
 /// chat it starts 1, … T3 has no hard limit (its instructions say a child
@@ -115,6 +118,16 @@ impl ThreadMeta {
 
     pub fn set_scheduled_by(&mut self, value: Option<ScheduledBy>) {
         set(self, SCHEDULED_KEY, value)
+    }
+
+    /// The chat's role (Learn's agents: `tutor`, `researcher`, …), whose
+    /// instructions `EngineConfig::roles` adds to the standing ones.
+    pub fn role(&self) -> Option<String> {
+        get(self, ROLE_KEY)
+    }
+
+    pub fn set_role(&mut self, value: Option<String>) {
+        set(self, ROLE_KEY, value)
     }
 
     /// How deep this chat is among chats agents started (0: the user's).

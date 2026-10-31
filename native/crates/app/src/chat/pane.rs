@@ -32,6 +32,7 @@ mod block_actions;
 mod chat_list;
 mod chat_search;
 mod cite;
+mod closed;
 mod compact;
 mod composer_menu;
 mod context;
@@ -75,6 +76,8 @@ pub enum ChatEvent {
     Reveal { path: String, place: crate::file_actions::RevealIn },
     /// Reveal in Files or Finder the file a message's link goes to.
     RevealLink { target: String, place: crate::file_actions::RevealIn },
+    /// New chat in an embedded pane: the embedding applet makes it.
+    NewChat,
 }
 
 impl EventEmitter<ChatEvent> for ChatPane {}
@@ -119,6 +122,25 @@ fn bubble(pal: &::ui::Colors) -> Hsla {
     mix(pal.document_foreground, pal.document, 0.09)
 }
 
+/// A message an applet sent rather than the user: `<learn_event
+/// type="quiz_taken" summary="…">…</learn_event>`. Its label (the type in
+/// words) and summary.
+pub fn app_event(text: &str) -> Option<(String, Option<String>)> {
+    let head = text.trim_start().strip_prefix("<learn_event")?;
+    let head = &head[..head.find('>')?];
+    let attr = |name: &str| {
+        let at = head.find(&format!("{name}=\""))? + name.len() + 2;
+        let end = head[at..].find('"')?;
+        Some(head[at..at + end].to_owned())
+    };
+    let kind = attr("type").unwrap_or_else(|| "update".into()).replace('_', " ");
+    let mut label = kind.clone();
+    if let Some(first) = label.get(..1) {
+        label = format!("{}{}", first.to_uppercase(), &kind[1..]);
+    }
+    Some((label, attr("summary").filter(|s| !s.is_empty())))
+}
+
 fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
@@ -138,6 +160,18 @@ fn new_chat_settings(draft: ChatSettings) -> ChatSettings {
 pub struct ChatPane {
     vault: PathBuf,
     hub: Entity<ChatHub>,
+    /// Shown inside another applet (Learn's tutor popup): New chat asks the
+    /// applet for one ([`ChatEvent::NewChat`]); the agents' chats it opens
+    /// stay in it.
+    embedded: bool,
+    /// The chats its list shows, when an embedding applet narrows it (a
+    /// lesson's chats); `None` lists the space's.
+    scope: Option<Vec<String>>,
+    /// The composer's placeholder, when an embedding applet gives its own.
+    placeholder: Option<SharedString>,
+    /// What an embedding applet adds to each message's `<workspace_state>`
+    /// (Learn: the lesson, its stage, what the learner is looking at).
+    app_context: Option<Rc<dyn Fn(&App) -> Option<String>>>,
     pub focus_handle: FocusHandle,
     thread: Option<String>,
     /// Settings for the chat the next message starts.
@@ -210,7 +244,13 @@ impl Focusable for ChatPane {
 
 impl ChatPane {
     pub fn new(vault: PathBuf, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
-        let hub = super::hub(&vault, cx)?;
+        Self::new_in(vault, super::Space::Chat, false, state, window, cx)
+    }
+
+    /// A pane on a space's chats; `embedded` for one inside another applet
+    /// (its `threadId` in `state`).
+    pub fn new_in(vault: PathBuf, space: super::Space, embedded: bool, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
+        let hub = super::hub_in(&vault, space, cx)?;
         // Its chat stays in memory while it shows it (`unload`).
         let view = cx.entity().downgrade();
         hub.update(cx, |hub, _| hub.add_view(view));
@@ -267,6 +307,10 @@ impl ChatPane {
         let mut pane = ChatPane {
             vault,
             hub,
+            embedded,
+            scope: None,
+            placeholder: None,
+            app_context: None,
             focus_handle: cx.focus_handle(),
             thread: None,
             draft: new_chat_settings(ChatSettings::default()),
@@ -315,6 +359,18 @@ impl ChatPane {
             None => pane.load_draft(cx),
         }
         Some(pane)
+    }
+
+    /// The composer's placeholder (an embedding applet's own wording).
+    pub fn set_placeholder(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = Some(text.into());
+        cx.notify();
+    }
+
+    /// Text an embedding applet adds to each message's `<workspace_state>`,
+    /// read as the message is sent (whether or not the pane shares what's open).
+    pub fn set_app_context(&mut self, context: impl Fn(&App) -> Option<String> + 'static) {
+        self.app_context = Some(Rc::new(context));
     }
 
     pub fn thread_id(&self) -> Option<&str> {
@@ -666,10 +722,27 @@ impl ChatPane {
     }
 
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // An embedded pane's applet makes its chats (a lesson's, with its tutor).
+        if self.embedded {
+            cx.emit(ChatEvent::NewChat);
+            return;
+        }
         self.open_thread(None, cx);
         window.focus(&self.composer.focus_handle(cx), cx);
         // The composer may have had focus already, so no focus event starts Claude.
         self.prestart(cx);
+    }
+
+    /// The pane's width as its host lays it out, given before it's drawn (a
+    /// popup that grows or shrinks), so the rows' text is laid out at the new
+    /// width in the same frame instead of one frame after (the pane measures
+    /// itself as it paints, which is a frame late).
+    pub fn set_width_hint(&mut self, width: f32, cx: &mut Context<Self>) {
+        if width > 0. && (self.width.get() - width).abs() > 0.5 {
+            self.width.set(width);
+            self.list.remeasure();
+            cx.notify();
+        }
     }
 
     /// The chat's own width, beside a docked list.
@@ -812,6 +885,30 @@ impl ChatPane {
         let body = match row {
             Row::User(id) => {
                 let Some(message) = self.record(cx).and_then(|r| r.messages.iter().find(|m| m.id == id)).cloned() else { return div().into_any_element() };
+                // A message an applet sent (Learn's events): a one-line notice, its full text in a tooltip.
+                if let Some((label, summary)) = app_event(&message.text) {
+                    let full = message.text.clone();
+                    return div()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .py(px(6.))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("chat-app-event-{}", message.id)))
+                                .max_w(px(column))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(12.))
+                                .text_color(pal.muted_foreground)
+                                .child(::ui::Icon::new("graduation-cap").size_px(px(13.)).color(pal.muted_foreground))
+                                .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(label))
+                                .when_some(summary, |d, s| d.child(div().min_w_0().truncate().child(format!("· {s}"))))
+                                .tooltip(move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)),
+                        )
+                        .into_any_element();
+                }
                 let doc = self.doc(&message);
                 let max = (column * 0.85).min(560.) - 28.;
                 let group = SharedString::from(format!("chat-row-{}", message.id));
@@ -903,7 +1000,7 @@ impl ChatPane {
             .child(button("chat-list", "panel-left", list_tip).selected(self.chat_list_shown()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_chat_list(cx))))
             .child(div().flex_1().min_w_0().pl(px(4.)).text_style(::ui::Type::BodyStrong).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
             .when_some(note, |d, note| d.child(button("chat-note", "file-text", "Open the conversation note").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenNote(note.path.clone()))))))
-            .child(button("chat-details-toggle", "panel-right", "Agents and related chats").selected(self.details_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_details(cx))))
+            .child(button("chat-details-toggle", "bot", "Agents and related chats").selected(self.details_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_details(cx))))
             .child(::ui::Button::new("chat-new").icon("message-square-plus").ghost().small().tooltip_with(::ui::Tip::new("New chat").shortcut(keys::NEW_CHAT)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
     }
 
@@ -1127,7 +1224,7 @@ impl ChatPane {
                 .text_ellipsis()
                 .text_size(px(14.))
                 .text_color(pal.document_muted)
-                .child(self.question_placeholder(cx).unwrap_or("Ask about your notes (@ to attach one)"))
+                .child(self.question_placeholder(cx).map(SharedString::from).or_else(|| self.placeholder.clone()).unwrap_or_else(|| "Ask about your notes (@ to attach one)".into()))
         });
         div()
             .relative()
@@ -1219,6 +1316,9 @@ impl ChatPane {
                 .child(::ui::measure(self.timeline_bounds.clone()))
                 .child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx))).size_full())
                 .child(self.find_reveal_canvas())
+                // The minimap, in the timeline's left gutter: laid out with the timeline, so it
+                // moves in the same frame when the pane or the chat list changes size.
+                .child(div().absolute().left_0().top_0().bottom_0().child(self.minimap.clone()))
                 .into_any_element()
         } else if loading {
             div().flex_1().into_any_element()
@@ -1241,6 +1341,7 @@ impl ChatPane {
         let mut banners: Vec<::ui::Banner> = Vec::new();
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
+        banners.extend(self.render_closed_banner(pal, cx));
         banners.extend(self.render_cite_banner(pal, cx));
         // Background work and the queue are at the timeline's end (`status`).
         banners.extend(self.render_rewind_card(pal, cx));
@@ -1376,18 +1477,17 @@ impl ChatPane {
             root = root.child(self.render_chat_list(pal, window, cx));
         }
         root = root.child(main);
-        // The minimap, over the timeline's left gutter (drawn after the list, above it).
-        let timeline = self.timeline_bounds.get();
-        let pane_bounds = self.bounds.get();
-        if record.as_ref().is_some_and(|r| !r.messages.is_empty()) && timeline.size.height > px(0.) {
-            let column = (self.content_width() - 40.).min(680.).max(120.);
-            let gutter = (f32::from(timeline.size.width) - column) / 2.;
-            let height = f32::from(timeline.size.height);
-            self.minimap.update(cx, |map, _| {
-                map.height = height;
-                map.persistent = gutter >= minimap::PERSISTENT_GUTTER;
-            });
-            root = root.child(div().absolute().left(timeline.left() - pane_bounds.left()).top(timeline.top() - pane_bounds.top()).child(self.minimap.clone()));
+        // The minimap shows without hovering when the timeline's gutter has room.
+        {
+            let width = self.content_width();
+            let column = (width - 40.).min(680.).max(120.);
+            let persistent = (width - column) / 2. >= minimap::PERSISTENT_GUTTER;
+            if self.minimap.read(cx).persistent != persistent {
+                self.minimap.update(cx, |map, cx| {
+                    map.persistent = persistent;
+                    cx.notify();
+                });
+            }
         }
         root = root.children(self.render_quote_button(cx));
         // A message to go to, once its chat's rows exist (`reveal`).

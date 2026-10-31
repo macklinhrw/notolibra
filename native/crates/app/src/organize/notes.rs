@@ -1,6 +1,6 @@
 //! The applets' notes as `organize::actions::Notes`: an open note's draft
 //! when a pane shows it (so the edit is one more change to the draft, and
-//! autosave, conflicts and open editors behave as for typing, as Electron's
+//! autosave, merging disk changes and open editors behave as for typing, as Electron's
 //! `setContent` does), else the file, written whole through a temporary file.
 //! New notes (`createConfigured`'s `tasks`, `tasks-log` and `pomodoro`
 //! kinds) start with the new-note properties and no template.
@@ -73,11 +73,7 @@ fn invalid_title(title: &str) -> bool {
 impl Notes for AppNotes<'_> {
     fn read(&mut self, path: &str) -> Result<Option<String>, String> {
         if let Some(pane) = panes(self.cx, path).into_iter().next() {
-            let (text, conflict) = pane.read(self.cx).organize_draft(self.cx);
-            if conflict {
-                return Err(format!("{} changed on disk. Reload it before changing its tasks.", project_name(path)));
-            }
-            return Ok(Some(text));
+            return Ok(Some(pane.read(self.cx).organize_draft(self.cx)));
         }
         match std::fs::read_to_string(self.vault.join(path)) {
             Ok(text) => Ok(Some(text)),

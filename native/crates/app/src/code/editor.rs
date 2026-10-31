@@ -190,6 +190,10 @@ pub struct CodeEditor {
     pub(super) snippet: Option<super::popups::SnippetSession>,
     pub(super) find: super::find::FindState,
     brackets: (u64, usize, Option<(usize, usize)>),
+    /// A plain editor ([`CodeEditor::plain`]): no colours, problems,
+    /// completion, hover or other language features, whatever its document
+    /// runs for the Code panes sharing it.
+    pub(super) plain: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -258,6 +262,7 @@ impl CodeEditor {
             snippet: None,
             find: Default::default(),
             brackets: (u64::MAX, 0, None),
+            plain: false,
             _subscriptions: subscriptions,
         };
         // `on_focus_out` needs the editor's own handle.
@@ -269,6 +274,20 @@ impl CodeEditor {
             cx.notify();
         }));
         this
+    }
+
+    /// A plain text editor on `document` (a Learn code question's): the
+    /// Code applet's editing, in monospace with line numbers, but no syntax
+    /// colours, problems, completion, hover or other language features.
+    /// Its document can be shared with Code panes, which show them.
+    pub fn plain(document: Entity<CodeDocument>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self::new(document, window, cx);
+        editor.plain = true;
+        editor
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.plain
     }
 
     pub fn document(&self) -> &Entity<CodeDocument> {
@@ -358,8 +377,12 @@ impl CodeEditor {
             return;
         }
         let mut patches = Vec::new();
+        let mut edits = Vec::new();
         applied.changes.iter_changes(
-            |_, from_a, to_a, from_b, _, text| patches.push(Patch { start: from_b, end: from_b + (to_a - from_a), text: text.to_owned() }),
+            |_, from_a, to_a, from_b, _, text| {
+                patches.push(Patch { start: from_b, end: from_b + (to_a - from_a), text: text.to_owned() });
+                edits.push(text_crdt::Edit { start: from_a, end: to_a, text: text.to_owned() });
+            },
             false,
         );
         if let Some(session) = self.snippet.as_mut() {
@@ -367,7 +390,8 @@ impl CodeEditor {
         }
         self.find.text_changed();
         let id = cx.entity_id();
-        self.document.update(cx, |document, cx| document.apply(patches, Some(id), cx));
+        let step = crate::text_files::StepEdit { edits, step: applied.history_step.clone() };
+        self.document.update(cx, |document, cx| document.apply(patches, step, Some(id), cx));
         self.after_selection(true, cx);
         cx.emit(EditorEvent::Used);
     }
@@ -585,6 +609,9 @@ impl CodeEditor {
 
     /// The server's trigger characters for this document.
     fn triggers(&self, cx: &App) -> (Vec<String>, Vec<String>) {
+        if self.plain {
+            return Default::default();
+        }
         let document = self.document.read(cx);
         document.languages().map(|l| l.triggers(&document.path)).unwrap_or_default()
     }
@@ -784,6 +811,9 @@ impl CodeEditor {
     // Language features.
 
     pub(super) fn go_to_definition(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.plain {
+            return;
+        }
         let (languages, path, vault, version) = {
             let document = self.document.read(cx);
             (document.languages().cloned(), document.path.clone(), document.vault.clone(), document.version())
@@ -808,6 +838,9 @@ impl CodeEditor {
     /// Formats the whole document with the language server; the changed
     /// lines are edited, as one undo step.
     fn format(&mut self, cx: &mut Context<Self>) {
+        if self.plain {
+            return;
+        }
         let (languages, path, indent) = {
             let document = self.document.read(cx);
             (document.languages().cloned(), document.path.clone(), document.indent)
@@ -1217,6 +1250,9 @@ impl CodeEditor {
 
     /// The server's state, for completion's choice between server and words.
     pub(super) fn server_status(&self, cx: &App) -> Status {
+        if self.plain {
+            return Status::None;
+        }
         self.document.read(cx).server.status
     }
 
@@ -1226,6 +1262,9 @@ impl CodeEditor {
     }
 
     pub(super) fn completion_request(&self, offset: usize, trigger: Trigger, cx: &App) -> Option<impl std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>> + 'static + use<>> {
+        if self.plain {
+            return None;
+        }
         let document = self.document.read(cx);
         Some(document.languages()?.completion(&document.path, offset, trigger))
     }

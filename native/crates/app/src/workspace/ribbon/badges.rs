@@ -9,6 +9,9 @@
 //! - [`BellBadge`] (`NotificationBell`, `.notification-badge`): unread
 //!   arrivals on `--danger`, `9+` past nine; it redraws when the count
 //!   changes and wakes when the next item is due.
+//! - [`AudioBadge`]: how many sources are playing (`crate::audio`), on
+//!   `--accent`, `9+` past nine. Sources don't announce themselves, so it
+//!   counts once a second and redraws only when the number changes.
 
 use crate::organize::clock;
 use crate::organize::service::{Organize, pomodoro_settings};
@@ -198,5 +201,55 @@ impl Render for BellBadge {
             return div().into_any_element();
         }
         corner(ui::Badge::count(if self.unread > 9 { "9+".to_owned() } else { self.unread.to_string() })).into_any_element()
+    }
+}
+
+/// Sources playing now (muted ones too: they still play).
+fn playing(cx: &mut App) -> usize {
+    crate::audio::sources(cx).iter().filter(|s| s.playing).count()
+}
+
+pub struct AudioBadge {
+    pub playing: usize,
+    _poll: Task<()>,
+}
+
+impl AudioBadge {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let poll = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                let alive = this.update(cx, |this, cx| {
+                    let count = playing(cx);
+                    if count != this.playing {
+                        log::debug!("ribbon: audio badge {count}");
+                        this.playing = count;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
+        AudioBadge { playing: playing(cx), _poll: poll }
+    }
+
+    /// Counts again at once (after the panel paused or resumed something).
+    pub fn recount(&mut self, cx: &mut Context<Self>) {
+        let count = playing(cx);
+        if count != self.playing {
+            self.playing = count;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for AudioBadge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.playing == 0 {
+            return div().into_any_element();
+        }
+        corner(ui::Badge::count(if self.playing > 9 { "9+".to_owned() } else { self.playing.to_string() }).tone(ui::Tone::Accent)).into_any_element()
     }
 }

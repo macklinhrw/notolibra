@@ -1259,6 +1259,17 @@ impl NoteEditor {
         self.changed(cx);
     }
 
+    /// Records each change's exact edits for [`Self::take_text_edits`] (a
+    /// note pane's text CRDT).
+    pub fn record_text_edits(&mut self) {
+        self.model.record_text_edits();
+    }
+
+    /// The edits since the last call (`crate::text_files`).
+    pub fn take_text_edits(&mut self) -> super::model::TextEdits {
+        self.model.take_text_edits()
+    }
+
     pub fn apply_external(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.model.apply_external(text) {
             self.marked = None;

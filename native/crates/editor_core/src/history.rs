@@ -9,6 +9,13 @@
 //! - undo restores the selection from before the event, redo the one after;
 //! - transactions with `add_to_history(false)` are mapped over, not stored;
 //! - selection-only transactions are remembered for `undo_selection`.
+//!
+//! Each recorded change gets a number, unique in the process, and an event
+//! keeps the numbers of the changes it holds. An applied transaction says
+//! where it stands ([`HistoryStep`]): recorded under its number, or undoing
+//! or redoing the numbers of the event it popped. A text CRDT holding the
+//! document uses them to undo by flipping the ops those changes made
+//! (docs/note-merging.md, Native app → Undo and naming), as Tessera does.
 
 use crate::change::{ChangeDesc, ChangeSet};
 use crate::selection::EditorSelection;
@@ -41,9 +48,32 @@ pub(crate) enum Side {
 /// The `fromHistory` annotation on undo and redo transactions.
 #[derive(Clone, Debug)]
 pub(crate) struct FromHistory {
-    side: Side,
+    pub(crate) side: Side,
     rest: Vec<HistEvent>,
     selection: EditorSelection,
+    /// The popped event's change numbers.
+    pub(crate) steps: Vec<u64>,
+}
+
+/// Where an applied transaction stands in the undo history.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum HistoryStep {
+    /// Not a recorded change (a selection, or kept out of the history).
+    #[default]
+    None,
+    /// A change the history recorded, under this number.
+    Recorded(u64),
+    /// An undo of the changes with these numbers.
+    Undo(Vec<u64>),
+    /// A redo of the changes with these numbers.
+    Redo(Vec<u64>),
+}
+
+/// The next change number (unique in the process, never 0).
+pub(crate) fn next_serial() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// `HistEvent`: changes (inverted) and effects undone together. An event
@@ -56,6 +86,8 @@ pub(crate) struct HistEvent {
     mapped: Option<ChangeDesc>,
     start_selection: Option<EditorSelection>,
     selections_after: Vec<EditorSelection>,
+    /// The numbers of the changes this event holds ([`HistoryStep`]).
+    steps: Vec<u64>,
 }
 
 impl HistEvent {
@@ -75,12 +107,18 @@ impl HistEvent {
         if effects.is_empty() && tr.changes.is_empty() {
             return None;
         }
+        let steps = match &tr.from_history {
+            Some(from) => from.steps.clone(),
+            None if tr.serial != 0 => vec![tr.serial],
+            None => vec![],
+        };
         Some(HistEvent {
             changes: Some(tr.changes.invert(state.doc())),
             effects,
             mapped: None,
             start_selection: Some(selection.unwrap_or_else(|| state.selection().clone())),
             selections_after: vec![],
+            steps,
         })
     }
 
@@ -91,6 +129,7 @@ impl HistEvent {
             mapped: None,
             start_selection: None,
             selections_after: selections,
+            steps: vec![],
         }
     }
 }
@@ -227,6 +266,7 @@ fn map_event(
         mapped: Some(full_mapping),
         start_selection: event.start_selection.as_ref().map(|s| s.map(&before, -1)),
         selections_after: selections,
+        steps: event.steps.clone(),
     }
 }
 
@@ -292,6 +332,7 @@ impl History {
                 mapped: last.mapped.clone(),
                 start_selection: last.start_selection.clone(),
                 selections_after: vec![],
+                steps: last.steps.iter().chain(&event.steps).copied().collect(),
             };
             done = update_branch(&done, done.len() - 1, config.min_depth, merged);
         } else {
@@ -421,6 +462,7 @@ impl History {
                 side,
                 rest: pop_selection(branch),
                 selection,
+                steps: vec![],
             }));
             return Some(
                 tr.user_event(if side == Side::Done {
@@ -442,6 +484,7 @@ impl History {
             side,
             rest,
             selection,
+            steps: event.steps.clone(),
         }));
         Some(
             tr.unfiltered()

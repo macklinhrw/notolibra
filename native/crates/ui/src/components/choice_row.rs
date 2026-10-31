@@ -21,6 +21,8 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub struct ChoiceRow {
     id: ElementId,
     label: SharedString,
+    /// Drawn in the label's place (rich text: a quiz option's Markdown).
+    content: Option<AnyElement>,
     description: Option<SharedString>,
     shortcut: Option<usize>,
     selected: bool,
@@ -30,7 +32,14 @@ pub struct ChoiceRow {
 
 impl ChoiceRow {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> ChoiceRow {
-        ChoiceRow { id: id.into(), label: label.into(), description: None, shortcut: None, selected: false, disabled: false, on_click: None }
+        ChoiceRow { id: id.into(), label: label.into(), content: None, description: None, shortcut: None, selected: false, disabled: false, on_click: None }
+    }
+
+    /// Drawn in the label's place, as the label's size and weight (the
+    /// label is still its accessible name).
+    pub fn content(mut self, content: impl IntoElement) -> ChoiceRow {
+        self.content = Some(content.into_any_element());
+        self
     }
 
     /// Shown under the label, unless it only repeats it.
@@ -104,7 +113,10 @@ impl RenderOnce for ChoiceRow {
                     .gap(px(2.))
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).child(self.label))
+                    .child(match self.content {
+                        Some(content) => div().text_style(Type::Body).child(content),
+                        None => div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).child(self.label),
+                    })
                     .when_some(self.description, |d, description| d.child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(description))),
             )
             .child(div().flex_none().flex().items_center().child(end))

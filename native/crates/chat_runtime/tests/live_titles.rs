@@ -22,7 +22,7 @@ fn installed_clis_write_a_title() {
             ProviderId::Codex => chat_runtime::process::resolve_codex(),
         }
         .expect("the CLI is installed");
-        let request = TitleRequest { provider, prompt: instructions::title_prompt(message, 0, None), images: Vec::new(), timeout_ms: FIRST_TITLE_TIMEOUT_MS };
+        let request = TitleRequest { provider, model: None, effort: None, prompt: instructions::title_prompt(message, 0, None), images: Vec::new(), timeout_ms: FIRST_TITLE_TIMEOUT_MS };
         let started = Instant::now();
         let result = chat_runtime::titles::generate(&launch, &request);
         let ms = started.elapsed().as_millis();

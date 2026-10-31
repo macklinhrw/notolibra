@@ -173,3 +173,25 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings) 
     }
     Err("Could not find a free name for this chat’s note.".into())
 }
+
+#[cfg(test)]
+mod instruction_tests {
+    use super::NoteSettings;
+    use note_model::settings::{SettingValue, set_property};
+
+    /// Settings → Text generation's text areas write several lines; they read back whole.
+    #[test]
+    fn multi_line_instructions_round_trip_through_the_settings_file() {
+        let vault = std::env::temp_dir().join(format!("chat-store-instructions-{}", std::process::id()));
+        std::fs::create_dir_all(vault.join(".second-brain")).unwrap();
+        let rules = "Use sentence case.\nName the place: \"Kyoto\", #travel.";
+        let text = set_property("---\nchatGeneratedTitles: true\n---\n", "chatTitleInstructions", &SettingValue::Text(rules.into())).unwrap();
+        std::fs::write(vault.join(".second-brain/settings.md"), &text).unwrap();
+        assert_eq!(NoteSettings::read(&vault).title_instructions.as_deref(), Some(rules), "{text}");
+        let text = set_property(&text, "chatTitleInstructions", &SettingValue::Text(String::new())).unwrap();
+        std::fs::write(vault.join(".second-brain/settings.md"), &text).unwrap();
+        assert_eq!(NoteSettings::read(&vault).title_instructions, None);
+        assert!(NoteSettings::read(&vault).titles());
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+}

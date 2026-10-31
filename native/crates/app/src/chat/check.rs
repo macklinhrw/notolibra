@@ -156,7 +156,7 @@ fn rich_thread(vault: &str) -> ThreadRecord {
     }
 }
 
-fn fake_codex() -> Option<PathBuf> {
+pub(crate) fn fake_codex() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOTOLIBRA_CODEX_PATH") {
         return Some(PathBuf::from(path));
     }
@@ -165,7 +165,7 @@ fn fake_codex() -> Option<PathBuf> {
     beside.is_file().then_some(beside)
 }
 
-fn fake_claude() -> Option<PathBuf> {
+pub(crate) fn fake_claude() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOTOLIBRA_CLAUDE_PATH") {
         return Some(PathBuf::from(path));
     }

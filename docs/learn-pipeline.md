@@ -1,0 +1,309 @@
+# Learn: the lesson pipeline and its agents
+
+Status: **phases 1 and 2 built, October 29–30, 2026; phase 3 (the teaching loop's events, decisions with Undo, review recommendations, evidence from conversation) next** (milestone 2 of [Learn applet](learn.md)). It covers making a lesson with agents, and the loop that keeps teaching once the lesson exists.
+
+## What Macklin asked for
+
+October 29, 2026:
+
+- **Built on the chat applet:** "the chat applet backbone is what drives the LLM, and also gives us convenience of how to display things like subagents, we should re-use parts/the same interface."
+- **Its own storage:** "idea is driven by same engine: don't share same storage (lesson chats/logs -> won't appear in chat applet)."
+- **Content from the html-explainer skill:** "as closely, almost verbatim use my html explainer skill as the basis, but we want to expand it and split it up". The skill is `~/.claude/skills/html-explainer/SKILL.md`.
+- **Agent roles:**
+  - "we will be driven by subagents, the main agent is now just the orchestrator";
+  - "The researcher becomes a subagent, and we have a separate prompt for it to look at, the content creation, etc.: each step from the flow described in the note."
+- **Open questions he raised:**
+  - "what is the timing after all the initial steps, to creating a new quiz";
+  - "how feedback influences the model choosing whether to continue as planned or create new atoms";
+  - "tools to recommend review of previous atoms, etc: all the details from the note".
+
+Macklin's answers to the four design questions, the same day:
+
+1. **Changes to the plan are automatic.** The tutor applies every change itself. Each change is logged with its reason and can be undone.
+2. **The tutor chat is a popup above the bottom bar,** like the Progress panel, and closed by default.
+3. **Quizzes are written ahead of time,** "based on a research pool of questions or we directly use human-created questions, kind of like the pathfinder paper, and we can expand that pool as needed (tiny link to source attribution/note for each question; not distracting)". The paper is PathBuilder (below).
+4. **One model per lesson,** chosen on the New lesson page. The tutor and every subagent use it.
+
+The vault note (`00-09 Meta/01 Inbox/202610280224 - building an adaptive teaching system.md`) gives the flow:
+
+1. disambiguate the goal;
+2. research sources;
+3. map content areas;
+4. map them to Bloom levels;
+5. write the learning objectives and their sequence graph;
+6. create the atoms;
+7. **HALT** for a diagnostic;
+8. rebuild the graph from its results;
+9. make explainers one at a time as the learner reaches each skill;
+10. after each explainer, a quiz; then the loop until mastery.
+
+## Research it rests on
+
+The papers are in Macklin's vault, under `20-29 Projects/22 Research/22.01 Artificial Intelligence/sources/`. Page numbers are the transcripts' `# PDF page` markers.
+
+- **PathBuilder** (Arana et al., ACL 2026 demo; "the Pathfinder paper" in the note). It builds diagnostic and post-tests from an expert-validated bank: 17,758 items drawn from "high-stakes examinations and institutional test banks" (p3, p5).
+  - **Tags:** every item is tagged (microtopic, Bloom level, difficulty).
+  - **Generated variants:** LLM variants of a seed question "must preserve: Topic t, Target Bloom's level b, and Difficulty level d". In the paper's words the LLM is "a structured transformer of expert knowledge, rather than as an unconstrained content creator" (p3).
+  - **Judge loop:** generated lessons pass an LLM-as-a-Judge scoring correctness and grounding. Content that fails is repaired from the judge's feedback before any student sees it (p4).
+  - **Progression:** a learner moves to the next Bloom level by passing the post-test (p3).
+- **TeachCraft** ("From Knowing to Teaching", ACL 2026). It splits lesson making into Explorer (intent tagging), Planner (objectives ordered by Bloom level) and Generator. Removing the schema or the planning hurt most (losing 95% and 92% of comparisons), so "how content is organized and unified matters more than what content is selected" (p7).
+  - **Six intents:** Content, Prerequisite, Supplementary, Application, Assessment and Style (Table 6, p16). The html-explainer skill uses the same six. **Assessment ranges ("exams, problem sets, quiz banks") are where the question pool comes from.** Prerequisite ranges are "referenced, not re-taught".
+  - **Coherence rules:** every quiz question refers to the explainer section and objective it tests, and later quizzes "should not be easier than earlier ones targeting the same cognitive level" (p5, p16).
+  - **Not adaptive:** it lists feedback-driven adaptation as future work (p8).
+- **ScaffoldLM** (planning-guided tutoring with assessment-driven memory, ACL 2026).
+  - **Turn loop:** each turn runs Assess, then Act, then Track, then Record. The learner's response is classified into a fixed set of states, and each state has a fixed move (Table 1, p5).
+  - **Diagnosis:** it works because the tutor "explicitly compares the learner's response against the planned target" (p7). An unverified plan's answers dropped accuracy from 0.96 to 0.35 (p16).
+  - **Verifier checklist:** final answer, step alignment, coverage and granularity, and no early giveaway (p20).
+  - **Prompting alone isn't enough:** it "cannot constrain strong models" not to give answers away (p7).
+- **PATS** (EACL 2026 Findings). It plans, then responds.
+  - **Plan:** a strategy chosen from a described menu, with a plan of at most 50 words and an expected size (p5, p20–22).
+  - **Collapse warning:** LLMs collapse onto one default move ("consistently chose only Scaffolding", p7), so the moves made are worth logging and watching.
+
+## Architecture
+
+### Same engine, separate store
+
+Learn runs agents with the chat applet's engine: `ChatService`, `ChatEngine`, the Codex and Claude Code drivers, the session actors, approvals, questions, subagents and the work log. The differences:
+
+- **A second hub, the Learn hub.** `crate::chat` keeps hubs per vault *and space*: Chat (as now) or Learn.
+  - **Store:** the Learn hub opens its `ChatService` on `<support>/learn` instead of `<support>`, so its chats live in `<support>/learn/chats/<vault hash>/`.
+  - **Not in the Chat applet:** its chats never appear in the Chat applet's list or search, and none of the Chat applet's chats appear in Learn.
+  - **Not run there:** the Electron import and the chat search index don't run in it.
+- **The vault keeps what lasts.** Chats are working logs. Everything a lesson keeps (sources, the content map, the curriculum, the question pool, atoms, explainers, tests and decisions) is Markdown in its folder, so the lesson survives without its chats.
+- **One tutor chat per lesson.** The lesson note records it (`tutor: <chat id>`).
+  - **Started:** with the lesson, at the lesson's model and permissions.
+  - **Subagents:** every subagent is a chat the tutor started (`delegatedFrom`). The tutor's details card, its agent rows and the line of running work show them exactly as in Chat, and a click opens an agent's chat read-only.
+
+- **Closing the app mid-work** (October 30, 2026; Macklin: "when the app is closed while a tutor thread is still doing active work, when the app is restarted it should 1) be resume-able from where it left off easily and 2) auto-resume by itself").
+  - **On quit:** sessions end, but a chat's stored status still says it was working.
+  - **On the next start:** a workspace opening reads the Learn store off the UI thread (`learn::agents::wake_closed`). If any chat was working, the Learn hub starts with no Learn pane open.
+  - **The hub:** it sends each such chat, tutor or agent, a `resumed` app event once it loads (`resume_closed`), in the same provider session (`--resume`). The event says to check what was already done before redoing anything.
+  - **Agents:** an agent's resume reaches the engine before its tutor hears it stopped, so the tutor isn't woken for it.
+  - **By hand:** any chat cut off this way, in Learn or the Chat applet, shows a "Cut off when Notolibra closed" banner on its composer with **Continue** (`chat/pane/closed.rs`; `ThreadRecord::closed_mid_reply`).
+  - **The Chat applet's chats:** they don't resume by themselves. Continue sends "Continue where you left off."
+
+### Roles: per-chat instructions
+
+- **A role per chat:** a chat can carry a role (`ThreadMeta::role`, serialised `role`).
+- **Its instructions:** when a session starts, a chat with a role gets Learn's own standing instructions (`chat_model::instructions::learn_instructions`: it works in Learn for a learner, the context blocks, untrusted content, and how links open in Learn), then the role's (`EngineConfig::roles`, filled by the app from `learn::prompts`). Until October 30, 2026 they got the Chat applet's standing instructions (Macklin: the tutor "is using the sort of default prompting that the other regular chat agent is using"), which told them to link every vault file by path as a general assistant would.
+- **Prompt updates reach old chats:** a role is named, not copied into the chat, so an improved prompt applies to an existing lesson's next session.
+- **Prompt files:** the prompts are Markdown files in `native/crates/learn/prompts/`, compiled in.
+
+| Role | Does | From the html-explainer skill (near verbatim) |
+| --- | --- | --- |
+| `tutor` | Orchestrates. Talks with the learner, keeps the lesson's stage, starts the agents below, reads their results, and makes every teaching decision with the Learn tools. Writes no content itself. | "Identify the learner goal" and the overall flow. The Steps list becomes the tutor's checklist. |
+| `researcher` | Builds the source pool, researches each source in depth, rates and filters, picks the top candidates per content area, and lists what the learner must download (paid books). Writes `Research/Sources.md`. | "Create a pool by searching the web for sources" and "Research in depth and filter sources", verbatim. |
+| `librarian` | Downloads and converts the chosen sources (PDFs through the `transcribe` skill's PaddleOCR-VL, videos through Granite STT or published transcripts), refers to them by hash, and records where each lives. | The first half of "Organize content and build curriculum", verbatim. |
+| `curriculum` | Reads the sources and writes content ranges with the six-intent taxonomy, then the learning objectives with their Bloom levels, the sequence and its plan paragraphs. Splits objectives into skill atoms and memory atoms. Writes `Research/Content map.md` and `Research/Curriculum.md`, then the atoms. | The second half of "Organize content and build curriculum", and the sequence plan from "Content Generation", verbatim. |
+| `question-researcher` | Builds each objective's question pool from the Assessment ranges. It takes human-written questions first (textbook exercises, past exams, problem sets, course quizzes), then adaptations, then original questions. Each question gets its source, Bloom level, difficulty, answer key, reference solution and distractor misconceptions. | New, after PathBuilder §3.2 and the adaptive-teacher skill's "Textbook Questions". |
+| `question-verifier` | Solves every pool question cold and checks the key, the steps, its Bloom level and difficulty, its clarity, and that nothing gives the answer away. Rejects or repairs, with reasons. | New, after ScaffoldLM's verifier (p20) and PathBuilder's judge (§3.4). |
+| `quiz-writer` | Assembles a test atom (diagnostic or quiz) from pool questions the learner hasn't seen. It covers the objective's Bloom level, never makes a quiz easier than the last one at that level, and converts open questions to multiple choice when it must (saying so). | The skill's quiz rules (multiple choice, no tell-tale correct option, explanation with every answer), verbatim, plus the question format. |
+| `explainer` | Writes one skill's HTML explainer, just in time. Ends by pointing to the quiz instead of quizzing inline. Never sees the question pool. Keeps the terminology bank. | "Content Generation" verbatim, with the one change from the note: no inline quizzes. Written in the explainer format, with its components, and checked with `check_explainer` (see below). |
+| `reviewer-correctness` | Subagent A: correctness, consistency and explanation gaps, plus TeachCraft's red flags. | "Subagent A", verbatim. |
+| `reviewer-experience` | Subagent B: pacing, flow, visual grounding and friction. | "Subagent B", verbatim. |
+
+- **Who starts what:** only the tutor starts agents (depth 1). Agents start none (`delegation::MAX_DEPTH` already allows only this).
+- **How many at once:** at most `delegation::MAX_RUNNING` (6) run at once per tutor.
+
+### The explainer format
+
+Explainers are written in the explainer format ([Learn: the explainer format](learn-explainer-format.md)): a strict subset of HTML plus figure programs and a library of components, which a browser draws through `explainer.js` and the app will draw natively.
+- **History:** the first Learn explainers each invented their own look. On October 30, 2026 they moved to the house template of Macklin's own explainers (a stylesheet and figure helpers copied into every page; Macklin: "Explainers look really different from the explainers I had generated using my HTML explainers skill"). The same day, the format replaced the template, so pages could be drawn natively with app parts inside them, and so components (graphs, code steppers, checklists) are built once instead of in every page.
+- **Where it lives:** the spec is `docs/learn-explainer-format.md`; the browser runtime is `native/crates/learn/explainer/explainer.js`, built into the app (`learn::explainer::RUNTIME`) and written into each lesson's `Content` folder whenever it differs (on every scan of the lessons, and beside an explainer in the format when one opens). The explainer's instructions carry a page skeleton (`prompts/template/skeleton.html`) and the spec's sections from "The file" to "Checking", inlined by `scripts/learn/build_prompts.py` (`{{doc:…}}`), which records the spec's SHA-256 in `prompts/PROVENANCE.md`.
+- **Checking:** the explainer runs `check_explainer` after every write and fixes what it lists (`learn::explainer::check`, the file checks of the runtime's own, in Rust); it also writes the runtime beside the file. The figures' own errors show when the page runs: a failing figure says so in place, and anything outside the format is listed at the top of the page.
+- **Components:** the explainer reuses the format's components, and the lesson's own in `Content/components.js`; when none fits, it draws what the figure needs from the format's shapes (any 2D figure can be drawn) and, if other explainers would use it, adds it to `components.js` and names it in its report. Its report also names anything the teaching needed that the format can't do at all (3D, sound, running code).
+- **Wiki links:** explainers link the vault as notes do (`[[Note]]`); in the app's browser a click opens the note, and a quiz link opens Learn on the skill's quiz (`BrowserPaneEvent::Explainer`, from the runtime's console message).
+- **Review:** reviewer B reports anything outside the format, failing figures, drawing machinery rebuilt where a component would do, and stretches of prose with no visual against the skill's one every 2–3 blocks.
+- **Length:** an explainer is as long as its one objective needs.
+- **The existing lesson:** its eight explainers were converted to the format on October 30, 2026, keeping their teaching. Their colours follow one mapping: blue for a local derivative, pink for an upstream gradient, green for a gradient being added to, violet for a reused node, red for a wrong result.
+
+### Tools
+
+Agents keep the app tools they have in Chat (notes, search, readers, web, download), plus a **Learn** category. Tools are offered per space:
+
+- **Learn chats get:** the catalogue minus Chats, plus Learn.
+- **Chat chats get:** the catalogue without Learn.
+
+A tool call carries its space, so its permission check and its chat lookups use that space's hub.
+
+| Tool | Effect | What it does |
+| --- | --- | --- |
+| `lesson_status` | Reads | The lesson's stage, graph, every atom's mastery, due date and state, its tests and scores, the queue, explainers, pool counts per objective, recent decisions and open events. |
+| `set_stage` | Changes | Moves the lesson to a stage, with a one-line summary. Drives the stage strip. |
+| `start_agent` | Changes | Starts a role's agent as a chat of the tutor's, with a task. It runs in the background and its end wakes the tutor (`start_chat`'s rules). Tutor only. |
+| `write_atoms` | Changes | Creates or updates skill and memory atoms in `Atoms/` (title, Bloom level, description or question and answer, explainer, `requires`, place in the sequence), checking first for duplicates (`find_atoms`). |
+| `find_atoms` | Reads | Fuzzy search over every lesson's atoms by title and description, for de-duplication and for linking related atoms (the note's remlang problem). |
+| `add_pool_questions` | Changes | Adds questions to an objective's pool (`Research/Questions/<objective>.md`), validated against the format: each type's required parts ([Learn: question types](learn-questions.md)), and a source for each. |
+| `write_test` | Changes | Writes a test atom from pool question ids. The ids are marked used, and each question keeps its source link. Checks each type's parts again and that no two code questions share a file; `times` sets soft time limits per question. |
+| `check_explainer` | Reads | Checks an explainer against the explainer format and lists every problem; writes the format's runtime beside it. Run after every write of an explainer. |
+| `read_results` | Reads | A test's answers (option, written answer or submitted code) with the learner's thoughts, time per question and time over, a code question's check result and output, each grade and who gave it, the feedback, the reference answer and rubric, each distractor's misconception, and which answers wait for grades; or a skill's history across its tests. |
+| `grade_answers` | Changes | The tutor grades a finished test's free-response and code answers: per question a grade from 0 to 1 and feedback, replacing a grade the learner gave themselves. The last waiting grade scores the test and records each skill's review, once (`learn::grading`). Tutor only. |
+| `record_decision` | Changes | Logs the analysis, the state of each answer and the move, then applies the move's changes, keeping what they replaced so Undo can restore it. |
+| `recommend_review` | Changes | Recommends earlier atoms with a reason. A memory is put into today's review; a skill is flagged "read again" on its card with its explainer section, and a new quiz is queued for it. |
+| `record_evidence` | Changes | Evidence from conversation (the note: "tools that are the ways to express a new failed/successful review (and the confidence level)"). With high confidence it becomes an FSRS review marked as the tutor's in the log; otherwise it is noted and a quiz is queued. |
+
+### Lesson folder
+
+The folders already agreed stay as they are (`Atoms/Skills`, `Atoms/Memory`, `Atoms/Quizzes`, `Content/`). Two are added:
+
+```
+Learning/<Lesson>/
+  <Lesson>.md            ← goal, limits, model, tutor chat, stage
+  Review log.md
+  Decisions.md           ← every tutor decision: analysis → states → move → changes (undoable)
+  Content/               ← learner-facing: explainers, Terminology.md
+  Atoms/Skills, Atoms/Memory, Atoms/Quizzes
+  Research/              ← agent-facing; hidden from the explainer writer
+    Sources.md           ← the source pool, research, ratings, the short list
+    Content map.md       ← content ranges with intents
+    Curriculum.md        ← objectives, Bloom levels, sequence and plan
+    Questions/<objective>.md  ← the question pool
+    Sources/             ← downloaded or transcribed sources (or hash references to them)
+```
+
+- **Why `Research/` is separate from `Content/`:** the question pool must stay unseen by the learner until a question is asked, and unseen by the explainer writer, so explainers can't give its answers away (ScaffoldLM p7).
+
+### The question pool
+
+One note per objective. Each question is a `##` section in the test-atom question format (`learn::question`), plus pool fields:
+
+```markdown
+## Q3
+
+- type: multiple-choice
+- objective: [[Apply the chain rule along a path]]
+- bloom: apply
+- difficulty: 3
+- source: "[[Research/Sources/Calculus (Stewart).md#Exercise 3.4.12]]"
+- provenance: textbook          # textbook, exam, course, adapted, original
+- adapted: "multiple choice from an open exercise; numbers changed"
+- verified: 2026-10-30
+- used: "[[Quiz Apply the chain rule along a path]]"
+
+What is dy/dx for y = sin(3x²)?
+
+- [ ] cos(3x²)                  ← misconception: forgot the inner derivative
+- [x] 6x·cos(3x²)
+- [ ] 6x·sin(3x²)               ← misconception: differentiated sin as sin
+
+### Solution
+1. Outer: d/du sin u = cos u. 2. Inner: d/dx 3x² = 6x. 3. Multiply.
+
+### Explanation
+…
+```
+
+- **Order of preference** (PathBuilder; the adaptive-teacher skill's "Textbook Questions"):
+  1. human-written questions from the chosen sources (Assessment ranges);
+  2. adaptations of them that keep the objective, Bloom level and difficulty, recording what changed;
+  3. original questions, only where no source question serves.
+- **Verification:** every question is verified before use. The verifier solves it cold, then checks the key, the steps, the Bloom level, the difficulty and clarity, and that nothing gives the answer away (ScaffoldLM p20).
+- **Source link in the quiz:** a question in a quiz keeps `source:`, shown as a small source link in the question's corner. It is muted and Caption size, and opens the citation beside Learn.
+- **Topping up:** a pool is topped up when an objective has fewer unused, verified questions than two quizzes need. The tutor starts the question researcher for that objective alone.
+
+### Stages and gates
+
+The lesson note's `stage` drives a strip in the tutor popup's header, the steps of making a lesson. Hovering the header shows a card with every stage, done, under way (with the tutor's one line on it) or to come, and what each is; it scrolls when it is taller than its room (Macklin: the steps "are kind of cut off… I want to be able to see all those steps, maybe scroll if it's needed").
+
+| Stage | Who | Ends when |
+| --- | --- | --- |
+| `goal` | the learner | New lesson: goal, minutes a day, model. The lesson note and tutor chat are made, and the popup opens. |
+| `clarify` | tutor ↔ learner | The tutor can state the goal unambiguously (the skill's first step). This is a conversation in the popup, so the gate is the learner. |
+| `research` | researcher | `Research/Sources.md` has the short list. |
+| `sources` | the learner, if needed | Paid books the learner must supply are in the vault. The popup shows the list, and the stage is skipped when nothing is needed. |
+| `ingest` | librarian | The short list is converted and recorded. |
+| `curriculum` | curriculum | Content map, objectives with Bloom levels, the sequence and atoms are written. |
+| `questions` | question researcher, verifier | Every objective in the first stretch of the sequence has a verified pool. |
+| `diagnostic` | quiz writer, then **HALT** | The diagnostic test atom is written. The learner takes it (the note's user gate). |
+| `rebuild` | tutor (curriculum if large) | The graph is rebuilt from the diagnostic: known atoms get their reviews, Content and Prerequisite are re-tagged (TeachCraft p4), and atoms are added or dropped. |
+| `teaching` | the loop below | The lesson is done when every atom is mastered. |
+
+### The teaching loop
+
+**App events.** The app tells the tutor what happened as app-supplied messages (`<learn_event>`), never by polling. One tutor turn runs at a time; events that arrive during a turn are batched into the next. The events:
+
+- `skill_next`: a skill became the next new atom, or will after the one being learned. Its explainer is made then, so the next one is ready as the learner finishes the current one.
+- `quiz_due`: a skill falls due within 24 hours, or a new skill's explainer is done, and it has no open quiz.
+- `test_finished`: a test was finished. When every answer had a grade, its score and each skill's rating; otherwise which free-response and code answers wait for the tutor's grades (`grade_answers`). Sent by the app as the learner finishes (`app/src/learn/agents.rs`, `test_finished_message`); it replaces the `quiz_taken` this design first named.
+- `pool_low`: an objective's verified, unused pool is below two quizzes.
+- `doubt`: the learner wrote in the popup. This is an ordinary message.
+
+**Timing** (Macklin: "ahead of time"):
+
+- **A skill's first quiz** is written alongside its explainer, from the pool.
+- **A skill's next quiz** is written within the 24 hours before it falls due, while the app is open, and within the lesson's daily limits.
+- **A taken test is never retaken.** The next quiz uses unused pool questions.
+
+**Deciding after a quiz** (ScaffoldLM's Assess → Act, with PATS's menu). The tutor first classifies each answer from the option chosen, the thoughts, the question's reference solution and the distractor's misconception, into one of:
+
+- `sound`: right, with reasoning that matches the solution;
+- `lucky`: right, with thoughts showing a guess or wrong reasoning;
+- `slip`: wrong, but the thoughts show the method;
+- `misconception`: wrong, matching a distractor's misconception;
+- `gap`: wrong, from a missing prerequisite;
+- `confused`: wrong, with no method in the thoughts.
+
+It then picks moves from a fixed menu, each with a ≤50-word plan:
+
+| Move | When (typical) | What changes |
+| --- | --- | --- |
+| `continue` | mostly `sound` | nothing; FSRS already scheduled the skill |
+| `extend_explainer` | `misconception`, `confused` | a new section in the skill's explainer aimed at the diagnosed gap. It must add new material, not restate (ScaffoldLM, Table 5). |
+| `recommend_review` | `gap` in an existing atom | the earlier atom is recommended (above) |
+| `add_atom` | `gap` with no atom for it | a new prerequisite skill or memory atom, inserted before the skill, with its pool, explainer and quiz to follow (the note's "branch out to another LO … then once that LO reaches mastery, we return") |
+| `split_atom` | repeated `confused` on a broad skill | the skill is split into smaller skills |
+| `retire_atom` | evidently known | the atom is marked known (an Easy review), or removed from the plan |
+| `requiz` | `lucky` answers | a new quiz sooner than FSRS would schedule one |
+
+- **Logging:** each decision goes to `Decisions.md` (analysis, then states, then moves, then changes) with Undo.
+- **Undo:** restores what the moves replaced. Its snapshots live in the Learn store, by hash.
+- **Watching the moves:** the Progress panel shows which moves are made, so a tutor collapsing onto one (PATS p7) is visible.
+
+### The popup and the lesson page
+
+- **Tutor popup:**
+  - **What it is:** a Tutor button in the bottom bar opens it above the bar, the size of the Progress panel or larger. It holds the embedded chat pane, bound to the Learn hub and showing the lesson's tutor chat: its timeline, work log, agent rows, details card, approvals and questions, and composer.
+  - **Header:** the stage strip.
+  - **Opening:** it opens by itself on New lesson and when the tutor asks the learner something.
+- **Progress panel:** gains a Decisions tab with Undo.
+- **New lesson page:** gains the model (one per lesson) and the permissions, which default to Auto.
+- **Quiz screen:** each question shows its small source link.
+
+## Phases
+
+**Built (October 30, 2026).** The hidden check (`NOTOLIBRA_LEARN_TEST=1`) passes 73 checks, all on the fake Codex and fake Claude in a scratch chat store:
+- **Learn hub:** a Learn hub per vault with its own store (`<support>/learn/chats/`). Its chats aren't in the Chat applet's store.
+- **Roles:** chats have roles (`ThreadMeta::role`, `Command::SetRole`). The engine adds a role's instructions to the standing ones, and an engine test covers it.
+- **Prompts:** the ten role prompts are built by `scripts/learn/build_prompts.py` from `crates/learn/prompts/src/` and the html-explainer skill, quoted verbatim where marked. The skill's hash is recorded in `prompts/PROVENANCE.md`.
+- **Tools per space:** Learn's chats get the Learn tools and not the Chats tools; the Chat applet's get the reverse. A tool a space isn't offered is refused.
+- **Learn tools:** `lesson_status`, `set_stage`, `start_agent` (tutor only), `write_atoms`, `find_atoms`, `add_pool_questions`, `write_test`, `read_results`, `grade_answers` (tutor only) and `check_explainer`. Each is driven through a real tutor chat in the check.
+- **Question pools:** `learn::pool`, with sources, solutions and misconceptions. A quiz shows a question's small source link, and the review after finishing shows its solution.
+- **New lesson:** it starts its tutor on the lesson's model and records it. The tutor popup above the bar is the Chat applet's own pane, embedded ("Message your tutor"), with the stage strip above it. App events show as one-line notices.
+- **The lesson's chats** (October 30, 2026; Macklin: "you can fork a chat, but there are no separate chats in the tutor… we might want to have separate chats that we can open in the tutor"): under the stage strip, a menu of the lesson's chats (the tutor, then the others by title) and New chat. A fork made in the popup and a New chat are recorded in the lesson note's `chats` beside `tutor`; each is a tutor of the same lesson, with the same tools and agents (`Lesson::owns_chat`), and one that starts without the lesson's history reads `lesson_status` and `Decisions.md` first. An agent's chat opened from one shows in the popup without joining the list.
+- **Links open in Learn** (Macklin: "if there is an atom linked, it should open that atom in the Learn app, not anywhere else"): a link to a lesson, an atom or a test, from a chat, a note or an explainer, opens in Learn (`PaneWorkspace::follow_destination`, by the note's `type`): the lesson's page, the atom selected on it (the popups close so its card shows), or the test to take (its results once taken). The Learn pane it was clicked in is used, else the first. Learn's own Open note still opens the Markdown.
+- **Older lessons:** a lesson without a tutor offers "Start the tutor".
+
+**Not yet:**
+- choosing the lesson's model on the New lesson page (the new-chat model is used and recorded);
+- phase 3.
+
+1. **The Learn space:**
+   - the hub per space, with its own store;
+   - roles and per-chat instructions;
+   - tool calls carrying their space, and tools offered per space;
+   - the embedded chat pane in the tutor popup;
+   - New lesson starting the tutor with its role.
+2. **Prompts and tools:**
+   - the ten role prompts from the skill;
+   - the Learn tools;
+   - the stage strip;
+   - the question pool and its format, with source links in quizzes.
+3. **The loop:**
+   - app events and batching;
+   - prefetching explainers and quizzes;
+   - topping up pools;
+   - decisions with Undo;
+   - review recommendations;
+   - evidence from conversation.
+
+Each phase ends with the hidden check (`NOTOLIBRA_LEARN_TEST`) driving the fake Codex and fake Claude, so no real model is called in checks.

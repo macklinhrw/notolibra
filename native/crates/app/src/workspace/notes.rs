@@ -255,6 +255,17 @@ impl PaneWorkspace {
                 None
             }
             Destination::File { path, .. } => self.open_note_at(&path, from, options, None, false, window, cx),
+            // A lesson, an atom or a test opens in Learn, as Learn shows it.
+            Destination::Note { path, .. } if path.starts_with(&format!("{}/", learn::FOLDER)) && std::fs::read_to_string(self.vault.join(&path)).is_ok_and(|text| learn::is_learn_note(&text)) => {
+                // The Learn pane the link was clicked in (the tutor's chat), else the first.
+                let id = match from.filter(|f| self.learn_view(f).is_some()) {
+                    Some(own) => own.to_owned(),
+                    None => self.open_tool("learn", serde_json::Map::new(), from, window, cx)?,
+                };
+                let view = self.learn_view(&id)?;
+                view.update(cx, |learn, cx| learn.open_learn_note(&path, window, cx));
+                Some(id)
+            }
             Destination::Note { path, fragment } | Destination::Pdf { path, fragment } | Destination::Epub { path, fragment } | Destination::Code { path, fragment } => {
                 let target = Some(fragment).filter(|f| !f.is_empty()).map(NoteTarget::Fragment);
                 self.open_note_at(&self.vault.join(path), from, options, target, false, window, cx)
@@ -445,7 +456,7 @@ impl PaneWorkspace {
     }
 
     /// A view's draft changed: the note's other views take it at once, as
-    /// remote changes, with its save and conflict state. Only a view whose
+    /// remote changes, with its save state. Only a view whose
     /// draft differs from the one last shared sends it, so a view notified
     /// for another reason never pushes a stale draft.
     pub(super) fn sync_drafts(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -513,6 +524,8 @@ fn clone_content(content: &PaneContent) -> PaneContent {
         PaneContent::Feeds(view) => PaneContent::Feeds(view.clone()),
         PaneContent::Chat(view) => PaneContent::Chat(view.clone()),
         PaneContent::Piano(view) => PaneContent::Piano(view.clone()),
+        PaneContent::Learn(view) => PaneContent::Learn(view.clone()),
+        PaneContent::Tutor(view) => PaneContent::Tutor(view.clone()),
         PaneContent::Design(view) => PaneContent::Design(view.clone()),
         PaneContent::AgentTools(view) => PaneContent::AgentTools(view.clone()),
         PaneContent::Missing => PaneContent::Missing,

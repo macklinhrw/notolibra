@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>{{TITLE}}</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">{{LESSON}} · {{AREA}}</p>
+  <h1>{{TITLE}}</h1>
+  <p class="byline">One line: what this page is, and its main source (linked, with its time or section).</p>
+</header>
+
+<div class="columns">
+  <div class="card">
+    <h4>After this page you can</h4>
+    <ol>
+      <li>the skill's objective, in the learner's words, as a numbered list of what they can do;</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h4>What this page assumes</h4>
+    <ul>
+      <li>each prerequisite, in one line, with the term it uses (from the terminology bank);</li>
+    </ul>
+  </div>
+</div>
+
+<p>An introduction: what the page covers, part by part (<a href="#first"></a> …).</p>
+
+<section id="first">
+<h2>A section title that says what it shows</h2>
+<p>Prose that introduces <a href="#fig-first"></a> and says what to do with it.</p>
+$$\text{display math on its own line}$$
+<aside class="definition"><h4>Definition: a term</h4><p>Its definition, as the terminology bank words it.</p></aside>
+<figure id="fig-first">
+<script>
+figure({ width: 760, height: 220 }, f => {
+  const step = f.stepper(2);
+  return () => {
+    f.graph({
+      nodes: [{ id: 'x', x: 120, y: 110, label: 'x = 2', sub: step.value ? 'grad 4' : 'grad ?' }, { id: 'sq', op: '**2', x: 300, y: 110 }, { id: 'y', x: 480, y: 110, label: 'y = 4', sub: 'grad 1' }],
+      edges: [['x', 'sq', { stroke: step.value ? 'blue' : 'faint' }], ['sq', 'y']],
+    });
+    f.readout(step.value ? 'What the second step shows.' : 'What the first step shows.');
+  };
+});
+</script>
+<figcaption>What the figure shows, what each colour means, and what to notice.</figcaption>
+</figure>
+<p>Prose that says what the figure showed, and leads on.</p>
+<aside class="remark"><h4>Trap: a common slip</h4><p>An aside: a trap, a subtlety, a link to something earlier.</p></aside>
+</section>
+
+<!-- … one section per step of the plan; a visual every 2–3 prose blocks (figure.small for a table or a short code listing) … -->
+
+<section id="summary">
+<h2>Summary</h2>
+<ul>
+  <li>each thing the learner can now do, in one line;</li>
+</ul>
+<quiz-link>When you're ready, take the quiz on this skill</quiz-link>
+</section>
+
+<section id="sources">
+<h2>Sources</h2>
+<ol>
+  <li>Author, <a href="…">title</a>, the section or time range used: what it was used for.</li>
+</ol>
+</section>
+
+<script>
+// Optional: what this page's figures share (its data, HTML helpers for its colours, a function turning a step into an f.graph spec).
+</script>

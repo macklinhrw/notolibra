@@ -282,6 +282,9 @@ pub fn operations(root: &Path) -> Arc<Mutex<FileOperations>> {
         let candidates = index.rename_candidates(paths)?;
         Some(vault_ops::links::LinkSource { resolver: index.rename_resolver(), candidates })
     }));
+    // A link rewrite into a drawing, artboard or library that changed
+    // meanwhile merges by record (docs/note-merging.md → Structured notes).
+    operations.set_merge(Arc::new(crate::note_applet::merge3));
     let ops = Arc::new(Mutex::new(operations));
     shared.push((root.to_owned(), Arc::downgrade(&ops)));
     ops

@@ -48,7 +48,7 @@ impl ToolHost for AppTools {
 
 /// The tools for a vault's chats, answered on the UI thread for as long as
 /// a session can call them.
-pub fn host(vault: PathBuf, cx: &mut App) -> Arc<dyn ToolHost> {
+pub fn host(vault: PathBuf, space: crate::chat::Space, cx: &mut App) -> Arc<dyn ToolHost> {
     super::install_titles();
     let (requests, mut received) = unbounded::<Request>();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -56,13 +56,17 @@ pub fn host(vault: PathBuf, cx: &mut App) -> Arc<dyn ToolHost> {
         while let Some(request) = received.next().await {
             let Request { context, name, args, reply } = request;
             let call = Call { name, args: super::Args::from_value(&args), vault: vault.clone(), chat: Some(context.chat) };
-            let task = cx.update(|cx| run(call, cx));
+            // A tool this space's chats aren't offered (a name guessed or remembered) is refused.
+            let task = match find(&call.name) {
+                Some(tool) if !tool.category.offered_in(space) => Task::ready(ToolResult::failed(format!("{} isn't available to this chat.", call.name))),
+                _ => cx.update(|cx| run(call, cx)),
+            };
             // Each call answers on its own, so a slow one holds up no other.
             cx.spawn(async move |_| reply.send(task.await)).detach();
         }
     })
     .detach();
-    Arc::new(AppTools { specs: catalogue().iter().map(|tool| tool.spec()).collect(), requests })
+    Arc::new(AppTools { specs: catalogue().iter().filter(|tool| tool.category.offered_in(space)).map(|tool| tool.spec()).collect(), requests })
 }
 
 /// Runs a call: from a chat (checked against its permission) or from the

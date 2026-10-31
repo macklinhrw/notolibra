@@ -1,11 +1,12 @@
-//! The Feeds and Piano applets in the workspace (`crate::feeds`,
-//! `crate::piano`): the `feeds` and `piano` pane kinds, opened among the
+//! The Feeds, Piano and Learn applets in the workspace (`crate::feeds`,
+//! `crate::piano`, `crate::learn`): the `feeds`, `piano` and `learn` pane kinds, opened among the
 //! documents as `openTool` places full-size applets, and what they ask of
 //! the workspace: their state saved with the layout, web links in the
 //! app's browser (mail links in the mail app), notes opened kept.
 
 use super::{LinkOptions, PaneContent, PaneWorkspace};
 use crate::feeds::{FeedsEvent, FeedsPane};
+use crate::learn::{LearnEvent, LearnPane};
 use crate::piano::PianoPane;
 use crate::piano::pane::PianoEvent;
 use gpui_kit::*;
@@ -29,6 +30,43 @@ impl PaneWorkspace {
             PianoEvent::OpenNote(path) => this.open_applet_note(&pane, path, window, cx),
         });
         (PaneContent::Piano(view), vec![subscription])
+    }
+
+    /// A Learn pane's view, from its descriptor (`lesson`, the lesson shown first).
+    pub(super) fn mount_learn(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> (PaneContent, Vec<Subscription>) {
+        let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
+        let view = cx.new(|cx| LearnPane::new(&state, window, cx));
+        let pane = id.to_owned();
+        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &LearnEvent, window, cx| match event {
+            LearnEvent::OpenNote(path) => this.open_applet_note(&pane, path, window, cx),
+            LearnEvent::OpenFile(path) => {
+                let path = this.vault.join(path);
+                this.open_other_file(&path, Some(&pane), window, cx);
+            }
+            // A code question's file, beside the test, in the Code applet.
+            LearnEvent::OpenCode(path) => {
+                this.open_code(path, Some(&pane), crate::workspace::LinkOptions { keep: true, side: true, ..Default::default() }, false, window, cx);
+            }
+            // A link in an explainer drawn in Learn, resolved from the explainer's place.
+            LearnEvent::OpenLink { from, target } => this.open_link(from, target, crate::workspace::LinkOptions { keep: true, ..Default::default() }, Some(&pane), window, cx),
+            // The tutor popup's chat: its links, notes and reveals, as the Chat applet's.
+            LearnEvent::Chat(event) => this.chat_event(&pane, event, window, cx),
+            // Open as a pane, and Add to Tutor: a Tutor pane beside Learn.
+            LearnEvent::OpenTutor { lesson, chat } => {
+                this.open_tutor(lesson, chat.clone(), Vec::new(), Some(&pane), window, cx);
+            }
+            LearnEvent::AddToTutor { lesson, records } => {
+                this.open_tutor(lesson, None, records.clone(), Some(&pane), window, cx);
+            }
+        });
+        (PaneContent::Learn(view), vec![subscription])
+    }
+
+    pub fn learn_view(&self, id: &str) -> Option<Entity<LearnPane>> {
+        match self.contents.get(id) {
+            Some(PaneContent::Learn(view)) => Some(view.clone()),
+            _ => None,
+        }
     }
 
     pub fn feeds_view(&self, id: &str) -> Option<Entity<FeedsPane>> {

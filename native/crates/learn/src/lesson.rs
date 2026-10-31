@@ -1,0 +1,264 @@
+//! Lessons: `Learning/<Lesson>/<Lesson>.md`.
+//!
+//! ```markdown
+//! ---
+//! type: lesson
+//! goal: "Understand backpropagation well enough to derive it"
+//! status: planning            # planning, active or done
+//! created: 2026-10-29
+//! minutes_per_day: 30
+//! new_per_day: 10
+//! reviews_per_day: 100
+//! mastery_threshold: 0.9
+//! sequence: ["[[Apply the chain rule]]", "[[Derive backpropagation]]"]
+//! stage: research             # where its making is (`pipeline::Stage`)
+//! provider: claude            # the lesson's one model, for the tutor and every agent
+//! model: claude-opus-5-5
+//! tutor: 3f2a…                # the tutor chat (the Learn space's store)
+//! ---
+//! # Backpropagation
+//! ```
+//!
+//! A lesson is made on disk only once its goal is given (no empty stubs).
+//! Its title starts as the goal's first words and can be renamed.
+
+use crate::FOLDER;
+use crate::pipeline::Stage;
+use crate::props::{Props, file_title, link, link_name};
+use chrono::{DateTime, NaiveDate, Utc};
+use note_model::frontmatter::json_string;
+
+/// New atoms a day when the time a day isn't known (Anki's own default is 20).
+pub const DEFAULT_NEW_PER_DAY: u32 = 10;
+pub const DEFAULT_REVIEWS_PER_DAY: u32 = 100;
+pub const DEFAULT_MASTERY_THRESHOLD: f32 = 0.9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Being planned: the goal, then research, objectives and a diagnostic.
+    Planning,
+    Active,
+    Done,
+}
+
+impl Status {
+    pub fn id(self) -> &'static str {
+        match self {
+            Status::Planning => "planning",
+            Status::Active => "active",
+            Status::Done => "done",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Planning => "Planning",
+            Status::Active => "Active",
+            Status::Done => "Done",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Status> {
+        [Status::Planning, Status::Active, Status::Done].into_iter().find(|s| s.id() == text.trim())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lesson {
+    /// The lesson note, vault-relative.
+    pub path: String,
+    /// The folder its atoms and log are in, vault-relative.
+    pub folder: String,
+    pub title: String,
+    pub goal: String,
+    pub status: Status,
+    pub created: Option<NaiveDate>,
+    pub minutes_per_day: Option<u32>,
+    pub new_per_day: u32,
+    pub reviews_per_day: u32,
+    pub mastery_threshold: f32,
+    /// The planned order of its atoms, by name.
+    pub sequence: Vec<String>,
+    /// Where its making is (docs/learn-pipeline.md).
+    pub stage: Stage,
+    /// The tutor's one line on the stage (`stage_summary`).
+    pub stage_summary: Option<String>,
+    /// When it reached its stage (`stage_since`, written by `set_stage`);
+    /// `None` for lessons that reached it before the field existed.
+    pub stage_since: Option<DateTime<Utc>>,
+    /// The lesson's model: its provider (`codex` or `claude`) and model id,
+    /// for the tutor and every agent. `None`: the new-chat default.
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// The tutor chat's id, once started.
+    pub tutor: Option<String>,
+    /// The lesson's other chats with the learner (`chats`): forks of the
+    /// tutor and chats started beside it. Each is a tutor of the lesson.
+    pub chats: Vec<String>,
+}
+
+/// How long a lesson stays at Teaching (its making finished) before the
+/// tutor popup stops showing how it was made.
+pub const MADE_SHOWN_FOR: chrono::Duration = chrono::Duration::days(1);
+
+impl Lesson {
+    /// Its making is finished (it teaches) and has been for a while, so
+    /// the stages aren't worth showing; a lesson that reached Teaching before
+    /// `stage_since` was written counts as long finished.
+    pub fn made_a_while_ago(&self, now: DateTime<Utc>) -> bool {
+        self.stage == Stage::Teaching && self.stage_since.is_none_or(|since| now - since >= MADE_SHOWN_FOR)
+    }
+
+    pub fn parse(path: &str, content: &str) -> Option<Lesson> {
+        let props = Props::read(content);
+        if props.text("type") != Some("lesson") {
+            return None;
+        }
+        let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned();
+        let folder = path.rsplit_once('/').map(|(f, _)| f.to_owned()).unwrap_or_default();
+        let count = |name: &str, default: u32| props.number(name).map_or(default, |n| n.max(0.) as u32);
+        Some(Lesson {
+            path: path.to_owned(),
+            folder,
+            title,
+            goal: props.text("goal").unwrap_or("").to_owned(),
+            status: props.text("status").and_then(Status::parse).unwrap_or(Status::Planning),
+            created: props.text("created").and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
+            minutes_per_day: props.number("minutes_per_day").map(|n| n.max(0.) as u32),
+            new_per_day: count("new_per_day", DEFAULT_NEW_PER_DAY),
+            reviews_per_day: count("reviews_per_day", DEFAULT_REVIEWS_PER_DAY),
+            mastery_threshold: props.number("mastery_threshold").map_or(DEFAULT_MASTERY_THRESHOLD, |n| n.clamp(0.5, 0.99) as f32),
+            sequence: props.list("sequence").iter().map(|s| link_name(s)).filter(|s| !s.is_empty()).collect(),
+            stage: props.text("stage").and_then(Stage::parse).unwrap_or(Stage::Goal),
+            stage_summary: props.text("stage_summary").filter(|s| !s.trim().is_empty()).map(str::to_owned),
+            stage_since: props.time("stage_since"),
+            provider: props.text("provider").filter(|s| !s.is_empty()).map(str::to_owned),
+            model: props.text("model").filter(|s| !s.is_empty()).map(str::to_owned),
+            tutor: props.text("tutor").filter(|s| !s.is_empty()).map(str::to_owned),
+            chats: props.list("chats").into_iter().filter(|s| !s.trim().is_empty()).collect(),
+        })
+    }
+
+    /// Whether `chat` is this lesson's: its tutor or one of its other chats.
+    pub fn owns_chat(&self, chat: &str) -> bool {
+        self.tutor.as_deref() == Some(chat) || self.chats.iter().any(|c| c == chat)
+    }
+}
+
+/// A title from the goal: its first line without "I want to learn" and the
+/// like, at most eight words, capitalised.
+pub fn title_from_goal(goal: &str) -> String {
+    let line = goal.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let lower = line.to_lowercase();
+    let mut rest = line;
+    for prefix in ["i want to learn about ", "i want to learn ", "i'd like to learn ", "i would like to learn ", "teach me about ", "teach me ", "learn about ", "learn ", "how to "] {
+        if lower.starts_with(prefix) {
+            rest = &line[prefix.len()..];
+            break;
+        }
+    }
+    let cleaned = file_title(rest);
+    let words: Vec<&str> = cleaned.split_whitespace().take(8).map(|w| w.trim_end_matches([',', ';', '.'])).collect::<Vec<_>>();
+    let title = words.join(" ");
+    let mut chars = title.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "New lesson".to_owned(),
+    }
+}
+
+/// Daily limits from the time a day the learner has: about one new atom
+/// per three minutes, and ten reviews per new atom.
+pub fn limits_for_minutes(minutes: Option<u32>) -> (u32, u32) {
+    match minutes {
+        Some(minutes) if minutes > 0 => {
+            let new = (minutes / 3).clamp(1, 50);
+            (new, new * 10)
+        }
+        _ => (DEFAULT_NEW_PER_DAY, DEFAULT_REVIEWS_PER_DAY),
+    }
+}
+
+/// Where a lesson titled `title` lives: its folder and its note.
+pub fn paths(title: &str) -> (String, String) {
+    let folder = format!("{FOLDER}/{title}");
+    let note = format!("{folder}/{title}.md");
+    (folder, note)
+}
+
+/// A new lesson's note, at the Goal stage, with its model (`None`: the
+/// new-chat default) and no tutor yet.
+pub fn new_note(title: &str, goal: &str, minutes: Option<u32>, model: Option<(&str, &str)>, today: NaiveDate) -> String {
+    let (new, reviews) = limits_for_minutes(minutes);
+    let mut out = format!("---\ntype: lesson\ngoal: {}\nstatus: planning\ncreated: {}\n", json_string(goal.trim()), today.format("%Y-%m-%d"));
+    if let Some(minutes) = minutes {
+        out.push_str(&format!("minutes_per_day: {minutes}\n"));
+    }
+    out.push_str(&format!("new_per_day: {new}\nreviews_per_day: {reviews}\nmastery_threshold: {DEFAULT_MASTERY_THRESHOLD}\nsequence: []\nstage: {}\n", Stage::Goal.id()));
+    match model {
+        Some((provider, model)) => out.push_str(&format!("provider: {}\nmodel: {}\n", json_string(provider), json_string(model))),
+        None => out.push_str("provider: null\nmodel: null\n"),
+    }
+    out.push_str(&format!("tutor: null\n---\n# {title}\n\n"));
+    out.push_str(goal.trim());
+    out.push('\n');
+    out
+}
+
+/// `sequence` with `name` added at its end.
+pub fn sequence_with(sequence: &[String], name: &str) -> Vec<String> {
+    let mut out: Vec<String> = sequence.iter().map(|s| link(s)).collect();
+    if !sequence.iter().any(|s| crate::props::same_name(s, name)) {
+        out.push(link(name));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_from_goals() {
+        assert_eq!(title_from_goal("I want to learn calculus, starting from limits"), "Calculus starting from limits");
+        assert_eq!(title_from_goal("\n  backpropagation: derive it by hand\n"), "Backpropagation derive it by hand");
+        assert_eq!(title_from_goal("   "), "New lesson");
+        assert_eq!(title_from_goal("Teach me Mandarin tones and the most common two hundred words quickly"), "Mandarin tones and the most common two hundred");
+    }
+
+    #[test]
+    fn a_new_lesson_reads_back() {
+        let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
+        let (folder, note) = paths("Calculus");
+        assert_eq!((folder.as_str(), note.as_str()), ("Learning/Calculus", "Learning/Calculus/Calculus.md"));
+        let text = new_note("Calculus", "Learn \"calculus\"", Some(30), Some(("claude", "claude-opus-5-5")), today);
+        let lesson = Lesson::parse(&note, &text).unwrap();
+        assert_eq!(lesson.folder, "Learning/Calculus");
+        assert_eq!(lesson.goal, "Learn \"calculus\"");
+        assert_eq!((lesson.status, lesson.created), (Status::Planning, Some(today)));
+        assert_eq!((lesson.new_per_day, lesson.reviews_per_day, lesson.minutes_per_day), (10, 100, Some(30)));
+        assert!(lesson.sequence.is_empty());
+        assert_eq!((lesson.stage, lesson.provider.as_deref(), lesson.model.as_deref(), lesson.tutor.as_deref()), (Stage::Goal, Some("claude"), Some("claude-opus-5-5"), None));
+        let plain = Lesson::parse(&note, &new_note("Calculus", "x", None, None, today)).unwrap();
+        assert_eq!((plain.provider, plain.model), (None, None));
+        assert_eq!(limits_for_minutes(Some(10)), (3, 30));
+        assert_eq!(limits_for_minutes(None), (DEFAULT_NEW_PER_DAY, DEFAULT_REVIEWS_PER_DAY));
+        assert_eq!(sequence_with(&["A".into()], "a"), ["[[A]]"]);
+        assert_eq!(sequence_with(&["A".into()], "B"), ["[[A]]", "[[B]]"]);
+    }
+    #[test]
+    fn made_a_while_ago_after_a_day_of_teaching() {
+        let now = chrono::Utc::now();
+        let mut lesson = Lesson::parse("Learning/L/L.md", "---\ntype: lesson\nstage: teaching\n---\n").unwrap();
+        // Reached Teaching before `stage_since` was written: long finished.
+        assert!(lesson.stage_since.is_none() && lesson.made_a_while_ago(now));
+        lesson.stage_since = Some(now - chrono::Duration::hours(2));
+        assert!(!lesson.made_a_while_ago(now));
+        lesson.stage_since = Some(now - chrono::Duration::hours(25));
+        assert!(lesson.made_a_while_ago(now));
+        lesson.stage = Stage::Research;
+        assert!(!lesson.made_a_while_ago(now));
+        let text = "---\ntype: lesson\nstage: teaching\nstage_since: \"2026-10-30T10:00:00Z\"\n---\n";
+        assert!(Lesson::parse("Learning/L/L.md", text).unwrap().stage_since.is_some());
+    }
+}

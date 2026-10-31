@@ -366,6 +366,7 @@ impl Render for SwitcherPanel {
                         let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.switcher_hovered(hovered, cx));
                     }))
                     // A press elsewhere closes it; the button's own press keeps or toggles it.
+                    // press-outside: the ribbon button is excluded by its bounds and toggles it itself.
                     .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
                         let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("workspaces", cx).is_some_and(|b| b.contains(&event.position)));
                         if !on_button {

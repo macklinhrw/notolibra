@@ -34,6 +34,7 @@ pub mod note;
 pub mod schedules;
 pub mod skills;
 pub mod streaming;
+pub mod text_generation;
 pub mod timeline;
 pub mod types;
 

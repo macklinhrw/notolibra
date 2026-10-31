@@ -46,13 +46,19 @@ pub struct EngineConfig {
     pub generated_titles: bool,
     /// The user's own instructions for generated titles (`chatTitleInstructions`).
     pub title_instructions: Option<String>,
+    /// The model titles are written with (Settings → Text generation,
+    /// resolved by the service); `None`: the chat's own provider's cheap model.
+    pub text_model: Option<crate::text_generation::TextModel>,
     /// When idle chats compact (`chatIdleCompaction`, `engine::idle`).
     pub idle_compaction: IdleCompaction,
+    /// Each role's instructions, added to the standing ones for a chat
+    /// with that role (`ThreadMeta::role`; Learn's agents).
+    pub roles: std::collections::HashMap<String, std::sync::Arc<str>>,
 }
 
 impl EngineConfig {
     pub fn new(vault: impl Into<String>) -> Self {
-        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: None, auto_compact: None, generated_titles: false, title_instructions: None, idle_compaction: IdleCompaction::default() }
+        EngineConfig { vault: vault.into(), max_idle_sessions: 3, tools: None, auto_compact: None, generated_titles: false, title_instructions: None, text_model: None, idle_compaction: IdleCompaction::default(), roles: Default::default() }
     }
 }
 
@@ -200,6 +206,9 @@ pub enum Command {
     SetOrigin { thread: ThreadId, delegated: Option<Option<crate::delegation::DelegatedFrom>>, scheduled: Option<Option<crate::delegation::ScheduledBy>> },
     /// The parent's record of a chat its agent started, added or replaced.
     Delegated { thread: ThreadId, agent: Box<Subagent> },
+    /// Gives a chat a role (`None` clears it): the role's instructions
+    /// (`EngineConfig::roles`) join the standing ones from its next session.
+    SetRole { thread: ThreadId, role: Option<String> },
     /// A started chat changed: its parent's record follows, and its end
     /// may wake the parent (`engine::delegation`).
     Settle { thread: ThreadId },
@@ -553,6 +562,7 @@ impl ChatEngine {
             Command::AutoCompact { thread, kind, at } => return self.auto_compact(&thread, kind, at),
             Command::SetOrigin { thread, delegated, scheduled } => self.set_origin(&thread, delegated, scheduled),
             Command::Delegated { thread, agent } => self.delegated(&thread, *agent),
+            Command::SetRole { thread, role } => self.set_role(&thread, role),
             Command::Settle { thread } => self.settle(&thread),
         }
         self.take()
@@ -697,7 +707,8 @@ impl ChatEngine {
     /// while a title is generated beside the reply (T3 Code's initial
     /// thread title). Forks, agents' chats and imported chats never come
     /// here: they start with messages. Claude's one-shot run reads text
-    /// only, so a Claude chat that starts with pictures alone keeps "Image".
+    /// only, so a chat that starts with pictures alone keeps "Image" when
+    /// Claude writes its titles.
     fn first_title(&mut self, thread: &str, text: &str, images: &[ChatImage]) {
         if !self.config.generated_titles {
             return;
@@ -707,7 +718,8 @@ impl ChatEngine {
         if meta.forked_from.is_some() || meta.subagent_of.is_some() {
             return;
         }
-        let provider = meta.settings.provider();
+        let text_model = self.title_model(meta.settings.provider());
+        let provider = text_model.provider;
         let message = crate::context::plain_prompt(text);
         let files: Vec<String> = if provider == ProviderId::Codex { images.iter().map(|image| image.file.clone()).collect() } else { Vec::new() };
         if message.trim().is_empty() && files.is_empty() {
@@ -715,7 +727,13 @@ impl ChatEngine {
         }
         let prompt = instructions::title_prompt(&message, images.len(), self.config.title_instructions.as_deref());
         let from = meta.title.clone();
-        self.start_title(thread, TitleRequest { provider, prompt, images: files, timeout_ms: FIRST_TITLE_TIMEOUT_MS }, from, true);
+        self.start_title(thread, TitleRequest { provider, model: Some(text_model.model), effort: text_model.effort, prompt, images: files, timeout_ms: FIRST_TITLE_TIMEOUT_MS }, from, true);
+    }
+
+    /// The model a chat on `provider` writes titles with: the configured
+    /// one, else the chat provider's cheap model.
+    fn title_model(&self, provider: ProviderId) -> crate::text_generation::TextModel {
+        self.config.text_model.clone().unwrap_or_else(|| crate::text_generation::TextModel::default_for(provider))
     }
 
     fn start_title(&mut self, thread: &str, request: TitleRequest, from: String, first: bool) {
@@ -747,9 +765,9 @@ impl ChatEngine {
             return Outcome::fail("Send a message before generating a title.");
         }
         let from = state.record.meta.title.clone();
-        let provider = state.record.provider();
+        let text_model = self.title_model(state.record.provider());
         let prompt = instructions::retitle_prompt(&from, &instructions::title_conversation(&messages), self.config.title_instructions.as_deref());
-        self.start_title(thread, TitleRequest { provider, prompt, images: Vec::new(), timeout_ms: RETITLE_TIMEOUT_MS }, from, false);
+        self.start_title(thread, TitleRequest { provider: text_model.provider, model: Some(text_model.model), effort: text_model.effort, prompt, images: Vec::new(), timeout_ms: RETITLE_TIMEOUT_MS }, from, false);
         self.take()
     }
 
@@ -757,6 +775,11 @@ impl ChatEngine {
     pub fn set_titles(&mut self, generated: bool, instructions: Option<String>) {
         self.config.generated_titles = generated;
         self.config.title_instructions = instructions;
+    }
+
+    /// The model titles are written with (`None`: each chat's own provider's cheap model).
+    pub fn set_text_model(&mut self, model: Option<crate::text_generation::TextModel>) {
+        self.config.text_model = model;
     }
 
     /// A title run ended: the title is used if the chat still has the one it
@@ -798,6 +821,11 @@ impl ChatEngine {
             ProviderId::Codex => Self::session_key(settings),
             ProviderId::Claude => format!("{}:{:?}", Self::session_key(settings), self.config.auto_compact),
         }
+    }
+
+    /// The roles' instructions for sessions started from now on.
+    pub fn set_roles(&mut self, roles: std::collections::HashMap<String, std::sync::Arc<str>>) {
+        self.config.roles = roles;
     }
 
     /// The app tools' instructions for sessions started from now on.
@@ -846,7 +874,13 @@ impl ChatEngine {
             resume: if fork.is_some() || !history { None } else { meta.provider_thread_id.clone() },
             resume_at: meta.start.as_ref().and_then(|s| s.resume_at.clone()),
             fork,
-            instructions: instructions::developer_instructions(&self.config.vault, self.config.tools.as_deref()),
+            instructions: {
+                // A chat with a role is one of Learn's: Learn's standing instructions, then the role's.
+                match meta.role().and_then(|role| self.config.roles.get(&role).cloned()) {
+                    Some(role) => format!("{}\n\n{role}", instructions::learn_instructions(&self.config.vault, self.config.tools.as_deref())),
+                    None => instructions::developer_instructions(&self.config.vault, self.config.tools.as_deref()),
+                }
+            },
             auto_compact: self.config.auto_compact.filter(|_| meta.settings.provider() == ProviderId::Claude),
             read_dirs: Vec::new(),
         };

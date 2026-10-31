@@ -7,7 +7,9 @@
 //! TextArea::new(&note).min_h(px(58.))
 //! ```
 
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::Textarea;
+/// The text and its editing state, which the caller keeps (`cx.new(|cx| TextareaState::new(window, cx))`).
+pub use gpui_kit::component::input::TextareaState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

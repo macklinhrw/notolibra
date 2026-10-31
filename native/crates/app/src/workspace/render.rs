@@ -558,6 +558,8 @@ pub(super) fn icon_name(kind: &str) -> &'static str {
         "feeds" => "rss",
         "chat" => "messages-square",
         "piano" => "piano",
+        "learn" => "graduation-cap",
+        "tutor" => "message-circle-question-mark",
         "design-system" => "swatch-book",
         "agent-tools" => "wrench",
         _ => "panel-top",
@@ -1357,6 +1359,8 @@ impl PaneWorkspace {
             Some(PaneContent::Feeds(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Chat(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Piano(view)) => container.child(view.clone().cached(style())).into_any_element(),
+            Some(PaneContent::Learn(view)) => container.child(view.clone().cached(style())).into_any_element(),
+            Some(PaneContent::Tutor(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Design(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::AgentTools(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Missing) => {

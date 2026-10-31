@@ -175,6 +175,7 @@ impl LibraryViewer {
         self.shown_frame = false;
         #[cfg(target_os = "macos")]
         {
+            crate::audio::register(cx, Self::audio_sources, Self::control_audio);
             self.player = item.filter(|i| matches!(file_kind(&i.ext), FileKind::Video | FileKind::Audio)).and_then(|item| {
                 let absolute = self.model.read(cx).absolute(&item.src);
                 super::player::Player::open(&absolute, file_kind(&item.ext) == FileKind::Video)
@@ -182,6 +183,31 @@ impl LibraryViewer {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (item, cx);
+    }
+
+    /// The item's video or audio, once it has played (the ribbon's Audio panel).
+    #[cfg(target_os = "macos")]
+    fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
+        let (Some(player), Some(item)) = (&self.player, &self.item) else { return Vec::new() };
+        if !player.playing() && player.position() <= 0. {
+            return Vec::new();
+        }
+        let kind = if file_kind(&item.ext) == FileKind::Video { crate::audio::Kind::Media } else { crate::audio::Kind::Embed };
+        let mut source = crate::audio::Source::new("media", kind, item.name.clone(), "Library");
+        source.playing = player.playing();
+        source.muted = player.muted();
+        vec![source]
+    }
+
+    #[cfg(target_os = "macos")]
+    fn control_audio(&mut self, _: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
+        let Some(player) = &self.player else { return };
+        match control {
+            crate::audio::Control::Play => player.play(),
+            crate::audio::Control::Pause => player.pause(),
+            crate::audio::Control::Mute(on) => player.set_muted(on),
+        }
+        cx.notify();
     }
 
     /// `onTimeUpdate`: the position, for the next time the item opens this session.

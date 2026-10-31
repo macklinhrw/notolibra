@@ -100,8 +100,31 @@ use std::rc::Rc;
 /// What a hub tells its panes after a pump.
 pub struct HubUpdate(pub Rc<Update>);
 
+/// Which chats a hub holds. Each space has its own store and hub on the
+/// same engine (docs/learn-pipeline.md): the Chat applet's chats, or Learn's
+/// lesson agents, which never show in the Chat applet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Space {
+    #[default]
+    Chat,
+    Learn,
+}
+
+impl Space {
+    /// The support folder its store lives under (`<support>/chats/…` for
+    /// Chat, `<support>/learn/chats/…` for Learn).
+    pub(crate) fn store_root(self) -> PathBuf {
+        match self {
+            Space::Chat => store_root(),
+            Space::Learn => store_root().join("learn"),
+        }
+    }
+}
+
 pub struct ChatHub {
     pub service: ChatService,
+    /// Which chats it holds.
+    pub space: Space,
     /// The Electron import's result, when it ran in this session.
     pub import: Option<chat_store::import::ImportReport>,
     pub import_error: Option<String>,
@@ -117,7 +140,7 @@ pub struct ChatHub {
 impl EventEmitter<HubUpdate> for ChatHub {}
 
 #[derive(Default)]
-struct Hubs(HashMap<PathBuf, Entity<ChatHub>>);
+struct Hubs(HashMap<(PathBuf, Space), Entity<ChatHub>>);
 
 impl Global for Hubs {}
 
@@ -157,17 +180,57 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// The hub for a vault, created (with the one-time Electron import and a
-/// Codex and Claude Code check) the first time a chat pane asks.
+/// The Chat applet's hub for a vault, created (with the one-time Electron
+/// import and a Codex and Claude Code check) the first time a chat pane asks.
 pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
-    if let Some(hub) = cx.global::<Hubs>().0.get(vault) {
+    hub_in(vault, Space::Chat, cx)
+}
+
+/// The hub that holds `chat`, among the vault's open hubs (chat ids are
+/// unique across spaces), else the Chat applet's.
+pub fn hub_of(vault: &Path, chat: &str, cx: &mut App) -> Option<Entity<ChatHub>> {
+    let found = cx.global::<Hubs>().0.iter().find(|((v, _), hub)| v == vault && hub.read(cx).service.has_thread(chat)).map(|(_, hub)| hub.clone());
+    found.or_else(|| hub(vault, cx))
+}
+
+/// What picks up a reply cut off by the app closing: the Chat applet's
+/// "Continue where you left off.", and for a lesson's agents an app event
+/// that says why.
+pub fn resume_text(space: Space) -> String {
+    match space {
+        Space::Chat => chat_model::limits::RESUME_TEXT.to_owned(),
+        Space::Learn => "<learn_event type=\"resumed\" summary=\"Notolibra restarted\">\nNotolibra closed while you were working, so your last reply was cut off. Continue where you left off: check what you had already done (the lesson's files, your tools' results, your agents' reports) before redoing anything.\n</learn_event>".to_owned(),
+    }
+}
+
+/// The vault's Chat hub if it is open (none is opened).
+pub fn open_hub(vault: &Path, cx: &App) -> Option<Entity<ChatHub>> {
+    cx.try_global::<Hubs>()?.0.get(&(vault.to_owned(), Space::Chat)).cloned()
+}
+
+/// The open hub that holds `chat`, without opening one.
+fn open_hub_of(vault: &Path, chat: &str, cx: &App) -> Option<Entity<ChatHub>> {
+    let hubs = &cx.try_global::<Hubs>()?.0;
+    hubs.iter().find(|((v, _), hub)| v == vault && hub.read(cx).service.has_thread(chat)).map(|(_, hub)| hub.clone())
+}
+
+/// A space's hub for a vault if it is open, without opening it.
+pub fn hub_in_if_open(vault: &Path, space: Space, cx: &App) -> Option<Entity<ChatHub>> {
+    cx.try_global::<Hubs>()?.0.get(&(vault.to_owned(), space)).cloned()
+}
+
+/// A space's hub for a vault, created the first time it is asked for. The
+/// Learn hub has its own store, no Electron import and no search index; its
+/// chats get the Learn tools and the roles' instructions.
+pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub>> {
+    if let Some(hub) = cx.global::<Hubs>().0.get(&(vault.to_owned(), space)) {
         return Some(hub.clone());
     }
     let (sender, mut receiver) = futures::channel::mpsc::unbounded::<()>();
     let waker: chat_runtime::Waker = std::sync::Arc::new(move || {
         let _ = sender.unbounded_send(());
     });
-    let mut service = match ChatService::open(vault, &store_root(), waker) {
+    let mut service = match ChatService::open(vault, &space.store_root(), waker) {
         Ok(service) => service,
         Err(error) => {
             log::error!("chat: cannot open the chat store: {error}");
@@ -175,7 +238,8 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
         }
     };
     let (mut import, mut import_error) = (None, None);
-    if let Some(data) = electron_data()
+    if space == Space::Chat
+        && let Some(data) = electron_data()
         && !chat_store::import::imported_before(service.store())
     {
         match service.import_electron(&data) {
@@ -189,10 +253,19 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
             }
         }
     }
-    service.set_tools(crate::app_tools::host::host(vault.to_owned(), cx), &crate::app_tools::guide());
+    service.set_tools(crate::app_tools::host::host(vault.to_owned(), space, cx), &crate::app_tools::guide(space));
+    // Settings → Text generation's model, app-wide; read before each title run.
+    service.set_text_model(std::sync::Arc::new(|| model_picker::text_model_choice(model_picker::TextFeature::Text)));
+    if space == Space::Learn {
+        service.set_roles(crate::learn::agents::roles());
+        // A lesson's agents cut off by the app closing carry on by themselves.
+        crate::learn::agents::resume_closed(&mut service);
+    }
     service.probe();
     // Searching every chat's messages: the service keeps the index current.
-    if let Some(index) = search::index(vault, cx) {
+    if space == Space::Chat
+        && let Some(index) = search::index(vault, cx)
+    {
         service.set_search(index);
     }
     let hub = cx.new(|cx| {
@@ -218,35 +291,35 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
         let limits = limits::start(cx);
         // Idle compaction's clock (`idle_compact`); it ends with the hub.
         idle_compact::start(cx).detach();
-        ChatHub { service, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits }
+        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits }
     });
-    cx.global_mut::<Hubs>().0.insert(vault.to_owned(), hub.clone());
+    cx.global_mut::<Hubs>().0.insert((vault.to_owned(), space), hub.clone());
     Some(hub)
 }
 
 /// A chat's title, if its vault's hub has it loaded and it has one.
 pub fn chat_title(vault: &Path, chat: &str, cx: &App) -> Option<String> {
-    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    let hub = &open_hub_of(vault, chat, cx)?;
     hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.title.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
 /// Whether a chat's turn is running, if its vault's hub has it loaded
 /// (`request_tab` waits only while it is).
 pub fn chat_busy(vault: &Path, chat: &str, cx: &App) -> Option<bool> {
-    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    let hub = &open_hub_of(vault, chat, cx)?;
     hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.status.busy())
 }
 
 /// A chat's permissions now, if its vault's hub has it loaded.
 pub fn chat_mode(vault: &Path, chat: &str, cx: &App) -> Option<chat_model::RuntimeMode> {
-    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    let hub = &open_hub_of(vault, chat, cx)?;
     hub.read(cx).service.engine().thread(chat).map(|t| t.record.meta.settings.mode)
 }
 
 /// The folder a chat's images are kept in (its sent images, and pictures
 /// the app tools save for its replies), if the chat exists.
 pub fn chat_images_dir(vault: &Path, chat: &str, cx: &App) -> Option<PathBuf> {
-    let hub = cx.try_global::<Hubs>()?.0.get(vault)?;
+    let hub = &open_hub_of(vault, chat, cx)?;
     let hub = hub.read(cx);
     hub.service.engine().thread(chat)?;
     Some(hub.service.store().images_dir(chat))
@@ -255,7 +328,7 @@ pub fn chat_images_dir(vault: &Path, chat: &str, cx: &App) -> Option<PathBuf> {
 /// Drops a vault's hub, as quitting does (verification runs; its service
 /// must be shut down first).
 pub fn forget_hub_for_test(vault: &Path, cx: &mut App) {
-    cx.global_mut::<Hubs>().0.remove(vault);
+    cx.global_mut::<Hubs>().0.retain(|(v, _), _| v != vault);
 }
 
 impl ChatHub {

@@ -863,6 +863,28 @@ impl Page for NotolibraPage {
         ok.then_some((rect.x as f32, rect.y as f32, rect.width as f32, rect.height as f32))
     }
 
+    fn set_audio_muted(&self, muted: bool) -> bool {
+        let (Some(api), Some(tab)) = (api(), self.tab()) else { return false };
+        let Some(set) = api.ne_tab_set_audio_muted else { return false };
+        // SAFETY: a live tab, main thread.
+        unsafe { set(tab, muted) };
+        true
+    }
+
+    fn audible(&self) -> Option<bool> {
+        let (Some(api), Some(tab)) = (api(), self.tab()) else { return None };
+        // SAFETY: a live tab, main thread.
+        api.ne_tab_is_audible.map(|audible| unsafe { audible(tab) })
+    }
+
+    fn media_control(&self, pause: bool) -> bool {
+        let (Some(api), Some(tab)) = (api(), self.tab()) else { return false };
+        let Some(control) = api.ne_tab_media_control else { return false };
+        // SAFETY: a live tab, main thread.
+        unsafe { control(tab, if pause { engine_sys::NE_MEDIA_PAUSE } else { engine_sys::NE_MEDIA_RESUME }) };
+        true
+    }
+
     fn zoom(&self) -> f64 {
         let (Some(api), Some(tab)) = (api(), self.tab()) else { return 1.0 };
         // SAFETY: a live tab, main thread.
@@ -1335,6 +1357,8 @@ unsafe extern "C" fn document_start(
         crate::dark_mode::document_start_script(&url, &top, is_main, &frame.to_string()),
         // PDFs in <embed> and <object> become frames the engine answers.
         (url.starts_with("https://") || url.starts_with("http://")).then(|| browser_engine::PDF_EMBED_SCRIPT.to_owned()),
+        // What the frame's media play, for the ribbon's Audio panel.
+        Some(browser_engine::AUDIO_SCRIPT.to_owned()),
     ]
     .into_iter()
     .flatten()
@@ -1622,6 +1646,7 @@ unsafe extern "C" fn on_load_event(
             let top = if is_main { url.clone() } else { page.lock().unwrap().url.clone() };
             let frame = frame.to_string();
             if kind == NE_LOAD_COMMITTED {
+                browser_engine::frame_committed(&page, &handle, &frame, is_main);
                 browser_engine::load_started(&handle, &frame, &url, &top, is_main);
             } else {
                 browser_engine::load_finished(&handle, &frame, &url, &top, is_main);

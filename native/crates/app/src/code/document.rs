@@ -1,15 +1,32 @@
 //! One open code file, shared by every Code pane showing it, as the
 //! Electron code host keeps it (`electron/code/documents.ts`): its text, the
 //! file's line endings and indentation, autosave (400 ms after typing
-//! settles, at least every 2.5 s while it doesn't), disk changes and
-//! conflicts, problems and the language server's state, and its syntax
-//! colours, parsed and highlighted off the UI thread.
+//! settles, at least every 2.5 s while it doesn't), disk changes, problems
+//! and the language server's state, and its syntax colours, parsed and
+//! highlighted off the UI thread.
+//!
+//! **The text is a CRDT** (`crate::text_files`, docs/note-merging.md): the
+//! document holds the file's shared [`TextFile`], as note views of the same
+//! file and the app's writers do. Edits go in exactly; a change on disk
+//! merges with unsaved edits (no conflict, autosave carries on), and a save
+//! that finds the file changed merges first, then writes. Only a file whose
+//! new text can't be read (not UTF-8, too large) stops saving, with the
+//! banner ([`CodeDocument::unreadable`]).
 //!
 //! Each pane has its own editor state (selections, undo); an edit in one
 //! reaches the others as [`DocumentEvent::Changed`] and goes into their
 //! text outside their undo history, as two views of a note share a draft.
+//!
+//! **Plain mode** ([`Mode::Plain`]): the file, autosave and disk changes,
+//! but no language server and no syntax colours, while only plain editors
+//! (`CodeEditor::plain`, a Learn code question's) have it open. A Code pane
+//! opening the same file gets this document, which then starts its server
+//! and colours ([`CodeDocument::make_full`]); its plain editors keep showing
+//! neither. Every editor on a file shares one document, so an edit in any
+//! of them is in all of them at once.
 
 use super::service;
+use crate::text_files::{TextFile, TextFileChanged};
 use code_lsp::{Bias, Patch, ServerState, Status};
 use code_model::{CodeLanguage, IndentConfig};
 use code_syntax::{Syntax, Token};
@@ -42,11 +59,21 @@ pub struct Problem {
     pub source: Option<String>,
 }
 
+/// What a document runs beside its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The Code applet's: a language server and syntax colours.
+    #[default]
+    Full,
+    /// Text only: no language server, no colours (until a Code pane opens it).
+    Plain,
+}
+
 pub enum DocumentEvent {
     /// The text changed: `from` is the editor that made the edit (the
     /// others apply `patches`); `None` is a reload from disk.
     Changed { patches: Vec<Patch>, from: Option<EntityId> },
-    /// Saved state, conflict, problems or the server changed.
+    /// Saved state, an unreadable file, problems or the server changed.
     Status,
     /// New colours.
     Highlighted,
@@ -79,6 +106,7 @@ pub struct CodeDocument {
     pub absolute: PathBuf,
     pub language: &'static CodeLanguage,
     pub indent: IndentConfig,
+    pub mode: Mode,
     crlf: bool,
     text: Rope,
     version: u64,
@@ -86,8 +114,13 @@ pub struct CodeDocument {
     disk: Rope,
     disk_stamp: Option<(SystemTime, u64)>,
     pub dirty: bool,
-    /// The file changed on disk while there were unsaved edits.
-    pub conflict: bool,
+    /// Why the file's new text on disk can't be read (not UTF-8, too
+    /// large): saving stops, and the banner offers to write this version
+    /// over it. Every readable change merges instead.
+    pub unreadable: Option<String>,
+    /// The file's text CRDT, shared with note views and the app's writers.
+    shared: Entity<TextFile>,
+    _shared: Subscription,
     pub error: Option<String>,
     first_unsaved: Option<Instant>,
     save_task: Option<Task<()>>,
@@ -135,44 +168,33 @@ fn apply_patches(rope: &mut Rope, patches: &[Patch]) {
     }
 }
 
-/// The one span that differs between two texts, as a patch (`replaceText`),
-/// so a reload keeps cursors and problems elsewhere where they are.
-pub fn difference(current: &str, next: &str) -> Option<Patch> {
-    if current == next {
-        return None;
-    }
-    let (a, b) = (current.as_bytes(), next.as_bytes());
-    let mut start = 0;
-    while start < a.len() && start < b.len() && a[start] == b[start] {
-        start += 1;
-    }
-    while !current.is_char_boundary(start) || !next.is_char_boundary(start) {
-        start -= 1;
-    }
-    let mut end = 0;
-    while end < a.len() - start && end < b.len() - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] {
-        end += 1;
-    }
-    while !current.is_char_boundary(a.len() - end) || !next.is_char_boundary(b.len() - end) {
-        end -= 1;
-    }
-    Some(Patch { start, end: a.len() - end, text: next[start..b.len() - end].to_owned() })
-}
-
 impl CodeDocument {
     /// A vault file read with [`read`].
     pub fn new(vault: PathBuf, path: String, absolute: PathBuf, raw: String, cx: &mut Context<Self>) -> CodeDocument {
+        Self::with_mode(vault, path, absolute, raw, Mode::Full, cx)
+    }
+
+    /// A vault file read with [`read`], with the services `mode` asks for.
+    pub fn with_mode(vault: PathBuf, path: String, absolute: PathBuf, raw: String, mode: Mode, cx: &mut Context<Self>) -> CodeDocument {
         let crlf = raw.contains("\r\n");
-        let text = editor_core::normalize_line_breaks(&raw).into_owned();
+        let disk_text = editor_core::normalize_line_breaks(&raw).into_owned();
         let language = code_model::language_of(&path).unwrap_or_else(|| code_model::language("plaintext"));
+        // A note view or a writer may hold the file already, with unsaved
+        // edits: the document starts from that draft, the disk merged in.
+        let shared = TextFile::open(&absolute, &disk_text, cx);
+        let text = shared.read(cx).text().to_owned();
+        let subscription = cx.subscribe(&shared, |this: &mut Self, _, event: &TextFileChanged, cx| this.shared_changed(event, cx));
+        let disk = Rope::from_str(&disk_text);
         let rope = Rope::from_str(&text);
+        // The language still sets the indentation (and comment toggling).
         let indent = code_model::detect_indent(&rope, language.indent);
-        let languages = service::languages(&vault, cx);
+        let plain = mode == Mode::Plain;
+        let languages = if plain { None } else { service::languages(&vault, cx) };
         if let Some(languages) = &languages {
             languages.open(&path, &absolute, language.id, rope.clone());
         }
         let server = languages.as_ref().map(|l| l.state(&path)).unwrap_or(ServerState { language_id: language.id.into(), server: None, status: Status::None, message: None });
-        let syntax = Syntax::new(language.id).map(|syntax| Arc::new(Mutex::new(SyntaxJob { syntax })));
+        let syntax = if plain { None } else { Syntax::new(language.id).map(|syntax| Arc::new(Mutex::new(SyntaxJob { syntax }))) };
         // A visible vault file is in the vault index's catalog, whose change
         // events say when it changed on disk; anything else is looked at
         // every second. (Until October 18, 2026 every file was.)
@@ -204,12 +226,15 @@ impl CodeDocument {
             absolute,
             language,
             indent,
+            mode,
             crlf,
-            disk: rope.clone(),
+            dirty: rope != disk,
+            disk,
             text: rope,
             version: 1,
-            dirty: false,
-            conflict: false,
+            unreadable: None,
+            shared,
+            _shared: subscription,
             error: None,
             first_unsaved: None,
             save_task: None,
@@ -229,14 +254,75 @@ impl CodeDocument {
         &self.text
     }
 
+    /// A plain document opened by a Code pane: its language server (told
+    /// the text at its current version, so answers' versions stay this
+    /// document's) and syntax colours start.
+    pub fn make_full(&mut self, cx: &mut Context<Self>) {
+        if self.mode == Mode::Full {
+            return;
+        }
+        self.mode = Mode::Full;
+        self.languages = service::languages(&self.vault, cx);
+        if let Some(languages) = &self.languages {
+            languages.open_at(&self.path, &self.absolute, self.language.id, self.text.clone(), self.version);
+            self.server = languages.state(&self.path);
+        }
+        self.syntax = Syntax::new(self.language.id).map(|syntax| Arc::new(Mutex::new(SyntaxJob { syntax })));
+        self.syntax_edits.clear();
+        self.colors = Colors::default();
+        cx.emit(DocumentEvent::Status);
+        cx.notify();
+    }
+
     pub fn version(&self) -> u64 {
         self.version
     }
 
     /// Applies an editor's edits (each in the coordinates the ones before it
-    /// left): the language server, the colours, the problems, autosave and
-    /// the other editors follow.
-    pub fn apply(&mut self, patches: Vec<Patch>, from: Option<EntityId>, cx: &mut Context<Self>) {
+    /// left): the shared text, the language server, the colours, the
+    /// problems, autosave and the other editors follow. `step` is the same
+    /// transaction as the shared text takes it: its edits in the text
+    /// before it, and its undo history step, so an undo flips the ops it
+    /// takes back (the CRDT's own undo). Where that flip comes out
+    /// differently from the editor's own undo (another pane typed inside
+    /// the text it takes back), every editor is brought to the CRDT's text,
+    /// outside its undo history.
+    pub fn apply(&mut self, patches: Vec<Patch>, step: crate::text_files::StepEdit, from: Option<EntityId>, cx: &mut Context<Self>) {
+        if patches.is_empty() {
+            return;
+        }
+        let undoing = matches!(step.step, editor_core::HistoryStep::Undo(_) | editor_core::HistoryStep::Redo(_));
+        let id = cx.entity_id();
+        self.shared.update(cx, |file, cx| file.edit_steps(vec![step], id, cx));
+        self.follow(patches, from, cx);
+        if undoing {
+            let shown = self.text.to_string();
+            let shared = self.shared.read(cx).text().to_owned();
+            if shown != shared {
+                let mut patches = Vec::new();
+                let mut shift: isize = 0;
+                for edit in text_crdt::diff_text(&shown, &shared, Default::default()) {
+                    let start = (edit.start as isize + shift) as usize;
+                    patches.push(Patch { start, end: start + (edit.end - edit.start), text: edit.text.clone() });
+                    shift += edit.text.len() as isize - (edit.end - edit.start) as isize;
+                }
+                self.follow(patches, None, cx);
+            }
+        }
+    }
+
+    /// A note view's typing on the same file, or a writer's change to the
+    /// draft: the document and its editors take it (outside their undo
+    /// history), and it saves as typing does.
+    fn shared_changed(&mut self, event: &TextFileChanged, cx: &mut Context<Self>) {
+        if event.from == Some(cx.entity_id()) {
+            return;
+        }
+        self.follow(event.patches.iter().map(|p| Patch { start: p.start, end: p.end, text: p.text.clone() }).collect(), None, cx);
+    }
+
+    /// The text changed by `patches` (already in the shared text).
+    fn follow(&mut self, patches: Vec<Patch>, from: Option<EntityId>, cx: &mut Context<Self>) {
         if patches.is_empty() {
             return;
         }
@@ -306,7 +392,7 @@ impl CodeDocument {
     }
 
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.conflict {
+        if self.unreadable.is_some() {
             return;
         }
         let now = Instant::now();
@@ -320,38 +406,51 @@ impl CodeDocument {
         }));
     }
 
-    /// Writes the file if it has unsaved edits. Refuses, and marks a
-    /// conflict, if the file changed on disk since it was last seen.
+    /// Writes the file if it has unsaved edits. A change on disk since it
+    /// was last read merges first, and the merged text is written.
     pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         self.write(false, cx)
     }
 
-    fn write(&mut self, force: bool, cx: &mut Context<Self>) -> Result<(), String> {
+    fn write(&mut self, overwrite: bool, cx: &mut Context<Self>) -> Result<(), String> {
         self.save_task = None;
-        if !self.dirty || (self.conflict && !force) {
+        if (!self.dirty && !overwrite) || (self.unreadable.is_some() && !overwrite) {
             return Ok(());
         }
-        let current = std::fs::read_to_string(&self.absolute).ok().map(|raw| editor_core::normalize_line_breaks(&raw).into_owned());
-        // Deleted: saving brings it back.
-        if !force
-            && let Some(current) = current
-            && Rope::from_str(&current) != self.disk
-        {
-            self.set_conflict(true, cx);
-            return Err("The file changed on disk. Choose which version to keep.".into());
+        if !overwrite {
+            match read(&self.vault, &self.path) {
+                Ok((_, raw)) => {
+                    let current = editor_core::normalize_line_breaks(&raw).into_owned();
+                    if Rope::from_str(&current) != self.disk {
+                        self.merge_disk(&raw, cx);
+                        if !self.dirty {
+                            return Ok(());
+                        }
+                    }
+                }
+                // Deleted: saving brings it back.
+                Err(_) if !self.absolute.exists() => {}
+                Err(error) => {
+                    self.set_unreadable(Some(error.clone()), cx);
+                    return Err(error);
+                }
+            }
         }
         let text = self.text.to_string();
         let bytes = if self.crlf { text.replace('\n', "\r\n") } else { text.clone() };
+        let mark = self.shared.read(cx).mark();
         if let Err(error) = write_atomic(&self.vault, &self.path, bytes.as_bytes()) {
             self.error = Some(error.clone());
             cx.emit(DocumentEvent::Status);
             cx.notify();
             return Err(error);
         }
+        self.shared.update(cx, |file, _| file.saved(mark, &text));
         self.error = None;
         self.disk = Rope::from_str(&text);
         self.disk_stamp = stamp(&self.absolute);
         self.first_unsaved = None;
+        self.set_unreadable(None, cx);
         self.update_dirty(cx);
         if let Some(languages) = &self.languages {
             languages.saved(&self.path);
@@ -361,69 +460,62 @@ impl CodeDocument {
         Ok(())
     }
 
-    fn set_conflict(&mut self, conflict: bool, cx: &mut Context<Self>) {
-        if self.conflict == conflict {
+    fn set_unreadable(&mut self, unreadable: Option<String>, cx: &mut Context<Self>) {
+        if self.unreadable == unreadable {
             return;
         }
-        self.conflict = conflict;
-        if conflict {
+        if unreadable.is_some() {
             self.save_task = None;
         }
+        self.unreadable = unreadable;
         cx.emit(DocumentEvent::Status);
         cx.notify();
     }
 
-    /// The conflict banner's choice: the disk's version, or this one over it.
-    pub fn resolve_conflict(&mut self, keep_mine: bool, cx: &mut Context<Self>) {
-        if keep_mine {
-            self.conflict = false;
-            let _ = self.write(true, cx);
-            cx.emit(DocumentEvent::Status);
-            return;
-        }
-        let Ok((_, raw)) = read(&self.vault, &self.path) else { return };
-        let text = editor_core::normalize_line_breaks(&raw).into_owned();
-        self.disk = Rope::from_str(&text);
-        self.disk_stamp = stamp(&self.absolute);
-        self.set_conflict(false, cx);
-        self.replace_text(&text, cx);
+    /// The banner's "Keep my edits": this version is written over the file
+    /// whose text can't be read.
+    pub fn overwrite(&mut self, cx: &mut Context<Self>) {
+        let _ = self.write(true, cx);
     }
 
-    /// The file changed outside: a clean document takes the new text, one
-    /// with unsaved edits is in conflict (`filesChanged`).
+    /// The file changed outside: its text merges with any unsaved edits
+    /// (a clean document simply takes it), and a merged draft that still
+    /// differs saves as typing does.
     fn check_disk(&mut self, cx: &mut Context<Self>) {
         let now = stamp(&self.absolute);
         if now.is_none() || now == self.disk_stamp {
             return;
         }
         self.disk_stamp = now;
-        let Ok((_, raw)) = read(&self.vault, &self.path) else { return };
-        let text = editor_core::normalize_line_breaks(&raw).into_owned();
-        let rope = Rope::from_str(&text);
-        if rope == self.disk {
-            return;
+        match read(&self.vault, &self.path) {
+            Ok((_, raw)) => self.merge_disk(&raw, cx),
+            // Deleted: kept as it is; saving brings it back.
+            Err(_) if !self.absolute.exists() => {}
+            Err(error) => self.set_unreadable(Some(error), cx),
         }
-        if self.dirty {
-            self.set_conflict(true, cx);
-            return;
-        }
-        self.disk = rope;
-        self.replace_text(&text, cx);
     }
 
-    /// Replaces only the span that differs, as a reload (outside every
-    /// editor's undo history).
-    fn replace_text(&mut self, next: &str, cx: &mut Context<Self>) {
-        let current = self.text.to_string();
-        match difference(&current, next) {
-            Some(patch) => self.apply(vec![patch], None, cx),
-            None => self.update_dirty(cx),
+    /// The file holds `raw`: it merges into the draft in the shared text,
+    /// and the document and its editors take the result.
+    fn merge_disk(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let text = editor_core::normalize_line_breaks(raw).into_owned();
+        self.crlf = raw.contains("\r\n");
+        self.disk_stamp = stamp(&self.absolute);
+        let rope = Rope::from_str(&text);
+        let id = cx.entity_id();
+        let patches = self.shared.update(cx, |file, cx| file.ingest(&text, Some(id), cx));
+        self.disk = rope;
+        self.set_unreadable(None, cx);
+        if patches.is_empty() {
+            self.update_dirty(cx);
+            return;
         }
+        self.follow(patches.into_iter().map(|p| Patch { start: p.start, end: p.end, text: p.text }).collect(), None, cx);
     }
 
     /// Saves pending edits now (before closing, file operations, quitting).
     pub fn flush(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.dirty && !self.conflict { self.save(cx) } else { Ok(()) }
+        if self.dirty && self.unreadable.is_none() { self.save(cx) } else { Ok(()) }
     }
 
     // Problems and the server.

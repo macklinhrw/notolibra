@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Learn applet: code, architecture, and the original note</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --fg: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc; --card: #ffffff;
+    --accent: #5b5bd6; --accent-soft: #ececfb; --amber: #b7791f; --amber-soft: #fbf1e0;
+    --green: #2f855a; --green-soft: #e3f3ea; --red: #c53030; --red-soft: #fbe6e6;
+    --grey-soft: #efeeea; --code: #f3f2ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131316; --fg: #e9e9ec; --muted: #9a9aa2; --line: #2c2c33; --card: #1b1b20;
+      --accent: #9b9bf0; --accent-soft: #26264a; --amber: #e0a648; --amber-soft: #3a2e19;
+      --green: #6cc596; --green-soft: #1c3528; --red: #ef7b7b; --red-soft: #3d2020;
+      --grey-soft: #25252b; --code: #222228;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.45rem; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.1rem; margin: 32px 0 8px; }
+  p, li { max-width: 72ch; }
+  .lede { color: var(--muted); font-size: 1.05rem; margin-bottom: 24px; }
+  code { font: 0.88em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  pre code { background: none; padding: 0; }
+  .tldr { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 16px 20px; margin: 24px 0; }
+  .tldr ul { margin: 8px 0 0; padding-left: 20px; }
+  nav.toc { columns: 2; column-gap: 32px; font-size: 0.95rem; margin: 16px 0 8px; }
+  nav.toc a { color: var(--accent); text-decoration: none; display: block; padding: 2px 0; }
+  figure { margin: 24px 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--fg); }
+  svg .muted { fill: var(--muted); }
+  svg .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  svg .box-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .box-amber { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.5; }
+  svg .box-green { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.5; }
+  svg .box-grey { fill: var(--grey-soft); stroke: var(--line); stroke-width: 1.5; }
+  svg .arrow { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+  svg .arrow-accent { stroke: var(--accent); stroke-width: 1.8; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 0.93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  td:first-child { white-space: nowrap; }
+  .cmp td:first-child { white-space: normal; width: 34%; }
+  .badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .built { background: var(--green-soft); color: var(--green); }
+  .changed { background: var(--accent-soft); color: var(--accent); }
+  .partial { background: var(--amber-soft); color: var(--amber); }
+  .notyet { background: var(--grey-soft); color: var(--muted); }
+  .open { background: var(--red-soft); color: var(--red); }
+  .quote { color: var(--muted); font-style: italic; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } nav.toc { columns: 1; } td:first-child { white-space: normal; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card h4 { margin: 0 0 6px; font-size: 0.98rem; }
+  .card p { margin: 0; font-size: 0.93rem; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+  .score { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 12px 0; }
+  .score div { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; text-align: center; }
+  .score b { display: block; font-size: 1.5rem; }
+  .score span { font-size: 0.8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>The Learn applet: how it is built, and how it compares to the original note</h1>
+<p class="lede">A snapshot of the code as of October 29, 2026 (uncommitted work on <code>main</code>), measured against <em>“202610280224 – building an adaptive teaching system”</em> in the vault's inbox.</p>
+
+<div class="tldr">
+  <strong>In short</strong>
+  <ul>
+    <li><strong>Two layers.</strong> A plain-Rust model crate, <code>native/crates/learn</code> (about 2,100 lines, no UI), reads and writes Markdown notes and schedules with FSRS-7. The app module <code>native/crates/app/src/learn</code> (about 3,400 lines, gpui) draws it and handles input.</li>
+    <li><strong>The vault is the database.</strong> Lessons, atoms, tests, answers and the review log are all Markdown notes under <code>Learning/</code>. The app holds no data of its own: it rescans when any of those notes changes, so edits made by hand, by an agent, or by the app itself all show up the same way.</li>
+    <li><strong>Built from the note:</strong> skill and memory atoms, FSRS state on every atom, Bloom levels, mastery as a threshold, prerequisites gating new atoms, Anki-style daily limits, a lesson graph that updates live, explainers kept separate from quizzes, and quizzes stored in Markdown.</li>
+    <li><strong>Not built yet:</strong> the agent pipeline that makes a lesson (goal → research → objectives → diagnostic → explainers), de-duplication, and the note's central maths question: how a combined skill's failure flows back to its parts (<code>C = mA + nB + kD</code>).</li>
+  </ul>
+</div>
+
+<nav class="toc">
+  <a href="#picture">1. The big picture</a>
+  <a href="#storage">2. What is on disk</a>
+  <a href="#model">3. The model crate, module by module</a>
+  <a href="#scheduling">4. Scheduling, mastery and grading</a>
+  <a href="#app">5. The app layer</a>
+  <a href="#graph">6. The lesson graph</a>
+  <a href="#tests">7. Taking a test</a>
+  <a href="#flow">8. How data moves</a>
+  <a href="#verify">9. How it is checked</a>
+  <a href="#compare">10. Compared with the note</a>
+  <a href="#beyond">11. What was added beyond the note</a>
+  <a href="#next">12. What comes next</a>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="picture">1. The big picture</h2>
+
+<p>The applet is split along one line: <strong>what the learning system knows</strong> versus <strong>how it is shown</strong>. Everything about lessons, atoms, scheduling and grading lives in the <code>learn</code> crate, which has no UI dependency and can be unit-tested on its own. The app module only renders that model and turns clicks and keys into calls on it.</p>
+
+<figure>
+<svg viewBox="0 0 860 420" role="img" aria-label="Layer diagram">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker>
+  </defs>
+  <!-- vault -->
+  <rect class="box-amber" x="20" y="20" width="820" height="78" rx="10"/>
+  <text x="40" y="48" font-weight="700" font-size="15">The vault: Learning/&lt;Lesson&gt;/</text>
+  <text x="40" y="72" class="muted" font-size="13">Lesson note · Review log.md · Content/ (explainers) · Atoms/Skills · Atoms/Memory · Atoms/Quizzes</text>
+  <text x="40" y="90" class="muted" font-size="12">Plain Markdown with frontmatter: readable in Obsidian, editable by hand or by an agent</text>
+
+  <!-- learn crate -->
+  <rect class="box-accent" x="20" y="140" width="400" height="190" rx="10"/>
+  <text x="40" y="168" font-weight="700" font-size="15">learn crate (model, no UI)</text>
+  <text x="40" y="192" font-size="13">props · lesson · atom · test_atom · question</text>
+  <text x="40" y="214" font-size="13">schedule (FSRS-7 via fsrs-rs)</text>
+  <text x="40" y="236" font-size="13">library (scan + daily queue)</text>
+  <text x="40" y="258" font-size="13">graph (column layout) · log</text>
+  <text x="40" y="290" class="muted" font-size="12">Parses notes into structs, writes property edits,</text>
+  <text x="40" y="308" class="muted" font-size="12">decides what is due, grades tests. 20 unit tests.</text>
+
+  <!-- app -->
+  <rect class="box" x="440" y="140" width="400" height="190" rx="10"/>
+  <text x="460" y="168" font-weight="700" font-size="15">app/src/learn (gpui UI)</text>
+  <text x="460" y="192" font-size="13">pane.rs: state + actions</text>
+  <text x="460" y="214" font-size="13">render.rs: list, Today, tests, reviews, keys</text>
+  <text x="460" y="236" font-size="13">lesson_view.rs: graph page, bar, card</text>
+  <text x="460" y="258" font-size="13">graph_view.rs: physics graph, clouds</text>
+  <text x="460" y="290" class="muted" font-size="12">check.rs: hidden end-to-end check (54 checks)</text>
+  <text x="460" y="308" class="muted" font-size="12">Uses ui crate, chat Markdown, Vault graph physics</text>
+
+  <!-- workspace -->
+  <rect class="box-grey" x="20" y="360" width="820" height="46" rx="10"/>
+  <text x="40" y="389" font-size="13"><tspan font-weight="700">Workspace:</tspan> <tspan class="muted">a "learn" pane kind, launcher entry, vault index events, open-note / open-file in other panes</tspan></text>
+
+  <!-- arrows -->
+  <line class="arrow" x1="220" y1="100" x2="220" y2="136" marker-end="url(#ah)"/>
+  <line class="arrow" x1="260" y1="136" x2="260" y2="100" marker-end="url(#ah)"/>
+  <text x="270" y="124" class="muted" font-size="11">read / write</text>
+  <line class="arrow" x1="436" y1="230" x2="424" y2="230" marker-end="url(#ah)"/>
+  <text x="400" y="132" class="muted" font-size="11"></text>
+  <line class="arrow" x1="640" y1="334" x2="640" y2="356" marker-end="url(#ah)"/>
+  <line class="arrow dash" x1="700" y1="136" x2="700" y2="100" marker-end="url(#ah)"/>
+  <text x="710" y="124" class="muted" font-size="11">change events</text>
+</svg>
+<figcaption>The app calls into the model; only the model touches note formats. The vault index tells the app when a note under <code>Learning/</code> changes.</figcaption>
+</figure>
+
+<p>Three existing parts of the app are reused rather than rebuilt:</p>
+<ul>
+  <li><strong>The Vault graph's physics</strong> (<code>note_model::graph_layout</code>, a port of d3-force), extended with opt-in forces for groups, targets and per-node radii. The Vault graph itself is unchanged.</li>
+  <li><strong>The chat's Markdown renderer</strong> (<code>chat::markdown</code>), so every question, option, explanation and goal renders Markdown and math.</li>
+  <li><strong>The design-system crate</strong> (<code>ui</code>): buttons, choice rows, text areas, tabs, progress rings and floating surfaces.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="storage">2. What is on disk</h2>
+
+<p>Every object is a note. A lesson is a folder under <code>Learning/</code>; the folder's note of the same name is the lesson itself. This was the example lesson in your vault (deleted October 30, 2026):</p>
+
+<pre><code>Learning/
+└── Backpropagation in micrograd/
+    ├── Backpropagation in micrograd.md      <span style="opacity:.6"># type: lesson: goal, daily limits, sequence</span>
+    ├── Review log.md                        <span style="opacity:.6"># one line per review</span>
+    ├── Content/                             <span style="opacity:.6"># explainers and other content</span>
+    │   └── Add gradients across paths.html
+    └── Atoms/                               <span style="opacity:.6"># one folder per atom type</span>
+        ├── Skills/                          <span style="opacity:.6"># type: skill-atom (6)</span>
+        │   └── Apply the chain rule along a path.md …
+        ├── Memory/                          <span style="opacity:.6"># type: memory-atom (5)</span>
+        │   └── Derivative of tanh.md …
+        └── Quizzes/                         <span style="opacity:.6"># type: test-atom (quizzes and diagnostics)</span>
+            ├── Diagnostic Backpropagation starting point.md
+            ├── Quiz Apply the chain rule along a path.md
+            └── Quiz Add gradients across paths.md</code></pre>
+<p>New atoms are written into the folder for their type (<code>learn::atoms_folder</code>), but the scan finds atoms by their <code>type</code> anywhere in the lesson's folder, so a note moved by hand still counts. A future atom type gets its own folder under <code>Atoms/</code>.</p>
+
+<div class="grid2">
+<div>
+<h3>An atom</h3>
+<pre><code>---
+type: skill-atom          # or memory-atom
+lesson: "[[Calculus]]"
+bloom: apply
+explainer: "[[Apply the chain rule.html]]"
+requires: ["[[Product rule]]"]
+stability: 3.2            # FSRS-7 state,
+difficulty: 5.1           # null until the
+stability_fast: 2.9       # first review
+last_review: …
+due: …
+reps: 1
+lapses: 0
+---
+# Apply the chain rule
+Differentiate a composition…</code></pre>
+<p>A memory atom has <code>## Question</code> and <code>## Answer</code> sections instead of an explainer.</p>
+</div>
+<div>
+<h3>A test atom</h3>
+<pre><code>---
+type: test-atom
+kind: quiz                # or diagnostic
+tests: ["[[Apply the chain rule]]"]
+status: started           # pending/started/taken
+score: null
+---
+## Question 1
+
+- type: multiple-choice
+- objective: [[Apply the chain rule]]
+- bloom: apply
+- difficulty: 3
+
+What is the derivative of $\sin(x^2)$?
+
+- [ ] $\cos(x^2)$
+- [x] $2x\cos(x^2)$
+
+### Explanation
+Outer times inner.
+
+### Response
+- chosen: 2
+- correct: yes
+- seconds: 41
+
+I took the outside first…</code></pre>
+</div>
+</div>
+
+<p>Three decisions follow from this format:</p>
+<ul>
+  <li><strong>The graph has no file of its own.</strong> It is derived from each atom's <code>requires</code> links and each test's <code>tests</code> links, so it can never drift out of sync with the atoms.</li>
+  <li><strong>Edits are surgical.</strong> <code>props.rs</code> goes through <code>note_model::frontmatter</code>, the same code the Properties panel uses, and replaces only the byte range of the value it changes. Your own text in a note is never rewritten.</li>
+  <li><strong>Unknown question types survive.</strong> A question whose <code>type</code> the app doesn't know is parsed as <code>Unsupported</code> and left as written, so new types can be added later without breaking older tests.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="model">3. The model crate, module by module</h2>
+
+<p><code>native/crates/learn/src</code>: plain Rust, depending only on <code>note_model</code>, <code>chrono</code> and <code>fsrs</code> (pinned to the FSRS-7 commit <code>3be7d2af</code> on fsrs-rs main, since crates.io still ships FSRS-6).</p>
+
+<table>
+  <tr><th>Module</th><th>Lines</th><th>What it owns</th></tr>
+  <tr><td><code>props.rs</code></td><td>142</td><td>Reading properties (text, number, list, time, links) and writing value edits in place. Every other module goes through it.</td></tr>
+  <tr><td><code>lesson.rs</code></td><td>196</td><td>The lesson note: goal, status, daily limits, mastery threshold, planned sequence. Names a new lesson from its goal (“I want to learn…” stripped, at most eight words) and sets its limits from minutes per day.</td></tr>
+  <tr><td><code>atom.rs</code></td><td>283</td><td>Skill and memory atoms: kind, Bloom level, explainer, requires, question and answer, and FSRS memory. Writes new atom notes with null FSRS fields, so later reviews update them in place.</td></tr>
+  <tr><td><code>question.rs</code></td><td>336</td><td>One <code>##</code> section of a test: type, objective, Bloom, difficulty 1–5, prompt, options, explanation, and the learner's response. <code>with_response</code> writes or replaces a question's <code>### Response</code>.</td></tr>
+  <tr><td><code>test_atom.rs</code></td><td>280</td><td>Quizzes and diagnostics: status, score, questions, and <code>grade()</code>, which turns answered questions into one FSRS rating per skill.</td></tr>
+  <tr><td><code>schedule.rs</code></td><td>208</td><td>The FSRS-7 wrapper: <code>review</code>, <code>preview</code> (the next interval for each rating), retrievability, and short intervals like “5d”.</td></tr>
+  <tr><td><code>library.rs</code></td><td>423</td><td>Scans <code>Learning/</code> into lessons with their atoms, tests and pages. Computes mastery, whether an atom is unlocked or a test is ready, and the day's queue within its limits.</td></tr>
+  <tr><td><code>graph.rs</code></td><td>125</td><td>The column layout: each atom's depth (to the right of everything it requires, tolerating cycles) and its row order. The physics graph uses this as each node's target.</td></tr>
+  <tr><td><code>log.rs</code></td><td>88</td><td><code>Review log.md</code>: appends one line per review and counts today's new atoms and reviews for the daily limits. It is also the history a future FSRS optimisation would train on.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="scheduling">4. Scheduling, mastery and grading</h2>
+
+<h3>One scheduler, two ways of feeding it</h3>
+<p>Both kinds of atom carry the same FSRS-7 memory state, at 90% desired retention. What differs is <em>where reviews come from</em>:</p>
+
+<figure>
+<svg viewBox="0 0 860 230" role="img" aria-label="Review sources">
+  <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+  <rect class="box-amber" x="20" y="24" width="230" height="70" rx="10"/>
+  <text x="38" y="52" font-weight="700" font-size="14">Memory atom</text>
+  <text x="38" y="74" class="muted" font-size="12">flashcard: Show answer, then rate</text>
+  <rect class="box-accent" x="20" y="134" width="230" height="70" rx="10"/>
+  <text x="38" y="162" font-weight="700" font-size="14">Skill atom</text>
+  <text x="38" y="184" class="muted" font-size="12">learned from its explainer</text>
+
+  <rect class="box" x="300" y="134" width="210" height="70" rx="10"/>
+  <text x="318" y="162" font-weight="700" font-size="14">Test atom</text>
+  <text x="318" y="184" class="muted" font-size="12">questions, weighted by difficulty</text>
+
+  <rect class="box-green" x="580" y="74" width="260" height="90" rx="10"/>
+  <text x="598" y="104" font-weight="700" font-size="14">FSRS-7 review</text>
+  <text x="598" y="126" class="muted" font-size="12">Again · Hard · Good · Easy</text>
+  <text x="598" y="146" class="muted" font-size="12">→ stability, difficulty, next due</text>
+
+  <path class="arrow" d="M250,59 C420,59 470,100 576,108" marker-end="url(#ah2)"/>
+  <text x="330" y="52" class="muted" font-size="11">you rate it yourself</text>
+  <path class="arrow dash" d="M250,169 L296,169" marker-end="url(#ah2)"/>
+  <text x="256" y="225" class="muted" font-size="11">tested by</text>
+  <path class="arrow" d="M510,169 C545,169 550,140 576,134" marker-end="url(#ah2)"/>
+  <text x="514" y="196" class="muted" font-size="11">one rating per skill</text>
+</svg>
+<figcaption>Skills are never self-rated. A finished test is their only source of reviews.</figcaption>
+</figure>
+
+<h3>From a test's answers to a rating</h3>
+<p>Each question has a difficulty from 1 to 5, which is its weight. For each skill, <code>grade()</code> takes the skill's answered questions, computes the share of weight answered correctly, and maps it to a rating. A skill gets <em>one</em> review per test, not one per question, because several reviews in the same minute would read to FSRS as failing and relearning within one day.</p>
+<div class="score">
+  <div><b style="color:var(--red)">&lt; 50%</b><span>Again</span></div>
+  <div><b style="color:var(--amber)">&lt; 75%</b><span>Hard</span></div>
+  <div><b style="color:var(--accent)">&lt; 100%</b><span>Good</span></div>
+  <div><b style="color:var(--green)">100%</b><span>Easy if mean difficulty ≥ 3.5</span></div>
+  <div><b style="color:var(--accent)">100%</b><span>else Good</span></div>
+</div>
+
+<h3>Mastery</h3>
+<p>A skill's <strong>mastery</strong> is its retrievability now: FSRS's estimate of the chance you would apply it successfully today. An atom counts as <strong>mastered</strong> when both hold:</p>
+<ul>
+  <li>retrievability is at least the lesson's threshold (90% by default), and</li>
+  <li>its current interval is at least one day. This implements your “minimum requirement not only for mastery/recall, but also for stability”: something failed and relearned the same afternoon doesn't count.</li>
+</ul>
+<p>Because FSRS schedules the next review exactly where retrievability reaches 90%, “below mastery” and “due” are the same thing. A due skill needs a new quiz.</p>
+
+<h3>The day's queue</h3>
+<p><code>Library::queue</code> builds the list per lesson, in this order:</p>
+<ol>
+  <li>memories due, most overdue first;</li>
+  <li>tests not yet taken whose skills are unlocked (diagnostics are always ready);</li>
+  <li>skills due with no test waiting, which need a new quiz;</li>
+  <li>new atoms in the lesson's planned order, each waiting until everything it <code>requires</code> is mastered.</li>
+</ol>
+<p>Each lesson keeps within its own <code>new_per_day</code> and <code>reviews_per_day</code>, and all lessons together within 30 new atoms and 300 reviews a day, following Anki's per-deck and global limits.</p>
+
+<!-- ============================================================ -->
+<h2 id="app">5. The app layer</h2>
+
+<p><code>native/crates/app/src/learn</code> is one gpui entity, <code>LearnPane</code>, plus a child entity for the graph.</p>
+
+<div class="grid2">
+  <div class="card"><h4><code>pane.rs</code> · 865 lines</h4><p>The state: the scanned <code>Library</code>, the page (Today, New lesson, or a lesson), the selected node, the memory review session, the test being taken, and the Progress panel. Also every action: create a lesson or atom, rate a memory, choose an answer, finish a test, save.</p></div>
+  <div class="card"><h4><code>render.rs</code> · 680 lines</h4><p>The chat-like layout: the lesson list on the left, then Today's queue, the new-lesson form, the test screen and the memory review screen. Also the keyboard handling and the cached Markdown helper.</p></div>
+  <div class="card"><h4><code>lesson_view.rs</code> · 529 lines</h4><p>A lesson's page: the graph fills the pane, the floating bottom bar sits on top, the Progress panel has four tabs (Progress, Next, Upcoming, Overdue), and the selected node's card opens beside the node.</p></div>
+  <div class="card"><h4><code>graph_view.rs</code> · 852 lines</h4><p>The <code>LessonGraph</code> entity: physics ticks, painting nodes, edges, labels and memory clouds, plus dragging, panning, zooming and Fit. It emits <code>Select</code>, <code>Open</code> and <code>Moved</code> events to the pane.</p></div>
+</div>
+
+<h3>Pages and chrome</h3>
+<ul>
+  <li><strong>Today</strong> and <strong>New lesson</strong> keep the lesson list docked on the left, like the chat's thread list.</li>
+  <li><strong>Opening a lesson</strong> hides the list and the top bar; the graph takes the whole pane. Everything else lives in one floating bar at the bottom: Back, the lesson's name with a progress ring, Review, the lesson's note, Fit, and Progress. There are no buttons to make atoms or quizzes: the lesson's agent will write them.</li>
+  <li><strong>Clicking a node</strong> opens its card next to the node: to its right, else its left, else above or below. The card is pinned by its edge nearest the node so it never covers it, and it follows the node through physics, panning and zooming.</li>
+  <li><strong>Explainers</strong> open through the workspace in the app's browser. Notes open in another pane.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="graph">6. The lesson graph</h2>
+
+<p>The graph is the Vault graph's force simulation, held in the shape of the column layout so it reads left to right like the lesson does. Each node gets a <strong>target</strong> from <code>learn::graph</code>. It is pulled firmly toward its target column (its depth) and gently toward its target row (its place in the sequence). The result is ordered, but still alive under dragging.</p>
+
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="Graph sketch">
+  <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+  <text x="70" y="24" class="muted" font-size="11">depth 0</text>
+  <text x="300" y="24" class="muted" font-size="11">depth 1</text>
+  <text x="530" y="24" class="muted" font-size="11">depth 2</text>
+  <!-- edges -->
+  <path class="arrow" d="M110,80 C200,80 220,70 316,70" marker-end="url(#ah3)"/>
+  <path class="arrow" d="M110,140 C200,140 220,80 316,74" marker-end="url(#ah3)"/>
+  <path class="arrow" d="M340,70 C440,70 450,100 546,100" marker-end="url(#ah3)"/>
+  <path class="arrow dash" d="M340,70 C420,70 430,40 530,40" marker-end="url(#ah3)"/>
+  <!-- skills -->
+  <circle cx="95" cy="80" r="15" fill="var(--accent)"/><circle cx="95" cy="80" r="20" fill="none" stroke="var(--green)" stroke-width="3"/>
+  <text x="122" y="84" font-size="12">Local derivative</text>
+  <circle cx="95" cy="140" r="15" fill="var(--accent)"/><circle cx="95" cy="140" r="20" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="80 200"/>
+  <text x="122" y="144" font-size="12">Chain rule</text>
+  <circle cx="330" cy="70" r="15" fill="var(--accent)"/>
+  <text x="300" y="104" font-size="12">Along a path</text>
+  <circle cx="560" cy="100" r="15" fill="var(--accent)" opacity="0.35"/>
+  <text x="584" y="104" font-size="12" class="muted">Across paths (locked)</text>
+  <circle cx="538" cy="40" r="9" fill="var(--muted)"/>
+  <text x="556" y="44" font-size="12">Quiz</text>
+  <!-- clouds -->
+  <path d="M40,205 C40,180 90,172 140,178 C190,172 230,185 225,210 C232,240 180,252 130,248 C80,254 38,236 40,205 Z" fill="var(--amber-soft)" stroke="var(--amber)" stroke-dasharray="5 4" stroke-width="1.5"/>
+  <circle cx="90" cy="205" r="7" fill="var(--amber)"/><circle cx="140" cy="222" r="7" fill="var(--amber)"/><circle cx="180" cy="203" r="7" fill="var(--amber)"/>
+  <text x="70" y="270" class="muted" font-size="11">memory cloud, level 1</text>
+  <path d="M280,200 C285,180 330,176 370,182 C410,178 430,195 425,215 C428,238 390,246 350,243 C310,248 276,230 280,200 Z" fill="var(--amber-soft)" stroke="var(--amber)" stroke-dasharray="5 4" stroke-width="1.5"/>
+  <circle cx="330" cy="210" r="7" fill="var(--amber)"/><circle cx="375" cy="215" r="7" fill="var(--amber)"/>
+  <text x="300" y="270" class="muted" font-size="11">memory cloud, level 2</text>
+  <!-- key -->
+  <g transform="translate(660,170)">
+    <circle cx="8" cy="8" r="7" fill="var(--accent)"/><text x="24" y="12" font-size="12">skill</text>
+    <circle cx="8" cy="32" r="5" fill="var(--amber)"/><text x="24" y="36" font-size="12">memory</text>
+    <circle cx="8" cy="56" r="5" fill="var(--muted)"/><text x="24" y="60" font-size="12">test</text>
+    <circle cx="8" cy="82" r="7" fill="none" stroke="var(--green)" stroke-width="3"/><text x="24" y="86" font-size="12">ring = mastery</text>
+  </g>
+</svg>
+<figcaption>A sketch of the layout, not a screenshot. Edges run left to right, dashed into tests. Memories sit below the skills, in one cloud per level.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Nodes:</strong> skills have radius 15 in the accent colour; memories radius 7 in the warning (amber) colour; tests radius 9 in grey. A ring shows mastery or a test's score and turns green once mastered. Locked atoms are faint.</li>
+  <li><strong>Memory clouds:</strong> memory edges are left out of the physics, and memories are held in a band below the skills, grouped by level. The cloud outline is built in world units: a slightly wavy ellipse around each member, the convex hull of those, resampled, then smoothed with Catmull-Rom curves. Because it is in world units, it keeps its shape at any zoom.</li>
+  <li><strong>Labels</strong> are sized in layout units, so they scale with zoom like everything else. They fade out below a legible size and skip spots already covered.</li>
+  <li><strong>Simulation:</strong> it runs on the UI thread, ticking every 16 ms until it settles, with 80 warm-up ticks before the first paint. Auto-fit is paused while you drag, so a node stays under the pointer.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="tests">7. Taking a test</h2>
+
+<p>A test is one <code>TestRun</code>: which question is shown, each question's answer (option, thoughts field, time spent), and, once finished, the grades.</p>
+
+<figure>
+<svg viewBox="0 0 860 210" role="img" aria-label="Test flow">
+  <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+  <rect class="box-accent" x="20" y="60" width="250" height="90" rx="10"/>
+  <text x="38" y="88" font-weight="700" font-size="14">Answering</text>
+  <text x="38" y="110" class="muted" font-size="12">← → or the number strip to move</text>
+  <text x="38" y="130" class="muted" font-size="12">1–9 choose or change; type thoughts</text>
+  <rect class="box-green" x="330" y="60" width="200" height="90" rx="10"/>
+  <text x="348" y="88" font-weight="700" font-size="14">Results</text>
+  <text x="348" y="110" class="muted" font-size="12">score, each skill's rating</text>
+  <text x="348" y="130" class="muted" font-size="12">and next quiz</text>
+  <rect class="box" x="590" y="60" width="250" height="90" rx="10"/>
+  <text x="608" y="88" font-weight="700" font-size="14">Review answers</text>
+  <text x="608" y="110" class="muted" font-size="12">correct option, your answer,</text>
+  <text x="608" y="130" class="muted" font-size="12">thoughts, explanation; fixed</text>
+  <path class="arrow" d="M270,105 L326,105" marker-end="url(#ah4)"/>
+  <text x="262" y="50" class="muted" font-size="11">Finish (all answered)</text>
+  <path class="arrow" d="M530,95 L586,95" marker-end="url(#ah4)"/>
+  <path class="arrow" d="M586,118 L534,118" marker-end="url(#ah4)"/>
+  <path class="arrow" d="M145,150 C145,195 30,195 30,160" marker-end="url(#ah4)"/>
+  <text x="40" y="200" class="muted" font-size="11">Leave (Esc): answers kept; resumes at the first unanswered question</text>
+</svg>
+<figcaption>Answers can change until Finish. Correct answers appear only after it, so they can't be seen and then changed.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Every answer is written at once.</strong> Choosing an option calls <code>keep_answer</code>, which rewrites that question's <code>### Response</code> in the note (option, correct or not, seconds, thoughts). Moving to another question or leaving saves the thoughts. Nothing is held only in memory.</li>
+  <li><strong>Finishing</strong> calls <code>test_atom::grade</code>, records one FSRS review per skill, appends to the log, and sets the test's <code>status: taken</code> and <code>score</code>.</li>
+  <li><strong>A taken test is never retaken.</strong> Opening it again shows its results. A later quiz on the same skill must be a new test atom with new questions.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="flow">8. How data moves</h2>
+
+<p>The pane never trusts its own copy of the data for long. Every write goes to disk and is then read back through the same path as any other change:</p>
+
+<figure>
+<svg viewBox="0 0 860 200" role="img" aria-label="Data loop">
+  <defs><marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+  <rect class="box" x="20" y="70" width="150" height="60" rx="10"/><text x="38" y="98" font-weight="700" font-size="13">Action</text><text x="38" y="116" class="muted" font-size="11">rate, answer, create</text>
+  <rect class="box" x="210" y="70" width="170" height="60" rx="10"/><text x="228" y="98" font-weight="700" font-size="13">save()</text><text x="228" y="116" class="muted" font-size="11">write in background</text>
+  <rect class="box-amber" x="420" y="70" width="140" height="60" rx="10"/><text x="438" y="98" font-weight="700" font-size="13">Vault</text><text x="438" y="116" class="muted" font-size="11">index.touched()</text>
+  <rect class="box" x="600" y="70" width="240" height="60" rx="10"/><text x="618" y="98" font-weight="700" font-size="13">scan()</text><text x="618" y="116" class="muted" font-size="11">Library::scan off the UI thread</text>
+  <path class="arrow" d="M170,100 L206,100" marker-end="url(#ah5)"/>
+  <path class="arrow" d="M380,100 L416,100" marker-end="url(#ah5)"/>
+  <path class="arrow" d="M560,100 L596,100" marker-end="url(#ah5)"/>
+  <path class="arrow" d="M720,130 C720,185 95,185 95,134" marker-end="url(#ah5)"/>
+  <text x="300" y="176" class="muted" font-size="11">new Library → graph fed → pane redrawn</text>
+  <text x="430" y="40" class="muted" font-size="11">edits in Obsidian, by an agent, or by hand enter here too</text>
+  <path class="arrow dash" d="M490,46 L490,66" marker-end="url(#ah5)"/>
+</svg>
+<figcaption>One loop for every change. The pane also updates its in-memory copy right away, so the screen doesn't wait for the rescan.</figcaption>
+</figure>
+
+<p>This is how “graphs are live rendered from a file, and as that file is adjusted you can see the changes” is met: the graph rebuilds whenever any note under <code>Learning/</code> changes, whoever changed it.</p>
+
+<!-- ============================================================ -->
+<h2 id="verify">9. How it is checked</h2>
+<ul>
+  <li><strong><code>cargo test -p learn</code></strong>: 20 unit tests covering properties, FSRS-7 scheduling and mastery, reading and writing atoms, tests, questions and lessons, responses, grading, the log, the scan, the queue and its limits, and the graph layout.</li>
+  <li><strong><code>NOTOLIBRA_LEARN_TEST=1</code></strong> (<code>check.rs</code>) opens the real app in a <em>hidden</em> window with a scratch vault and drives it with real key and mouse events. It runs 54 checks: creating a lesson, adding atoms, live edits, graph clicks and drags, the card beside a node, reviews, a quiz taken forwards and backwards with answers changed, grading to exactly 75%, the review log, unlocking, and the Progress panel. With <code>NOTOLIBRA_LEARN_EXAMPLE</code> set, it also copies your example lesson into the scratch vault, so your own vault is never modified.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="compare">10. Compared with the note</h2>
+
+<p>Each row is an idea from the note, in roughly the order it appears there.</p>
+<div class="legend">
+  <span class="badge built">Built</span>
+  <span class="badge changed">Built differently</span>
+  <span class="badge partial">Partly built</span>
+  <span class="badge notyet">Not yet (planned)</span>
+  <span class="badge open">Open question, default used</span>
+</div>
+
+<h3>Modelling knowledge</h3>
+<table class="cmp">
+  <tr><th>The note</th><th>Status</th><th>What exists</th></tr>
+  <tr><td>Two kinds of unit: <span class="quote">“Skill Atoms and Memory Atoms”</span></td><td><span class="badge built">Built</span></td><td>Both kinds exist, plus a third you added later: <strong>test atoms</strong>, the only way a skill is measured.</td></tr>
+  <tr><td>Each atom has FSRS metadata</td><td><span class="badge built">Built</span></td><td>FSRS-7 state (stability, difficulty, fast stability, due, reps, lapses) stored in each atom's properties.</td></tr>
+  <tr><td>Recall for skills is really <span class="quote">“mastery”</span></td><td><span class="badge built">Built</span></td><td>Mastery is retrievability now, with a 90% threshold and a minimum one-day interval.</td></tr>
+  <tr><td>Skill atom: difficulty relative to the learner, Bloom level, a Bloom-style description</td><td><span class="badge built">Built</span></td><td><code>bloom</code> and a description per skill. The learner-relative difficulty is FSRS's own <code>difficulty</code>. Each question also has a fixed 1–5 difficulty.</td></tr>
+  <tr><td>Relations to other atoms, <em>including weights</em></td><td><span class="badge partial">Partly built</span></td><td><code>requires</code> links exist and drive the graph and the gating. They carry no weights yet.</td></tr>
+  <tr><td>How a combined skill's failure flows to its parts: <code>C = mA + nB + kD</code>, estimating <code>k</code> and learning it from wrong predictions</td><td><span class="badge open">Open question</span></td><td>Not modelled. Each atom is scheduled only from its own reviews, which is the note's “let them self-compensate” option. This is the main research question left (milestone 3).</td></tr>
+  <tr><td>A parent skill's stability should always be above its children's</td><td><span class="badge open">Open question</span></td><td>Not modelled; follows from the item above.</td></tr>
+  <tr><td>Memory atoms: modelled with relations, or alone like FSRS?</td><td><span class="badge open">Open question</span></td><td>Both: memories can declare <code>requires</code> for the graph and for gating, but are scheduled independently.</td></tr>
+  <tr><td>De-duplication (the remlang problem), with fuzzy or semantic search tools for the LLM</td><td><span class="badge notyet">Not yet</span></td><td>Atoms belong to one lesson and are named by file. Duplicate and related-atom search is planned as an agent tool in milestone 2.</td></tr>
+</table>
+
+<h3>Progressing through a lesson</h3>
+<table class="cmp">
+  <tr><th>The note</th><th>Status</th><th>What exists</th></tr>
+  <tr><td>A <span class="quote">“post-exam”</span> before advancing, used as the review event</td><td><span class="badge built">Built</span></td><td>A finished quiz is the skill's FSRS review. New atoms stay locked until everything they require is mastered.</td></tr>
+  <tr><td>On failure, keep giving <span class="quote">“different unique problems”</span> so the learner isn't memorising answers</td><td><span class="badge partial">Partly built</span></td><td>The rule is enforced: a test is taken once, and a due skill asks for a <em>new</em> quiz. Writing the new questions is the agent's job (milestone 2); the applet has no New quiz button.</td></tr>
+  <tr><td>Advance once mastery reaches <span class="quote">“100%”</span></td><td><span class="badge changed">Built differently</span></td><td>The bar is 90% (configurable per lesson). FSRS's retrievability never reaches 100%, and 90% is where it schedules the next review, so “mastered” and “not due” mean the same.</td></tr>
+  <tr><td>Quiz or multi-question diagnostic, measuring the objective <span class="quote">“comprehensively”</span></td><td><span class="badge built">Built</span></td><td>Test atoms have <code>kind: quiz</code> or <code>diagnostic</code>. Each question names its objective, Bloom level and difficulty. Your thoughts are recorded with each answer for the LLM to read later.</td></tr>
+  <tr><td>The quiz lives in the applet, not inline in the HTML, and is persisted in Markdown</td><td><span class="badge built">Built</span></td><td>Quizzes run in the applet's own screen and are stored in the test atom's note, answers included.</td></tr>
+  <tr><td>Skip ahead to an atom, seeding prerequisites as known</td><td><span class="badge partial">Partly built</span></td><td>“I already know this” records an Easy first review for one atom. There's no one-click “jump here and mark everything before it known” yet.</td></tr>
+  <tr><td>Branch to another objective when the learner doubts something, then return</td><td><span class="badge notyet">Not yet</span></td><td>Needs the agent loop (milestone 2).</td></tr>
+  <tr><td>Small atomic objectives; combine at most two items, only one of them new</td><td><span class="badge notyet">Not yet</span></td><td>A rule for the lesson-making agents. Nothing in the app enforces it.</td></tr>
+  <tr><td>The LLM adjusts atom parameters through tools that record reviews with confidence</td><td><span class="badge notyet">Not yet</span></td><td>The model functions exist (<code>record</code>, <code>grade</code>, writing atoms and tests). Exposing them as agent tools is milestone 2.</td></tr>
+</table>
+
+<h3>Storage and organisation</h3>
+<table class="cmp">
+  <tr><th>The note</th><th>Status</th><th>What exists</th></tr>
+  <tr><td>A <code>Learning</code> folder in the Notolibra data directory</td><td><span class="badge changed">Built differently</span></td><td>The <code>Learning</code> folder is in your vault (your decision), so lessons are ordinary notes in Obsidian too.</td></tr>
+  <tr><td>Hierarchy: subject/topic/subtopic/objective, or tags</td><td><span class="badge changed">Built differently</span></td><td>One folder per lesson, with its atoms in <code>Atoms/Skills</code>, <code>Atoms/Memory</code> and <code>Atoms/Quizzes</code>, and its explainers in <code>Content/</code>. Lessons can be nested inside subject folders, and an atom belongs to the deepest lesson folder that holds it. Atoms are not shared between lessons yet.</td></tr>
+  <tr><td>Everything in Markdown: atoms, parameters, the graph, sources, research</td><td><span class="badge partial">Partly built</span></td><td>Atoms, tests, answers and the review log are Markdown. The graph needs no file because it is derived from links. Sources and research notes come with milestone 2.</td></tr>
+  <tr><td>Graphs rendered live from files, changes visible as they happen</td><td><span class="badge built">Built</span></td><td>Any change under <code>Learning/</code> triggers a rescan and a redraw.</td></tr>
+  <tr><td>A vault linter (the knowledge base as a codebase)</td><td><span class="badge notyet">Not yet</span></td><td>A side idea in the note; out of this applet's scope.</td></tr>
+</table>
+
+<h3>The applet</h3>
+<table class="cmp">
+  <tr><th>The note</th><th>Status</th><th>What exists</th></tr>
+  <tr><td>Laid out like the chat, built from the same components; lessons separate from chat threads</td><td><span class="badge built">Built</span></td><td>A chat-style lesson list, the <code>ui</code> crate, and the chat's Markdown renderer. A lesson opens full-bleed with the list put away, which was your later request.</td></tr>
+  <tr><td>A <span class="quote">“notification feed”</span> of memories due and skills below mastery</td><td><span class="badge built">Built</span></td><td>The Today page (Tests, Recall, Skills) across all lessons, and inside a lesson the Progress panel's Next, Upcoming and Overdue tabs.</td></tr>
+  <tr><td>Daily limits per lesson and globally, like Anki's decks; seeded from the learner's time</td><td><span class="badge built">Built</span></td><td><code>new_per_day</code> and <code>reviews_per_day</code> per lesson; 30 and 300 across all lessons. A new lesson's limits come from its minutes per day (one new atom per three minutes).</td></tr>
+  <tr><td>Lessons auto-named like chat threads, renamable</td><td><span class="badge built">Built</span></td><td>Named from the goal's first words; renamed as a note.</td></tr>
+  <tr><td>Atoms show mastery graphically (colour, how “filled”)</td><td><span class="badge built">Built</span></td><td>A ring around each node shows mastery, green once mastered; locked atoms are faint.</td></tr>
+  <tr><td>Lessons show completion</td><td><span class="badge built">Built</span></td><td>A progress ring in the bar, “N of M mastered” in the lesson list, and details in the Progress tab.</td></tr>
+  <tr><td>Creation shows every step's live progress</td><td><span class="badge notyet">Not yet</span></td><td>No pipeline yet. A new lesson is a goal and limits; its atoms and quizzes are notes the agent will write (the applet has no buttons to make them).</td></tr>
+  <tr><td>Click a skill → see its HTML explainer</td><td><span class="badge built">Built</span></td><td>The card's Read explainer opens it in the app's browser (the explainer can be a file in the lesson or any vault path).</td></tr>
+  <tr><td>Explainers made one at a time, not in advance; skills shown without them</td><td><span class="badge partial">Partly built</span></td><td>Skills don't need an explainer to appear. Generating explainers is milestone 2.</td></tr>
+</table>
+
+<h3>Making a lesson (the note's “what happens next?”)</h3>
+<table class="cmp">
+  <tr><th>The note</th><th>Status</th><th>What exists</th></tr>
+  <tr><td>The folder is made only once the lesson starts, so no empty stubs</td><td><span class="badge built">Built</span></td><td>Nothing is written until you press Start lesson.</td></tr>
+  <tr><td>Disambiguate the goal → research sources → content areas → Bloom mapping → objectives and sequence → atoms and graph</td><td><span class="badge notyet">Not yet</span></td><td>Milestone 2, on the chat agent runtime.</td></tr>
+  <tr><td>HALT for a diagnostic, then rebuild the graph and seed mastery from it</td><td><span class="badge partial">Partly built</span></td><td>Diagnostic test atoms exist and grade into FSRS like quizzes. Rebuilding the graph from one is milestone 2.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="beyond">11. What was added beyond the note</h2>
+<p>These came from your requests while it was being built, not from the note:</p>
+<ul>
+  <li><strong>Test atoms as graph objects</strong> that are never repeated, and the rule that skills are measured only by tests, never self-rated as flashcards.</li>
+  <li><strong>A “Your thinking” field</strong> on every question, saved with the answer.</li>
+  <li><strong>Quiz navigation:</strong> Previous and Next, a question strip, answers changeable until Finish, then a review pass.</li>
+  <li><strong>The graph's look:</strong> ordered physics, round nodes, amber memories in organic dashed clouds per level that keep their shape when you zoom.</li>
+  <li><strong>The lesson page's chrome:</strong> one floating bottom bar, a tabbed Progress panel, and a card that opens beside the clicked node.</li>
+  <li><strong>Markdown and math</strong> everywhere text from a note is shown.</li>
+  <li><strong>The review log</strong> as a note, ready for FSRS parameter optimisation later.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="next">12. What comes next</h2>
+<div class="grid2">
+  <div class="card"><h4>Milestone 2: making a lesson</h4><p>Agents on the chat runtime run the note's pipeline, from disambiguation through a diagnostic and graph rebuild. They write explainers one skill at a time in the html-explainer style, and new quizzes informed by earlier answers and thoughts. They get tools to create atoms and tests, read responses, and find duplicates.</p></div>
+  <div class="card"><h4>Milestone 3: mastery between skills</h4><p>More question types, through the existing <code>type</code> field. Then the note's core question: how a combined skill's result flows to its parts, edge weights learned from results, and FSRS parameters optimised from the review logs.</p></div>
+</div>
+
+<p style="margin-top:40px;color:var(--muted);font-size:0.88rem">Sources: <code>native/crates/learn/src/*</code>, <code>native/crates/app/src/learn/*</code>, <code>docs/learn.md</code>, and the vault note <code>00-09 Meta/01 Inbox/202610280224 - building an adaptive teaching system.md</code>. Line counts as of October 29, 2026.</p>
+
+</main>
+</body>
+</html>

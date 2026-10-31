@@ -36,9 +36,17 @@ pub enum PropertiesEvent {
     Follow(String),
     /// Open a web address (a property's link) in the browser.
     OpenUrl(String),
+    /// Suggest a title, tags and related notes (the heading's ✦ button;
+    /// `crate::note_suggest`).
+    Suggest,
 }
 
 impl EventEmitter<PropertiesEvent> for NoteProperties {}
+
+// The suggestions strip under the title (`crate::note_suggest`).
+#[path = "note_suggest/view.rs"]
+mod suggestions_view;
+pub use suggestions_view::SuggestionKind;
 
 /// Which input a field is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +220,12 @@ pub struct NoteProperties {
     /// notes when suggestions are matched ([`Self::ranking`]).
     ranking: Option<CompletionRanking>,
     open_notes: crate::note_pane::OpenNotes,
+    /// Suggested title, tags and related notes (`crate::note_suggest`).
+    suggest: crate::note_suggest::SuggestState,
+    /// The current request's number: an answer to another is dropped.
+    suggest_job: u64,
+    /// Where the strip and each suggestion chip were drawn (checks).
+    suggest_bounds: Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -262,6 +276,9 @@ impl NoteProperties {
             tags: Vec::new(),
             ranking: None,
             open_notes: Default::default(),
+            suggest: Default::default(),
+            suggest_job: 0,
+            suggest_bounds: Default::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -316,6 +333,17 @@ impl NoteProperties {
             self.frontmatter = inspect_frontmatter(header);
             self.fields_stale = true;
         }
+        cx.notify();
+    }
+
+    /// A rename finished: the field shows the note's new title (a rename
+    /// asked for elsewhere, such as an accepted title suggestion, never
+    /// typed it into the field).
+    pub fn renamed(&mut self, title: &str, cx: &mut Context<Self>) {
+        self.title_text = title.to_owned();
+        self.title_error.clear();
+        self.title_pending = false;
+        self.title_stale = true;
         cx.notify();
     }
 
@@ -1007,11 +1035,25 @@ impl NoteProperties {
                     })),
             )
             .child(
-                ::ui::Button::new("properties-source")
-                    .icon("code-xml")
-                    .quiet()
-                    .tooltip("Edit the properties as YAML")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource))),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        ::ui::Button::new("properties-suggest")
+                            .icon("sparkles")
+                            .quiet()
+                            .loading(self.suggesting())
+                            .tooltip("Suggest a title, tags and related notes")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::Suggest))),
+                    )
+                    .child(
+                        ::ui::Button::new("properties-source")
+                            .icon("code-xml")
+                            .quiet()
+                            .tooltip("Edit the properties as YAML")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PropertiesEvent::ShowSource))),
+                    ),
             )
     }
 
@@ -1787,6 +1829,7 @@ impl Render for NoteProperties {
             return root.child(self.render_warning(message, cx));
         }
         let title = self.render_title(cx);
+        let suggestions = self.render_suggestions(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         let valid = self.valid().map(|(properties, can_add)| (properties.to_vec(), can_add));
         let show_heading = valid.is_some() || self.adding;
@@ -1815,6 +1858,7 @@ impl Render for NoteProperties {
                 .flex()
                 .flex_col()
                 .child(title)
+                .children(suggestions)
                 .children(heading)
                 .children(rows)
                 .children(add)

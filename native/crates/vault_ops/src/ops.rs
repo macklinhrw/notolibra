@@ -103,6 +103,8 @@ pub const CONFLICT: &str = "Files changed since this operation. Nothing was over
 const HISTORY: usize = 50;
 
 pub type Trash = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// A three-way merge of a note's text: `(base, ours, theirs)`.
+pub type MergeFn = std::sync::Arc<dyn Fn(&str, &str, &str) -> String + Send + Sync>;
 
 pub struct FileOperations {
     root: PathBuf,
@@ -114,6 +116,10 @@ pub struct FileOperations {
     serial: u64,
     /// The vault index's link targets, when the app has one.
     link_source: Option<LinkSourceFn>,
+    /// How a link rewrite merges into a note that changed meanwhile
+    /// (`text_crdt::merge3` unless the app gives one that merges structured
+    /// notes by record).
+    merge: Option<MergeFn>,
 }
 
 fn io(error: std::io::Error) -> String {
@@ -181,7 +187,14 @@ impl FileOperations {
             recovery_required: false,
             serial: 0,
             link_source: None,
+            merge: None,
         }
+    }
+
+    /// Merges link rewrites into notes that changed meanwhile with `merge`
+    /// (the app's, which merges drawings, artboards and libraries by record).
+    pub fn set_merge(&mut self, merge: MergeFn) {
+        self.merge = Some(merge);
     }
 
     /// Lets moves read only the notes the vault index says may link to the
@@ -517,10 +530,21 @@ impl FileOperations {
                     }
                     roots.push(rewrite.note.clone());
                 }
+                // A note that changed between planning and capturing keeps
+                // that change: the link rewrite merges into its text by the
+                // text CRDT's rule (`text_crdt::merge3`, or the app's merge,
+                // by record for structured notes). Text that differs from
+                // what was captured is still a conflict.
+                let mut rewritten = rewrite.after;
                 if before.get(&rewrite.note) != Some(&Item::File(hash_bytes(rewrite.before.as_bytes()))) {
-                    return Err(CONFLICT.into());
+                    let current = read_note(&root, &rewrite.note).filter(|text| before.get(&rewrite.note) == Some(&Item::File(hash_bytes(text.as_bytes()))));
+                    let Some(current) = current else { return Err(CONFLICT.into()) };
+                    rewritten = match &self.merge {
+                        Some(merge) => merge(&rewrite.before, &rewritten, &current),
+                        None => text_crdt::merge3(&rewrite.before, &rewritten, &current),
+                    };
                 }
-                after.insert(rewrite.destination, self.content(&rewrite.after)?);
+                after.insert(rewrite.destination, self.content(&rewritten)?);
             }
             if request.kind == Kind::Move {
                 let config = guarded_path(&root, SETTINGS_FILE)?;

@@ -326,6 +326,8 @@ pub fn filter_tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         this.act(labels[*index].0, cx);
     }));
     let scopes = FilterTabs::new("filter-scopes").tab(FilterTab::new("This workspace").count("8")).tab(FilterTab::new("All workspaces").count("23")).selected(1);
+    // A panel's tabs: the full width, shared equally (Learn's Progress panel).
+    let filled = div().w(px(420.)).child(FilterTabs::new("filter-fill").tab("Progress").tab(FilterTab::new("Next").count("5")).tab(FilterTab::new("Upcoming").count("5")).tab(FilterTab::new("Overdue").count("1")).fill());
     let states = specimen(cx)
         .child(row("Hover", [FilterTabs::new("filter-hover").tabs(["One", "Two", "Three"]).force_state(Some((2, Interaction::Hover))).into_any_element()], cx))
         .child(row("Focus", [FilterTabs::new("filter-focus").tabs(["One", "Two", "Three"]).force_state(Some((0, Interaction::FocusVisible))).into_any_element()], cx))
@@ -333,7 +335,7 @@ pub fn filter_tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(row("No counts", [FilterTabs::new("filter-plain").tabs(["All", "Pages", "Blocks"]).selected(1).into_any_element()], cx));
     page(cx)
         .child(page_header("Filter tabs", "Filters with counts in a sunken track; the chosen one's raised indicator slides to it (240 ms, ease-out; it jumps under reduced motion). The ⌘K palette's kinds and its tab scopes. ← and → move and choose.", "ui::FilterTabs", cx))
-        .child(section("Example", None, specimen(cx).child(row("Kinds", [probe("filter-live", live).into_any_element()], cx)).child(row("Scopes", [scopes.into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(row("Kinds", [probe("filter-live", live).into_any_element()], cx)).child(row("Scopes", [scopes.into_any_element()], cx)).child(row("Fill", [filled.into_any_element()], cx)).child(readout(gallery, cx)), cx))
         .child(section("States", None, states, cx))
         .child(section("Usage", None, code("FilterTabs::new(\"kinds\")\n    .tab(FilterTab::new(\"All\").count(\"12\"))\n    .tab(FilterTab::new(\"Pages\").count(\"2\"))\n    .selected(self.kind)\n    .on_change(cx.listener(|this, index: &usize, _, cx| this.set_kind(*index, cx)))", cx), cx))
 }

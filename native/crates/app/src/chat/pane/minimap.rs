@@ -2,8 +2,8 @@
 //! 3b95e7831): a rail in the left gutter with a short strip for each
 //! message you sent, those on screen drawn bright. Hovering widens the
 //! strip under the pointer and its neighbours and previews that turn (your
-//! words, the reply's first lines); a click goes to it; chevrons above and
-//! below step to the previous and next turn. It shows whenever the gutter
+//! words, the reply's first lines); a click goes to it. (Chevrons above and below,
+//! stepping turn by turn, were removed October 30, 2026: T3 Code has none.) It shows whenever the gutter
 //! has room (48 px), else on hover. Its own view: scrolling redraws it
 //! alone, and its strips are painted together.
 
@@ -32,15 +32,13 @@ pub struct Minimap {
     hovered: Option<usize>,
     /// Shown without hovering (the gutter is wide enough).
     pub persistent: bool,
-    /// The timeline's height, for the rail's.
-    pub height: f32,
     /// Where the rail was last drawn (window coordinates).
     rail: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl Minimap {
     pub(super) fn new(list: ListState, pane: WeakEntity<ChatPane>) -> Minimap {
-        Minimap { list, pane, items: Vec::new(), hovered: None, persistent: false, height: 0., rail: Default::default() }
+        Minimap { list, pane, items: Vec::new(), hovered: None, persistent: false, rail: Default::default() }
     }
 
     pub(super) fn set_items(&mut self, items: Vec<Item>, cx: &mut Context<Self>) {
@@ -74,12 +72,6 @@ impl Minimap {
         cx.notify();
     }
 
-    /// The turn whose message is at or nearest above the top of the timeline.
-    fn current(&self) -> Option<usize> {
-        let top = self.list.logical_scroll_top().item_ix;
-        self.items.iter().rposition(|i| i.row <= top).or((!self.items.is_empty()).then_some(0))
-    }
-
     /// The turns whose messages are on screen.
     fn in_view(&self) -> Vec<bool> {
         let top = self.list.logical_scroll_top().item_ix;
@@ -96,9 +88,16 @@ impl Minimap {
         shown
     }
 
+    /// The rail's height at its natural spacing (the layout caps it at the
+    /// timeline's height less 288 px, at least 40).
+    fn natural_height(&self) -> f32 {
+        (self.items.len().saturating_sub(1) as f32 * SPACING).max(1.)
+    }
+
+    /// The rail's height as last laid out.
     fn rail_height(&self) -> f32 {
-        let natural = (self.items.len().saturating_sub(1) as f32 * SPACING).max(1.);
-        natural.min((self.height - 288.).max(40.))
+        let laid = f32::from(self.rail.get().size.height);
+        if laid > 0. { laid } else { self.natural_height() }
     }
 
     fn index_at(&self, y: f32) -> Option<usize> {
@@ -119,12 +118,12 @@ impl Render for Minimap {
         }
         let pal = *::ui::colors(cx);
         let height = self.rail_height();
-        let top = ((self.height - height) / 2.).max(0.);
         let shown = self.in_view();
         let hovered = self.hovered;
+        // Fractions of the rail's height: placed at paint, at the height it was laid out to.
         let strips: Vec<(f32, f32, Hsla)> = (0..n)
             .map(|index| {
-                let y = if n > 1 { index as f32 / (n - 1) as f32 * height } else { 0. };
+                let y = if n > 1 { index as f32 / (n - 1) as f32 } else { 0. };
                 let distance = hovered.map(|h| h.abs_diff(index));
                 let scale = match distance {
                     Some(0) => 1.,
@@ -140,7 +139,7 @@ impl Render for Minimap {
             |_, _, _| {},
             move |bounds, _, window, _| {
                 for (y, width, color) in &strips {
-                    let origin = point(bounds.left(), bounds.top() + px(*y) - px(1.));
+                    let origin = point(bounds.left(), bounds.top() + bounds.size.height * *y - px(1.));
                     window.paint_quad(fill(Bounds::new(origin, size(px(*width), px(2.))), *color).corner_radii(px(1.)));
                 }
             },
@@ -149,22 +148,6 @@ impl Render for Minimap {
         .top_0()
         .left_0()
         .size_full();
-        let current = self.current();
-        let nav = |id: &'static str, icon: &'static str, target: Option<usize>, cx: &mut Context<Self>| {
-            ::ui::Button::new(id)
-                .icon(icon)
-                .ghost()
-                .xsmall()
-                .disabled(target.is_none())
-                .tooltip(if icon == "chevron-up" { "Previous turn" } else { "Next turn" })
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if let Some(target) = target {
-                        this.select(target, cx);
-                    }
-                }))
-        };
-        let previous = current.and_then(|c| c.checked_sub(1));
-        let next = current.map(|c| c + 1).filter(|c| *c < n);
         let preview = hovered.and_then(|h| self.items.get(h).cloned().map(|item| (h, item))).map(|(index, item)| {
             let y = if n > 1 { index as f32 / (n - 1) as f32 * height } else { 0. };
             // The card's top, middle or foot at the strip, as T3 places it.
@@ -182,21 +165,28 @@ impl Render for Minimap {
                 .when_some(item.reply.clone(), |d, reply| d.child(div().max_h(px(60.)).overflow_hidden().text_style(::ui::Type::Body).text_color(pal.muted_foreground).child(reply)))
         });
         let visible = self.persistent || hovered.is_some();
+        // Centred in the timeline's height, by layout (no measured height to lag behind).
         div()
             .id("chat-minimap")
             .relative()
             .w(px(RAIL_WIDTH))
-            .h(px(self.height))
+            .h_full()
+            .py(px(144.))
+            .flex()
+            .flex_col()
+            .justify_center()
             .opacity(if visible { 1. } else { 0. })
             .hover(|s| s.opacity(1.))
             .child(
                 div()
                     .id("chat-minimap-rail")
-                    .absolute()
-                    .left(px(12.))
-                    .top(px(top))
+                    .relative()
+                    .ml(px(12.))
                     .w(px(STRIP + 8.))
-                    .h(px(height))
+                    .h(px(self.natural_height()))
+                    .max_h_full()
+                    .min_h(px(40.))
+                    .flex_none()
                     .cursor_pointer()
                     .child(div().absolute().left(px(12.)).top_0().bottom_0().w(px(1.)).bg(pal.border.opacity(0.15)))
                     .child(::ui::measure(self.rail.clone()))
@@ -221,10 +211,6 @@ impl Render for Minimap {
                         }
                     })),
             )
-            .when(hovered.is_some() || self.persistent, |d| {
-                d.child(div().absolute().left(px(14.)).top(px(top - 26.)).child(nav("chat-minimap-previous", "chevron-up", previous, cx)))
-                    .child(div().absolute().left(px(14.)).top(px(top + height + 4.)).child(nav("chat-minimap-next", "chevron-down", next, cx)))
-            })
             .into_any_element()
     }
 }

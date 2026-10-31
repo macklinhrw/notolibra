@@ -56,8 +56,13 @@ fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
 
-fn hub(call: &Call, cx: &mut App) -> Result<Entity<ChatHub>, String> {
-    crate::chat::hub(&call.vault, cx).ok_or_else(|| "The chat store isn't available.".to_owned())
+pub(crate) fn hub(call: &Call, cx: &mut App) -> Result<Entity<ChatHub>, String> {
+    // The caller's own hub (a Learn agent's is Learn's), else the Chat applet's.
+    match &call.chat {
+        Some(chat) => crate::chat::hub_of(&call.vault, chat, cx),
+        None => crate::chat::hub(&call.vault, cx),
+    }
+    .ok_or_else(|| "The chat store isn't available.".to_owned())
 }
 
 /// How much a mode allows (T3's `runtimeModeRank`).
@@ -86,7 +91,7 @@ fn mode_id(mode: RuntimeMode) -> &'static str {
 }
 
 /// The caller's permissions (the developer screen's calls are the user's: Full access).
-fn caller_mode(call: &Call, cx: &App) -> RuntimeMode {
+pub(crate) fn caller_mode(call: &Call, cx: &App) -> RuntimeMode {
     call.chat.as_deref().and_then(|chat| crate::chat::chat_mode(&call.vault, chat, cx)).unwrap_or(RuntimeMode::FullAccess)
 }
 
@@ -270,6 +275,19 @@ fn start_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(p) => p,
         Err(error) => return ready(Err(error)),
     };
+    let mode = caller_mode(&call, cx);
+    let settings = match settings_from(&call.args, mode, &hub, cx) {
+        Ok(s) => s,
+        Err(error) => return ready(Err(error)),
+    };
+    launch(call, hub, prompt, settings, None, cx)
+}
+
+/// Starts a chat as `call`'s agent with `settings` (already no broader than
+/// the caller's) and, for Learn's agents, a role: `start_chat`'s rules for
+/// depth, the running cap, the parent's record, waking and waiting
+/// (`background`, `timeout_ms` and `title` from the call's arguments).
+pub(crate) fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSettings, role: Option<String>, cx: &mut App) -> Task<ToolResult> {
     let caller = call.chat.clone();
     let caller_record = caller.as_ref().and_then(|c| hub.read(cx).service.engine().thread(c)).map(|t| t.record.clone());
     let depth = caller_record.as_ref().map_or(0, |r| r.meta.depth()) + 1;
@@ -281,11 +299,6 @@ fn start_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
     {
         return ready(Err(format!("This chat already runs {MAX_RUNNING} chats. Wait for one to end (or stop_chat one) first.")));
     }
-    let mode = caller_mode(&call, cx);
-    let settings = match settings_from(&call.args, mode, &hub, cx) {
-        Ok(s) => s,
-        Err(error) => return ready(Err(error)),
-    };
     let background = call.args.get("background").and_then(Value::as_bool).unwrap_or(true);
     let timeout = match timeout_arg(&call.args, WAIT_DEFAULT_MS) {
         Ok(t) => t,
@@ -306,6 +319,9 @@ fn start_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         let mut errors = Vec::new();
         let mut run = |command: Command, hub: &mut ChatHub, cx: &mut Context<ChatHub>| errors.extend(hub.command(command, cx).errors.clone());
         run(Command::Create { id: child.clone(), settings: patch(&settings) }, hub, cx);
+        if role.is_some() {
+            run(Command::SetRole { thread: child.clone(), role: role.clone() }, hub, cx);
+        }
         if let Some(parent) = &caller {
             run(Command::SetOrigin { thread: child.clone(), delegated: Some(Some(DelegatedFrom { thread: parent.clone(), task: task.clone(), depth, wake: background, reported: None, delivered: None })), scheduled: None }, hub, cx);
             let agent = Subagent {

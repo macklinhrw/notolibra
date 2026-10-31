@@ -425,6 +425,40 @@ pub(crate) unsafe fn set_active_window_cursor_style(style: CursorStyle) {
                 invalidateCursorRectsForView: window_state.native_view.as_ptr()
             ];
         }
+        // Notolibra patch: set it now, too. AppKit applies a cursor rect only
+        // as the pointer enters it, and the view's one rect covers the whole
+        // window: once something else set the cursor (the window edge's
+        // resize cursor, another app), a new style's rect changed nothing
+        // until the pointer left the window and came back, so the cursor
+        // stayed stale over text, links and everything (Macklin, October 30,
+        // 2026: "my cursor never properly changes even when hovering text
+        // areas"). As browsers do, set it whenever it's decided, unless the
+        // window is being resized or the pointer is on its edge, where
+        // AppKit's own resize cursors belong.
+        let native_window = window_state.native_window;
+        drop(window_state);
+        let live: BOOL = msg_send![native_window, inLiveResize];
+        if live == YES {
+            return;
+        }
+        let content: id = msg_send![native_window, contentView];
+        if content.is_null() {
+            return;
+        }
+        let bounds = NSView::bounds(content);
+        let at: NSPoint = msg_send![native_window, mouseLocationOutsideOfEventStream];
+        const EDGE: f64 = 5.;
+        let inside = at.x >= bounds.origin.x + EDGE
+            && at.x <= bounds.origin.x + bounds.size.width - EDGE
+            && at.y >= bounds.origin.y + EDGE
+            && at.y <= bounds.origin.y + bounds.size.height - EDGE;
+        if inside {
+            let cursor = ns_cursor(style);
+            let current: id = msg_send![class!(NSCursor), currentCursor];
+            if !cursor.is_null() && current != cursor {
+                let _: () = msg_send![cursor, set];
+            }
+        }
     }
 }
 
@@ -2558,17 +2592,13 @@ fn add_mouse_tracking_area(native_view: &Objc2NSView) {
     native_view.addTrackingArea(&tracking_area);
 }
 
-extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
-    // SAFETY: AppKit invokes cursor-rect updates on the main thread for GPUIView instances,
-    // whose WINDOW_STATE_IVAR is initialized when the view is created. The cursor registered
-    // below is a valid NSCursor.
+/// The `NSCursor` for a gpui cursor style.
+///
+/// # Safety
+/// AppKit main thread.
+unsafe fn ns_cursor(style: CursorStyle) -> id {
     unsafe {
-        let _: () = msg_send![super(this, class!(NSView)), resetCursorRects];
-
-        let window_state = get_window_state(this);
-        let cursor_style = window_state.lock().cursor_style;
-
-        let cursor: id = match cursor_style {
+        match style {
             CursorStyle::Arrow => msg_send![class!(NSCursor), arrowCursor],
             CursorStyle::IBeam => msg_send![class!(NSCursor), IBeamCursor],
             CursorStyle::Crosshair => msg_send![class!(NSCursor), crosshairCursor],
@@ -2602,7 +2632,21 @@ extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
             CursorStyle::DragLink => msg_send![class!(NSCursor), dragLinkCursor],
             CursorStyle::DragCopy => msg_send![class!(NSCursor), dragCopyCursor],
             CursorStyle::ContextualMenu => msg_send![class!(NSCursor), contextualMenuCursor],
-        };
+        }
+    }
+}
+
+extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
+    // SAFETY: AppKit invokes cursor-rect updates on the main thread for GPUIView instances,
+    // whose WINDOW_STATE_IVAR is initialized when the view is created. The cursor registered
+    // below is a valid NSCursor.
+    unsafe {
+        let _: () = msg_send![super(this, class!(NSView)), resetCursorRects];
+
+        let window_state = get_window_state(this);
+        let cursor_style = window_state.lock().cursor_style;
+
+        let cursor = ns_cursor(cursor_style);
 
         let bounds = NSView::bounds(this as *const Object as id);
         let _: () = msg_send![this, addCursorRect: bounds cursor: cursor];

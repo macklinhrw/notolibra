@@ -21,7 +21,12 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::palette::ThemeId;
 use note_model::settings::{SettingValue, Settings};
 use ui::StyledExt as _;
+use ui::press::PressOutside as _;
 use ui::ScrollableElement as _;
+
+/// Settings → Text generation driven for the hidden checks.
+#[path = "settings_text_check.rs"]
+pub mod text_check;
 
 /// The thin scrollbar's gutter (`scrollbar-gutter: stable`).
 const GUTTER: Pixels = px(11.);
@@ -47,6 +52,9 @@ pub enum Category {
     Tasks,
     Pomodoro,
     Chat,
+    /// The model for titles and note suggestions, and their instructions
+    /// (after T3 Code's Text generation section).
+    TextGeneration,
     Appearance,
     Files,
     /// Dark mode for web pages (`dark_mode`): app-wide, not the vault's.
@@ -59,7 +67,7 @@ pub enum Category {
 impl Category {
     /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 16] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 17] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -74,6 +82,7 @@ impl Category {
             Category::Tasks => "Tasks",
             Category::Pomodoro => "Pomodoro",
             Category::Chat => "Chat",
+            Category::TextGeneration => "Text generation",
             Category::Appearance => "Appearance",
             Category::Files => "Files & links",
             Category::WebPages => "Web pages",
@@ -95,6 +104,7 @@ impl Category {
             Category::Tasks => "The completion log, and syncing tasks with Macklin Life.",
             Category::Pomodoro => "Focus sessions, breaks and the focus log.",
             Category::Chat => "The model and permissions new chats start with, and when Claude compacts a long conversation.",
+            Category::TextGeneration => "The model that writes titles and note suggestions, and your own rules for them. Saved for the app; the rules for this vault.",
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
             Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
@@ -116,6 +126,7 @@ impl Category {
             Category::Tasks => "list-todo",
             Category::Pomodoro => "timer",
             Category::Chat => "message-square",
+            Category::TextGeneration => "sparkles",
             Category::Appearance => "palette",
             Category::Files => "folder",
             Category::WebPages => "moon",
@@ -155,6 +166,19 @@ pub enum Control {
     ChatModel,
     /// Chat's permissions for new chats (`crate::chat::model_picker::new_chat_mode`).
     ChatMode,
+    /// Text generation's model for a feature (`crate::chat::model_picker::text_model`):
+    /// the chat's model dropup and effort menu, and a reset.
+    TextModel(crate::chat::model_picker::TextFeature),
+    /// A settings file text, edited in a text area below its row's copy.
+    Instructions(&'static str),
+}
+
+/// What a Text generation row's trigger opens, and its reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextPart {
+    Model,
+    Traits,
+    Reset,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -296,6 +320,35 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
             options: vec![("onReturn", "When you return"), ("beforeCacheExpires", "Before the cache expires (beta)"), ("off", "Never")],
             current: crate::chat::idle_compact::mode_of(settings.chat_idle_compaction).id(),
         },
+    });
+    // Text generation (T3 Code `125b61954`'s `textGenerationModelSelection`), app-wide in the chat store.
+    rows.push(Row {
+        id: "textGenerationModel",
+        category: TextGeneration,
+        title: "Text generation model",
+        description: "Writes chat titles, Learn’s lesson titles and other generated text, through your own Claude Code or Codex login. By default the small model of the provider new chats start on; if the chosen provider isn’t installed or signed in, another one’s small model is used.".into(),
+        control: Control::TextModel(crate::chat::model_picker::TextFeature::Text),
+    });
+    rows.push(Row {
+        id: "noteSuggestModel",
+        category: TextGeneration,
+        title: "Note suggestions model",
+        description: "Suggests a note’s title, tags and related notes. The text generation model unless you choose another here.".into(),
+        control: Control::TextModel(crate::chat::model_picker::TextFeature::Suggestions),
+    });
+    rows.push(Row {
+        id: "chatTitleInstructions",
+        category: TextGeneration,
+        title: "Title instructions",
+        description: "Your own rules for generated chat and lesson titles, added to the model’s instructions.".into(),
+        control: Control::Instructions("chatTitleInstructions"),
+    });
+    rows.push(Row {
+        id: "noteSuggestInstructions",
+        category: TextGeneration,
+        title: "Suggestion instructions",
+        description: "Your own rules for note suggestions: which tags to prefer or avoid, how titles should read.".into(),
+        control: Control::Instructions("noteSuggestInstructions"),
     });
     // `unloadTabsAfter` (`crate::workspace::lifecycle`).
     rows.push(Row {
@@ -609,6 +662,18 @@ pub struct SettingsDialog {
     /// Settings → Pane drawer, the same way.
     drawer: Option<(Entity<crate::workspace::ribbon::builder::RibbonBuilder>, Subscription)>,
     scroll: ScrollHandle,
+    /// Text generation's model dropup (the chat's), made on first use.
+    text_picker: Option<(Entity<crate::chat::model_picker::ModelPicker>, Subscription)>,
+    /// Text generation's open popup: whose, which, and where.
+    text_popup: Option<(crate::chat::model_picker::TextFeature, TextPart, Point<Pixels>)>,
+    /// Text generation's triggers' bounds at the last paint.
+    text_bounds: Rc<RefCell<HashMap<(crate::chat::model_picker::TextFeature, TextPart), Bounds<Pixels>>>>,
+    /// The effort menu's choices' bounds, by id.
+    trait_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// The instructions' text areas, by key, and the keys edited since the last save.
+    instructions: HashMap<&'static str, (Entity<ui::TextareaState>, Subscription)>,
+    edited: Vec<&'static str>,
+    _instructions_save: Option<Task<()>>,
     _subscription: Subscription,
 }
 
@@ -636,6 +701,13 @@ impl SettingsDialog {
             ribbon: None,
             drawer: None,
             scroll: ScrollHandle::new(),
+            text_picker: None,
+            text_popup: None,
+            text_bounds: Rc::new(RefCell::new(HashMap::new())),
+            trait_bounds: Rc::new(RefCell::new(HashMap::new())),
+            instructions: HashMap::new(),
+            edited: Vec::new(),
+            _instructions_save: None,
             _subscription: subscription,
         }
     }
@@ -781,6 +853,13 @@ impl SettingsDialog {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // An open Text generation popup closes first (Escape).
+        if self.text_popup.take().is_some() {
+            self.close_text_picker(cx);
+            cx.notify();
+            return;
+        }
+        self.save_instructions(cx);
         close_in(window, cx);
     }
 
@@ -827,6 +906,259 @@ impl SettingsDialog {
 
 
 
+
+/// A popup with its top-right corner at `at`, drawn above the dialog: the dialog is itself deferred
+/// at priority 3, above `ui::popover_at`'s 2 (as the Notes & templates
+/// path list does).
+fn above_dialog(at: Point<Pixels>, popup: impl IntoElement) -> AnyElement {
+    deferred(anchored().anchor(Anchor::TopRight).position(at).snap_to_window_with_margin(px(8.)).child(popup)).with_priority(4).into_any_element()
+}
+
+/// Settings → Text generation (after T3 Code `125b61954`'s Text generation
+/// section, behaviour only): each model row is the chat's model dropup
+/// (`chat::model_picker::ModelPicker`) and effort menu behind outline
+/// triggers, with a reset; the instructions are the settings file's texts.
+impl SettingsDialog {
+    /// The chat hub whose providers list the models (opened if needed, as
+    /// "Model for new chats" does).
+    fn text_hub(cx: &mut App) -> Option<Entity<crate::chat::ChatHub>> {
+        let vault = crate::appearance::vault(cx)?.to_owned();
+        crate::chat::hub(&vault, cx)
+    }
+
+    /// The dropup, made on first use; its choice saves for the open row.
+    fn text_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::model_picker::ModelPicker>> {
+        use crate::chat::model_picker::{ModelPicker, PickerEvent};
+        if let Some((picker, _)) = &self.text_picker {
+            return Some(picker.clone());
+        }
+        let hub = Self::text_hub(cx)?;
+        let picker = cx.new(|cx| ModelPicker::new(hub, window, cx));
+        let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, event: &PickerEvent, window, cx| {
+            if let (PickerEvent::Choose(provider, model), Some((feature, TextPart::Model, _))) = (event, this.text_popup) {
+                crate::chat::model_picker::set_text_model_setting(feature, Some(chat_model::text_generation::TextModel::chosen(*provider, model)));
+                this.error = None;
+                this.saved = true;
+            }
+            this.text_popup = None;
+            window.focus(&this.focus_handle, cx);
+            cx.notify();
+        });
+        self.text_picker = Some((picker.clone(), subscription));
+        Some(picker)
+    }
+
+    fn close_text_picker(&mut self, cx: &mut Context<Self>) {
+        if let Some((picker, _)) = &self.text_picker {
+            picker.update(cx, |picker, cx| picker.close(cx));
+        }
+    }
+
+    /// Opens `part`'s popup for `feature` under its trigger, or closes it.
+    pub fn toggle_text_popup(&mut self, feature: crate::chat::model_picker::TextFeature, part: TextPart, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.text_popup.map(|(f, p, _)| (f, p));
+        self.close_text_picker(cx);
+        self.text_popup = None;
+        if open != Some((feature, part)) {
+            let bounds = self.text_bounds.borrow().get(&(feature, part)).copied().unwrap_or_default();
+            // Its top-right corner under the trigger's right end: the row's controls end at the dialog's edge.
+            let at = point(bounds.right(), bounds.bottom() + px(4.));
+            if part == TextPart::Model {
+                let choice = crate::chat::model_picker::text_model(feature, cx);
+                if let Some(picker) = self.text_picker(window, cx) {
+                    let hub = Self::text_hub(cx);
+                    let model = hub.map(|hub| {
+                        let models = &hub.read(cx).service.status(choice.provider).models;
+                        chat_model::text_generation::find(choice.provider, &choice.model, models).map(|m| m.id.clone()).unwrap_or_else(|| choice.model.clone())
+                    });
+                    picker.update(cx, |picker, cx| picker.open(choice.provider, model, false, window, cx));
+                    self.text_popup = Some((feature, part, at));
+                }
+            } else {
+                self.text_popup = Some((feature, part, at));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Saves `feature`'s choice (`None`: its default) and closes the popup.
+    pub fn set_text_model(&mut self, feature: crate::chat::model_picker::TextFeature, choice: Option<chat_model::text_generation::TextModel>, cx: &mut Context<Self>) {
+        crate::chat::model_picker::set_text_model_setting(feature, choice);
+        self.text_popup = None;
+        self.close_text_picker(cx);
+        self.error = None;
+        self.saved = true;
+        cx.notify();
+    }
+
+    /// The trigger's bounds at the last paint (window coordinates), for verification runs.
+    pub fn text_bounds_for_test(&self, feature: crate::chat::model_picker::TextFeature, part: TextPart) -> Option<Bounds<Pixels>> {
+        self.text_bounds.borrow().get(&(feature, part)).copied()
+    }
+
+    /// The effort menu's choice `id` at the last paint, for verification runs.
+    pub fn trait_bounds_for_test(&self, id: &str) -> Option<Bounds<Pixels>> {
+        self.trait_bounds.borrow().get(id).copied()
+    }
+
+    /// The open popup, for verification runs.
+    pub fn text_popup_for_test(&self) -> Option<(crate::chat::model_picker::TextFeature, TextPart)> {
+        self.text_popup.map(|(feature, part, _)| (feature, part))
+    }
+
+    /// The dropup, once made, for verification runs.
+    pub fn text_picker_for_test(&self) -> Option<Entity<crate::chat::model_picker::ModelPicker>> {
+        self.text_picker.as_ref().map(|(picker, _)| picker.clone())
+    }
+
+    /// An instructions text area, once shown, for verification runs.
+    pub fn instructions_for_test(&self, key: &str) -> Option<Entity<ui::TextareaState>> {
+        self.instructions.get(key).map(|(state, _)| state.clone())
+    }
+
+    /// A model row's control: the model trigger (the provider's mark and
+    /// the model, or "Same as text generation"), the effort trigger when
+    /// the model has efforts, and a reset when something is chosen.
+    fn text_model_control(&mut self, feature: crate::chat::model_picker::TextFeature, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        use crate::chat::model_picker::{self, TextFeature};
+        let Some(hub) = Self::text_hub(cx) else {
+            return div().text_style(ui::Type::Small).child("Open a vault to choose a model.").into_any_element();
+        };
+        let saved = model_picker::text_model_setting(feature);
+        let inherits = feature == TextFeature::Suggestions && saved.is_none();
+        let choice = model_picker::text_model(feature, cx);
+        let models = hub.read(cx).service.status(choice.provider).models.clone();
+        let label = if inherits { "Same as text generation".to_owned() } else { chat_model::text_generation::label(&choice, &models) };
+        let traits = if inherits { Vec::new() } else { chat_model::text_generation::traits(&choice, &models) };
+        let measure = |part: TextPart| {
+            let bounds = self.text_bounds.clone();
+            canvas(move |b, _, _| { bounds.borrow_mut().insert((feature, part), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+        };
+        let model_button = ui::Button::new(SharedString::from(format!("settings-text-model-{}", feature.key())))
+            .outline()
+            .small()
+            .bg(pal.background)
+            .trailing_icon("chevron-down")
+            .accessibility_label(label.clone())
+            .child(div().flex().items_center().gap(px(6.)).min_w_0().child(model_picker::provider_icon(choice.provider, 13., pal.foreground)).child(div().min_w_0().max_w(px(180.)).truncate().text_color(if inherits { pal.muted_foreground } else { pal.foreground }).child(label)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if ui::press::reopens_click(&format!("settings-model-picker-{}", feature.key()), event) {
+                    return;
+                }
+                this.toggle_text_popup(feature, TextPart::Model, window, cx);
+            }));
+        let mut row = div().flex().items_center().justify_end().gap(px(6.)).child(div().relative().child(model_button).child(measure(TextPart::Model)));
+        if let Some(effort) = traits.first() {
+            let traits_button = ui::Button::new(SharedString::from(format!("settings-text-traits-{}", feature.key())))
+                .outline()
+                .small()
+                .bg(pal.background)
+                .trailing_icon("chevron-down")
+                .child(div().text_color(pal.foreground).child(chat_model::models::traits_label(&traits)))
+                .accessibility_label(format!("{} {}", effort.label, effort.value_label()))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if ui::press::reopens_click(&format!("settings-model-traits-{}", feature.key()), event) {
+                        return;
+                    }
+                    this.toggle_text_popup(feature, TextPart::Traits, window, cx);
+                }));
+            row = row.child(div().relative().child(traits_button).child(measure(TextPart::Traits)));
+        }
+        if saved.is_some() {
+            let tip = if feature == TextFeature::Suggestions { "Use the text generation model" } else { "Reset to the default" };
+            let reset = ui::Button::new(SharedString::from(format!("settings-text-reset-{}", feature.key())))
+                .icon("rotate-ccw")
+                .quiet()
+                .small()
+                .tooltip(tip)
+                .accessibility_label(tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_text_model(feature, None, cx)));
+            row = row.child(div().relative().child(reset).child(measure(TextPart::Reset)));
+        }
+        row.into_any_element()
+    }
+
+    /// The open Text generation popup: the dropup, or the effort menu.
+    fn text_popup_element(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (feature, part, at) = self.text_popup?;
+        let weak = cx.entity().downgrade();
+        let close = move |_: &mut Window, cx: &mut App| {
+            let _ = weak.update(cx, |this, cx| {
+                this.text_popup = None;
+                this.close_text_picker(cx);
+                cx.notify();
+            });
+        };
+        match part {
+            TextPart::Model => {
+                let picker = self.text_picker.as_ref()?.0.clone();
+                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-picker-{}", feature.key()), move |_, window, cx| close(window, cx)).child(picker)))
+            }
+            TextPart::Traits => {
+                let choice = crate::chat::model_picker::text_model(feature, cx);
+                let hub = Self::text_hub(cx)?;
+                let models = hub.read(cx).service.status(choice.provider).models.clone();
+                let traits = chat_model::text_generation::traits(&choice, &models);
+                let entity = cx.entity();
+                self.trait_bounds.borrow_mut().clear();
+                let rows = crate::chat::model_picker::trait_rows("settings-text-trait", &traits, self.trait_bounds.clone(), cx, move |patch, _, cx| {
+                    let mut next = choice.clone();
+                    if let Some(effort) = patch.effort {
+                        next.effort = effort;
+                    }
+                    entity.update(cx, |this, cx| this.set_text_model(feature, Some(next), cx));
+                });
+                let menu = ui::Panel::popover().min_w(px(200.)).p(px(4.)).children(rows);
+                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-traits-{}", feature.key()), move |_, window, cx| close(window, cx)).child(menu)))
+            }
+            TextPart::Reset => None,
+        }
+    }
+
+    /// An instructions text area, made on first use with the settings
+    /// file's text; edits save half a second after the last key, and on close.
+    fn instructions_field(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Entity<ui::TextareaState> {
+        if let Some((state, _)) = self.instructions.get(key) {
+            return state.clone();
+        }
+        let vault = crate::appearance::vault(cx).map(std::path::Path::to_owned);
+        let current = vault
+            .as_deref()
+            .and_then(|vault| match key {
+                "chatTitleInstructions" => chat_store::notes::NoteSettings::read(vault).title_instructions,
+                _ => crate::note_suggest::instructions(vault),
+            })
+            .unwrap_or_default();
+        let placeholder = match key {
+            "chatTitleInstructions" => "For example: Use sentence case. Name the place or person when there is one.",
+            _ => "For example: Prefer the vault’s existing tags. Never suggest #inbox.",
+        };
+        let state = cx.new(|cx| ui::TextareaState::new(window, cx).auto_grow(3, 10).placeholder(placeholder));
+        state.update(cx, |state, cx| state.set_value(current, window, cx));
+        let subscription = cx.subscribe(&state, move |this: &mut Self, _, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                if !this.edited.contains(&key) {
+                    this.edited.push(key);
+                }
+                this._instructions_save = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                    let _ = this.update(cx, |this, cx| this.save_instructions(cx));
+                }));
+            }
+        });
+        self.instructions.insert(key, (state.clone(), subscription));
+        state
+    }
+
+    /// Writes the edited instructions to the settings file.
+    pub fn save_instructions(&mut self, cx: &mut Context<Self>) {
+        for key in std::mem::take(&mut self.edited) {
+            let Some((state, _)) = self.instructions.get(key) else { continue };
+            let text = state.read(cx).value().trim().to_owned();
+            self.save(key, SettingValue::Text(text), cx);
+        }
+    }
+}
 
 /// Chromium's dark-scheme range colours (the native control, not theme
 /// roles): the unfilled track and its border, and the disabled fill.
@@ -896,6 +1228,17 @@ impl SettingsDialog {
                         cx.notify();
                     });
                 })
+            }
+            Control::TextModel(feature) => self.text_model_control(feature, pal, cx),
+            Control::Instructions(key) => {
+                let state = self.instructions_field(key, window, cx);
+                let bounds = self.bounds.clone();
+                div()
+                    .relative()
+                    .w_full()
+                    .child(ui::TextArea::new(&state).w_full())
+                    .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                    .into_any_element()
             }
             Control::Range { key, value, min, max, step, unit, disabled } => {
                 let draft = self.drafts.get(key).copied().unwrap_or(value);
@@ -1002,6 +1345,8 @@ impl Render for SettingsDialog {
         let height = px(710.).min(viewport.height - px(64.)).max(px(0.));
         let (rows, terms) = self.visible_rows(cx);
         let searching = !terms.is_empty();
+        // Text generation's triggers measure themselves as they paint.
+        self.text_bounds.borrow_mut().clear();
         let query = self.query.read(cx).value().to_string();
         // `ribbonMatches`: the ribbon's icons count as matches.
         let builder_matches = |catalog: &crate::workspace::ribbon::builder::Catalog, category: Category| {
@@ -1109,7 +1454,7 @@ impl Render for SettingsDialog {
                 .child(div().text_style(ui::Type::Large).font_weight(FontWeight::MEDIUM).child(row.title))
                 .when(!shortcut, |c| c.child(div().mt(px(4.)).text_style(ui::Type::Small).text_color(pal.muted_foreground).child(row.description.clone())));
             // Notes & templates' row is a block: its form below the copy.
-            let block = matches!(row.control, Control::Creation | Control::Organize(_, true));
+            let block = matches!(row.control, Control::Creation | Control::Organize(_, true) | Control::Instructions(_));
             content_children.push(
                 div()
                     .flex()
@@ -1125,6 +1470,9 @@ impl Render for SettingsDialog {
         }
         if !searching && current == Category::Appearance {
             content_children.push(self.render_preview(pal, cx));
+        }
+        if let Some(popup) = self.text_popup_element(cx) {
+            content_children.push(popup);
         }
         if !searching && current == Category::Hotkeys {
             content_children.push(
@@ -1224,8 +1572,9 @@ impl Render for SettingsDialog {
             .justify_center()
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)))
             .capture_action(cx.listener(|this, _: &InputEscape, window, cx| {
-                // An open suggestion list (Notes & templates) takes Escape first.
-                if this.creation.as_ref().is_some_and(|form| form.read(cx).picker_open()) {
+                // An open suggestion list (Notes & templates) takes Escape first,
+                // and the model dropup's search (it closes itself).
+                if this.creation.as_ref().is_some_and(|form| form.read(cx).picker_open()) || matches!(this.text_popup, Some((_, TextPart::Model, _))) {
                     return;
                 }
                 cx.stop_propagation();

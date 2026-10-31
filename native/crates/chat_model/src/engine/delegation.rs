@@ -37,6 +37,15 @@ impl ChatEngine {
         }
     }
 
+    /// A chat's role (`Command::SetRole`).
+    pub(super) fn set_role(&mut self, thread: &str, role: Option<String>) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        if state.record.meta.role() != role {
+            state.record.meta.set_role(role);
+            self.meta_changed(thread, true);
+        }
+    }
+
     /// The parent's record of a chat it started, added or replaced.
     pub(super) fn delegated(&mut self, thread: &str, agent: Subagent) {
         let Some(state) = self.threads.get_mut(thread) else { return };
