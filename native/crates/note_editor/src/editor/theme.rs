@@ -183,11 +183,11 @@ impl Default for Theme {
 /// Registers the bundled Inter faces with gpui's text system.
 pub fn load_fonts(cx: &mut App) {
     let fonts: Vec<Cow<'static, [u8]>> = vec![
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Italic.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-SemiBoldItalic.ttf")),
+        Cow::Borrowed(include_bytes!("../../../app/assets/fonts/Inter-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../../../app/assets/fonts/Inter-Italic.ttf")),
+        Cow::Borrowed(include_bytes!("../../../app/assets/fonts/Inter-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../../../app/assets/fonts/Inter-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../../../app/assets/fonts/Inter-SemiBoldItalic.ttf")),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         log::warn!("cannot load the Inter fonts: {error:#}");

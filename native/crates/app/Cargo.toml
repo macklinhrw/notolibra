@@ -17,6 +17,7 @@ path = "src/main.rs"
 scene-capture = ["gpui-kit/test-support"]
 
 [dependencies]
+note_editor = { path = "../note_editor" }
 app_core = { path = "../app_core" }
 anyhow.workspace = true
 log.workspace = true

@@ -1,0 +1,39 @@
+[package]
+name = "note_editor"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../app_core" }
+artboard = { path = "../artboard" }
+chat_model = { path = "../chat_model" }
+chat_runtime = { path = "../chat_runtime" }
+chrono = "0.4"
+code_highlight = { path = "../code_highlight" }
+diagrams = { path = "../diagrams" }
+drawing = { path = "../drawing" }
+editor_core = { path = "../editor_core" }
+getrandom = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+live_preview = { path = "../live_preview" }
+log = { workspace = true }
+markdown = { path = "../markdown" }
+math = { path = "../math" }
+note_model = { path = "../note_model" }
+pane_layout = { path = "../pane_layout" }
+serde_json = "1"
+text_crdt = { path = "../text_crdt" }
+ui = { path = "../ui" }
+unicode-linebreak = "0.1.5"
+unicode-segmentation = "1.13"
+ureq = "3.4"
+vault_index = { path = "../vault_index" }
+vault_ops = { path = "../vault_ops" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }

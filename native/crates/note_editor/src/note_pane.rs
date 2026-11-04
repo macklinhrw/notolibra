@@ -1259,7 +1259,7 @@ impl Focusable for NotePane {
 }
 
 /// The width of each side of the note toolbar, around the centred path.
-pub(crate) const NAV_WIDTH: f32 = 56.;
+pub const NAV_WIDTH: f32 = 56.;
 
 impl NotePane {
     /// The note toolbar (`.editor-toolbar`): the note's path, and the
@@ -1473,7 +1473,7 @@ impl Render for NotePane {
 /// Why a note's file can't be read: the one case that still shows a banner
 /// (every readable change merges).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unreadable {
+pub enum Unreadable {
     Deleted,
     NotText,
     Failed,
@@ -1490,7 +1490,7 @@ impl Unreadable {
 }
 
 /// A note's file as text.
-pub(crate) fn read_text(path: &Path) -> Result<String, Unreadable> {
+pub fn read_text(path: &Path) -> Result<String, Unreadable> {
     std::fs::read_to_string(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => Unreadable::Deleted,
         std::io::ErrorKind::InvalidData => Unreadable::NotText,
@@ -1500,7 +1500,7 @@ pub(crate) fn read_text(path: &Path) -> Result<String, Unreadable> {
 
 /// Moves a file to the system Trash (`shell.trashItem`).
 #[cfg(target_os = "macos")]
-pub(crate) fn trash(path: &Path) -> Result<(), String> {
+pub fn trash(path: &Path) -> Result<(), String> {
     use objc2::{class, msg_send, runtime::AnyObject};
     let text = path.to_str().ok_or("the path isn't valid Unicode")?;
     // SAFETY: Foundation calls with a live string; the error out-parameter
@@ -1523,7 +1523,7 @@ pub(crate) fn trash(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn trash(_path: &Path) -> Result<(), String> {
+pub fn trash(_path: &Path) -> Result<(), String> {
     Err("moving to Trash isn't available on this platform yet".into())
 }
 

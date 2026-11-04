@@ -6037,6 +6037,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "note_editor"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "artboard",
+ "chat_model",
+ "chat_runtime",
+ "chrono",
+ "code_highlight",
+ "diagrams",
+ "drawing",
+ "editor_core",
+ "getrandom 0.3.4",
+ "gpui-kit",
+ "image",
+ "live_preview",
+ "log",
+ "markdown 0.1.0",
+ "math",
+ "note_model",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "pane_layout",
+ "serde_json",
+ "text_crdt",
+ "ui",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "ureq",
+ "vault_index",
+ "vault_ops",
+]
+
+[[package]]
 name = "note_model"
 version = "0.1.0"
 dependencies = [
@@ -6145,6 +6181,7 @@ dependencies = [
  "log",
  "markdown 0.1.0",
  "math",
+ "note_editor",
  "note_model",
  "notebook",
  "objc2 0.6.5",

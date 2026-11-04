@@ -3191,7 +3191,7 @@ impl ViewHooks for Hooks<'_> {
 
 /// Line ranges without their newlines; a trailing newline makes a final
 /// empty line, as in CodeMirror.
-pub(crate) fn split_lines(text: &str) -> Vec<Range<u32>> {
+pub fn split_lines(text: &str) -> Vec<Range<u32>> {
     let mut lines = Vec::new();
     let mut start = 0u32;
     for (index, byte) in text.bytes().enumerate() {
@@ -4341,7 +4341,7 @@ fn paint_chevron(bounds: Bounds<Pixels>, collapsed: bool, theme: &Theme, window:
 }
 
 /// Line backgrounds: code blocks, quote bars and indent guides.
-pub(crate) fn paint_line_chrome(
+pub fn paint_line_chrome(
     origin: Point<Pixels>,
     layout: &LineLayout,
     text_width: Pixels,
@@ -4496,7 +4496,7 @@ fn paint_selected_text(origin: Point<Pixels>, layout: &LineLayout, selection: &[
 }
 
 /// Text, backdrops and widgets.
-pub(crate) fn paint_line_content(
+pub fn paint_line_content(
     origin: Point<Pixels>,
     layout: &LineLayout,
     theme: &Theme,
