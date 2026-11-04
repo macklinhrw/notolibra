@@ -625,7 +625,7 @@ impl Render for Gallery {
             Page::Progress => display::progress(cx).into_any_element(),
             Page::EmptyState => display::empty_state(self, cx).into_any_element(),
             Page::Dialog => overlays::dialog(self, window, cx).into_any_element(),
-            Page::Menu => overlays::menu(self, cx).into_any_element(),
+            Page::Menu => overlays::menu(self, window, cx).into_any_element(),
             Page::Scope => more::scope(self, cx).into_any_element(),
             Page::Popover => more::popover(self, cx).into_any_element(),
             Page::IconTile => more::icon_tile(cx).into_any_element(),

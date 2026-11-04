@@ -71,7 +71,7 @@ impl ParentElement for Panel {
 /// `.overflow_hidden()` when content reaches its edge (docs/design-system.md,
 /// Corners and shadows).
 pub fn floating_surface(c: &crate::theme::Colors) -> Div {
-    div().occlude().bg(c.floating()).border_1().border_color(c.floating_edge()).rounded(radius::LG).elevation(Elevation::Md).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
+    div().occlude().bg(c.floating()).border_1().border_color(c.floating_edge()).rounded(radius::LG).shadow(lifted(Elevation::Md, c)).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
 }
 
 impl RenderOnce for Panel {
@@ -81,7 +81,7 @@ impl RenderOnce for Panel {
             .flex()
             .flex_col()
             .rounded_clip(self.radius)
-            .elevation(self.elevation)
+            .shadow(lifted(self.elevation, c))
             .occlude()
             .children(self.children);
         floating(crate::scope::floating_themed(gpui_kit::base::StyledExt::refine_style(surface, &self.style)), self.radius)
@@ -237,14 +237,17 @@ impl RenderOnce for MenuRow {
             .when(!tall, |d| d.h(px(28.)))
             .when(tall, |d| d.py(px(6.)))
             .px(px(8.))
-            .rounded(radius::MD)
+            // Concentric inside the popover's 8 px corners and 4 px padding.
+            .rounded(radius::inside(radius::LG, px(4.)))
             .text_style(Type::Body)
             .text_color(fg)
             .when(self.active, |d| d.bg(c.floating_selected()).text_color(if self.danger { c.danger } else { c.foreground }))
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(c.floating_hover())))
-            .when_some(self.icon, |d, icon| d.child(icon.size(crate::IconSize::Sm).color(icon_color)))
-            .children(self.prefix)
+            // Icons and prefixes share one 16 px slot, so every label in a
+            // menu starts at the same x whatever the glyph's width.
+            .when_some(self.icon, |d, icon| d.child(slot().child(icon.size(crate::IconSize::Sm).color(icon_color))))
+            .when_some(self.prefix, |d, prefix| d.child(slot().child(prefix)))
             .child(
                 div()
                     .when(self.detail.is_none(), |d| d.flex_1())
@@ -279,12 +282,26 @@ fn marked(label: SharedString, chars: &[usize], color: Hsla) -> StyledText {
 
 /// A rule between groups of rows in a [`Panel`].
 pub fn menu_separator(cx: &App) -> Div {
-    div().mx(px(4.)).my(px(4.)).h(px(1.)).bg(crate::colors(cx).floating_edge())
+    div().mx(px(8.)).my(px(4.)).h(px(1.)).flex_none().bg(crate::colors(cx).floating_edge())
+}
+
+/// A menu row's 16 px leading slot.
+fn slot() -> Div {
+    div().size(px(16.)).flex_none().flex().items_center().justify_center()
+}
+
+/// A floating surface's shadows: `elevation` and a lit top rim.
+pub fn lifted(elevation: Elevation, c: &crate::theme::Colors) -> Vec<BoxShadow> {
+    let mut shadows = elevation.shadows();
+    if !crate::tint::is_light(c) {
+        shadows.push(Elevation::rim(c.foreground, 0.06));
+    }
+    shadows
 }
 
 /// A small heading over a group of rows in a [`Panel`].
 pub fn menu_label(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(crate::colors(cx).muted_foreground).child(text.into())
+    div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(Type::Caption).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(crate::colors(cx).muted_foreground).child(text.into())
 }
 
 /// What follows the pointer while something drags: an icon and a label on

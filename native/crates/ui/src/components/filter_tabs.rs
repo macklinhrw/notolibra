@@ -202,7 +202,18 @@ impl RenderOnce for FilterTabs {
                 })
                 .collect()
         };
-        let raised = crate::tint::raised(&c);
+        // The indicator rises out of the track (white paper in light
+        // themes); the track is a faint wash of the text colour, so it
+        // shows on any surface, the window's colour included (November 4,
+        // 2026: a sunken track vanished where panes are the window's
+        // colour).
+        let light = crate::tint::is_light(&c);
+        let raised = if light { crate::tint::raised(&c) } else { crate::mix(c.surface, c.foreground, 0.15) };
+        let raised_edge = c.foreground.opacity(if light { 0.08 } else { 0.06 });
+        // Dark themes: a shade over whatever is under it, so the well sits
+        // below any surface (the window's colour included).
+        let track_fill = if light { crate::tint::sunken(&c) } else { gpui_kit::hsla(0., 0., 0., 0.26) };
+        let hover_bg = c.foreground.opacity(0.05);
         let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("filter-{i}").into())).collect();
         let handles: Vec<FocusHandle> = ids.iter().map(|id| focus::keyed(id, window, cx)).collect();
         let enabled: Vec<bool> = self.tabs.iter().map(|t| !t.disabled).collect();
@@ -220,9 +231,10 @@ impl RenderOnce for FilterTabs {
             .p(px(4.))
             .gap(px(2.))
             .rounded(radius::XL)
-            .bg(crate::tint::sunken(&c))
+            .bg(track_fill)
             .font_family(FONT)
             .text_style(Type::Body)
+            .font_weight(crate::tokens::CONTROL_WEIGHT)
             .on_key_down(move |event, window, cx| {
                 let Some(current) = keys_handles.iter().position(|h| h.is_focused(window)) else { return };
                 if let Some(next) = crate::components::roving::next(current, &keys_enabled, &event.keystroke.key, Axis::Horizontal) {
@@ -247,7 +259,7 @@ impl RenderOnce for FilterTabs {
                 let bounds = Bounds::new(point(track.origin.x + px(x), track.origin.y + px(4.)), size(px(w), track.size.height - px(8.)));
                 let corners = Corners::all(radius::LG);
                 window.paint_drop_shadows(bounds, corners, &Elevation::Sm.shadows());
-                window.paint_quad(fill(bounds, raised).corner_radii(corners));
+                window.paint_quad(fill(bounds, raised).corner_radii(corners).border_widths(px(1.)).border_color(raised_edge));
             }).absolute().top_0().left_0().size_full());
         for (index, tab) in self.tabs.into_iter().enumerate() {
             let checked = index == self.selected;
@@ -283,17 +295,17 @@ impl RenderOnce for FilterTabs {
                 .rounded(radius::LG)
                 .text_color(fg)
                 .whitespace_nowrap()
-                .when(!checked && forced == Some(Interaction::Hover), |d| d.text_color(hover_fg))
-                .when(!checked && !tab.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg)))
-                .when(tab.disabled, |d| d.opacity(0.5))
-                .when(ringed, |d| d.child(focus::ring(radius::LG, c.ring)))
+                .when(!checked && forced == Some(Interaction::Hover), |d| d.text_color(hover_fg).bg(hover_bg))
+                .when(!checked && !tab.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg).bg(hover_bg)))
+                .when(tab.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+                .when(ringed, |d| d.child(focus::inset_ring(radius::LG, c.ring, c.background)))
                 .child(canvas(move |bounds, _, _| {
                     if let Some(b) = tab_slide.borrow_mut().tabs.get_mut(index) {
                         *b = bounds;
                     }
                 }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                 .child(tab.label)
-                .when_some(tab.count, |d, n| d.child(div().font_family(MONO).text_size(px(11.)).opacity(0.7).child(n)))
+                .when_some(tab.count, |d, n| d.child(div().font_family(MONO).text_size(px(11.)).font_weight(FontWeight::NORMAL).child(n)))
                 .when_some(handler, |d, handler| d.on_change(move |_, _, window, cx| handler(&index, window, cx)));
             track = track.child(radio);
         }

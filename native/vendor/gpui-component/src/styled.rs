@@ -58,19 +58,28 @@ pub(crate) fn popover_ring(cx: &App) -> Hsla {
 /// animation can hold it across frames, where no `App` is in hand.
 pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
     let strength = strength.clamp(0., 1.);
-    let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength);
+    let _ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength);
     vec![
         // The ring, sitting in the 1px band outside the surface. No blur, so it
         // takes the shader's crisp path rather than the gaussian one.
         BoxShadow::new(px(0.), px(0.), ring.alpha(ring.a * strength))
             .blur_radius(px(0.))
             .spread_radius(px(1.)),
-        BoxShadow::new(px(0.), px(4.), ink)
-            .blur_radius(px(3.))
-            .spread_radius(px(-1.)),
-        BoxShadow::new(px(0.), px(2.), ink)
-            .blur_radius(px(2.))
-            .spread_radius(px(-2.)),
+        // Notolibra patch (November 4, 2026): the app's `ui::Elevation::Md`,
+        // T3 Code's menu depth (CSS 0 1px 2px / 16% and 0 18px 44px -18px /
+        // 80%, blurs halved as above), so gpui-component's menus and
+        // popovers sit as deep as `ui::Panel`'s. Dark only, below the
+        // surface; `ink` is unused at full strength.
+        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., 0.16 * strength))
+            .blur_radius(px(1.))
+            .spread_radius(px(0.)),
+        BoxShadow::new(px(0.), px(18.), hsla(0., 0., 0., 0.8 * strength))
+            .blur_radius(px(22.))
+            .spread_radius(px(-18.)),
+        // A 1 px lit rim along the top edge (`ui::Elevation::rim`).
+        BoxShadow::new(px(0.), px(1.), ring.alpha(0.5 * ring.a * strength))
+            .blur_radius(px(0.))
+            .inset(),
     ]
 }
 

@@ -344,10 +344,11 @@ impl Dialog {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(px(6.))
                         .flex_1()
                         .min_w_0()
-                        .when_some(self.title.take(), |d, title| d.child(div().text_style(Type::Title).text_color(c.foreground).child(title)))
+                        // T3 Code's dialog titles are 20 px semibold: the question leads.
+                        .when_some(self.title.take(), |d, title| d.child(div().text_style(Type::Heading).text_color(c.foreground).child(title)))
                         .when_some(self.description.take(), |d, description| d.child(div().text_style(Type::Body).text_color(c.muted_foreground).child(description))),
                 )
                 .when(self.close_button, |d| {
@@ -362,6 +363,19 @@ impl Dialog {
                 })
         });
         let actions = std::mem::take(&mut self.actions);
+        // Actions sit in a footer band of their own across the panel's
+        // foot (T3 Code's dialogs): a hairline, a faint wash, buttons at the
+        // right. Not for bare or unframed content, which lays out its own.
+        let pad = self.padding;
+        let band = pad >= px(16.) && self.unframed.is_none();
+        let footer = (!actions.is_empty()).then(|| {
+            let row = div().flex().items_center().justify_end().gap(px(8.)).children(actions);
+            if band {
+                row.mx(-pad).mb(-pad).mt(px(4.)).px(pad).py(px(12.)).border_t_1().border_color(c.floating_edge()).bg(c.foreground.opacity(crate::tint::alpha(c, 0.035, 0.04)))
+            } else {
+                row.pt(px(4.))
+            }
+        });
         // A modal panel reports where it is, for the blur under it.
         // An opaque one (a lightbox's image) is still the floating material's,
         // deliberately solid (`declared_floating`).
@@ -380,9 +394,12 @@ impl Dialog {
             .p(self.padding)
             .when(self.padding < px(12.), |d| d.gap(px(4.)))
             .when(!hosted, |d| d.w(self.width).max_w_full().rounded_clip(radius::XL).border_1().border_color(c.floating_edge()).bg(c.floating()))
+            // Hosted, the host draws the frame; the panel still clips its
+            // footer band to the frame's corners.
+            .when(hosted && band, |d| d.rounded_clip(radius::inside(radius::XL, px(1.))))
             // A shadow fills the panel's rectangle: a translucent modal panel
             // would show it through itself, so it has none.
-            .when(!hosted && (!self.modal_backdrop || self.opaque || dialog_opacity() >= 0.999), |d| d.elevation(Elevation::Lg))
+            .when(!hosted && (!self.modal_backdrop || self.opaque || dialog_opacity() >= 0.999), |d| d.shadow(crate::components::surface::lifted(Elevation::Lg, c)))
             .font_family(FONT)
             .text_style(Type::Body)
             .text_color(c.foreground)
@@ -391,7 +408,7 @@ impl Dialog {
             .child(frame)
             .children(header)
             .children(std::mem::take(&mut self.children))
-            .when(!actions.is_empty(), |d| d.child(div().flex().justify_end().gap(px(8.)).pt(px(4.)).children(actions)));
+            .children(footer);
         panel.style().refine(&self.style);
         panel
     }

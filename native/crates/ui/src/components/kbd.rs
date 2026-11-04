@@ -18,42 +18,35 @@ impl Kbd {
     }
 }
 
-/// `"⇧⌘P"` → `["⇧", "⌘", "P"]`, `"Esc"` → `["Esc"]`, `"⌘ Enter"` →
-/// `["⌘", "Enter"]`: modifiers alone, the rest by word.
+/// `"⇧⌘P"` → `["⇧⌘P"]`, `"Esc"` → `["Esc"]`, `"⌘ Enter"` → `["⌘",
+/// "Enter"]`: one cap per word, modifiers joined to their key as macOS
+/// menus and T3 Code write them (November 4, 2026; separate ⌘ and K caps
+/// 2 px apart read as one smudge at 1x).
 pub fn caps(keys: &str) -> Vec<String> {
-    const MODIFIERS: &str = "⌘⇧⌥⌃";
-    let mut caps = Vec::new();
-    for word in keys.split_whitespace() {
-        let mut rest = word;
-        while let Some(c) = rest.chars().next().filter(|c| MODIFIERS.contains(*c)) {
-            caps.push(c.to_string());
-            rest = &rest[c.len_utf8()..];
-        }
-        if !rest.is_empty() {
-            caps.push(rest.to_owned());
-        }
-    }
-    caps
+    keys.split_whitespace().map(str::to_owned).collect()
 }
 
 impl RenderOnce for Kbd {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
-        div().flex().flex_none().gap(px(2.)).children(caps(&self.keys).into_iter().map(|cap| {
+        // T3 Code's kbd: 20 px, square at least, a faint text-colour fill,
+        // no edge, medium muted text.
+        div().flex().flex_none().items_center().gap(px(4.)).children(caps(&self.keys).into_iter().map(|cap| {
             div()
                 .flex()
                 .items_center()
                 .justify_center()
-                .min_w(px(18.))
-                .h(px(18.))
-                .px(px(4.))
+                .min_w(px(20.))
+                .h(px(20.))
+                .px(px(5.))
                 .rounded(radius::SM)
-                .border_1()
-                .border_color(c.border)
-                .bg(c.foreground.opacity(0.06))
+                .bg(c.foreground.opacity(crate::tint::alpha(c, 0.07, 0.1)))
                 .font_family(FONT)
-                .text_style(Type::Caption)
-                .text_color(c.muted_foreground)
+                .text_style(Type::Small)
+                .font_weight(crate::tokens::CONTROL_WEIGHT)
+                // A step above muted, so the key reads on its fill in low
+                // contrast themes (Gruvbox's muted on the cap was 3.7:1).
+                .text_color(crate::mix(c.muted_foreground, c.foreground, 0.35))
                 .child(cap)
         }))
     }
@@ -83,11 +76,10 @@ mod tests {
     use super::caps;
 
     #[test]
-    fn splits_modifiers_and_words() {
-        assert_eq!(caps("⇧⌘P"), ["⇧", "⌘", "P"]);
+    fn one_cap_per_word() {
+        assert_eq!(caps("⇧⌘P"), ["⇧⌘P"]);
         assert_eq!(caps("Esc"), ["Esc"]);
         assert_eq!(caps("⌘ Enter"), ["⌘", "Enter"]);
-        assert_eq!(caps("⌘⌥←"), ["⌘", "⌥", "←"]);
         assert!(caps("  ").is_empty());
     }
 }

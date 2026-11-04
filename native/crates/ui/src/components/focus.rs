@@ -44,6 +44,23 @@ pub fn inset_ring(radius: Pixels, color: Hsla, gap: Hsla) -> Div {
         .child(div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap))
 }
 
+/// [`inset_ring`] for an element with a 1 px border (a button): the caller
+/// turns its own border `color` while focused, and this adds the second
+/// pixel of ring and the 1 px `gap` inside it, so the element's edge is the
+/// ring's outer pixel and never shows as a rim outside it.
+pub fn ring_within_border(radius: Pixels, color: Hsla, gap: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .rounded(crate::radius::inside(radius, px(1.)))
+        .border_1()
+        .border_color(color)
+        .child(div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap))
+}
+
 /// The id of `id`'s part `name`.
 pub fn child_id(id: &ElementId, name: &'static str) -> ElementId {
     ElementId::NamedChild(std::sync::Arc::new(id.clone()), SharedString::new_static(name))

@@ -20,19 +20,25 @@ pub fn colour(cx: &App) -> Div {
             Some(fill) => div().size_full().bg(fill).flex().items_center().justify_center().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child("Aa"),
             None => div().size_full().bg(color),
         };
-        let ratio = on.map(|fill| format!("{:.1}:1 on its fill", crate::tint::contrast(color, fill)));
+        let ratio = on.map(|fill| format!("{:.1}:1", crate::tint::contrast(color, fill)));
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .w(px(172.))
+            .w(px(148.))
             .child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.border).bg(c.background).child(face))
             .child(story::mono(name, cx))
-            .child(div().h(px(32.)).child(caption(what, cx)))
-            .child(caption(ratio.unwrap_or_else(|| hex(color)), cx))
+            .child(caption(what, cx))
+            .child(caption(match ratio {
+                Some(r) => format!("{} · {r}", hex(color)),
+                // A theme can give two surface roles one colour (Tokyo
+                // Night's panes are its window): say so.
+                None if name != "background" && on.is_none() && color == c.background => format!("{} · = background", hex(color)),
+                None => hex(color),
+            }, cx))
     };
     let group = |title: &'static str, items: Vec<(&'static str, Option<Hsla>)>| {
-        div().flex().flex_col().gap(px(12.)).child(div().text_style(Type::BodyStrong).text_color(c.foreground).child(title)).child(div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(items.into_iter().map(|(name, on)| swatch(name, on))))
+        div().flex().flex_col().gap(px(14.)).child(div().text_style(Type::Large).font_weight(FontWeight::SEMIBOLD).text_color(c.foreground).child(title)).child(div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(items.into_iter().map(|(name, on)| swatch(name, on))))
     };
     let surface = Some(c.surface);
     let groups = vec![
@@ -46,11 +52,11 @@ pub fn colour(cx: &App) -> Div {
     ];
     let floating = [("floating()", c.floating(), "Every menu, popover, tooltip, toast and dialog"), ("floating_edge()", c.floating_edge(), "Their border and separators"), ("floating_hover()", c.floating_hover(), "A row under the pointer"), ("floating_selected()", c.floating_selected(), "The chosen row")];
     let material = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(floating.into_iter().map(|(name, color, what)| {
-        div().flex().flex_col().gap(px(4.)).w(px(172.)).child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.floating_edge()).bg(c.floating()).child(div().size_full().bg(color))).child(story::mono(name, cx)).child(div().h(px(32.)).child(caption(what, cx))).child(caption(hex(color), cx))
+        div().flex().flex_col().gap(px(4.)).w(px(148.)).child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.floating_edge()).bg(c.floating()).child(div().size_full().bg(color))).child(story::mono(name, cx)).child(caption(what, cx)).child(caption(hex(color), cx))
     }));
     page(cx)
         .child(page_header("Colour", "Semantic roles: components read these, never a palette. The app maps the vault's theme to them in one place (app_theme.rs), so every theme gets every component right.", "ui::colors(cx)", cx))
-        .child(section("Roles", Some("Fills are drawn over the window colour, so translucent roles show as they're used. Text roles show “Aa” on the fill they're read on, with the contrast there."), specimen(cx).gap(px(28.)).children(groups), cx))
+        .child(section("Roles", Some("Fills are drawn over the window colour, so translucent roles show as they're used. Text roles show “Aa” on the fill they're read on, with the contrast there."), specimen(cx).gap(px(36.)).children(groups), cx))
         .child(section("The floating material", Some("Four colours, and only these, for every surface that floats over the panes."), specimen(cx).child(material), cx))
         .child(section("Usage", None, code("let c = ui::colors(cx);\ndiv().bg(c.surface).border_1().border_color(c.border).text_color(c.muted_foreground)", cx), cx))
 }
@@ -69,13 +75,14 @@ fn hex(color: Hsla) -> String {
 pub fn typography(cx: &App) -> Div {
     let c = crate::colors(cx);
     let weight = |w: FontWeight| if w == FontWeight::NORMAL { "regular" } else if w == FontWeight::MEDIUM { "medium" } else { "semibold" };
-    let rows = Type::ALL.into_iter().map(|style| {
+    let last = Type::ALL.len() - 1;
+    let rows = Type::ALL.into_iter().enumerate().map(|(i, style)| {
         div()
             .flex()
             .items_center()
             .gap(px(24.))
             .py(px(12.))
-            .border_b_1()
+            .border_b(px(if i < last { 1. } else { 0. }))
             .border_color(c.border)
             .child(div().w(px(170.)).flex_none().flex().flex_col().gap(px(2.)).child(story::mono(&format!("Type::{style:?}"), cx)).child(caption(format!("{} / {} · {}", f32::from(style.size()), f32::from(style.line_height()), weight(style.weight())), cx)))
             .child(div().text_style(style).text_color(c.foreground).child("Notes that link themselves together"))
@@ -95,7 +102,7 @@ pub fn sizing(cx: &App) -> Div {
     let c = crate::colors(cx);
     let control_rows = Size::ALL.into_iter().map(|size| {
         story::row(
-            &format!("{} · {}px{}", size.name(), f32::from(size.height()), if size == Size::Md { " (default)" } else { "" }),
+            &format!("{} · {}px", size.name(), f32::from(size.height())),
             [
                 Button::new(SharedString::from(format!("size-primary-{}", size.name()))).label("Save").primary().with_size(size).into_any_element(),
                 Button::new(SharedString::from(format!("size-outline-{}", size.name()))).label("Options").icon("settings-2").outline().with_size(size).into_any_element(),
@@ -108,14 +115,14 @@ pub fn sizing(cx: &App) -> Div {
     });
     let steps: [(&str, f32); 12] = [("0.5", 2.), ("1", 4.), ("1.5", 6.), ("2", 8.), ("2.5", 10.), ("3", 12.), ("4", 16.), ("5", 20.), ("6", 24.), ("8", 32.), ("10", 40.), ("12", 48.)];
     let spacing = steps.into_iter().map(|(name, value)| {
-        div().flex().flex_col().items_center().gap(px(8.)).child(div().h(px(48.)).flex().items_end().child(div().size(px(value)).rounded(px(2.)).bg(c.accent.opacity(0.32)).border_1().border_color(c.accent.opacity(0.7)))).child(div().text_style(Type::Caption).text_color(c.foreground).child(format!("p_{}", name.replace('.', "p")))).child(caption(format!("{value}px"), cx))
+        div().flex().flex_col().items_center().gap(px(6.)).w(px(64.)).child(div().h(px(48.)).flex().items_end().child(div().w(px(value)).h(px(40.)).bg(c.accent.opacity(0.85)))).child(div().text_style(Type::Caption).text_color(c.foreground).child(format!("p_{} · {value}", name.replace('.', "p"))))
     });
-    let corner_rows = Size::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(8.)).child(div().h(size.height()).w(px(64.)).rounded(size.radius()).bg(c.foreground.opacity(0.06)).border_1().border_color(c.input)).child(caption(format!("{} · radius {}", size.name(), f32::from(size.radius())), cx)));
+    let corner_rows = Size::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(8.)).child(div().h(px(40.)).flex().items_center().child(Button::new(SharedString::from(format!("corner-{}", size.name()))).label("Options").outline().with_size(size))).child(caption(format!("{} · radius {}", size.name(), f32::from(size.radius())), cx)));
     page(cx)
         .child(page_header("Sizing & spacing", "Controls come in five heights on the 4 px grid; one size fixes height, padding, gap, text and icon, so controls of a size line up in a row. Spacing is Tailwind's scale through gpui's own utilities.", "ui::Size", cx))
         .child(section("Control sizes", Some("md (28 px) is the default. Pane chrome uses sm; dialogs lg."), specimen(cx).children(control_rows), cx))
-        .child(section("Corners by size", Some("Each size fixes its corner: xs takes radius::SM, the rest radius::MD."), specimen(cx).child(div().flex().items_end().gap(px(24.)).children(corner_rows)), cx))
-        .child(section("Spacing", Some("gpui's p_*, m_*, gap_* utilities, 4 px per step with half steps. Odd values (5, 7, 9, 14) move to the nearest step as code migrates."), specimen(cx).child(div().flex().items_end().gap(px(20.)).children(spacing)), cx))
+        .child(section("Corners by size", Some("Each size fixes its corner: xs takes radius::SM, the rest radius::MD."), specimen(cx).child(div().flex().items_start().gap(px(24.)).children(corner_rows)), cx))
+        .child(section("Spacing", Some("gpui's p_*, m_*, gap_* utilities, 4 px per step with half steps. Odd values (5, 7, 9, 14) move to the nearest step as code migrates."), specimen(cx).child(div().flex().items_end().gap(px(8.)).children(spacing)), cx))
         .child(section("Usage", None, code("Button::new(\"save\").label(\"Save\").primary().with_size(Size::Lg)\ndiv().flex().gap_2().px_3().py_1p5()", cx), cx))
 }
 

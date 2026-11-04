@@ -118,6 +118,10 @@ impl RenderOnce for Segmented {
         let size = self.size;
         let inner = size.height() - px(4.);
         let count = self.segments.len();
+        let thumb = if crate::tint::is_light(&c) { crate::tint::raised(&c) } else { c.foreground.opacity(0.16) };
+        let thumb_shadows = vec![Elevation::rim_flush(c.foreground, crate::tint::alpha(&c, 0., 0.06)), Elevation::Sm.shadows()[0].clone()];
+        let hover_bg = c.foreground.opacity(0.04);
+        let pressed_bg = c.foreground.opacity(0.08);
         let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("segment-{i}").into())).collect();
         let handles: Vec<FocusHandle> = ids.iter().map(|id| focus::keyed(id, window, cx)).collect();
         let enabled: Vec<bool> = self.segments.iter().map(|s| !s.disabled).collect();
@@ -133,9 +137,10 @@ impl RenderOnce for Segmented {
             .p(px(2.))
             .gap(px(2.))
             .rounded(radius::MD)
-            .bg(c.foreground.opacity(0.07))
+            .bg(c.foreground.opacity(crate::tint::alpha(&c, 0.06, 0.06)))
             .font_family(FONT)
             .text_style(size.text())
+            .font_weight(crate::tokens::CONTROL_WEIGHT)
             .on_key_down(move |event, window, cx| {
                 let Some(current) = keys_handles.iter().position(|h| h.is_focused(window)) else { return };
                 if let Some(next) = crate::components::roving::next(current, &keys_enabled, &event.keystroke.key, Axis::Horizontal) {
@@ -176,11 +181,15 @@ impl RenderOnce for Segmented {
                 .rounded(radius::inside(radius::MD, px(2.)))
                 .text_color(fg)
                 .whitespace_nowrap()
-                .when(checked, |d| d.bg(c.surface).elevation(Elevation::Sm))
-                .when(!checked && forced == Some(Interaction::Hover), |d| d.text_color(hover_fg).bg(c.foreground.opacity(0.05)))
-                .when(!checked && !segment.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg).bg(c.foreground.opacity(0.05))))
-                .when(segment.disabled, |d| d.opacity(0.5))
-                .when(ringed, |d| d.relative().child(focus::ring(radius::MD - px(2.), c.ring)))
+                // The chosen segment rises out of the track: a lighter fill
+                // (white paper in light themes), a lit rim and a contact
+                // shadow; hover is a half step, so it never outranks it.
+                .when(checked, |d| d.bg(thumb).shadow(thumb_shadows.clone()))
+                .when(!checked && forced == Some(Interaction::Hover), |d| d.text_color(hover_fg).bg(hover_bg))
+                .when(!checked && forced == Some(Interaction::Pressed), |d| d.text_color(hover_fg).bg(pressed_bg))
+                .when(!checked && !segment.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg).bg(hover_bg)).active(move |s| s.bg(pressed_bg)))
+                .when(segment.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+                .when(ringed, |d| d.relative().child(focus::inset_ring(radius::inside(radius::MD, px(2.)), c.ring, c.background)))
                 .when_some(segment.icon, |d, icon| d.child(Icon::new(icon).size(size.icon()).color(fg).group_hover(group_name.clone(), hover_fg)))
                 .when_some(segment.label, |d, label| d.child(label))
                 .when_some(tooltip, |d, tooltip| d.tooltip(crate::components::tooltip::tip(tooltip)))

@@ -220,13 +220,38 @@ pub fn toolbar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             this.demo.segment = *i;
             this.act(["Read", "Write"][*i], cx);
         })))
+        .separator()
+        .child(Button::new("tb-bold").icon("bold").quiet().small().selected(true).tooltip("Bold"))
+        .child(Button::new("tb-italic").icon("italic").quiet().small().tooltip("Italic"))
+        .child(Button::new("tb-link").icon("link").quiet().small().tooltip("Link"))
         .spacer()
-        .child(Button::new("tb-share").label("Share").icon("share").ghost().small())
+        .child(Button::new("tb-share").label("Share").icon("share").outline().small())
         .child(Button::new("tb-more").icon("ellipsis").quiet().small().tooltip("More"))
-        .w(px(520.));
+        .w_full();
+    let state = |name: &str, state: Option<Interaction>, disabled: bool, selected: bool| {
+        div().flex().flex_col().items_center().gap(px(8.)).w(px(72.)).child(Button::new(SharedString::from(format!("tb-state-{name}"))).icon("bold").quiet().small().force_state(state).disabled(disabled).selected(selected).tooltip("Bold")).child(super::story::caption(name.to_owned(), cx)).into_any_element()
+    };
+    let states = div().flex().gap(px(8.)).children([
+        state("Rest", None, false, false),
+        state("Hover", Some(Interaction::Hover), false, false),
+        state("Pressed", Some(Interaction::Pressed), false, false),
+        state("Focus", Some(Interaction::FocusVisible), false, false),
+        state("On", None, false, true),
+        state("Disabled", None, true, false),
+    ]);
+    let compact = Toolbar::new()
+        .child(Button::new("tb2-undo").icon("undo-2").quiet().xsmall().tooltip("Undo"))
+        .child(Button::new("tb2-redo").icon("redo-2").quiet().xsmall().tooltip("Redo"))
+        .separator()
+        .child(Button::new("tb2-h").icon("heading").quiet().xsmall().tooltip("Heading"))
+        .child(Button::new("tb2-list").icon("list").quiet().xsmall().selected(true).tooltip("List"))
+        .child(Button::new("tb2-code").icon("code").quiet().xsmall().tooltip("Code"))
+        .with_size(Size::Xs);
     page(cx)
         .child(page_header("Toolbar", "A row of controls of one size, in groups split by rules, with a spacer pushing the rest to the end.", "ui::Toolbar", cx))
-        .child(section("Example", None, specimen(cx).child(probe("toolbar", bar)).child(readout(gallery, cx)), cx))
+        .child(section("Example", Some("A pane's header: history, a mode, formatting toggles (Bold on), then actions at the end."), specimen(cx).child(probe("toolbar", bar)).child(readout(gallery, cx)), cx))
+        .child(section("Toggle states", Some("A toolbar's icon buttons are quiet until hovered; a toggle that's on keeps the selected fill."), specimen(cx).child(states), cx))
+        .child(section("Sizes", Some("Every control takes the toolbar's size: sm in pane headers, xs in dense editors."), specimen(cx).child(row("xs", [compact.into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Toolbar::new().bordered()\n    .child(Button::new(\"back\").icon(\"arrow-left\").quiet().small())\n    .separator()\n    .child(Segmented::new(\"mode\").segments([\"Read\", \"Write\"]).small())\n    .spacer()\n    .child(Button::new(\"more\").icon(\"ellipsis\").quiet().small())", cx), cx))
 }
 
@@ -368,14 +393,28 @@ pub fn choice_row(cx: &App) -> Div {
 }
 
 pub fn toast(cx: &App) -> Div {
-    let examples = specimen(cx)
-        .child(Toast::new("Moved “Plan.md” to Trash").action(Button::new("toast-undo").label("Undo").link()))
-        .child(Toast::new("Page saved to Saved pages").tone(Tone::Success).icon("check"))
-        .child(Toast::new("Couldn't reach the server").tone(Tone::Danger));
+    let c = *crate::colors(cx);
+    let stage = |el: Div| div().flex().flex_col().items_start().gap(px(12.)).p(px(24.)).rounded(crate::tokens::radius::LG).bg(c.background).child(el.w(px(380.)));
+    let kinds = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(Toast::new("Page saved to Saved pages").tone(Tone::Success).on_dismiss("toast-x-1", |_, _, _| {}))
+        .child(Toast::new("3 notes link here").tone(Tone::Accent).description("Open Linked mentions to see them.").on_dismiss("toast-x-7", |_, _, _| {}))
+        .child(Toast::new("Calendar is read-only").tone(Tone::Warning).on_dismiss("toast-x-2", |_, _, _| {}))
+        .child(Toast::new("Couldn't reach the server").tone(Tone::Danger).description("Changes are kept here and sent when you're back online.").action(Button::new("toast-retry").label("Retry").outline().small()).on_dismiss("toast-x-3", |_, _, _| {}));
+    let plain = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(Toast::new("Moved “Plan.md” to Trash").icon("trash").action(Button::new("toast-undo").label("Undo").outline().small()).on_dismiss("toast-x-5", |_, _, _| {}))
+        .child(Toast::new("Copied link").icon("link").on_dismiss("toast-x-6", |_, _, _| {}))
+        .child(Toast::new("Export finished").tone(Tone::Success).description("Weekly review.pdf · 2.4 MB in Downloads").action(Button::new("toast-show").label("Show").outline().small()).on_dismiss("toast-x-4", |_, _, _| {}));
     page(cx)
         .child(page_header("Toast", "A short notice about something that just happened, floating over the content with an optional action. The caller places it and decides how long it stays.", "ui::Toast", cx))
-        .child(section("Examples", None, examples, cx))
-        .child(section("Usage", None, code("Toast::new(\"Moved to Trash\").action(Button::new(\"undo\").label(\"Undo\").link().on_click(..))", cx), cx))
+        .child(section("Kinds", Some("Success, info, warning and error: the icon carries the kind, the frame stays the same. A description turns the message into a title."), specimen(cx).child(stage(kinds)), cx))
+        .child(section("With actions", Some("Actions are small outline buttons on the first line; × dismisses."), specimen(cx).child(stage(plain)), cx))
+        .child(section("Usage", None, code("Toast::new(\"Moved to Trash\").icon(\"trash\")\n    .action(Button::new(\"undo\").label(\"Undo\").outline().xsmall().on_click(..))\nToast::new(\"Couldn't reach the server\").tone(Tone::Danger)\n    .description(\"Changes are kept here.\").on_dismiss(\"dismiss\", |_, _, cx| ..)", cx), cx))
 }
 
 pub fn icon_tile(cx: &App) -> Div {
@@ -403,7 +442,7 @@ pub fn filter_tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     }));
     let scopes = FilterTabs::new("filter-scopes").tab(FilterTab::new("This workspace").count("8")).tab(FilterTab::new("All workspaces").count("23")).selected(1);
     // A panel's tabs: the full width, shared equally (Learn's Progress panel).
-    let filled = div().w(px(420.)).child(FilterTabs::new("filter-fill").tab("Progress").tab(FilterTab::new("Next").count("5")).tab(FilterTab::new("Upcoming").count("5")).tab(FilterTab::new("Overdue").count("1")).fill());
+    let filled = div().w(px(420.)).child(FilterTabs::new("filter-fill").tab(FilterTab::new("Progress").count("3")).tab(FilterTab::new("Next").count("5")).tab(FilterTab::new("Upcoming").count("5")).tab(FilterTab::new("Overdue").count("1")).fill());
     let states = specimen(cx)
         .child(row("Hover", [FilterTabs::new("filter-hover").tabs(["One", "Two", "Three"]).force_state(Some((2, Interaction::Hover))).into_any_element()], cx))
         .child(row("Focus", [FilterTabs::new("filter-focus").tabs(["One", "Two", "Three"]).force_state(Some((0, Interaction::FocusVisible))).into_any_element()], cx))
@@ -428,12 +467,26 @@ pub fn popover(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
                 this.act(label, cx);
             }))
         }))
+        .child(MenuRow::new("pop-snooze", "Snooze").icon("alarm-clock").disabled(true))
         .child(menu_separator(cx))
-        .child(MenuRow::new("pop-priority", "Priority 1").prefix(Icon::filled("flag").color(crate::colors(cx).danger)).checked(true))
+        .child(MenuRow::new("pop-priority", "Priority 1").prefix(Icon::new("flag").size(crate::IconSize::Sm).color(crate::colors(cx).danger)).checked(true))
         .child(MenuRow::new("pop-delete", "Delete task").icon("trash").danger());
+    let c = *crate::colors(cx);
+    // The popover under the trigger that opened it (shown open: selected,
+    // no tooltip), 4 px below it, on the window's colour.
+    let anchored = div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(4.))
+        .p(px(24.))
+        .rounded(crate::tokens::radius::LG)
+        .bg(c.background)
+        .child(Button::new("pop-trigger").label("Task").icon("square-check").trailing_icon("chevron-down").outline().open(true))
+        .child(panel);
     page(cx)
         .child(page_header("Popover & menu rows", "A floating panel (`Panel::popover`) with menu-like rows: an icon or any prefix, detail, a hint, the keyboard's row, a check, danger. `popover_at` places it and closes it on a press outside, recording the press under its key so the trigger it landed on leaves it closed (`ui::press`); `on_press` rows keep a text field's focus (suggestions).", "ui::Panel · ui::MenuRow · ui::popover_at", cx))
-        .child(section("Example", None, specimen(cx).child(probe("popover", panel)).child(readout(gallery, cx)), cx))
+        .child(section("Example", Some("Open under its trigger: a group label, the keyboard's row, a key hint, a disabled row, a check and a destructive row."), specimen(cx).child(probe("popover", anchored)).child(readout(gallery, cx)), cx))
         .child(section("Usage", None, code("popover_at(\"task-menu\", at, Panel::popover().w(px(260.))\n    .child(MenuRow::new(\"open\", \"Open task\").icon(\"file-text\").on_click(..))\n    .child(menu_separator(cx))\n    .child(MenuRow::new(\"delete\", \"Delete task\").icon(\"trash\").danger()), |window, cx| close(..))\n// The trigger: if ui::press::reopens_click(\"task-menu\", event) { return; }", cx), cx))
 }
 

@@ -81,18 +81,20 @@ Components read only these roles. Note typography and syntax colours stay in `ap
 
   | Style | Size / line | Weight | Replaces |
   |---|---|---|---|
-  | `caption` | 11 / 15 | regular | 11, 11.5 |
-  | `small` | 12 / 18 | regular | 12 |
-  | `body` | 13 / 19.5 | regular | 12.5, 13 |
-  | `body_strong` | 13 / 19.5 | semibold | |
-  | `large` | 14 / 21 | regular | 14, 15 |
+  | `caption` | 11 / 16 | regular | 11, 11.5 |
+  | `small` | 12 / 16 | regular | 12 |
+  | `body` | 13 / 20 | regular | 12.5, 13 |
+  | `body_strong` | 13 / 20 | semibold | |
+  | `large` | 14 / 20 | regular | 14, 15 |
   | `title` | 16 / 24 | semibold | 16 |
   | `heading` | 20 / 28 | semibold | 21 (dialog headings) |
   | `display` | 24 / 32 | semibold | |
 
 - **Control sizes.** Heights on the 4 px grid: `xs` 20, `sm` 24, `md` 28 (default), `lg` 32, `xl` 36. Each size also fixes horizontal padding, gap, text style and icon size, so a button, select and field of one size line up in a row.
 - **Icons.** Lucide at stroke 1.7 (`crate::icons::Assets`): `xs` 12, `sm` 14, `md` 16, `lg` 18.
-- **Shadow.** `sm` (raised cards), `md` (menus, popovers, tooltips), `lg` (dialogs).
+- **Shadow.** `sm` (tooltips, the current segment, key caps), `md` (menus, popovers, toasts), `lg` (dialogs). T3 Code's depth, in dark shadows only: a contact line, then a drop that falls below and is pulled in at the sides (`md` CSS 0 18px 44px -18px / 80%, `lg` 0 24px 72px -20px / 90%). GPUI's blur radius is the gaussian's deviation, half of CSS's, so the code halves CSS blurs. `Elevation::rim` adds a lit 1 px top edge (an inset band 2 px deep, since GPUI paints a border over inset shadows; `rim_flush` for borderless fills). A longer `lg` drop (32 / 80) ran past what GPUI draws and ended in a hard line.
+- **Control weight and disabled.** Control labels (buttons, segments, filter tabs, toasts' titles) take `tokens::CONTROL_WEIGHT` (medium). A disabled control is the whole control at `tokens::DISABLED_OPACITY` (0.64, T3 Code's; half opacity put quiet labels near 2.5:1).
+- **Focus rings.** Keyboard focus only. Controls and rows: `focus::inset_ring` (2 px on the element's own edge, then a 1 px line of the window's colour inside), so it reads on any fill, its own included, and never covers a neighbour; a button turns its border into the ring's outer pixel (`focus::ring_within_border`), and an xs button's ring is that border alone. Small parts (a checkbox's box, a switch, a swatch): `focus::ring`, 2 px, 2 px outside.
 - **Motion.** `fast` 120 ms, `normal` 180 ms, `slow` 260 ms, ease-out. Components honour the system's reduced-motion setting through gpui-base.
 - **Layers.** Popups use gpui-base's `POPUP_PRIORITY`. Dialogs sit above popups, and toasts above dialogs.
 
@@ -255,6 +257,20 @@ A hover must redraw only the view whose look changes. gpui (GPUI Fast) draws unc
    - then delete each module's `Pal`.
 
    Each migration keeps the module's hidden checks passing and lowers the ratchet.
+
+## Redesign against T3 Code (November 4, 2026)
+
+Macklin asked for every component's look, feel and UX to be improved and judged by independent, context-free reviewers against the latest T3 Code (upstream `7f6f47b`), looping until each was satisfactory. Each round was a blind A/B (previous vs candidate, coin-flipped) by fresh judges on an eight-dimension rubric; a candidate that scored lower was reverted. Records: the orchestrator's scratchpad (`results/A/log.md`, `scores.tsv`, `foundations.md`).
+- **Theme bridge rules** (`app_theme::legible`): rules, not imported colours, so each theme keeps its palette. A dark theme's `border` that isn't lighter than its `surface` becomes the surface mixed 12% toward the text (Tokyo Night). Ink on the accent and the primary is the best-reading of the theme's ink, its window colour and white (Tokyo Night's white-on-blue was 2.5:1). `danger` is lightened, hue kept, to 4.8:1 on the pane and 4.5:1 on its own soft tint. `primary_hover` is the primary mixed 14% toward the text (Gruvbox's and Solarized's own hover colours left the primary's hue). Contrast helpers: `ui::tint::{contrast, best_ink, lift_to_contrast}`.
+- **Button:** medium labels; filled variants carry a lit rim and a contact shadow, pressed drops the shadow for a dark inner top line; outline sits on a faint fill; a selected primary stays pushed in; danger outline keeps its hue when selected.
+- **Segmented and filter tabs:** the chosen item rises out of a track (a lighter thumb with a rim and a small shadow; in dark themes the filter tabs' well is a shade, so it shows where panes are the window's colour); hover is a half step; inset focus ring.
+- **Kbd:** one cap per key combination (`⇧⌘P`), at least 20 × 20, no border.
+- **Menus:** `MenuRow` and the patched PopupMenu share one metric set (vendor/README.md): 28 px rows, 13 px text, a 16 px icon slot, 4 px corners nested in 8 px panels, separators inset 8 px, 11/500 group labels, T3's menu depth; `PopupMenu::highlighted` shows a row lit for the gallery's open-menu specimens.
+- **Toast:** a title over a muted description, a dismiss button, actions on the first line, the info kind in `info`.
+- **Dialog:** 20 px semibold titles; actions in a footer band (a hairline and a faint wash).
+- **Tooltip:** one height with or without a shortcut; a small shadow and the rim.
+- **Gallery:** foundation pages grouped and measured (colour roles with their contrast, weights, corners by size, elevation as real surfaces, icons in controls); open menus, an anchored popover and tooltips, toast kinds, toolbar states, kbd in context, dialogs with initial focus.
+- **Outcome:** against T3's own components in a blind head-to-head (two judges each), button, icon button, filter tabs, toolbar, dialog and popover scored above T3 with no dimension under 7. Segmented, tooltip, Kbd, menu and toast scored above T3 on the mean with one dimension under 7 (state coverage, or theme robustness, where the app has only dark themes).
 
 ## Decisions and their reasons
 

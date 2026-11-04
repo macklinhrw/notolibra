@@ -249,7 +249,7 @@ impl Colors {
 
     /// A pressed ghost control: `hover`, a step stronger.
     pub fn pressed(&self) -> Hsla {
-        mix(self.hover, self.foreground, 0.06)
+        mix(self.hover, self.foreground, 0.1)
     }
 }
 
