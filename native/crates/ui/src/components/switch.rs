@@ -47,7 +47,7 @@ impl Switch {
         self
     }
 
-    /// `Sm` (or smaller) draws the compact 26 × 14 switch; others 32 × 18.
+    /// `Sm` (or smaller) draws the compact 26 × 14 switch; others 30 × 18.
 
     /// The label first and the switch at the row's end: a settings row
     /// (it stretches in a column; give it `flex_1` beside other items).
@@ -94,33 +94,48 @@ impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
         let compact = matches!(self.size, Size::Xs | Size::Sm);
-        let (width, height, inset) = if compact { (26., 14., 2.) } else { (32., 18., 2.) };
+        // November 4, 2026, after T3 Code's switch (30 × 18, a 14 px thumb):
+        // off, a track of the text colour at 26% under a muted thumb, so the
+        // on state (the accent under its ink) is the louder one; hover lifts
+        // the track a step; pressing stretches the thumb.
+        let (width, height, inset) = if compact { (26., 14., 2.) } else { (30., 18., 2.) };
         let thumb = height - inset * 2.;
         let focus = crate::components::focus::keyed(&self.id, window, cx);
         let ringed = self.force == Some(Interaction::FocusVisible) || crate::components::focus::visible(&focus, window);
-        let hovered = self.force == Some(Interaction::Hover);
+        let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
+        let pressed = self.force == Some(Interaction::Pressed);
         let group: SharedString = "ui-switch".into();
-        let (track_on, track_off) = (c.accent, c.foreground.opacity(0.18));
-        let track_off_hover = c.foreground.opacity(0.26);
+        let (track_on, track_on_hover) = (c.accent, crate::theme::mix(c.accent, c.foreground, 0.18));
+        let (track_off, track_off_hover) = (c.foreground.opacity(0.26), c.foreground.opacity(0.42));
         let checked = self.checked;
+        let stretch: f32 = if pressed { (thumb * 0.2_f32).round() } else { 0. };
         let travel = width - thumb - inset * 2.;
+        let edge = BoxShadow { color: c.foreground.opacity(0.06), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
         let track = div()
             .flex_none()
+            .relative()
             .w(px(width))
             .h(px(height))
             .rounded_full()
-            .bg(if checked { track_on } else if hovered { track_off_hover } else { track_off })
-            .when(!checked && !self.disabled, |d| d.group_hover(group.clone(), move |s| s.bg(track_off_hover)))
-            .when(ringed, |d| d.child(crate::components::focus::ring(radius::FULL, c.ring)))
+            .bg(match (checked, hovered) {
+                (true, false) => track_on,
+                (true, true) => track_on_hover,
+                (false, false) => track_off,
+                (false, true) => track_off_hover,
+            })
+            .when(!checked, |d| d.shadow(vec![edge]))
+            .when(!self.disabled, |d| d.group_hover(group.clone(), move |s| s.bg(if checked { track_on_hover } else { track_off_hover })))
+            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::FULL, c.ring)))
             .child(
                 div()
                     .absolute()
                     .top(px(inset))
-                    .left(px(inset + if checked { travel } else { 0. }))
-                    .size(px(thumb))
+                    .left(px(inset + if checked { travel - stretch } else { 0. }))
+                    .h(px(thumb))
+                    .w(px(thumb + stretch))
                     .rounded_full()
-                    .bg(if checked { c.accent_foreground } else { c.foreground })
-                    .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.3), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]),
+                    .bg(if checked { crate::components::checkbox::ink_on(c.accent, &c) } else { crate::theme::mix(c.muted_foreground, c.foreground, 0.25) })
+                    .shadow(vec![BoxShadow { color: gpui_kit::black().opacity(0.3), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]),
             );
         let text = self.label.clone().map(|label| {
             div()
@@ -128,7 +143,7 @@ impl RenderOnce for Switch {
                 .flex_col()
                 .min_w_0()
                 .when(self.trailing, |d| d.flex_1())
-                .child(div().text_style(Type::Body).text_color(c.foreground).child(label))
+                .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(label))
                 .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
         });
         let on_change = self.on_change;
@@ -145,7 +160,7 @@ impl RenderOnce for Switch {
             .when(self.trailing, |d| d.flex_row_reverse().justify_between().min_w_0())
             .font_family(FONT)
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(self.disabled, |d| d.opacity(0.6))
             .child(div().flex_none().h(px(19.5)).flex().items_center().child(track))
             .children(text)
             .when_some(on_change, |d, handler| d.on_change(move |next, _, window, cx| handler(&next, window, cx)));

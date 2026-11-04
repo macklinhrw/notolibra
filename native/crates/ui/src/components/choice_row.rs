@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::components::icon::Icon;
+use crate::state::Interaction;
 use crate::styled::StyledExt as _;
 use crate::tokens::{FONT, Type, radius};
 
@@ -27,12 +27,13 @@ pub struct ChoiceRow {
     shortcut: Option<usize>,
     selected: bool,
     disabled: bool,
+    force: Option<Interaction>,
     on_click: Option<Handler>,
 }
 
 impl ChoiceRow {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> ChoiceRow {
-        ChoiceRow { id: id.into(), label: label.into(), content: None, description: None, shortcut: None, selected: false, disabled: false, on_click: None }
+        ChoiceRow { id: id.into(), label: label.into(), content: None, description: None, shortcut: None, selected: false, disabled: false, force: None, on_click: None }
     }
 
     /// Drawn in the label's place, as the label's size and weight (the
@@ -67,6 +68,13 @@ impl ChoiceRow {
         self
     }
 
+    /// `Hover` shows the row under the pointer or the keyboard's current
+    /// row (the gallery, checks).
+    pub fn force_state(mut self, state: Option<Interaction>) -> ChoiceRow {
+        self.force = state;
+        self
+    }
+
     pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> ChoiceRow {
         self.on_click = Some(Rc::new(handler));
         self
@@ -76,15 +84,22 @@ impl ChoiceRow {
 impl RenderOnce for ChoiceRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
-        let hover = c.foreground.opacity(0.04);
+        // November 4, 2026, after T3 Code's select rows: the pointer's row a
+        // faint fill of the text colour (pressing a step more), the chosen row
+        // a quiet accent tint and an accent check; the end is one fixed 20 px
+        // slot, so the check and the number keys line up.
+        let hover = c.foreground.opacity(0.06);
+        let pressed = c.foreground.opacity(0.11);
+        let chosen = c.accent.opacity(0.16);
+        let forced = match self.force {
+            Some(Interaction::Hover) => Some(hover),
+            Some(Interaction::Pressed) => Some(pressed),
+            _ => None,
+        };
         let end = if self.selected {
-            Icon::new("check").size_px(px(14.)).color(c.primary).into_any_element()
+            svg().path("bold-icons/check.svg").size(px(14.)).text_color(c.accent).into_any_element()
         } else {
             div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(20.))
                 .text_style(Type::Caption)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c.muted_foreground)
@@ -98,14 +113,17 @@ impl RenderOnce for ChoiceRow {
             .items_center()
             .gap(px(8.))
             .w_full()
-            .px(px(10.))
-            .py(px(8.))
+            .min_h(px(32.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .py(px(6.))
             .rounded(radius::MD)
             .font_family(FONT)
-            .when(self.selected, |d| d.bg(c.foreground.opacity(0.07)).text_color(c.foreground))
-            .when(!self.selected, |d| d.text_color(c.foreground.opacity(0.85)))
-            .when(self.disabled, |d| d.opacity(0.5))
-            .when(!self.disabled, |d| d.cursor_pointer().when(!self.selected, |d| d.hover(move |s| s.bg(hover))))
+            .text_color(c.foreground)
+            .when(self.selected, |d| d.bg(chosen))
+            .when(!self.selected, |d| d.when_some(forced, |d, bg| d.bg(bg)))
+            .when(self.disabled, |d| d.opacity(0.6))
+            .when(!self.disabled, |d| d.cursor_pointer().when(!self.selected, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))))
             .child(
                 div()
                     .flex()
@@ -117,9 +135,9 @@ impl RenderOnce for ChoiceRow {
                         Some(content) => div().text_style(Type::Body).child(content),
                         None => div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).child(self.label),
                     })
-                    .when_some(self.description, |d, description| d.child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(description))),
+                    .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))),
             )
-            .child(div().flex_none().flex().items_center().child(end))
+            .child(div().flex_none().size(px(20.)).flex().items_center().justify_center().child(end))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)))
     }
 }

@@ -101,7 +101,16 @@ impl RenderOnce for Slider {
         let ringed = self.force == Some(Interaction::FocusVisible) || focus::visible(&handle, window);
         let (min, max, step, value, disabled) = (self.min, self.max, self.step, self.value.clamp(self.min, self.max.max(self.min)), self.disabled);
         let t = if max > min { (value - min) / (max - min) } else { 0. };
-        let (fill, track) = if disabled { (c.muted_foreground, c.foreground.opacity(0.08)) } else { (c.accent, c.foreground.opacity(0.15)) };
+        // November 4, 2026: a 4 px track of the text colour at 20% filled
+        // with the accent up to a solid white thumb with a dark edge and a dark
+        // drop (a handle, not a ring); hover brightens the fill and grows the
+        // thumb by 2 px; focus is a 2 px ring 2 px off the thumb.
+        let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
+        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (c.accent_hover, c.foreground.opacity(0.2)) } else { (c.accent, c.foreground.opacity(0.2)) };
+        // The handle is white in every theme (a lit knob, as macOS draws it).
+        let knob = if disabled { crate::theme::mix(c.surface, c.foreground, 0.45) } else { gpui_kit::white() };
+        let fill_hover = c.accent_hover;
+        let group: SharedString = "ui-slider".into();
         let thumb = 16.;
         let (on_change, on_commit) = (self.on_change.clone(), self.on_commit.clone());
         let dragging = drag.dragging.get();
@@ -111,7 +120,7 @@ impl RenderOnce for Slider {
                 let drag = drag.clone();
                 move |bounds, _, _| drag.track.set(bounds)
             },
-            move |bounds, _, window, _| {
+            move |_, _, window, _| {
                 // While dragged, the pointer is followed anywhere in the window.
                 if paint_drag.dragging.get() {
                     let (moved, released) = (paint_drag.clone(), paint_drag.clone());
@@ -136,18 +145,6 @@ impl RenderOnce for Slider {
                         }
                     });
                 }
-                let track_h = px(6.);
-                let top = bounds.top() + (bounds.size.height - track_h) / 2.;
-                window.paint_quad(fill_quad(Bounds::new(point(bounds.left(), top), size(bounds.size.width, track_h)), track_h / 2., track));
-                let x = bounds.left() + px(thumb / 2.) + (bounds.size.width - px(thumb)) * t;
-                window.paint_quad(fill_quad(Bounds::new(point(bounds.left(), top), size(x - bounds.left(), track_h)), track_h / 2., fill));
-                let thumb_bounds = Bounds::new(point(x - px(thumb / 2.), bounds.top() + (bounds.size.height - px(thumb)) / 2.), size(px(thumb), px(thumb)));
-                window.paint_quad(fill_quad(thumb_bounds, px(thumb / 2.), fill));
-                window.paint_quad(fill_quad(Bounds::new(thumb_bounds.origin + point(px(4.), px(4.)), size(px(thumb - 8.), px(thumb - 8.))), px((thumb - 8.) / 2.), c.background));
-                if ringed {
-                    let ring = Bounds::new(thumb_bounds.origin - point(px(3.), px(3.)), thumb_bounds.size + size(px(6.), px(6.)));
-                    window.paint_quad(quad(ring, px(12.), transparent_black(), px(2.), c.ring, Default::default()));
-                }
             },
         )
         .absolute()
@@ -165,8 +162,34 @@ impl RenderOnce for Slider {
             .h(px(20.))
             .flex_none()
             .when(!disabled, |d| d.cursor_pointer())
-            .when(disabled, |d| d.opacity(0.6))
+            .when(disabled, |d| d.opacity(0.7))
+            .when(!disabled, |d| d.group(group.clone()))
             .child(canvas_el)
+            .child(div().absolute().left_0().right_0().top(px(8.)).h(px(4.)).rounded_full().bg(track))
+            .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(px(thumb / 2.)).rounded_l_full().bg(fill).when(!disabled, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+            .child(
+                // The thumb's travel: its centre goes from one half-thumb
+                // in from the left to one half-thumb in from the right.
+                div().absolute().top_0().bottom_0().left(px(thumb / 2.)).right(px(thumb / 2.))
+                    .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(relative(t)).bg(fill).when(!disabled, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+                    .child({
+                        let drawn = if hovered { thumb + 2. } else { thumb };
+                        let drop = BoxShadow { color: gpui_kit::black().opacity(if hovered { 0.55 } else { 0.45 }), offset: point(px(0.), px(1.)), blur_radius: px(if hovered { 3. } else { 2. }), spread_radius: px(0.), inset: false };
+                        div()
+                            .absolute()
+                            .left(relative(t))
+                            .top(px((20. - drawn) / 2.))
+                            .ml(px(-drawn / 2.))
+                            .size(px(drawn))
+                            .rounded_full()
+                            .bg(knob)
+                            .border_1()
+                            .border_color(gpui_kit::black().opacity(0.25))
+                            .shadow(vec![drop])
+                            .when(!disabled && !hovered, |d| d.group_hover(group.clone(), move |s| s.size(px(thumb + 2.)).top(px((20. - thumb - 2.) / 2.)).ml(px(-(thumb + 2.) / 2.))))
+                            .when(ringed, |d| d.child(div().absolute().top(px(-5.)).left(px(-5.)).right(px(-5.)).bottom(px(-5.)).rounded_full().border_2().border_color(c.ring)))
+                    }),
+            )
             .when(!disabled, |d| {
                 d.on_mouse_down(MouseButton::Left, move |event, window, cx| {
                     // Stopping the press also stops gpui's focus-on-press.
@@ -199,6 +222,7 @@ impl RenderOnce for Slider {
                 })
             });
         let _ = dragging;
+        let _ = fill_quad;
         gpui_kit::base::StyledExt::refine_style(slider, &self.style)
     }
 }

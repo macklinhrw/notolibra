@@ -366,6 +366,15 @@ pub struct Demo {
     pub slider: f32,
     pub stepper: usize,
     pub note: Entity<gpui_kit::component::input::TextareaState>,
+    /// The text area page's longer note and empty one.
+    pub note_long: Entity<gpui_kit::component::input::TextareaState>,
+    pub note_empty: Entity<gpui_kit::component::input::TextareaState>,
+    /// The select page's open menu, drawn in place as a specimen.
+    pub select_menu: Entity<gpui_kit::component::menu::PopupMenu>,
+    /// Disabled specimens' own states (a disabled `Input` disables its
+    /// state, which would grey every field drawn from the same one).
+    pub disabled_text: Entity<InputState>,
+    pub note_disabled: Entity<gpui_kit::component::input::TextareaState>,
     pub tile: usize,
     pub swatch: usize,
     /// The calendar's month, from October 2026, and its chosen day.
@@ -406,6 +415,13 @@ impl Gallery {
             slider: 16.,
             stepper: 2,
             note: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("A thought about this passage.")),
+            note_long: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("Compare with the second chapter: the argument there assumes the reader already accepts the premise.")),
+            disabled_text: input("Folder", "~/Notes/Sync", window, cx),
+            note_disabled: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("A thought about this passage.")),
+            note_empty: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…")),
+            select_menu: gpui_kit::component::menu::PopupMenu::build(window, cx, |menu, _, _| {
+                ["Second Brain", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"].into_iter().enumerate().fold(menu, |menu, (index, name)| menu.item(gpui_kit::component::menu::PopupMenuItem::new(name).checked(index == 1)))
+            }),
             tile: 2,
             swatch: 0,
             month: 0,

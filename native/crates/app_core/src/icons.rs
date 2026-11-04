@@ -74,6 +74,11 @@ pub fn chromium_path(name: &str) -> SharedString {
 
 const CHROMIUM: &str = "chromium-icons/";
 
+/// Lucide icons at stroke 3 instead of 1.7, for marks drawn small on a
+/// fill: `ui::Checkbox`'s tick (T3 Code's checkbox draws Lucide's check at
+/// stroke 3; at 1.7 the 11 px tick was under 1 px wide, November 4, 2026).
+pub const BOLD: &str = "bold-icons/";
+
 /// The Lucide icon `name` filled with its colour (`fill: currentColor`, as
 /// the Tasks applet's priority flags are).
 pub fn filled_path(name: &str) -> SharedString {
@@ -104,6 +109,11 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix(BOLD) {
+            let Some(bytes) = gpui_kit::assets::AllAssets.load(&format!("icons/{name}"))? else { return Ok(None) };
+            let svg = String::from_utf8_lossy(&bytes).replace("stroke-width=\"2\"", "stroke-width=\"3\"");
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
+        }
         if let Some(name) = path.strip_prefix(CHROMIUM) {
             return gpui_kit::assets::AllAssets.load(&format!("icons/{name}"));
         }

@@ -12,8 +12,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::components::button::Button;
+use crate::state::Interaction;
 use crate::styled::StyledExt as _;
-use crate::tokens::{FONT, Size, Type, radius};
+use crate::components::text_field::{Shell, shell};
+use crate::tokens::{FONT, Size, radius};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -26,18 +28,32 @@ pub struct Stepper {
     on_decrement: Option<Handler>,
     on_increment: Option<Handler>,
     size: Size,
+    disabled: bool,
+    force: Option<(usize, Interaction)>,
     style: StyleRefinement,
 }
 
 impl Stepper {
     pub fn new(id: impl Into<ElementId>, value: impl IntoElement) -> Stepper {
-        Stepper { id: id.into(), value: value.into_any_element(), less: None, more: None, on_decrement: None, on_increment: None, size: Size::Md, style: StyleRefinement::default() }
+        Stepper { id: id.into(), value: value.into_any_element(), less: None, more: None, on_decrement: None, on_increment: None, size: Size::Md, disabled: false, force: None, style: StyleRefinement::default() }
     }
 
     /// The buttons' content in place of − and + (a small and a large "A").
     pub fn ends(mut self, less: impl IntoElement, more: impl IntoElement) -> Stepper {
         self.less = Some(less.into_any_element());
         self.more = Some(more.into_any_element());
+        self
+    }
+
+    /// Neither side steps (the setting is off or locked).
+    pub fn disabled(mut self, disabled: bool) -> Stepper {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Shows side `0` (−) or `1` (+) in `state` (the gallery, checks).
+    pub fn force_state(mut self, state: Option<(usize, Interaction)>) -> Stepper {
+        self.force = state;
         self
     }
 
@@ -60,11 +76,24 @@ impl Styled for Stepper {
 
 impl RenderOnce for Stepper {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let c = crate::colors(cx);
+        let c = *crate::colors(cx);
         let id = self.id;
+        let size = self.size;
+        let disabled = self.disabled;
+        // November 4, 2026, after T3 Code's NumberField: the input shell
+        // (text fields' edge, fill and rim) with − and + as full-height
+        // square cells inside it that fill on hover, and the value centred
+        // in tabular figures between them.
+        let look = shell(&c, Shell::default());
+        let inner = radius::inside(size.radius(), px(1.));
         let child = |name: &str| ElementId::NamedChild(std::sync::Arc::new(id.clone()), SharedString::from(name.to_owned()));
-        let side = |name: &str, label: &str, icon: &str, content: Option<AnyElement>, handler: Option<Handler>| {
-            let button = Button::new(child(name)).ghost().with_size(self.size).w(px(52.)).flex_none().accessibility_label(label.to_owned()).disabled(handler.is_none());
+        let force = self.force;
+        let side = |name: &str, label: &str, icon: &str, content: Option<AnyElement>, handler: Option<Handler>, left: bool| {
+            let handler = handler.filter(|_| !disabled);
+            let forced = force.filter(|(i, _)| *i == usize::from(!left)).map(|(_, state)| state);
+            let button = Button::new(child(name)).ghost().force_state(forced).with_size(size).h_full().w(size.height() - px(2.)).flex_none().border_0().accessibility_label(label.to_owned()).disabled(handler.is_none());
+            let button = if handler.is_none() { button.opacity(0.6) } else { button };
+            let button = if left { button.rounded_l(inner).rounded_r(px(0.)) } else { button.rounded_r(inner).rounded_l(px(0.)) };
             let button = match content {
                 Some(content) => button.child(content),
                 None => button.icon(icon),
@@ -74,16 +103,20 @@ impl RenderOnce for Stepper {
         let stepper = div()
             .flex()
             .items_center()
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(radius::LG)
-            .bg(c.surface_sunken)
+            .h(size.height())
+            .min_w(size.height() * 3.)
+            .rounded(size.radius())
+            .border_1()
+            .border_color(look.border)
+            .bg(look.fill)
+            .shadow(look.shadow)
             .font_family(FONT)
-            .text_style(Type::Small)
+            .text_style(size.text())
             .text_color(c.foreground)
-            .child(side("less", "Less", "minus", self.less, self.on_decrement))
-            .child(div().flex_1().min_w_0().flex().justify_center().tabular_nums().child(self.value))
-            .child(side("more", "More", "plus", self.more, self.on_increment));
+            .when(disabled, |d| d.border_color(look.border.opacity(0.6)))
+            .child(side("less", "Less", "minus", self.less, self.on_decrement, true))
+            .child(div().flex_1().min_w_0().px(px(4.)).flex().justify_center().tabular_nums().truncate().when(disabled, |d| d.opacity(0.5)).child(self.value))
+            .child(side("more", "More", "plus", self.more, self.on_increment, false));
         gpui_kit::base::StyledExt::refine_style(stepper, &self.style)
     }
 }

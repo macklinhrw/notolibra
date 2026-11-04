@@ -71,7 +71,7 @@ impl RenderOnce for Calendar {
         let id = self.id;
         let child = |name: &str| ElementId::NamedChild(std::sync::Arc::new(id.clone()), SharedString::from(name.to_owned()));
         let turn = |name: &str, icon: &str, tip: &str, delta: i32, handler: Option<MonthHandler>| {
-            Button::new(child(name)).icon(icon).quiet().small().tooltip_with(Tip::new(tip.to_owned())).when_some(handler, |b, handler| {
+            Button::new(child(name)).icon(icon).ghost().small().tooltip_with(Tip::new(tip.to_owned())).when_some(handler, |b, handler| {
                 b.on_click(move |_, window, cx| handler(&delta, window, cx))
             })
         };
@@ -79,11 +79,11 @@ impl RenderOnce for Calendar {
             .flex()
             .items_center()
             .gap(px(2.))
-            .pl(px(4.))
-            .pb(px(6.))
+            .pl(px(6.))
+            .pb(px(8.))
             .child(div().flex_1().min_w_0().text_style(Type::BodyStrong).text_color(c.foreground).child(self.title))
             .when_some(self.on_today, |d, handler| {
-                d.child(Button::new(child("today")).label("Today").ghost().xsmall().on_click(move |_, window, cx| handler(&(), window, cx)))
+                d.child(Button::new(child("today")).label("Today").ghost().small().mr(px(2.)).on_click(move |_, window, cx| handler(&(), window, cx)))
             })
             .child(turn("previous", "chevron-left", "Previous month", -1, self.on_month.clone()))
             .child(turn("next", "chevron-right", "Next month", 1, self.on_month));

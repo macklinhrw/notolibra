@@ -229,7 +229,7 @@ impl RenderOnce for Field {
                 .child(div().flex().flex_col().gap(px(2.)).min_w_0().flex_1().child(label).children(note))
                 .children(self.control.map(|control| div().flex_none().child(control)))
         } else {
-            div().flex().flex_col().gap(px(6.)).font_family(FONT).child(label).children(self.control).children(note)
+            div().flex().flex_col().gap(px(6.)).font_family(FONT).child(label).children(self.control.map(|control| div().mt(px(2.)).child(control))).children(note)
         };
         gpui_kit::base::StyledExt::refine_style(field, &self.style)
     }

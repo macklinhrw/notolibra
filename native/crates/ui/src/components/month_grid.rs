@@ -36,6 +36,8 @@ pub struct DayCell {
     pub disabled: bool,
     /// Muted, but still choosable (a day that has passed).
     pub dim: bool,
+    /// Shown under the pointer whatever it does (the gallery, checks).
+    pub hovered: bool,
     pub tooltip: Option<SharedString>,
 }
 
@@ -79,7 +81,7 @@ impl MonthGrid {
         self
     }
 
-    /// Today's colour (the accent by default).
+    /// Today's text colour (the text colour by default; today is a fill).
     pub fn today_color(mut self, color: Hsla) -> MonthGrid {
         self.today_color = Some(color);
         self
@@ -107,18 +109,36 @@ impl Styled for MonthGrid {
 impl RenderOnce for MonthGrid {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
-        let today_color = self.today_color.unwrap_or(c.accent);
-        let corner = if self.round { radius::FULL } else { radius::MD };
+        // November 4, 2026, after T3 Code's calendar: the chosen day is the
+        // accent under its ink; today is a hairline ring of the text colour
+        // (hover is a fill, colour is kept for the choice), days around the month are muted
+        // further (a day that can't be chosen is struck through), weekdays
+        // are regular muted captions, and a day with
+        // something on it has a 4 px accent dot near its foot.
+        let corner = if self.round { radius::FULL } else { radius::LG };
         let height = self.cell_height;
-        let header = div().flex().children(self.weekdays.iter().map(|name| div().flex_1().pb(px(4.)).flex().justify_center().text_style(Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(name.clone())));
+        let today_edge = c.foreground.opacity(0.4);
+        let header = div().flex().pb(px(4.)).children(self.weekdays.iter().map(|name| div().flex_1().flex().justify_center().text_style(Type::Caption).text_color(c.muted_foreground).child(name.clone())));
         let mut rows = div().flex().flex_col().gap(px(2.));
         for (week, cells) in self.days.chunks(7).enumerate() {
             let mut row = div().flex().gap(px(2.));
             for (offset, day) in cells.iter().enumerate() {
                 let index = week * 7 + offset;
-                let fg = if day.selected { c.accent_foreground } else if day.today { today_color } else if day.outside || day.dim { c.muted_foreground } else { c.foreground };
-                let marker_color = if day.selected { c.accent_foreground } else { fg };
+                let selected_fill = self.selected_color.unwrap_or(if day.today && self.today_color.is_some() { self.today_color.unwrap_or(c.accent) } else { c.accent });
+                let fg = if day.selected {
+                    crate::components::checkbox::ink_on(selected_fill, &c)
+                } else if day.today {
+                    self.today_color.unwrap_or(c.foreground)
+                } else if day.outside {
+                    c.muted_foreground.opacity(0.7)
+                } else if day.dim {
+                    c.muted_foreground
+                } else {
+                    c.foreground
+                };
+                let marker_color = if day.selected { crate::components::checkbox::ink_on(selected_fill, &c) } else { c.accent };
                 let handler = self.on_choose.clone();
+                let hover = c.foreground.opacity(0.08);
                 let cell = div()
                     .id(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), day.key.clone()))
                     .relative()
@@ -131,15 +151,17 @@ impl RenderOnce for MonthGrid {
                     .rounded(corner)
                     .text_style(Type::Small)
                     .text_color(fg)
-                    .when(day.today || day.selected, |d| d.font_weight(FontWeight::BOLD))
-                    .when(day.selected, |d| d.bg(self.selected_color.unwrap_or(if day.today && self.today_color.is_some() { today_color } else { c.accent })))
-                    .when(day.disabled, |d| d.opacity(0.5))
-                    .when(!day.disabled && !day.selected, |d| d.cursor_pointer().hover(move |s| s.bg(c.hover).text_color(c.hover_foreground)))
+                    .when(day.today || day.selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .when(day.today && !day.selected, |d| d.border_1().border_color(today_edge))
+                    .when(day.selected, |d| d.bg(selected_fill))
+                    .when(day.hovered && !day.selected && !day.disabled, |d| d.bg(hover))
+                    .when(day.disabled, |d| d.opacity(0.45).line_through())
+                    .when(!day.disabled && !day.selected, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .when(!day.disabled && day.selected, |d| d.cursor_pointer())
-                    .when(day.focused, |d| d.child(crate::components::focus::ring(corner, c.ring)))
+                    .when(day.focused, |d| d.child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).bottom(px(-1.)).rounded(corner).border_2().border_color(c.ring)))
                     .when_some(day.tooltip.clone(), |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
                     .child(day.label.clone())
-                    .when(day.marker, |d| d.child(div().absolute().bottom(px(3.)).size(px(3.)).rounded_full().bg(marker_color)))
+                    .when(day.marker, |d| d.child(div().absolute().bottom(px(2.)).size(px(4.)).rounded_full().bg(marker_color)))
                     .when_some(handler.filter(|_| !day.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&index, window, cx)));
                 row = row.child(cell);
             }

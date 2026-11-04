@@ -21,13 +21,16 @@ pub fn slider(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         cx.notify();
     })).on_commit(cx.listener(|this, value: &f32, _, cx| this.act(&format!("Font size {value}"), cx)));
     let states = specimen(cx)
+        .child(row("Rest", [Slider::new("sl-r", 40.).range(0., 100.).into_any_element()], cx))
         .child(row("Hover", [Slider::new("sl-h", 40.).range(0., 100.).force_state(Some(Interaction::Hover)).into_any_element()], cx))
         .child(row("Focus", [Slider::new("sl-f", 60.).range(0., 100.).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
         .child(row("Disabled", [Slider::new("sl-d", 30.).range(0., 100.).disabled(true).into_any_element()], cx))
-        .child(row("Fluid", [div().w(px(360.)).child(Slider::new("sl-w", 70.).range(0., 100.).w_full()).into_any_element()], cx));
+        .child(row("Minimum", [Slider::new("sl-min", 0.).range(0., 100.).into_any_element()], cx))
+        .child(row("Maximum", [Slider::new("sl-max", 100.).range(0., 100.).into_any_element()], cx))
+        .child(row("Fluid", [div().w(px(520.)).child(Slider::new("sl-w", 70.).range(0., 100.).w_full()).into_any_element()], cx));
     page(cx)
         .child(page_header("Slider", "A value in a range, dragged or stepped with the arrow keys. `on_change` follows the drag; `on_commit` fires once it settles, for settings that save and edits that undo as one step.", "ui::Slider", cx))
-        .child(section("Example", None, specimen(cx).child(row("Font size", [probe("slider-live", live).into_any_element(), caption(format!("{value} px"), cx).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(row("Font size", [probe("slider-live", live).into_any_element(), caption(format!("{value} px"), cx).w(px(40.)).tabular_nums().into_any_element()], cx)).child(readout(gallery, cx)), cx))
         .child(section("States", None, states, cx))
         .child(section("Usage", None, code("Slider::new(\"font-size\", self.size).range(12., 24.).step(1.)\n    .on_change(cx.listener(|this, v: &f32, _, cx| this.preview(*v, cx)))\n    .on_commit(cx.listener(|this, v: &f32, _, cx| this.save(*v, cx)))", cx), cx))
 }
@@ -35,7 +38,7 @@ pub fn slider(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
 pub fn stepper(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     const LEVELS: [&str; 5] = ["None", "½ line", "1 line", "1½ lines", "2 lines"];
     let at = gallery.demo.stepper;
-    let live = Stepper::new("stepper-live", LEVELS[at])
+    let live = Stepper::new("stepper-live", LEVELS[at]).w(px(160.))
         .when(at > 0, |s| s.on_decrement(cx.listener(|this, _, _, cx| {
             this.demo.stepper -= 1;
             this.act(&format!("Spacing: {}", LEVELS[this.demo.stepper]), cx);
@@ -43,43 +46,72 @@ pub fn stepper(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .when(at + 1 < LEVELS.len(), |s| s.on_increment(cx.listener(|this, _, _, cx| {
             this.demo.stepper += 1;
             this.act(&format!("Spacing: {}", LEVELS[this.demo.stepper]), cx);
-        })))
-        .w(px(260.));
-    let ends = Stepper::new("stepper-ends", "18px").ends(div().text_size(px(12.)).child("A"), div().text_size(px(18.)).child("A")).on_decrement(|_, _, _| {}).on_increment(|_, _, _| {}).w(px(260.));
+        })));
+    let ends = Stepper::new("stepper-ends", "18px").ends(div().w(px(16.)).flex().justify_center().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child("A"), div().w(px(16.)).flex().justify_center().text_size(px(17.)).font_weight(FontWeight::MEDIUM).child("A")).on_decrement(|_, _, _| {}).on_increment(|_, _, _| {}).w(px(160.));
+    let none = |_: &ClickEvent, _: &mut Window, _: &mut App| {};
+    let states = specimen(cx)
+        .child(row("Rest", [Stepper::new("st-rest", "1 line").on_decrement(none).on_increment(none).w(px(160.)).into_any_element()], cx))
+        .child(row("Hover", [Stepper::new("st-hover", "1 line").on_decrement(none).on_increment(none).force_state(Some((1, Interaction::Hover))).w(px(160.)).into_any_element()], cx))
+        .child(row("Pressed", [Stepper::new("st-pressed", "1 line").on_decrement(none).on_increment(none).force_state(Some((1, Interaction::Pressed))).w(px(160.)).into_any_element()], cx))
+        .child(row("Focus", [Stepper::new("st-focus", "1 line").on_decrement(none).on_increment(none).force_state(Some((1, Interaction::FocusVisible))).w(px(160.)).into_any_element()], cx))
+        .child(row("At the minimum", [Stepper::new("st-min", "None").on_increment(none).w(px(160.)).into_any_element()], cx))
+        .child(row("At the maximum", [Stepper::new("st-max", "2 lines").on_decrement(none).w(px(160.)).into_any_element()], cx))
+        .child(row("Disabled", [Stepper::new("st-dis", "1 line").on_decrement(none).on_increment(none).disabled(true).w(px(160.)).into_any_element()], cx))
+        .child(row("Sizes", [Stepper::new("st-sm", "12").on_decrement(none).on_increment(none).with_size(Size::Sm).w(px(136.)).into_any_element(), Stepper::new("st-md", "12").on_decrement(none).on_increment(none).w(px(160.)).into_any_element(), Stepper::new("st-lg", "12").on_decrement(none).on_increment(none).with_size(Size::Lg).w(px(184.)).into_any_element()], cx));
     page(cx)
         .child(page_header("Stepper", "A value between − and + for settings that move in steps. A missing handler disables its end of the range.", "ui::Stepper", cx))
-        .child(section("Example", None, specimen(cx).child(row("Paragraph spacing", [probe("stepper-live", live).into_any_element()], cx)).child(readout(gallery, cx)), cx))
-        .child(section("Custom ends", Some("A small and a large “A” for text size."), specimen(cx).child(ends), cx))
+        .child(section("Example", None, specimen(cx).child(row("Spacing", [probe("stepper-live", live).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("States", None, states, cx))
+        .child(section("Custom ends", Some("A small and a large “A” for text size."), specimen(cx).child(row("Text size", [ends.into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Stepper::new(\"size\", format!(\"{size}px\"))\n    .ends(small_a, large_a)\n    .on_decrement(cx.listener(..))   // omitted at the minimum\n    .on_increment(cx.listener(..))", cx), cx))
 }
 
 pub fn text_area(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
-    let note = gallery.demo.note.clone();
+    let d = &gallery.demo;
+    let area = |state: &Entity<gpui_kit::component::input::TextareaState>| TextArea::new(state).height(px(60.)).w(px(360.));
+    let long = TextArea::new(&d.note_long).height(px(80.)).w(px(360.));
+    let states = specimen(cx)
+        .child(row("Placeholder", [area(&d.note_empty).into_any_element()], cx))
+        .child(row("Hover", [area(&d.note).force_state(Some(Interaction::Hover)).into_any_element()], cx))
+        .child(row("Focus", [area(&d.note).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+        .child(row("Invalid", [area(&d.note).invalid(true).into_any_element()], cx))
+        .child(row("Invalid, focus", [area(&d.note).invalid(true).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+        .child(row("Disabled", [area(&d.note_disabled).disabled(true).into_any_element()], cx));
     page(cx)
         .child(page_header("Text area", "Several lines of text: a highlight's note, a description. The same frame as a text field.", "ui::TextArea", cx))
-        .child(section("Example", None, specimen(cx).child(TextArea::new(&note).height(px(72.)).w(px(360.))), cx))
-        .child(section("States", None, specimen(cx).child(row("Focus", [TextArea::new(&note).force_state(Some(Interaction::FocusVisible)).height(px(48.)).w(px(300.)).into_any_element()], cx)).child(row("Invalid", [TextArea::new(&note).invalid(true).height(px(48.)).w(px(300.)).into_any_element()], cx)), cx))
+        .child(section("Example", None, specimen(cx).child(row("Note", [long.into_any_element()], cx)), cx))
+        .child(section("States", None, states, cx))
         .child(section("Usage", None, code("let note = cx.new(|cx| TextareaState::new(window, cx).placeholder(\"Add a note…\"));\nTextArea::new(&note).height(px(58.))", cx), cx))
 }
 
 pub fn choice_tile(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
-    let pages = [("Match app", hsla(0., 0., 0.12, 1.), hsla(0., 0., 0.86, 1.)), ("Paper", hsla(40. / 360., 0.2, 0.97, 1.), hsla(0., 0., 0.2, 1.)), ("Sepia", hsla(36. / 360., 0.45, 0.88, 1.), hsla(30. / 360., 0.3, 0.25, 1.)), ("Night", hsla(220. / 360., 0.2, 0.08, 1.), hsla(0., 0., 0.75, 1.))];
+    let c = *crate::colors(cx);
+    let pages = [("Match app", c.background, c.foreground), ("Paper", hsla(40. / 360., 0.2, 0.97, 1.), hsla(0., 0., 0.2, 1.)), ("Sepia", hsla(36. / 360., 0.45, 0.88, 1.), hsla(30. / 360., 0.3, 0.25, 1.)), ("Night", hsla(220. / 360., 0.25, 0.1, 1.), hsla(220. / 360., 0.15, 0.78, 1.))];
+    // A page in miniature: its colour, a heading line and two text lines.
+    let preview = move |bg: Hsla, ink: Hsla| {
+        let line = move |w: f32, o: f32| div().h(px(2.)).w(px(w)).rounded_full().bg(ink.opacity(o));
+        div().w(px(44.)).h(px(32.)).rounded(crate::tokens::radius::MD).bg(bg).border_1().border_color(c.foreground.opacity(0.16)).flex().flex_col().gap(px(3.)).p(px(6.)).child(line(18., 0.9)).child(line(30., 0.5)).child(line(24., 0.5))
+    };
     let chosen = gallery.demo.tile;
-    let tiles = div().flex().gap(px(6.)).w(px(320.)).children(pages.into_iter().enumerate().map(|(index, (label, bg, ink))| {
-        let preview = div().size(px(38.)).rounded_full().flex().items_center().justify_center().bg(bg).border_1().border_color(ink.opacity(0.25)).text_color(ink).text_size(px(14.)).child("Aa");
-        ChoiceTile::new(("tile", index), label).preview(preview).selected(chosen == index).on_click(cx.listener(move |this, _, _, cx| {
+    let tiles = div().flex().gap(px(8.)).w(px(360.)).children(pages.into_iter().enumerate().map(|(index, (label, bg, ink))| {
+        ChoiceTile::new(("tile", index), label).preview(preview(bg, ink)).selected(chosen == index).on_click(cx.listener(move |this, _, _, cx| {
             this.demo.tile = index;
             this.act(&format!("Page: {label}"), cx);
         }))
     }));
+    let one = |id: &'static str, label: &'static str, selected: bool, state: Option<Interaction>, disabled: bool| div().w(px(84.)).flex().child(ChoiceTile::new(id, label).preview(preview(pages[2].1, pages[2].2)).selected(selected).force_state(state).disabled(disabled)).into_any_element();
+    let states = specimen(cx)
+        .child(row("Not chosen", [one("ct-rest", "Rest", false, None, false), one("ct-hover", "Hover", false, Some(Interaction::Hover), false), one("ct-pressed", "Pressed", false, Some(Interaction::Pressed), false), one("ct-focus", "Focus", false, Some(Interaction::FocusVisible), false), one("ct-dis", "Disabled", false, None, true)], cx))
+        .child(row("Chosen", [one("ct-on", "Rest", true, None, false), one("ct-on-focus", "Focus", true, Some(Interaction::FocusVisible), false), one("ct-on-dis", "Disabled", true, None, true)], cx));
     page(cx)
         .child(page_header("Choice tile", "A radio choice shown as a card: a preview over its label, for choices people pick by look (page colours, typefaces, layouts).", "ui::ChoiceTile", cx))
-        .child(section("Example", None, specimen(cx).child(probe("tiles", tiles)).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(row("Page colour", [probe("tiles", tiles).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("States", None, states, cx))
         .child(section("Usage", None, code("ChoiceTile::new(\"theme-sepia\", \"Sepia\").preview(swatch).selected(sepia)\n    .on_click(cx.listener(|this, _, _, cx| this.set_theme(Sepia, cx)))", cx), cx))
 }
 
 pub fn swatch(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
-    let colors = [("Yellow", hsla(48. / 360., 0.9, 0.6, 1.)), ("Red", hsla(0., 0.7, 0.62, 1.)), ("Blue", hsla(215. / 360., 0.75, 0.6, 1.)), ("Purple", hsla(275. / 360., 0.6, 0.65, 1.))];
+    let colors = [("Yellow", hsla(48. / 360., 0.9, 0.6, 1.)), ("Red", hsla(0., 0.7, 0.62, 1.)), ("Green", hsla(140. / 360., 0.45, 0.5, 1.)), ("Blue", hsla(215. / 360., 0.75, 0.6, 1.)), ("Purple", hsla(275. / 360., 0.6, 0.65, 1.)), ("Grey", hsla(0., 0., 0.35, 1.))];
     let chosen = gallery.demo.swatch;
     let row_of = div().flex().gap(px(2.)).children(colors.into_iter().enumerate().map(|(index, (name, color))| {
         Swatch::new(("swatch", index), color).tooltip(name).selected(chosen == index).on_click(cx.listener(move |this, _, _, cx| {
@@ -87,9 +119,16 @@ pub fn swatch(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             this.act(&format!("Colour: {name}"), cx);
         }))
     }));
+    let blue = colors[3].1;
+    let one = |id: &'static str, selected: bool, state: Option<Interaction>, disabled: bool| Swatch::new(id, blue).selected(selected).force_state(state).disabled(disabled).into_any_element();
+    let states = specimen(cx)
+        .child(row("Not chosen", [one("sw-rest", false, None, false), one("sw-hover", false, Some(Interaction::Hover), false), one("sw-pressed", false, Some(Interaction::Pressed), false), one("sw-focus", false, Some(Interaction::FocusVisible), false), one("sw-dis", false, None, true)], cx))
+        .child(row("Chosen", [one("sw-on", true, None, false), one("sw-on-hover", true, Some(Interaction::Hover), false), one("sw-on-pressed", true, Some(Interaction::Pressed), false), one("sw-on-focus", true, Some(Interaction::FocusVisible), false), one("sw-on-dis", true, None, true)], cx))
+        .child(row("Light and dark", [Swatch::new("sw-light", colors[0].1).selected(true).into_any_element(), Swatch::new("sw-dark", colors[5].1).selected(true).into_any_element()], cx));
     page(cx)
         .child(page_header("Swatch", "A colour to choose, ringed when chosen: highlight colours, tag colours, ink.", "ui::Swatch", cx))
-        .child(section("Example", None, specimen(cx).child(probe("swatches", row_of)).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(row("Highlight colour", [probe("swatches", row_of).into_any_element()], cx)).child(readout(gallery, cx)), cx))
+        .child(section("States", Some("Rest, hover, pressed, focus and disabled, then the same chosen."), states, cx))
         .child(section("Usage", None, code("Swatch::new(\"yellow\", yellow).tooltip(\"Yellow\").selected(current == Yellow)\n    .on_click(cx.listener(|this, _, _, cx| this.recolor(Yellow, cx)))", cx), cx))
 }
 
@@ -135,7 +174,7 @@ pub fn calendar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             }
         })
         .collect();
-    let grid = MonthGrid::new("calendar-days").weekdays(["S", "M", "T", "W", "T", "F", "S"]).days(cells).cell_height(px(30.)).on_choose(cx.listener(move |this, i: &usize, _, cx| {
+    let grid = MonthGrid::new("calendar-days").weekdays(["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]).days(cells).cell_height(px(32.)).on_choose(cx.listener(move |this, i: &usize, _, cx| {
         let n = *i as i64 - lead as i64 + 1;
         if n >= 1 && n <= count as i64 {
             this.demo.day = Some((year, month, n as u32));
@@ -152,10 +191,22 @@ pub fn calendar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             this.demo.month = 0;
             cx.notify();
         }))
-        .w(px(260.));
+        .w(px(252.));
+    let day = |label: &str, f: fn(&mut DayCell)| {
+        let mut cell = DayCell { key: format!("state-{label}").into(), label: "14".into(), ..Default::default() };
+        f(&mut cell);
+        cell
+    };
+    let strip = [("Rest", day("rest", |_| {})), ("Hover", day("hover", |d| d.hovered = true)), ("Today", day("today", |d| d.today = true)), ("Chosen", day("chosen", |d| d.selected = true)), ("Chosen today", day("chosen-today", |d| { d.selected = true; d.today = true })), ("Marked", day("marker", |d| d.marker = true)), ("Focus", day("focus", |d| d.focused = true)), ("Outside", day("outside", |d| d.outside = true)), ("Off", day("disabled", |d| d.disabled = true))];
+    // Each state in a cell of the calendar's own size (34 × 32).
+    let c = *crate::colors(cx);
+    let days = div().flex().gap(px(12.)).children(strip.into_iter().map(|(name, cell)| {
+        div().flex().flex_col().items_center().gap(px(6.)).child(MonthGrid::new(SharedString::from(format!("calendar-state-{name}"))).days(vec![cell]).cell_height(px(32.)).w(px(34.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(name))
+    }));
     page(cx)
         .child(page_header("Calendar", "A month's days under its name, with previous, next and Today. The caller computes the cells (its own week start, markers, past days); MonthGrid alone draws a month without the header.", "ui::Calendar · ui::MonthGrid", cx))
-        .child(section("Example", None, specimen(cx).child(probe("calendar-live", Card::new().p(px(12.)).child(live))).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(probe("calendar-live", div().flex().child(Card::new().p(px(12.)).child(live)))).child(readout(gallery, cx)), cx))
+        .child(section("Day states", None, specimen(cx).child(days), cx))
         .child(section("Usage", None, code("Calendar::new(\"due\", month.title())\n    .grid(MonthGrid::new(\"due-days\").weekdays(initials).days(cells).round().on_choose(..))\n    .on_month(cx.listener(|this, delta: &i32, _, cx| ..))\n    .on_today(cx.listener(|this, _: &(), _, cx| ..))", cx), cx))
 }
 
@@ -285,9 +336,17 @@ pub fn choice_row(cx: &App) -> Div {
         .child(ChoiceRow::new("gallery-choice-2", "Casual").description("For yourself").shortcut(2))
         .child(ChoiceRow::new("gallery-choice-3", "Bullet points").shortcut(3))
         .child(ChoiceRow::new("gallery-choice-4", "Unavailable").description("Disabled while answering").shortcut(4).disabled(true));
+    let one = |id: &'static str, selected: bool, state: Option<Interaction>, disabled: bool| div().w(px(300.)).child(ChoiceRow::new(id, "Casual").description("For yourself").shortcut(2).selected(selected).force_state(state).disabled(disabled)).into_any_element();
+    let states = specimen(cx)
+        .child(row("Rest", [one("cr-rest", false, None, false)], cx))
+        .child(row("Hover", [one("cr-hover", false, Some(Interaction::Hover), false)], cx))
+        .child(row("Pressed", [one("cr-pressed", false, Some(Interaction::Pressed), false)], cx))
+        .child(row("Chosen", [one("cr-chosen", true, None, false)], cx))
+        .child(row("Disabled", [one("cr-dis", false, None, true)], cx));
     page(cx)
         .child(page_header("Choice row", "One answer in a list of choices: a chat question's options. Chosen rows show a check; the rest their number key.", "ui::ChoiceRow", cx))
-        .child(section("States", None, list, cx))
+        .child(section("Example", None, list, cx))
+        .child(section("States", None, states, cx))
         .child(section("Usage", None, code("ChoiceRow::new(\"tone-0\", \"Formal\").description(\"For sharing\").shortcut(1).selected(true)", cx), cx))
 }
 

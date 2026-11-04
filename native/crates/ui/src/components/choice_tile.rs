@@ -1,6 +1,6 @@
 //! A choice tile: a radio choice shown as a card, a preview over its label
 //! (a page colour, a typeface, a layout). Tiles sit in a row; the chosen
-//! one is outlined in the accent.
+//! one takes an accent edge and tint.
 //!
 //! ```ignore
 //! ChoiceTile::new("theme-sepia", "Sepia").preview(swatch).selected(sepia).on_click(..)
@@ -11,6 +11,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::state::Interaction;
 use crate::styled::StyledExt as _;
 use crate::tokens::{FONT, Type, radius};
 
@@ -22,13 +23,15 @@ pub struct ChoiceTile {
     label: SharedString,
     preview: Option<AnyElement>,
     selected: bool,
+    disabled: bool,
+    force: Option<Interaction>,
     on_click: Option<Handler>,
     style: StyleRefinement,
 }
 
 impl ChoiceTile {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> ChoiceTile {
-        ChoiceTile { id: id.into(), label: label.into(), preview: None, selected: false, on_click: None, style: StyleRefinement::default() }
+        ChoiceTile { id: id.into(), label: label.into(), preview: None, selected: false, disabled: false, force: None, on_click: None, style: StyleRefinement::default() }
     }
 
     pub fn preview(mut self, preview: impl IntoElement) -> ChoiceTile {
@@ -38,6 +41,17 @@ impl ChoiceTile {
 
     pub fn selected(mut self, selected: bool) -> ChoiceTile {
         self.selected = selected;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> ChoiceTile {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Shows `state` whatever the pointer and focus do (the gallery, checks).
+    pub fn force_state(mut self, state: Option<Interaction>) -> ChoiceTile {
+        self.force = state;
         self
     }
 
@@ -57,10 +71,24 @@ impl RenderOnce for ChoiceTile {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
         let focus = crate::components::focus::keyed(&self.id, window, cx);
-        let ringed = crate::components::focus::visible(&focus, window);
+        let ringed = self.force == Some(Interaction::FocusVisible) || (!self.disabled && crate::components::focus::visible(&focus, window));
         let selected = self.selected;
+        // November 4, 2026: every tile is a card (a faint lift of the text
+        // colour inside a hairline), so the row reads as a set of choices;
+        // the chosen one takes an accent edge over an accent tint and a full
+        // label. Hover lifts the card; focus is the ring, 1 px outside.
+        let (fill, edge) = match (selected, self.force) {
+            (true, _) => (c.accent.opacity(0.14), c.accent.opacity(0.7)),
+            (false, Some(Interaction::Pressed)) => (c.foreground.opacity(0.13), c.foreground.opacity(0.24)),
+            (false, Some(Interaction::Hover)) => (c.foreground.opacity(0.08), c.foreground.opacity(0.24)),
+            (false, _) => (c.foreground.opacity(0.03), c.foreground.opacity(0.1)),
+        };
+        let (hover_fill, hover_edge, pressed_fill) = (c.foreground.opacity(0.08), c.foreground.opacity(0.24), c.foreground.opacity(0.13));
+        let interactive = !self.disabled && !selected;
         let tile = gpui_kit::base::Button::new(self.id)
             .track_focus(&focus)
+            .disabled(self.disabled)
+            .selected(selected)
             .accessibility_label(self.label.clone())
             .relative()
             .flex_1()
@@ -69,21 +97,22 @@ impl RenderOnce for ChoiceTile {
             .flex_col()
             .items_center()
             .gap(px(6.))
-            .py(px(8.))
-            .px(px(2.))
+            .p(px(8.))
             .rounded(radius::LG)
             .border_1()
-            .border_color(if selected { c.accent } else { gpui_kit::transparent_black() })
-            .when(selected, |d| d.bg(c.surface_sunken))
-            .when(!selected, |d| d.hover(move |s| s.bg(c.hover)))
+            .border_color(edge)
+            .bg(fill)
+            .when(interactive, |d| d.hover(move |s| s.bg(hover_fill).border_color(hover_edge)).active(move |s| s.bg(pressed_fill)))
             .font_family(FONT)
             .text_style(Type::Caption)
             .text_color(if selected { c.foreground } else { c.muted_foreground })
-            .cursor_pointer()
-            .when(ringed, |d| d.child(crate::components::focus::ring(radius::LG, c.ring)))
+            .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
+            .when(!self.disabled, |d| d.cursor_pointer())
+            .when(self.disabled, |d| d.opacity(0.7).when(selected, |d| d.border_color(c.accent.opacity(0.35))))
+            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::LG, c.ring)))
             .children(self.preview)
             .child(div().truncate().max_w_full().child(self.label))
-            .when_some(self.on_click, |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
+            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
         gpui_kit::base::StyledExt::refine_style(tile, &self.style)
     }
 }

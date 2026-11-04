@@ -1,6 +1,6 @@
 //! A multi-line text field: gpui-component's `Textarea` (the caller's
 //! `TextareaState`, which grows or scrolls) in the same frame as
-//! [`TextField`](crate::TextField): border, focus glow, invalid state.
+//! [`TextField`](crate::TextField): edge, focus wash, invalid state.
 //!
 //! ```ignore
 //! let note = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add a note…"));
@@ -79,21 +79,19 @@ impl RenderOnce for TextArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
         let focused = self.force == Some(Interaction::FocusVisible) || self.state.read(cx).focus_handle(cx).is_focused(window);
-        let (border, glow) = match (self.invalid, focused) {
-            (true, _) => (c.danger, Some(c.danger.opacity(0.35))),
-            (false, true) => (c.accent, Some(c.ring.opacity(0.35))),
-            (false, false) => (c.input, None),
-        };
-        let hover_border = c.muted_foreground.opacity(0.6);
+        let hovered = self.force == Some(Interaction::Hover);
+        let shell = |hovered| crate::components::text_field::shell(&c, crate::components::text_field::Shell { focused, invalid: self.invalid, hovered, filled: false });
+        let look = shell(hovered);
+        let hover = shell(true);
+        let (hover_border, hover_fill) = (hover.border, hover.fill);
         let bare = self.bare;
         let frame = div()
-            .when(!bare, |d| d.px(px(8.)).py(px(6.)).rounded(radius::MD).border_1().border_color(border).bg(c.background))
+            .when(!bare, |d| d.px(px(8.)).py(px(5.)).rounded(radius::MD).border_1().border_color(look.border).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
+            .when(self.disabled, |d| d.opacity(0.6))
             .font_family(FONT)
             .text_style(Type::Body)
             .text_color(c.foreground)
-            .when(!bare && !focused && !self.invalid && !self.disabled, |d| d.hover(move |s| s.border_color(hover_border)))
-            .when_some(glow.filter(|_| !bare), |d, glow| d.shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.), inset: false }]))
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(!bare && !focused && !self.disabled, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
             .child(Textarea::new(&self.state).appearance(false).disabled(self.disabled).w_full().p_0().when_some(self.text_px, |t, size| t.text_size(size)).when_some(self.rows, |t, h| t.h(h)));
         gpui_kit::base::StyledExt::refine_style(frame, &self.style)
     }

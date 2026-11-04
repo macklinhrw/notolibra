@@ -106,7 +106,16 @@ impl Styled for RadioGroup {
 
 /// The 16 px dot, for anything that draws a radio state.
 pub fn indicator(checked: bool, hovered: bool, cx: &App) -> Div {
+    dot(checked, hovered, false, cx)
+}
+
+/// The dot (November 4, 2026, after T3 Code's radio): the checkbox's
+/// hairline-on-a-lift at rest, the accent with a 6 px dot of its ink when
+/// chosen; hover strengthens the edge or the accent, pressing deepens it.
+fn dot(checked: bool, hovered: bool, pressed: bool, cx: &App) -> Div {
     let c = crate::colors(cx);
+    let accent = if hovered || pressed { crate::theme::mix(c.accent, c.foreground, 0.16) } else { c.accent };
+    let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
     div()
         .size(px(16.))
         .flex_none()
@@ -115,9 +124,9 @@ pub fn indicator(checked: bool, hovered: bool, cx: &App) -> Div {
         .justify_center()
         .rounded_full()
         .border_1()
-        .border_color(if checked { c.accent } else if hovered { c.muted_foreground } else { c.input })
-        .when(checked, |d| d.bg(c.accent).child(div().size(px(6.)).rounded_full().bg(c.accent_foreground)))
-        .when(!checked && hovered, |d| d.bg(c.hover))
+        .shadow(vec![drop])
+        .when(checked, |d| d.border_color(accent).bg(accent).child(div().size(px(6.)).rounded_full().bg(crate::components::checkbox::ink_on(c.accent, c))))
+        .when(!checked, |d| d.border_color(c.foreground.opacity(if hovered || pressed { 0.6 } else { 0.4 })).bg(c.foreground.opacity(if pressed { 0.16 } else if hovered { 0.09 } else { 0.04 })))
 }
 
 impl RenderOnce for RadioGroup {
@@ -129,13 +138,14 @@ impl RenderOnce for RadioGroup {
         // Tab stops on the chosen radio, or the first offered one.
         let stop = self.selected.filter(|i| enabled.get(*i) == Some(&true)).or_else(|| enabled.iter().position(|e| *e));
         let axis = self.axis;
+        let described = self.choices.iter().any(|choice| choice.description.is_some());
         let on_change = self.on_change.clone();
         let keys_handles = handles.clone();
         let keys_enabled = enabled.clone();
         let mut group = gpui_kit::base::RadioGroup::new(self.id.clone())
             .axis(axis)
             .flex()
-            .when(axis == Axis::Vertical, |d| d.flex_col().gap(px(6.)))
+            .when(axis == Axis::Vertical, |d| d.flex_col().gap(px(if described { 10. } else { 6. })))
             .when(axis == Axis::Horizontal, |d| d.flex_row().flex_wrap().gap(px(16.)))
             .font_family(FONT)
             .on_key_down(move |event, window, cx| {
@@ -153,10 +163,12 @@ impl RenderOnce for RadioGroup {
             let forced = self.force.filter(|(i, _)| *i == index).map(|(_, state)| state);
             let ringed = forced == Some(Interaction::FocusVisible) || focus::visible(&handles[index], window);
             let hovered = forced == Some(Interaction::Hover);
+            let pressed = forced == Some(Interaction::Pressed);
             let group_name: SharedString = format!("ui-radio-{index}").into();
-            let dot = indicator(checked, hovered, cx)
-                .when(!checked && enabled[index], |d| d.group_hover(group_name.clone(), move |s| s.border_color(c.muted_foreground).bg(c.hover)))
-                .when(ringed, |d| d.relative().child(focus::ring(radius::FULL, c.ring)));
+            let (hover_edge, hover_fill) = if checked { (crate::theme::mix(c.accent, c.foreground, 0.16), crate::theme::mix(c.accent, c.foreground, 0.16)) } else { (c.foreground.opacity(0.6), c.foreground.opacity(0.09)) };
+            let dot = dot(checked, hovered, pressed, cx)
+                .when(enabled[index], |d| d.group_hover(group_name.clone(), move |s| s.border_color(hover_edge).bg(hover_fill)))
+                .when(ringed, |d| d.relative().child(crate::components::checkbox::control_ring(radius::FULL, c.ring)));
             let handler = self.on_change.clone();
             let radio = BaseRadio::new(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("radio-{index}").into()))
                 .group(group_name)
@@ -170,14 +182,14 @@ impl RenderOnce for RadioGroup {
                 .items_start()
                 .gap(px(8.))
                 .when(enabled[index], |d| d.cursor_pointer())
-                .when(!enabled[index], |d| d.opacity(0.5))
+                .when(!enabled[index], |d| d.opacity(0.6))
                 .child(div().flex_none().h(px(19.5)).flex().items_center().child(dot))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .child(div().text_style(Type::Body).text_color(c.foreground).child(choice.label))
+                        .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(choice.label))
                         .when_some(choice.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))),
                 )
                 .when_some(handler, |d, handler| d.on_change(move |_, _, window, cx| handler(&index, window, cx)));

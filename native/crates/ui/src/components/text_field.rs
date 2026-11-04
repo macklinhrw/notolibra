@@ -136,34 +136,23 @@ impl RenderOnce for TextField {
         };
         let focused = self.force == Some(Interaction::FocusVisible) || state.read(cx).focus_handle(cx).is_focused(window);
         let hovered = self.force == Some(Interaction::Hover);
-        let (border, glow) = match (self.invalid, focused) {
-            (true, _) => (c.danger, Some(c.danger.opacity(0.35))),
-            (false, true) => (c.accent, Some(c.ring.opacity(0.35))),
-            (false, false) => (if hovered { c.muted_foreground.opacity(0.6) } else { c.input }, None),
-        };
-        let hover_border = c.muted_foreground.opacity(0.6);
-        // Filled: the fill carries the field at rest; the frame appears on focus.
-        let fill_rest = c.foreground.opacity(0.07);
-        let fill_hover = c.foreground.opacity(0.1);
         let filled = self.filled && !self.bare;
-        let (border, fill, hover_border, hover_fill) = match (filled, focused || self.invalid) {
-            (true, false) => (gpui_kit::transparent_black(), if hovered { fill_hover } else { fill_rest }, gpui_kit::transparent_black(), fill_hover),
-            _ => (border, c.background, hover_border, c.background),
-        };
+        let look = shell(&c, Shell { focused, invalid: self.invalid, hovered, filled });
+        let hover = shell(&c, Shell { focused, invalid: self.invalid, hovered: true, filled });
+        let (hover_border, hover_fill) = (hover.border, hover.fill);
         let frame = div()
             .flex()
             .items_center()
             .gap(size.gap())
             .h(size.height())
-            .px(size.padding_x() - px(2.))
+            .px(if size == Size::Xs { px(5.) } else { size.padding_x() - px(2.) })
             .rounded(size.radius())
-            .when(!self.bare, |d| d.border_1().border_color(border).bg(fill))
+            .when(!self.bare, |d| d.border_1().border_color(look.border).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
+            .when(self.disabled, |d| d.opacity(0.6))
             .font_family(FONT)
             .text_style(size.text())
             .text_color(c.foreground)
-            .when(!focused && !self.invalid && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
-            .when_some(glow.filter(|_| !self.bare), |d, glow| d.shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.), inset: false }]))
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(!focused && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
             .children(self.leading)
             .child(match self.source {
                 Source::State(state) => Input::new(&state).appearance(false).cleanable(self.cleanable).disabled(self.disabled).flex_1().min_w_0().text_size(text_px).p_0().into_any_element(),
@@ -178,3 +167,56 @@ impl RenderOnce for TextField {
 }
 
 crate::sizable!(TextField);
+
+/// What an input shell shows: focus, an invalid value, the pointer, and
+/// whether it's the filled variant.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Shell {
+    pub focused: bool,
+    pub invalid: bool,
+    pub hovered: bool,
+    pub filled: bool,
+}
+
+/// An input shell's edge, fill and shadows.
+pub(crate) struct ShellLook {
+    pub border: Hsla,
+    pub fill: Hsla,
+    pub shadow: Vec<BoxShadow>,
+}
+
+/// The frame every text input shares (text fields, text areas, select
+/// triggers, steppers), after T3 Code's input (November 4, 2026,
+/// docs/design-system.md → Inputs): a hairline of the text colour on a
+/// faint lift of it, so it reads on any surface; a 1 px rim of light
+/// inside the top edge and a dark 1 px drop at rest. Focus turns the edge
+/// to the ring colour with a soft 3 px wash *inside* it (no outer glow);
+/// an invalid value is a quiet danger edge at rest that strengthens on
+/// focus. Hover lifts the edge a step.
+pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
+    let inset = |color: Hsla, y: f32, spread: f32| BoxShadow { color, offset: point(px(0.), px(y)), blur_radius: px(0.), spread_radius: px(spread), inset: true };
+    let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
+    let rim = inset(c.foreground.opacity(0.05), 1., 0.);
+    match state {
+        Shell { invalid: true, focused, .. } => ShellLook {
+            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.5 } else { 0.4 }),
+            fill: c.foreground.opacity(0.03),
+            shadow: if focused { vec![inset(c.danger.opacity(0.26), 0., 3.)] } else { vec![drop, rim] },
+        },
+        Shell { focused: true, filled, .. } => ShellLook {
+            border: c.ring,
+            fill: c.foreground.opacity(if filled { 0.05 } else { 0.03 }),
+            shadow: vec![inset(c.ring.opacity(0.3), 0., 3.)],
+        },
+        Shell { filled: true, hovered, .. } => ShellLook {
+            border: gpui_kit::transparent_black(),
+            fill: c.foreground.opacity(if hovered { 0.1 } else { 0.07 }),
+            shadow: Vec::new(),
+        },
+        Shell { hovered, .. } => ShellLook {
+            border: c.foreground.opacity(if hovered { 0.24 } else { 0.16 }),
+            fill: c.foreground.opacity(0.03),
+            shadow: vec![drop, rim],
+        },
+    }
+}

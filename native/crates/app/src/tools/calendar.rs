@@ -379,6 +379,7 @@ impl Render for CalendarPane {
                     marker: self.settings.dots && notes > 0,
                     disabled: pending || !daily_enabled,
                     dim: false,
+                    hovered: false,
                     tooltip: Some(if notes > 0 { self.index[&key].join("\n").into() } else { format!("Create {key}").into() }),
                 }
             })

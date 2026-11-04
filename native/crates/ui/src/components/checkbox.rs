@@ -46,6 +46,7 @@ pub struct Checkbox {
     accessibility_label: Option<SharedString>,
     look: BoxLook,
     disabled: bool,
+    invalid: bool,
     force: Option<Interaction>,
     on_change: Option<Handler>,
     tooltip: Option<SharedString>,
@@ -54,7 +55,7 @@ pub struct Checkbox {
 
 impl Checkbox {
     pub fn new(id: impl Into<ElementId>) -> Checkbox {
-        Checkbox { id: id.into(), state: CheckboxState::Unchecked, label: None, description: None, accessibility_label: None, look: BoxLook::default(), disabled: false, force: None, on_change: None, tooltip: None, style: StyleRefinement::default() }
+        Checkbox { id: id.into(), state: CheckboxState::Unchecked, label: None, description: None, accessibility_label: None, look: BoxLook::default(), disabled: false, invalid: false, force: None, on_change: None, tooltip: None, style: StyleRefinement::default() }
     }
 
     /// What checking it does, shown on hover (a box without a label).
@@ -115,6 +116,12 @@ impl Checkbox {
         self
     }
 
+    /// The form needs it checked (or it's wrong): a danger edge.
+    pub fn invalid(mut self, invalid: bool) -> Checkbox {
+        self.invalid = invalid;
+        self
+    }
+
     pub fn force_state(mut self, state: Option<Interaction>) -> Checkbox {
         self.force = state;
         self
@@ -135,20 +142,45 @@ impl Styled for Checkbox {
 
 /// The box alone, for menus and tables that draw a check state.
 pub fn indicator(state: CheckboxState, hovered: bool, cx: &App) -> Div {
-    indicator_with(state, hovered, BoxLook::default(), None, cx)
+    indicator_with(state, Mark { hovered, ..Mark::default() }, BoxLook::default(), None, cx)
 }
 
-fn indicator_with(state: CheckboxState, hovered: bool, look: BoxLook, group: Option<SharedString>, cx: &App) -> Div {
+/// What the box shows besides its state.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mark {
+    hovered: bool,
+    pressed: bool,
+    invalid: bool,
+}
+
+/// The box (November 4, 2026, after T3 Code's checkbox): unchecked, a
+/// hairline of the text colour on a faint lift of it with a dark 1 px drop;
+/// checked, the accent under a stroke-3 tick in the accent's ink. Hover
+/// strengthens the edge (or the accent, when checked); pressing deepens
+/// the fill; an invalid box has a danger edge.
+fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option<SharedString>, cx: &App) -> Div {
     let c = *crate::colors(cx);
     let on = state != CheckboxState::Unchecked;
     let fill = look.color.unwrap_or(c.accent);
-    let mark = if look.color.is_some() { c.surface_sunken } else { c.accent_foreground };
+    let fill_hover = crate::theme::mix(fill, c.foreground, 0.16);
+    let ink = if look.color.is_some() { c.surface_sunken } else { ink_on(fill, &c) };
     let tinted = look.color.is_some();
     let size = f32::from(look.size);
-    let check = (size * 0.68).round();
+    let check = (size * 0.75).round();
     let shape = if look.round { radius::FULL } else { radius::SM };
-    let rest_border = if tinted { fill } else if hovered { c.muted_foreground } else { c.input };
-    let rest_fill = if tinted { fill.opacity(if hovered { 0.18 } else { 0.1 }) } else if hovered { c.hover } else { gpui_kit::transparent_black() };
+    let edge = |strength: f32| if mark.invalid { c.danger.opacity(0.75) } else { c.foreground.opacity(strength) };
+    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.6) } else { edge(0.4) };
+    let rest_fill = if tinted {
+        fill.opacity(if mark.hovered { 0.18 } else { 0.1 })
+    } else if mark.pressed {
+        c.foreground.opacity(0.16)
+    } else if mark.hovered {
+        c.foreground.opacity(0.09)
+    } else {
+        c.foreground.opacity(0.04)
+    };
+    let on_fill = if mark.hovered || mark.pressed { fill_hover } else { fill };
+    let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
     div()
         .size(look.size)
         .flex_none()
@@ -157,16 +189,20 @@ fn indicator_with(state: CheckboxState, hovered: bool, look: BoxLook, group: Opt
         .justify_center()
         .rounded(shape)
         .border(px(if tinted { 1.5 } else { 1. }))
-        .border_color(if on { fill } else { rest_border })
-        .bg(if on { fill } else { rest_fill })
-        .when(state == CheckboxState::Checked, |d| d.child(svg().path("chromium-icons/check.svg").size(px(check)).text_color(mark)))
-        .when(state == CheckboxState::Indeterminate, |d| d.child(div().w(px(size / 2.)).h(px(2.)).rounded_full().bg(mark)))
-        .when_some(group.filter(|_| !on), |d, group| {
-            let hover_border = if tinted { fill } else { c.muted_foreground };
-            let hover_fill = if tinted { fill.opacity(0.18) } else { c.hover };
+        .border_color(if on { on_fill } else { rest_border })
+        .bg(if on { on_fill } else { rest_fill })
+        .when(!tinted, |d| d.shadow(vec![drop]))
+        .when(state == CheckboxState::Checked, |d| d.child(svg().path("bold-icons/check.svg").size(px(check)).text_color(ink)))
+        .when(state == CheckboxState::Indeterminate, |d| d.child(div().w(px((size * 0.5).round())).h(px(2.)).rounded_full().bg(ink)))
+        .when_some(group, |d, group| {
+            if on {
+                return d.group_hover(group.clone(), move |s| s.border_color(fill_hover).bg(fill_hover));
+            }
+            let hover_border = if tinted { fill } else { edge(0.6) };
+            let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.09) };
             d.group_hover(group.clone(), move |s| s.border_color(hover_border).bg(hover_fill))
                 // A faint check shows what a click will do.
-                .when(tinted, |d| d.child(div().invisible().group_hover(group, |s| s.visible()).child(svg().path("chromium-icons/check.svg").size(px(check)).text_color(fill))))
+                .when(tinted, |d| d.child(div().invisible().group_hover(group, |s| s.visible()).child(svg().path("bold-icons/check.svg").size(px(check)).text_color(fill))))
         })
 }
 
@@ -176,17 +212,17 @@ impl RenderOnce for Checkbox {
         let state = self.state;
         let focus = crate::components::focus::keyed(&self.id, window, cx);
         let ringed = self.force == Some(Interaction::FocusVisible) || crate::components::focus::visible(&focus, window);
-        let hovered = self.force == Some(Interaction::Hover);
+        let mark = Mark { hovered: self.force == Some(Interaction::Hover), pressed: self.force == Some(Interaction::Pressed), invalid: self.invalid };
         let group: SharedString = "ui-checkbox".into();
         let shape = if self.look.round { radius::FULL } else { radius::SM };
-        let box_ = indicator_with(state, hovered, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(crate::components::focus::ring(shape, c.ring)));
+        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(control_ring(shape, if self.invalid { c.danger } else { c.ring })));
         let accessible = self.accessibility_label.clone().or_else(|| self.label.clone());
         let text = self.label.map(|label| {
             div()
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().text_style(Type::Body).text_color(c.foreground).child(label))
+                .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(label))
                 .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
         });
         let has_text = text.is_some();
@@ -202,11 +238,42 @@ impl RenderOnce for Checkbox {
             .gap(px(8.))
             .font_family(FONT)
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(self.disabled, |d| d.opacity(0.6))
             .child(if has_text { div().flex_none().h(px(19.5)).flex().items_center().child(box_) } else { box_ })
             .children(text)
             .when_some(self.tooltip, |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
             .when_some(on_change, |d, handler| d.on_change(move |next, _, window, cx| handler(&(next == CheckboxState::Checked), window, cx)));
         gpui_kit::base::StyledExt::refine_style(checkbox, &self.style)
     }
+}
+
+/// A control's focus ring: 2 px in `color`, 2 px off the control, so it
+/// reads as focus even on an accent fill (a checked box, a chosen swatch)
+/// and takes no layout room. Add it as a child; the control is its
+/// containing block. (November 4, 2026: `focus::ring` sits 1 px off,
+/// which on a checked box read as a bigger box; requests.md B1.)
+pub(crate) fn control_ring(radius: Pixels, color: Hsla) -> Div {
+    let offset = px(4.);
+    div().absolute().top(-offset).left(-offset).right(-offset).bottom(-offset).rounded(radius + offset).border_2().border_color(color)
+}
+
+/// The ink for marks drawn on `fill` (a tick, a radio's dot, a chosen
+/// day's number): whichever of the theme's accent ink, background and text
+/// colour contrasts most with it. Tokyo Night's accent ink is white on a
+/// light blue (about 2.5:1); its background gives about 7:1.
+pub(crate) fn ink_on(fill: Hsla, c: &crate::theme::Colors) -> Hsla {
+    let luminance = |color: Hsla| {
+        let rgb = color.to_rgb();
+        let channel = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+    };
+    let contrast = |a: Hsla, b: Hsla| {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    };
+    let preferred = c.accent_foreground;
+    if contrast(preferred, fill) >= 4.5 {
+        return preferred;
+    }
+    [c.background, c.foreground].into_iter().fold(preferred, |best, candidate| if contrast(candidate, fill) > contrast(best, fill) { candidate } else { best })
 }
