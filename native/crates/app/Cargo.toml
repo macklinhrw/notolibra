@@ -17,6 +17,8 @@ path = "src/main.rs"
 scene-capture = ["gpui-kit/test-support"]
 
 [dependencies]
+applet_drawing = { path = "../applets/drawing" }
+applet_piano = { path = "../applets/piano" }
 note_editor = { path = "../note_editor" }
 app_core = { path = "../app_core" }
 anyhow.workspace = true

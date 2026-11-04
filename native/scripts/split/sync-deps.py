@@ -20,7 +20,7 @@ mine = tomllib.load(open(cargo, "rb"))
 have = set(mine.get("dependencies", {})) | {n for t in mine.get("target", {}).values() for n in t.get("dependencies", {})}
 def used(name):
     ident = name.replace("-", "_")
-    return re.search(rf"(?<![A-Za-z0-9_:]){re.escape(ident)}::", text) or re.search(rf"\buse\s+{re.escape(ident)}\b", text)
+    return re.search(rf"(?:(?<![A-Za-z0-9_:])|(?<![A-Za-z0-9_])::){re.escape(ident)}::", text) or re.search(rf"\buse\s+{re.escape(ident)}\b", text)
 def toml_value(v):
     if isinstance(v, str): return json.dumps(v)
     if isinstance(v, bool): return "true" if v else "false"
@@ -33,7 +33,11 @@ def line(name, spec):
     return f"{name} = {toml_value(spec)}"
 s = open(cargo).read()
 added = []
+owners = json.load(open(os.path.join(here, "owners.json")))
+split = {k[len("@dir:"):] for k in owners if k.startswith("@dir:")}
 for name, spec in app_m.get("dependencies", {}).items():
+    if name in split:
+        continue
     if name not in have and used(name) and name.replace("-", "_") != os.path.basename(dest):
         s = s.replace("[dependencies]\n", f"[dependencies]\n{line(name, spec)}\n", 1); added.append(name)
 for tgt, tbl in app_m.get("target", {}).items():

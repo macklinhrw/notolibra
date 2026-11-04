@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+feeds = { path = "../feeds" }
 canvas_core = { path = "../canvas_core" }
 anyhow = { workspace = true }
 artboard = { path = "../artboard" }

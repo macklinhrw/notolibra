@@ -1,5 +1,7 @@
 {
  "@dir:app_core": "crates/app_core",
+ "@dir:applet_drawing": "crates/applets/drawing",
+ "@dir:applet_piano": "crates/applets/piano",
  "@dir:note_editor": "crates/note_editor",
  "app_clipboard": "app_core",
  "app_store": "app_core",
@@ -15,6 +17,7 @@
  "block_picker": "note_editor",
  "clock": "app_core",
  "crash_log": "app_core",
+ "drawing": "applet_drawing",
  "drawing_previews": "app_core",
  "editor": "note_editor",
  "embeddings": "app_core",
@@ -33,6 +36,7 @@
  "note_pane": "note_editor",
  "note_suggest": "note_editor",
  "pasted_marks": "app_core",
+ "piano": "applet_piano",
  "popup_place": "app_core",
  "properties": "note_editor",
  "reading": "app_core",

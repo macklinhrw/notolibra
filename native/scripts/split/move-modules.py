@@ -108,7 +108,7 @@ def dep_line(name, spec, base_from, base_to):
 
 def names_used(text, dep):
     ident = dep.replace("-", "_")
-    return re.search(rf"(?<![A-Za-z0-9_:]){re.escape(ident)}::", text) or re.search(rf"\buse\s+{re.escape(ident)}\b", text) or re.search(rf"\bextern\s+crate\s+{re.escape(ident)}\b", text)
+    return re.search(rf"(?:(?<![A-Za-z0-9_:])|(?<![A-Za-z0-9_])::){re.escape(ident)}::", text) or re.search(rf"\buse\s+{re.escape(ident)}\b", text) or re.search(rf"\bextern\s+crate\s+{re.escape(ident)}\b", text)
 
 
 def main():

@@ -1,0 +1,21 @@
+[package]
+name = "applet_drawing"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+base64 = "0.22"
+canvas_core = { path = "../../canvas_core" }
+drawing = { path = "../../drawing" }
+editor_core = { path = "../../editor_core" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+log = { workspace = true }
+note_model = { path = "../../note_model" }
+ui = { path = "../../ui" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }

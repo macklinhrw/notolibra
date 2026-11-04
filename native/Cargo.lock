@@ -360,6 +360,7 @@ dependencies = [
  "editor_core",
  "embed",
  "epub",
+ "feeds",
  "futures",
  "getrandom 0.3.4",
  "gpui-kit",
@@ -393,6 +394,37 @@ checksum = "467b60e4ee6761cd6fd4e03ea58acefc8eec0d1b1def995c1b3b783fa7be8a60"
 dependencies = [
  "num-traits",
  "serde",
+]
+
+[[package]]
+name = "applet_drawing"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "base64 0.22.1",
+ "canvas_core",
+ "drawing",
+ "editor_core",
+ "futures",
+ "gpui-kit",
+ "image",
+ "log",
+ "note_model",
+ "objc2 0.6.5",
+ "ui",
+]
+
+[[package]]
+name = "applet_piano"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "log",
+ "piano",
+ "ui",
 ]
 
 [[package]]
@@ -6143,6 +6175,8 @@ dependencies = [
  "adblock",
  "anyhow",
  "app_core",
+ "applet_drawing",
+ "applet_piano",
  "artboard",
  "base64 0.22.1",
  "block2 0.6.2",

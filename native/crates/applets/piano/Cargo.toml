@@ -1,0 +1,14 @@
+[package]
+name = "applet_piano"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ui = { path = "../../ui" }
+app_core = { path = "../../app_core" }
+chrono = "0.4"
+futures = "0.3"
+gpui-kit = { workspace = true }
+log = { workspace = true }
+piano = { path = "../../piano" }

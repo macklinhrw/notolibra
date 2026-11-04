@@ -14,7 +14,7 @@
 pub mod canvas;
 mod chrome;
 pub mod clipboard;
-pub(crate) mod field;
+pub mod field;
 pub use app_core::drawing_previews as previews;
 mod tiles;
 
@@ -50,10 +50,10 @@ pub struct DrawingView {
     /// Why the note couldn't be read.
     error: Option<String>,
     editable: bool,
-    pub(crate) shortcuts: bool,
-    pub(crate) linking: Option<Entity<gpui_kit::component::input::InputState>>,
-    pub(crate) renaming: Option<(String, Entity<gpui_kit::component::input::InputState>)>,
-    pub(crate) status: Option<(String, Instant)>,
+    pub shortcuts: bool,
+    pub linking: Option<Entity<gpui_kit::component::input::InputState>>,
+    pub renaming: Option<(String, Entity<gpui_kit::component::input::InputState>)>,
+    pub status: Option<(String, Instant)>,
     /// Edits since the last warm preview.
     edited: bool,
     _canvas: Subscription,
@@ -107,7 +107,7 @@ impl DrawingView {
         }
     }
 
-    pub(crate) fn show_status(&mut self, status: String, cx: &mut Context<Self>) {
+    pub fn show_status(&mut self, status: String, cx: &mut Context<Self>) {
         self.status = Some((status, Instant::now()));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(2300)).await;
