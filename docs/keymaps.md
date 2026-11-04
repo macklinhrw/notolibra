@@ -342,7 +342,7 @@ The Artboard and the Drawing keep their own letters (§5.10) in their own handle
 
 ### Learn
 
-November 4, 2026 (Macklin: "I want to be able to navigate and use the learn applet completely with keyboard+vim mode"). The code is in `learn/vim_keys.rs`, and the shared hints are in `app_core::hints`. Learn stays in `OWN_KEY_VIEWS`, so its own letters are unchanged: a test's digits and `d`, a study step's `d` `b` `p` `q`, a skill page's `s` `q` `t`, an assignment's `r` `o` `t` `h`, and a review's digits and Enter. The keys below avoid all of them. They are registry entries in `LearnPane && !LearnHints`, off its text boxes, its code questions and its tutor's chat.
+November 4, 2026 (Macklin: "I want to be able to navigate and use the learn applet completely with keyboard+vim mode"). The code is in `learn/vim_keys.rs`, and the shared hints are in `app_core::hints`. Learn stays in `OWN_KEY_VIEWS`, so its own letters are unchanged: a test's digits and `d`, a skill page's `d` `b` `p` `q` `t` and arrows, an assignment's `r` `o` `t` `h`, and a review's digits and Enter. The keys below avoid all of them. They are registry entries in `LearnPane && !LearnHints`, off its text boxes, its code questions and its tutor's chat.
 
 | Keys | Action | Precedent |
 |---|---|---|
@@ -351,7 +351,7 @@ November 4, 2026 (Macklin: "I want to be able to navigate and use the learn appl
 | `j` `k`, ⌃E ⌃Y | Scroll the page 60 pt (on the map: pan) | Vimium, Vim |
 | ⌃D ⌃U | Half a page | Vim |
 | `gg` `G` | The page's top and end (`gg` on the map: Fit) | Vim |
-| `]]` `[[` | The next and previous part: a test's question, a study step's item, an assignment's part | Vim's sections, the EPUB's chapters |
+| `]]` `[[` | The next and previous part: a test's question, a skill page's study item, an assignment's part | Vim's sections, the EPUB's chapters |
 | `h` `l` | Pan the map (only there: elsewhere `h` is Hand in) | the Vault graph |
 | `+` `=` `zi`, `-` `zo`, `0` `z0` | Zoom the map in and out about its middle (by 1.25), fit it (only on the map) | the Vault graph, the readers |
 | `H` `L`, ⌃O ⌃I | Back and forward through Learn's pages | as in chat |
@@ -516,7 +516,7 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 | `j` `k` (⌃E ⌃Y), `d` `u` (⌃D ⌃U), `gg` `G`, `/` | Scroll Reading view, find in it | `NotolibraEditor && vim_mode == read` |
 | ⌃− ⌃⇧− (and ⌃_); ⌃O ⌃I | Back and forward in Code: where the cursor was before each move of ten lines or more | Code; the engine's ⌃O ⌃I go on to it past its jump list |
 | ⌘[ ⌘]; `H` `L`, ⌃O ⌃I | Back and forward through the chats a pane showed | the chat's timeline, the Learn tutor's included |
-| ⌘[ ⌘]; ⌃O ⌃I | Back and forward through Learn's pages (Today, a lesson, a course, an explainer, a skill; not a study step, review or test, which start over) | Learn, off its text and its tutor |
+| ⌘[ ⌘]; ⌃O ⌃I | Back and forward through Learn's pages (Today, a lesson, a course, an explainer, a skill; not a review or test, which start over) | Learn, off its text and its tutor |
 | —; `Space d U` | Recently closed: the palette's scope of this session's closed tabs, newest first; ↵ reopens | the workspace |
 | ⇧⌘P; `:` | The Artboard's commands in the app palette | a board |
 | —; `h` `j` `k` `l` | Move in the Library's grid | the Library |

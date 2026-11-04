@@ -791,10 +791,7 @@ impl LearnPane {
             }
             Item::Study { skill, content } => {
                 let path = data.atoms[skill].path.clone();
-                self.open_study(&path, window, cx);
-                if let Some(run) = &mut self.study {
-                    run.item = content;
-                }
+                self.open_skill_at(&path, content, window, cx);
             }
             Item::Skill(s) => {
                 let path = data.atoms[s].path.clone();
@@ -1208,7 +1205,7 @@ impl LearnPane {
                             learn::atom::ContentKind::CodeAlong => ("Code along", "square-terminal"),
                             _ => ("Read", "book-open"),
                         };
-                        (label, format!("For {}{minutes}", atom.title), Some(button(verb.into(), icon).on_click(cx.listener(move |this, _, window, cx| this.open_study(&path, window, cx))).into_any_element()), None)
+                        (label, format!("For {}{minutes}", atom.title), Some(button(verb.into(), icon).on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx))).into_any_element()), None)
                     }
                     Step::Practice { test, minutes } => {
                         let t = &data.tests[test];

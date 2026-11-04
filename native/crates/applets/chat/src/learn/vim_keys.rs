@@ -88,7 +88,7 @@ impl LearnPane {
             self.step_question(by, window, cx);
         } else if self.assignment_run.is_some() {
             self.step_part(by, cx);
-        } else if matches!(self.page, Page::Study(_)) && self.session.is_none() {
+        } else if matches!(self.page, Page::Skill(_)) && self.session.is_none() {
             self.step_item(by, cx);
         } else {
             crate::vim_layer::say("This page has no parts to step through", window, cx);

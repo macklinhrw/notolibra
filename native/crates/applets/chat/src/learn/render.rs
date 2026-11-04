@@ -42,7 +42,7 @@ impl LearnPane {
     /// The page's width: the pane's, less the docked list.
     pub(super) fn content_width(&self) -> f32 {
         let width = self.width.get();
-        let whole = self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some() || matches!(self.page, Page::Study(_) | Page::Skill(_));
+        let whole = self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some() || matches!(self.page, Page::Skill(_));
         let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_)) && self.session.is_none() && self.test_run.is_none();
         if width >= DOCK_WIDTH && !lesson && !whole { width - LIST_WIDTH } else { width }
     }
@@ -209,7 +209,7 @@ impl LearnPane {
                         .icon("book-open")
                         .description(format!("{} · {}", data.lesson.title, atom.title))
                         .trailing(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_study(&path, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_skill_at(&path, content, window, cx))),
                 );
             }
             page = page.child(rows);
@@ -528,7 +528,7 @@ impl LearnPane {
         let key = event.keystroke.key.as_str();
         // An assignment's page, a study step, a skill's page: typing in one of
         // their editors stays there, and Escape returns focus to the page.
-        if self.test_run.is_none() && (self.assignment_run.is_some() || matches!(self.page, Page::Study(_) | Page::Skill(_))) && self.session.is_none() {
+        if self.test_run.is_none() && (self.assignment_run.is_some() || matches!(self.page, Page::Skill(_))) && self.session.is_none() {
             if self.assignment_editor_focused(window, cx) || self.study_editor_focused(window, cx) {
                 if key == "escape" {
                     self.focus(window, cx);
@@ -538,8 +538,6 @@ impl LearnPane {
             }
             let used = if self.assignment_run.is_some() {
                 self.assignment_key(key, window, cx)
-            } else if matches!(self.page, Page::Study(_)) {
-                self.study_key(key, window, cx)
             } else {
                 self.skill_key(key, window, cx)
             };
@@ -639,13 +637,12 @@ impl Render for LearnPane {
             self.save_reading();
             self.explainer = None;
         }
-        // A study step shown again (back from an explainer it opened): its state.
-        if let Page::Study(path) = self.page.clone()
+        // A skill's page shown again without its study state (back from an
+        // explainer it opened, through history): its state again.
+        if let Page::Skill(path) = self.page.clone()
             && self.study.as_ref().is_none_or(|s| s.skill != path)
         {
-            let from = self.lesson_holding(&path).map(Page::Course).unwrap_or(Page::Today);
-            self.page = from;
-            self.open_study(&path, window, cx);
+            self.start_study(&path, cx);
         }
         // Back and forward (`history`): the page shown now.
         if self.test_run.is_none() && self.assignment_run.is_none() && self.session.is_none() {
@@ -671,13 +668,12 @@ impl Render for LearnPane {
                     None => div().into_any_element(),
                 },
                 Page::Explainer(_) => self.render_explainer(c, window, cx),
-                Page::Study(_) => self.render_study(c, window, cx),
-                Page::Skill(path) => self.render_skill(&path, c, cx),
+                Page::Skill(path) => self.render_skill(&path, c, window, cx),
             }
         };
         // A lesson, a review or a test takes the whole pane: no list, no top bar
         // (a lesson's bar floats at the bottom; a review's and a test's have a back arrow).
-        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Study(_) | Page::Skill(_)) || self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some();
+        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_)) || self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some();
         let docked = self.width.get() >= DOCK_WIDTH && !lesson;
         let measure = {
             let cell = self.width.clone();
@@ -708,7 +704,6 @@ impl Render for LearnPane {
                 (None, Page::NewLesson) => "New lesson".to_owned(),
                 (None, Page::Lesson(_) | Page::Course(_)) => self.lesson_index().map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default(),
                 (None, Page::Explainer(_)) => "Explainer".to_owned(),
-                (None, Page::Study(_)) => "Study".to_owned(),
                 (None, Page::Skill(_)) => "Skill".to_owned(),
             };
             div()

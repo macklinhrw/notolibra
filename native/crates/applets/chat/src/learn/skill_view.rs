@@ -1,21 +1,24 @@
-//! A skill's page (docs/learn-course-design.md, sections 3 and 7): its
-//! measure as the learner sees it, and its evidence.
+//! A skill's page (docs/learn-course-design.md, sections 1, 3 and 7): one
+//! page for everything about a skill, in the order it is worked through.
+//! Until November 4, 2026 its study items were a separate page, which
+//! repeated the title, the goal and the assignments.
 //!
-//! - **The estimate** as a value with its range drawn as a thin bar (low
-//!   end to high end) against the pass and mastery marks (`ui::RangeMeter`),
-//!   and what it means: needs more evidence, placed, passed, mastered, not
-//!   yet; how well it has held.
-//! - **Actions:** Study, Take the check, Start (or continue) its
-//!   assignment, I know this (a skip, with a short placement offered), Ask
-//!   the tutor, the note.
-//! - **The evidence history**, newest first: each occasion, its grade,
-//!   whether the full measure includes it, the credit it came through, and
-//!   the help before each unaided success.
+//! - **The header:** the skill's kind, title and framing (why it matters
+//!   now, what to look for).
+//! - **The summary:** the estimate with its range drawn against the pass
+//!   and mastery marks (`ui::RangeMeter`), its standing in a sentence, and
+//!   the next thing to do as the one primary button (write the prediction,
+//!   open the next item, its practice, the check), with I know this and
+//!   Ask the tutor.
+//! - **What mastering it looks like**, then **Study** (`study_view`: items,
+//!   predictions, practices), the **Check**, its **Assignments** by unit,
+//!   and the **Evidence** newest first (once there is some).
 //!
 //! The map's card shows the same estimate and range, smaller (`lesson_view`).
 
 use super::pane::{LearnPane, Page};
 use super::render::{count, percent};
+use super::study_view::{before_first, item_title, kind_icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::history::OccasionKind;
@@ -90,7 +93,7 @@ fn plain(text: &str) -> String {
 }
 
 impl LearnPane {
-    /// A skill's page (from its card, the dashboard, the study step).
+    /// A skill's page (from its card, the course page, Today, a link).
     pub fn open_skill(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.find_atom(path).is_none() {
             return;
@@ -99,6 +102,7 @@ impl LearnPane {
             self.skill_from = Some(self.page.clone());
         }
         self.keep_predictions(cx);
+        self.start_study(path, cx);
         self.page = Page::Skill(path.to_owned());
         self.test_run = None;
         self.session = None;
@@ -109,7 +113,16 @@ impl LearnPane {
         cx.notify();
     }
 
+    /// A skill's page with the keys on its content item `item`.
+    pub fn open_skill_at(&mut self, path: &str, item: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_skill(path, window, cx);
+        self.focus_item(item, cx);
+    }
+
+    /// Leaves a skill's page (predictions typed are kept).
     pub fn close_skill(&mut self, cx: &mut Context<Self>) {
+        self.keep_predictions(cx);
+        self.study = None;
         self.page = match self.skill_from.take() {
             Some(Page::Skill(_)) | None => self.lesson_holding(self.page_path().unwrap_or_default().as_str()).map(Page::Course).unwrap_or(Page::Today),
             Some(page) => page,
@@ -117,10 +130,10 @@ impl LearnPane {
         cx.notify();
     }
 
-    /// The note the page is about (a skill's, a study step's).
+    /// The skill the page is about.
     fn page_path(&self) -> Option<String> {
         match &self.page {
-            Page::Skill(path) | Page::Study(path) => Some(path.clone()),
+            Page::Skill(path) => Some(path.clone()),
             _ => None,
         }
     }
@@ -139,16 +152,20 @@ impl LearnPane {
         self.ask_tutor_about(path, "its page, asking for a short placement on it and what it builds on (after I know this)", false, cx);
     }
 
+    /// The skill page's keys: its study items' (`study_key`), then Q the
+    /// check, T the tutor, Esc back.
     pub(super) fn skill_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.page_path() else { return false };
         let Some((li, ai)) = self.find_atom(&path) else { return false };
-        let data = &self.library.lessons[li];
+        if self.study_key(key, window, cx) {
+            return true;
+        }
         match key {
             "escape" => self.close_skill(cx),
-            "s" if !data.atoms[ai].content.is_empty() => self.open_study(&path, window, cx),
             "q" => {
-                if let Some(t) = data.open_test_of(ai) {
-                    let test = data.tests[t].path.clone();
+                if let Some(t) = self.library.lessons[li].open_test_of(ai) {
+                    let test = self.library.lessons[li].tests[t].path.clone();
+                    self.keep_predictions(cx);
                     self.start_test(&test, window, cx);
                 }
             }
@@ -158,16 +175,13 @@ impl LearnPane {
         true
     }
 
-    pub(super) fn render_skill(&self, path: &str, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_skill(&self, path: &str, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some((li, ai)) = self.find_atom(path) else {
             return div().size_full().flex().items_center().justify_center().child(ui::EmptyState::new("This skill isn't in the lesson any more").icon("file-x").action(ui::Button::new("learn-skill-gone").label("Back").on_click(cx.listener(|this, _, _, cx| this.close_skill(cx))))).into_any_element();
         };
-        let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
         let width = (self.content_width() - 48.).min(COLUMN);
-        let m = data.measure(ai);
-        let state = standing(data, &self.scheduler, ai, now);
         let bar = div()
             .flex_none()
             .h(px(40.))
@@ -177,13 +191,15 @@ impl LearnPane {
             .gap_2()
             .border_b_1()
             .border_color(c.border)
-            .child(ui::Button::new("learn-skill-back").icon("arrow-left").ghost().tooltip_with(ui::Tip::new("Back").shortcut("Esc")).on_click(cx.listener(|this, _, _, cx| this.close_skill(cx))))
-            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{} · Skill", data.lesson.title)))
+            .child(ui::Button::new("learn-skill-back").icon("arrow-left").ghost().tooltip_with(ui::Tip::new("Back").detail("Your predictions are kept").shortcut("Esc")).on_click(cx.listener(|this, _, _, cx| this.close_skill(cx))))
+            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(data.lesson.title.clone()))
             .child({
                 let path = atom.path.clone();
                 ui::Button::new("learn-skill-map").label("On the map").leading(ui::Icon::new("network")).ghost().on_click(cx.listener(move |this, _, _, cx| {
                     let lesson = this.lesson_holding(&path);
                     if let Some(lesson) = lesson {
+                        this.keep_predictions(cx);
+                        this.study = None;
                         this.skill_from = None;
                         this.show_lesson(&lesson, cx);
                         this.select_atom(Some(path.clone()), cx);
@@ -195,74 +211,26 @@ impl LearnPane {
                 ui::Button::new("learn-skill-note").icon("file-text").ghost().tooltip("The skill's note").on_click(cx.listener(move |this, _, _, cx| this.open_note(&path, cx)))
             });
         let eyebrow = ["SKILL".to_owned()].into_iter().chain(atom.bloom.map(|b| b.label().to_uppercase())).chain(atom.knowledge.map(|k| k.id().to_uppercase())).collect::<Vec<_>>().join(" · ");
-        // The estimate: its value, its range against the bars, and what it means.
-        let estimate = if m.has_evidence() {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_end()
-                        .gap_x_4()
-                        .gap_y_1()
-                        .child(div().text_style(ui::Type::Display).tabular_nums().child(percent(m.estimate)))
-                        .child(div().pb_1().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("likely between {} and {} · {} answers' worth", percent(m.low), percent(m.high), (m.items * 10.).round() / 10.))),
-                )
-                .child(div().max_w(px(420.)).child(meter(data, ai, true)))
-                .into_any_element()
-        } else {
-            div().text_style(ui::Type::Body).text_color(c.muted_foreground).child("No estimate yet: nothing has measured it.").into_any_element()
-        };
-        let held = data.held(ai);
-        let standing_row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_3()
-            .gap_y_1()
-            .child(ui::Badge::new(state.label).tone(state.tone))
-            .child(div().flex_1().min_w(px(220.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(state.detail.clone()))
-            .when(m.has_evidence(), |d| d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).tabular_nums().child(format!("shown mastery {} · held {}", percent(data.mastery(&self.scheduler, ai, now)), percent(held)))));
-        let mut column = div()
-            .w_full()
-            .max_w(px(COLUMN))
+        let framing = self.study.as_ref().filter(|r| r.skill == atom.path).and_then(|r| r.framing.clone());
+        let header = div()
             .flex()
             .flex_col()
-            .gap(px(28.))
-            .child(div().flex().flex_col().gap_2().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(eyebrow)).child(div().text_style(ui::Type::Display).child(atom.title.clone())))
-            .child(ui::Card::new().w_full().bg(super::render::card_fill(c)).px_5().py_4().flex().flex_col().gap_4().child(estimate).child(standing_row).child(self.skill_actions(li, ai, c, cx)));
+            .gap_2()
+            .child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(eyebrow))
+            .child(div().text_style(ui::Type::Display).child(atom.title.clone()))
+            .when_some(framing, |d, f| d.child(div().text_color(c.muted_foreground).child(self.markdown(format!("{}#framing", atom.path), &f, width, cx))));
+        let mut column = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap(px(32.)).child(header).child(self.skill_summary(li, ai, c, cx));
         column = column.children(self.render_notice(c));
-        // Its assignments, by unit (`skill_assignments`), under the card's actions.
-        if let Some(list) = self.skill_assignments(li, ai, c, cx) {
-            column = column.child(super::assignment_view::section("Assignments", "Those that test this skill, by unit".to_owned(), list, c));
-        }
         if !atom.description.trim().is_empty() {
             column = column.child(super::assignment_view::section("What mastering it looks like", String::new(), self.markdown(format!("{}#skill-description", atom.path), &atom.description, width, cx).into_any_element(), c));
         }
-        if !atom.content.is_empty() {
-            let mut list = div().flex().flex_col().gap_px();
-            for (i, item) in atom.content.iter().enumerate() {
-                let done = data.is_studied(ai, i);
-                let path = atom.path.clone();
-                list = list.child(
-                    ui::ListItem::new(("learn-skill-content", i), item.label())
-                        .leading(ui::Icon::new(if done { "circle-check" } else { "circle" }).color(if done { c.success } else { c.muted_foreground }))
-                        .detail(item.minutes.map(|m| format!("{m} min")).unwrap_or_default())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_study(&path, window, cx);
-                            if let Some(run) = &mut this.study {
-                                run.item = i;
-                            }
-                        })),
-                );
-            }
-            let done = (0..atom.content.len()).filter(|&i| data.is_studied(ai, i)).count();
-            column = column.child(super::assignment_view::section("Content", format!("{done} of {} studied", atom.content.len()), list.into_any_element(), c));
+        column = column.children(self.study_section(li, ai, width, c, window, cx));
+        column = column.child(self.check_section(li, ai, c, cx));
+        // Its assignments, by unit (`skill_assignments`).
+        if let Some(list) = self.skill_assignments(li, ai, c, cx) {
+            column = column.child(super::assignment_view::section("Assignments", "Those that test this skill, by unit".to_owned(), list, c));
         }
-        column = column.child(self.skill_history(li, ai, width, c, cx));
+        column = column.children(self.skill_history(li, ai, c, cx));
         div()
             .size_full()
             .flex()
@@ -272,28 +240,92 @@ impl LearnPane {
             .into_any_element()
     }
 
-    /// Study, the check, I know this, Ask the tutor (its assignments are a
-    /// section of their own, `skill_assignments`).
+    /// The summary card: the estimate, its range and standing, and what to
+    /// do next.
+    fn skill_summary(&self, li: usize, ai: usize, c: ui::Colors, cx: &mut Context<Self>) -> ui::Card {
+        let now = chrono::Utc::now();
+        let data = &self.library.lessons[li];
+        let m = data.measure(ai);
+        let state = standing(data, &self.scheduler, ai, now);
+        let held = data.held(ai);
+        let headline = if m.has_evidence() {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x_3()
+                .gap_y_1()
+                .child(div().text_style(ui::Type::Display).tabular_nums().child(percent(m.estimate)))
+                .child(div().flex_1().min_w(px(160.)).text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("likely {}–{} · {} answers' worth", percent(m.low), percent(m.high), (m.items * 10.).round() / 10.)))
+        } else {
+            div().flex_1().text_style(ui::Type::Title).child("Not measured yet")
+        };
+        let top = div().flex().items_start().gap_3().child(div().flex_1().min_w_0().child(headline)).child(div().flex_none().pt_1().child(ui::Badge::new(state.label).tone(state.tone)));
+        let detail = if held > 0.005 && !data.is_mastered(&self.scheduler, ai, now) { format!("{} Held {} of a week so far.", state.detail, percent(held)) } else { state.detail.clone() };
+        ui::Card::new()
+            .w_full()
+            .bg(super::render::card_fill(c))
+            .px_5()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(top)
+            .when(m.has_evidence(), |d| d.child(meter(data, ai, true)))
+            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail))
+            .child(div().pt_1().child(self.skill_actions(li, ai, c, cx)))
+    }
+
+    /// The next thing to do as the primary button (the prediction before
+    /// the next item, the next item, its practice, the check), then I know
+    /// this and Ask the tutor.
     pub(super) fn skill_actions(&self, li: usize, ai: usize, c: ui::Colors, cx: &mut Context<Self>) -> Div {
         let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
         let mut row = div().flex().flex_wrap().items_center().gap_2();
-        let next_content = data.next_content(ai);
+        let practice = data.practice_now(ai);
+        let next = data.next_content(ai);
         let test = data.open_test_of(ai);
-        let study_first = next_content.is_some();
-        if !atom.content.is_empty() {
-            let path = atom.path.clone();
-            let label = if next_content.is_some() && (0..atom.content.len()).any(|i| data.is_studied(ai, i)) { "Continue studying" } else { "Study" };
-            let button = ui::Button::new("learn-skill-study").label(label).leading(ui::Icon::new("book-open")).tooltip_with(ui::Tip::new("Its readings, videos and explainers").shortcut("S")).on_click(cx.listener(move |this, _, window, cx| this.open_study(&path, window, cx)));
-            row = row.child(if study_first { button.primary() } else { button.outline() });
-        }
-        if let Some(t) = test {
+        let mut primary_is_check = false;
+        if let Some(t) = practice {
             let path = data.tests[t].path.clone();
             let started = data.tests[t].status == learn::test_atom::Status::Started;
-            let label = if started { "Continue the check".to_owned() } else if data.tests[t].recheck { "Take the re-check".to_owned() } else if data.tests[t].kind == learn::test_atom::TestKind::Placement { "Take the placement".to_owned() } else { "Take the check".to_owned() };
-            let button = ui::Button::new("learn-skill-test").label(label).leading(ui::Icon::new("clipboard-check")).tooltip_with(ui::Tip::new(format!("{} · about {} min", data.tests[t].title, data.tests[t].minutes())).shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx)));
-            row = row.child(if study_first { button.outline() } else { button.primary() });
+            row = row.child(ui::Button::new("learn-skill-next").label(if started { "Continue the practice" } else { "Practice what you studied" }).leading(ui::Icon::new("pencil-line")).primary().tooltip_with(ui::Tip::new(format!("{} · about {} min", data.tests[t].title, data.tests[t].minutes())).shortcut("P")).on_click(cx.listener(move |this, _, window, cx| {
+                this.keep_predictions(cx);
+                this.start_test(&path, window, cx);
+            })));
+        } else if let Some(i) = next {
+            let item = &atom.content[i];
+            let unwritten = before_first(atom.knowledge) && item.before.is_some() && self.study.as_ref().is_some_and(|r| r.before.iter().any(|(k, e, _)| *k == i && e.read(cx).text().trim().is_empty()));
+            let button = if unwritten {
+                ui::Button::new("learn-skill-next").label("Write your prediction").leading(ui::Icon::new("lightbulb")).tooltip_with(ui::Tip::new("Before the next item: what you think, even a guess")).on_click(cx.listener(move |this, _, window, cx| this.focus_prediction(i, window, cx)))
+            } else {
+                let started = (0..atom.content.len()).any(|k| data.is_studied(ai, k));
+                ui::Button::new("learn-skill-next")
+                    .label(format!("{} {}", if started { "Continue:" } else { "Start:" }, item_title(item)))
+                    .leading(ui::Icon::new(kind_icon(item.kind)))
+                    .tooltip_with(ui::Tip::new(item.label()).detail("Mark it done below once you've studied it").shortcut("Return"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_content(i, cx)))
+            };
+            row = row.child(button.primary());
+        } else if let Some(t) = test {
+            primary_is_check = true;
+            let path = data.tests[t].path.clone();
+            let started = data.tests[t].status == learn::test_atom::Status::Started;
+            let label = if started { "Continue the check" } else if data.tests[t].recheck { "Take the re-check" } else if data.tests[t].kind == learn::test_atom::TestKind::Placement { "Take the placement" } else { "Take the check" };
+            row = row.child(ui::Button::new("learn-skill-next").label(label).leading(ui::Icon::new("clipboard-check")).primary().tooltip_with(ui::Tip::new(format!("{} · about {} min", data.tests[t].title, data.tests[t].minutes())).shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| {
+                this.keep_predictions(cx);
+                this.start_test(&path, window, cx);
+            })));
+        }
+        // Testing out: the check, before studying is finished.
+        if let (Some(t), false) = (test, primary_is_check) {
+            let path = data.tests[t].path.clone();
+            row = row.child(ui::Button::new("learn-skill-test-out").label("Take the check").outline().tooltip_with(ui::Tip::new(format!("{} · about {} min", data.tests[t].title, data.tests[t].minutes())).detail("Now, to test out of studying").shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| {
+                this.keep_predictions(cx);
+                this.start_test(&path, window, cx);
+            })));
         }
         let path = atom.path.clone();
         if !data.is_mastered(&self.scheduler, ai, now) && !data.is_skipped(ai) {
@@ -311,11 +343,12 @@ impl LearnPane {
     }
 
     /// Its evidence by occasion, newest first.
-    fn skill_history(&self, li: usize, ai: usize, width: f32, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    /// None before there is any: the summary says so.
+    fn skill_history(&self, li: usize, ai: usize, c: ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let data = &self.library.lessons[li];
         let entries = data.history(ai);
         if entries.is_empty() {
-            return super::assignment_view::section("Evidence", "None yet".to_owned(), div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Each check, assignment attempt and piece of evidence from conversation shows here, newest first, with how much the estimate takes from it.").into_any_element(), c).into_any_element();
+            return None;
         }
         let counted = entries.iter().filter(|e| e.fraction > 0.).count();
         let mut list = div().flex().flex_col();
@@ -373,8 +406,7 @@ impl LearnPane {
             }
             list = list.child(row);
         }
-        let _ = width;
-        super::assignment_view::section("Evidence", format!("{} · {counted} in the estimate, newest first", count(entries.len(), "occasion", "occasions")), list.into_any_element(), c).into_any_element()
+        Some(super::assignment_view::section("Evidence", format!("{} · {counted} in the estimate, newest first", count(entries.len(), "occasion", "occasions")), list.into_any_element(), c).into_any_element())
     }
 
     // ---------- verification runs ----------
