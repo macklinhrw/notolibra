@@ -38,11 +38,6 @@ impl EventEmitter<ToolEvent> for BookmarksBrowser {}
 
 actions!(bookmarks_browser, [NewerPage, OlderPage]);
 
-/// The keys, bound in the pane's own context.
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("left", NewerPage, Some("BookmarksBrowser")), KeyBinding::new("right", OlderPage, Some("BookmarksBrowser"))]);
-}
-
 #[derive(Clone, Debug)]
 struct Entry {
     note: BookmarkNote,

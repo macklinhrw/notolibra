@@ -159,7 +159,7 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     record.meta.note = None;
     record.drop_doubled_replies();
     let settings = notes::NoteSettings::read(&vault_dir);
-    let note = notes::write_note(&vault_dir, &record, &settings).unwrap();
+    let note = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     assert!(note.path.starts_with("Chats/") && note.path.ends_with(" Garden thoughts.md"), "{}", note.path);
     let text = fs::read_to_string(vault_dir.join(&note.path)).unwrap();
     // The Unique Note properties lead the header, as `withNoteProperties` puts them.
@@ -171,7 +171,7 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     // The next turn appends.
     let later = ChatMessage { id: "u2".into(), role: Role::User, text: "And then?".into(), created_at: note.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
     record.messages.push(Arc::new(later));
-    let next = notes::write_note(&vault_dir, &record, &settings).unwrap();
+    let next = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     let appended = fs::read_to_string(vault_dir.join(&next.path)).unwrap();
     assert!(appended.starts_with(&text) && appended.trim_end().ends_with("And then?"), "{appended}");
     record.meta.note = Some(next.clone());
@@ -182,14 +182,14 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     fs::rename(vault_dir.join(&next.path), vault_dir.join(&moved)).unwrap();
     let more = ChatMessage { id: "u3".into(), role: Role::User, text: "Third".into(), created_at: next.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
     record.messages.push(Arc::new(more));
-    let followed = notes::write_note(&vault_dir, &record, &settings).unwrap();
+    let followed = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     assert_eq!(followed.path, moved);
     assert!(fs::read_to_string(vault_dir.join(&moved)).unwrap().trim_end().ends_with("Third"));
     record.meta.note = Some(followed.clone());
 
     // Deleted: written again in full.
     fs::remove_file(vault_dir.join(&moved)).unwrap();
-    let rewritten = notes::write_note(&vault_dir, &record, &settings).unwrap();
+    let rewritten = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     let full = fs::read_to_string(vault_dir.join(&rewritten.path)).unwrap();
     assert!(full.contains("Compare [[Ideas/Garden|Garden]]") && full.contains("And then?") && full.contains("Third"));
 }
@@ -250,4 +250,80 @@ fn coverage_of_real_electron_chats() {
         println!("  {failure}");
     }
     assert!(failures.is_empty());
+}
+
+#[test]
+fn conversation_notes_embed_images_and_link_files_in_the_vault() {
+    let root = temp("note-assets");
+    let vault_dir = root.join("Vault");
+    fs::create_dir_all(vault_dir.join(".obsidian")).unwrap();
+    // Obsidian's "attachments beside the note, in a subfolder".
+    fs::write(vault_dir.join(".obsidian/app.json"), r#"{"attachmentFolderPath":"./attachments"}"#).unwrap();
+    let dirs = notes::ChatDirs { images: root.join("store/images/c1"), files: root.join("store/files/c1") };
+    fs::create_dir_all(&dirs.images).unwrap();
+    fs::create_dir_all(&dirs.files).unwrap();
+    fs::write(dirs.images.join("img1.png"), b"\x89PNG one").unwrap();
+    fs::write(dirs.files.join("paper.pdf"), b"%PDF paper").unwrap();
+    let picture = dirs.images.join("rust-the-book-1a2b.png");
+    fs::write(&picture, b"\x89PNG picture").unwrap();
+    let vault = vault_dir.to_string_lossy().into_owned();
+    let mut thread = electron_thread("3f1c2a9e-0000-4000-8000-0000000000aa", &vault);
+    thread["messages"][0]["files"] = json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
+    thread["messages"][2]["text"] = json!(format!("Here it is:\n\n![The book](<{}>)", picture.display()));
+    let mut record: ThreadRecord = serde_json::from_value(thread).unwrap();
+    record.meta.note = None;
+    let settings = notes::NoteSettings::read(&vault_dir);
+    let note = notes::write_note(&vault_dir, &record, &settings, &dirs).unwrap();
+    let text = fs::read_to_string(vault_dir.join(&note.path)).unwrap();
+    let folder = "Conversations/attachments";
+    assert!(text.contains(&format!("![[{folder}/shot.png]]")) && !text.contains("*Attached an image"), "{text}");
+    assert!(text.contains(&format!("- [[{folder}/Paper.pdf]]")), "{text}");
+    assert!(text.contains(&format!("![[{folder}/rust-the-book-1a2b.png]]")) && !text.contains(&picture.display().to_string()), "{text}");
+    assert_eq!(fs::read(vault_dir.join(folder).join("shot.png")).unwrap(), b"\x89PNG one");
+    assert_eq!(fs::read(vault_dir.join(folder).join("Paper.pdf")).unwrap(), b"%PDF paper");
+
+    // Deleted and written again in full: the same files, no copies.
+    fs::remove_file(vault_dir.join(&note.path)).unwrap();
+    let again = notes::write_note(&vault_dir, &record, &settings, &dirs).unwrap();
+    let text = fs::read_to_string(vault_dir.join(&again.path)).unwrap();
+    assert!(text.contains(&format!("![[{folder}/shot.png]]")), "{text}");
+    assert_eq!(fs::read_dir(vault_dir.join(folder)).unwrap().count(), 3);
+
+    // Another image with the same name but other bytes gets its own file.
+    fs::write(dirs.images.join("img1.png"), b"\x89PNG two").unwrap();
+    fs::remove_file(vault_dir.join(&again.path)).unwrap();
+    let third = notes::write_note(&vault_dir, &record, &settings, &dirs).unwrap();
+    let text = fs::read_to_string(vault_dir.join(&third.path)).unwrap();
+    assert!(text.contains(&format!("![[{folder}/shot 2.png]]")), "{text}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn notes_written_before_get_their_images_once() {
+    let root = temp("note-backfill");
+    let vault_dir = root.join("Vault");
+    fs::create_dir_all(&vault_dir).unwrap();
+    let dirs = notes::ChatDirs { images: root.join("store/images/c1"), files: root.join("store/files/c1") };
+    fs::create_dir_all(&dirs.images).unwrap();
+    fs::create_dir_all(&dirs.files).unwrap();
+    fs::write(dirs.images.join("img1.png"), b"\x89PNG one").unwrap();
+    fs::write(dirs.files.join("paper.pdf"), b"%PDF paper").unwrap();
+    let vault = vault_dir.to_string_lossy().into_owned();
+    let mut thread = electron_thread("3f1c2a9e-0000-4000-8000-0000000000bb", &vault);
+    thread["messages"][0]["files"] = json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
+    let mut record: ThreadRecord = serde_json::from_value(thread).unwrap();
+    record.meta.note = None;
+    let settings = notes::NoteSettings::read(&vault_dir);
+    // Written as before: the chat's folders unknown, so nothing copied.
+    let note = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
+    record.meta.note = Some(note.clone());
+    let before = fs::read_to_string(vault_dir.join(&note.path)).unwrap();
+    assert!(before.contains("*Attached an image: shot.png*") && !before.contains("[[shot.png]]"), "{before}");
+    assert!(notes::backfill_note(&vault_dir, &record, &dirs).unwrap());
+    let after = fs::read_to_string(vault_dir.join(&note.path)).unwrap();
+    assert!(after.contains("![[shot.png]]") && !after.contains("*Attached an image"), "{after}");
+    assert!(after.contains("- [[Paper.pdf]]"), "{after}");
+    // Run again: nothing more to do.
+    assert!(!notes::backfill_note(&vault_dir, &record, &dirs).unwrap());
+    let _ = fs::remove_dir_all(&root);
 }

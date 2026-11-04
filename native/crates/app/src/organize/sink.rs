@@ -286,12 +286,17 @@ mod mac {
             Ok(())
         }
 
+        /// At the notification volume × the app's master volume, silent
+        /// while the master is muted (`crate::audio`).
         fn chime(&self, volume: f64) {
-            self.chimer.ring(volume);
+            let gain = crate::audio::master_now().gain();
+            if gain > 0. {
+                self.chimer.ring(volume * f64::from(gain));
+            }
         }
 
         fn prepare_chime(&self, volume: f64) {
-            self.chimer.prepare(volume);
+            self.chimer.prepare(volume * f64::from(crate::audio::master_now().volume) / 100.);
         }
 
         fn open_settings(&self) {

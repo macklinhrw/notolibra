@@ -1,0 +1,10 @@
+[package]
+name = "notebook"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Jupyter notebooks (.ipynb, nbformat 4) for the Code applet: reading, writing as Jupyter does, merging by cell, outputs, without gpui"
+
+[dependencies]
+serde_json = "1"
+text_crdt = { path = "../text_crdt" }

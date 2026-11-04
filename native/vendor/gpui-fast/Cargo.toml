@@ -64,6 +64,8 @@ font-kit = []
 inspector = ["gpui_macros/inspector"]
 leak-detection = []
 profiler = ["dep:hdrhistogram"]
+# Notolibra patch: Window::render_to_image without test-support.
+scene-image = []
 screen-capture = [
     "scap",
     "dep:windows-capture",

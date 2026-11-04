@@ -1,0 +1,16 @@
+[package]
+name = "kernel"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Jupyter kernels for the Code applet's notebooks: finding kernelspecs, starting kernels, running code, without gpui"
+
+[dependencies]
+serde_json = "1"
+log.workspace = true
+jupyter-protocol = "=2.0.3"
+jupyter-zmq-client = { version = "=3.0.1", default-features = false, features = ["tokio-runtime", "ring"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util"] }
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+zeromq = { version = "0.7", default-features = false }

@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Learn · course page mockup</title>
+<!--
+  Mockup for Learn's course page and the map's unit popup (November 2, 2026).
+  Macklin: "maybe we should have a course page that is less like we have it on
+  that list, but more something you would see for example in the Canvas
+  interface … the little popup needs a redesign, and also a full screen page
+  for the course with a polished UI". Decided: the course page replaces the
+  lesson dashboard; tabs plus a right rail; the popup shows the current unit.
+  Content is the real Makemore lesson as of November 2. Colours are the app's
+  dark theme, sampled from a capture. Open at 1280 px or wider.
+-->
+<style>
+  :root {
+    --bg: #121214; --sunken: #18181b; --sidebar: #1f1f23; --raised: #1c1c20;
+    --border: #2b2b31; --border-strong: #3a3a42;
+    --text: #e6e6ea; --muted: #9c9ca6; --faint: #6d6d77;
+    --accent: #9eaef9; --accent-ink: #121214; --accent-soft: rgba(158,174,249,.13); --accent-line: rgba(158,174,249,.35);
+    --success: #8fcf7a; --success-soft: rgba(143,207,122,.13);
+    --warning: #e3b26a; --warning-soft: rgba(227,178,106,.13);
+    --hover: rgba(230,230,234,.05); --selected: #292f45;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  .app { width: 1280px; height: 880px; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px/19.5px var(--font); border-radius: 12px; overflow: hidden; border: 1px solid var(--border); -webkit-font-smoothing: antialiased; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  svg.i.sm { width: 14px; height: 14px; } svg.i.xs { width: 12px; height: 12px; }
+
+  /* window chrome */
+  .titlebar { height: 40px; background: var(--sunken); display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; }
+  .lights { display: flex; gap: 8px; margin-right: 18px; } .lights i { width: 12px; height: 12px; border-radius: 50%; background: #3a3a40; display: block; }
+  .wtab { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; color: var(--muted); }
+  .wtab.on { background: var(--bg); color: var(--text); }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .ribbon { width: 44px; background: var(--sunken); border-right: 1px solid var(--border); flex: none; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 14px; color: var(--faint); }
+
+  /* Learn's lesson list */
+  .lessons { width: 232px; background: var(--sidebar); border-right: 1px solid var(--border); flex: none; padding: 14px 10px; }
+  .lessons h2 { font-size: 13px; font-weight: 600; margin: 0 6px 12px; display: flex; justify-content: space-between; }
+  .lrow { display: flex; gap: 10px; padding: 7px 8px; border-radius: 8px; align-items: flex-start; color: var(--text); }
+  .lrow .meta { color: var(--muted); font-size: 12px; line-height: 18px; }
+  .lrow.on { background: var(--selected); }
+  .lcap { color: var(--muted); font-size: 11px; margin: 14px 8px 6px; }
+  .count { margin-left: auto; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 600; display: grid; place-items: center; padding: 0 5px; }
+
+  /* the course page */
+  .page { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .head { padding: 26px 40px 0; border-bottom: 1px solid var(--border); background: var(--bg); }
+  .head-top { display: flex; gap: 24px; align-items: flex-start; }
+  .crumbs { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  h1 { font-size: 24px; line-height: 32px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  .goal { color: var(--muted); margin-top: 4px; max-width: 640px; }
+  .actions { margin-left: auto; display: flex; gap: 6px; padding-top: 18px; }
+  .btn { white-space: nowrap; height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 6px; color: var(--text); border: 1px solid var(--border-strong); background: transparent; font: 500 13px var(--font); }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.lg { height: 32px; padding: 0 14px; }
+  .stats { display: flex; gap: 28px; margin: 18px 0 14px; align-items: center; }
+  .stat .v { font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v small { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .gradebar { width: 180px; height: 6px; border-radius: 3px; background: var(--border); position: relative; margin-top: 6px; }
+  .gradebar b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
+  .gradebar i { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--muted); border-radius: 1px; }
+  .tabs { display: flex; gap: 22px; }
+  .tab { padding: 8px 0 10px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 500; }
+  .tab.on { color: var(--text); border-color: var(--accent); }
+  .tab .n { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .scroll { flex: 1; overflow: auto; }
+  .panel { display: none; padding: 24px 40px 40px; }
+  .panel.on { display: block; }
+  .home { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: start; }
+
+  /* up next */
+  .next { border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; display: flex; gap: 18px; align-items: center; background: var(--raised); }
+  .next .eyebrow { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+  .next .t { font-size: 16px; line-height: 24px; font-weight: 600; margin-top: 2px; }
+  .next .d { color: var(--muted); margin-top: 2px; }
+  .next .go { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
+  .steps { display: flex; gap: 4px; margin-top: 12px; }
+  .steps span { height: 4px; width: 48px; border-radius: 2px; background: var(--border); }
+  .steps span.done { background: var(--success); } .steps span.now { background: var(--accent); }
+
+  /* a unit, Canvas's module */
+  .section-h { display: flex; align-items: baseline; gap: 10px; margin: 28px 0 10px; }
+  .section-h h3 { font-size: 13px; font-weight: 600; margin: 0; }
+  .section-h .aside { color: var(--muted); font-size: 12px; }
+  .section-h .link { margin-left: auto; color: var(--accent); font-size: 12px; }
+  .unit { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 10px; }
+  .unit-h { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--sunken); }
+  .unit-h .num { width: 24px; height: 24px; border-radius: 6px; background: var(--border); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
+  .unit-h.current .num { background: var(--accent-soft); color: var(--accent); }
+  .unit-h.complete .num { background: var(--success-soft); color: var(--success); }
+  .unit-h .title { font-weight: 600; }
+  .unit-h .sub { color: var(--muted); font-size: 12px; }
+  .unit-h .right { white-space: nowrap; margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mini { width: 72px; height: 4px; border-radius: 2px; background: var(--border); position: relative; overflow: hidden; }
+  .mini b { position: absolute; inset: 0 auto 0 0; background: var(--success); border-radius: 2px; }
+  .unit.closed .items { display: none; }
+  .items { border-top: 1px solid var(--border); }
+  .item { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-top: 1px solid var(--border); min-height: 48px; }
+  .item:first-child { border-top: 0; }
+  .item:hover { background: var(--hover); }
+  .item.now { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .item .state { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+  .dot-done { width: 16px; height: 16px; border-radius: 50%; background: var(--success); color: var(--bg); display: grid; place-items: center; }
+  .dot-placed { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--success); color: var(--success); display: grid; place-items: center; }
+  .dot-now { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--accent); display: grid; place-items: center; } .dot-now::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .dot-todo { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+  .dot-part { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--warning); position: relative; overflow: hidden; } .dot-part::after { content: ""; position: absolute; inset: 0 50% 0 0; background: var(--warning); }
+  .item .kind { color: var(--faint); display: grid; place-items: center; }
+  .item .main { min-width: 0; flex: 1; }
+  .item .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .m { color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .r { color: var(--muted); font-size: 12px; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+  .item.sub { padding-left: 46px; gap: 10px; min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+  .item.sub .t { color: var(--muted); }
+  .item.assignment .t { font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .pill.now { background: var(--accent); color: var(--accent-ink); }
+  .pill.ok { background: var(--success-soft); color: var(--success); }
+  .pill.warn { background: var(--warning-soft); color: var(--warning); }
+  .pill.quiet { background: var(--border); color: var(--muted); }
+  .waits { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+  .chip { height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--border-strong); color: var(--muted); font-size: 11px; }
+
+  /* the rail */
+  .rail { display: flex; flex-direction: column; gap: 26px; }
+  .rail h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .rail h4 .aside { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .todo { display: flex; gap: 10px; padding: 8px 8px; margin: 0 -8px; border-radius: 8px; align-items: flex-start; }
+  .todo:hover { background: var(--hover); }
+  .todo .kind { color: var(--muted); padding-top: 2px; }
+  .todo .t { line-height: 18px; }
+  .todo .m { color: var(--muted); font-size: 12px; line-height: 17px; }
+  .todo.overdue .m { color: var(--warning); }
+  .budget { height: 6px; border-radius: 3px; background: var(--border); display: flex; overflow: hidden; margin: 2px 0 6px; }
+  .budget b { background: var(--accent); } .budget i { background: var(--accent-line); }
+  .rail .small { color: var(--muted); font-size: 12px; }
+  .change { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .change .t { font-weight: 500; } .change .m { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .change .row { display: flex; gap: 8px; margin-top: 8px; }
+
+  /* tables (assignments, grades) */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td .m { color: var(--muted); font-size: 12px; }
+  tr.group td { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; padding-top: 20px; border-bottom: 0; }
+  .grades { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: start; }
+  .weights { border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .wrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .wrow:first-of-type { border-top: 0; }
+  .wrow .m { color: var(--muted); font-size: 12px; }
+  .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); position: relative; margin-top: 6px; }
+  .bar b { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
+  .skillbar { width: 140px; height: 6px; border-radius: 3px; background: var(--border); position: relative; display: inline-block; vertical-align: middle; }
+  .skillbar b { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+  .skillbar b.ok { background: var(--success); }
+  .skillbar i { position: absolute; top: -2px; width: 2px; height: 10px; background: var(--muted); left: 80%; }
+
+  /* the map's popup */
+  .mapstage { width: 1280px; height: 560px; position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--border); background: radial-gradient(circle at 30% 30%, #17171b, #111113); margin-top: 40px; font: 13px/19.5px var(--font); color: var(--text); }
+  .node { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #3d4057; background: #1d1f2b; }
+  .edge { position: absolute; height: 1px; background: #2f3140; transform-origin: 0 0; }
+  .popup { z-index: 2; position: absolute; left: 380px; bottom: 76px; width: 480px; border-radius: 12px; background: rgba(27,27,31,.92); border: 1px solid rgba(230,230,234,.1); box-shadow: 0 12px 32px rgba(0,0,0,.45); backdrop-filter: blur(16px); padding: 14px 14px 12px; }
+  .popup .ph { display: flex; align-items: baseline; gap: 8px; padding: 0 4px; }
+  .popup .ph .e { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+  .popup .ph .right { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .popup .pt { font-size: 16px; font-weight: 600; line-height: 24px; padding: 2px 4px 0; }
+  .popup .seg { display: flex; gap: 3px; margin: 10px 4px 8px; }
+  .popup .seg span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+  .popup .seg span.done { background: var(--success); } .popup .seg span.now { background: var(--accent); }
+  .prow { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 6px; }
+  .prow:hover { background: rgba(230,230,234,.075); }
+  .prow.now { background: rgba(230,230,234,.1); }
+  .prow .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow .r { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .prow.done .t { color: var(--muted); }
+  .pfoot { display: flex; align-items: center; gap: 8px; border-top: 1px solid rgba(230,230,234,.08); margin: 8px -14px 0; padding: 12px 14px 0; }
+  .pfoot .link { margin-left: auto; color: var(--muted); display: flex; gap: 4px; align-items: center; font-size: 12px; }
+  .bar-bottom { z-index: 2; white-space: nowrap; position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; height: 48px; border-radius: 12px; background: rgba(27,27,31,.92); border: 1px solid rgba(230,230,234,.1); display: flex; align-items: center; gap: 6px; padding: 0 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .bar-bottom .sep { width: 1px; height: 20px; background: rgba(230,230,234,.1); margin: 0 4px; }
+  .bar-bottom .name { font-weight: 600; } .bar-bottom .name small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .bar-bottom .btn.sel { background: var(--selected); border-color: transparent; color: var(--accent); }
+  .caption { color: var(--muted); font: 12px var(--font); margin: 10px 2px 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="video" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+    <symbol id="explainer" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="check-list" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+    <symbol id="assignment" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+    <symbol id="memory" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></symbol>
+    <symbol id="skill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="map" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+    <symbol id="tutor" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+    <symbol id="note" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="cap" viewBox="0 0 24 24"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></symbol>
+    <symbol id="today" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="wtab on"><svg class="i sm"><use href="#cap"/></svg>Learn</div>
+    <div class="wtab"><svg class="i sm"><use href="#note"/></svg>backprop_ninja.ipynb</div>
+  </div>
+  <div class="body">
+    <div class="ribbon"><svg class="i"><use href="#note"/></svg><svg class="i"><use href="#today"/></svg><svg class="i"><use href="#map"/></svg><svg class="i"><use href="#tutor"/></svg></div>
+    <div class="lessons">
+      <h2>Learn</h2>
+      <div class="lrow"><svg class="i sm" style="margin-top:2px"><use href="#today"/></svg><div>Today</div><span class="count">7</span></div>
+      <div class="lcap">Lessons</div>
+      <div class="lrow on"><svg class="i sm" style="margin-top:2px;color:var(--accent)"><use href="#cap"/></svg><div><div>Makemore Parts 1 and 2</div><div class="meta">Unit 1 of 9 · grade 2%</div></div></div>
+      <div class="lrow"><svg class="i sm" style="margin-top:2px;color:var(--muted)"><use href="#cap"/></svg><div><div>Probability theory basics</div><div class="meta">Placement taken · planning</div></div></div>
+    </div>
+
+    <div class="page">
+      <div class="head">
+        <div class="head-top">
+          <div>
+            <h1>Makemore Parts 1 and 2</h1>
+            <div class="goal">Karpathy's Zero to Hero, makemore 1 through Let's build GPT: implement each idea from scratch and solve its exercises alone, to be ready for CS336.</div>
+          </div>
+          <div class="actions">
+            <button class="btn"><svg class="i sm"><use href="#map"/></svg>Map</button>
+            <button class="btn"><svg class="i sm"><use href="#tutor"/></svg>Tutor</button>
+            <button class="btn ghost" title="The lesson's note"><svg class="i sm"><use href="#note"/></svg></button>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="v">2% <small>of 80% to finish</small></div><div class="gradebar"><b style="width:2.5%"></b><i style="left:80%"></i></div></div>
+          <div class="stat"><div class="v">Unit 1 <small>of 9</small></div><div class="k">Build a trigram language model</div></div>
+          <div class="stat"><div class="v">3 <small>of 44 skills</small></div><div class="k">passed or placed</div></div>
+          <div class="stat"><div class="v">0 <small>of 18</small></div><div class="k">assignments passed</div></div>
+          <div class="stat"><div class="v">≈ 34 h</div><div class="k">of study left · 5 h a day</div></div>
+        </div>
+        <div class="tabs" id="tabs">
+          <div class="tab on" data-p="home">Home</div>
+          <div class="tab" data-p="units">Units <span class="n">9</span></div>
+          <div class="tab" data-p="assignments">Assignments <span class="n">18</span></div>
+          <div class="tab" data-p="grades">Grades</div>
+          <div class="tab" data-p="skills">Skills <span class="n">44</span></div>
+          <div class="tab" data-p="changes">Changes <span class="n">5</span></div>
+        </div>
+      </div>
+
+      <div class="scroll">
+        <!-- HOME -->
+        <div class="panel on" id="home">
+          <div class="home">
+            <div>
+              <div class="next">
+                <div style="min-width:0">
+                  <div class="eyebrow">Up next · Unit 1</div>
+                  <div class="t">Index tensors with integer tensors</div>
+                  <div class="d">Read the explainer · 15 min · then a short check</div>
+                  <div class="steps"><span class="done"></span><span class="done"></span><span class="now"></span><span></span></div>
+                </div>
+                <div class="go">
+                  <button class="btn ghost">I know this</button>
+                  <button class="btn primary lg"><svg class="i sm"><use href="#play"/></svg>Read · 15 min</button>
+                </div>
+              </div>
+
+              <div class="section-h"><h3>This unit</h3><span class="aside">3 of 7 skills · then the assignment</span><span class="link">All units →</span></div>
+              <div class="unit">
+                <div class="unit-h current">
+                  <div class="num">1</div>
+                  <div><div class="title">Build a trigram language model</div><div class="sub">Makemore Part 1 · bigram counts, indexing, smoothing</div></div>
+                  <div class="right"><div class="mini"><b style="width:43%"></b></div>3 of 7 · ≈ 1 h 50 min left</div>
+                </div>
+                <div class="items" id="unit1"></div>
+              </div>
+
+              <div class="section-h"><h3>Coming up</h3><span class="aside">8 more units</span></div>
+              <div class="unit closed"><div class="unit-h"><div class="num">2</div><div><div class="title">Split the data and tune smoothing</div><div class="sub">1 skill · 75 min assignment</div></div><div class="right"><div class="mini"></div>0 of 1</div></div></div>
+              <div class="unit closed"><div class="unit-h"><div class="num">3</div><div><div class="title">Drop F.one_hot and use F.cross_entropy</div><div class="sub">1 skill · 40 min assignment</div></div><div class="right"><div class="mini"></div>0 of 1</div></div></div>
+              <div class="unit closed"><div class="unit-h"><div class="num">4</div><div><div class="title">Trace every shape in the MLP forward pass</div><div class="sub">Makemore Part 2 · 2 skills · 30 min assignment</div></div><div class="right"><div class="mini"></div>0 of 2</div></div></div>
+            </div>
+
+            <div class="rail">
+              <div>
+                <h4>Today <span class="aside">≈ 4 h 10 min planned of 5 h</span></h4>
+                <div class="budget"><b style="width:12%"></b><i style="width:71%"></i></div>
+                <div class="todo overdue"><svg class="i sm kind"><use href="#memory"/></svg><div><div class="t">Review 2 memories</div><div class="m">1 overdue by 2 h · Shape of a reduction, Negative log likelihood</div></div></div>
+                <div class="todo overdue"><svg class="i sm kind"><use href="#check-list"/></svg><div><div class="t">Continue the re-check</div><div class="m">Left at 2 of 4 · Smooth n-gram counts with add-k · 14 min</div></div></div>
+                <div class="todo"><svg class="i sm kind"><use href="#assignment"/></svg><div><div class="t">Become a backprop ninja</div><div class="m">Part 1 of 4 · 180 min · started out of order (Unit 9)</div></div></div>
+                <div class="todo"><svg class="i sm kind"><use href="#explainer"/></svg><div><div class="t">Index tensors with integer tensors</div><div class="m">Explainer · 15 min</div></div></div>
+                <div class="todo"><svg class="i sm kind"><use href="#video"/></svg><div><div class="t">Predict the shape of a broadcast</div><div class="m">Makemore Part 1 · 41:01–44:04 · 3 min</div></div></div>
+                <div class="small" style="margin-top:6px">and 10 more study steps in course order</div>
+              </div>
+              <div>
+                <h4>Latest change by the tutor</h4>
+                <div class="change">
+                  <div class="t">Added a foundations unit for indexing</div>
+                  <div class="m">After the placement: missed indexing and add-k, so they come first. 2 h ago</div>
+                  <div class="row"><button class="btn ghost" style="padding:0;height:22px"><svg class="i xs"><use href="#undo"/></svg>Undo</button><span class="small" style="margin-left:auto">5 changes →</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- UNITS -->
+        <div class="panel" id="units">
+          <div style="max-width:880px" id="allunits"></div>
+        </div>
+
+        <!-- ASSIGNMENTS -->
+        <div class="panel" id="assignments">
+          <table style="max-width:980px">
+            <tr><th>Assignment</th><th>Unit</th><th>Skills</th><th class="num">Time</th><th>Status</th><th class="num">Score</th></tr>
+            <tr class="group"><td colspan="6">In progress</td></tr>
+            <tr><td><b>Become a backprop ninja</b><div class="m">4 parts · hints only · part 1 of 4</div></td><td>9</td><td class="m">0 of 6 passed</td><td class="num">6 h 15 m</td><td><span class="pill warn">Started</span></td><td class="num m">—</td></tr>
+            <tr class="group"><td colspan="6">Waiting on skills</td></tr>
+            <tr><td>Build a trigram language model<div class="m">2 parts · hints only</div></td><td>1</td><td class="m">3 of 6 passed</td><td class="num">60 m</td><td><span class="pill quiet">After 3 skills</span></td><td class="num m">—</td></tr>
+            <tr><td>Split the data and tune smoothing<div class="m">2 parts · hints only</div></td><td>2</td><td class="m">0 of 3 passed</td><td class="num">75 m</td><td><span class="pill quiet">After 3 skills</span></td><td class="num m">—</td></tr>
+            <tr><td>Drop F.one_hot and use F.cross_entropy<div class="m">2 parts · hints only</div></td><td>3</td><td class="m">0 of 2 passed</td><td class="num">40 m</td><td><span class="pill quiet">After 2 skills</span></td><td class="num m">—</td></tr>
+            <tr><td>Trace every shape in the MLP forward pass<div class="m">3 parts · hints only</div></td><td>4</td><td class="m">0 of 4 passed</td><td class="num">30 m</td><td><span class="pill quiet">After 4 skills</span></td><td class="num m">—</td></tr>
+            <tr><td colspan="6" class="m">and 13 more…</td></tr>
+          </table>
+        </div>
+
+        <!-- GRADES -->
+        <div class="panel" id="grades">
+          <div class="grades">
+            <table>
+              <tr><th>Item</th><th>Part</th><th class="num">Score</th><th class="num">Counts</th></tr>
+              <tr class="group"><td colspan="4">Assignments · required</td></tr>
+              <tr><td>Become a backprop ninja<div class="m">Started · not handed in</div></td><td class="m">Assignments</td><td class="num m">—</td><td class="num m">1 of 18</td></tr>
+              <tr><td>Build a trigram language model<div class="m">Not started</div></td><td class="m">Assignments</td><td class="num m">—</td><td class="num m">1 of 18</td></tr>
+              <tr class="group"><td colspan="4">Checks</td></tr>
+              <tr><td>Build context-target pairs for any context length<div class="m">E01 attempt · placement</div></td><td class="m">Checks</td><td class="num">75%</td><td class="num m">1 of 44</td></tr>
+              <tr><td>Index tensors with integer tensors<div class="m">E01 attempt · placement</div></td><td class="m">Checks</td><td class="num">67%</td><td class="num m">1 of 44</td></tr>
+              <tr><td>Smooth n-gram counts with add-k<div class="m">Placement · re-check in progress</div></td><td class="m">Checks</td><td class="num">48%</td><td class="num m">1 of 44</td></tr>
+              <tr class="group"><td colspan="4">Memory</td></tr>
+              <tr><td>3 memories reviewed<div class="m">One-hot times a matrix mastered</div></td><td class="m">Memory</td><td class="num">32%</td><td class="num m">3</td></tr>
+            </table>
+            <div class="weights">
+              <div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:24px;font-weight:600">2%</span><span class="small">of 80% to finish</span></div>
+              <div class="small" style="margin:4px 0 12px">Holding it back: assignments, none passed yet.</div>
+              <div class="wrow"><div>Assignments <span class="pill quiet" style="height:18px">required</span></div><div class="num">0%</div><div class="m">50% of the grade · 0 of 18 passed</div><div></div><div class="bar"><b style="width:0"></b></div></div>
+              <div class="wrow"><div>Capstone <span class="pill quiet" style="height:18px">required</span></div><div>0%</div><div class="m">20% · Rebuild makemore Part 3 from a blank file</div><div></div><div class="bar"><b style="width:0"></b></div></div>
+              <div class="wrow"><div>Checks</div><div>2%</div><div class="m">25% · mean over 44 skills</div><div></div><div class="bar"><b style="width:2%"></b></div></div>
+              <div class="wrow"><div>Memory</div><div>32%</div><div class="m">5% · 3 reviewed</div><div></div><div class="bar"><b style="width:32%"></b></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SKILLS -->
+        <div class="panel" id="skills">
+          <table style="max-width:900px">
+            <tr><th>Skill</th><th>Unit</th><th>Mastery</th><th>Standing</th></tr>
+            <tr class="group"><td colspan="4">Unit 1 · Build a trigram language model</td></tr>
+            <tr><td>Build context-target pairs for any context length</td><td>1</td><td><span class="skillbar"><b class="ok" style="width:75%"></b><i></i></span></td><td><span class="pill ok">Passed</span></td></tr>
+            <tr><td>Index tensors with integer tensors</td><td>1</td><td><span class="skillbar"><b style="width:67%"></b><i></i></span></td><td><span class="pill now">Now</span></td></tr>
+            <tr><td>Predict the shape of a broadcast operation</td><td>1</td><td><span class="skillbar"><b style="width:58%"></b><i></i></span></td><td class="m">To study</td></tr>
+            <tr><td>Normalize a tensor along a dimension with keepdim</td><td>1</td><td><span class="skillbar"><b class="ok" style="width:65%"></b><i></i></span></td><td><span class="pill ok">Placed</span></td></tr>
+            <tr><td>Estimate n-gram probabilities from counts</td><td>1</td><td><span class="skillbar"><b style="width:65%"></b><i></i></span></td><td class="m">Not passed yet</td></tr>
+            <tr><td>Compute the average negative log likelihood</td><td>1</td><td><span class="skillbar"><b class="ok" style="width:68%"></b><i></i></span></td><td><span class="pill ok">Placed</span></td></tr>
+            <tr><td>Smooth n-gram counts with add-k</td><td>1</td><td><span class="skillbar"><b style="width:48%"></b><i></i></span></td><td><span class="pill warn">Re-check</span></td></tr>
+          </table>
+        </div>
+
+        <!-- CHANGES -->
+        <div class="panel" id="changes">
+          <div style="max-width:720px">
+            <div class="change" style="margin-bottom:10px"><div class="t">Added a foundations unit for indexing</div><div class="m">After the placement · 2 h ago · reorder, add skills</div><div class="row"><button class="btn ghost" style="padding:0;height:22px"><svg class="i xs"><use href="#undo"/></svg>Undo</button></div></div>
+            <div class="change"><div class="t">Re-check queued on add-k smoothing</div><div class="m">After the placement · 2 h ago · re-check</div><div class="row"><button class="btn ghost" style="padding:0;height:22px"><svg class="i xs"><use href="#undo"/></svg>Undo</button></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="caption">The course page (Home tab). Units, Assignments, Grades, Skills and Changes are live in the file: click a tab.</div>
+
+<!-- The map with the unit popup -->
+<div class="mapstage" id="mapstage">
+  <div class="popup">
+    <div class="ph"><span class="e">Unit 1 of 9</span><span class="right">3 of 7 skills · ≈ 1 h 50 min left</span></div>
+    <div class="pt">Build a trigram language model</div>
+    <div class="seg"><span class="done"></span><span class="now"></span><span></span><span class="done"></span><span></span><span class="done"></span><span></span><span></span></div>
+    <div class="prow done"><span class="dot-done"><svg class="i xs"><use href="#check"/></svg></span><span class="t">Build context-target pairs for any context length</span><span class="r">Passed</span></div>
+    <div class="prow now"><span class="dot-now"></span><span class="t">Index tensors with integer tensors</span><span class="pill now">Now</span></div>
+    <div class="prow"><span class="dot-todo"></span><span class="t">Predict the shape of a broadcast operation</span><span class="r">23 min</span></div>
+    <div class="prow done"><span class="dot-placed"><svg class="i xs"><use href="#check"/></svg></span><span class="t">Normalize a tensor along a dimension with keepdim</span><span class="r">Placed</span></div>
+    <div class="prow"><span class="dot-todo"></span><span class="t">Estimate n-gram probabilities from counts</span><span class="r">26 min</span></div>
+    <div class="prow done"><span class="dot-placed"><svg class="i xs"><use href="#check"/></svg></span><span class="t">Compute the average negative log likelihood</span><span class="r">Placed</span></div>
+    <div class="prow"><span class="dot-part"></span><span class="t">Smooth n-gram counts with add-k</span><span class="r">Re-check · 2 of 4</span></div>
+    <div class="prow"><svg class="i sm" style="color:var(--muted);margin:0 1px"><use href="#assignment"/></svg><span class="t" style="font-weight:600">Build a trigram language model</span><span class="r">After 3 skills · 60 min</span></div>
+    <div class="pfoot">
+      <button class="btn primary"><svg class="i xs"><use href="#play"/></svg>Read the explainer · 15 min</button>
+      <span class="link">Course page<svg class="i xs"><use href="#arrow"/></svg></span>
+    </div>
+  </div>
+  <div class="bar-bottom">
+    <button class="btn ghost"><svg class="i sm"><use href="#back"/></svg></button><span class="sep"></span>
+    <span class="name">Makemore Parts 1 and 2<small>Unit 1 of 9</small></span><span class="sep"></span>
+    <button class="btn primary"><svg class="i sm"><use href="#play"/></svg>Review 2</button>
+    <button class="btn ghost"><svg class="i sm"><use href="#note"/></svg></button>
+    <button class="btn ghost"><svg class="i sm"><use href="#expand"/></svg></button><span class="sep"></span>
+    <button class="btn ghost"><svg class="i sm"><use href="#tutor"/></svg>Tutor</button>
+    <button class="btn sel"><svg class="i sm"><use href="#chart"/></svg>Unit 1</button>
+  </div>
+</div>
+<div class="caption">The map's popup: the current unit only, its next step as the one button, and the course page one click away.</div>
+
+<script>
+const icon = (id, cls = "sm") => `<svg class="i ${cls}"><use href="#${id}"/></svg>`;
+const state = {
+  done: `<span class="dot-done">${icon("check", "xs")}</span>`,
+  placed: `<span class="dot-placed">${icon("check", "xs")}</span>`,
+  now: `<span class="dot-now"></span>`,
+  todo: `<span class="dot-todo"></span>`,
+  part: `<span class="dot-part"></span>`,
+};
+// Unit 1 of the real lesson: skills, their memories under them, then the assignment.
+const unit1 = [
+  ["done", "skill", "Build context-target pairs for any context length", "3 videos · Makemore Part 1 · passed from your E01 attempt", `<span class="pill ok">Passed</span>`],
+  ["now", "skill", "Index tensors with integer tensors", "2 of 3 studied · next: the explainer · 15 min", `<span class="pill now">Now</span>`],
+  ["done", "memory", "One-hot times a matrix", "", "Mastered", true],
+  ["todo", "skill", "Predict the shape of a broadcast operation", "Makemore Part 1 · 41:01–44:04, then PyTorch's broadcasting semantics · 23 min", "To study"],
+  ["todo", "memory", "Broadcasting rule", "", "After its skill", true],
+  ["placed", "skill", "Normalize a tensor along a dimension with keepdim", "Credited from the placement", `<span class="pill ok">Placed</span>`],
+  ["part", "memory", "Shape of a reduction", "", "Due now", true],
+  ["part", "skill", "Estimate n-gram probabilities from counts", "SLP3 §3.1.2, pp. 4–6, an explainer, Makemore Part 1 · 26 min", "65% · not passed"],
+  ["placed", "skill", "Compute the average negative log likelihood", "Credited from the placement", `<span class="pill ok">Placed</span>`],
+  ["todo", "memory", "Negative log likelihood", "", "New", true],
+  ["part", "skill", "Smooth n-gram counts with add-k", "Re-check · 2 of 4 answered · 14 min", `<span class="pill warn">Re-check</span>`],
+  ["todo", "memory", "Fake counts and an L2 penalty", "", "After its skill", true],
+];
+const row = ([s, kind, t, m, r, sub]) => `<div class="item${sub ? " sub" : ""}${s === "now" ? " now" : ""}"><span class="state">${state[s]}</span>${kind === "skill" ? "" : `<span class="kind">${icon(kind)}</span>`}<div class="main"><div class="t">${t}</div>${m ? `<div class="m">${m}</div>` : ""}</div><div class="r">${r}</div></div>`;
+const assignmentRow = (t, m, waits, r) => `<div class="item assignment"><span class="state">${state.todo}</span><span class="kind">${icon("assignment")}</span><div class="main"><div class="t">${t}</div><div class="m">${m}</div>${waits ? `<div class="waits">${waits.map(w => `<span class="chip">${icon("skill", "xs")}${w}</span>`).join("")}</div>` : ""}</div><div class="r"><span class="pill quiet">${r}</span></div></div>`;
+document.getElementById("unit1").innerHTML = unit1.map(row).join("") + assignmentRow("Build a trigram language model", "Assignment · 2 parts · 60 min · hints only · Makemore Part 1's E01", ["Index tensors", "Estimate n-gram probabilities", "Smooth with add-k"], "After 3 skills");
+
+const units = [
+  ["Build a trigram language model", "Makemore Part 1 · 7 skills · 5 memories", 3, 7, "current"],
+  ["Split the data and tune smoothing", "1 skill · 1 memory", 0, 1],
+  ["Drop F.one_hot and use F.cross_entropy", "1 skill", 0, 1],
+  ["Trace every shape in the MLP forward pass", "Makemore Part 2 · 2 skills · 1 memory", 0, 2],
+  ["Initialize the MLP", "1 skill", 0, 1],
+  ["Implement an idea from Bengio 2003 · Tune the MLP to beat a dev loss of 2.2", "3 skills · 1 memory · two assignments", 0, 3],
+  ["Rebuild makemore Part 3 from a blank file", "Makemore Part 3 · 7 skills · 3 memories · the capstone", 0, 7],
+  ["Fold BatchNorm into the preceding Linear", "1 skill", 0, 1],
+  ["Become a backprop ninja", "Makemore Part 4 · 4 skills · 2 memories · started", 0, 4],
+];
+document.getElementById("allunits").innerHTML = units.map(([t, sub, d, n, cur], i) => `<div class="unit${i ? " closed" : ""}"><div class="unit-h${cur ? " current" : ""}"><span style="color:var(--muted)">${icon(i ? "right" : "down")}</span><div class="num">${i + 1}</div><div><div class="title">${t}</div><div class="sub">${sub}</div></div><div class="right"><div class="mini"><b style="width:${(100 * d) / n}%"></b></div>${d} of ${n}</div></div>${i ? "" : `<div class="items">${document.getElementById("unit1").innerHTML}</div>`}</div>`).join("");
+document.querySelectorAll("#allunits .unit-h").forEach(h => h.addEventListener("click", () => h.parentElement.classList.toggle("closed")));
+
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === t.dataset.p));
+}));
+
+// The map behind the popup: a few nodes and edges.
+const stage = document.getElementById("mapstage");
+const pts = [[90, 120], [210, 80], [330, 150], [470, 70], [600, 130], [760, 90], [900, 160], [1040, 80], [1160, 140], [150, 260], [980, 300], [1120, 380], [140, 420], [1060, 470]];
+pts.forEach(([x, y], i) => { const n = document.createElement("div"); n.className = "node"; n.style.left = x + "px"; n.style.top = y + "px"; stage.appendChild(n); if (i) { const [a, b] = pts[i - 1]; const e = document.createElement("div"); e.className = "edge"; const dx = x - a, dy = y - b; e.style.left = a + 9 + "px"; e.style.top = b + 9 + "px"; e.style.width = Math.hypot(dx, dy) + "px"; e.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`; stage.insertBefore(e, stage.firstChild); } });
+</script>
+</body>
+</html>

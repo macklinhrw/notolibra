@@ -25,6 +25,14 @@
 //!     The video's time is read when marking begins, as the frozen frame
 //!     shows it.
 //!   - **Cancel** (Esc, or the mark button again).
+//!
+//! **Over a PDF** (the pane shows it in the app's PDF view, `covers`) the
+//! button starts the PDF view's Select an area instead (Macklin, October
+//! 31, 2026: "the area select is not working on this page"): the box is
+//! drawn on a page, its picture rendered from the PDF, and its bar offers
+//! the same Add to chat and Copy ([`BrowserPane::finish_pdf_mark`]). The
+//! link goes to the page (`#page=N`), the chip knows the page, the box in
+//! PDF points and the text inside it.
 
 use super::{BrowserPane, BrowserPaneEvent};
 use gpui_kit::*;
@@ -113,20 +121,46 @@ pub fn mark_source(bytes: &[u8]) -> Option<MarkOrigin> {
 pub struct MarkedArea {
     pub png: Vec<u8>,
     /// x, y, width, height in the page's CSS pixels, from the visible
-    /// page's top-left.
+    /// page's top-left (zero for a PDF's area).
     pub region: [f32; 4],
+    /// Marked on a PDF the page opened: where.
+    pub pdf: Option<PdfMark>,
+}
+
+/// An area marked on a web PDF: its page (1-based) and label, the box in
+/// PDF points and the text inside it.
+#[derive(Clone, Debug)]
+pub struct PdfMark {
+    pub page: u32,
+    pub label: Option<String>,
+    pub rect: [f64; 4],
+    pub text: String,
 }
 
 impl BrowserPane {
-    /// Whether an area is being marked.
+    /// Whether an area is being marked (on a PDF: its view waits for a box).
     pub fn annotating(&self) -> bool {
-        self.annotation.is_some()
+        self.annotation.is_some() || (self.web_pdf.is_some() && self.pdf_marking)
     }
 
     /// Starts marking an area (or cancels the mark under way).
     pub fn toggle_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.annotation.is_some() {
             return self.cancel_annotation(cx);
+        }
+        if let Some(shown) = &self.web_pdf {
+            // The PDF view marks its own pages (its pictures come from the PDF).
+            let view = shown.view.clone();
+            view.update(cx, |pdf, cx| {
+                pdf.focus(window, cx);
+                pdf.toggle_rect_mode(cx);
+            });
+            return;
+        }
+        if self.covered {
+            // A PDF still downloading, or the crashed page: no page to mark.
+            cx.emit(BrowserPaneEvent::Status("There’s nothing to mark here yet.".into()));
+            return;
         }
         let Some(frame) = self.frame_pixels().filter(|_| self.has_loaded_page()) else {
             cx.emit(BrowserPaneEvent::Status("The page hasn’t drawn yet.".into()));
@@ -171,6 +205,30 @@ impl BrowserPane {
         self.annotation.as_ref().is_some_and(|a| a.chosen)
     }
 
+    /// The page as it shows now, whole, to the chat: what Mark area and a
+    /// click give, from one key (Macklin, November 3, 2026: "just add an
+    /// image of the web browser to the chat with the capture tool (no need to
+    /// use mouse)").
+    pub fn capture_page_to_chat(&mut self, cx: &mut Context<Self>) {
+        if self.web_pdf.is_some() {
+            cx.emit(BrowserPaneEvent::Status("For a PDF, mark an area of its page (Space e m).".into()));
+            return;
+        }
+        let Some((bgra, width, height, scale)) = self.frame_pixels().filter(|_| self.has_loaded_page() && !self.covered) else {
+            cx.emit(BrowserPaneEvent::Status("The page hasn’t drawn yet.".into()));
+            return;
+        };
+        let zoom = self.page().map(|page| page.zoom()).unwrap_or(1.).max(0.01) as f32;
+        let (css_w, css_h) = (width as f32 / scale / zoom, height as f32 / scale / zoom);
+        let (url, title) = {
+            let state = self.page.lock().unwrap();
+            (state.url.clone(), state.title.clone())
+        };
+        let task = cx.background_spawn(async move { crop_png(&bgra, width, 0, 0, width, height) });
+        let on_screen = (width as f32 / scale).round() as u32;
+        Self::deliver_mark(task, MarkTarget::Chat, MarkSource { hash: 0, size: (0, 0), width: on_screen, url, title }, [0., 0., css_w, css_h], None, cx);
+    }
+
     /// Cuts the box from the frame and sends it to the chat or the clipboard.
     pub fn finish_annotation(&mut self, target: MarkTarget, cx: &mut Context<Self>) {
         let Some(annotation) = self.annotation.take() else { return };
@@ -196,14 +254,46 @@ impl BrowserPane {
                 None => (url, state.title.clone()),
             }
         };
-        let entity = cx.entity().downgrade();
         let task = cx.background_spawn(async move { crop_png(&bgra, width, x0, y0, x1, y1) });
+        Self::deliver_mark(task, target, MarkSource { hash: 0, size: (0, 0), width: on_screen, url, title }, region, None, cx);
+    }
+
+    /// The area marked on the PDF view, to the chat or the clipboard, as
+    /// a page's marks go. The area is cleared once taken.
+    pub(super) fn finish_pdf_mark(&mut self, target: MarkTarget, cx: &mut Context<Self>) {
+        let Some(view) = self.web_pdf.as_ref().map(|shown| shown.view.clone()) else { return };
+        let (mark, picture) = {
+            let pdf = view.read(cx);
+            let Some((page, rect)) = pdf.marked_area() else { return };
+            let mark = PdfMark { page, label: pdf.label(page), rect, text: pdf.marked_area_text() };
+            (mark, pdf.marked_area_picture(cx))
+        };
+        view.update(cx, |pdf, cx| pdf.clear_marked_area(cx));
+        let Some(picture) = picture else {
+            cx.emit(BrowserPaneEvent::Status("The marked area couldn’t be pictured.".into()));
+            return;
+        };
+        let (url, title) = {
+            let state = self.page.lock().unwrap();
+            let base = state.url.split('#').next().unwrap_or_default();
+            let page = mark.label.clone().unwrap_or_else(|| mark.page.to_string());
+            (format!("{base}#page={}", mark.page), format!("{}, page {page}", state.title.trim()))
+        };
+        // Its picture is drawn at 2 pixels a point: shown at its size in points.
+        let width = (mark.rect[2] - mark.rect[0]).abs().round() as u32;
+        Self::deliver_mark(picture, target, MarkSource { hash: 0, size: (0, 0), width, url, title }, [0.; 4], Some(mark), cx);
+    }
+
+    /// Sends a marked area's picture, once made, to the chat or the
+    /// clipboard (remembering its page, `source`, for a note's paste).
+    fn deliver_mark(png: Task<Option<Vec<u8>>>, target: MarkTarget, source: MarkSource, region: [f32; 4], pdf: Option<PdfMark>, cx: &mut Context<Self>) {
+        let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
-            let png = task.await;
+            let png = png.await;
             let _ = entity.update(cx, |_, cx| match (png, target) {
-                (Some(png), MarkTarget::Chat) => cx.emit(BrowserPaneEvent::MarkedArea(MarkedArea { png, region })),
+                (Some(png), MarkTarget::Chat) => cx.emit(BrowserPaneEvent::MarkedArea(MarkedArea { png, region, pdf })),
                 (Some(png), MarkTarget::Copy) => {
-                    *LAST_COPIED.lock().unwrap() = Some(MarkSource { hash: hash_of(&png), size: png_size(&png).unwrap_or_default(), width: on_screen, url, title });
+                    *LAST_COPIED.lock().unwrap() = Some(MarkSource { hash: hash_of(&png), size: png_size(&png).unwrap_or_default(), ..source });
                     crate::app_clipboard::write(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png))] }, cx);
                     cx.emit(BrowserPaneEvent::Status("Copied the marked area. Paste it into a note to keep it with a link to the page.".into()));
                 }

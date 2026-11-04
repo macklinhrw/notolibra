@@ -222,10 +222,25 @@ pub struct Settings {
     /// `savedPageImages`: Save page downloads a page's images into the vault
     /// (an `attachments` folder beside the notes) instead of linking them.
     pub saved_page_images: bool,
+    /// `searchByMeaning`: search also finds notes by meaning, with an
+    /// embedding model on this Mac (docs/vault-embeddings.md).
+    pub search_by_meaning: bool,
     /// `pianoFolder`: where the Piano applet saves recordings.
     pub piano_folder: String,
     /// Links and Files open code files in the Code applet (`openCodeInApplet`).
     pub open_code_in_applet: bool,
+    /// Settings → Code, "Wrap long lines" (`codeWordWrap`; ⌥Z in the editor).
+    pub code_word_wrap: bool,
+    /// Settings → Code, "Language servers" (`codeLanguageServers`; ⌥L in
+    /// the editor): completion, problems, hover and go to definition.
+    pub code_language_servers: bool,
+    /// Settings → Code, "Suggestions as you type" (`codeSuggestions`): the
+    /// completion list opens by itself while typing; off, only ⌃Space opens it.
+    pub code_suggestions: bool,
+    /// Settings → Code, which language server each language uses, per
+    /// surface (`codeServers`: `python=ty, python.notebook=pyright`; empty:
+    /// automatic). Read by `code_lsp::ServerChoices`.
+    pub code_servers: String,
     /// The ribbon's layout as the file lists it (`ribbon`); `None` when the
     /// key is missing ([`Settings::ribbon_layout`] gives the default).
     pub ribbon: Option<Vec<crate::ribbon::RibbonEntry>>,
@@ -290,8 +305,13 @@ impl Default for Settings {
             feeds_folder: "Feeds".into(),
             saved_pages_folder: "Saved pages".into(),
             saved_page_images: false,
+            search_by_meaning: false,
             piano_folder: "Piano".into(),
             open_code_in_applet: true,
+            code_word_wrap: false,
+            code_language_servers: true,
+            code_suggestions: true,
+            code_servers: String::new(),
             ribbon: None,
         }
     }
@@ -309,9 +329,13 @@ impl Settings {
 pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("readableWidth", |s| &mut s.readable_width),
     ("savedPageImages", |s| &mut s.saved_page_images),
+    ("searchByMeaning", |s| &mut s.search_by_meaning),
     ("calendarConfirmCreate", |s| &mut s.calendar_confirm_create),
     ("calendarNoteDots", |s| &mut s.calendar_note_dots),
     ("openCodeInApplet", |s| &mut s.open_code_in_applet),
+    ("codeWordWrap", |s| &mut s.code_word_wrap),
+    ("codeLanguageServers", |s| &mut s.code_language_servers),
+    ("codeSuggestions", |s| &mut s.code_suggestions),
     ("indentationGuides", |s| &mut s.indentation_guides),
     ("autoPair", |s| &mut s.auto_pair),
     ("mathRendering", |s| &mut s.math.rendering),
@@ -485,6 +509,7 @@ pub const TEXTS: &[(&str, fn(&mut Settings) -> &mut String)] = &[
     ("allDayReminderTime", |s| &mut s.all_day_reminder_time),
     ("tasksSyncUrl", |s| &mut s.tasks_sync_url),
     ("codeFolder", |s| &mut s.code_folder),
+    ("codeServers", |s| &mut s.code_servers),
     ("artboardsFolder", |s| &mut s.artboards_folder),
     ("libraryFolder", |s| &mut s.library_folder),
     ("feedsFolder", |s| &mut s.feeds_folder),

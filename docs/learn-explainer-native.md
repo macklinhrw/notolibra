@@ -191,5 +191,34 @@ Still open: the kicker's letter spacing.
 - `view.rs`: the page's blocks (`Draw`, one render: margins, text by place, inlines to `flow` pieces, lists, asides, columns, cards, tables, code, folded sections, the quiz card) and `LearnPane::render_explainer`.
 - `figure.rs`: a figure's card, its controls and parts, and `Drawing` (a frame's shapes, centred and scaled to the room).
 - `flow.rs`: a paragraph (styled words, code chips, inline math, links), wrapping only at spaces; `paint.rs`: a frame's shapes with gpui; `palette.rs`, `svg_path.rs`.
+- `agent.rs`: agents' view of a page (`view_explainer`, `explainer_figure`; [Agents' view](#agents-view)).
 
 **Compared with the browser** (the micrograd lesson's eight explainers, `NOTOLIBRA_LEARN_EXAMPLE`, against headless Chrome at 1000 px): every page draws the same blocks and figures in the same order; native pages are 1–3.5% shorter (the note font against the browser's serif). Figures, graphs, chips, callouts, code panels, steppers and readouts match closely; table columns can differ a little in width (the auto layout is approximated).
+
+## Agents' view
+
+November 1, 2026. Macklin asked that the Learn agents check explainers as Learn draws them, not in the app's browser. Two Learn tools give agents that view (`learn/explainer/agent.rs`; registered in `app_tools/learn.rs`):
+
+- **`view_explainer`** (`file`, optional `at`, `width`, `fresh`, `save`): a picture of the part of the page in view, with where that is (points from the top, of the page's height), the outline marked above, in view and below, every figure program with its controls or the error it stopped with, and what is outside the format. A figure's report also names any box outline that boxes drawn after it paint over (`agent::covered_outlines`: a stroke straddles its edge, so a later filled neighbour with a thinner outline hides its outer half there; a highlighted grid cell drawn mid-grid looked thick on two sides and thin on two), and `html_preview` points at it before `html_render`. `at` scrolls first: top, bottom, down, up, a section's number or title, a figure ("Figure 3", "#id") or an element's id.
+- **`explainer_figure`** (`file`, `figure`, `action`, …): acts on one figure as the learner would, through the same engine events Learn's controls send: look, click (a button, play button, toggle or stepper), next and back (a stepper), choose, set (a slider, toggle or text field), drag (a handle by number, to a point in the drawing's coordinates; moved there in eight steps) and wait (timers and animation). It answers with the figure's controls, handles (with where each is when its shape says), readout and error, and a picture of the figure's card.
+
+How it works:
+
+- **A window never shown:** each calling chat gets a Learn pane of its own (`LearnPane::agent_view`) in a window opened with `show: false`, 960 × 1100 points unless `width` asks otherwise. It is never ordered in, so nothing appears on screen.
+- **Drawn by hand:** a window never shown gets no display frames, so the tool draws it itself (`Window::draw`), ticking animating figures first as the display would, and pictures gpui's scene (`Window::render_to_image`), at one pixel a point. That function was test-only upstream; the `scene-image` patch (native/vendor/README.md) keeps it in every build.
+- **The learner's state is untouched:** an agent view starts each page as a first reading (no kept place, ticks or stopwatches) and saves nothing: no reading progress, ticks, stopwatches, reading settings or last lesson.
+- **State between calls:** a chat's figures keep their state between its calls, so an action can be looked at again. The page is read and run again from its start when its file or the lesson's `components.js` changed, when `fresh` is set, or when the width changes.
+- **Closed when idle:** a view unused for ten minutes closes its window.
+- **Where things are:** figure cards record where they're drawn (`Live::cards`, by `Figure::index`), as the outline's entries and ids already did, so `at` and the figure's picture find them.
+
+The explainer agent runs `view_explainer` after `check_explainer`, and both reviewers use the two tools instead of the browser (`prompts/src/explainer.md`, `reviewer-*.md`).
+
+## In a chat's reply
+
+November 1, 2026 ([native-chat.md](native-chat.md) → Visuals in replies). The same view draws visuals agents show in chats with `html_render`: a Learn pane in inline mode (`explainer/inline.rs`, `LearnPane::inline_visual`) draws only the page's blocks (`Draw::inline_page`: no margins, no header padding) across the reply column, at their own height, which it reports (`VisualResized`) so the chat's row is measured again. It has no bar, outline, foot, find or scroll of its own (selection doesn't autoscroll; the chat's list scrolls), reads no lessons, isn't registered as one of the Learn panes the tutor's context comes from (`LearnPane::bare`), and, as an agent's view, saves nothing. `html_preview` draws the same pane in a window never shown (`agent::preview_visual`) and reports its figures with `agent::visual_report`.
+
+Windows never shown (agents' views and previews) are marked, so their closing doesn't quit the app (`agent::closed_hidden`; before, the app's quit-on-close took any window).
+
+The engine gained the format's charts (`f.plot` after Plotly, `f.chart` after Chart.js; [the format](learn-explainer-format.md#charts)), drawn through one core (`drawChart`) with the shapes every host already draws.
+
+**Diagrams** (`explainer/diagram.rs`, November 1, 2026): `pre.mermaid` blocks are drawn by the `diagrams` crate (Merman) as notes' Mermaid blocks are, in the page's palette (`diagram::colours`), rasterized off the UI thread and cached by definition and colours on the open page (`ExplainerPage::diagrams`); the browser runtime draws them with Mermaid from its CDN, themed from the page's variables.

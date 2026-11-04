@@ -202,6 +202,32 @@ impl WindowInvalidator {
         }
     }
 
+    /// Notolibra patch: draws `entity` again next frame for a change only its
+    /// look shows (a hover), as [`Self::invalidate_view`] does but without
+    /// notifying it. A notification means the entity's data changed, so it
+    /// also rebuilds every view that read it while rendering: a hover in a
+    /// pane rebuilt the whole workspace around it (the workspace reads its
+    /// panes for their tab titles), 3–14 ms a hover. Drawn this way, the views
+    /// around it are drawn again from the last frame around it
+    /// (`fast::splice`), and only it is built again.
+    pub fn invalidate_view_visual(&self, entity: EntityId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        inner.update_count += 1;
+        inner.dirty_views.insert(entity);
+        if inner.draw_phase == DrawPhase::None {
+            let became_dirty = !inner.dirty;
+            inner.dirty = true;
+            let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
+            drop(inner);
+            if let Some(waker) = waker {
+                waker();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.inner.borrow().dirty
     }
@@ -734,16 +760,27 @@ type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 pub(crate) type AnyMouseListener =
     Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
 
+/// Notolibra patch: a cursor worked out from where the pointer is, when the
+/// cursor is resolved (on each mouse move over its hitbox, and after each
+/// frame), with the app to read state from. `None` leaves it to the requests
+/// beneath.
+pub type DynamicCursor = Rc<dyn Fn(Point<Pixels>, &App) -> Option<CursorStyle>>;
+
 #[derive(Clone)]
 pub(crate) struct CursorStyleRequest {
     pub(crate) hitbox_id: Option<HitboxId>,
     pub(crate) style: CursorStyle,
+    /// Notolibra patch: see [`Window::set_cursor_style_with`].
+    pub(crate) dynamic: Option<DynamicCursor>,
 }
 
 #[derive(Default, Eq, PartialEq)]
 pub(crate) struct HitTest {
     pub(crate) ids: SmallVec<[HitboxId; 8]>,
     pub(crate) hover_hitbox_count: usize,
+    /// Notolibra patch: the native surface the point is over, which then
+    /// decides the cursor (`fast::composition::native_cursor`).
+    pub(crate) native: Option<crate::fast::composition::CompositionSurfaceId>,
 }
 
 /// A type of window control area that corresponds to the platform window.
@@ -959,7 +996,7 @@ impl TooltipId {
             .as_ref()
             .is_some_and(|tooltip_bounds| {
                 tooltip_bounds.id == *self
-                    && tooltip_bounds.bounds.contains(&window.mouse_position())
+                    && tooltip_bounds.bounds.contains(&window.mouse_position_untracked())
             })
     }
 }
@@ -1162,19 +1199,40 @@ impl Frame {
         }
     }
 
-    pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
+    pub(crate) fn cursor_style(&self, window: &Window, cx: &App) -> Option<CursorStyle> {
+        // A window-wide request (a drag's, a resize's) still wins; over native
+        // content, the content's cursor, since no GPUI hitbox behind it is
+        // hovered there.
+        if let Some(surface) = window.mouse_hit_test.native
+            && !self.cursor_styles.iter().any(|request| request.hitbox_id.is_none())
+        {
+            return Some(crate::fast::composition::native_cursor(window, surface));
+        }
+        let pointer = window.mouse_position_untracked();
         self.cursor_styles
             .iter()
             .rev()
             .fold_while(None, |style, request| match request.hitbox_id {
                 None => Done(Some(request.style)),
                 Some(hitbox_id) => Continue(style.or_else(|| {
-                    hitbox_id
-                        .is_hovered_ignoring_last_input(window)
-                        .then_some(request.style)
+                    if !hitbox_id.is_hovered_ignoring_last_input(window) {
+                        return None;
+                    }
+                    match &request.dynamic {
+                        Some(cursor) => cursor(pointer, cx),
+                        None => Some(request.style),
+                    }
                 })),
             })
             .into_inner()
+    }
+
+    /// Whether a dynamic cursor request's hitbox is under the pointer: then
+    /// every mouse move resolves the cursor again.
+    pub(crate) fn dynamic_cursor_hovered(&self, window: &Window) -> bool {
+        self.cursor_styles
+            .iter()
+            .any(|request| request.dynamic.is_some() && request.hitbox_id.is_some_and(|id| id.is_hovered_ignoring_last_input(window)))
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
@@ -2820,6 +2878,20 @@ impl Window {
         self.rendered_frame.hitboxes.iter().any(|hitbox| hitbox.id == id)
     }
 
+    /// Notolibra patch: `bounds` (window coordinates) hold a surface drawn
+    /// with the floating material, or one deliberately outside it (a dragged
+    /// tab). The floating guard (`fast::floating_guard`) counts fills drawn
+    /// over the window elsewhere as faults.
+    pub fn declare_floating(&self, bounds: Bounds<Pixels>) {
+        crate::fast::floating_guard::declare(self.handle.window_id(), bounds);
+    }
+
+    /// Notolibra patch: whether what prepaints or paints now goes on the
+    /// overlay surface (`painting_on_overlay`, in either phase).
+    pub fn drawing_on_overlay(&self) -> bool {
+        crate::fast::composition::drawing_on_overlay(self)
+    }
+
     /// Notolibra patch: whether what paints now goes on the overlay surface
     /// (deferred and window-level draws), above every native surface.
     pub fn painting_on_overlay(&self) -> bool {
@@ -2850,7 +2922,8 @@ impl Window {
     pub fn request_animation_frame(&self) {
         let entity = self.current_view();
         crate::fast::layers::invalidate::note_animation_frame(self, entity);
-        self.on_next_frame(move |_, cx| cx.notify(entity));
+        // Notolibra patch: an animation step changes only how the view looks.
+        self.on_next_frame(move |_, cx| cx.notify_visual(entity));
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
@@ -2988,7 +3061,7 @@ impl Window {
     /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
     /// This does not present the frame to screen - useful for visual testing where we want
     /// to capture what would be rendered without displaying it or requiring the window to be visible.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "test-support", feature = "scene-image"))] // Notolibra patch: scene-image
     pub fn render_to_image(&self) -> anyhow::Result<image::RgbaImage> {
         self.platform_window
             .render_to_image(&self.rendered_frame.scene)
@@ -3491,6 +3564,15 @@ impl Window {
         self.mouse_position
     }
 
+    /// Notolibra patch: the mouse position, for the framework's own tooltip
+    /// bookkeeping, without making the view being drawn depend on it. Read
+    /// through [`Self::mouse_position`] while a tooltip was pending or shown,
+    /// it made the window's root view depend on the pointer, so every frame
+    /// after the pointer moved built the whole window again.
+    pub(crate) fn mouse_position_untracked(&self) -> Point<Pixels> {
+        self.mouse_position
+    }
+
     /// Captures the pointer for the given hitbox. While captured, all mouse move and mouse up
     /// events will be routed to listeners that check this hitbox's `is_hovered` status,
     /// regardless of actual hit testing. This enables drag operations that continue
@@ -3697,6 +3779,7 @@ impl Window {
         self.needs_present.set(true);
         // Notolibra patch: what asked to hear each draw (`on_drawn`).
         let listeners = self.drawn_listeners.clone();
+        crate::fast::floating_guard::finish_frame(self.handle.window_id());
         let mut running = mem::take(&mut *listeners.borrow_mut());
         for listener in running.iter_mut() {
             listener(self, cx);
@@ -4294,6 +4377,7 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: Some(hitbox.id),
             style,
+            dynamic: None,
         });
     }
 
@@ -4306,6 +4390,24 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: None,
             style,
+            dynamic: None,
+        })
+    }
+
+    /// Notolibra patch: the cursor over `hitbox` is `cursor(pointer, cx)`,
+    /// worked out whenever the cursor is resolved: on every mouse move over
+    /// the hitbox and after every frame. An element whose cursor depends on
+    /// what's under the pointer (a link in text, a fold arrow) uses this
+    /// instead of reading the pointer while it is drawn, which made its view
+    /// depend on the pointer: built again on every frame after any mouse
+    /// move, and its cursor a frame late. `None` leaves the cursor to the
+    /// requests beneath. Call during paint.
+    pub fn set_cursor_style_with(&mut self, hitbox: &Hitbox, cursor: impl Fn(Point<Pixels>, &App) -> Option<CursorStyle> + 'static) {
+        self.invalidator.debug_assert_paint();
+        self.next_frame.cursor_styles.push(CursorStyleRequest {
+            hitbox_id: Some(hitbox.id),
+            style: CursorStyle::Arrow,
+            dynamic: Some(Rc::new(cursor)),
         })
     }
 
@@ -4878,6 +4980,22 @@ impl Window {
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
+        // Notolibra patch: the floating guard (`fast::floating_guard`).
+        if crate::fast::floating_guard::on() && self.painting_on_overlay() {
+            let scale = self.scale_factor();
+            let clipped = quad.bounds.intersect(&quad.content_mask.bounds);
+            let logical = Bounds::new(
+                point(px(clipped.origin.x.0 / scale), px(clipped.origin.y.0 / scale)),
+                size(px(clipped.size.width.0 / scale), px(clipped.size.height.0 / scale)),
+            );
+            let background = &quad.background;
+            let alpha = background.solid.a.max(background.colors[0].color.a).max(background.colors[1].color.a);
+            let ids = &self.element_id_stack.ids;
+            crate::fast::floating_guard::fill(self.handle.window_id(), self.viewport_size(), logical, alpha, || {
+                let path: Vec<String> = ids.iter().rev().take(4).rev().map(|id| id.to_string()).collect();
+                format!("{} ({:?})", path.join(" › "), background.solid)
+            });
+        }
         // Notolibra patch: the corner guard (`fast::corner_guard`).
         crate::fast::corner_guard::check_quad(
             quad.bounds,
@@ -5839,9 +5957,39 @@ impl Window {
         subscription
     }
 
+    /// Whether something asked for a new frame since the last one
+    /// (verification runs: did a mouse move change a hover?).
+    pub fn needs_draw_for_test(&self) -> bool {
+        self.invalidator.is_dirty()
+    }
+
+    /// Notolibra patch: how many scene primitives the last frame drew on
+    /// each composition surface, in the order the surfaces came (verification
+    /// runs: a frame redrawn in part must put each where a full one does).
+    pub fn surface_primitives_for_test(&self) -> Vec<(String, usize)> {
+        crate::fast::composition::surface_primitives(self)
+    }
+
+    /// Every cursor request of the last frame whose hitbox is under the
+    /// mouse, topmost first, with the hitbox's bounds (`None` for a
+    /// window-wide request, which wins outright): which element decides the
+    /// cursor (verification runs).
+    pub fn cursor_requests_for_test(&self) -> Vec<(CursorStyle, Option<Bounds<Pixels>>)> {
+        let frame = &self.rendered_frame;
+        frame
+            .cursor_styles
+            .iter()
+            .rev()
+            .filter_map(|request| match request.hitbox_id {
+                None => Some((request.style, None)),
+                Some(id) => id.is_hovered_ignoring_last_input(self).then(|| (request.style, frame.hitboxes.iter().find(|h| h.id == id).map(|h| h.bounds))),
+            })
+            .collect()
+    }
+
     /// The cursor the last frame shows at the mouse's position (verification runs).
-    pub fn cursor_style_for_test(&self) -> CursorStyle {
-        self.rendered_frame.cursor_style(self).unwrap_or(CursorStyle::Arrow)
+    pub fn cursor_style_for_test(&self, cx: &App) -> CursorStyle {
+        self.rendered_frame.cursor_style(self, cx).unwrap_or(CursorStyle::Arrow)
     }
 
     fn reset_cursor_style(&self, cx: &mut App) {
@@ -5849,7 +5997,7 @@ impl Window {
         if self.is_window_hovered() {
             let style = self
                 .rendered_frame
-                .cursor_style(self)
+                .cursor_style(self, cx)
                 .unwrap_or(CursorStyle::Arrow);
             cx.platform.set_cursor_style(style);
         }
@@ -6251,6 +6399,9 @@ impl Window {
         let hit_test = self.rendered_frame.hit_test(self.mouse_position());
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
+            self.reset_cursor_style(cx);
+        } else if self.rendered_frame.dynamic_cursor_hovered(self) {
+            // Notolibra patch: the cursor follows what's under the pointer.
             self.reset_cursor_style(cx);
         }
 

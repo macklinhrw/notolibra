@@ -460,3 +460,36 @@ fn a_link_soft_wrapped_over_rows_is_one_link() {
     }
     assert!(input::link_at(&snapshot.rows, 30, top + 2, 29).is_none());
 }
+
+/// Terminal-normal's reads (docs/keymaps.md → The terminal in Vim mode):
+/// OSC 133 prompt marks by screen row, the scroll position and moving it,
+/// a row's text, and a selection between two screen points.
+#[test]
+fn prompt_marks_rows_and_selections_for_terminal_normal() {
+    let dir = scratch("normal");
+    let terminal = shell(&dir, Arc::default());
+    // Two prompts, marked as a shell with OSC 133 marks them, with output
+    // between, then enough lines to scroll.
+    let mut text = String::from("\x1b]133;A\x07$ first\r\nout one\r\n\x1b]133;A\x07$ second\r\n");
+    for n in 0..60 {
+        text.push_str(&format!("line {n}\r\n"));
+    }
+    terminal.inject(text.as_bytes());
+    let prompts = terminal.prompt_rows();
+    let rows = terminal.row_text();
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert!(rows[prompts[0] as usize].contains("$ first"), "{:?}", &rows[..4]);
+    assert!(rows[prompts[1] as usize].contains("$ second"));
+    let (total, offset, len) = terminal.scroll_position();
+    assert_eq!(len, 24);
+    assert!(total > 60 && offset + len == total, "{total} {offset} {len}");
+    terminal.scroll_to_row(prompts[0]);
+    assert_eq!(terminal.scroll_position().1, prompts[0]);
+    let (_, cursor_row) = terminal.cursor_on_screen();
+    assert!(rows[cursor_row as usize - 1].contains("line 59"));
+    terminal.select_between((0, prompts[1]), (0, prompts[0]), true);
+    let selected = terminal.selection_text().unwrap();
+    assert!(selected.contains("$ first") && selected.contains("out one") && selected.contains("$ second"), "{selected:?}");
+    terminal.select_between((2, prompts[0]), (6, prompts[0]), false);
+    assert_eq!(terminal.selection_text().as_deref(), Some("first"));
+}

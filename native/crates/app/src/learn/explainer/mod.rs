@@ -19,13 +19,18 @@
 //! - [`select`]: selecting and copying the page's text, and dragging past the page's edges.
 //! - [`find`]: Find (⌘F) on the page.
 //! - [`reading`]: the reading settings, the outline, the progress bar at the foot, and reading progress kept.
+//! - [`inline`]: a page as a visual inside a chat's reply (`html_render`): only its blocks, at their own height.
+//! - [`agent`]: agents' view of a page (`view_explainer`, `explainer_figure`): drawn by Learn in a window never shown, and pictured.
 
+pub mod agent;
 pub mod checks;
 pub mod components;
+pub mod diagram;
 pub mod engine;
 pub mod figure;
 pub mod find;
 pub mod flow;
+pub mod inline;
 pub mod live;
 pub mod page;
 pub mod paint;

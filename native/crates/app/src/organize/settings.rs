@@ -6,7 +6,7 @@
 
 use super::service::{Organize, SyncState};
 use super::sink::Posted;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::settings::{PomodoroProfile, SettingValue};

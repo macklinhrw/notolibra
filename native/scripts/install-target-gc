@@ -1,0 +1,15 @@
+#!/bin/sh
+# Installs (or reinstalls) the hourly build-folder cleanup as a launchd agent.
+# Log: ~/Library/Logs/notolibra-target-gc.log. Remove with:
+#   launchctl bootout gui/$(id -u)/com.notolibra.target-gc
+#   rm ~/Library/LaunchAgents/com.notolibra.target-gc.plist
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+plist="$HOME/Library/LaunchAgents/com.notolibra.target-gc.plist"
+log="$HOME/Library/Logs/notolibra-target-gc.log"
+mkdir -p "$(dirname "$plist")"
+sed -e "s|__SCRIPT__|$here/target-gc|" -e "s|__LOG__|$log|g" \
+  "$here/com.notolibra.target-gc.plist" > "$plist"
+launchctl bootout "gui/$(id -u)/com.notolibra.target-gc" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist"
+echo "installed $plist (log: $log)"

@@ -6,6 +6,8 @@ PDFs in the active vault appear in Files and open in the same tab, split, hide/s
 
 The toolbar provides previous/next page, a page field, fit width/page and percentage zoom, rotation, and search (Cmd/Ctrl+F when focused in the PDF). Page, zoom and rotation are per-pane. PDFs open in dark mode, including embedded images and scanned pages. The moon button toggles original colors; the choice is remembered per pane, including across app restarts. Dark mode changes the display only and may change photograph/chart colors; switch it off when inspecting original colors. Source links support `#page=N&selection=startItem,startOffset,endItem,endOffset`, matching Obsidian/PDF++ selection links. A valid selection is highlighted when followed, including a passage below the initial viewport. Invalid/outdated selections still open their page.
 
+In Vim mode (November 3, 2026) the reader takes zathura's keys: `j` `k` `h` `l`, `J` `K` pages, `gg` `G`, `/`, zoom, `s` and `a` fit, and `Space e` for highlight, dark pages, two pages, the sidebar and rotation; since the same day's second pass also *N*`G` for page N, `f` link hints, ⇥ the outline, and `v` visual selection over the text layer with `y` to copy; ⌥⌘G opens Go to page in both modes ([keymaps.md → Readers](keymaps.md#readers)).
+
 Select text, then use **Copy quote** or the selection context menu. Paste into a Markdown note to get a blockquote and source link. **Copy link** copies the selection link, or the current page link when nothing is selected. Selections spanning pages produce one quote/link pair per page. These highlights are navigation overlays, not annotations written into the PDF; copies live in ordinary Markdown. Textless scans can be read but require OCR elsewhere before text selection/search is available.
 
 ## Architecture and performance
@@ -155,3 +157,7 @@ Verification: source-build scroll checks recorded zero missing frames and zero
 overlay removals at all three zoom levels; high-zoom runs each refreshed ten
 canvases. The 1,500-reference geometry/stress workload also passed, with a maximum
 frame interval of 16.7ms and no 50ms long tasks on this machine.
+
+## Reloads keep the text model (November 3, 2026)
+
+After "changed on disk; reloading" a PDF used to get no text model, so find, link hints and visual mode stopped working: the model starts once the first page is drawn, which waited for the first opening's timing to be unset. `PdfPane::reload` clears it now; `NOTOLIBRA_CHAT_TEST=vim` reloads a PDF and checks visual mode. See [keymaps.md → The third pass](keymaps.md#the-third-pass).

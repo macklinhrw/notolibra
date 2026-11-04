@@ -84,11 +84,21 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     }
     d.frames(150, cx).await;
     let typing_before = note.as_deref().is_some_and(|id| note_focused(d, id, cx));
+    let active_before = d.read(cx, |ws, _| ws.active_pane());
     let quiet = call_drawn(d, vault, "browse", json!({ "url": page_url("done.html") }), Some(A), cx).await;
     d.frames(300, cx).await;
     let typing_after = note.as_deref().is_some_and(|id| note_focused(d, id, cx));
+    let active_after = d.read(cx, |ws, _| ws.active_pane());
     d.ok("browse opens its tab without taking the keyboard from the note being typed in", quiet.success && typing_before && typing_after, format!("{typing_before} → {typing_after}; {}", quiet.text.lines().next().unwrap_or_default()));
+    d.ok("browse leaves the user's tab active (Macklin, November 1, 2026)", active_before.is_some() && active_before == active_after, format!("{active_before:?} → {active_after:?}"));
     let quiet_tab = quiet.text.split("tab [").nth(1).and_then(|rest| rest.split(']').next()).map(str::to_owned);
+    let (minimized, marked) = d.read(cx, |ws, cx| {
+        let id = quiet_tab.as_deref().and_then(|tab| ws.find_tab(tab));
+        let group = id.as_ref().and_then(|id| ws.minimized_group_of(id));
+        let marked = group.as_ref().is_some_and(|g| ws.minimized_entries(cx).iter().any(|e| &e.id == g && e.agent.is_some()));
+        (group.is_some(), marked)
+    });
+    d.ok("browse's tab opens minimized, listed in Minimized tabs as an agent's", minimized && marked, format!("minimized {minimized}, marked {marked}"));
     // Real clicks and keys in the agent's tab leave the keyboard with the note too.
     let tab_arg = quiet_tab.clone().unwrap_or_default();
     let _ = call_drawn(d, vault, "browse", json!({ "url": page_url("keys.html"), "tab": tab_arg }), Some(A), cx).await;
@@ -139,6 +149,22 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let still_theirs = quiet_tab.as_deref().and_then(|tab| view_of(d, tab, cx)).map(|pane| cx.update(|cx| TabControl::of(pane, cx)));
     d.ok("Done answers the agent and grants nothing new", done && still_theirs.as_ref().is_some_and(|c| c.owner.as_deref() == Some(A) && c.granted.is_none()), format!("{done} {still_theirs:?}"));
     d.until(10_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, A, cx) == Some(false))).await;
+
+    // An agent's page it's done with closes by itself; one the user brought on screen stays.
+    let spare = call_drawn(d, vault, "browse", json!({ "url": page_url("done.html") }), Some(A), cx).await;
+    let spare = spare.text.split("tab [").nth(1).and_then(|rest| rest.split(']').next()).map(str::to_owned);
+    d.until(10_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, A, cx) != Some(true))).await;
+    let open = |d: &Driver, tab: &Option<String>, cx: &mut AsyncApp| tab.as_deref().is_some_and(|tab| d.read(cx, |ws, _| ws.find_tab(tab).is_some()));
+    let soon = d.act(cx, |ws, window, cx| ws.expire_agent_pages_for_test(std::time::Duration::ZERO, window, cx)).unwrap_or(0);
+    let kept_soon = open(d, &spare, cx);
+    let later = d.act(cx, |ws, window, cx| ws.expire_agent_pages_for_test(crate::workspace::AGENT_PAGE_EXPIRY + std::time::Duration::from_secs(60), window, cx)).unwrap_or(0);
+    d.frames(60, cx).await;
+    let (spare_open, shown_open) = (open(d, &spare, cx), open(d, &quiet_tab, cx));
+    d.ok(
+        "an agent's minimized page closes 5 minutes after its turn ends; one brought on screen stays",
+        spare.is_some() && soon == 0 && kept_soon && later >= 1 && !spare_open && shown_open,
+        format!("spare {spare:?}: now {soon} closed (open {kept_soon}), later {later} closed (open {spare_open}); handed-over open {shown_open}"),
+    );
     if let Some(tab) = quiet_tab {
         d.act(cx, |ws, window, cx| ws.close(&tab, window, cx));
     }

@@ -8,7 +8,8 @@
 //!   right beside the lit Tabs toggle; Tab and ⇧Tab (or a click) switch
 //!   it. The choice lasts for the session.
 //! - **All workspaces** groups the rows by workspace (its emoji and name,
-//!   the shown one first), then by pane, keeping `matchOpenTabs`' order in
+//!   the shown one first), then by pane (the pane the palette was opened
+//!   from first, then the others in order), keeping `matchOpenTabs`' order in
 //!   each group. Only workspaces already loaded or prepared are listed
 //!   (they are prepared shortly after launch); the others are named as not
 //!   loaded yet rather than read here.
@@ -193,6 +194,8 @@ impl TabLine {
 /// within, with the workspaces not loaded yet named last.
 pub fn arrange_tabs(list: &TabList, query: &str, scope: Scope) -> Vec<TabLine> {
     let current = list.current().map(|w| w.id.clone()).unwrap_or_default();
+    // Whether or not the current tab matches the query.
+    let from = list.tabs.iter().find(|t| t.active && t.workspace == current).map(|t| t.pane);
     if scope == Scope::Workspace {
         // By pane, as All workspaces is, without the workspace's heading;
         // one pane needs no heading (Macklin, October 29, 2026: "there
@@ -201,7 +204,7 @@ pub fn arrange_tabs(list: &TabList, query: &str, scope: Scope) -> Vec<TabLine> {
         let matched = match_open_tabs(&mine, query);
         let tabs: Vec<&OpenTab> = matched.iter().collect();
         let mut lines = Vec::new();
-        by_pane(&tabs, &mut lines);
+        by_pane(&tabs, from, &mut lines);
         if lines.iter().filter(|l| matches!(l, TabLine::Pane { .. })).count() == 1 {
             lines.retain(|l| l.tab().is_some());
         }
@@ -217,7 +220,7 @@ pub fn arrange_tabs(list: &TabList, query: &str, scope: Scope) -> Vec<TabLine> {
             continue;
         }
         lines.push(TabLine::Workspace { name: workspace.name.clone(), mark: workspace.mark.clone(), current: workspace.current, count: tabs.len() });
-        by_pane(&tabs, &mut lines);
+        by_pane(&tabs, workspace.current.then_some(from).flatten(), &mut lines);
     }
     let waiting: Vec<String> = list.workspaces.iter().filter(|w| !w.loaded).map(|w| format!("{} {}", w.mark, w.name).trim().to_owned()).collect();
     if !waiting.is_empty() {
@@ -226,11 +229,18 @@ pub fn arrange_tabs(list: &TabList, query: &str, scope: Scope) -> Vec<TabLine> {
     lines
 }
 
-/// `tabs` under their panes' headings, panes in order, `tabs`' order within.
-fn by_pane(tabs: &[&OpenTab], lines: &mut Vec<TabLine>) {
+/// `tabs` under their panes' headings, `tabs`' order within: `from`, the
+/// pane holding the current tab (where the palette was opened), first, then the
+/// others in order (Macklin, October 31, 2026: "when you open the pane
+/// search from a specific pane, that pane's tabs/section should be at the
+/// top of the search").
+fn by_pane(tabs: &[&OpenTab], from: Option<usize>, lines: &mut Vec<TabLine>) {
     let mut panes: Vec<usize> = tabs.iter().map(|t| t.pane).collect();
     panes.sort_unstable();
     panes.dedup();
+    if let Some(from) = from {
+        panes.sort_by_key(|&pane| pane != from);
+    }
     for pane in panes {
         let in_pane: Vec<&&OpenTab> = tabs.iter().filter(|t| t.pane == pane).collect();
         lines.push(TabLine::Pane { pane, count: in_pane.len() });
@@ -896,6 +906,20 @@ mod tests {
         assert_eq!(shape(&one), ["b/p3"]);
         // The same pane id in another workspace is a different tab.
         assert!(lines.iter().filter_map(TabLine::tab).all(|t| t.workspace == "b"));
+    }
+
+    #[test]
+    fn the_pane_it_was_opened_from_comes_first() {
+        let mut list = list();
+        list.tabs.iter_mut().find(|t| t.workspace == "b" && t.id == "p3").unwrap().active = true;
+        let lines = arrange_tabs(&list, "", Scope::Workspace);
+        assert_eq!(shape(&lines), ["## 2 1", "b/p3", "## 1 2", "b/p4", "b/p1"]);
+        let lines = arrange_tabs(&list, "", Scope::All);
+        assert_eq!(&shape(&lines)[..6], ["# Beta* 3", "## 2 1", "b/p3", "## 1 2", "b/p4", "b/p1"]);
+        // Still first when the current tab itself doesn't match.
+        list.tabs.push(in_space("b", "p5", "Beta drawing", 2, 3));
+        let lines = arrange_tabs(&list, "beta dr", Scope::Workspace);
+        assert_eq!(shape(&lines), ["## 2 1", "b/p5", "## 1 1", "b/p4"]);
     }
 
     #[test]

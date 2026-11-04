@@ -32,6 +32,16 @@ pub struct FrameSink {
     /// A blank white frame held back before the page's first paint
     /// (`park`): its id, surface and content region.
     parked: Option<(u64, usize, (usize, usize, usize, usize))>,
+    /// The newest frame of a page that isn't on screen yet (no layer: a
+    /// chat's tab opened behind), held so `snapshot` can still copy it.
+    unshown: Option<(u64, usize, (usize, usize, usize, usize))>,
+    /// Captured pages (`crate::web_view`): each frame is copied here and
+    /// given straight back, instead of shown in a layer, so a page can be
+    /// drawn by GPUI like a picture (clipped and stacked with the rest).
+    pub capture: bool,
+    /// The last frame copied: BGRA rows, its size in pixels, and a count
+    /// that goes up with each frame.
+    pub captured: Option<(std::sync::Arc<Vec<u8>>, usize, usize, u64)>,
 }
 
 // SAFETY: the sink holds AppKit/Core Animation objects that are only touched
@@ -240,7 +250,10 @@ impl FrameSink {
     /// `Layers::content_snapshot`).
     pub fn snapshot(&self, step: usize) -> Option<(Vec<u8>, usize, usize)> {
         #[cfg(target_os = "macos")]
-        return self.layers.as_ref()?.content_snapshot(step);
+        return match &self.layers {
+            Some(layers) => layers.content_snapshot(step),
+            None => self.unshown.and_then(|(_, surface, content)| mac::surface_snapshot(surface as *mut std::ffi::c_void, content, step)),
+        };
         #[cfg(not(target_os = "macos"))]
         {
             let _ = step;
@@ -286,6 +299,15 @@ impl FrameSink {
     ) -> Vec<u64> {
         let started = std::time::Instant::now();
         #[cfg(target_os = "macos")]
+        if self.capture {
+            if let Some((pixels, width, height)) = mac::copy_surface(surface, content) {
+                let count = self.captured.as_ref().map_or(0, |c| c.3) + 1;
+                self.captured = Some((std::sync::Arc::new(pixels), width, height, count));
+                self.shown_frame = Some((width, height));
+            }
+            return vec![frame_id];
+        }
+        #[cfg(target_os = "macos")]
         let sample = flash::on().then(|| mac::sample_surface(surface, content, self.scale, frame_id));
         #[cfg(target_os = "macos")]
         if let Some(sample) = &sample {
@@ -301,11 +323,15 @@ impl FrameSink {
             self.shown_frame = Some(size);
             perf::record(&perf::FRAMES, started);
             self.held.push_back(frame_id);
-            let mut release = Vec::new();
+            let mut release: Vec<u64> = self.unshown.take().map(|(id, ..)| id).into_iter().collect();
             while self.held.len() > 2 {
                 release.extend(self.held.pop_front());
             }
             return release;
+        }
+        #[cfg(target_os = "macos")]
+        if self.layers.is_none() {
+            return self.unshown.replace((frame_id, surface as usize, content)).map(|(id, ..)| id).into_iter().collect();
         }
         let _ = (surface, content, started);
         vec![frame_id]
@@ -349,7 +375,8 @@ impl FrameSink {
         if let Some(layers) = &mut self.layers {
             layers.forget_external();
         }
-        self.held.drain(..).collect()
+        let unshown = self.unshown.take().map(|(id, ..)| id);
+        self.held.drain(..).chain(unshown).collect()
     }
 }
 
@@ -428,6 +455,35 @@ mod mac {
             }
             IOSurfaceUnlock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
             white
+        }
+    }
+
+    /// A frame's content region copied out as BGRA rows (captured pages),
+    /// the surface locked for reading meanwhile.
+    pub fn copy_surface(surface: *mut c_void, content: (usize, usize, usize, usize)) -> Option<(Vec<u8>, usize, usize)> {
+        if surface.is_null() {
+            return None;
+        }
+        // SAFETY: a held IOSurface, locked for reading while copied; rows
+        // are read within its width and height.
+        unsafe {
+            let (surface_width, surface_height) = (IOSurfaceGetWidth(surface), IOSurfaceGetHeight(surface));
+            let (left, top) = (content.0.min(surface_width), content.1.min(surface_height));
+            let width = content.2.min(surface_width - left);
+            let height = content.3.min(surface_height - top);
+            if width == 0 || height == 0 {
+                return None;
+            }
+            let mut out = vec![0u8; width * height * 4];
+            IOSurfaceLock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
+            let stride = IOSurfaceGetBytesPerRow(surface);
+            let base = IOSurfaceGetBaseAddress(surface);
+            for y in 0..height {
+                let row = base.add((top + y) * stride + left * 4);
+                std::ptr::copy_nonoverlapping(row, out.as_mut_ptr().add(y * width * 4), width * 4);
+            }
+            IOSurfaceUnlock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
+            Some((out, width, height))
         }
     }
 
@@ -643,32 +699,38 @@ mod mac {
         /// what the pane workspace paints while a pane moves, so the page
         /// never resizes mid-motion (`crate::workspace`).
         pub fn content_snapshot(&self, step: usize) -> Option<(Vec<u8>, usize, usize)> {
-            let (surface, (left, top, width, height)) = self.external?;
-            let step = step.max(1);
-            let (out_width, out_height) = (width / step, height / step);
-            if out_width == 0 || out_height == 0 {
-                return None;
-            }
-            let mut out = vec![0u8; out_width * out_height * 4];
-            // SAFETY: the held surface, locked for reading while copied.
-            unsafe {
-                IOSurfaceLock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
-                let stride = IOSurfaceGetBytesPerRow(surface);
-                let base = IOSurfaceGetBaseAddress(surface).add(top * stride + left * 4);
-                for y in 0..out_height {
-                    let row = base.add(y * step * stride);
-                    let target = &mut out[y * out_width * 4..(y + 1) * out_width * 4];
-                    if step == 1 {
-                        std::ptr::copy_nonoverlapping(row, target.as_mut_ptr(), out_width * 4);
-                    } else {
-                        for x in 0..out_width {
-                            std::ptr::copy_nonoverlapping(row.add(x * step * 4), target.as_mut_ptr().add(x * 4), 4);
-                        }
+            let (surface, content) = self.external?;
+            surface_snapshot(surface, content, step)
+        }
+    }
+
+    /// A held frame's `content` region as BGRA rows, every `step`th pixel
+    /// in each direction, with its size in pixels.
+    pub fn surface_snapshot(surface: IOSurfaceRef, (left, top, width, height): (usize, usize, usize, usize), step: usize) -> Option<(Vec<u8>, usize, usize)> {
+        let step = step.max(1);
+        let (out_width, out_height) = (width / step, height / step);
+        if surface.is_null() || out_width == 0 || out_height == 0 {
+            return None;
+        }
+        let mut out = vec![0u8; out_width * out_height * 4];
+        // SAFETY: a held surface, locked for reading while copied.
+        unsafe {
+            IOSurfaceLock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
+            let stride = IOSurfaceGetBytesPerRow(surface);
+            let base = IOSurfaceGetBaseAddress(surface).add(top * stride + left * 4);
+            for y in 0..out_height {
+                let row = base.add(y * step * stride);
+                let target = &mut out[y * out_width * 4..(y + 1) * out_width * 4];
+                if step == 1 {
+                    std::ptr::copy_nonoverlapping(row, target.as_mut_ptr(), out_width * 4);
+                } else {
+                    for x in 0..out_width {
+                        std::ptr::copy_nonoverlapping(row.add(x * step * 4), target.as_mut_ptr().add(x * 4), 4);
                     }
                 }
-                IOSurfaceUnlock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
             }
-            Some((out, out_width, out_height))
+            IOSurfaceUnlock(surface, LOCK_READ_ONLY, std::ptr::null_mut());
         }
+        Some((out, out_width, out_height))
     }
 }

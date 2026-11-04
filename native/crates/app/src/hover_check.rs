@@ -230,6 +230,7 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &mut
     // Start outside every box.
     send(10., 10.);
     timer(300).await;
+    let mut wrong_cursor = 0;
     let rest_moves: usize = std::env::var("NOTOLIBRA_HOVER_MOVES").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
     for i in 0..rest_moves {
         let (target, probe, cursor) = if i % 2 == 0 { (BOX_A, 0, CursorStyle::PointingHand) } else { (BOX_B, 1, CursorStyle::IBeam) };
@@ -238,7 +239,22 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &mut
         let (at, ticks, dispatch) = send(x, target.1);
         sent.push(Sent { x, y: target.1, at, ticks, dispatch, probe, direction: 0, cursor: Some(cursor) });
         timer(200).await;
+        // What gpui resolves under the pointer is what it gives AppKit on
+        // every frame and hit-test change, so it must be the page's cursor.
+        let resolved = window.update(cx, |_, window, cx| window.cursor_style_for_test(cx)).ok();
+        let page = state.lock().unwrap().cursor;
+        if resolved != Some(cursor) {
+            wrong_cursor += 1;
+            if wrong_cursor <= 3 {
+                log::error!("hover: over {cursor:?} the page reported {page:?} but gpui resolves {resolved:?}");
+                let requests = window.update(cx, |_, window, _| window.cursor_requests_for_test()).unwrap_or_default();
+                log::error!("hover: cursor requests under the pointer, topmost first: {requests:?}");
+                let mouse = window.update(cx, |_, window, _| window.mouse_position()).ok();
+                log::error!("hover: gpui's mouse position {mouse:?}, the move sent at ({}, {})", left + x, top + target.1);
+            }
+        }
     }
+    log::info!("hover: gpui resolved the page's cursor on {} of {rest_moves} moves", rest_moves - wrong_cursor);
     let rest_count = sent.len();
     for pass in 0..4 {
         let forward = pass % 2 == 0;

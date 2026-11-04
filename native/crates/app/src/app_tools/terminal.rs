@@ -46,7 +46,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use terminal_core::Terminal;
 
-/// The pane state key holding the folder `open_terminal` started a terminal in.
+/// The pane state key holding the folder a terminal starts in (`open_terminal`,
+/// the Code pane's terminal button).
 pub const CWD_KEY: &str = "agentCwd";
 /// The pane state key holding why a chat opened a terminal (`because`).
 pub const BECAUSE_KEY: &str = "agentBecause";

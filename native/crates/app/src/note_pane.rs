@@ -52,7 +52,8 @@ pub enum NotePaneEvent {
     Reveal(String),
     /// Reveal in Files or Finder the file a link in this note (`from`, its
     /// vault path) goes to (the link's right-click menu).
-    RevealLink { from: String, target: String, place: crate::file_actions::RevealIn },
+    /// A link's menu row, its target written in `from` (`file_actions::link_rows`).
+    LinkAction { from: String, target: String, action: crate::file_actions::LinkAction },
     /// Delete note moved this vault path to the Trash: the workspace
     /// closes every tab showing it, as after Files' Move to Trash.
     Trashed(String),
@@ -68,7 +69,7 @@ mod explorer_sync;
 #[path = "workspace/note_bridge.rs"]
 mod workspace_bridge;
 
-// Insert template (⇧⌘T), from the launcher's creation dialog.
+// Insert template (⌥⇧⌘T, `/template`), from the launcher's creation dialog.
 #[path = "launcher/note_insert.rs"]
 mod template_insert;
 
@@ -84,10 +85,6 @@ mod applet_pane;
 #[path = "note_suggest/pane.rs"]
 mod suggest_pane;
 pub use workspace_bridge::{DraftState, NoteSnapshot};
-
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-s", SaveNote, Some("NotePane"))]);
-}
 
 /// The vault-relative paths of every note tab in a workspace, inactive tabs
 /// too (`completionRanking`'s `open`): the workspace keeps it current, and
@@ -178,9 +175,9 @@ impl NotePane {
                 crate::index::DraftsChanged::bump(cx);
             }
             EditorEvent::OpenLink { target, .. } => this.follow_link(target, window, cx),
-            EditorEvent::RevealLink { target, place } => {
+            EditorEvent::LinkAction { target, action } => {
                 let from = this.open.as_ref().map(|path| this.relative(path)).unwrap_or_default();
-                cx.emit(NotePaneEvent::RevealLink { from, target: target.clone(), place: *place });
+                cx.emit(NotePaneEvent::LinkAction { from, target: target.clone(), action: *action });
             }
             EditorEvent::Error(message) => {
                 this.status = message.clone().into();
@@ -242,6 +239,9 @@ impl NotePane {
             applet: None,
             _changes: changes,
         };
+        // Vim mode: a second Escape leaves the text for the pane (§4.3).
+        let focus = this.focus_handle.clone();
+        this.editor.update(cx, |editor, _| editor.set_vim_escape_focus(focus));
         this.update_catalog(cx);
         // Opening a file indexes the tags itself.
         let first = || first_note(&this.vault, &this.index.read(cx).index.0);
@@ -680,6 +680,11 @@ impl NotePane {
         self.open.clone()
     }
 
+    /// The shared text (`text_crdt`) behind the note, for checks.
+    pub fn shared_text_for_test(&self, cx: &App) -> Option<String> {
+        self.shared.as_ref().map(|shared| shared.read(cx).text().to_owned())
+    }
+
     /// The note editor, for verification runs.
     pub fn editor(&self) -> Entity<NoteEditor> {
         self.editor.clone()
@@ -882,7 +887,11 @@ impl NotePane {
         let body = text[body_start..].to_owned();
         let header = (self.view != ViewMode::Source).then(|| AnyView::from(self.properties.clone()));
         let footer = self.open.is_some().then(|| AnyView::from(self.mentions.view.clone()));
+        // Vim's `:e`, `:r` and global marks: the file, and its lines before
+        // the editor's text.
+        let (vim_file, lines_before) = (self.open.clone(), self.prefix.matches('\n').count());
         self.editor.update(cx, |editor, cx| {
+            editor.set_vim_file(vim_file, lines_before);
             if open {
                 editor.set_text(body, cx);
             } else if editor.text() != body {
@@ -1452,6 +1461,11 @@ impl Render for NotePane {
             .key_context("NotePane")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::save))
+            // Vim mode: `i` or `a` from the pane back into the note.
+            .on_action(cx.listener(|this, _: &crate::vim_layer::EnterText, window, cx| {
+                let focus = this.editor.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }))
             .size_full()
             .child(self.render_toolbar(cx))
             .children(self.render_problem(cx))

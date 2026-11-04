@@ -22,7 +22,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use library::controller::{SelectMode, ViewPatch};
 use library::grid::{GridCommand, INSET, Key};
-use library::layout::{GridLayout, Layout, layout_grid, neighbour, shown};
+use library::layout::{Direction, GridLayout, Layout, layout_grid, neighbour, shown};
+
+// Vim mode's `h` `j` `k` `l` in the grid (docs/keymaps.md → Canvases): the
+// arrows' moves, as registry actions; the arrows stay the grid's own.
+actions!(library_grid, [GridLeft, GridRight, GridUp, GridDown]);
 use library::model::{FileKind, LibraryItem, file_kind, item_path};
 use library::query::Scope;
 use note_model::palette::Var;
@@ -686,6 +690,10 @@ impl Render for LibraryGrid {
             .track_focus(&self.focus)
             .size_full()
             .relative()
+            .on_action(cx.listener(|this, _: &GridLeft, window, cx| this.run(GridCommand::Move { direction: Direction::Left, extend: false }, window, cx)))
+            .on_action(cx.listener(|this, _: &GridRight, window, cx| this.run(GridCommand::Move { direction: Direction::Right, extend: false }, window, cx)))
+            .on_action(cx.listener(|this, _: &GridUp, window, cx| this.run(GridCommand::Move { direction: Direction::Up, extend: false }, window, cx)))
+            .on_action(cx.listener(|this, _: &GridDown, window, cx| this.run(GridCommand::Move { direction: Direction::Down, extend: false }, window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.key_down(event, window, cx) {
                     cx.stop_propagation();

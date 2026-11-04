@@ -64,6 +64,25 @@ fn default_periods() -> Vec<Period> {
     ]
 }
 
+/// `attachmentFolder(root, note)`: Obsidian's `attachmentFolderPath` for a
+/// note (`.`/`./` its folder, `./x` below it, empty or `/` the vault root),
+/// as a vault-relative folder.
+pub fn attachment_folder(root: &Path, note: &str) -> String {
+    let config = obsidian_config(root, "app.json");
+    let setting = config.get("attachmentFolderPath").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
+    let folder = note.rsplit_once('/').map(|(folder, _)| folder.to_owned()).unwrap_or_default();
+    if setting.is_empty() || setting == "/" {
+        return String::new();
+    }
+    if setting == "." || setting == "./" {
+        return folder;
+    }
+    if let Some(rest) = setting.strip_prefix("./") {
+        return [folder.as_str(), rest.trim_end_matches('/')].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("/");
+    }
+    setting.trim_matches('/').to_owned()
+}
+
 /// A known Obsidian config file (`config` in `electron/obsidian-settings.ts`):
 /// never through a symbolic link, at most 512 kB, `{}` when missing or not JSON.
 pub fn obsidian_config(root: &Path, relative: &str) -> serde_json::Map<String, serde_json::Value> {

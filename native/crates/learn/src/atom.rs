@@ -5,7 +5,7 @@
 //! type: skill-atom            # or memory-atom
 //! lesson: "[[Calculus]]"
 //! bloom: apply                # skill atoms: remember … create
-//! explainer: "[[Apply the chain rule.html]]"  # skill atoms: their content (a name, or a vault path)
+//! explainer: "[[Apply the chain rule.html]]"  # skill atoms: one explainer (or `content:`, below)
 //! requires: ["[[Product rule]]"]
 //! stability: 3.2              # FSRS-7's memory, once reviewed
 //! difficulty: 5.1
@@ -25,13 +25,50 @@
 //! lesson) it builds on; edges are unweighted for now.
 //!
 //! **Skill atoms are not flashcards.** A skill is learned from its content
-//! (an HTML explainer, `explainer`, else `<title>.html` in the lesson's
-//! folder) and measured only by test atoms (`crate::test_atom`): each test
-//! that covers it is one FSRS review. **Memory atoms** are flashcards,
-//! reviewed by recall.
+//! and measured by evidence (`crate::history`): tests, assignment attempts
+//! and evidence from conversation; each occasion that covers it is one
+//! FSRS review. **Memory atoms** are flashcards, reviewed by recall.
+//!
+//! **A skill's content** (November 2, 2026: "courses that operate through
+//! delegating content exposure to watching high quality lecture videos,
+//! reading content from a textbook directly"), in the order it is studied:
+//!
+//! ```yaml
+//! content:
+//!   - kind: video                  # video, reading, code-along, audio, explainer
+//!     source: "https://www.youtube.com/watch?v=TCH_1BHY58I"
+//!     range: "01:48–32:17"
+//!     minutes: 31
+//!     how: code along              # read, watch, code along, listen
+//!     before: "Predict the shape of C[X] when X is (32, 3)."
+//!   - kind: explainer
+//!     source: "[[Trace shapes through an MLP language model.html]]"
+//!     purpose: bridge              # first pass, bridge, repair, reference
+//! knowledge: concept               # concept or procedure: what comes first
+//! confusable: ["[[Product rule]]"] # mixed with it in re-checks
+//! same_as: ["[[Another lesson's skill]]"]
+//! studied: ["https://www.youtube.com/watch?v=TCH_1BHY58I · 01:48–32:17"]   # marked done
+//! skipped: "2026-11-02T10:00:00Z"  # "I already know this"
+//! ```
+//!
+//! `explainer:` still works: a one-item list when there's no `content:`.
+//! Content is exposure, not evidence: studying never raises mastery.
+//!
+//! **The learner's predictions** (a content item's `before`) are kept in
+//! the note under `## Before`, one `### <key>` subsection per content
+//! item ([`with_before`]). An item's key is its source as `content:` writes
+//! it, with its range after ` · ` when it has one ([`Content::key`]), so two
+//! passages of one book are marked done and predicted separately. Marks
+//! written before keys had ranges (the source alone) still count for an
+//! item whose source no other item of the skill shares.
+//!
+//! **"I already know this"** writes `skipped`, the time: the suggestions
+//! move past the skill until direct evidence newer than the skip measures
+//! it. The skip adds no evidence (November 2, 2026).
 
 use crate::props::{Props, body, link, link_name, link_target, time_value};
 use crate::schedule::Memory;
+use chrono::{DateTime, Utc};
 use fsrs::MemoryState;
 use note_model::frontmatter::{PropertyValue, json_string};
 
@@ -114,6 +151,202 @@ impl Bloom {
     }
 }
 
+/// What a content item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ContentKind {
+    Video,
+    Reading,
+    CodeAlong,
+    Audio,
+    Explainer,
+}
+
+impl ContentKind {
+    pub const ALL: [ContentKind; 5] = [ContentKind::Video, ContentKind::Reading, ContentKind::CodeAlong, ContentKind::Audio, ContentKind::Explainer];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ContentKind::Video => "video",
+            ContentKind::Reading => "reading",
+            ContentKind::CodeAlong => "code-along",
+            ContentKind::Audio => "audio",
+            ContentKind::Explainer => "explainer",
+        }
+    }
+
+    /// The study step's verb: Watch, Read, Code along, Listen.
+    pub fn verb(self) -> &'static str {
+        match self {
+            ContentKind::Video => "Watch",
+            ContentKind::Reading | ContentKind::Explainer => "Read",
+            ContentKind::CodeAlong => "Code along",
+            ContentKind::Audio => "Listen",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<ContentKind> {
+        let text = text.trim().to_lowercase().replace([' ', '_'], "-");
+        ContentKind::ALL.into_iter().find(|k| k.id() == text)
+    }
+}
+
+/// Why an explainer is in a skill's content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Purpose {
+    /// No source can serve.
+    FirstPass,
+    /// Between two sources, or from a source to the lesson's setting.
+    Bridge,
+    /// For a misconception a check found (what `extend_explainer` writes).
+    Repair,
+    /// For lookup.
+    Reference,
+}
+
+impl Purpose {
+    pub const ALL: [Purpose; 4] = [Purpose::FirstPass, Purpose::Bridge, Purpose::Repair, Purpose::Reference];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Purpose::FirstPass => "first pass",
+            Purpose::Bridge => "bridge",
+            Purpose::Repair => "repair",
+            Purpose::Reference => "reference",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Purpose> {
+        let text = text.trim().to_lowercase().replace(['-', '_'], " ");
+        Purpose::ALL.into_iter().find(|p| p.id() == text)
+    }
+}
+
+/// What kind of knowledge a skill is, which decides what comes first
+/// (Sinha & Kapur 2021): an attempt for a concept, a worked example for a
+/// procedure the learner is new to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Knowledge {
+    Concept,
+    Procedure,
+}
+
+impl Knowledge {
+    pub fn id(self) -> &'static str {
+        match self {
+            Knowledge::Concept => "concept",
+            Knowledge::Procedure => "procedure",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Knowledge> {
+        match text.trim().to_lowercase().as_str() {
+            "concept" | "conceptual" => Some(Knowledge::Concept),
+            "procedure" | "procedural" => Some(Knowledge::Procedure),
+            _ => None,
+        }
+    }
+}
+
+/// One item of a skill's content.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Content {
+    pub kind: ContentKind,
+    /// A web address or a vault link, as written (`[[…]]` kept).
+    pub source: String,
+    /// Pages, sections or timestamps.
+    pub range: Option<String>,
+    pub minutes: Option<u32>,
+    /// How to engage: read, watch, code along, listen.
+    pub how: Option<String>,
+    /// A prediction or attempt to write before starting.
+    pub before: Option<String>,
+    /// An explainer's purpose.
+    pub purpose: Option<Purpose>,
+}
+
+impl Content {
+    /// What names this item in the skill's marks and predictions: its
+    /// source, and its range after ` · ` when it has one, so two passages
+    /// of one source are told apart ("[[B&H.pdf]] · §5.5, pp. 218–222").
+    pub fn key(&self) -> String {
+        match self.range.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            Some(range) => format!("{} · {range}", self.source.trim()),
+            None => self.source.trim().to_owned(),
+        }
+    }
+
+    /// An item read from its keys; `None` without a source or a kind it knows.
+    fn from_pairs(pairs: &[(String, String)]) -> Option<Content> {
+        let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let source = get("source")?;
+        let kind = get("kind").and_then(|k| ContentKind::parse(&k)).or_else(|| source.ends_with(".html]]").then_some(ContentKind::Explainer))?;
+        Some(Content {
+            kind,
+            source,
+            range: get("range"),
+            minutes: get("minutes").and_then(|m| m.parse::<f64>().ok()).filter(|m| m.is_finite() && *m >= 0.).map(|m| m.round() as u32),
+            how: get("how"),
+            before: get("before"),
+            purpose: get("purpose").and_then(|p| Purpose::parse(&p)),
+        })
+    }
+
+    /// Its keys as `content:` writes them ([`content_yaml`]).
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("kind", self.kind.id().to_owned()),
+            ("source", self.source.clone()),
+            ("range", self.range.clone().unwrap_or_default()),
+            ("minutes", self.minutes.map(|m| m.to_string()).unwrap_or_default()),
+            ("how", self.how.clone().unwrap_or_default()),
+            ("before", self.before.clone().unwrap_or_default()),
+            ("purpose", self.purpose.map(|p| p.id().to_owned()).unwrap_or_default()),
+        ]
+    }
+
+    /// Whether `source` (as written anywhere: a link, a path, an address)
+    /// names this item's source.
+    pub fn is_source(&self, source: &str) -> bool {
+        same_source(&self.source, source)
+    }
+
+    /// The dashboard's words for it: "Watch Part 2 · 01:48–32:17".
+    pub fn label(&self) -> String {
+        let name = if self.source.starts_with("[[") { link_name(&self.source) } else { self.source.clone() };
+        match &self.range {
+            Some(range) => format!("{} {name} · {range}", self.kind.verb()),
+            None => format!("{} {name}", self.kind.verb()),
+        }
+    }
+}
+
+/// Two sources are the same: links compared by their target, case ignored.
+pub fn same_source(a: &str, b: &str) -> bool {
+    let norm = |s: &str| if s.trim().starts_with("[[") { link_target(s) } else { s.trim().to_owned() }.to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// A key's source and range ([`Content::key`]).
+fn key_parts(key: &str) -> (&str, Option<String>) {
+    match key.split_once(" · ") {
+        Some((source, range)) if !range.trim().is_empty() => (source, Some(range.trim().to_lowercase())),
+        Some((source, _)) => (source, None),
+        None => (key, None),
+    }
+}
+
+/// Whether two keys ([`Content::key`]) name the same content item: the
+/// same source and the same range (or neither has one).
+pub fn same_key(a: &str, b: &str) -> bool {
+    let ((sa, ra), (sb, rb)) = (key_parts(a), key_parts(b));
+    same_source(sa, sb) && ra == rb
+}
+
+/// A content list as the YAML block `content:` holds (`props::set_raw`).
+pub fn content_yaml(items: &[Content]) -> String {
+    crate::props::object_list(&items.iter().map(Content::pairs).collect::<Vec<_>>())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
     /// Vault-relative path.
@@ -139,7 +372,24 @@ pub struct Atom {
     /// `None` before the first (or in notes older than it).
     pub last_score: Option<f32>,
     /// A skill's evidence: every test question answered on it so far.
+    /// Kept in older notes; the measure (`crate::history`) doesn't use it.
     pub evidence: u32,
+    /// A skill's content, in order: `content:`, else `explainer:` as a
+    /// list of one.
+    pub content: Vec<Content>,
+    /// Concept or procedure (`knowledge`).
+    pub knowledge: Option<Knowledge>,
+    /// Skills easily confused with it, by name (`confusable`).
+    pub confusable: Vec<String>,
+    /// The same skill in other lessons, by name (`same_as`).
+    pub same_as: Vec<String>,
+    /// Content sources the learner marked done (`studied`), as written.
+    pub studied: Vec<String>,
+    /// When the learner said "I already know this" (`skipped`).
+    pub skipped: Option<DateTime<Utc>>,
+    /// The learner's predictions under `## Before`: each content source
+    /// (the `###` heading) and what they wrote.
+    pub before: Vec<(String, String)>,
 }
 
 impl Atom {
@@ -149,12 +399,6 @@ impl Atom {
         let kind = Kind::parse(props.text("type")?)?;
         let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned();
         let sections = Sections::of(body(content));
-        let state = match (props.number("stability"), props.number("difficulty")) {
-            (Some(stability), Some(difficulty)) if stability > 0. => {
-                Some(MemoryState { stability: stability as f32, difficulty: difficulty as f32, stability_fast: props.number("stability_fast").unwrap_or(stability) as f32 })
-            }
-            _ => None,
-        };
         Some(Atom {
             path: path.to_owned(),
             title,
@@ -164,17 +408,155 @@ impl Atom {
             explainer: props.text("explainer").map(link_target).filter(|e| !e.is_empty()),
             question: sections.get("question"),
             answer: sections.get("answer"),
-            description: sections.lead,
-            memory: Memory {
-                state,
-                last_review: props.time("last_review"),
-                due: props.time("due"),
-                reps: props.number("reps").unwrap_or(0.).max(0.) as u32,
-                lapses: props.number("lapses").unwrap_or(0.).max(0.) as u32,
-            },
+            description: sections.lead.clone(),
+            memory: memory_of(&props),
             last_score: props.number("last_score").map(|n| n.clamp(0., 1.) as f32),
             evidence: props.number("evidence").unwrap_or(0.).max(0.) as u32,
+            content: content_of(&props),
+            knowledge: props.text("knowledge").and_then(Knowledge::parse),
+            confusable: names(&props, "confusable"),
+            same_as: names(&props, "same_as"),
+            studied: props.list("studied"),
+            skipped: props.time("skipped"),
+            before: sections.subsections("before"),
         })
+    }
+
+    /// Whether the learner marked content item `i` done: a mark naming its
+    /// key, or (written before keys had ranges) its source alone, when no
+    /// other item of the skill has that source.
+    pub fn content_marked(&self, i: usize) -> bool {
+        self.content.get(i).is_some_and(|item| self.studied.iter().any(|s| self.names_item(s, item)))
+    }
+
+    /// What the learner wrote before studying content item `i`.
+    pub fn before_of(&self, i: usize) -> Option<&str> {
+        let item = self.content.get(i)?;
+        self.before.iter().find(|(s, _)| self.names_item(s, item)).map(|(_, t)| t.as_str())
+    }
+
+    /// The content item `key` names (a key, or a source alone when no
+    /// other item of the skill has it), as a practice's `after` does.
+    pub fn content_named(&self, key: &str) -> Option<usize> {
+        (0..self.content.len()).find(|&i| self.names_item(key, &self.content[i]))
+    }
+
+    /// Whether `key` (a mark or a prediction's heading) names `item`.
+    fn names_item(&self, key: &str, item: &Content) -> bool {
+        if same_key(key, &item.key()) {
+            return true;
+        }
+        let alone = self.content.iter().filter(|c| same_source(&c.source, &item.source)).count() == 1;
+        alone && key_parts(key).1.is_none() && same_source(key, &item.source)
+    }
+}
+
+/// The FSRS memory a note's properties hold (`stability`, `difficulty`,
+/// `stability_fast`, `last_review`, `due`, `reps`, `lapses`), as
+/// [`memory_properties`] writes them.
+pub fn memory_of(props: &Props) -> Memory {
+    let state = match (props.number("stability"), props.number("difficulty")) {
+        (Some(stability), Some(difficulty)) if stability > 0. => {
+            Some(MemoryState { stability: stability as f32, difficulty: difficulty as f32, stability_fast: props.number("stability_fast").unwrap_or(stability) as f32 })
+        }
+        _ => None,
+    };
+    Memory {
+        state,
+        last_review: props.time("last_review"),
+        due: props.time("due"),
+        reps: props.number("reps").unwrap_or(0.).max(0.) as u32,
+        lapses: props.number("lapses").unwrap_or(0.).max(0.) as u32,
+    }
+}
+
+fn names(props: &Props, key: &str) -> Vec<String> {
+    props.list(key).iter().map(|r| link_name(r)).filter(|r| !r.is_empty()).collect()
+}
+
+/// `content:`, else `explainer:` as one item.
+fn content_of(props: &Props) -> Vec<Content> {
+    let listed: Vec<Content> = props.objects("content").iter().filter_map(|pairs| Content::from_pairs(pairs)).collect();
+    if !listed.is_empty() {
+        return listed;
+    }
+    match props.text("explainer") {
+        Some(explainer) => vec![Content { kind: ContentKind::Explainer, source: explainer.to_owned(), range: None, minutes: None, how: None, before: None, purpose: None }],
+        None => Vec::new(),
+    }
+}
+
+/// `content` with a content item's `key` ([`Content::key`]) added to
+/// `studied` (once).
+pub fn mark_studied(content: &str, key: &str) -> Result<String, String> {
+    let props = Props::read(content);
+    let mut studied = props.list("studied");
+    if studied.iter().any(|s| same_key(s, key)) {
+        return Ok(content.to_owned());
+    }
+    studied.push(key.trim().to_owned());
+    crate::props::set(content, &[("studied", PropertyValue::List(studied))])
+}
+
+/// The property "I already know this" writes: when, as `skipped`.
+pub fn skip_properties(at: DateTime<Utc>) -> Vec<(&'static str, PropertyValue)> {
+    vec![("skipped", time_value(at))]
+}
+
+/// `content` with the learner's prediction for a content item (by its
+/// `key`, [`Content::key`]) under `## Before` (its `### <key>` subsection
+/// replaced or added; the section added at the body's end when there is none).
+pub fn with_before(content: &str, key: &str, text: &str) -> String {
+    let text = crate::question::contained(text);
+    let entry = format!("### {}\n\n{}\n", key.trim(), text.trim());
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let start_body = content.len() - body(content).len();
+    let mut offset = 0;
+    let (mut section, mut sub, mut sub_end, mut section_end) = (None, None, None, None);
+    let mut fences = false;
+    for line in &lines {
+        let at = offset;
+        offset += line.len();
+        if at < start_body {
+            continue;
+        }
+        if line.trim_start().starts_with("```") {
+            fences = !fences;
+        }
+        if fences {
+            continue;
+        }
+        if line.starts_with("## ") {
+            if section.is_some() && section_end.is_none() {
+                section_end = Some(at);
+            }
+            if line.strip_prefix("## ").is_some_and(|h| h.trim().eq_ignore_ascii_case("before")) {
+                section = Some(at);
+            }
+        } else if section.is_some() && section_end.is_none() && line.starts_with("### ") {
+            if sub.is_some() && sub_end.is_none() {
+                sub_end = Some(at);
+            }
+            if same_key(line[4..].trim(), key) {
+                sub = Some(at);
+            }
+        }
+    }
+    let section_end = section_end.unwrap_or(content.len());
+    match (section, sub) {
+        (Some(_), Some(sub)) => {
+            let end = sub_end.unwrap_or(section_end).min(section_end);
+            let tail = &content[end..];
+            let gap = if tail.is_empty() { "" } else { "\n" };
+            format!("{}{entry}{gap}{tail}", &content[..sub])
+        }
+        (Some(_), None) => {
+            let head = content[..section_end].trim_end_matches('\n');
+            let tail = &content[section_end..];
+            let gap = if tail.is_empty() { "" } else { "\n" };
+            format!("{head}\n\n{entry}{gap}{tail}")
+        }
+        _ => format!("{}\n\n## Before\n\n{entry}", content.trim_end_matches('\n')),
     }
 }
 
@@ -284,6 +666,24 @@ impl Sections {
     fn get(&self, heading: &str) -> String {
         self.sections.iter().find(|(h, _)| h == heading).map(|(_, t)| t.clone()).unwrap_or_default()
     }
+
+    /// A section's `###` subsections: each heading (as written) and text.
+    fn subsections(&self, heading: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut fence = false;
+        for line in self.get(heading).lines() {
+            if line.trim_start().starts_with("```") {
+                fence = !fence;
+            }
+            if !fence && let Some(title) = line.strip_prefix("### ") {
+                out.push((title.trim().to_owned(), String::new()));
+            } else if let Some((_, text)) = out.last_mut() {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+        out.into_iter().map(|(h, t)| (h, t.trim().to_owned())).collect()
+    }
 }
 
 #[cfg(test)]
@@ -323,6 +723,56 @@ mod tests {
         // Written in place: no keys added (which would be quoted).
         assert!(!written.contains("\"stability\""), "{written}");
         assert_eq!(written.matches("stability:").count(), 1, "{written}");
+    }
+
+    #[test]
+    fn content_studied_and_predictions() {
+        let note = new_note(Kind::Skill, "Trace shapes", "Makemore", &[], None).replace(
+            "reps: 0\n",
+            "reps: 0\ncontent:\n  - kind: video\n    source: \"https://youtu.be/TCH\"\n    range: \"01:48–32:17\"\n    minutes: 31\n    how: code along\n    before: \"Predict the shape of C[X].\"\n  - kind: explainer\n    source: \"[[Trace shapes.html]]\"\n    purpose: bridge\nknowledge: procedure\nconfusable: [\"[[Broadcasting]]\"]\nsame_as: [\"[[Other/Shapes]]\"]\n",
+        );
+        let atom = Atom::parse("Learning/M/Trace shapes.md", &note).unwrap();
+        assert_eq!(atom.content.len(), 2);
+        assert_eq!((atom.content[0].kind, atom.content[0].minutes, atom.content[0].before.as_deref()), (ContentKind::Video, Some(31), Some("Predict the shape of C[X].")));
+        assert_eq!((atom.content[1].kind, atom.content[1].purpose), (ContentKind::Explainer, Some(Purpose::Bridge)));
+        assert_eq!(atom.content[0].label(), "Watch https://youtu.be/TCH · 01:48–32:17");
+        assert_eq!((atom.knowledge, atom.confusable.clone(), atom.same_as.clone()), (Some(Knowledge::Procedure), vec!["Broadcasting".to_owned()], vec!["Shapes".to_owned()]));
+        // Marked done by its key (source and range), once; the prediction
+        // kept under Before, replaced when rewritten.
+        assert_eq!((atom.content[0].key().as_str(), atom.content[1].key().as_str()), ("https://youtu.be/TCH · 01:48–32:17", "[[Trace shapes.html]]"));
+        let key = atom.content[0].key();
+        let done = mark_studied(&mark_studied(&note, &key).unwrap(), &key).unwrap();
+        let atom = Atom::parse("Learning/M/Trace shapes.md", &done).unwrap();
+        assert!(atom.content_marked(0) && atom.studied.len() == 1 && !atom.content_marked(1));
+        let predicted = with_before(&done, &key, "(32, 3, 2)");
+        let predicted = with_before(&predicted, "[[Trace shapes.html]]", "Rows by index");
+        let predicted = with_before(&predicted, &key, "(32, 3, 2), I think");
+        let atom = Atom::parse("Learning/M/Trace shapes.md", &predicted).unwrap();
+        assert_eq!(atom.before_of(0), Some("(32, 3, 2), I think"));
+        assert_eq!(atom.before_of(1), Some("Rows by index"));
+        // A mark of the source alone (written before keys had ranges) still counts for its only item.
+        let older = Atom::parse("a.md", &mark_studied(&note, "https://youtu.be/TCH").unwrap()).unwrap();
+        assert!(older.content_marked(0));
+        // Two passages of one book are marked separately; a mark of the book alone names neither.
+        let book = note.replace("source: \"https://youtu.be/TCH\"\n    range: \"01:48–32:17\"", "source: \"[[B&H.pdf]]\"\n    range: \"§5.5, pp. 218–222\"").replace("source: \"[[Trace shapes.html]]\"\n    purpose: bridge", "source: \"[[B&H.pdf]]\"\n    range: \"§5.6\"");
+        let two = Atom::parse("a.md", &book).unwrap();
+        let first = Atom::parse("a.md", &mark_studied(&book, &two.content[0].key()).unwrap()).unwrap();
+        assert!(first.content_marked(0) && !first.content_marked(1));
+        let bare = Atom::parse("a.md", &mark_studied(&book, "[[B&H.pdf]]").unwrap()).unwrap();
+        assert!(!bare.content_marked(0) && !bare.content_marked(1));
+        assert_eq!(atom.description, "What this objective asks you to be able to do.");
+        assert_eq!(predicted.matches("## Before").count(), 1);
+        // Written back as a list; an `explainer:` alone is a list of one.
+        let yaml = content_yaml(&atom.content);
+        let rewritten = crate::props::set_raw(&note, "content", &yaml).unwrap();
+        assert_eq!(Atom::parse("a.md", &rewritten).unwrap().content, atom.content);
+        let old = new_note(Kind::Skill, "Limits", "Calculus", &[], None).replace("reps: 0\n", "reps: 0\nexplainer: \"[[Limits.html]]\"\n");
+        let old = Atom::parse("a.md", &old).unwrap();
+        assert_eq!((old.content.len(), old.content[0].kind, old.explainer.as_deref()), (1, ContentKind::Explainer, Some("Limits.html")));
+        // Skipped.
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-02T10:00:00Z").unwrap().with_timezone(&Utc);
+        let skipped = props::set(&note, &skip_properties(at)).unwrap();
+        assert_eq!(Atom::parse("a.md", &skipped).unwrap().skipped, Some(at));
     }
 
     #[test]

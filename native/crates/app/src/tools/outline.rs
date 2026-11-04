@@ -32,24 +32,9 @@ use serde_json::Value;
 use std::collections::HashSet;
 use ui::StyledExt as _;
 
-actions!(outline, [OutlineUp, OutlineDown, OutlineHome, OutlineEnd, OutlineLeft, OutlineRight, OutlineEnter, OutlineSpace, OutlineSearch]);
+actions!(outline, [OutlineUp, OutlineDown, OutlineHome, OutlineEnd, OutlineLeft, OutlineRight, OutlineEnter, OutlineSpace, OutlineSearch, OutlineParent]);
 
 const CONTEXT: &str = "OutlineTree";
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("up", OutlineUp, c),
-        KeyBinding::new("down", OutlineDown, c),
-        KeyBinding::new("home", OutlineHome, c),
-        KeyBinding::new("end", OutlineEnd, c),
-        KeyBinding::new("left", OutlineLeft, c),
-        KeyBinding::new("right", OutlineRight, c),
-        KeyBinding::new("enter", OutlineEnter, c),
-        KeyBinding::new("space", OutlineSpace, c),
-        KeyBinding::new("/", OutlineSearch, c),
-    ]);
-}
 
 /// The note view the outline follows.
 struct Source {
@@ -506,7 +491,7 @@ impl OutlinePane {
                         let next = if *hovered { Some(index) } else if this.hovered == Some(index) { None } else { this.hovered };
                         if next != this.hovered {
                             this.hovered = next;
-                            cx.notify();
+                            cx.notify_visual();
                         }
                     }))
                     .child(
@@ -635,7 +620,7 @@ impl OutlinePane {
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !hovered && this.depth_hover.take().is_some() {
-                    cx.notify();
+                    cx.notify_visual();
                 }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -725,6 +710,13 @@ impl Render for OutlinePane {
                 if this.outline.has_children(index, filter.as_ref()) && this.expanded(index) {
                     this.toggle(index, cx);
                 } else if let Some(parent) = this.outline.headings[index].parent {
+                    this.move_focus(|this, _| this.rows.iter().position(|(i, _)| *i == parent), cx);
+                }
+            }))
+            // Vim's `-` (netrw, Zed's outline panel): the parent heading.
+            .on_action(cx.listener(|this, _: &OutlineParent, _, cx| {
+                let Some(index) = this.focused_row else { return };
+                if let Some(parent) = this.outline.headings[index].parent {
                     this.move_focus(|this, _| this.rows.iter().position(|(i, _)| *i == parent), cx);
                 }
             }))

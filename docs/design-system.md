@@ -138,9 +138,10 @@ Every component has its variants, its sizes, and the states rest, hover, pressed
 - **Overlays:**
   - `Tooltip` and `Tip`, with a shortcut and detail.
   - `Menu` and `DropdownMenu` (the patched `PopupMenu`), and `Popover` (any `Button` triggers it).
-  - `Panel` (its content clipped to its corners) and `floating_surface`, holding `MenuRow`s. A row has an icon or prefix, detail, a hint, the active row, a check, danger, fuzzy `matches`, and `on_press` to keep a field's focus.
+  - `Panel` (its content clipped to its corners) and `floating_surface`, holding `MenuRow`s. Both take the pointer (`occlude`), so clicks, hovers and the scroll wheel over a popup never reach what it covers. Since October 30, 2026 `floating_surface` does this itself (16 of its 24 callers had been adding `.occlude()` by hand, and hand-styled popups that didn't let the wheel scroll the code under the Code applet's suggestions). Every popover, menu, bar and card drawn over content is built on one of them. A row has an icon or prefix, detail, a hint, the active row, a check, danger, fuzzy `matches`, and `on_press` to keep a field's focus.
   - `popover_at` and `measure`. `popover_at` takes a key naming the popup; a press outside that closes it is recorded under the key (`ui::press`).
   - **Triggers toggle** (October 27, 2026): a trigger clicked again closes what it opened, with no flash back open. A popup closed by a press outside it records the press (`ui::press::closed_by_press`, done by `popover_at`), and its trigger, handed the same press, leaves it closed (`ui::press::reopens_click(key, event)` at the top of the trigger's handler). Keys name one popup (with the row for per-row popups), so a press on another trigger closes one popup and opens the other. `Popover` and `DropdownMenu` triggers toggle by themselves; a popup with a backdrop covers its trigger. Right-click menus open where the pointer is, so a right-click elsewhere reopens them there.
+  - **A button held narrow ends its label with an ellipsis** (November 2, 2026; Macklin, of the unit popup's next-step button: "overflowing"). Given `max_w`, `ui::Button` keeps its label inside its edge (the label is `min_w_0().truncate()`); give such a button a tooltip with the whole label. The gallery's Button page shows one under Content ("Held narrow"), and the design check measures it.
   - **No tooltip on an open trigger** (October 28, 2026): while a trigger's menu, dropdown or popover is open, that trigger shows no tooltip; other elements still do. `ui::Button::open(true)` marks it (shown as selected, tooltip dropped); `Popover` and `DropdownMenu` set it on their trigger. An owner that opens its own popup (`popover_at`, a `PopupMenu` it builds) passes `.open(..)` itself, or leaves the tooltip off a plain element while its popup is open.
   - **Hover on popovers** (October 28, 2026): a `Panel::popover` blocks the pointer from everything under it, its own wrapper included, so `on_hover` on an element that wraps the panel never fires. Put it on the panel itself or on a clear layer drawn over it (the workspace switcher, `ribbon/switcher.rs`). Press-outside handlers (`on_mouse_down_out`) test bounds and work on a wrapper. `NOTOLIBRA_PANES_TEST=workspaces` moves from the button into the list and checks it stays open.
 
@@ -157,7 +158,8 @@ Every component has its variants, its sizes, and the states rest, hover, pressed
   - `Toast`, `CommandInput` and `key_hints`.
   - `open_lightbox` with `LightboxItem`s: pictures large on the dark media stage, ←/→ between several.
   - `DragGhost`, what follows the pointer in a drag (an icon and a label).
-- **Display:** `Banner`, a strip attached to the top of the surface below it (a composer's approvals, questions, queue and notices; T3 Code's `ComposerBanner`): tones, an icon column, content, actions, a collapsible body, a × , `row`s built from `banner_row`, `banner_icon`, `banner_content` and `banner_actions`, `stacked` under another; `Badge`; `Chip` (sizes, tones, own colours, removable, clickable); `Kbd`; `Card`; `Callout`; `IconTile` (`edged` for the palette's kind tiles); `Progress` and `ProgressRing`; `Spinner`; `EmptyState`; `SectionHeader`; `separator`.
+- **Progress:** `StepMark` (November 2, 2026), where one step of a sequence stands as a 16 px mark: `Step::ToDo` (an empty ring), `Now` (a ring and dot in the accent), `Partly` (half filled, warning), `Done` (a filled success circle with a check) and `Credited` (a success ring with a check, for a placement). Learn's course page and unit popup; the gallery's Progress page.
+- **Display:** `Banner`, a strip attached to the top of the surface below it (a composer's approvals, questions, queue and notices; T3 Code's `ComposerBanner`): tones, an icon column, content, actions, a collapsible body, a × , `row`s built from `banner_row`, `banner_icon`, `banner_content` and `banner_actions`, `stacked` under another; `Badge`; `Chip` (sizes, tones, own colours, removable, clickable); `Kbd`; `Card`; `Callout`; `IconTile` (`edged` for the palette's kind tiles); `Progress` and `ProgressRing`; `RangeMeter` (a value with its likely range as a thin bar against labelled marks, such as Learn's pass and mastery bars; November 2, 2026, on the gallery's Progress page); `Spinner`; `EmptyState`; `SectionHeader`; `separator`.
 
 ### Kind colours
 
@@ -180,6 +182,16 @@ A **Design system** applet (launcher → System; pane kind `design-system`).
 - **Previews:** a theme menu previews every theme across the app without saving it. A density row shows every size side by side.
 - **Code location:** the stories live in `ui::gallery`, so a new component and its story land together. The app's pane only hosts them.
 
+## Hover and cursor performance (October 30, 2026)
+
+A hover must redraw only the view whose look changes. gpui (GPUI Fast) draws unchanged views again from the last frame; anything that says "this changed" to more than one view makes every frame after a hover rebuild them (native/README.md → Interface hover latency).
+- **Hover state in app code:** a handler that only changes how its view looks (a hovered row, a shown close button, a hover fade) calls `cx.notify_visual()`, never `cx.notify()`, which tells every view that read the entity its data changed. The design-debt rule counts `cx.notify()` in `on_hover` handlers.
+- **Never `window.refresh()`** for a change one view shows: it builds every view in the window from scratch. The rule counts it; the existing uses only go down.
+- **Don't read the pointer while drawing.** `window.mouse_position()` in `render`, `prepaint` or `paint` makes the view depend on the pointer, built again after every mouse move. A cursor that depends on what's under the pointer is registered with `window.set_cursor_style_with(hitbox, |pointer, cx| …)`, worked out as the pointer moves.
+- **Cursors:** what can be clicked shows the pointing hand (`ui::Button` does, as do the ribbon's buttons); text, the I-beam. Over a native surface (a web page) the surface's own cursor shows (`WindowComposition::cursor_cell`).
+- **Deferred draws** in a big view keep it from being drawn from the last frame around a changed child: add one only while it shows something.
+- **Partial redraws keep their surfaces.** A view drawn from the last frame around a changed child keeps each piece on its composition surface (a floating pane's, translucency's `main`; vendor patch 19). Once the workspace could be redrawn that way, hovering under a translucent floating pane blanked the panes (October 31, 2026). Check it with `NOTOLIBRA_PANES_TEST=minimize`. A screenshot can't show this, because window captures leave out the blur.
+
 ## Verification
 
 - **Unit tests** in `ui`: token maths (derived colours, sizes), style resolution order (component, then state, then caller override).
@@ -193,7 +205,13 @@ A **Design system** applet (launcher → System; pane kind `design-system`).
     - A tooltip appears on hover.
     - A popover and a dialog close on Escape, and the dialog keeps focus inside.
 - **Corner guard.** Hidden runs turn on gpui-fast's corner guard (Corners and shadows, above). `Driver::summary` and the launcher check fail on any fault it found.
-- **Design-debt ratchet.** An app unit test counts what the audit counts (`struct Pal`, `UI_FONT` copies, literal colours, raw `gpui_kit::component` imports outside `ui`) against a checked-in budget. The budget can only go down, so new code can't add debt and each migration lowers it.
+- **Floating guard** (October 31, 2026). Hidden runs also turn on gpui-fast's floating guard. Any surface drawn over the window that skips the floating material is a `floating: FAIL`; it then gets neither the floating panes' opacity nor their blur.
+  - Build such surfaces with `ui::Panel`, `ui::popover_at`, `ui::floating` or `ui::Dialog`.
+  - A dialog-like panel of its own reports `ui::modal_frame`.
+  - A drag ghost or a drop target marks itself `ui::declared_floating`.
+  - `NOTOLIBRA_FLOATING_TEST=1` opens every dropdown and picker in Settings at translucent floats and fails on any fault.
+- **Where floating surfaces draw.** Dialogs draw on the overlay, blurred beneath it. Translucent menus, dropdowns, popovers and tooltips draw above it on `popups`, each blurred beneath, so one over a dialog blurs the dialog too (native/README.md → Translucency and blur).
+- **Design-debt ratchet.** An app unit test (`cargo test -p notolibra-native design_debt`) counts what the audit counts (`struct Pal`, `UI_FONT` copies, literal colours, raw `gpui_kit::component` imports outside `ui`, hand-added shadows, which mean a hand-styled floating surface that may let input through, and `vertical_scrollbar` on the scrolling element itself, whose track then scrolls away with the content) against a checked-in budget. The budget can only go down, so new code can't add debt and each migration lowers it.
 
 ## Order
 

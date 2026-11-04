@@ -2,8 +2,9 @@
 //! see recently closed tabs somehow … when i accidentally close a tab"):
 //! each closed tab's descriptor (its file or address and its saved state:
 //! page, zoom, scroll), title, group and place, newest last, for this
-//! session. ⌥⌘T reopens the last one (⇧⌘T, the browsers' and Obsidian's,
-//! inserts a template here); the ⋯ menu's Recently closed and List tabs
+//! session. ⇧⌘T reopens the last one, as browsers and Obsidian do (it was
+//! ⌥⌘T until November 3, 2026, when Insert template moved to ⌥⇧⌘T; docs/keymaps.md);
+//! the ⋯ menu's Recently closed and List tabs
 //! show the rest. A tab reopens where it was, else in the active group, and
 //! kept rather than as a preview.
 

@@ -27,9 +27,11 @@ mod annotate;
 pub(crate) mod agent_control;
 mod covers;
 mod downloads;
+mod vim;
 
 pub use annotate::{MarkOrigin, MarkTarget, MarkedArea, mark_source};
 pub use covers::save_to_vault;
+pub use vim::{PageMode, hint_labels, passes_through, sites_changed, split_sites};
 
 /// How long a new page may go without reporting content before it shows.
 const REVEAL_AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
@@ -42,6 +44,10 @@ pub enum BrowserPaneEvent {
     /// surface, so the workspace's own press handler never sees it; the
     /// pane's group becomes active from this.
     Pressed,
+    /// The pointer came onto the page (no button held). GPUI's hit test
+    /// stops at the page, so the group's own hover never sees it; Vim mode's
+    /// focus follows mouse uses this.
+    PointerEntered,
     /// A page to open in a new tab beside this one (`window.open`,
     /// `target=_blank`, ⌘-click, Open Link in New Tab).
     OpenTab(OpenedTab),
@@ -59,6 +65,9 @@ pub enum BrowserPaneEvent {
     Explainer(String),
     /// An area marked for the chat (`annotate`).
     MarkedArea(MarkedArea),
+    /// Vim mode: what keys do in the page changed (normal, insert,
+    /// passthrough, hints), for the pane header's badge (`vim`).
+    VimMode,
 }
 
 impl EventEmitter<BrowserPaneEvent> for BrowserPane {}
@@ -76,6 +85,14 @@ pub struct BrowserPane {
     sink: SharedSink,
     /// GPUI focus for the page itself: keyboard input goes to Chromium while focused.
     pub(crate) page_focus: FocusHandle,
+    /// Keys whose press went to the page, so their release goes too (and
+    /// only theirs).
+    pressed_keys: std::rc::Rc<std::cell::RefCell<std::collections::HashSet<String>>>,
+    /// Whether the pointer was over the page at its last move
+    /// ([`BrowserPaneEvent::PointerEntered`]).
+    pointer_over: bool,
+    /// Find in page (⌘F): its field while the bar is open.
+    find: Option<Entity<::ui::TextInput>>,
     /// Whether the engine was last told the page has focus.
     page_focused: bool,
     /// The page geometry last applied: element bounds and visible clip.
@@ -146,6 +163,8 @@ pub struct BrowserPane {
     /// What covers the page (`covers`): a PDF it opened, shown in the PDF
     /// view, or the crashed page. While covered, the page surface is hidden.
     web_pdf: Option<covers::WebPdfView>,
+    /// The PDF view waits for an area to be marked (Mark an area over a PDF).
+    pdf_marking: bool,
     covered: bool,
     /// The crashed page's Reload was pressed; it stays until the page paints.
     crash_reloading: bool,
@@ -158,6 +177,8 @@ pub struct BrowserPane {
     downloads_revision: u64,
     /// Save page (`save_page`): saving, or the note the address became.
     pub(crate) save_state: crate::save_page::SaveState,
+    /// Vim mode in the page (`vim`): passthrough, hints, a field Esc left.
+    vim: vim::VimPage,
 }
 
 /// A menu the page asked for, open over it.
@@ -232,10 +253,10 @@ impl BrowserPane {
         })
         .detach();
 
-        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
         let page = Arc::new(Mutex::new(PageState::default()));
         let dark_panel = cx.new(|_| crate::dark_mode_popover::DarkModePanel::new(page.clone()));
-        Self {
+        let pane = Self {
             focus_handle: cx.focus_handle(),
             address,
             page,
@@ -245,6 +266,7 @@ impl BrowserPane {
             translucent: false,
             sink: Default::default(),
             page_focus: cx.focus_handle(),
+            find: None,
             page_focused: false,
             last_geometry: None,
             created: None,
@@ -275,16 +297,23 @@ impl BrowserPane {
             toolbar_height: Default::default(),
             more_bounds: Default::default(),
             web_pdf: None,
+            pdf_marking: false,
             covered: false,
             crash_reloading: false,
             crash_reload_bounds: Default::default(),
             downloads_panel: cx.new(|_| downloads::DownloadsPanel::new()),
             downloads_open: false,
             downloads_revision: browser_engine::downloads_revision(),
-        }
+            vim: Default::default(),
+            pointer_over: false,
+            pressed_keys: Default::default(),
+        };
+        pane.register_vim(cx);
+        pane
     }
 
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reclaim_key_view(window);
         self.settle_scrollbar_column(cx);
         // The star follows the store (a bookmark added elsewhere).
         self.refresh_bookmarked(cx);
@@ -335,6 +364,7 @@ impl BrowserPane {
                 cx.emit(BrowserPaneEvent::TitleChanged);
             }
         }
+        self.vim_poll(cx);
         self.sync_reveal();
         self.sync_cover(window, cx);
         self.show_next_dialog(window, cx);
@@ -566,6 +596,96 @@ impl BrowserPane {
     }
 
     /// Tells the engine whether the page has keyboard focus, when that changes.
+    /// Keys must reach GPUI's view, which hands the page its keys
+    /// (`forward_key`): Chromium's own view, inside this page's surface, can
+    /// make itself the window's first responder (its `MakeFirstResponder`
+    /// goes through the view bridge), after which every key went straight
+    /// to the page, past the app and Vim mode, with the badge still saying
+    /// NORMAL (Macklin, November 3, 2026). Give the window back to GPUI's
+    /// view when that happens.
+    fn reclaim_key_view(&self, window: &Window) {
+        #[cfg(target_os = "macos")]
+        {
+            use objc2::{msg_send, runtime::AnyObject};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let Some(surface_view) = self.surface.as_ref().map(|s| s.surface_view as *mut AnyObject) else { return };
+            let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else { return };
+            let gpui_view = appkit.ns_view.as_ptr() as *mut AnyObject;
+            // SAFETY: AppKit calls on the main thread; the views live while
+            // the window and this page's surface do.
+            unsafe {
+                let ns_window: *mut AnyObject = msg_send![gpui_view, window];
+                if ns_window.is_null() {
+                    return;
+                }
+                let first: *mut AnyObject = msg_send![ns_window, firstResponder];
+                if first.is_null() || first == gpui_view {
+                    return;
+                }
+                let is_view: bool = msg_send![first, isKindOfClass: objc2::class!(NSView)];
+                if !is_view {
+                    return;
+                }
+                let inside: bool = msg_send![first, isDescendantOf: surface_view];
+                if inside {
+                    log::info!("page: took back the window's first responder from the page's view");
+                    let _: bool = msg_send![ns_window, makeFirstResponder: gpui_view];
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+    }
+
+    /// For checks: makes a view inside the page's surface that accepts it the
+    /// window's first responder, as Chromium's view does by itself; and
+    /// whether GPUI's view has it.
+    pub fn steal_first_responder_for_test(&self, window: &Window) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let surface_view = self.surface.as_ref()?.surface_view as *mut AnyObject;
+            let RawWindowHandle::AppKit(appkit) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
+            let ns_window: *mut AnyObject = msg_send![appkit.ns_view.as_ptr() as *mut AnyObject, window];
+            let mut stack = vec![surface_view];
+            while let Some(view) = stack.pop() {
+                let accepts: bool = msg_send![view, acceptsFirstResponder];
+                if accepts {
+                    let made: bool = msg_send![ns_window, makeFirstResponder: view];
+                    return Some(made);
+                }
+                let subviews: *mut AnyObject = msg_send![view, subviews];
+                let count: usize = msg_send![subviews, count];
+                for i in 0..count {
+                    let child: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                    stack.push(child);
+                }
+            }
+            Some(false)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    /// For checks: whether GPUI's view is the window's first responder.
+    pub fn gpui_has_first_responder_for_test(window: &Window) -> bool {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let Ok(handle) = HasWindowHandle::window_handle(window) else { return false };
+            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else { return false };
+            let view = appkit.ns_view.as_ptr() as *mut AnyObject;
+            let ns_window: *mut AnyObject = msg_send![view, window];
+            let first: *mut AnyObject = msg_send![ns_window, firstResponder];
+            first == view
+        }
+        #[cfg(not(target_os = "macos"))]
+        true
+    }
+
     fn sync_focus(&mut self, focused: bool) {
         if focused == self.page_focused {
             return;
@@ -734,6 +854,14 @@ fn create_native_page(
     // The pane divider's grab area straddles the pane's left edge: there
     // the pointer stays with GPUI, though the page draws beneath it.
     composition.set_input_insets(surface.id(), [f32::from(DIVIDER_CLEARANCE), 0., 0., 0.])?;
+    // The cursor over the page is the page's: GPUI's hit test stops at the
+    // native surface, so no GPUI element behind it can set it.
+    let cursor = composition.cursor_cell(surface.id())?;
+    {
+        let mut state = page.lock().unwrap();
+        *cursor.lock().unwrap() = state.cursor;
+        state.cursor_cell = Some(cursor);
+    }
     // Pointer input over the page goes to Chromium; GPUI capture still runs first.
     composition.on_input(surface.id(), move |input| {
         forward_pointer(input, &page, &sink);
@@ -976,6 +1104,10 @@ impl Focusable for BrowserPane {
 
 impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Hints are the page's: they go when focus leaves it. (gpui's on_blur
+        // never fires for the page's handle, which isn't in the element tree;
+        // a focus change redraws the window, so this runs then.)
+        self.drop_unfocused_hints(window);
         let (url, loading, can_back, can_forward, blocked, dark_status) = {
             let state = self.page.lock().unwrap();
             (
@@ -1041,13 +1173,42 @@ impl Render for BrowserPane {
                     .content(move |_, _, _| panel.clone())
             })
         };
-        v_flex()
-            .track_focus(&self.focus_handle)
-            .key_context("BrowserPane")
+        // Vim mode: a page field or passthrough takes typed keys (`vim`).
+        // `PageField` in both modes while a field in the page has focus
+        // (Chromium's text input state), so ⌘← ⌘→ stay the field's then.
+        let field = self.page.lock().unwrap().editable;
+        let root = v_flex().track_focus(&self.focus_handle).key_context(match (crate::vim_mode::enabled(cx) && self.vim_takes_text(), field) {
+            (true, _) => "BrowserPane VimText PageField",
+            (false, true) => "BrowserPane PageField",
+            (false, false) => "BrowserPane",
+        });
+        self.vim_listeners(root, cx)
             .on_action(cx.listener(|this, _: &crate::browsing::BookmarkPage, window, cx| this.star(window, cx)))
             .on_action(cx.listener(|this, _: &PageTab, window, cx| this.page_tab(false, window, cx)))
             .on_action(cx.listener(|this, _: &PageBacktab, window, cx| this.page_tab(true, window, cx)))
             .on_action(cx.listener(|this, _: &SavePage, _, cx| this.save_page(cx)))
+            .on_action(cx.listener(|this, _: &FocusAddressBar, window, cx| this.focus_address_bar(window, cx)))
+            .on_action(cx.listener(|this, _: &Back, _, _| this.history(-1)))
+            .on_action(cx.listener(|this, _: &Forward, _, _| this.history(1)))
+            .on_action(cx.listener(|this, _: &Reload, _, _| this.reload_page()))
+            .on_action(cx.listener(|this, _: &HardReload, _, _| {
+                if let Some(page) = this.page() {
+                    page.hard_reload();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &StopLoading, _, _| {
+                if let Some(page) = this.page() {
+                    page.stop();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MarkArea, window, cx| this.toggle_annotation(window, cx)))
+            .on_action(cx.listener(|this, _: &CapturePageToChat, _, cx| this.capture_page_to_chat(cx)))
+            .on_action(cx.listener(|this, _: &FindInPage, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &FindNextInPage, _, cx| this.find_again(true, cx)))
+            .on_action(cx.listener(|this, _: &FindPreviousInPage, _, cx| this.find_again(false, cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, _| this.zoom_page(Some(true))))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, _| this.zoom_page(Some(false))))
+            .on_action(cx.listener(|this, _: &ResetZoom, _, _| this.zoom_page(None)))
             .size_full()
             .when(chrome > 0., |pane| pane.child(
                 div().flex_none().overflow_hidden().when(chrome < 1., |clip| clip.h(px(toolbar_height.get() - hidden))).child(
@@ -1066,15 +1227,18 @@ impl Render for BrowserPane {
                         // the Electron app has no browser pane to measure.
                         ::ui::Button::new("back").icon("chevron-left").quiet().small()
                             .disabled(!can_back)
+                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Back"), "browser::Back", cx))
                             .on_click(cx.listener(Self::go_back)),
                     )
                     .child(
                         ::ui::Button::new("forward").icon("chevron-right").quiet().small()
                             .disabled(!can_forward)
+                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Forward"), "browser::Forward", cx))
                             .on_click(cx.listener(Self::go_forward)),
                     )
                     .child(
                         ::ui::Button::new("reload").icon(if loading { "loader" } else { "redo" }).quiet().small()
+                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Reload"), "browser::Reload", cx))
                             .on_click(cx.listener(Self::reload)),
                     )
                     .child(
@@ -1091,9 +1255,10 @@ impl Render for BrowserPane {
                                 }
                             }))
                             .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
-                                if this.dismiss_suggestions(window, cx) {
-                                    cx.stop_propagation();
+                                if !this.dismiss_suggestions(window, cx) {
+                                    this.leave_address_bar(window, cx);
                                 }
+                                cx.stop_propagation();
                             }))
                             .child(::ui::TextField::new(&self.address).small().leading(::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" }).size(::ui::IconSize::Xs)))
                             .child(canvas(move |bounds, _, _| field_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
@@ -1116,7 +1281,7 @@ impl Render for BrowserPane {
                             .leading(::ui::Icon::new(icon).when(saved, |icon| icon.color(accent)))
                             .quiet()
                             .small()
-                            .tooltip_with(::ui::Tip::new(tip).shortcut("⇧⌘S"))
+                            .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "browser::SavePage", cx))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_page(cx)))
                     })
                     .child({
@@ -1134,7 +1299,7 @@ impl Render for BrowserPane {
                                     .leading(if starred { ::ui::Icon::filled("star").color(accent) } else { ::ui::Icon::new("star") })
                                     .quiet()
                                     .small()
-                                    .tooltip_with(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }).shortcut("⌘D")),
+                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }), "browser::Bookmark", cx)),
                             )
                             .content(move |_, _, _| editor.clone())
                     })
@@ -1219,6 +1384,7 @@ impl Render for BrowserPane {
             )))
             // Which chat may act in the tab, if any (`agent_control`).
             .children(agent_control::strip(None, false, cx))
+            .children(self.render_find(cx))
             .child(match self.render_cover(cx) {
                 // A PDF the page opened, or the crashed page, over the page.
                 Some(cover) => h_flex().flex_1().size_full().child(div().flex_1().h_full().child(cover)),
@@ -1229,6 +1395,7 @@ impl Render for BrowserPane {
                     .children(scrollbar),
             })
             .children(self.render_suggestions(cx))
+            .children(self.render_hints(cx))
             .when_some(self.page_menu.as_ref(), |pane, menu| {
                 // Over the page, as gpui's other menus are.
                 pane.child(
@@ -1480,6 +1647,14 @@ impl BrowserPane {
     pub fn page_shown(&self) -> bool {
         self.revealed && self.last_geometry.is_some()
     }
+
+    /// Whether the page takes real pointer and key input: it exists and has
+    /// a size (it was shown, or started behind at its pane's size). The
+    /// engine never hides the app's pages, so off-screen ones take it too.
+    pub fn takes_real_input(&self) -> bool {
+        let (width, height) = self.sink.lock().unwrap().view_size;
+        self.page().is_some() && width > 0 && height > 0
+    }
 }
 
 /// Lays out the native page under GPUI's layout and keeps input for it.
@@ -1635,23 +1810,49 @@ impl Element for PageElement {
             if phase == DispatchPhase::Capture && bounds.contains(&event.position) && !crate::workspace::pane_layers::covers(this, event.position) {
                 window.focus(&focus_on_click, cx);
                 let _ = pressed.update(cx, |pane, cx| {
+                    pane.vim_pressed(cx);
                     pane.page_pressed(event.position, cx);
                     cx.emit(BrowserPaneEvent::Pressed)
                 });
             }
         });
+        // The pointer coming onto the page (capture runs before the page
+        // takes the move): only a change is told, nothing redraws.
+        let entered = self.pane.downgrade();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            let over = bounds.contains(&event.position) && !crate::workspace::pane_layers::covers(this, event.position);
+            let _ = entered.update(cx, |pane, cx| {
+                if pane.pointer_over != over {
+                    pane.pointer_over = over;
+                    if over && event.pressed_button.is_none() {
+                        cx.emit(BrowserPaneEvent::PointerEntered);
+                    }
+                }
+            });
+        });
         // Keys go to Chromium while the page has focus. Registered every frame:
         // focusing the page by clicking doesn't repaint it.
+        //
+        // A release goes only after its press went: a key the app took (Vim
+        // mode's Space leader, `f` hints, `j` scrolling) never reaches the
+        // page, whose own release handlers would act on it (YouTube pauses
+        // on Space's release; Macklin, November 3, 2026).
         let (pane, focus) = (self.pane.clone(), page_focus.clone());
+        let pressed_keys = self.pane.read(cx).pressed_keys.clone();
         window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && focus.is_focused(window) {
+                pressed_keys.borrow_mut().insert(event.keystroke.key.clone());
                 pane.read(cx)
                     .forward_key(KeyPhase::Down, Some(&event.keystroke));
             }
         });
         let (pane, focus) = (self.pane.clone(), page_focus.clone());
+        let pressed_keys = self.pane.read(cx).pressed_keys.clone();
         window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble && focus.is_focused(window) {
+            if phase == DispatchPhase::Bubble && focus.is_focused(window) && pressed_keys.borrow_mut().remove(&event.keystroke.key) {
                 pane.read(cx)
                     .forward_key(KeyPhase::Up, Some(&event.keystroke));
             }
@@ -1672,18 +1873,128 @@ pub enum KeyPhase {
     Modifiers,
 }
 
-actions!(browser_pane, [PageTab, PageBacktab, SavePage]);
+actions!(browser_pane, [PageTab, PageBacktab, SavePage, FocusAddressBar, Back, Forward, Reload, HardReload, StopLoading, MarkArea, CapturePageToChat, FindInPage, FindNextInPage, FindPreviousInPage, ZoomIn, ZoomOut, ResetZoom]);
 
-/// Tab and Shift-Tab, bound here so a focused page gets them (its next
-/// field) before the window's own Tab (the next control) does: bindings
-/// run before the page's key listener (October 21, 2026).
-pub fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("tab", PageTab, Some("BrowserPane")),
-        KeyBinding::new("shift-tab", PageBacktab, Some("BrowserPane")),
-        // Save page (`save_page`).
-        KeyBinding::new("cmd-shift-s", SavePage, Some("BrowserPane")),
-    ]);
+/// Chrome's zoom levels, which ⌘+ and ⌘− step through.
+const ZOOM_LEVELS: [f64; 16] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5, 3., 4.];
+
+/// The level after `current` (`up`) or before it, from a factor a pinch may
+/// have left between levels.
+fn zoom_step(current: f64, up: bool) -> f64 {
+    if up {
+        ZOOM_LEVELS.iter().copied().find(|z| *z > current + 0.005).unwrap_or(ZOOM_LEVELS[ZOOM_LEVELS.len() - 1])
+    } else {
+        ZOOM_LEVELS.iter().rev().copied().find(|z| *z < current - 0.005).unwrap_or(ZOOM_LEVELS[0])
+    }
+}
+
+/// The browser's own keys (docs/research/keymaps.md §5.5): the address
+/// bar, history, reload, find in page and zoom.
+impl BrowserPane {
+    /// ⌘L: the address field, its text selected, as every browser does.
+    fn focus_address_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.address.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        window.dispatch_action(Box::new(::ui::InputSelectAll), cx);
+    }
+
+    /// Back (`direction` < 0) or forward in the page's history.
+    pub fn history(&mut self, direction: i32) {
+        if let Some(page) = self.page() {
+            if direction < 0 { page.go_back() } else { page.go_forward() }
+        }
+    }
+
+    fn reload_page(&mut self) {
+        if let Some(page) = self.page() {
+            page.reload();
+        }
+    }
+
+    fn zoom_page(&mut self, step: Option<bool>) {
+        if let Some(page) = self.page() {
+            page.set_zoom(match step {
+                Some(up) => zoom_step(page.zoom(), up),
+                None => 1.,
+            });
+        }
+    }
+
+    /// ⌘F: opens the find bar, or selects its text again.
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.is_none() {
+            let pane = cx.entity().downgrade();
+            let field = cx.new(|cx| {
+                let changed = pane.clone();
+                let mut field = ::ui::TextInput::new("Find in page", "", window, cx, move |text, _, cx| {
+                    let _ = changed.update(cx, |pane, _| {
+                        if let Some(page) = pane.page() {
+                            if text.is_empty() { page.stop_finding() } else { page.find(&text, true, false) }
+                        }
+                    });
+                });
+                let keys = pane.clone();
+                field.on_key(move |key, window, cx| {
+                    keys.update(cx, |pane, cx| match key {
+                        ::ui::InputKey::Enter { shift, .. } => {
+                            pane.find_again(!shift, cx);
+                            true
+                        }
+                        ::ui::InputKey::Escape => {
+                            pane.close_find(window, cx);
+                            true
+                        }
+                        _ => false,
+                    })
+                    .unwrap_or(false)
+                });
+                field
+            });
+            self.find = Some(field);
+            cx.notify();
+        }
+        if let Some(field) = &self.find {
+            ::ui::focus_input(field, window, cx);
+            window.dispatch_action(Box::new(::ui::InputSelectAll), cx);
+        }
+    }
+
+    /// ⌘G and ⇧⌘G (and ↵ ⇧↵ in the bar): the next or previous match.
+    fn find_again(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(text) = self.find.as_ref().map(|f| f.read(cx).text(cx)) else { return };
+        if let (Some(page), false) = (self.page(), text.is_empty()) {
+            page.find(&text, forward, true);
+        }
+    }
+
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.take().is_some() {
+            if let Some(page) = self.page() {
+                page.stop_finding();
+            }
+            window.focus(&self.page_focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The find bar, under the toolbar while it is open.
+    fn render_find(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let field = self.find.clone()?;
+        let c = ::ui::colors(cx);
+        Some(
+            h_flex()
+                .flex_none()
+                .gap_1()
+                .p_1()
+                .items_center()
+                .border_b_1()
+                .border_color(c.border)
+                .child(div().flex_1().max_w(px(320.)).child(::ui::TextField::input(&field).small().leading_icon("search")))
+                .child(::ui::Button::new("find-previous").icon("arrow-up").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Previous match"), "browser::FindPrevious", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(false, cx))))
+                .child(::ui::Button::new("find-next").icon("arrow-down").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Next match"), "browser::FindNext", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(true, cx))))
+                .child(::ui::Button::new("find-close").icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx)))),
+        )
+    }
 }
 
 impl BrowserPane {
@@ -2131,6 +2442,22 @@ impl BrowserPane {
         }
     }
 
+    /// Starts the page before the pane is first shown (a chat's tab opened
+    /// behind the user's), sized as it would show in `size` (the pane's
+    /// space, toolbar included), so it loads and can be read meanwhile.
+    /// Showing the pane later puts it on screen at its real size.
+    pub fn start_hidden(&mut self, size: Size<Pixels>, window: &mut Window) {
+        if self.page().is_some() || !browser_engine::context_ready() {
+            return;
+        }
+        let width = f32::from(size.width).round() as i32;
+        let height = (f32::from(size.height) - self.toolbar_height.get()).round() as i32;
+        self.sink.lock().unwrap().set_geometry((width.max(1), height.max(1)), (0., 0.), window.scale_factor());
+        if browser_engine::create_page(platform::window_view(window), &self.initial_url, self.page.clone(), self.sink.clone()).is_none() {
+            log::error!("the browser engine did not create a page");
+        }
+    }
+
     /// How much of the toolbar shows (1 all, 0 none), as the workspace
     /// moves into or out of Zen mode: it slides up out of the pane.
     pub fn set_chrome(&mut self, shown: f32, cx: &mut Context<Self>) {
@@ -2482,28 +2809,54 @@ const CLAIM_LIFE: std::time::Duration = std::time::Duration::from_secs(20);
 /// Claims the next download of `url` for `folder`; the slot gets the
 /// saved file's path when the engine starts saving it.
 impl BrowserPane {
-    /// The page, when it plays sound or the Audio panel paused or muted it.
+    /// The page, when it plays sound, the Audio panel paused or muted it,
+    /// or it has a paused player (Macklin, November 3, 2026: "show *all*
+    /// media open even when paused, so i could unpause it").
     fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
         let mut state = self.page.lock().unwrap();
         let audible = state.page.as_ref().filter(|h| h.is_valid()).and_then(|h| h.audible());
         state.audio.hear(audible);
-        if !state.audio.listed(audible) {
+        if !state.audio.shown(audible) {
             return Vec::new();
         }
         let title = if state.title.is_empty() { state.url.clone() } else { state.title.clone() };
         let mut source = crate::audio::Source::new("page", crate::audio::Kind::Page, title, browser_data::url::host(&state.url));
         source.favicon = state.favicon.clone();
         source.playing = match audible {
-            Some(_) => (state.audio.sounding(audible) && !state.audio.paused) || audible == Some(true) || (state.audio.muted && !state.audio.paused),
+            Some(_) => (state.audio.sounding(audible) && !state.audio.paused) || audible == Some(true) || ((state.audio.muted || state.audio.silenced) && !state.audio.paused),
             None => state.audio.playing(),
         };
-        source.muted = state.audio.muted;
         vec![source]
+    }
+
+    /// Whether the Audio panel lists the page (`audio_sources`): playing
+    /// sound, or muted or paused from the panel. Such a tab doesn't unload.
+    pub fn keeps_audio(&self) -> bool {
+        let mut state = self.page.lock().unwrap();
+        let audible = state.page.as_ref().filter(|h| h.is_valid()).and_then(|h| h.audible());
+        state.audio.hear(audible);
+        state.audio.listed(audible)
     }
 
     fn control_audio(&mut self, _: &str, control: crate::audio::Control, cx: &mut Context<Self>) {
         browser_engine::control_audio(&self.page, control);
         cx.notify();
+    }
+
+    /// The volume and mutes the audio model works out for the page
+    /// (`crate::audio`): its scripts scale the page's media and Web Audio,
+    /// and a mute is the engine's tab mute.
+    fn apply_audio(&mut self, mix: &crate::audio::Mix, cx: &mut Context<Self>) {
+        let out = mix.output("page");
+        browser_engine::apply_audio(&self.page, out.gain, out.muted, mix.muted("page"));
+        cx.notify();
+    }
+
+    /// The page's media as the page sees them and as they play, and its
+    /// Web Audio gains, for verification runs (`AUDIO_SCRIPT`'s `levels`):
+    /// written to the page's title as `levels:<nonce>:{…}`.
+    pub fn report_audio_levels(&self, nonce: u32) {
+        self.run_script(&format!("document.title = 'levels:{nonce}:' + JSON.stringify(window.__notolibraAudio ? window.__notolibraAudio.levels() : null)"));
     }
 }
 

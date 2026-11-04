@@ -165,6 +165,11 @@ impl PaneWorkspace {
             .or_else(|| self.first_of_kind(kind))
     }
 
+    /// Every pane of a kind, in order, for verification runs.
+    pub fn panes_of_kind(&self, kind: &str) -> Vec<String> {
+        self.ordered_panes().into_iter().filter(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == kind)).collect()
+    }
+
     /// The first pane of a kind, for verification runs.
     pub fn first_of_kind(&self, kind: &str) -> Option<String> {
         self.ordered_panes().into_iter().find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == kind))
@@ -502,6 +507,33 @@ impl PaneWorkspace {
         .detach();
     }
 
+    /// A link menu's Open in new tab (`side`: Open beside). A lesson's note
+    /// gets a Learn pane of its own on its page (Learn is otherwise one pane,
+    /// reused, so a plain click or a ⌘-click stays in it); anything else
+    /// opens as a kept tab or beside, as `open_link` does.
+    pub(super) fn open_link_separately(&mut self, from: &str, target: &str, side: bool, origin: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let options = if side { LinkOptions { side: true, ..Default::default() } } else { LinkOptions { keep: true, ..Default::default() } };
+        let index = crate::index::of(&self.vault);
+        let (from_owned, raw) = (from.to_owned(), target.to_owned());
+        let task = cx.background_executor().spawn(async move { index.link(&from_owned, &raw).ok() });
+        let (from, target, origin) = (from.to_owned(), target.to_owned(), origin.map(str::to_owned));
+        cx.spawn_in(window, async move |this, cx| {
+            let destination = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match destination {
+                Some(vault_index::links::Destination::Note { path, .. }) if this.is_learn_note(&path) => {
+                    this.open_learn_pane(&path, origin.as_deref(), side, window, cx);
+                }
+                _ => this.open_link(&from, &target, options, origin.as_deref(), window, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// A lesson's note (a lesson, atom, test or assignment) under `Learning/`, which opens in Learn.
+    pub(super) fn is_learn_note(&self, path: &str) -> bool {
+        path.starts_with(&format!("{}/", learn::FOLDER)) && std::fs::read_to_string(self.vault.join(path)).is_ok_and(|text| learn::is_learn_note(&text))
+    }
+
     /// `workspace.create(title)`: a page named `title` in the inbox, with the
     /// new-note properties, opened kept. An existing page just opens.
     pub fn create_page(&mut self, title: &str, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
@@ -580,6 +612,12 @@ impl PaneWorkspace {
             return;
         }
         let Some(layer) = palette::layer(window, cx) else { return };
+        // What the focused pane can run, read before the palette takes the
+        // focus (the Commands scope's list).
+        let available: std::collections::HashSet<&'static str> = window.available_actions(cx).iter().map(|a| a.name()).collect();
+        let origin = window.focused(cx);
+        let closed: Vec<crate::tools::commands::ClosedRow> = self.recently_closed().map(|c| crate::tools::commands::ClosedRow { title: c.title.clone(), kind: c.pane.kind.clone() }).collect();
+        let commands = cx.new(|cx| crate::tools::commands::CommandsView::new(available, origin, closed, window, cx));
         let vault = self.vault.clone();
         let remembered = cx.try_global::<PaletteMemory>().filter(|m| m.vault == vault).map(|m| m.state.clone()).unwrap_or_default();
         let drafts = self.drafts_source(cx);
@@ -590,7 +628,7 @@ impl PaneWorkspace {
         let scope = Scope::from_id(remembered.get("tabScope").and_then(Value::as_str).unwrap_or(""));
         let list = self.open_tabs();
         let tabs = cx.new(|cx| OpenTabsView::new(vault.clone(), source, list, scope, window, cx));
-        let entity = cx.new(|cx| SearchPalette::new(mode, search, tabs, cx));
+        let entity = cx.new(|cx| SearchPalette::new(mode, search, tabs, commands, cx));
         let origin = self.active_pane().unwrap_or_default();
         let subscription = cx.subscribe_in(&entity, window, move |this, _, event: &ToolEvent, window, cx| this.tool_event(&origin, event, window, cx));
         // Held by the palette's layer through the subscription's lifetime.
@@ -638,6 +676,35 @@ impl PaneWorkspace {
 
     pub(super) fn on_search_tabs(&mut self, _: &palette::SearchTabs, window: &mut Window, cx: &mut Context<Self>) {
         self.open_palette(Mode::Tabs, window, cx);
+    }
+
+    pub(super) fn on_open_commands(&mut self, _: &palette::OpenCommands, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(Mode::Commands, window, cx);
+    }
+
+    /// The palette's Commands mode in `scope`: Recently closed (`Space d U`),
+    /// or the Artboard's commands (its ⇧⌘P).
+    pub fn open_commands_scope(&mut self, scope: crate::tools::commands::Scope, window: &mut Window, cx: &mut Context<Self>) {
+        if palette::current(window, cx).is_none() {
+            self.open_palette(Mode::Commands, window, cx);
+        }
+        if let Some(open) = palette::current(window, cx) {
+            open.update(cx, |palette, cx| palette.show_commands(scope, window, cx));
+        }
+    }
+
+    pub(super) fn on_recently_closed(&mut self, _: &palette::RecentlyClosed, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_commands_scope(crate::tools::commands::Scope::Closed, window, cx);
+    }
+
+    /// ⌘O: the palette's search, scoped to notes and files.
+    pub(super) fn on_quick_open(&mut self, _: &palette::QuickOpen, window: &mut Window, cx: &mut Context<Self>) {
+        if palette::current(window, cx).is_none() {
+            self.open_palette(Mode::All, window, cx);
+        }
+        if let Some(open) = palette::current(window, cx) {
+            open.update(cx, |palette, cx| palette.quick_open(window, cx));
+        }
     }
 }
 

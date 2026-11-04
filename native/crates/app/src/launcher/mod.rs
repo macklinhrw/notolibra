@@ -54,7 +54,7 @@ use std::rc::Rc;
 use std::time::Instant;
 use ui::StyledExt as _;
 
-actions!(launcher, [GridLeft, GridRight, GridUp, GridDown, GridHome, GridEnd, Activate, NextControl, PreviousControl]);
+actions!(launcher, [GridLeft, GridRight, GridUp, GridDown, GridHome, GridEnd, Activate, NextControl, PreviousControl, FocusSearch]);
 
 /// `@container (max-width: 580px)`.
 const NARROW: f32 = 580.;
@@ -156,20 +156,7 @@ pub fn refresh_settings(cx: &mut App) {
 /// change (call once at startup, after `appearance::init`).
 pub fn init(cx: &mut App) {
     cx.set_global(CreationState::default());
-    cx.bind_keys([
-        KeyBinding::new("left", GridLeft, Some("LauncherGrid")),
-        KeyBinding::new("right", GridRight, Some("LauncherGrid")),
-        KeyBinding::new("up", GridUp, Some("LauncherGrid")),
-        KeyBinding::new("down", GridDown, Some("LauncherGrid")),
-        KeyBinding::new("home", GridHome, Some("LauncherGrid")),
-        KeyBinding::new("end", GridEnd, Some("LauncherGrid")),
-        KeyBinding::new("enter", Activate, Some("LauncherButton")),
-        KeyBinding::new("space", Activate, Some("LauncherButton")),
-        KeyBinding::new("tab", NextControl, Some("Launcher")),
-        KeyBinding::new("shift-tab", PreviousControl, Some("Launcher")),
-    ]);
     cx.observe_global::<appearance::Appearance>(refresh_settings).detach();
-    creation_dialog::init(cx);
     recent::init(cx);
     refresh_settings(cx);
 }
@@ -760,6 +747,8 @@ impl Render for LauncherPane {
             // The warm wash at the foot, under the content.
             .child(div().absolute().inset_0().bg(linear_gradient(160., linear_color_stop(transparent_black(), 0.5), linear_color_stop(look.backdrop.2, 1.))))
             .on_action(cx.listener(|this, _: &Activate, window, cx| this.activate(window, cx)))
+            // Vim mode's `/` (docs/keymaps.md → Lists and trees).
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)))
             .on_action(cx.listener(|this, _: &NextControl, window, cx| this.tab(false, window, cx)))
             .on_action(cx.listener(|this, _: &PreviousControl, window, cx| this.tab(true, window, cx)))
             .child(div().id("launcher").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(content))

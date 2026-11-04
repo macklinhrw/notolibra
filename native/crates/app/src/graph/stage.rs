@@ -101,6 +101,8 @@ pub struct StageStats {
 }
 
 pub struct GraphStage {
+    /// Vim mode's node hints (`f`): label and node, and the letters typed.
+    hints: Option<(Vec<(String, usize)>, String)>,
     pub graph: Arc<GraphData>,
     neighbors: Vec<Vec<u32>>,
     /// Node indices by degree, most connected first (label candidates).
@@ -177,7 +179,12 @@ const LABEL_SIZE: f32 = 12.;
 impl GraphStage {
     pub fn new(camera: Option<Camera>, layout: Layout, cx: &mut Context<Self>) -> GraphStage {
         let automatic = camera.is_none_or(|c| c.automatic);
+        // Vim mode: while node hints show, their letters come here first.
+        let stage = cx.weak_entity();
+        let focus_handle = cx.focus_handle();
+        crate::vim_mode::register(&focus_handle, move |keystroke, _, cx| stage.update(cx, |stage, cx| stage.hint_key(keystroke, cx)).unwrap_or(crate::vim_mode::EditorKey::Off));
         GraphStage {
+            hints: None,
             graph: Arc::new(GraphData::default()),
             neighbors: Vec::new(),
             by_degree: Vec::new(),
@@ -195,7 +202,7 @@ impl GraphStage {
             label_key: None,
             colors: Colors::new(cx),
             save: None,
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             stats: StageStats::default(),
             measure: false,
             seen_wanted: false,
@@ -330,6 +337,7 @@ impl GraphStage {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
+        self.hints = None;
         let (x, y) = self.local(event.position);
         self.gesture = Some(Gesture {
             start: event.position,
@@ -824,14 +832,113 @@ impl Lines {
     }
 }
 
+// Vim mode's `h` `j` `k` `l` pan and `f` hints a node (docs/keymaps.md →
+// Lists and trees); `+` `=` `-` `0` stay the canvas's own keys in both modes.
+actions!(graph_stage, [PanLeft, PanRight, PanUp, PanDown, NodeHints]);
+
+/// At most this many nodes get hints: the most connected in view.
+const MAX_NODE_HINTS: usize = 80;
+
+impl GraphStage {
+    /// `f`: labels on the most connected nodes in view.
+    fn start_hints(&mut self, cx: &mut Context<Self>) {
+        if !self.current_positions() {
+            return;
+        }
+        let (w, h) = self.view_size();
+        let shown: Vec<usize> = self
+            .by_degree
+            .iter()
+            .map(|&i| i as usize)
+            .filter(|&i| {
+                let (x, y) = self.point(i);
+                x >= 0. && y >= 0. && x <= w && y <= h
+            })
+            .take(MAX_NODE_HINTS)
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        let labels = crate::browser_pane::hint_labels(shown.len());
+        log::info!("graph vim: {} node hints", shown.len());
+        self.hints = Some((labels.into_iter().zip(shown).collect(), String::new()));
+        cx.notify();
+    }
+
+    /// A key while hints show: typing a label opens its node's note.
+    fn hint_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> crate::vim_mode::EditorKey {
+        let Some((items, typed)) = self.hints.as_mut() else { return crate::vim_mode::EditorKey::Off };
+        let m = &keystroke.modifiers;
+        if m.platform {
+            return crate::vim_mode::EditorKey::Off;
+        }
+        let letter = keystroke.key.chars().next().filter(|c| keystroke.key.len() == 1 && c.is_ascii_alphabetic() && !m.control && !m.alt);
+        match (keystroke.key.as_str(), letter) {
+            ("backspace", _) => {
+                typed.pop();
+            }
+            (_, Some(c)) => {
+                typed.push(c.to_ascii_lowercase());
+                let matching: Vec<usize> = items.iter().filter(|(l, _)| l.starts_with(typed.as_str())).map(|(_, n)| *n).collect();
+                let exact = items.iter().find(|(l, _)| l == typed).map(|(_, n)| *n);
+                match (matching.len(), exact) {
+                    (0, _) => self.hints = None,
+                    (1, Some(node)) => {
+                        self.hints = None;
+                        cx.emit(StageEvent::Open { node, background: false });
+                    }
+                    _ => {}
+                }
+            }
+            _ => self.hints = None,
+        }
+        cx.notify();
+        crate::vim_mode::EditorKey::Taken
+    }
+
+    /// The hints' labels, for verification runs.
+    pub fn hints_for_test(&self) -> Option<Vec<String>> {
+        self.hints.as_ref().map(|(items, _)| items.iter().map(|(l, _)| l.clone()).collect())
+    }
+
+    fn render_hints(&self, cx: &App) -> Option<AnyElement> {
+        let (items, typed) = self.hints.as_ref()?;
+        let c = ::ui::colors(cx);
+        let n = typed.len();
+        let labels = items.iter().filter(|(l, _)| l.starts_with(typed.as_str())).map(|(label, node)| {
+            let (x, y) = self.point(*node);
+            let tag = ::ui::floating_surface(c)
+                .rounded(px(4.))
+                .px(px(4.))
+                .py(px(1.))
+                .font_family(::ui::MONO)
+                .text_size(px(11.))
+                .line_height(px(14.))
+                .flex()
+                .child(div().text_color(c.muted_foreground).child(label[..n].to_uppercase()))
+                .child(div().text_color(c.foreground).font_weight(FontWeight::SEMIBOLD).child(label[n..].to_uppercase()));
+            div().absolute().left(px(x + 6.)).top(px(y - 18.)).child(::ui::floating(tag, px(4.)))
+        });
+        Some(div().absolute().top_0().left_0().size_full().overflow_hidden().children(labels).into_any_element())
+    }
+}
+
 impl Render for GraphStage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("graph-stage")
+            .key_context("GraphStage")
             .track_focus(&self.focus_handle)
             .size_full()
+            .on_action(cx.listener(|this, _: &PanLeft, _, cx| this.pan(40., 0., cx)))
+            .on_action(cx.listener(|this, _: &PanRight, _, cx| this.pan(-40., 0., cx)))
+            .on_action(cx.listener(|this, _: &PanUp, _, cx| this.pan(0., 40., cx)))
+            .on_action(cx.listener(|this, _: &PanDown, _, cx| this.pan(0., -40., cx)))
+            .on_action(cx.listener(|this, _: &NodeHints, _, cx| this.start_hints(cx)))
             .on_key_down(cx.listener(GraphStage::key))
+            .relative()
             .child(StageElement { stage: cx.entity().downgrade() })
+            .children(self.render_hints(cx))
     }
 }
 

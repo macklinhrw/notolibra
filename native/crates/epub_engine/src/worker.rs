@@ -45,6 +45,10 @@ pub enum Command {
     /// The sentence being read (a range CFI), drawn under the text; the
     /// reader turns to it when it begins elsewhere. None when reading stops.
     Speaking(Option<String>),
+    /// Find `query` in the book (`Event::Found` answers with `request`,
+    /// section by section from `from`, wrapping round; a newer find or an
+    /// empty query stops the last one).
+    Find { request: u64, query: String, from: usize },
     /// Pages as pictures only (the reader couldn't match a text face).
     PicturesOnly,
     Close,
@@ -121,6 +125,9 @@ pub enum Event {
     /// Sentences to read aloud: section `section`'s, to its end; `next` is
     /// the following section in reading order, if any.
     Speech { request: u64, section: usize, sentences: Vec<crate::speech::Spoken>, next: Option<usize> },
+    /// Find's matches in section `section` (range CFIs and their spreads,
+    /// in reading order); `done` after the last section.
+    Found { request: u64, section: usize, hits: Vec<(String, Place)>, done: bool },
 }
 
 /// A running book thread.
@@ -173,6 +180,9 @@ struct State {
     current_cfi: String,
     /// The sentence being read aloud.
     spoken: Option<String>,
+    /// A find under way: its request, query and the sections left, one
+    /// searched each time the worker is idle, so turns never wait on it.
+    finding: Option<(u64, String, std::collections::VecDeque<usize>)>,
 }
 
 impl State {
@@ -221,7 +231,7 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
     }));
     let mut book = Book::new(package, files, sizes, layout, columns);
     let current = position.as_deref().and_then(|position| book.resolve(&Target::parse(position))).unwrap_or_else(|| book.start());
-    let mut state = State { book, current, generation: 1, highlights: Vec::new(), selection: None, cache: Vec::new(), held: Vec::new(), forward: true, last_turn: 0, warned: Vec::new(), toc_href: None, current_cfi: String::new(), spoken: None };
+    let mut state = State { book, current, generation: 1, highlights: Vec::new(), selection: None, cache: Vec::new(), held: Vec::new(), forward: true, last_turn: 0, warned: Vec::new(), toc_href: None, current_cfi: String::new(), spoken: None, finding: None };
     state.show(&events);
     // A command read while coalescing turns, handled next.
     let mut deferred: Option<Command> = None;
@@ -231,7 +241,7 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
             Ok(command) => command,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
-                if state.prefetch(&events) {
+                if state.find_step(&events) || state.prefetch(&events) {
                     continue;
                 }
                 match commands.recv() {
@@ -351,6 +361,10 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
                 let sentences = state.book.speech(section, from.as_deref());
                 let next = (section + 1..state.book.section_count()).find(|&s| state.book.is_linear(s));
                 events(Event::Speech { request, section, sentences, next });
+            }
+            Command::Find { request, query, from } => {
+                let count = state.book.section_count();
+                state.finding = (!query.is_empty() && count > 0).then(|| (request, query, (0..count).map(|i| (from + i) % count).collect()));
             }
             Command::Speaking(spoken) => {
                 state.spoken = spoken;
@@ -487,6 +501,22 @@ impl State {
 
     /// Renders one missing spread the reader should hold; false when there's
     /// nothing to do.
+    /// One section of a find under way: true when it searched one.
+    fn find_step(&mut self, events: &impl Fn(Event)) -> bool {
+        let Some((request, query, left)) = self.finding.as_mut() else { return false };
+        let Some(section) = left.pop_front() else {
+            self.finding = None;
+            return false;
+        };
+        let (request, query, done) = (*request, query.clone(), left.is_empty());
+        let hits = self.book.find(section, &query);
+        if done {
+            self.finding = None;
+        }
+        events(Event::Found { request, section, hits, done });
+        true
+    }
+
     fn prefetch(&mut self, events: &impl Fn(Event)) -> bool {
         if !self.cache.iter().any(|s| s.place == self.current && s.generation == self.generation) {
             return false;

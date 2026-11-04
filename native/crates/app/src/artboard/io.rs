@@ -24,22 +24,9 @@ pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// `attachmentFolder(root, note)`: Obsidian's `attachmentFolderPath` for a
-/// note (`.`/`./` its folder, `./x` below it, empty or `/` the vault root).
+/// Obsidian's attachment folder for a note (`vault_ops::settings::attachment_folder`).
 pub fn attachment_folder(root: &Path, note: &str) -> String {
-    let config = vault_ops::settings::obsidian_config(root, "app.json");
-    let setting = config.get("attachmentFolderPath").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
-    let folder = note.rsplit_once('/').map(|(folder, _)| folder.to_owned()).unwrap_or_default();
-    if setting.is_empty() || setting == "/" {
-        return String::new();
-    }
-    if setting == "." || setting == "./" {
-        return folder;
-    }
-    if let Some(rest) = setting.strip_prefix("./") {
-        return [folder.as_str(), rest.trim_end_matches('/')].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("/");
-    }
-    setting.trim_matches('/').to_owned()
+    vault_ops::settings::attachment_folder(root, note)
 }
 
 /// `saveDrawingAsset`: writes image bytes beside the board per the

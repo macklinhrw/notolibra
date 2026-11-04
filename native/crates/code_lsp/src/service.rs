@@ -20,7 +20,7 @@
 
 use crate::client::{ClientOptions, LspClient};
 use crate::convert::{self, Bias, CompletionList, Diagnostic, Edit, Location, Patch, Position, SignatureHelp, View, file_uri, path_of_uri, position_at};
-use crate::servers::{ServerSpec, Source, Toolchain, project_root, server_for};
+use crate::servers::{ServerChoices, ServerSpec, Source, Surface, Toolchain, project_root};
 use crate::slot;
 use ropey::Rope;
 use serde_json::{Value, json};
@@ -88,6 +88,13 @@ pub struct ServerInfo {
     pub install: Option<&'static str>,
 }
 
+/// A hover reply's `contents`, untouched, and the server that sent it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HoverReply {
+    pub contents: Value,
+    pub server: &'static str,
+}
+
 /// An answer, with the version of the text its offsets are valid in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Versioned<T> {
@@ -149,6 +156,8 @@ struct Doc {
     /// The current server process has the document open.
     opened: bool,
     pull_generation: u64,
+    /// Where it's edited (its server can be chosen per surface).
+    surface: Surface,
 }
 
 impl Doc {
@@ -255,6 +264,20 @@ struct Inner {
 struct Shared {
     options: Options,
     inner: Mutex<Inner>,
+    /// The Python each folder's code runs on (a notebook's kernel), given
+    /// to Pyright when it asks (`workspace/configuration`, `python`), so
+    /// imports resolve in that environment. Newest last.
+    pythons: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
+    /// Which server each language uses ([`ServerChoices`]).
+    choices: Mutex<ServerChoices>,
+    /// Whether each server can be started here, as last looked (Automatic's choice).
+    available: Mutex<HashMap<&'static str, bool>>,
+}
+
+/// The Python registered for a configuration scope: the newest whose folder
+/// is inside the scope or holds it.
+fn python_for(pythons: &[(PathBuf, PathBuf)], scope: Option<&Path>) -> Option<PathBuf> {
+    pythons.iter().rev().find(|(folder, _)| scope.is_none_or(|s| folder.starts_with(s) || s.starts_with(folder))).map(|(_, python)| python.clone())
 }
 
 /// The language service for one vault. Cheap to clone; every clone is the
@@ -275,7 +298,115 @@ impl LanguageServers {
             shared: Arc::new(Shared {
                 options,
                 inner: Mutex::new(Inner { docs: HashMap::new(), processes: HashMap::new(), by_absolute: HashMap::new(), next_serial: 1 }),
+                pythons: Arc::new(Mutex::new(Vec::new())),
+                choices: Mutex::new(ServerChoices::default()),
+                available: Mutex::new(HashMap::new()),
             }),
+        }
+    }
+
+    /// Whether a server can be started here (looked for once, then remembered).
+    fn is_available(&self, spec: &ServerSpec) -> bool {
+        if let Some(known) = self.shared.available.lock().unwrap().get(spec.id) {
+            return *known;
+        }
+        let found = (spec.resolve)(&self.shared.options.toolchain).is_some();
+        self.shared.available.lock().unwrap().insert(spec.id, found);
+        found
+    }
+
+    /// The server for a language on a surface: the one chosen, else the
+    /// first installed one listed for it (else the first, which then says
+    /// it's missing and how to install it).
+    pub fn pick(&self, language: &str, surface: Surface) -> Option<ServerSpec> {
+        let servers = &self.shared.options.servers;
+        let named = self.shared.choices.lock().unwrap().named(language, surface).map(str::to_owned);
+        if let Some(spec) = named.and_then(|id| servers.iter().find(|s| s.id == id && s.languages.contains(&language))) {
+            return Some(spec.clone());
+        }
+        let candidates: Vec<&ServerSpec> = servers.iter().filter(|s| s.languages.contains(&language)).collect();
+        candidates.iter().find(|s| self.is_available(s)).or(candidates.first()).map(|s| (*s).clone())
+    }
+
+    /// The server [`Self::pick`] gives, and whether it was chosen (not automatic).
+    pub fn chosen(&self, language: &str, surface: Surface) -> (Option<&'static str>, bool) {
+        let named = self.shared.choices.lock().unwrap().named(language, surface).is_some();
+        (self.pick(language, surface).map(|s| s.id), named)
+    }
+
+    pub fn choices(&self) -> ServerChoices {
+        self.shared.choices.lock().unwrap().clone()
+    }
+
+    /// New server choices: every open document whose server changes moves
+    /// to its new one (its text and version kept).
+    pub fn set_choices(&self, choices: ServerChoices) {
+        {
+            let mut current = self.shared.choices.lock().unwrap();
+            if *current == choices {
+                return;
+            }
+            *current = choices;
+        }
+        let moving: Vec<String> = {
+            let inner = self.shared.inner.lock().unwrap();
+            inner
+                .docs
+                .iter()
+                .filter(|(_, doc)| {
+                    let now = doc.server.as_ref().and_then(|key| inner.processes.get(key)).map(|p| p.spec.id);
+                    let want = self.pick(&doc.language_id, doc.surface).map(|s| s.id);
+                    now != want
+                })
+                .map(|(path, _)| path.clone())
+                .collect()
+        };
+        for path in moving {
+            self.reopen(&path);
+        }
+    }
+
+    /// A document closed and opened again (on the server it should have now).
+    fn reopen(&self, path: &str) {
+        let (absolute, language, text, version, surface) = {
+            let inner = self.shared.inner.lock().unwrap();
+            let Some(doc) = inner.docs.get(path) else { return };
+            let Some(absolute) = convert::path_of_uri(&doc.uri) else { return };
+            (absolute, doc.language_id.clone(), doc.mirror.clone(), doc.version, doc.surface)
+        };
+        self.open_in(path, &absolute, &language, text, version, surface);
+    }
+
+    /// Code in `folder` runs on `python` (a notebook's kernel): Pyright
+    /// resolves imports there. `None` forgets it. Running Pyrights are told
+    /// to read their configuration again.
+    pub fn set_python(&self, folder: &Path, python: Option<&Path>) {
+        {
+            let mut pythons = self.shared.pythons.lock().unwrap();
+            pythons.retain(|(f, _)| f != folder);
+            if let Some(python) = python {
+                pythons.push((folder.to_owned(), python.to_owned()));
+            }
+        }
+        let mut inner = self.shared.inner.lock().unwrap();
+        for process in inner.processes.values().filter(|p| p.spec.id == "pyright") {
+            if let Some(client) = &process.client {
+                client.notify("workspace/didChangeConfiguration", json!({ "settings": null }));
+            }
+        }
+        // ty reads the environment when it starts: its servers for this
+        // folder start again, their documents with them.
+        let keys: Vec<String> = inner.processes.iter().filter(|(_, p)| p.spec.id == "ty" && (p.root.starts_with(folder) || folder.starts_with(&p.root))).map(|(k, _)| k.clone()).collect();
+        let mut paths = Vec::new();
+        for key in keys {
+            if let Some(process) = inner.processes.get(&key) {
+                paths.extend(process.docs.iter().cloned());
+            }
+            self.stop(&mut inner, &key);
+        }
+        drop(inner);
+        for path in paths {
+            self.reopen(&path);
         }
     }
 
@@ -294,10 +425,16 @@ impl LanguageServers {
     /// Opens a document whose text is already at `version` (an editor that
     /// had it open without a server), so answers' versions stay the editor's.
     pub fn open_at(&self, path: &str, absolute: &Path, language_id: &str, text: Rope, version: u64) {
+        self.open_in(path, absolute, language_id, text, version, Surface::File);
+    }
+
+    /// [`Self::open_at`] for a document edited on `surface` (a notebook's
+    /// joined cells), whose server can be chosen apart from files'.
+    pub fn open_in(&self, path: &str, absolute: &Path, language_id: &str, text: Rope, version: u64, surface: Surface) {
         self.close(path);
+        let spec = self.pick(language_id, surface);
         let shared = &self.shared;
         let mut inner = shared.inner.lock().unwrap();
-        let spec = server_for(&shared.options.servers, language_id).cloned();
         let serial = inner.next_serial;
         inner.next_serial += 1;
         let doc = Doc {
@@ -311,6 +448,7 @@ impl LanguageServers {
             server: None,
             opened: false,
             pull_generation: 0,
+            surface,
         };
         inner.docs.insert(path.to_owned(), doc);
         inner.by_absolute.insert(absolute.to_owned(), path.to_owned());
@@ -369,10 +507,11 @@ impl LanguageServers {
         if let Some(doc) = inner.docs.get_mut(path) {
             doc.server = Some(key.to_owned());
         }
+        // The document hears which server it's on, even one already running
+        // (a document moved to another server must learn it).
+        (self.shared.options.on_event)(Event::State { path: path.to_owned(), state });
         if ready {
             self.send_open(inner, path);
-        } else {
-            (self.shared.options.on_event)(Event::State { path: path.to_owned(), state });
         }
     }
 
@@ -536,8 +675,22 @@ impl LanguageServers {
         let (notify_key, exit_key) = (key.to_owned(), key.to_owned());
         let rust_analyzer = spec.id == "rust-analyzer";
         let (question_root, question_detached) = (root.clone(), detached.clone());
+        let question_pythons = self.shared.pythons.clone();
+        let pyright = spec.id == "pyright";
         let options = ClientOptions {
-            env: launch.env.clone(),
+            env: {
+                // ty reads the environment it checks against from these (a
+                // notebook's kernel: its conda environment or virtualenv).
+                let mut env = launch.env.clone();
+                if spec.id == "ty"
+                    && let Some(python) = python_for(&self.shared.pythons.lock().unwrap(), Some(&root))
+                    && let Some(prefix) = python.parent().and_then(Path::parent)
+                {
+                    let name = if prefix.join("conda-meta").is_dir() { "CONDA_PREFIX" } else { "VIRTUAL_ENV" };
+                    env.push((name.into(), prefix.to_string_lossy().into_owned()));
+                }
+                env
+            },
             on_notification: Arc::new(move |method: &str, params: Value| {
                 if let Some(shared) = notify_weak.upgrade() {
                     LanguageServers { shared }.notification(&notify_key, generation, method, params);
@@ -547,6 +700,22 @@ impl LanguageServers {
                 let name = question_root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "workspace".into());
                 match method {
                     "workspace/workspaceFolders" => Some(json!([{ "uri": file_uri(&question_root), "name": name }])),
+                    "workspace/configuration" if pyright => {
+                        let items = params.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                        let pythons = question_pythons.lock().unwrap().clone();
+                        Some(Value::Array(
+                            items
+                                .iter()
+                                .map(|item| {
+                                    let scope = item.get("scopeUri").and_then(Value::as_str).and_then(convert::path_of_uri);
+                                    match (item.get("section").and_then(Value::as_str), python_for(&pythons, scope.as_deref())) {
+                                        (Some("python"), Some(python)) => json!({ "pythonPath": python.to_string_lossy() }),
+                                        _ => Value::Null,
+                                    }
+                                })
+                                .collect(),
+                        ))
+                    }
                     "workspace/configuration" if rust_analyzer => {
                         let items = params.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
                         let files = question_detached.lock().unwrap().clone();
@@ -828,6 +997,26 @@ impl LanguageServers {
         }
     }
 
+    /// Hover docs as the server sent them (`contents`: MarkupContent,
+    /// MarkedString or an array), with the id of the server that answered,
+    /// for a renderer that reads each server's conventions (`hover_docs`).
+    pub fn hover_reply(&self, path: &str, offset: usize) -> impl Future<Output = Option<HoverReply>> + 'static + use<> {
+        let server = self.server_of(path);
+        let answer = self.ask(path, offset, "hoverProvider", "textDocument/hover", json!({}));
+        async move {
+            let (result, ..) = answer.await?;
+            let contents = result.get("contents").cloned().unwrap_or(Value::Null);
+            (!contents.is_null()).then_some(HoverReply { contents, server: server.unwrap_or("") })
+        }
+    }
+
+    /// The id of the server a document is on (`ty`, `pyright`, …).
+    pub fn server_of(&self, path: &str) -> Option<&'static str> {
+        let inner = self.shared.inner.lock().unwrap();
+        let key = inner.docs.get(path)?.server.clone()?;
+        inner.processes.get(&key).map(|p| p.spec.id)
+    }
+
     /// The definition's file and position (its line and UTF-16 character).
     pub fn definition(&self, path: &str, offset: usize) -> impl Future<Output = Option<Location>> + 'static + use<> {
         let answer = self.ask(path, offset, "definitionProvider", "textDocument/definition", json!({}));
@@ -845,6 +1034,22 @@ impl LanguageServers {
             let (result, view, cursor, version) = answer.await?;
             let list = convert::completion(&view, cursor, &result)?;
             Some(Versioned { version, value: list })
+        }
+    }
+
+    /// Fills in a completion item's docs and detail, when the server
+    /// resolves items (`completionProvider.resolveProvider`).
+    pub fn resolve_completion(&self, path: &str, item: Value) -> impl Future<Output = Option<convert::Resolved>> + 'static + use<> {
+        let request = {
+            let inner = self.shared.inner.lock().unwrap();
+            inner.docs.get(path).and_then(|doc| doc.server.as_ref()).and_then(|key| inner.processes.get(key)).and_then(|process| {
+                let resolves = process.capabilities.get("completionProvider").and_then(|c| c.get("resolveProvider")).and_then(Value::as_bool).unwrap_or(false);
+                resolves.then(|| process.client.clone()).flatten().map(|client| client.request("completionItem/resolve", item))
+            })
+        };
+        async move {
+            let result = request?.await?.ok()?;
+            (!result.is_null()).then(|| convert::resolved(&result))
         }
     }
 
@@ -954,13 +1159,14 @@ fn initialize_params(root: &Path, spec: &ServerSpec, marked: bool, detached: &[S
                 "completion": {
                     "completionItem": {
                         "snippetSupport": true, "documentationFormat": documentation, "labelDetailsSupport": true, "insertReplaceSupport": false,
-                        "deprecatedSupport": false, "preselectSupport": true,
+                        "deprecatedSupport": true, "preselectSupport": true, "tagSupport": { "valueSet": [1] },
+                        "resolveSupport": { "properties": ["documentation", "detail"] },
                     },
                     "completionList": { "itemDefaults": ["editRange", "insertTextFormat"] },
                     "contextSupport": true,
                 },
                 "signatureHelp": { "signatureInformation": { "documentationFormat": documentation, "parameterInformation": { "labelOffsetSupport": true }, "activeParameterSupport": true }, "contextSupport": false },
-                "publishDiagnostics": { "versionSupport": true },
+                "publishDiagnostics": { "versionSupport": true, "tagSupport": { "valueSet": [1, 2] } },
                 "diagnostic": { "dynamicRegistration": false },
                 "formatting": {},
             },

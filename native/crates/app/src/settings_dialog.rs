@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::base::{Root, RootPlugin};
-use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
+use ::ui::{InputEscape, InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::palette::ThemeId;
 use note_model::settings::{SettingValue, Settings};
@@ -57,6 +57,8 @@ pub enum Category {
     TextGeneration,
     Appearance,
     Files,
+    /// Search by meaning (`crate::embeddings`).
+    Search,
     /// Dark mode for web pages (`dark_mode`): app-wide, not the vault's.
     WebPages,
     /// The Code applet's (`crate::code::settings`).
@@ -67,7 +69,7 @@ pub enum Category {
 impl Category {
     /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 17] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Files, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 18] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Files, Category::Search, Category::WebPages, Category::Hotkeys];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -85,6 +87,7 @@ impl Category {
             Category::TextGeneration => "Text generation",
             Category::Appearance => "Appearance",
             Category::Files => "Files & links",
+            Category::Search => "Search",
             Category::WebPages => "Web pages",
             Category::Code => "Code",
             Category::Hotkeys => "Hotkeys",
@@ -107,9 +110,10 @@ impl Category {
             Category::TextGeneration => "The model that writes titles and note suggestions, and your own rules for them. Saved for the app; the rules for this vault.",
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
+            Category::Search => "Find notes by what they mean, not only the words they use.",
             Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
             Category::Code => "The Code applet: which files it opens, where new ones go, and language servers.",
-            Category::Hotkeys => "Keyboard shortcuts for moving around your workspace.",
+            Category::Hotkeys => "Every shortcut, in regular or Vim mode. Change them in keymap.json.",
         }
     }
 
@@ -129,6 +133,7 @@ impl Category {
             Category::TextGeneration => "sparkles",
             Category::Appearance => "palette",
             Category::Files => "folder",
+            Category::Search => "search",
             Category::WebPages => "moon",
             Category::Code => "code-xml",
             Category::Hotkeys => "keyboard",
@@ -148,8 +153,11 @@ pub enum Control {
     Vault(SharedString),
     /// `.settings-fixed`: a check and the text.
     Fixed(&'static str),
-    /// A shortcut's `kbd` (Hotkeys).
-    Keys(&'static str),
+    /// A shortcut's keys (Hotkeys, from `crate::keymap`): each label and
+    /// whether it is bound (Vim mode's keys are recorded before they bind).
+    Keys(Vec<(SharedString, bool)>),
+    /// Hotkeys' keymap.json buttons: open it, and read it again.
+    KeymapFile,
     /// Notes & templates' form, below its row's copy.
     Creation,
     /// Settings → Code's folder field and Save folder (`crate::code::settings`).
@@ -171,6 +179,8 @@ pub enum Control {
     TextModel(crate::chat::model_picker::TextFeature),
     /// A settings file text, edited in a text area below its row's copy.
     Instructions(&'static str),
+    /// Search by meaning's model and progress (`crate::embeddings`).
+    Embeddings,
 }
 
 /// What a Text generation row's trigger opens, and its reset.
@@ -190,26 +200,6 @@ pub struct Row {
     pub control: Control,
 }
 
-/// The shortcuts the native app has, in the Electron list's order and
-/// wording (`shortcuts` in SettingsDialog.tsx).
-pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("Open settings", "Mod+,"),
-    ("Save now / retry saving", "Mod+S"),
-    ("Indent list item", "Tab"),
-    ("Outdent list item", "Shift+Tab"),
-    ("Line break within a list item", "Shift+Enter"),
-    // The browser's (`crate::browsing`), Firefox's keys.
-    ("Show browsing history", "Mod+Shift+H"),
-    ("Show web bookmarks", "Mod+Shift+O"),
-    ("Bookmark the page", "Mod+D"),
-    // Zen mode (`crate::workspace::zen`).
-    ("Toggle Zen mode", "Ctrl+Mod+Z"),
-    // Workspaces (`crate::workspace::spaces`): Zen's and the Electron app's keys, and by place.
-    ("Previous workspace", "Ctrl+Alt+Q"),
-    ("Next workspace", "Ctrl+Alt+E"),
-    ("Workspace by its place (9: the last)", "Ctrl+1…9"),
-];
-
 fn toggle(id: &'static str, category: Category, key: &'static str, title: &'static str, description: &'static str, settings: &Settings) -> Row {
     let value = settings.boolean(key).unwrap_or_default();
     Row { id, category, title, description: description.into(), control: Control::Toggle { key, value } }
@@ -217,7 +207,7 @@ fn toggle(id: &'static str, category: Category, key: &'static str, title: &'stat
 
 /// The rows, in the Electron dialog's order, for the settings the native
 /// app honours.
-pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
+pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: crate::keymap::Mode, active_mode: crate::keymap::Mode) -> Vec<Row> {
     use Category::*;
     let math = |id, key, title, description| toggle(id, Math, key, title, description, settings);
     let mut rows = vec![
@@ -414,6 +404,21 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
         "The browser’s Save page downloads a page’s images into the vault, in an attachments folder beside the notes, so they last. When off, notes link to the images on the web.",
         settings,
     ));
+    rows.push(toggle(
+        "searchByMeaning",
+        Search,
+        "searchByMeaning",
+        "Search by meaning",
+        "Search also finds notes that mean what you typed, in other words or another language. An embedding model runs on this Mac; nothing is sent anywhere. The vault keeps the notes’ vectors in .second-brain/embeddings and updates them as notes change.",
+        settings,
+    ));
+    rows.push(Row {
+        id: "embeddings",
+        category: Search,
+        title: "Embedding model",
+        description: "EmbeddingGemma 2 (Google, Apache-2.0), about 300 MB, downloaded once for this Mac. The first time, embedding a large vault takes a while in the background; searches use meaning as notes are done.".into(),
+        control: Control::Embeddings,
+    });
     // Native only, and app-wide: off, the Electron app's lists are read and
     // this app's changes stay here (`crate::tools::prefs`).
     rows.push(Row {
@@ -441,14 +446,83 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>) -> Vec<Row> {
     rows.push(toggle("calendarNoteDots", Calendar, "calendarNoteDots", "Show daily note indicators", "A dot marks existing notes matching your daily note folder and filename format.", settings));
     crate::organize::settings_rows(&mut rows, settings);
     rows.push(toggle("openCodeInApplet", Code, "openCodeInApplet", "Open code files in the Code applet", "Links and Files open code files (.py, .ts, .go, .rs and others) in the Code applet. Turn off to open them in your computer’s default app instead.", settings));
+    rows.push(toggle("codeWordWrap", Code, "codeWordWrap", "Wrap long lines", "Lines wider than the editor continue on the next row, indented like the line. ⌥Z turns this on or off from the editor.", settings));
     rows.push(Row { id: "codeFolder", category: Code, title: "Code folder", description: "Where the Code applet creates new files. Subfolders typed in a new file’s name go inside it.".into(), control: Control::CodeFolder });
-    rows.push(Row { id: "languageServers", category: Code, title: "Language servers", description: "Completion, problems, hover and go to definition come from these. TypeScript and Pyright come with the Second Brain app; the others are used when installed.".into(), control: Control::LanguageServers });
+    rows.push(toggle("codeLanguageServers", Code, "codeLanguageServers", "Use language servers", "Completion, problems, hover and go to definition. Turn off for a plain editor that starts no servers. ⌥L or the status bar turns this on or off from the editor.", settings));
+    rows.push(toggle("codeSuggestions", Code, "codeSuggestions", "Suggestions as you type", "The suggestion list opens by itself while you type a name or a character like a dot: the language server's suggestions, or with servers off the words already in the file. Off, only ⌃Space opens it. The language menu in the status bar (and a notebook's toolbar) switches this too.", settings));
+    rows.push(Row { id: "languageServers", category: Code, title: "Language servers", description: "Completion, problems, hover and go to definition come from these. Where a language has more than one, choose which one files and notebooks use; Automatic takes the first one installed (for Python, ty, then Pyright). TypeScript and Pyright come with the Second Brain app; the others are used when installed.".into(), control: Control::LanguageServers });
+    // Hotkeys' controls; the shortcuts themselves are `hotkey_rows`.
+    rows.extend(keymap_rows(hotkeys_mode, active_mode));
     // The home page, search engine and new tabs (`crate::browsing::settings`).
     rows.extend(crate::browsing::settings::start_rows());
     rows.extend(web_rows(&crate::dark_mode::settings()));
     // History and importing (`crate::browsing::settings`).
     rows.extend(crate::browsing::settings::rows());
     rows
+}
+
+/// Hotkeys' rows above the list (`crate::keymap`, saved in the app's support
+/// folder): the Vim mode switch, which mode the list shows, and keymap.json.
+/// Their keys start with `keymap`, which `save` sends to the keymap.
+pub fn keymap_rows(shown: crate::keymap::Mode, active: crate::keymap::Mode) -> Vec<Row> {
+    use crate::keymap::Mode;
+    let path = crate::keymap::keymap_path().map(|p| p.display().to_string()).unwrap_or_default();
+    vec![
+        Row {
+            id: "keymap-vim-mode",
+            category: Category::Hotkeys,
+            title: "Vim mode",
+            description: "Modal keys across the app: normal, insert and visual, with Space as the leader. Every ⌘ shortcut stays the same. Space (or \\) opens the leader's keys, ⌃W and ⌃hjkl move between panes, : runs commands and ? lists the keys for a pane. Vim's keys never fire while you type.".into(),
+            control: Control::Toggle { key: "keymapVimMode", value: active == Mode::Vim },
+        },
+        Row {
+            id: "keymap-shown",
+            category: Category::Hotkeys,
+            title: "Show the keys of",
+            description: "The list below, for either mode.".into(),
+            control: Control::Select { key: "keymapShown", options: vec![(Mode::Regular.id(), "Regular mode"), (Mode::Vim.id(), "Vim mode")], current: shown.id() },
+        },
+        Row {
+            id: "keymap-file",
+            category: Category::Hotkeys,
+            title: "Your keymap",
+            description: format!("keymap.json, in Zed's format, overrides either mode: [{{ \"context\": \"PaneWorkspace\", \"bindings\": {{ \"cmd-y\": \"pane::SplitRight\" }} }}]. Action ids are listed below. {path}").into(),
+            control: Control::KeymapFile,
+        },
+    ]
+}
+
+/// Hotkeys' list: every registry action with keys in `mode`, in its groups'
+/// order, its id and group beside its title; and the words a search finds
+/// it by (its keys too).
+pub fn hotkey_rows(mode: crate::keymap::Mode, cx: &App) -> Vec<(Row, String)> {
+    hotkey_rows_in(mode, None, cx)
+}
+
+/// [`hotkey_rows`], only the actions with a key that works with focus whose
+/// context stack is `here` (⌘? and Vim's `?`: the keys for this pane).
+pub fn hotkey_rows_in(mode: crate::keymap::Mode, here: Option<&[KeyContext]>, cx: &App) -> Vec<(Row, String)> {
+    let Some(registry) = crate::keymap::registry(cx) else { return Vec::new() };
+    let bound: std::collections::HashSet<String> = if mode == crate::keymap::mode(cx) { registry.actions.iter().flat_map(|a| crate::keymap::keys_of(a.id, cx)).map(|k| crate::keymap::keys::normalize(&k)).collect() } else { Default::default() };
+    let mut actions: Vec<&crate::keymap::Action> = registry.actions.iter().collect();
+    actions.sort_by_key(|a| a.group);
+    actions
+        .into_iter()
+        .filter(|action| here.is_none_or(|contexts| crate::keymap::works_in(action, mode, contexts)))
+        .filter_map(|action| {
+            let keys = crate::keymap::listed(action, mode, cx);
+            if keys.is_empty() {
+                return None;
+            }
+            let active = mode == crate::keymap::mode(cx);
+            // A canvas's own keys work though gpui doesn't bind them.
+            let labels: Vec<(SharedString, bool)> = keys.iter().map(|k| (crate::keymap::label_of(action.id, k, cx).into(), !active || action.display_only() || bound.contains(&crate::keymap::keys::normalize(k)))).collect();
+            let words = format!("{} {} {} {} hotkeys keyboard shortcuts {}", action.title, action.id, action.group.label(), keys.iter().map(|k| crate::keymap::keys::search_text(k)).collect::<Vec<_>>().join(" "), mode.label());
+            let description = if action.display_only() { format!("{} · its own key (its view reads it)", action.group.label()) } else { format!("{} · {}", action.group.label(), action.id) };
+            let row = Row { id: action.id, category: Category::Hotkeys, title: action.title, description: description.into(), control: Control::Keys(labels) };
+            Some((row, words))
+        })
+        .collect()
 }
 
 /// Web pages: dark mode's switch and default theme (`dark_mode`, saved in
@@ -561,7 +635,6 @@ pub fn register(cx: &mut App) {
         .detach();
         SettingsLayer { dialog: None }
     });
-    cx.bind_keys([KeyBinding::new("escape", CloseSettings, Some("SettingsDialog"))]);
 }
 
 fn layer(window: &Window, cx: &App) -> Option<Entity<SettingsLayer>> {
@@ -615,6 +688,27 @@ pub fn open_in(window: &mut Window, cx: &mut App) {
     query.update(cx, |state, cx| state.focus(window, cx));
 }
 
+/// ⌘? and `?`: Settings → Hotkeys, listing only the keys that work with
+/// focus whose context stack is `contexts`.
+pub fn open_keys_here(contexts: Vec<KeyContext>, window: &mut Window, cx: &mut App) {
+    open_in(window, cx);
+    if let Some(dialog) = dialog_in(window, cx) {
+        dialog.update(cx, |dialog, cx| {
+            dialog.set_category(Category::Hotkeys, window, cx);
+            dialog.hotkeys_here = Some(contexts);
+        });
+    }
+}
+
+/// Whether Hotkeys lists only the keys for the focus it was opened from,
+/// for verification runs.
+pub fn keys_here_for_test(window: &Window, cx: &App) -> Option<usize> {
+    let dialog = dialog_in(window, cx)?;
+    let dialog = dialog.read(cx);
+    let here = dialog.hotkeys_here.as_deref()?;
+    Some(hotkey_rows_in(crate::keymap::mode(cx), Some(here), cx).len())
+}
+
 /// The open dialog in `window`, for verification runs.
 pub fn dialog_in(window: &Window, cx: &App) -> Option<Entity<SettingsDialog>> {
     layer(window, cx).and_then(|layer| layer.read(cx).dialog.clone())
@@ -628,6 +722,8 @@ pub fn close_for_test(window: &mut Window, cx: &mut App) {
 /// Closes the dialog in `window` (another vault opened, as the Electron app
 /// closes Settings on a vault change).
 pub fn close_in(window: &mut Window, cx: &mut App) {
+    // Its blur goes with it.
+    ui::forget_modal_frame(MODAL_KEY, window, cx);
     if let Some(layer) = layer(window, cx) {
         layer.update(cx, |layer, cx| {
             layer.dialog = None;
@@ -635,6 +731,9 @@ pub fn close_in(window: &mut Window, cx: &mut App) {
         });
     }
 }
+
+/// Its panel's key for the blur under it (`ui::modal_frame`).
+const MODAL_KEY: &str = "settings";
 
 /// A range being dragged: its key and its track's bounds.
 struct Drag {
@@ -649,11 +748,15 @@ pub struct SettingsDialog {
     /// The footer's state: a save failed (`error`), or one succeeded.
     error: Option<String>,
     saved: bool,
+    /// A redraw is scheduled while search by meaning downloads or embeds.
+    embeddings_tick: bool,
     /// Ranges' values while dragged or stepped (`draft`), by key.
     drafts: HashMap<&'static str, f32>,
     drag: Option<Drag>,
     /// Each control's bounds at the last paint (a range's track), by key.
     bounds: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
+    /// The keys of the selects drawn (`selects_for_test`).
+    select_keys: RefCell<Vec<&'static str>>,
     range_focus: HashMap<&'static str, FocusHandle>,
     /// Notes & templates' form, once shown.
     creation: Option<Entity<crate::launcher::creation_settings::CreationSettingsForm>>,
@@ -674,6 +777,11 @@ pub struct SettingsDialog {
     instructions: HashMap<&'static str, (Entity<ui::TextareaState>, Subscription)>,
     edited: Vec<&'static str>,
     _instructions_save: Option<Task<()>>,
+    /// The mode Hotkeys lists (`None`: the active one).
+    hotkeys_mode: Option<crate::keymap::Mode>,
+    /// ⌘? and `?`: Hotkeys lists only the keys that work with focus whose
+    /// context stack this is (until Show all, or another category).
+    hotkeys_here: Option<Vec<KeyContext>>,
     _subscription: Subscription,
 }
 
@@ -693,9 +801,11 @@ impl SettingsDialog {
             query,
             error: None,
             saved: false,
+            embeddings_tick: false,
             drafts: HashMap::new(),
             drag: None,
             bounds: Rc::new(RefCell::new(HashMap::new())),
+            select_keys: RefCell::new(Vec::new()),
             range_focus: HashMap::new(),
             creation: None,
             ribbon: None,
@@ -708,8 +818,18 @@ impl SettingsDialog {
             instructions: HashMap::new(),
             edited: Vec::new(),
             _instructions_save: None,
+            hotkeys_mode: None,
+            hotkeys_here: None,
             _subscription: subscription,
         }
+    }
+
+    /// Scrolls the page to its end (verification runs: the scrollbar's
+    /// thumb has to follow).
+    pub fn scroll_to_end_for_test(&mut self, cx: &mut Context<Self>) {
+        let max = self.scroll.max_offset();
+        self.scroll.set_offset(point(px(0.), -max.y));
+        cx.notify();
     }
 
     pub fn category(&self) -> Category {
@@ -769,6 +889,7 @@ impl SettingsDialog {
 
     pub fn set_category(&mut self, category: Category, window: &mut Window, cx: &mut Context<Self>) {
         self.category = category;
+        self.hotkeys_here = None;
         self.query.update(cx, |state, cx| state.set_value("", window, cx));
         self.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
@@ -798,6 +919,20 @@ impl SettingsDialog {
         self.bounds.borrow().get(key).copied()
     }
 
+    /// The selects drawn since [`Self::forget_bounds_for_test`], with their
+    /// bounds (verification runs: `floating_check`).
+    pub fn selects_for_test(&self) -> Vec<(&'static str, Bounds<Pixels>)> {
+        let bounds = self.bounds.borrow();
+        let mut selects: Vec<_> = self.select_keys.borrow().iter().filter_map(|key| Some((*key, *bounds.get(key)?))).collect();
+        selects.sort_by(|a, b| f32::from(a.1.origin.y).total_cmp(&f32::from(b.1.origin.y)));
+        selects
+    }
+
+    pub fn forget_bounds_for_test(&self) {
+        self.bounds.borrow_mut().clear();
+        self.select_keys.borrow_mut().clear();
+    }
+
     /// `save(patch)`: nothing when the value is unchanged; otherwise the
     /// footer says it saved or why it couldn't.
     pub fn save(&mut self, key: &'static str, value: SettingValue, cx: &mut Context<Self>) {
@@ -816,6 +951,18 @@ impl SettingsDialog {
             self.error = None;
             self.saved = true;
             cx.refresh_windows();
+            return;
+        }
+        if key.starts_with("keymap") {
+            // App-wide (`crate::keymap`), never refused.
+            match (key, &value) {
+                ("keymapVimMode", SettingValue::Bool(on)) => crate::keymap::set_mode(if *on { crate::keymap::Mode::Vim } else { crate::keymap::Mode::Regular }, cx),
+                ("keymapShown", SettingValue::Id(id)) => self.hotkeys_mode = crate::keymap::Mode::from_id(id),
+                _ => {}
+            }
+            self.error = None;
+            self.saved = true;
+            cx.notify();
             return;
         }
         if key.starts_with("web") {
@@ -877,7 +1024,8 @@ impl SettingsDialog {
     }
 
     fn visible_rows(&self, cx: &App) -> (Vec<Row>, Vec<String>) {
-        let all = rows(crate::appearance::settings(cx), crate::appearance::vault(cx));
+        let hotkeys_mode = self.hotkeys_mode.unwrap_or(crate::keymap::mode(cx));
+        let all = rows(crate::appearance::settings(cx), crate::appearance::vault(cx), hotkeys_mode, crate::keymap::mode(cx));
         let query = self.query.read(cx).value().to_string();
         let terms: Vec<String> = query.trim().to_lowercase().split_whitespace().map(str::to_owned).collect();
         let matches = |text: &str| {
@@ -894,10 +1042,11 @@ impl SettingsDialog {
                 }
             })
             .collect();
-        for (title, keys) in SHORTCUTS {
-            let shown = if terms.is_empty() { self.category == Category::Hotkeys } else { matches(&format!("{title} {keys} hotkeys keyboard shortcuts")) };
-            if shown {
-                visible.push(Row { id: title, category: Category::Hotkeys, title, description: SharedString::default(), control: Control::Keys(keys) });
+        if !terms.is_empty() || self.category == Category::Hotkeys {
+            for (row, words) in hotkey_rows_in(hotkeys_mode, self.hotkeys_here.as_deref(), cx) {
+                if terms.is_empty() || matches(&words) {
+                    visible.push(row);
+                }
             }
         }
         (visible, terms)
@@ -1172,6 +1321,9 @@ impl SettingsDialog {
     /// A select: `choices` are labels and whether each is chosen.
     fn select(&self, key: &'static str, _label: SharedString, choices: Vec<(SharedString, bool)>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
         let bounds = self.bounds.clone();
+        if !self.select_keys.borrow().contains(&key) {
+            self.select_keys.borrow_mut().push(key);
+        }
         let selected = choices.iter().position(|(_, chosen)| *chosen);
         let select = ui::Select::new(SharedString::from(format!("settings-select-{key}"))).options(choices.into_iter().map(|(label, _)| label)).selected(selected).w(px(200.)).on_change(move |ix, window, cx| pick(*ix, window, cx));
         div()
@@ -1230,6 +1382,20 @@ impl SettingsDialog {
                 })
             }
             Control::TextModel(feature) => self.text_model_control(feature, pal, cx),
+            Control::Embeddings => {
+                if crate::embeddings::busy(cx) && !self.embeddings_tick {
+                    self.embeddings_tick = true;
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.embeddings_tick = false;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                crate::embeddings::control(cx)
+            }
             Control::Instructions(key) => {
                 let state = self.instructions_field(key, window, cx);
                 let bounds = self.bounds.clone();
@@ -1296,10 +1462,22 @@ impl SettingsDialog {
             Control::LanguageServers => crate::code::settings::servers_control(cx),
             Control::Organize(id, _) => crate::organize::settings::control(id, window, cx),
             Control::Browsing(id) => crate::browsing::settings::control(id, close_in, window, cx),
-            Control::Keys(keys) => {
-                let text = keys.replace("Mod", "⌘").replace("Shift", "⇧").replace("Alt", "⌥").replace("Ctrl", "⌃").replace('+', " ");
-                ui::Kbd::new(text).into_any_element()
-            }
+            Control::Keys(keys) => div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .gap(px(6.))
+                .children(keys.iter().map(|(label, bound)| div().when(!bound, |d| d.opacity(0.45)).child(ui::Kbd::new(label.clone()))))
+                .into_any_element(),
+            Control::KeymapFile => div()
+                .flex()
+                .gap(px(8.))
+                .child(ui::Button::new("keymap-open").label("Open keymap.json").outline().small().on_click(|_, _, cx| crate::keymap::open_keymap_file(cx)))
+                .child(ui::Button::new("keymap-reload").label("Reload").outline().small().on_click(cx.listener(|_, _, _, cx| {
+                    crate::keymap::reload(cx);
+                    cx.notify();
+                })))
+                .into_any_element(),
         }
     }
 
@@ -1452,7 +1630,7 @@ impl Render for SettingsDialog {
                 .flex_1()
                 .when(searching, |c| c.child(ui::Badge::new(row.category.label()).tone(ui::Tone::Accent).self_start().mb(px(6.))))
                 .child(div().text_style(ui::Type::Large).font_weight(FontWeight::MEDIUM).child(row.title))
-                .when(!shortcut, |c| c.child(div().mt(px(4.)).text_style(ui::Type::Small).text_color(pal.muted_foreground).child(row.description.clone())));
+                .child(div().mt(px(4.)).text_style(if shortcut { ui::Type::Caption } else { ui::Type::Small }).text_color(pal.muted_foreground).child(row.description.clone()));
             // Notes & templates' row is a block: its form below the copy.
             let block = matches!(row.control, Control::Creation | Control::Organize(_, true) | Control::Instructions(_));
             content_children.push(
@@ -1475,9 +1653,29 @@ impl Render for SettingsDialog {
             content_children.push(popup);
         }
         if !searching && current == Category::Hotkeys {
+            let errors = crate::keymap::errors(cx);
+            if !errors.is_empty() {
+                // keymap.json's mistakes, each naming what is supported.
+                content_children.insert(
+                    3.min(content_children.len()),
+                    ui::Callout::new(format!("keymap.json: {}", errors.join(" "))).tone(ui::Tone::Danger).mt(px(16.)).into_any_element(),
+                );
+            }
+            if self.hotkeys_here.is_some() {
+                content_children.insert(
+                    3.min(content_children.len()),
+                    ui::Callout::new("Only the keys that work where focus was (⌘? or ? in Vim mode).")
+                        .tone(ui::Tone::Accent)
+                        .action(ui::Button::new("hotkeys-show-all").label("Show all").outline().small().on_click(cx.listener(|this, _, _, cx| {
+                            this.hotkeys_here = None;
+                            cx.notify();
+                        })))
+                        .mt(px(16.))
+                        .into_any_element(),
+                );
+            }
             content_children.push(
-                // `.settings-help` under `dialog p { margin: 0 0 23px }`.
-                ui::Callout::new("Shortcuts are shown for reference. These bindings aren’t customizable yet.").tone(ui::Tone::Neutral).mt(px(16.)).into_any_element(),
+                ui::Callout::new("Every key comes from the shortcut registry (docs/keymaps.md). Vim mode’s keys work in normal mode only, never while you type.").tone(ui::Tone::Neutral).mt(px(16.)).into_any_element(),
             );
         }
         if match_count == 0 {
@@ -1493,18 +1691,30 @@ impl Render for SettingsDialog {
                     .into_any_element(),
             );
         }
+        // The scrollbar goes on a frame that doesn't scroll: inside the
+        // scrolling area its track moved with the content, so the thumb
+        // looked stuck.
         let content = div()
-            .id("settings-content")
+            .id("settings-content-frame")
+            .relative()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .vertical_scrollbar(&self.scroll)
-            // The thin scrollbar's gutter is kept at the right.
-            .pl(px(30.))
-            .pr(px(30.) + GUTTER)
-            .pb(px(28.))
-            .children(content_children);
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("settings-content")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    // The thin scrollbar's gutter is kept at the right.
+                    .pl(px(30.))
+                    .pr(px(30.) + GUTTER)
+                    .pb(px(28.))
+                    .children(content_children),
+            )
+            .vertical_scrollbar(&self.scroll);
         // `dialog p { font-size: 13px }` (the global dialog rule) with
         // `.settings-footer p`'s line height; the version keeps 11px.
         let status: AnyElement = match &self.error {
@@ -1541,8 +1751,16 @@ impl Render for SettingsDialog {
             .child(div().relative().flex_1().min_h_0().flex().flex_col().child(content))
             .child(footer);
 
+        // The floating material, as every dialog's (`ui::Dialog`): the
+        // floating panes' opacity, a blur under it (`ui::modal_frame`), and
+        // no shadow while translucent (it would show through). Macklin,
+        // October 31, 2026: the pane settings are "definitely followed for
+        // floating/popover/dialogs/etc".
+        let opacity = ui::dialog_opacity();
+        let translucent = opacity < 0.999;
         let panel = div()
             .id("settings-dialog")
+            .relative()
             .flex()
             .w(width)
             .h(height)
@@ -1554,8 +1772,10 @@ impl Render for SettingsDialog {
             .text_color(pal.foreground)
             .font_family(ui::FONT)
             .text_style(ui::Type::Body)
-            .shadow(ui::Elevation::Lg.shadows())
+            .when(!translucent, |d| d.shadow(ui::Elevation::Lg.shadows()))
+            .when(translucent, |d| d.opacity(opacity))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(ui::modal_frame(MODAL_KEY, ui::radius::XL))
             .child(sidebar)
             .child(main);
 
@@ -1565,8 +1785,10 @@ impl Render for SettingsDialog {
             .track_focus(&self.focus_handle)
             .occlude()
             .size_full()
-            // `.settings-dialog::backdrop { background: #0009 }`, in every theme.
-            .bg(rgba(0x00000099))
+            // `.settings-dialog::backdrop { background: #0009 }`, in every
+            // theme; clear while dialogs are translucent, as every modal's
+            // (`ui::modal_scrim`).
+            .bg(if translucent { gpui_kit::transparent_black() } else { rgba(0x00000099).into() })
             .flex()
             .items_center()
             .justify_center()
@@ -1607,7 +1829,7 @@ mod tests {
     #[test]
     fn rows_cover_the_honoured_settings() {
         let settings = Settings { readable_width: false, ..Settings::default() };
-        let rows = rows(&settings, Some(std::path::Path::new("/tmp/Notes")));
+        let rows = rows(&settings, Some(std::path::Path::new("/tmp/Notes")), crate::keymap::Mode::Regular, crate::keymap::Mode::Regular);
         let width = rows.iter().find(|r| r.id == "width").unwrap();
         assert!(matches!(width.control, Control::Range { disabled: true, .. }));
         assert_eq!(rows.iter().filter(|r| r.category == Category::Math).count(), 12);

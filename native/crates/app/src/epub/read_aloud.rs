@@ -58,7 +58,9 @@ impl EpubPane {
     /// else from the page shown.
     pub(crate) fn read_aloud(&mut self, from: Option<String>, cx: &mut Context<Self>) {
         let Some(worker) = &self.worker else { return };
-        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
+        // At its pane's and the master's volume.
+        crate::audio::reapply(cx.entity_id(), cx);
         self.speech_requests += 1;
         let request = self.speech_requests;
         worker.send(Command::Speech { request, from, section: None });
@@ -192,6 +194,15 @@ impl EpubPane {
             (crate::audio::Control::Play, Some(true)) | (crate::audio::Control::Pause, Some(false)) => self.toggle_reading_pause(cx),
             (crate::audio::Control::Mute(on), Some(_)) => Speaker::shared().set_muted(on),
             _ => {}
+        }
+    }
+
+    /// The volume and mutes the audio model works out (`crate::audio`),
+    /// for the app's one voice while this book reads.
+    fn apply_audio(&mut self, mix: &crate::audio::Mix, _: &mut Context<Self>) {
+        if self.reading.is_some() {
+            let out = mix.output("read-aloud");
+            Speaker::shared().set_output(out.gain, out.muted);
         }
     }
 

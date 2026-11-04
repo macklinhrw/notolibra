@@ -5,6 +5,7 @@
 
 pub mod markdown;
 pub mod note;
+pub mod reading;
 
 pub use markdown::{Converted, convert};
 pub use note::{Extracted, Note, embed_images, make_note};

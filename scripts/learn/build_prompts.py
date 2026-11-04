@@ -5,12 +5,13 @@ templates (prompts/src/*.md) and the learner's html-explainer skill.
 Template markers, each alone on its line (its indentation is kept):
   {{skill:A-B}}  the skill's lines A to B, verbatim
   {{quote:A-B}}  the same lines as a block quote
-  {{file:PATH}}  a file under prompts/ (the explainer skeleton,
-                 prompts/template/), verbatim
+  {{file:PATH}}  a file under prompts/ (prompts/template/: the explainer
+                 skeleton, the questions' evidence fields), verbatim
   {{doc:PATH|FROM|TO}}  the repository document PATH from its heading
                  FROM up to (not including) its heading TO, headings one
                  level deeper, outside code blocks (the explainer format's
-                 spec; the question format, in common.md)
+                 spec; the question format; the assignment atom's format
+                 from docs/learn-course-design.md)
 
 The skill's path and SHA-256 are recorded in prompts/PROVENANCE.md, so a
 change to the skill is visible; rerun this script to take it in.
@@ -29,6 +30,7 @@ file_marker = re.compile(r"^(\s*)\{\{file:([^}]+)\}\}\s*$")
 doc_marker = re.compile(r"^\{\{doc:([^|]+)\|([^|]+)\|([^}]+)\}\}\s*$")
 TEMPLATE_SOURCES = {
     "template/skeleton.html": "an explainer in the explainer format (docs/learn-explainer-format.md), written for Learn",
+    "template/evidence-fields.md": "what the question format gains as evidence (`learn::question`, `learn::history`; docs/learn-course-design.md, section 3), written for Learn's roles that write, check or grade questions",
 }
 DOCS = set()
 

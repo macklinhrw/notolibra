@@ -100,6 +100,12 @@ mod mac {
         frame: Option<CFRetained<CVPixelBuffer>>,
         speed: f32,
         silent: bool,
+        /// The viewer's own volume and mute (its keys and buttons).
+        volume: std::cell::Cell<f32>,
+        muted: std::cell::Cell<bool>,
+        /// What the audio model asks (`crate::audio`): played at the own
+        /// volume × `gain`, silent when either mutes.
+        audio: std::cell::Cell<crate::audio::Output>,
     }
 
     fn key(raw: *const c_void) -> &'static AnyObject {
@@ -141,7 +147,17 @@ mod mac {
                     let _: () = msg_send![&*player, setMuted: Bool::YES];
                     let _: () = msg_send![&*player, setVolume: 0f32];
                 }
-                Some(Player { player, item, output, frame: None, speed: 1., silent })
+                Some(Player {
+                    player,
+                    item,
+                    output,
+                    frame: None,
+                    speed: 1.,
+                    silent,
+                    volume: std::cell::Cell::new(1.),
+                    muted: std::cell::Cell::new(false),
+                    audio: std::cell::Cell::new(crate::audio::Output::FULL),
+                })
             }
         }
 
@@ -188,33 +204,51 @@ mod mac {
             }
         }
 
+        /// The viewer's own mute (always, in verification runs).
         pub fn muted(&self) -> bool {
-            // SAFETY: a property of a live player.
-            let muted: Bool = unsafe { msg_send![&*self.player, isMuted] };
-            muted.as_bool()
+            self.muted.get() || self.silent
         }
 
         pub fn set_muted(&self, muted: bool) {
-            // SAFETY: as above; verification runs stay muted.
-            unsafe {
-                let _: () = msg_send![&*self.player, setMuted: Bool::new(muted || self.silent)];
-            }
+            self.muted.set(muted);
+            self.apply();
         }
 
+        /// The viewer's own volume, 0–1 (0 in verification runs).
         pub fn volume(&self) -> f32 {
-            // SAFETY: a property of a live player.
-            unsafe { msg_send![&*self.player, volume] }
+            if self.silent { 0. } else { self.volume.get() }
         }
 
         pub fn set_volume(&self, volume: f32) {
-            let volume = if self.silent { 0. } else { volume.clamp(0., 1.) };
-            // SAFETY: as above.
+            self.volume.set(volume.clamp(0., 1.));
+            self.apply();
+        }
+
+        /// What the audio model asks of the player (`crate::audio`).
+        pub fn set_output(&self, output: crate::audio::Output) {
+            self.audio.set(output);
+            self.apply();
+        }
+
+        /// What AVPlayer plays at: the own volume × the model's gain, muted
+        /// by either (verification runs stay muted at 0).
+        pub fn played_at(&self) -> (f32, bool) {
+            let output = self.audio.get();
+            if self.silent {
+                return (0., true);
+            }
+            ((self.volume.get() * output.gain).clamp(0., 1.), self.muted.get() || output.muted)
+        }
+
+        fn apply(&self) {
+            let (volume, muted) = self.played_at();
+            // SAFETY: properties of a live player.
             unsafe {
                 let _: () = msg_send![&*self.player, setVolume: volume];
+                let _: () = msg_send![&*self.player, setMuted: Bool::new(muted)];
             }
         }
 
-        /// Seconds into the item.
         pub fn position(&self) -> f64 {
             // SAFETY: a property of a live item and a CoreMedia conversion.
             let time: CMTime = unsafe { msg_send![&*self.item, currentTime] };

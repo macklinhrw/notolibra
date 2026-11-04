@@ -24,6 +24,6 @@ pub mod servers;
 pub mod service;
 mod slot;
 
-pub use convert::{Bias, CompletionItem, CompletionList, Diagnostic, Edit, Location, Patch, Severity, SignatureHelp, map_offset};
-pub use servers::{Launch, ServerSpec, Source, Toolchain, ToolchainOptions};
-pub use service::{Event, LanguageServers, Options, ServerInfo, ServerState, Status, Trigger, Versioned};
+pub use convert::{Bias, CompletionItem, CompletionList, Diagnostic, Edit, Location, Patch, Resolved, Severity, SignatureHelp, map_offset};
+pub use servers::{Launch, ServerChoices, ServerSpec, Source, Surface, Toolchain, ToolchainOptions, languages_with_choice};
+pub use service::{Event, HoverReply, LanguageServers, Options, ServerInfo, ServerState, Status, Trigger, Versioned};

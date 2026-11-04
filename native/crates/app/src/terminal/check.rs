@@ -9,7 +9,7 @@
 //! Through real key and pointer events it opens a terminal from a new
 //! tab's launcher, runs commands and reads their output, checks the
 //! environment, colours, resizing (`stty size`), selection and ⌘C, ⌘V,
-//! ⌘K, a web link, `open <url>` and `$BROWSER` in the shell, scrollback, a second terminal, the shell's exit and
+//! ⌥⌘K, a web link, `open <url>` and `$BROWSER` in the shell, scrollback, a second terminal, the shell's exit and
 //! restart, that closing a tab ends only its own shell, and a terminal
 //! coming back after a restart (its history, colours and folder) and its
 //! saved history going when its tab closes. It measures
@@ -26,7 +26,7 @@
 //! losing its saved history when its tab closes.
 
 use super::TerminalPane;
-use crate::code::check::{CMD, CTRL, Driver, SHIFT, key_code, stats};
+use crate::code::check::{ALT, CMD, CTRL, Driver, SHIFT, key_code, stats};
 use crate::code::service;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
@@ -289,11 +289,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let bottom = cx.update(|cx| pane.read(cx).terminal().map(|t| t.snapshot(false).display_offset).unwrap_or(1));
     d.ok("the wheel scrolls the scrollback and typing returns to the bottom", offset > 10 && bottom == 0, format!("{offset} then {bottom}"));
     d.key(51, "\u{7f}", 0);
-    // ⌘K clears.
-    d.key(40, "k", CMD);
+    // ⌥⌘K clears (⌘K is the palette's since November 3, 2026; docs/keymaps.md).
+    d.key(40, "k", CMD | ALT);
     d.frames(100, cx).await;
     let cleared = cx.update(|cx| pane.read(cx).terminal().map(|t| (t.text().len(), t.snapshot(false).history)));
-    d.ok("⌘K clears the screen and scrollback", cleared.is_some_and(|(lines, history)| lines <= 1 && history == 0), format!("{cleared:?}"));
+    d.ok("⌥⌘K clears the screen and scrollback", cleared.is_some_and(|(lines, history)| lines <= 1 && history == 0), format!("{cleared:?}"));
 
     // Echo latency: from the key to the echoed character on screen.
     let mut echo = Vec::new();
@@ -339,7 +339,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         // (README, Known issues); the terminal's own work is what it controls.
         d.ok(&format!("{label} finishes without stalling the UI"), elapsed < Duration::from_secs(30) && work.iter().copied().fold(0., f64::max) < 16., format!("{elapsed:?}, frames {}, work {}", stats(&frames), stats(&work)));
     }
-    d.key(40, "k", CMD);
+    d.key(40, "k", CMD | ALT);
 
     // A second terminal beside it ("New terminal"), with its own shell.
     let second = d.act(cx, |ws, window, cx| ws.new_terminal(Some(&id), window, cx)).unwrap_or_default();

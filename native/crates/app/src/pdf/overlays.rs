@@ -75,6 +75,18 @@ impl PdfPane {
     }
 
     /// The selection bar, or a highlight's editor.
+    /// Go to page (the page balloon, ⌥⌘G): its field, the number selected.
+    pub(super) fn open_page_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_entry = true;
+        let value = self.page.to_string();
+        self.page_input.update(cx, |input, cx| {
+            input.set_value(value, window, cx);
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
     pub(super) fn render_floating(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (drawn, element) = match self.floating(cx) {
             Some((drawn, element)) => (Some(drawn), Some(element)),
@@ -87,6 +99,37 @@ impl PdfPane {
     fn floating(&mut self, cx: &mut Context<Self>) -> Option<(&'static str, AnyElement)> {
         if self.drag.is_some() {
             return None;
+        }
+        if self.bar && self.area.is_some() && self.web.is_some() {
+            // A web PDF keeps no highlights: its area goes where the
+            // browser's marks go (the pane's Mark an area button starts it).
+            let (left, top) = self.place(228., 40.)?;
+            return Some((
+                "bar",
+                self.floating_frame("pdf-mark-bar", cx)
+                    .left(left)
+                    .top(top)
+                    .gap(px(4.))
+                    .child(
+                        ::ui::Button::new("pdf-mark-to-chat")
+                            .leading(::ui::Icon::new("message-square-plus"))
+                            .label("Add to chat")
+                            .small()
+                            .tooltip("The picture and the page, in the chat")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(super::PdfPaneEvent::MarkedArea { chat: true }))),
+                    )
+                    .child(
+                        ::ui::Button::new("pdf-mark-copy")
+                            .leading(::ui::Icon::new("copy"))
+                            .label("Copy")
+                            .quiet()
+                            .small()
+                            .tooltip("The picture; pasted into a note, it keeps a link to the page")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(super::PdfPaneEvent::MarkedArea { chat: false }))),
+                    )
+                    .child(::ui::Button::new("pdf-mark-cancel").icon("x").quiet().small().tooltip("Cancel (Esc)").on_click(cx.listener(|this, _, _, cx| this.clear_marked_area(cx))))
+                    .into_any_element(),
+            ));
         }
         if self.bar && (!self.passages.is_empty() || self.area.is_some()) && self.web.is_none() {
             let (left, top) = self.place(196., 40.)?;
@@ -174,16 +217,7 @@ impl PdfPane {
                 .hover(|s| s.bg(u.hover))
                 .tooltip(|window, cx| ::ui::Tip::new("Go to page…").build(window, cx))
                 .child(text)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.page_entry = true;
-                    let value = this.page.to_string();
-                    this.page_input.update(cx, |input, cx| {
-                        input.set_value(value, window, cx);
-                        input.focus(window, cx);
-                        input.select_all(window, cx);
-                    });
-                    cx.notify();
-                }))
+                .on_click(cx.listener(|this, _, window, cx| this.open_page_entry(window, cx)))
         };
         let _ = window;
         out.push(page.into_any_element());

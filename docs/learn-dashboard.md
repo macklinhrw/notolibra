@@ -1,5 +1,7 @@
 # Learn: the lesson dashboard and reading explainers
 
+**Superseded in part, November 2, 2026:** the lesson dashboard below is replaced by the course page ([learn.md → A lesson's course page](learn.md)). The explainer page and reading progress sections still hold.
+
 Requested by Macklin on October 30, 2026 (quoted in [product-design.md](product-design.md), "Learn: a reader's explainers and the lesson dashboard"). He asked for two things:
 
 - explainers that read like a good ebook or article reader: reading settings, an outline, and a progress bar at the foot;
@@ -102,7 +104,7 @@ The lesson list stays on the left, as the chat's list does: Today, then the less
 ```
 
 - **One column**, 760 pt at most, centred in the page. Sections are separated by space and a plain heading, not boxed in cards; the only card is the next step.
-- **The header:** the lesson's title, its goal (two lines at most), and one stacked bar of its atoms: mastered (success colour), learning (accent), ready to start (the accent, faint) and locked (the track). The counts sit beside it in words. On the right: **Map** (the graph), **Tutor** (the lesson's chat in a Tutor pane beside Learn) and the lesson's note.
+- **The header:** the lesson's title, its goal (two lines at most), and one stacked bar of its atoms: mastered (success colour), learning (accent), and not started (the accent, faint). The counts sit beside it in words. On the right: **Map** (the graph), **Tutor** (the lesson's chat in a Tutor pane beside Learn) and the lesson's note.
 - **Next step** (one card, the page's only primary button), for the skill being worked on:
   - its explainer started but not read: *Continue reading* (percent and minutes left);
   - a quiz on it waiting: *Take quiz* (or *Continue quiz*);
@@ -112,7 +114,7 @@ The lesson list stays on the left, as the chat's list does: Today, then the less
 
   With no skill left to work on, it offers the memory review if one is due, else "Every skill is mastered" or, for a lesson with no atoms, "The tutor is still making this lesson" with Open the tutor.
 - **Skills:**
-  - *Working on*: the first skill in the lesson's order that is unlocked and not yet passed; failing that, the first not mastered. It shows its mastery and how many more questions it needs.
+  - *Working on*: the first skill in the lesson's order not yet passed; failing that, the first not mastered. It shows its mastery and how many more questions it needs.
   - *Last worked on*: the skill with the latest activity: a test on it, or reading its explainer. It shows when, and its last result or how far its explainer was read.
   - *Next*: the skill after the current one in order, with what it waits for.
 

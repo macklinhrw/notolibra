@@ -568,6 +568,20 @@ impl Page for NotolibraPage {
         }
     }
 
+    fn hard_reload(&self) {
+        if let (Some(api), Some(tab)) = (api(), self.tab()) {
+            // SAFETY: as above.
+            unsafe { (api.ne_tab_reload)(tab, true) };
+        }
+    }
+
+    fn stop(&self) {
+        if let (Some(api), Some(tab)) = (api(), self.tab()) {
+            // SAFETY: as above.
+            unsafe { (api.ne_tab_stop)(tab) };
+        }
+    }
+
     fn run_script(&self, script: &str) {
         self.run_script_in_frame("0", script);
     }
@@ -1177,6 +1191,9 @@ unsafe extern "C" fn on_cursor(user_data: *mut c_void, kind: i32) {
     let mut inside = false;
     update(&page, |state| {
         state.cursor = Some(style);
+        if let Some(cell) = &state.cursor_cell {
+            *cell.lock().unwrap() = Some(style);
+        }
         inside = state.pointer_inside;
     });
     // Chromium's own view sets the cursor as the renderer reports it. gpui
@@ -1246,7 +1263,11 @@ unsafe extern "C" fn on_text_input_state(user_data: *mut c_void, kind: i32, _fla
     if let Some(page) = unsafe { presenter_page(user_data) } {
         // Password fields take no input method, as in AppKit.
         let text = kind != NE_TEXT_INPUT_NONE && kind != NE_TEXT_INPUT_PASSWORD;
-        update(&page, |state| state.text_input = text);
+        let editable = kind != NE_TEXT_INPUT_NONE;
+        update(&page, |state| {
+            state.text_input = text;
+            state.editable = editable;
+        });
     }
 }
 
@@ -1333,7 +1354,7 @@ const DOCUMENT_START_SEPARATOR: &str = "\n//\u{1e}\n";
 
 unsafe extern "C" fn document_start(
     _: *mut c_void,
-    _tab: *mut ne_tab,
+    tab: *mut ne_tab,
     frame: ne_frame_id,
     frame_url: ne_string_view,
     top_url: ne_string_view,
@@ -1357,8 +1378,9 @@ unsafe extern "C" fn document_start(
         crate::dark_mode::document_start_script(&url, &top, is_main, &frame.to_string()),
         // PDFs in <embed> and <object> become frames the engine answers.
         (url.starts_with("https://") || url.starts_with("http://")).then(|| browser_engine::PDF_EMBED_SCRIPT.to_owned()),
-        // What the frame's media play, for the ribbon's Audio panel.
-        Some(browser_engine::AUDIO_SCRIPT.to_owned()),
+        // What the frame's media play, for the ribbon's Audio panel, at
+        // the page's volume (`crate::audio`).
+        Some(browser_engine::audio_script_with(entry(tab).map_or(1., |(page, _)| page.lock().unwrap().audio.gain()))),
     ]
     .into_iter()
     .flatten()

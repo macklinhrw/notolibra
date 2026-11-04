@@ -983,6 +983,36 @@ pub fn dock_right_tool(layout: &Layout, pane: &str, requested_width: f64) -> Opt
     Some(save(layout, Node { rect, hidden_size: None, body: Body::Split { axis: Axis::Width, children: vec![root, sidebar] } }, Some(group_id)))
 }
 
+/// Equalize (Vim's ⌃W =, Ghostty's `equalize_splits`): every split's
+/// visible children share its length equally, all the way down the tree.
+/// Hidden children keep their sizes (and so their slots, as `sizing` keeps
+/// them); floating groups don't move.
+pub fn equalize(layout: &Layout) -> Layout {
+    fn shown(node: &GridNode) -> bool {
+        match &node.data {
+            NodeData::Branch(children) => children.iter().any(shown),
+            NodeData::Leaf(_) => node.visible,
+        }
+    }
+    fn walk(node: &mut GridNode) {
+        let NodeData::Branch(children) = &mut node.data else { return };
+        let visible: Vec<usize> = (0..children.len()).filter(|&i| shown(&children[i])).collect();
+        let total: f64 = visible.iter().filter_map(|&i| children[i].size).sum();
+        if visible.len() > 1 && total > 0. {
+            let share = total / visible.len() as f64;
+            for &i in &visible {
+                children[i].size = Some(share);
+            }
+        }
+        for child in children.iter_mut() {
+            walk(child);
+        }
+    }
+    let mut out = layout.clone();
+    walk(&mut out.grid.root);
+    out
+}
+
 /// `resizeGroupEdge`: moves a shared boundary. Panes beside it give way
 /// first; one at its minimum pushes the next boundary along, so the move
 /// stops only when every pane on that side is at its minimum. Only

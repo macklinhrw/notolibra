@@ -1,10 +1,12 @@
 //! Ported TypeScript tests: `tests/code-editor.test.ts` (all but `find`) in
 //! [`editor`], the `detectIndent` and code-file cases of
 //! `tests/code-host.test.ts` in [`host`], and the [`crate::Text`]
-//! implementations checked against each other in [`text`]. The ported cases
+//! implementations checked against each other in [`text`]; [`commands`]
+//! covers the commands with no TypeScript original. The ported cases
 //! are ASCII, so their offsets are the same in bytes; cases added here cover
 //! characters wider than one byte.
 
+mod commands;
 mod editor;
 mod host;
 mod text;

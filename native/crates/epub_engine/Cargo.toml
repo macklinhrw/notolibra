@@ -24,6 +24,9 @@ anyrender = "0.14"
 anyrender_vello_cpu = { version = "0.18", default-features = false }
 parley = { version = "0.12", default-features = false, features = ["std", "system"] }
 kurbo = "0.13"
+# An SVG output's intrinsic size and text, with the XML parser Blitz's own
+# SVG support uses (usvg re-exports roxmltree; MIT/Apache-2.0).
+usvg = { version = "0.48.1", default-features = false }
 # Font names and character maps, to give text in system faces to the UI's
 # own glyph renderer (`text`); the version Blitz uses (MIT/Apache-2.0).
 skrifa = { version = "0.44", default-features = false, features = ["std"] }

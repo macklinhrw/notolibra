@@ -167,3 +167,7 @@ The native app (`native/`) has the applet too, with the same notes and behaviour
 - **Links** open in the native app's browser pane (mail links in the mail app).
 - **Podcasts** play through the native player in the reader's header (Play/Pause, time, seeking), loading nothing until Play.
 - **Validation:** `cargo test -p feeds` and the hidden `NOTOLIBRA_FEEDS_TEST=1` check (a port of `npm run test:feeds` against a local server).
+
+## Vim mode (November 3, 2026)
+
+Feeds keep their own letters; Space, which they never used, is the leader in Vim mode as in every pane. See [keymaps.md → One leader everywhere](keymaps.md#one-leader-everywhere).

@@ -340,6 +340,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "page-tabdrag" => page_tab_drag(&run, &mut check, cx).await,
             "toggle-motion" => toggle_motion(&run, &mut check, cx).await,
             "restore" => persist(&run, &mut check, cx, true).await,
+            "restore-saved-float" => minimize::restore_saved_float(&run, &mut check, cx).await,
             "perf" => performance(&run, cx).await,
             "icons" => icons::icons(&run, &mut check, cx).await,
             "tabswitch" => tabs::tab_switch(&run, &mut check, cx).await,
@@ -361,6 +362,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             check.off_screen(&format!("during the {step} step"), watch, cx).await;
         }
     }
+    // The floating guard (docs/design-system.md, Verification).
+    let faults = gpui_kit::floating_faults();
+    check.ok("every surface over the window has the floating material (floating guard)", faults.is_empty(), faults.join(" | "));
     log::info!("panes: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
     let _ = std::fs::remove_dir_all(scratch_dir());
 }
@@ -787,7 +791,7 @@ async fn close(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("an empty group disappears and its neighbour absorbs it", run.read(cx, |ws, _| ws.layout.groups().len()) == groups - 1 && grown.is_some_and(|right| (right - ws_width(run, cx)).abs() < 0.5), run.read(cx, |ws, _| ws.summary()));
 }
 
-/// Recently closed tabs (`closed_tabs`): a closed tab is listed, ⌥⌘T brings
+/// Recently closed tabs (`closed_tabs`): a closed tab is listed, ⇧⌘T brings
 /// it back where it was, kept, and an older one reopens from the list.
 async fn reopen(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     open_tabs(run, cx).await;
@@ -800,16 +804,16 @@ async fn reopen(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(40, cx).await;
     let closed = run.read(cx, |ws, _| ws.closed_titles_for_test());
     check.ok("a closed tab is listed as recently closed", closed.first().map(String::as_str) == Some("Practice"), format!("{closed:?}"));
-    // ⌥⌘T, with a note focused, as Macklin would press it.
+    // ⇧⌘T (docs/keymaps.md), with a note focused, as Macklin would press it.
     let reference = run.read(cx, |ws, _| ws.pane_titled("Reference").first().cloned()).unwrap_or_default();
     run.act(cx, |ws, window, cx| ws.activate(&reference, true, window, cx));
     run.settle(10, cx).await;
-    run.key(17, "t", mac::CMD | mac::ALT);
+    run.key(17, "t", mac::CMD | mac::SHIFT);
     run.settle(60, cx).await;
     let back = run.read(cx, |ws, _| ws.pane_titled("Practice").first().cloned());
     let after = back.as_deref().and_then(|id| place(run, cx, id));
     let same = back.as_deref().and_then(|id| run.read(cx, |ws, _| ws.pane(id).map(|p| (p.resource.clone(), p.is_preview()))));
-    check.ok("⌥⌘T reopens it in its group and place", after.is_some() && after == before, format!("{before:?} → {after:?}"));
+    check.ok("⇧⌘T reopens it in its group and place", after.is_some() && after == before, format!("{before:?} → {after:?}"));
     check.ok("the reopened tab is the same file, kept", same == Some((resource, false)), format!("{same:?}"));
     check.ok("a reopened tab leaves the list", run.read(cx, |ws, _| ws.closed_titles_for_test()).is_empty(), "still listed");
     // Two closed: the older one reopens from the list.
@@ -1909,6 +1913,13 @@ async fn strip_fade(run: &Run, check: &mut Check, views: &[String], name: &str, 
     );
 
     // Hidden windows have no pointer over them: the hover is set directly.
+    // gpui's own pointer is moved off the tabs first (AppKit's moves don't
+    // reach a hidden window), or a tab left under it by earlier steps takes
+    // the hover back as its listener catches up.
+    let _ = run.window.update(cx, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: point(px(5.), px(cy + 300.)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+    });
+    run.settle(5, cx).await;
     run.act(cx, |ws, _, cx| {
         ws.hovered_tab = Some(pane.clone());
         cx.notify();
@@ -1934,6 +1945,42 @@ async fn strip_fade(run: &Run, check: &mut Check, views: &[String], name: &str, 
 /// they were (Macklin, October 21, 2026: "when you drag a tab it shifts the
 /// sizes of the rest of the tabs, they should stay same size"; the last tab
 /// went out of view).
+/// A tab keeps its width when it becomes active and when its note has
+/// unsaved changes, whose dot takes the close button's place until hovered
+/// (Macklin, October 31, 2026: "i want to avoid layout shift", "the size of
+/// the tab shouldn't change even when its selected/active").
+async fn steady_tabs(run: &Run, check: &mut Check, views: &[String], name: &str, cx: &mut AsyncApp) {
+    let rects = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| views.iter().map(|v| ws.motion_tab(v)).collect::<Vec<_>>());
+    let Some(pane) = run.read(cx, |ws, _| ws.pane_titled(name).first().cloned()) else {
+        check.ok("activating a tab leaves every tab's width as it was", false, format!("no tab {name}"));
+        return;
+    };
+    let before = rects(run, cx);
+    run.act(cx, |ws, window, cx| {
+        ws.activate(&pane, true, window, cx);
+        if let Some(PaneContent::Note(note)) = ws.contents.get(&pane) {
+            let editor = note.read(cx).editor();
+            let end = editor.read(cx).text().len() as u32;
+            editor.update(cx, |editor, cx| editor.place_caret_for_test(end, cx));
+        }
+    });
+    run.settle(60, cx).await;
+    let activated = rects(run, cx);
+    check.ok("activating a tab leaves every tab's width as it was", activated == before, format!("{before:?} → {activated:?}"));
+    run.draw();
+    type_text(run, "x");
+    run.settle(10, cx).await;
+    let dirty = run.read(cx, |ws, _| ws.title(&pane).dirty);
+    let unsaved = rects(run, cx);
+    check.ok("an unsaved note's tab keeps its width (its dot takes the close button's place)", dirty && unsaved == before, format!("dirty {dirty}, {before:?} → {unsaved:?}"));
+    if dirty {
+        run.shot("strip-unsaved");
+    }
+    // Its autosave lands before the drag.
+    run.wait(800, cx).await;
+    run.settle(10, cx).await;
+}
+
 async fn strip_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let names: Vec<String> = (1..=4).map(|i| format!("Strip tab number {i}")).collect();
     run.act(cx, |ws, window, cx| {
@@ -1964,6 +2011,7 @@ async fn strip_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         };
         if mode == "shrunk" {
             strip_fade(run, check, &views, &names[0], cx).await;
+            steady_tabs(run, check, &views, &names[0], cx).await;
         }
         // A lifted tab's slot is the compact, icon-only tab, active before
         // or not; it expands once dropped (Macklin, October 29, 2026: "it
@@ -2001,6 +2049,11 @@ async fn strip_drag(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
                 (a, b) => Some(format!("{} {a:?} → {b:?}", run.read(cx, |ws, _| ws.title(view).title.to_string()))),
             })
             .collect();
+        // New tab follows the last tab, with no empty room where the lifted
+        // tab's label was (Macklin, October 31, 2026: "the plus sign should
+        // adjust its position so there is no empty gap").
+        let room = run.read(cx, |ws, _| ws.motion.lane_room(&group, &views[views.len() - 1]));
+        check.ok(&format!("{mode}: while a tab is lifted, New tab follows the last tab"), room.is_some_and(|r| r.abs() < 1.), format!("room {room:?}"));
         let labelled = before.iter().flatten().filter(|(_, w)| *w > 40.).count();
         let shaped = if mode == "shrunk" { labelled == views.len() } else { labelled == 1 };
         check.ok(
@@ -2075,6 +2128,10 @@ async fn idle(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         });
     });
     let typed = count(run, cx, &mut |run, _| type_text(run, "a"));
+    // The note's autosave lands (its tab's unsaved dot goes) before the
+    // window layer is measured.
+    run.wait(800, cx).await;
+    run.settle(10, cx).await;
     // A window-level layer redrawing (the Pomodoro widget, the palette,
     // dialogs and Settings live in gpui-base's `Root`, above the workspace).
     let overlay = count(run, cx, &mut |run, cx| {
@@ -2085,12 +2142,19 @@ async fn idle(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         });
     });
     log::info!("panes: workspace renders over 40 frames (count, longest ms): idle {idle:?}, scrolling {scrolled:?}, typing {typed:?}, window layer redrawing {overlay:?}");
-    check.ok("a window layer's redraw doesn't build the workspace", overlay.0 == 0, format!("{overlay:?}"));
+    // At most once, cheaply: a view inside a notified one (the workspace in
+    // `Root`) is built again if what it read was updated since it was last
+    // built, and since October 30, 2026 typing no longer rebuilds it, so
+    // the typing just before still counts once.
+    check.ok("a window layer's redraw doesn't build the workspace (but once after typing)", overlay.0 <= 1 && overlay.1 < 1., format!("{overlay:?}"));
     // Idle frames build nothing. A note's frames still run the workspace's
     // render (GPUI Fast builds the view around one whose layout changed),
     // which must stay a small part of a frame.
     check.ok("idle frames don't build the workspace", idle.0 == 0, format!("{idle:?}"));
-    check.ok("a note's frames cost the workspace under 0.5 ms", scrolled.1 < 0.5 && typed.1 < 0.5, format!("{scrolled:?} {typed:?}"));
+    // Since October 30, 2026 the workspace is drawn from the last frame around
+    // the note (it was built on all 40 frames of each before): scrolling
+    // builds it never, typing once, for its tab's unsaved dot.
+    check.ok("a note's frames don't build the workspace, but once for the tab's unsaved dot", scrolled.0 == 0 && typed.0 <= 1 && typed.1 < 1.5, format!("{scrolled:?} {typed:?}"));
 }
 
 /// Closing and opening the left pane with its toggle, with a note and then

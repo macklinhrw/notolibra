@@ -87,7 +87,7 @@ pub async fn idle_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     let mode = crate::chat::idle_compact::mode(&r.vault);
     // The row, its choices and default (When you return), and the vault's value.
     let row = |settings: &note_model::settings::Settings| {
-        crate::settings_dialog::rows(settings, None).into_iter().find(|row| row.id == "chatIdleCompaction").and_then(|row| match row.control {
+        crate::settings_dialog::rows(settings, None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular).into_iter().find(|row| row.id == "chatIdleCompaction").and_then(|row| match row.control {
             crate::settings_dialog::Control::Select { options, current, .. } => Some((options.iter().map(|(id, _)| *id).collect::<Vec<_>>(), current)),
             _ => None,
         })

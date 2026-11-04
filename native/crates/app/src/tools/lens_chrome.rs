@@ -562,11 +562,12 @@ impl RowSpec {
 
 /// A result row, shared by search and Open tabs: the kind's glyph on a tile
 /// of its hue (or a page's favicon), the title in the full text colour with
-/// its matches in the accent, then a step dimmer its place (`Ink`), with
-/// matches marked there too; then badges, quiet words and its shortcut
-/// (`⌘1`–`⌘9` for the first nine rows, always shown: Macklin, October 22,
-/// 2026, "the command shortcut things should never be hidden"). `height`
-/// is the line's.
+/// its matches in the accent, then a step dimmer its place (`Ink`; when it
+/// overflows a path is cut at the front, keeping its own folder, and a web
+/// address at the end, keeping its site: Macklin, October 31, 2026), with matches marked there too; then badges,
+/// quiet words and its shortcut (`⌘1`–`⌘9` for the first nine rows, always
+/// shown: Macklin, October 22, 2026, "the command shortcut things should
+/// never be hidden"). `height` is the line's.
 pub fn row(look: &Look, id: impl Into<ElementId>, spec: RowSpec, selected: bool, shortcut: Option<String>, height: f32) -> Stateful<Div> {
     let faded = spec.dim && !selected;
     let hue = spec.tint.map(|t| look.hue(t));
@@ -597,6 +598,9 @@ pub fn row(look: &Look, id: impl Into<ElementId>, spec: RowSpec, selected: bool,
         .min_w_0()
         .child(div().min_w_0().text_style(ui::Type::Body).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
         .when(spec.dirty, |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(look.dim)));
+    // A web address (it leads with its site) keeps its site and is cut at
+    // the end; other places are cut at the front (Macklin, October 31, 2026).
+    let web = spec.place.first().is_some_and(|(_, ink)| *ink == Ink::Site);
     let place = (!spec.place.is_empty()).then(|| place_runs(look, &spec.place, &spec.place_ranges, accent));
     let mid = div()
         .flex_1()
@@ -606,7 +610,7 @@ pub fn row(look: &Look, id: impl Into<ElementId>, spec: RowSpec, selected: bool,
         .justify_center()
         .gap(px(1.))
         .child(headline)
-        .children(place.map(|p| div().text_size(px(12.)).line_height(px(16.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(p)))
+        .children(place.map(|p| div().text_size(px(12.)).line_height(px(16.)).whitespace_nowrap().overflow_hidden().map(|d| if web { d.text_ellipsis() } else { d.text_ellipsis_start() }).child(p)))
         .when(!spec.chips.is_empty(), |d| d.child(div().flex().gap(px(6.)).mt(px(5.)).children(spec.chips)));
     let mark = look.ink(Ink::Mark);
     let trailing = div()

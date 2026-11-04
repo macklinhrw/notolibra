@@ -197,6 +197,16 @@ fn px64(value: f64) -> Pixels {
     px(value as f32)
 }
 
+fn vim_arrow(key: &str) -> Option<Edge> {
+    match key {
+        "h" => Some(Edge::Left),
+        "l" => Some(Edge::Right),
+        "k" => Some(Edge::Top),
+        "j" => Some(Edge::Bottom),
+        _ => None,
+    }
+}
+
 fn arrow(key: &str) -> Option<Edge> {
     match key {
         "left" => Some(Edge::Left),
@@ -556,7 +566,8 @@ impl PaneWorkspace {
         }
         let Some(focused) = editor.focused.clone() else { return };
         let picked = editor.picked.clone();
-        let side = arrow(key);
+        // In Vim mode h j k l are arrows here too (docs/research/keymaps.md §5.2).
+        let side = arrow(key).or_else(|| if crate::vim_mode::enabled(cx) { vim_arrow(key) } else { None });
         if let Some(side) = side {
             if (m.shift || m.control) && !m.alt && !m.platform {
                 self.editor_directional(&focused.group, side, m.shift, window, cx);

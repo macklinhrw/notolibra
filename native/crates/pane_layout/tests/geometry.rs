@@ -1,6 +1,6 @@
 //! `tests/pane-geometry.test.ts` and the move cases of `tests/tab-recency.test.ts`.
 
-use pane_layout::geometry::{Bounds, Edge, Position, close_geometry, dock_right_tool, pane_bounds, plan_dock, resize_group_edge};
+use pane_layout::geometry::{Bounds, Edge, Position, close_geometry, dock_right_tool, equalize, pane_bounds, plan_dock, resize_group_edge};
 use pane_layout::layout::{Layout, NodeData, decode_layout, encode_layout};
 use pane_layout::recency::TabRecency;
 use pane_layout::sizing::{initial_sizing, project, reconcile_sizing};
@@ -427,4 +427,20 @@ fn every_divider_resizes_through_its_leading_pane() {
     // Files | left | right: two vertical dividers, full height.
     let flat = pane_layout::geometry::dividers(&fixture());
     assert_eq!(flat.iter().map(|d| (d.vertical, d.at, d.from, d.to)).collect::<Vec<_>>(), [(true, 240., 0., 800.), (true, 940., 0., 800.)]);
+}
+
+#[test]
+fn equalize_shares_every_split_equally() {
+    let before = with_root("HORIZONTAL", vec![
+        leaf("tools", 240., &["files"]),
+        leaf1("left", 760.),
+        json!({ "type": "branch", "size": 400, "data": [leaf1("right", 600.), leaf1("extra", 200.)] }),
+    ]);
+    let after = applied(&before, &equalize(&before));
+    let (files, left, right, extra) = (bounds(&after, "files"), bounds(&after, "left"), bounds(&after, "right"), bounds(&after, "extra"));
+    assert!((files.width - left.width).abs() < 2. && (left.width - right.width).abs() < 2., "{files:?} {left:?} {right:?}");
+    assert!((right.height - extra.height).abs() < 2., "{right:?} {extra:?}");
+    assert!(valid(&after));
+    // Equal already: unchanged.
+    assert_eq!(equalize(&equalize(&before)), equalize(&before));
 }

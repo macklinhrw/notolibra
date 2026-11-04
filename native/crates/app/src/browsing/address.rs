@@ -195,6 +195,22 @@ impl BrowserPane {
         true
     }
 
+    /// Escape in the address bar with no suggestions open: puts the page's
+    /// address back if it was edited (as Chrome does), else returns to the
+    /// page, so Escape always gets out of the field (Macklin, November 3,
+    /// 2026: stuck in it, in passthrough).
+    pub(crate) fn leave_address_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let url = self.page.lock().unwrap().url.clone();
+        if self.address.read(cx).value().as_ref() != url {
+            self.suggestions.setting = true;
+            self.address.update(cx, |input, cx| input.set_value(url, window, cx));
+            cx.notify();
+            return;
+        }
+        window.focus(&self.page_focus.clone(), cx);
+        cx.notify();
+    }
+
     /// Escape: closes the list and puts back what was typed. Returns
     /// whether the list took the key.
     pub(crate) fn dismiss_suggestions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

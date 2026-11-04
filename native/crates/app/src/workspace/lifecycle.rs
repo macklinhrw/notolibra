@@ -17,8 +17,10 @@
 //! and reader come back from the pane's state) and (as Chrome discards
 //! tabs; the Electron app's web panes didn't unload) web pages. Never: a
 //! visible tab, a note with unsaved edits (nor its other views, which share
-//! the draft), unsaved code, or a terminal (its shell would end with the
-//! view). A tab hidden since launch isn't counted as seen: it was never
+//! the draft), unsaved code, a web page the Audio panel lists (playing
+//! sound, or muted or paused from the panel, as Chrome keeps audible tabs;
+//! Macklin, November 1, 2026: a tab unloaded while playing audio), or a
+//! terminal (its shell would end with the view). A tab hidden since launch isn't counted as seen: it was never
 //! built, so it isn't dimmed.
 //!
 //! What a reloaded view gets back: a note its view, scroll, selection and
@@ -42,6 +44,16 @@ use crate::note_pane::NoteSnapshot;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+
+/// The pane state key marking a web page `browse` opened minimized for a
+/// chat (`open_page_behind`); restoring it removes the mark.
+pub(super) const BEHIND_KEY: &str = "agentBehind";
+/// How long an agent's minimized page stays once its chat's turn has ended
+/// and no tool has used it (Macklin, November 1, 2026: "the tabs don't seem
+/// to be expiring and closing on their own when the agent is no longer
+/// using them and its task is complete"). Long enough for a quick
+/// follow-up message to find the page where it was.
+pub const AGENT_PAGE_EXPIRY: Duration = Duration::from_secs(5 * 60);
 
 /// `unloadableKinds`, plus web pages.
 const UNLOADABLE: &[&str] = &["note", "pdf", "epub", "ebooks", "code", "graph", "browser", "feeds"];
@@ -94,6 +106,7 @@ impl PaneWorkspace {
     pub(super) fn start_lifecycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use futures::StreamExt as _;
         let mut pressure = pressure::subscribe();
+        let handle = window.window_handle();
         self.lifecycle._ticker = Some(cx.spawn(async move |this, cx| {
             let mut listening = true;
             loop {
@@ -125,6 +138,10 @@ impl PaneWorkspace {
                 if this.update(cx, tick).is_err() {
                     break;
                 }
+                // Agents' pages they're done with close (needs the window).
+                let _ = cx.update_window(handle, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| this.expire_agent_pages(window, cx));
+                });
             }
         }));
         self.lifecycle._activation = Some(cx.observe_window_activation(window, |this, window, cx| {
@@ -150,7 +167,7 @@ impl PaneWorkspace {
 
     /// The panes on screen; none while a hidden workspace is swapped in
     /// (`spaces`).
-    fn shown_panes(&self) -> Vec<String> {
+    pub(super) fn shown_panes(&self) -> Vec<String> {
         if self.spaces.hidden {
             return Vec::new();
         }
@@ -163,6 +180,62 @@ impl PaneWorkspace {
         for id in self.shown_panes() {
             self.lifecycle.last_seen.insert(id, now);
         }
+    }
+
+    /// Closes the agents' pages that are done: opened minimized by `browse`
+    /// (still marked [`BEHIND_KEY`], so never brought into sight), their
+    /// chat's turn over, and neither a tool nor the turn has used them for
+    /// [`AGENT_PAGE_EXPIRY`]. Checked every tick (10 s); the active
+    /// workspace's pages only. Returns how many closed.
+    pub(super) fn expire_agent_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) -> usize {
+        use crate::app_tools::tab_control::OWNER_KEY;
+        let now = self.now();
+        let vault = self.vault.clone();
+        let behind: Vec<(String, String)> = self
+            .layout
+            .minimized
+            .iter()
+            .flat_map(|m| m.group.views.iter())
+            .filter_map(|id| {
+                let pane = self.layout.panels.get(id)?;
+                pane.state.get(BEHIND_KEY)?;
+                let owner = pane.state.get(OWNER_KEY)?.as_str()?;
+                Some((id.clone(), owner.to_owned()))
+            })
+            .collect();
+        let mut closed = 0;
+        for (id, chat) in behind {
+            // While the turn runs the page counts as in use, so the wait
+            // starts when the turn ends.
+            if crate::chat::chat_busy(&vault, &chat, cx) == Some(true) {
+                self.lifecycle.last_seen.insert(id, now);
+                continue;
+            }
+            // Not seen since launch: counted from now.
+            let used = *self.lifecycle.last_seen.entry(id.clone()).or_insert(now);
+            if now.saturating_duration_since(used) < AGENT_PAGE_EXPIRY {
+                continue;
+            }
+            self.close(&id, window, cx);
+            closed += 1;
+        }
+        closed
+    }
+
+    /// The checks: [`Self::expire_agent_pages`] as if `later` had passed.
+    pub fn expire_agent_pages_for_test(&mut self, later: Duration, window: &mut Window, cx: &mut Context<Self>) -> usize {
+        let before = self.lifecycle.clock_offset;
+        self.lifecycle.clock_offset += later;
+        let closed = self.expire_agent_pages(window, cx);
+        self.lifecycle.clock_offset = before;
+        closed
+    }
+
+    /// Counts pane `id` as seen now, though it isn't on screen (an agent
+    /// works in it), so it isn't unloaded meanwhile.
+    pub(super) fn touch(&mut self, id: &str) {
+        let now = self.now();
+        self.lifecycle.last_seen.insert(id.to_owned(), now);
     }
 
     /// Whether `id`'s view, not yet built, waits for the frame after the
@@ -317,7 +390,8 @@ impl PaneWorkspace {
                     })
             }
             Some(PaneContent::Code(code)) => !code.read(cx).dirty(cx),
-            Some(PaneContent::Pdf(_) | PaneContent::Epub(_) | PaneContent::Books(_) | PaneContent::Browser(_) | PaneContent::Tool(_) | PaneContent::Feeds(_)) => true,
+            Some(PaneContent::Browser(browser)) => !browser.read(cx).keeps_audio(),
+            Some(PaneContent::Pdf(_) | PaneContent::Epub(_) | PaneContent::Books(_) | PaneContent::Tool(_) | PaneContent::Feeds(_)) => true,
             _ => false,
         }
     }

@@ -60,6 +60,8 @@ impl PaneWorkspace {
             TerminalPaneEvent::NewTerminal => {
                 this.new_terminal(Some(&pane_id), window, cx);
             }
+            // The header's Vim badge follows terminal-normal.
+            TerminalPaneEvent::VimMode => cx.notify(),
         });
         (PaneContent::Terminal(terminal), vec![subscription, control])
     }
@@ -95,9 +97,18 @@ impl PaneWorkspace {
 
     /// "New terminal": another terminal as a tab beside `from`.
     pub fn new_terminal(&mut self, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> String {
+        self.new_terminal_in(from, None, window, cx)
+    }
+
+    /// [`Self::new_terminal`], its shell starting in `folder` (the vault's
+    /// when `None`): the Code pane's terminal button, in the file's folder.
+    pub fn new_terminal_in(&mut self, from: Option<&str>, folder: Option<&std::path::Path>, window: &mut Window, cx: &mut Context<Self>) -> String {
         let group = from.and_then(|id| self.layout.group_of(id)).map(|g| g.id.clone()).or_else(|| self.active_group());
         let mut pane = PaneDescriptor::new("terminal");
         pane.state = self.terminal_state();
+        if let Some(folder) = folder {
+            pane.state.insert(crate::app_tools::terminal::CWD_KEY.into(), Value::String(folder.to_string_lossy().into_owned()));
+        }
         let id = self.add(pane, group.as_deref(), None, false, window, cx);
         self.focus_pane(&id, window, cx);
         self.persist();

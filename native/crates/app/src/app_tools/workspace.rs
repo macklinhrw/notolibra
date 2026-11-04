@@ -56,7 +56,12 @@ fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
 }
 
 fn read_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some((workspace, _)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    let Some((workspace, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    // A minimized or unloaded web tab reads as a shown one does.
+    if let Some(tab) = call.args.text("tab") {
+        let ws = workspace.clone();
+        let _ = window.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.wake_web_tab(Some(&tab), None, window, cx)));
+    }
     let offset = match call.args.int("offset", 0) {
         Ok(offset) => offset.unwrap_or(0) as usize,
         Err(error) => return super::ready(Err(error)),

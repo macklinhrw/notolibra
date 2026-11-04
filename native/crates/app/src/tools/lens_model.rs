@@ -3,10 +3,12 @@
 //! rows are grouped and capped, and where each line sits, so the list can
 //! be drawn without virtualizing and the selection can glide between rows.
 //!
-//! - **Kinds:** All, Pages, Blocks, Drawings (drawings and artboards: notes
+//! - **Kinds:** All, Pages, Meaning (notes near the query in meaning,
+//!   `crate::embeddings`, when Search by meaning is on), Blocks, Drawings (drawings and artboards: notes
 //!   the index knows as drawings), Web (history and bookmarks), Chats (their
 //!   titles and messages, `chat_store::search`) and Applets.
-//! - **All** shows Pages, Drawings & boards, Blocks, Web and Applets, each capped
+//! - **All** shows Pages, By meaning (less the pages already listed),
+//!   Drawings & boards, Blocks, Web and Applets, each capped
 //!   ([`Kind::cap`]); a capped group ends with a "Show all N" row that
 //!   switches to its kind.
 //! - **A kind** shows only its rows, uncapped (the index returns at most
@@ -20,6 +22,7 @@ use note_model::search::{ResultKind, SearchHit};
 pub enum Kind {
     All,
     Pages,
+    Meaning,
     Blocks,
     Visual,
     Web,
@@ -28,13 +31,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [Kind::All, Kind::Pages, Kind::Blocks, Kind::Visual, Kind::Web, Kind::Chats, Kind::Applets];
+    pub const ALL: [Kind; 8] = [Kind::All, Kind::Pages, Kind::Meaning, Kind::Blocks, Kind::Visual, Kind::Web, Kind::Chats, Kind::Applets];
 
     /// The kind bar's label.
     pub fn label(self) -> &'static str {
         match self {
             Kind::All => "All",
             Kind::Pages => "Pages",
+            Kind::Meaning => "Meaning",
             Kind::Blocks => "Blocks",
             Kind::Visual => "Drawings",
             Kind::Web => "Web",
@@ -48,6 +52,7 @@ impl Kind {
         match self {
             Kind::All => "Results",
             Kind::Pages => "Pages",
+            Kind::Meaning => "By meaning",
             Kind::Blocks => "Blocks",
             Kind::Visual => "Drawings & boards",
             Kind::Web => "Web",
@@ -61,6 +66,7 @@ impl Kind {
         match self {
             Kind::All => "results",
             Kind::Pages => "pages",
+            Kind::Meaning => "notes by meaning",
             Kind::Blocks => "blocks",
             Kind::Visual => "drawings",
             Kind::Web => "web pages",
@@ -74,6 +80,7 @@ impl Kind {
         match self {
             Kind::All => usize::MAX,
             Kind::Pages => 6,
+            Kind::Meaning => 6,
             Kind::Visual => 4,
             Kind::Blocks => 20,
             Kind::Web => 4,
@@ -87,6 +94,7 @@ impl Kind {
         match self {
             Kind::All => "all",
             Kind::Pages => "pages",
+            Kind::Meaning => "meaning",
             Kind::Blocks => "blocks",
             Kind::Visual => "drawings",
             Kind::Web => "web",
@@ -103,7 +111,7 @@ impl Kind {
     /// skips pages, the rest want both.
     pub fn result_kind(self) -> ResultKind {
         match self {
-            Kind::Pages | Kind::Visual => ResultKind::Pages,
+            Kind::Pages | Kind::Visual | Kind::Meaning => ResultKind::Pages,
             Kind::Blocks => ResultKind::Blocks,
             Kind::All | Kind::Web | Kind::Chats | Kind::Applets => ResultKind::All,
         }
@@ -172,6 +180,9 @@ pub enum Item {
     Page(SearchHit),
     Drawing(SearchHit),
     Block(SearchHit),
+    /// A note near the query in meaning: its title, the nearest passage as
+    /// `text`, and the passage's start as `position`.
+    Meaning(SearchHit),
     Web(WebHit),
     Chat(ChatHit),
     Applet(&'static str),
@@ -186,6 +197,7 @@ impl Item {
             Item::Page(_) => Kind::Pages,
             Item::Drawing(_) => Kind::Visual,
             Item::Block(_) => Kind::Blocks,
+            Item::Meaning(_) => Kind::Meaning,
             Item::Web(_) => Kind::Web,
             Item::Chat(_) => Kind::Chats,
             Item::Applet(_) => Kind::Applets,
@@ -202,6 +214,8 @@ pub struct Found {
     /// Drawings and artboards by name, best first.
     pub drawings: Vec<SearchHit>,
     pub blocks: Vec<SearchHit>,
+    /// Notes by meaning, nearest first.
+    pub meaning: Vec<SearchHit>,
     pub web: Vec<WebHit>,
     pub chats: Vec<ChatHit>,
     pub applets: Vec<&'static str>,
@@ -219,6 +233,7 @@ impl Found {
             Kind::All => Kind::ALL[1..].iter().map(|k| self.count(*k)).sum(),
             Kind::Pages => self.page_count.saturating_sub(self.drawings.len()).max(self.pages.len()),
             Kind::Visual => self.drawings.len(),
+            Kind::Meaning => self.meaning.len(),
             Kind::Blocks => self.block_count.max(self.blocks.len()),
             Kind::Web => self.web.len(),
             Kind::Chats => self.chats.len(),
@@ -232,6 +247,7 @@ impl Found {
             Kind::Pages => self.pages.iter().cloned().map(Item::Page).collect(),
             Kind::Visual => self.drawings.iter().cloned().map(Item::Drawing).collect(),
             Kind::Blocks => self.blocks.iter().cloned().map(Item::Block).collect(),
+            Kind::Meaning => self.meaning.iter().cloned().map(Item::Meaning).collect(),
             Kind::Web => self.web.iter().cloned().map(Item::Web).collect(),
             Kind::Chats => self.chats.iter().cloned().map(Item::Chat).collect(),
             Kind::Applets => self.applets.iter().map(|id| Item::Applet(id)).collect(),
@@ -281,9 +297,15 @@ pub fn arrange(found: &Found, kind: Kind) -> Vec<Line> {
         lines.extend(items.into_iter().map(|item| Line::Row { item, top: false }));
         return lines;
     }
-    for group in [Kind::Pages, Kind::Visual, Kind::Blocks, Kind::Web, Kind::Chats, Kind::Applets] {
-        let items = found.items(group);
-        let count = found.count(group);
+    let pages_shown: Vec<&str> = found.pages.iter().take(Kind::Pages.cap()).map(|h| h.path.as_str()).collect();
+    for group in [Kind::Pages, Kind::Meaning, Kind::Visual, Kind::Blocks, Kind::Web, Kind::Chats, Kind::Applets] {
+        let mut items = found.items(group);
+        let mut count = found.count(group);
+        if group == Kind::Meaning {
+            // A note already listed by name isn't listed again.
+            items.retain(|item| !matches!(item, Item::Meaning(h) if pages_shown.contains(&h.path.as_str())));
+            count = items.len();
+        }
         if items.is_empty() {
             continue;
         }
@@ -348,6 +370,7 @@ mod tests {
             blocks: (0..blocks).map(|i| hit(HitKind::Block, &format!("b{i}.md"))).collect(),
             web: (0..web).map(|i| WebHit { url: format!("https://w{i}.org"), title: format!("W{i}"), bookmarked: false }).collect(),
             chats: Vec::new(),
+            meaning: Vec::new(),
             applets: ["tasks", "drawing", "chat", "files", "graph"][..applets].to_vec(),
             page_count: pages + drawings,
             block_count: blocks,
@@ -362,7 +385,7 @@ mod tests {
                 Line::Row { item, top } => {
                     let name = match item {
                         Item::Today => "today".to_owned(),
-                        Item::Page(h) | Item::Drawing(h) | Item::Block(h) => h.path.clone(),
+                        Item::Page(h) | Item::Drawing(h) | Item::Block(h) | Item::Meaning(h) => h.path.clone(),
                         Item::Web(w) => w.title.clone(),
                         Item::Chat(c) => c.title.clone(),
                         Item::Applet(id) => (*id).to_owned(),
@@ -381,6 +404,14 @@ mod tests {
             shape(&lines),
             ["# Pages 2", "p0.md", "p1.md", "# Drawings & boards 1", "d0.md", "# Blocks 1", "b0.md", "# Web 1", "W0", "# Applets 1", "tasks"]
         );
+    }
+
+    #[test]
+    fn meaning_follows_pages_without_the_pages_listed() {
+        let mut f = found(2, 0, 1, 0, 0);
+        f.meaning = ["p1.md", "m0.md", "m1.md"].iter().map(|p| hit(HitKind::Block, p)).collect();
+        assert_eq!(shape(&arrange(&f, Kind::All)), ["# Pages 2", "p0.md", "p1.md", "# By meaning 2", "m0.md", "m1.md", "# Blocks 1", "b0.md"]);
+        assert_eq!(shape(&arrange(&f, Kind::Meaning)), ["# By meaning 3", "p1.md", "m0.md", "m1.md"]);
     }
 
     #[test]

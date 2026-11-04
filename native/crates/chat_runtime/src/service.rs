@@ -204,6 +204,8 @@ enum Job {
     Delete(ThreadId),
     Load(ThreadId),
     Flush(Sender<()>),
+    /// Once per store: notes written before their images were copied into the vault get them (`notes::backfill_note`).
+    BackfillNotes,
 }
 
 fn spawn_persister(store: Arc<ThreadStore>, vault: PathBuf, inbox: Arc<Inbox>) -> Sender<Job> {
@@ -262,7 +264,8 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             }
             Job::Note { id, record } => {
                 let settings = NoteSettings::read(vault);
-                let result = chat_store::notes::write_note(vault, &record, &settings);
+                let dirs = chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
+                let result = chat_store::notes::write_note(vault, &record, &settings, &dirs);
                 if let Err(error) = &result {
                     log::warn!("chat: conversation note: {error}");
                 }
@@ -275,6 +278,24 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             }
             Job::Index(list) => {
                 let _ = store.save_index(&list);
+            }
+            Job::BackfillNotes => {
+                let marker = store.dir().join("note-assets-v1");
+                if marker.exists() {
+                    continue;
+                }
+                let mut changed = 0;
+                for summary in store.list() {
+                    let Ok(record) = store.read(&summary.id) else { continue };
+                    let dirs = chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
+                    match chat_store::notes::backfill_note(vault, &record, &dirs) {
+                        Ok(true) => changed += 1,
+                        Ok(false) => {}
+                        Err(error) => log::warn!("chat: images for the note of {}: {error}", record.meta.id),
+                    }
+                }
+                log::info!("chat: notes given their images and files: {changed}");
+                let _ = std::fs::write(&marker, b"done\n");
             }
             Job::Delete(thread) => {
                 buffered.retain(|(t, _)| *t != thread);
@@ -350,6 +371,7 @@ impl ChatService {
         let store = Arc::new(ThreadStore::open(support, &vault_string)?);
         let inbox = Inbox::new(waker);
         let persist = spawn_persister(store.clone(), vault.to_owned(), inbox.clone());
+        let _ = persist.send(Job::BackfillNotes);
         let list = store.list();
         let stored = store.ids().into_iter().collect();
         Ok(ChatService {

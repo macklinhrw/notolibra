@@ -601,9 +601,16 @@ __DEFUDDLE__
       const mail = gmailThread() || gmailList();
       if (mail) return Object.assign(base, mail, { parseTime: performance.now() - started });
     }
-    const r = new Defuddle(document, { url: location.href, useAsync: false }).parse();
+    // `self.__notolibraDefuddleOptions`: extra options a caller sets first
+    // (scripts/learn/readings.mjs turns off content-pattern removal, which
+    // can cut an article's second half as "trailing non-content"). Unset
+    // in the app.
+    const r = new Defuddle(document, Object.assign({ url: location.href, useAsync: false }, self.__notolibraDefuddleOptions || {})).parse();
     const result = Object.assign(base, { content: r.content || '', title: r.title || document.title || '', author: r.author || '', published: r.published || '', site: r.site || '', description: r.description || '', domain: r.domain || location.hostname, wordCount: r.wordCount || 0, parseTime: r.parseTime || 0, method: r.extractorType ? `defuddle:${r.extractorType}` : 'defuddle' });
-    if (selection || r.extractorType) return result;
+    // `self.__notolibraDefuddleOnly`: a caller reading articles only
+    // (scripts/learn/readings.mjs) takes Defuddle's reading as it is. Unset
+    // in the app.
+    if (selection || r.extractorType || self.__notolibraDefuddleOnly) return result;
     // How much of what Defuddle kept is prose: paragraphs and items of a
     // dozen words or more. Little prose: the page as drawn reads better.
     const kept = new DOMParser().parseFromString(`<body>${r.content || ''}</body>`, 'text/html').body;

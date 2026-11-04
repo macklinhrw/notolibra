@@ -55,6 +55,11 @@ pub enum Layer {
     /// window), or of what is under `rect` in it, with rounded corners;
     /// `holes` (window points) stay unblurred, for panes whose blur is off.
     Blur { key: String, rect: Option<Bounds<Pixels>>, corner: f32, holes: Vec<Bounds<Pixels>> },
+    /// The overlay surface (dialogs, deferred draws): the layers after it
+    /// go above it. Menus, dropdowns and tooltips draw there when
+    /// translucent, on `popups` over their blurs, so their blurs reach the
+    /// dialogs under them (gpui-component's `floating::set_surface`).
+    Overlay,
 }
 
 /// What the workspace drew: its layers, bottom to top; the pages inside
@@ -155,7 +160,7 @@ pub struct PaneLayers {
     surfaces: HashMap<String, WindowCompositionSurface>,
     blurs: HashMap<String, Blur>,
     /// The order and hosting last applied.
-    applied: Option<(Vec<CompositionSurfaceId>, Vec<(EntityId, CompositionSurfaceId)>)>,
+    applied: Option<(Vec<CompositionSurfaceId>, usize, Vec<(EntityId, CompositionSurfaceId)>)>,
     /// Whether the window was made transparent.
     transparent: bool,
     /// The plan last applied, with the look's generation and the window's
@@ -246,12 +251,16 @@ impl PaneLayers {
         let scale = window.scale_factor();
         // Surfaces and blurs, in order.
         let mut order = Vec::new();
+        // Where the layers above the overlay start in `order`.
+        let mut above = None;
         for layer in &plan.layers {
             match layer {
                 Layer::Surface { key, .. } => order.extend(self.surface(key, window)),
                 Layer::Blur { key, rect, .. } => order.extend(self.blur(key, rect.is_none(), window)),
+                Layer::Overlay => above = Some(order.len()),
             }
         }
+        let above = above.unwrap_or(order.len());
         let gone: Vec<String> = self.surfaces.keys().filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Surface { key: k, .. } if k == *key))).cloned().collect();
         let gone_blurs: Vec<String> = self.blurs.keys().filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Blur { key: k, .. } if k == *key))).cloned().collect();
         let Ok(composition) = window.enable_window_composition() else { return };
@@ -307,6 +316,7 @@ impl PaneLayers {
                     }
                     blur.backdrop.update(&look, generation, *corner as f64);
                 }
+                Layer::Overlay => {}
             }
         }
         // The pages' hosts.
@@ -316,22 +326,28 @@ impl PaneLayers {
             let mut stack = stack.borrow_mut();
             let before: Vec<EntityId> = stack.hosts.keys().copied().collect();
             stack.hosts = hosts.iter().map(|(page, host, floating)| (*page, (*host, *floating))).collect();
-            stack.lowest = order.first().copied();
+            stack.lowest = order.first().copied().filter(|_| above > 0);
             stack.rects = plan.floats.iter().filter_map(|(key, rect)| Some((self.surfaces.get(key)?.id(), *rect))).collect();
             let pages: Vec<(EntityId, CompositionSurfaceId, CompositionSurfaceId, bool)> =
                 hosts.iter().filter_map(|(page, host, floating)| Some((*page, *stack.pages.get(page)?, *host, *floating))).collect();
             let unhosted: Vec<CompositionSurfaceId> = before.iter().filter(|p| !stack.hosts.contains_key(*p)).filter_map(|p| stack.pages.get(p).copied()).collect();
             (pages, unhosted)
         });
-        let signature = (order.clone(), pages.iter().map(|(entity, _, host, _)| (*entity, *host)).collect::<Vec<_>>());
+        let signature = (order.clone(), above, pages.iter().map(|(entity, _, host, _)| (*entity, *host)).collect::<Vec<_>>());
         if self.applied.as_ref() == Some(&signature) && unhosted.is_empty() {
             return;
         }
         let overlay = composition.overlay_surface();
         let restacked = (|| -> anyhow::Result<()> {
-            // Bottom to top, each just under the overlays.
-            for surface in &order {
+            // Bottom to top, each just under the overlays; then those above
+            // them, each over the last.
+            for surface in &order[..above] {
                 composition.place_below(*surface, overlay)?;
+            }
+            let mut under = overlay;
+            for surface in &order[above..] {
+                composition.place_above(*surface, under)?;
+                under = *surface;
             }
             for (_, page, host, floating) in &pages {
                 if composition.parent(*page)? != Some(*host) {
@@ -344,7 +360,7 @@ impl PaneLayers {
                 if composition.parent(*page)?.is_some() {
                     composition.reparent(*page, None)?;
                 }
-                match order.first() {
+                match order[..above].first() {
                     Some(lowest) => composition.place_below(*page, *lowest)?,
                     None => composition.place_below(*page, overlay)?,
                 }

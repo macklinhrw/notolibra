@@ -136,6 +136,8 @@ pub enum Block {
     Figure(Figure),
     Table(Table),
     Code(Code),
+    /// `pre.mermaid`: a Mermaid definition, drawn as its diagram.
+    Diagram { id: Option<String>, source: String },
     Details { id: Option<String>, open: bool, summary: Inlines, blocks: Vec<Block> },
     Rule,
     Image(Image),
@@ -822,7 +824,7 @@ fn block_inlines(block: &Block) -> Inlines {
             };
             join([content, fig.caption.clone().unwrap_or_default()])
         }
-        Block::Rule | Block::StopWatch { .. } => Vec::new(),
+        Block::Rule | Block::StopWatch { .. } | Block::Diagram { .. } => Vec::new(),
     }
 }
 
@@ -1258,6 +1260,7 @@ impl Parser {
             "div" if has_class(node, "card") => Block::Card { id: id(node), blocks: self.blocks_of(node, ParagraphKind::Plain, mode, none) },
             "figure" => Block::Figure(self.figure(node, mode)),
             "table" => Block::Table(self.table(node, mode)),
+            "pre" if has_class(node, "mermaid") => Block::Diagram { id: id(node), source: text_of(node).trim().to_owned() },
             "pre" => Block::Code(self.code(node)),
             "details" => {
                 let summary = first_child(node, "summary");
@@ -1294,6 +1297,7 @@ impl Parser {
         } else {
             match (parts.as_slice(), parts.first().and_then(tag)) {
                 ([only], Some("table")) => FigureContent::Table(self.table(only, mode)),
+                ([only], Some("pre")) if has_class(only, "mermaid") => FigureContent::Blocks(vec![Block::Diagram { id: id(only), source: text_of(only).trim().to_owned() }]),
                 ([only], Some("pre")) => FigureContent::Code(self.code(only)),
                 ([only], Some("img")) => FigureContent::Image(image(only)),
                 _ => FigureContent::Blocks(self.blocks_of(node, ParagraphKind::Plain, mode, &|c| matches!(tag(c), Some("figcaption" | "script")))),

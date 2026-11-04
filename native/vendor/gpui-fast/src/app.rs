@@ -2393,6 +2393,7 @@ impl App {
     #[track_caller]
     pub fn global_mut<G: Global>(&mut self) -> &mut G {
         let global_type = TypeId::of::<G>();
+        crate::fast::stats::log_global(global_type, type_name::<G>(), std::panic::Location::caller());
         self.push_effect(Effect::NotifyGlobalObservers { global_type });
         self.globals_by_type
             .get_mut(&global_type)
@@ -2402,8 +2403,10 @@ impl App {
 
     /// Access the global of the given type mutably. A default value is assigned if a global of this type has not
     /// yet been assigned.
+    #[track_caller]
     pub fn default_global<G: Global + Default>(&mut self) -> &mut G {
         let global_type = TypeId::of::<G>();
+        crate::fast::stats::log_global(global_type, type_name::<G>(), std::panic::Location::caller());
         self.push_effect(Effect::NotifyGlobalObservers { global_type });
         crate::fast::dependencies::note_global_inserted::<G>(self);
         self.globals_by_type
@@ -2414,8 +2417,10 @@ impl App {
     }
 
     /// Sets the value of the global of the given type.
+    #[track_caller]
     pub fn set_global<G: Global>(&mut self, global: G) {
         let global_type = TypeId::of::<G>();
+        crate::fast::stats::log_global(global_type, type_name::<G>(), std::panic::Location::caller());
         self.push_effect(Effect::NotifyGlobalObservers { global_type });
         crate::fast::dependencies::note_global_inserted::<G>(self);
         self.globals_by_type.insert(global_type, Box::new(global));
@@ -3043,7 +3048,9 @@ impl App {
     }
 
     /// Tell GPUI that an entity has changed and observers of it should be notified.
+    #[track_caller]
     pub fn notify(&mut self, entity_id: EntityId) {
+        crate::fast::stats::log_notify(entity_id, std::panic::Location::caller());
         crate::fast::dependencies::note_notify(&mut self.entities, entity_id);
         let window_invalidators = mem::take(
             self.window_invalidators_by_entity
@@ -3078,6 +3085,36 @@ impl App {
 
         self.window_invalidators_by_entity
             .insert(entity_id, window_invalidators);
+    }
+
+    /// Notolibra patch: draws the views showing `entity_id` again for a
+    /// change only they show (a hover, a tooltip, an animation step), without
+    /// notifying it: its observers aren't called and views that only read it
+    /// (a workspace reading its panes for their tab titles) aren't built
+    /// again. [`Self::notify`] means the entity's data changed, so every
+    /// reader rebuilt; for a hover that was the whole app, 3–14 ms a hover.
+    /// Use it only for state nothing but the entity's own views shows. Where
+    /// no window draws it as a view, it notifies.
+    #[track_caller]
+    pub fn notify_visual(&mut self, entity_id: EntityId) {
+        let live: SmallVec<[WindowInvalidator; 2]> = self
+            .window_invalidators_by_entity
+            .get(&entity_id)
+            .map(|invalidators| {
+                invalidators
+                    .iter()
+                    .filter(|(window_id, _)| self.tracked_entities.get(window_id).is_some_and(|set| set.contains(&entity_id)))
+                    .map(|(_, invalidator)| invalidator.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if live.is_empty() {
+            self.notify(entity_id);
+            return;
+        }
+        for invalidator in &live {
+            invalidator.invalidate_view_visual(entity_id);
+        }
     }
 
     /// Returns the name for this [`App`].

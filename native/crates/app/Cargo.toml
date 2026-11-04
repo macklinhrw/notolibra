@@ -41,6 +41,9 @@ live_preview = { path = "../live_preview" }
 editor_core = { path = "../editor_core" }
 # Every editable text document is a text CRDT (`text_files`, docs/note-merging.md).
 text_crdt = { path = "../text_crdt" }
+notebook = { path = "../notebook" }
+hover_docs = { path = "../hover_docs" }
+kernel = { path = "../kernel" }
 code_highlight = { path = "../code_highlight" }
 note_model = { path = "../note_model" }
 chat_model = { path = "../chat_model" }
@@ -52,6 +55,8 @@ organize = { path = "../organize" }
 vault_ops = { path = "../vault_ops" }
 # The vault's one index: catalog, analyses, links, watcher, cache (`crate::index`).
 vault_index = { path = "../vault_index" }
+embed = { path = "../embed" }
+vault_embed = { path = "../vault_embed" }
 # History, bookmarks and importing from other browsers, without gpui (`crate::browsing`).
 browser_data = { path = "../browser_data" }
 # The pane workspace's model: layouts, planning and the decoder (`crate::workspace`).
@@ -117,3 +122,10 @@ objc2-core-video = { version = "=0.3.2", default-features = false, features = ["
 objc2-core-foundation = { version = "0.3.2", default-features = false }
 # Blocks for UserNotifications' completion handlers (MIT; already objc2's).
 block2 = "0.6"
+# Only to turn on `scene-image` (vendor/README.md): `Window::render_to_image`
+# in every build, for agents' pictures of Learn's explainer view (`view_explainer`).
+gpui-fast-macos = { version = "0.1.9", default-features = false, features = ["scene-image"] }
+
+[build-dependencies]
+# The design-debt ratchet (build.rs).
+regex = "1"

@@ -164,7 +164,7 @@ pub static ACTIONS: &[Action] = &[
     action!("reset-transform", "Reset transform", Image, |e| e.reset_transform(), description: Some("Natural size, upright and unmirrored, in place."), keys: &["Shift+Alt+KeyR"], edits: true, enabled: Some(not_empty)),
     action!("open-source", "Reveal image in Files", Image, |e| e.reveal_image(), keys: &["Mod+Shift+KeyO"], enabled: Some(|s| s.images == 1)),
     // Arrange
-    action!("arrange-optimal", "Arrange optimally", Arrange, |e| e.arrange_optimal(), description: Some("Pack the selection, or everything, tightly in the shape of the view."), keys: &["Mod+KeyP"], edits: true, enabled: Some(several)),
+    action!("arrange-optimal", "Arrange optimally", Arrange, |e| e.arrange_optimal(), description: Some("Pack the selection, or everything, tightly in the shape of the view."), keys: &["Mod+Ctrl+KeyP"], edits: true, enabled: Some(several)),
     action!("arrange-name", "Arrange by name", Arrange, |e| e.arrange_sorted(SortKind::Name), description: Some("Repeat to reverse the order."), keys: &["Mod+Alt+KeyN"], edits: true, enabled: Some(several)),
     action!("arrange-order", "Arrange by order", Arrange, |e| e.arrange_sorted(SortKind::Order), description: Some("By stacking order. Repeat to reverse."), keys: &["Mod+Alt+KeyO"], edits: true, enabled: Some(several)),
     action!("arrange-added", "Arrange by time added", Arrange, |e| e.arrange_sorted(SortKind::Added), description: Some("Repeat to reverse the order."), keys: &["Mod+Alt+KeyA"], edits: true, enabled: Some(several)),
@@ -405,12 +405,13 @@ mod tests {
 
     #[test]
     fn matches_keys_by_code_and_exact_modifiers() {
-        assert_eq!(action_for_key(&key("KeyP", true, false, false, false), Mode::Board, true).unwrap().id, "arrange-optimal");
+        // ⌃⌘P: ⌘P is the app's Commands palette (docs/keymaps.md).
+        assert_eq!(action_for_key(&key("KeyP", true, true, false, false), Mode::Board, true).unwrap().id, "arrange-optimal");
+        assert!(action_for_key(&key("KeyP", true, false, false, false), Mode::Board, true).is_none());
         assert_eq!(action_for_key(&key("KeyN", true, false, false, true), Mode::Board, true).unwrap().id, "arrange-name");
         assert_eq!(action_for_key(&key("KeyN", false, false, false, false), Mode::Board, true).unwrap().id, "note");
         assert_eq!(action_for_key(&key("Escape", false, false, false, false), Mode::Draw, true).unwrap().id, "exit-draw");
         assert_eq!(action_for_key(&key("Escape", false, false, false, false), Mode::Crop, true).unwrap().id, "finish-crop");
-        assert_eq!(action_for_key(&key("KeyP", false, true, false, false), Mode::Board, false).unwrap().id, "arrange-optimal");
         assert_eq!(canonical("Alt+Shift+KeyH"), "Shift+Alt+KeyH");
         assert_eq!(format_binding("Mod+Shift+KeyP", true), "⇧⌘P");
         assert_eq!(format_binding("Mod+Alt+ArrowLeft", true), "⌥⌘←");

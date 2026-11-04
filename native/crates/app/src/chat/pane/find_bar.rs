@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::chat::find::{self as core, Field, FindIndex, IndexCache, Match};
-use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
+use ::ui::{InputEscape, InputEvent, InputState};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -27,18 +27,6 @@ const BAR: &str = "ChatFindBar";
 /// count follows it (T3's 300 ms).
 const TYPING_MS: u64 = 40;
 const REFRESH_MS: u64 = 300;
-
-pub fn init(cx: &mut App) {
-    let (pane, bar) = (Some("ChatPane"), Some(BAR));
-    cx.bind_keys([
-        KeyBinding::new("cmd-f", FindInChat, pane),
-        KeyBinding::new("cmd-g", FindNextInChat, pane),
-        KeyBinding::new("cmd-shift-g", FindPreviousInChat, pane),
-        KeyBinding::new("cmd-f", FindInChat, bar),
-        KeyBinding::new("cmd-g", FindNextInChat, bar),
-        KeyBinding::new("cmd-shift-g", FindPreviousInChat, bar),
-    ]);
-}
 
 /// What the bar asks of the pane.
 pub enum BarEvent {
@@ -280,7 +268,11 @@ impl ChatPane {
         }
         let rebuild = self.find.index.is_none() || self.find.indexed_at != self.find.changes;
         let snapshot = if rebuild {
-            let Some(record) = self.record(cx).cloned() else { return };
+            let Some(mut record) = self.record(cx).cloned() else { return };
+            // Reports hidden in Learn aren't searched either.
+            if self.hide_reports {
+                record.messages.retain(|m| super::agent_report(&m.id, &m.text).is_none());
+            }
             let writing: Vec<ChatMessage> = record.messages.iter().filter(|m| m.role == Role::Assistant && m.is_streaming()).map(|m| (**m).clone()).collect();
             let shown: HashMap<String, String> = writing.iter().map(|m| (m.id.clone(), self.shown(m, cx).text)).collect();
             Some((record, shown))

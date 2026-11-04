@@ -290,6 +290,13 @@ impl PaneWorkspace {
     /// Reveals the file a link written in `from` (vault path; empty for the
     /// vault's root) goes to, resolved as following it would.
     pub fn reveal_link(&mut self, from: &str, target: &str, place: crate::file_actions::RevealIn, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_link_path(from, target, "reveal", window, cx, move |this, path, window, cx| this.reveal_path(&path, place, window, cx));
+    }
+
+    /// Runs `then` with the file on disk a link written in `from` goes to,
+    /// resolved as following it would; says why when there's none (`what`
+    /// names the action: "reveal", "open", "copy").
+    fn with_link_path(&mut self, from: &str, target: &str, what: &'static str, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, std::path::PathBuf, &mut Window, &mut Context<Self>) + 'static) {
         let index = crate::index::of(&self.vault);
         let (from, raw) = (from.to_owned(), target.to_owned());
         let task = cx.background_executor().spawn(async move { index.link(&from, &raw) });
@@ -298,17 +305,46 @@ impl PaneWorkspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 use vault_index::links::Destination;
                 match result {
-                    Ok(Destination::File { path, .. }) => this.reveal_path(&path, place, window, cx),
-                    Ok(Destination::External { .. }) => this.show_status("A web address has no file to reveal", cx),
+                    Ok(Destination::File { path, .. }) => then(this, path, window, cx),
+                    Ok(Destination::External { .. }) => this.show_status(format!("A web address has no file to {what}"), cx),
                     Ok(destination) => {
                         let path = this.vault.join(destination.vault_path().unwrap_or_default());
-                        this.reveal_path(&path, place, window, cx);
+                        then(this, path, window, cx);
                     }
                     Err(error) => this.show_status(error.message, cx),
                 }
             });
         })
         .detach();
+    }
+
+    /// A link's right-click menu row (`file_actions::link_rows`), for a link
+    /// written in `from` and drawn in the pane `origin`.
+    pub fn link_action(&mut self, from: &str, target: &str, action: crate::file_actions::LinkAction, origin: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::file_actions::LinkAction;
+        let web = crate::file_actions::is_web_link(target);
+        match action {
+            LinkAction::Open => self.open_link(from, target, LinkOptions::default(), origin, window, cx),
+            LinkAction::OpenBeside => self.open_link_separately(from, target, true, origin, window, cx),
+            LinkAction::OpenInNewTab => self.open_link_separately(from, target, false, origin, window, cx),
+            LinkAction::Reveal(place) => self.reveal_link(from, target, place, window, cx),
+            LinkAction::OpenWithSystem if web => {
+                if let Err(error) = crate::file_actions::open_url_with_system(target) {
+                    self.show_status(format!("Could not open it: {error}"), cx);
+                }
+            }
+            LinkAction::OpenWithSystem => self.with_link_path(from, target, "open", window, cx, |this, path, _, cx| {
+                if let Err(error) = crate::file_actions::open_with_system(&path) {
+                    this.show_status(format!("Could not open it: {error}"), cx);
+                }
+            }),
+            LinkAction::CopyPath if web => crate::app_clipboard::write_text(target.to_owned(), cx),
+            LinkAction::CopyPath => self.with_link_path(from, target, "copy", window, cx, |this, path, _, cx| {
+                crate::app_clipboard::write_text(path.to_string_lossy().into_owned(), cx);
+                this.show_status(format!("Copied {}", path.display()), cx);
+            }),
+            LinkAction::CopyLink => crate::app_clipboard::write_text(target.to_owned(), cx),
+        }
     }
 
     /// The fragment a pane now shows, for its visits: a new or reused view

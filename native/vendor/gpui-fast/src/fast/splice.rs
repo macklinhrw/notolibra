@@ -307,23 +307,23 @@ impl Window {
             || self.next_frame.retained.by_id.contains_key(id)
             || crate::fast::layers::paint::inside_layer(self)
         {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 310"); return None; }
         }
-        let entity = view_entity(id)?;
+        let entity = view_entity(id).or_else(|| { crate::fast::stats::note_splice_fail("line 312"); None })?;
         if self.retained_state.notified_entities.contains(&entity) {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 314"); return None; }
         }
-        let previous = self.rendered_frame.retained.find(id)?;
+        let previous = self.rendered_frame.retained.find(id).or_else(|| { crate::fast::stats::note_splice_fail("line 316"); None })?;
         let records = &self.rendered_frame.retained.records;
         let record = &records[previous];
-        let layout = record.layout.as_ref()?;
+        let layout = record.layout.as_ref().or_else(|| { crate::fast::stats::note_splice_fail("line 319"); None })?;
         if layout.rem_size != self.rem_size()
             || layout.text_style != self.text_style()
             || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
             || crate::fast::layers::invalidate::offset_read_changed(self, &record.own_dependencies)
             || !self.hovers_unchanged(&record.own_hovers)
         {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 326"); return None; }
         }
 
         // The outermost dirty views nested in it are the gaps. Every view
@@ -337,7 +337,7 @@ impl Window {
                     || nested.layout.is_none()
                     || !matches!(nested.paint, PaintStatus::Painted { .. })
                 {
-                    return None;
+                    { crate::fast::stats::note_splice_fail("line 340"); return None; }
                 }
                 // A splice skips the ancestor's prepaint. If that prepaint
                 // places a separate layout root, rebuilding a gap under it
@@ -350,14 +350,14 @@ impl Window {
                     .unwrap()
                     .layout_reaches(layout.root, nested.layout.as_ref().unwrap().root)
                 {
-                    return None;
+                    { crate::fast::stats::note_splice_fail("line 353"); return None; }
                 }
                 gaps.push(index);
             }
             index += nested.nested + 1;
         }
         if gaps.is_empty() {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 360"); return None; }
         }
 
         // Deferred views are prepainted after their ancestors have closed
@@ -370,12 +370,12 @@ impl Window {
         for &gap in &gaps {
             let range = &records[gap].prepaint_range;
             if deferred_cursor != range.start.deferred_draws_index {
-                return None;
+                { crate::fast::stats::note_splice_fail("line 373"); return None; }
             }
             deferred_cursor = range.end.deferred_draws_index;
         }
         if deferred_cursor != record.prepaint_range.end.deferred_draws_index {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 378"); return None; }
         }
 
         let mut kept = kept_keys(
@@ -400,7 +400,7 @@ impl Window {
         let engine = self.layout_engine.as_mut().unwrap();
         let transient_before = engine.transient_count();
         if !engine.try_keep_retained(&kept) {
-            return None;
+            { crate::fast::stats::note_splice_fail("line 403"); return None; }
         }
 
         // A gap laid out differently from last frame, at the node it had,
@@ -411,7 +411,7 @@ impl Window {
         let mut unchanged = true;
         let mut same_roots = true;
         for gap in gaps {
-            let (gap, gap_layout) = self.lay_out_gap(gap, cx)?;
+            let (gap, gap_layout) = self.lay_out_gap(gap, cx).or_else(|| { crate::fast::stats::note_splice_fail("line 414"); None })?;
             built.push(gap);
             match gap_layout {
                 GapLayout::Unchanged => {}
@@ -427,7 +427,7 @@ impl Window {
             // far are taken over by their elements there, not built twice.
             self.layout_engine.as_mut().unwrap().release_kept(&kept);
             self.stash_gaps(built);
-            return None;
+            { crate::fast::stats::note_splice_fail("line 430"); return None; }
         }
 
         self.next_frame
@@ -681,6 +681,8 @@ impl Window {
                 .filter(|&node| self.next_frame.dispatch_tree.active_node_id() == Some(node));
             let inherited =
                 self.enter_gap(&gap_id, &rebuild, context.content_mask, context.opacity);
+            // Notolibra patch: on the surface it was on (`enter_gap_surface`).
+            let surface = crate::fast::composition::enter_gap_surface(self, context.composition_surface);
             // What its element's prepaint does, inside the view around it.
             let bounds = self.layout_bounds(gap.layout_id);
             self.element_id_stack.push(gap.element_id());
@@ -703,6 +705,7 @@ impl Window {
             }
             self.element_id_stack.pop();
             gap.prepainted = Some((node, prepaint));
+            crate::fast::composition::leave_gap_surface(self, surface);
             self.leave_gap(inherited);
 
             cursor = gap_range.end.clone();
@@ -881,6 +884,7 @@ impl Window {
             self.reuse_paint(cursor.clone()..gap_range.start.clone());
             let inherited =
                 self.enter_gap(&gap_id, &rebuild, context.content_mask, context.opacity);
+            let surface = crate::fast::composition::enter_gap_surface(self, context.composition_surface);
             // What its element's paint does, inside the view around it.
             let element_id = gap.element_id();
             if let Some((node, prepaint)) = gap.prepainted.as_mut() {
@@ -895,6 +899,7 @@ impl Window {
                 );
                 self.element_id_stack.pop();
             }
+            crate::fast::composition::leave_gap_surface(self, surface);
             self.leave_gap(inherited);
             cursor = gap_range.end.clone();
         }

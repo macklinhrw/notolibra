@@ -8,7 +8,7 @@ use super::DrawingView;
 use super::canvas::DrawingCanvas;
 use drawing::editor::{Align, Axis, Reorder, StyleKey, StylePatch, Toggle, Tool};
 use drawing::model::{Arrowhead, DrawColor, DrawDash, DrawFill, DrawFont, DrawSize, GeoKind, Spline, TextAlign, DARK_PALETTE};
-use gpui_kit::component::input::InputState;
+use ::ui::{InputState};
 use ::ui::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 use gpui_kit::component::Icon;

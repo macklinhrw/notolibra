@@ -60,6 +60,10 @@ mod schedules;
 mod idle_compact;
 #[path = "check_status.rs"]
 mod status;
+#[path = "check_visuals.rs"]
+mod visuals;
+#[path = "check_vim.rs"]
+mod vim;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -443,6 +447,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         r.d.summary();
         return;
     }
+    if steps == "visuals" {
+        visuals::visual_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
     if steps == "titles" {
         titles::title_steps(&mut r, &pane, cx).await;
         r.d.summary();
@@ -455,6 +464,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "restore" {
         restore::restore_steps(&mut r, pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "vim" {
+        vim::vim_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -1297,6 +1311,29 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let added = r.d.until(10000, cx, |cx| read(cx).is_some_and(|w| w.object("capture").is_some())).await.is_some();
     let record = read(cx);
     r.d.ok("⌘L in a browser tab adds its page to the chat", added && record.as_ref().and_then(|w| w.text("url")) == Some(url.as_str()), format!("{record:?}"));
+    // The chat pane hidden: ⌘L brings it back on a new chat holding the page; on screen, it kept its chat (above).
+    let before = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
+    cx.update(|cx| pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx)));
+    let chat_tab = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane)));
+    let hidden = chat_tab.clone().and_then(|id| {
+        r.d.act(cx, |ws, window, cx| {
+            let group = ws.group_of_pane(&id)?;
+            ws.set_panes_visible(&[group], false, window, cx);
+            Some(!ws.visible_for_test(&id))
+        })
+        .flatten()
+    });
+    r.d.act(cx, |ws, window, cx| ws.activate(&web.tab, true, window, cx));
+    r.d.frames(100, cx).await;
+    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::AddToChat), cx));
+    let chip = r.d.until(10000, cx, |cx| r.composer_text(pane, cx).contains("brain-context://v1/web-page/")).await.is_some();
+    let after = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
+    let shown = chat_tab.as_ref().is_some_and(|id| r.d.read(cx, |ws, _| ws.visible_for_test(id)));
+    r.d.ok(
+        "⌘L with the chat pane hidden shows it again on a new chat holding the page",
+        hidden == Some(true) && chip && shown && before.is_some() && after != before,
+        format!("hidden {hidden:?}, chip {chip}, shown {shown}, chat {before:?} → {after:?}"),
+    );
     // Marking an area: the page freezes under an overlay; a drag sends the box's picture and the page.
     cx.update(|cx| pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx)));
     let browser = r.d.read(cx, |ws, _| ws.browser_for_test(&web.tab));
@@ -1508,12 +1545,37 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
             }
             r.d.frames(200, cx).await;
             r.d.shot("file-link-menu", r.bounds(pane, cx), cx).await;
-            r.d.key(125, "\u{F701}", 0);
-            r.d.frames(50, cx).await;
-            r.d.key(36, "\r", 0);
-            r.d.frames(300, cx).await;
+            // The rows (`file_actions::link_rows`): Open, Open beside, Open in new tab,
+            // Reveal in Files, Reveal in Finder, Open with default app, Copy path, Copy link.
+            let pick = async |r: &mut Run, row: usize, cx: &mut AsyncApp| {
+                if let Some(position) = position {
+                    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+                    mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }), cx);
+                }
+                r.d.frames(200, cx).await;
+                for _ in 0..row {
+                    r.d.key(125, "\u{F701}", 0);
+                    r.d.frames(30, cx).await;
+                }
+                r.d.key(36, "\r", 0);
+                r.d.frames(300, cx).await;
+            };
+            // The menu opened above is dismissed first.
+            r.d.key(53, "\u{1b}", 0);
+            r.d.frames(100, cx).await;
+            pick(r, 4, cx).await;
             let selected = r.d.read(cx, |ws, cx| ws.first_files().map(|f| f.read(cx).selection_for_test())).unwrap_or_default();
             r.d.ok("a message link's right-click menu reveals its note in Files", selected == ["Ideas/Garden.md"], format!("{selected:?} at {position:?}"));
+            let _ = crate::file_actions::take_for_check();
+            pick(r, 5, cx).await;
+            let finder = crate::file_actions::take_for_check();
+            r.d.ok("…reveals it in Finder", finder.iter().any(|f| f.starts_with("finder:") && f.ends_with("Ideas/Garden.md")), format!("{finder:?}"));
+            pick(r, 7, cx).await;
+            let copied = crate::app_clipboard::test_copied().last().and_then(|item| item.text()).unwrap_or_default();
+            r.d.ok("…copies its full path", copied.ends_with("/Ideas/Garden.md") && copied.starts_with('/'), &copied);
+            pick(r, 1, cx).await;
+            let open = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Ideas/Garden.md"))));
+            r.d.ok("…and opens it", open, "not open");
         }
         _ => r.d.ok("the rich reply has its garden link", false, "no message"),
     }
@@ -1925,7 +1987,7 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let switched = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let again = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
-    let row = crate::settings_dialog::rows(&note_model::settings::Settings::default(), None).into_iter().any(|row| row.id == "chatNewChatMode" && row.title == "Permissions for new chats");
+    let row = crate::settings_dialog::rows(&note_model::settings::Settings::default(), None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular).into_iter().any(|row| row.id == "chatNewChatMode" && row.title == "Permissions for new chats");
     super::model_picker::set_new_chat_mode(RuntimeMode::ApprovalRequired);
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let back = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;

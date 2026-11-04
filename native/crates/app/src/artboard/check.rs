@@ -478,7 +478,8 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let entries: Vec<artboard::layout::Entry> = editor.store.children("").iter().map(|i| artboard::layout::Entry { id: i.id.clone(), r#box: editor.r#box(i), scale: i.scale, name: String::new(), z: i.z.clone(), added: i.added }).collect();
         (entries, (w + 1.) / (h + 1.), editor.preferences().padding)
     });
-    run.key(35, "p", mac::CMD);
+    // ⌃⌘P: ⌘P is the app's Commands palette (docs/keymaps.md).
+    run.key(35, "p", mac::CMD | mac::CTRL);
     let after = run.items(cx);
     if let Some((entries, aspect, pad)) = entries {
         let moves = artboard::layout::pack_optimal(&entries, aspect, pad);
@@ -487,7 +488,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             let m = moves.get(id).copied().unwrap_or_default();
             (item.x - (x + m.0)).abs() < 1e-6 && (item.y - (y + m.1)).abs() < 1e-6
         });
-        check.ok("arrange: ⌘P packs as the guillotine packer places them", matches && !moves.is_empty(), moves.len());
+        check.ok("arrange: ⌃⌘P packs as the guillotine packer places them", matches && !moves.is_empty(), moves.len());
     }
     let boxes = run.read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i)).collect::<Vec<_>>()).unwrap_or_default();
     let overlapping = boxes.iter().enumerate().any(|(i, a)| boxes.iter().skip(i + 1).any(|b| a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5));

@@ -13,21 +13,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::*;
 
 use crate::learn::pane::LearnPane;
 
 actions!(learn_explainer, [CopyExplainerSelection]);
-
-/// ⌘C on an explainer (bound once, when the first one opens).
-pub fn init(cx: &mut App) {
-    static BOUND: AtomicBool = AtomicBool::new(false);
-    if !BOUND.swap(true, Ordering::SeqCst) {
-        cx.bind_keys([KeyBinding::new("cmd-c", CopyExplainerSelection, Some("LearnExplainer")), KeyBinding::new("cmd-f", super::find::FindInExplainer, Some("LearnExplainer"))]);
-    }
-}
 
 /// Where a unit is on the page.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -602,7 +593,8 @@ impl LearnPane {
         if state.selection.borrow_mut().drag_to(event.position) {
             cx.notify();
         }
-        if edge_speed(&state.scroll, event.position) != 0. && state.autoscroll.is_none() {
+        // A visual in a chat has no scroll of its own: the chat's list scrolls.
+        if self.inline.is_none() && edge_speed(&state.scroll, event.position) != 0. && state.autoscroll.is_none() {
             self.start_autoscroll(cx);
         }
     }

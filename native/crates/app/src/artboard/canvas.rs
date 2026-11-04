@@ -49,6 +49,8 @@ impl EventEmitter<BoardEvent> for BoardCanvas {}
 
 pub struct BoardCanvas {
     pub editor: ArtboardEditor,
+    /// When Space went down, for Vim mode's tapped leader.
+    space_at: Option<std::time::Instant>,
     pub location: NoteLocation,
     focus: FocusHandle,
     /// This view's id among the panes drawing images (`GpuTextures`).
@@ -98,7 +100,7 @@ impl BoardCanvas {
             GpuTextures::global(cx).release_owner(this.owner);
         })
         .detach();
-        BoardCanvas { editor, location, focus: cx.focus_handle(), owner, seen: (0, 0, 0, 0), paths: HashMap::new(), bounds: Bounds::default(), dropping: false, listeners, frames: None, field: None, retired: Vec::new(), _wake: wake }
+        BoardCanvas { editor, space_at: None, location, focus: cx.focus_handle(), owner, seen: (0, 0, 0, 0), paths: HashMap::new(), bounds: Bounds::default(), dropping: false, listeners, frames: None, field: None, retired: Vec::new(), _wake: wake }
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -217,16 +219,32 @@ impl BoardCanvas {
     }
 
     pub fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if event.keystroke.key == "space" && !event.is_held {
+            self.space_at = Some(std::time::Instant::now());
+        }
         let Some(input) = key_input(&event.keystroke, event.is_held) else { return false };
         let handled = self.editor.key_down(&input);
         self.changed(cx);
         handled
     }
 
-    fn key_up(&mut self, event: &KeyUpEvent, cx: &mut Context<Self>) {
+    fn key_up(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Vim mode: a quick tap of Space with no drag is the leader, as in
+        // every pane; holding it still pans (docs/keymaps.md → Canvases).
+        let mut leader = false;
+        if event.keystroke.key == "space" {
+            let quick = self.space_at.take().is_some_and(|at| at.elapsed() < crate::vim_layer::TAP);
+            if quick && crate::vim_mode::enabled(cx) && self.editor.editing().is_none() && self.editor.space_tapped() {
+                self.editor.cancel_space_tap();
+                leader = true;
+            }
+        }
         if let Some(input) = key_input(&event.keystroke, false) {
             self.editor.key_up(&input);
             self.changed(cx);
+        }
+        if leader {
+            crate::vim_layer::leader(window, cx);
         }
     }
 
@@ -315,7 +333,8 @@ impl Render for BoardCanvas {
         use ::ui::menu::ContextMenuExt as _;
         div()
             .id("artboard-board")
-            .key_context("Artboard")
+            // `VimText` while a note's text is edited: Vim mode's keys stay out.
+            .key_context(if self.editor.editing().is_some() { "Artboard VimText" } else { "Artboard" })
             .track_focus(&self.focus)
             .size_full()
             .relative()
@@ -332,7 +351,7 @@ impl Render for BoardCanvas {
                     cx.stop_propagation();
                 }
             }))
-            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| this.key_up(event, cx)))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| this.key_up(event, window, cx)))
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| this.modifiers_changed(event, cx)))
             .on_drag_move(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, _, cx| {
                 if !this.dropping {

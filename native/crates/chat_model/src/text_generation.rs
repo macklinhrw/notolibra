@@ -12,8 +12,13 @@ use crate::models::Trait;
 use crate::types::*;
 use serde::{Deserialize, Serialize};
 
-/// Claude's small, fast model (an alias the CLI resolves to the current Haiku).
+/// Claude's small, fast model (an alias the CLI resolves to the current Haiku)
+/// and its effort: Haiku 5.5 thinks even for a one-shot answer, and at its
+/// default a note suggestion took 6–9 s; low effort, with the one-shot
+/// instruction (`chat_runtime::titles::ONE_SHOT`), takes 2–5 s for picks as
+/// good (scripts/research/tag-suggest, "Speed").
 pub const CLAUDE_TEXT_MODEL: &str = "haiku";
+pub const CLAUDE_TEXT_EFFORT: &str = "low";
 /// Codex's small model for text generation (T3 Code's default) and its effort.
 pub const CODEX_TEXT_MODEL: &str = "gpt-6-luna";
 pub const CODEX_TEXT_EFFORT: &str = "low";
@@ -32,7 +37,7 @@ impl TextModel {
     /// `provider`'s cheap default (`DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER`).
     pub fn default_for(provider: ProviderId) -> TextModel {
         match provider {
-            ProviderId::Claude => TextModel { provider, model: CLAUDE_TEXT_MODEL.into(), effort: None },
+            ProviderId::Claude => TextModel { provider, model: CLAUDE_TEXT_MODEL.into(), effort: Some(CLAUDE_TEXT_EFFORT.into()) },
             ProviderId::Codex => TextModel { provider, model: CODEX_TEXT_MODEL.into(), effort: Some(CODEX_TEXT_EFFORT.into()) },
         }
     }
@@ -113,7 +118,7 @@ mod tests {
     #[test]
     fn nothing_chosen_is_the_preferred_providers_cheap_model() {
         let ready = states(ProviderState::Ready, ProviderState::Ready);
-        assert_eq!(resolve(None, ProviderId::Claude, &ready), TextModel { provider: ProviderId::Claude, model: "haiku".into(), effort: None });
+        assert_eq!(resolve(None, ProviderId::Claude, &ready), TextModel { provider: ProviderId::Claude, model: "haiku".into(), effort: Some("low".into()) });
         assert_eq!(resolve(None, ProviderId::Codex, &ready), TextModel { provider: ProviderId::Codex, model: "gpt-6-luna".into(), effort: Some("low".into()) });
     }
 

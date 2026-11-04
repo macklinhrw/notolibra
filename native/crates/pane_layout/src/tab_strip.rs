@@ -27,8 +27,6 @@ pub const ACTIVE_MIN: f64 = 112.;
 pub const MAX: f64 = 200.;
 /// Padding 12+8, icon 15, two 7px gaps, close 22, and slack for rounding.
 pub const TAB_CHROME: f64 = 75.;
-/// The unsaved dot and its gap.
-pub const DOT_WIDTH: f64 = 13.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabPlan {
@@ -51,11 +49,9 @@ pub fn plan_tab_strip(space: f64, control: f64, naturals: &[f64], active: Option
     if total(&widths) <= labelled {
         return labels(TabMode::Full);
     }
-    let shrunk: Vec<f64> = widths
-        .iter()
-        .enumerate()
-        .map(|(index, width)| width.min(if Some(index) == active { ACTIVE_MIN } else { LABEL_MIN }))
-        .collect();
+    // Every tab shrinks to the same minimum, the active one too, so
+    // activating a tab never resizes the strip.
+    let shrunk: Vec<f64> = widths.iter().map(|width| width.min(LABEL_MIN)).collect();
     if total(&shrunk) <= labelled {
         return labels(TabMode::Shrink);
     }

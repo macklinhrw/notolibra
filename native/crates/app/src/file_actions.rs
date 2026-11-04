@@ -1,7 +1,7 @@
 //! A file's actions wherever the app shows one by name — a note's link or
 //! embed, a chat's file chips, written files and message links: opening it
-//! with the system's app, showing it in Finder, and the right-click rows
-//! Reveal in Files and Reveal in Finder (Macklin, October 25, 2026: "the
+//! with the system's app, showing it in Finder, and a link's right-click
+//! rows (`link_rows`: open, reveal in Files and Finder, copy; Macklin, October 25, 2026: "the
 //! logic used should be approximately the same and should be no desync in
 //! how regular notes handle these and the chat applet handles these").
 //!
@@ -94,15 +94,63 @@ pub enum RevealIn {
     Finder,
 }
 
-/// The rows Reveal in Files and Reveal in Finder, each calling `reveal`.
-pub fn reveal_rows(menu: ::ui::menu::PopupMenu, reveal: impl Fn(RevealIn, &mut Window, &mut App) + 'static) -> ::ui::menu::PopupMenu {
+/// What a link's right-click menu does (`link_rows`), wherever a link is
+/// drawn: a note, a chat's reply, a chat's file chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkAction {
+    /// Follow it as a click does.
+    Open,
+    /// Beside the pane it's in (⇧-click).
+    OpenBeside,
+    /// A kept tab of its own, in front.
+    OpenInNewTab,
+    Reveal(RevealIn),
+    /// The system's app for it: the default browser for a web address.
+    OpenWithSystem,
+    /// The file's full path on disk (a web address as written).
+    CopyPath,
+    /// The link as written.
+    CopyLink,
+}
+
+/// A link's rows: for a file or note, opening it (here, beside, a new
+/// tab), its place in Files and Finder, the system's app, and copying its
+/// path or link; for a web address, opening it in the app's browser or the
+/// default one, and copying it. `act` runs the chosen one.
+pub fn link_rows(menu: ::ui::menu::PopupMenu, target: &str, act: impl Fn(LinkAction, &mut Window, &mut App) + 'static) -> ::ui::menu::PopupMenu {
     use ::ui::menu::{PopupMenuItem, icon};
-    let reveal = std::rc::Rc::new(reveal);
-    let row = |label: &'static str, name: &str, place: RevealIn| {
-        let reveal = reveal.clone();
-        PopupMenuItem::new(label).icon(icon(name)).on_click(move |_, window, cx| reveal(place, window, cx))
+    let act = std::rc::Rc::new(act);
+    let row = |label: &'static str, name: &str, action: LinkAction| {
+        let act = act.clone();
+        PopupMenuItem::new(label).icon(icon(name)).on_click(move |_, window, cx| act(action, window, cx))
     };
-    menu.item(row("Reveal in Files", "locate-fixed", RevealIn::Files)).item(row("Reveal in Finder", "folder-open", RevealIn::Finder))
+    let lower = target.trim_start_matches('<').to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return menu
+            .item(row("Open", "globe", LinkAction::Open))
+            .item(row("Open in new tab", "square-plus", LinkAction::OpenInNewTab))
+            .item(row("Open in default browser", "external-link", LinkAction::OpenWithSystem))
+            .separator()
+            .item(row("Copy link", "link", LinkAction::CopyLink));
+    }
+    if is_web_link(target) || lower.starts_with("brain-chat") {
+        return menu.item(row("Open", "external-link", LinkAction::Open)).separator().item(row("Copy link", "link", LinkAction::CopyLink));
+    }
+    menu.item(row("Open", "file", LinkAction::Open))
+        .item(row("Open beside", "columns-2", LinkAction::OpenBeside))
+        .item(row("Open in new tab", "square-plus", LinkAction::OpenInNewTab))
+        .separator()
+        .item(row("Reveal in Files", "locate-fixed", LinkAction::Reveal(RevealIn::Files)))
+        .item(row("Reveal in Finder", "folder-open", LinkAction::Reveal(RevealIn::Finder)))
+        .item(row("Open with default app", "external-link", LinkAction::OpenWithSystem))
+        .separator()
+        .item(row("Copy path", "clipboard-copy", LinkAction::CopyPath))
+        .item(row("Copy link", "link", LinkAction::CopyLink))
+}
+
+/// Opens a web address in the system's default browser.
+pub fn open_url_with_system(url: &str) -> Result<(), String> {
+    run("open", Path::new(url), false)
 }
 
 /// Whether a link's target is a web or other non-file address, which has

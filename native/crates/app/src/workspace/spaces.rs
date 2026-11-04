@@ -65,28 +65,6 @@ const KEEP_LOADED: usize = 6;
 /// window settles, one per turn.
 const PREPARE_AFTER: Duration = Duration::from_secs(2);
 
-/// ⌃⌥Q and ⌃⌥E, as in Zen and the Electron app; ⌃1–⌃8 a workspace by its
-/// place and ⌃9 the last, as ⌘1–⌘9 show tabs (a native addition). Bound for
-/// the whole window, as the Electron app listens on the window: when focus
-/// is on nothing the workspace draws (a view hidden by a maximized group),
-/// [`install_fallback`]'s handlers take them.
-pub fn init(cx: &mut App) {
-    let c = None;
-    cx.bind_keys([
-        KeyBinding::new("ctrl-alt-e", NextWorkspace, c),
-        KeyBinding::new("ctrl-alt-q", PreviousWorkspace, c),
-        KeyBinding::new("ctrl-1", ShowWorkspace1, c),
-        KeyBinding::new("ctrl-2", ShowWorkspace2, c),
-        KeyBinding::new("ctrl-3", ShowWorkspace3, c),
-        KeyBinding::new("ctrl-4", ShowWorkspace4, c),
-        KeyBinding::new("ctrl-5", ShowWorkspace5, c),
-        KeyBinding::new("ctrl-6", ShowWorkspace6, c),
-        KeyBinding::new("ctrl-7", ShowWorkspace7, c),
-        KeyBinding::new("ctrl-8", ShowWorkspace8, c),
-        KeyBinding::new("ctrl-9", ShowLastWorkspace, c),
-    ]);
-}
-
 /// App-level handlers for the keys above, for when the window's dispatch
 /// doesn't reach the workspace (as for Zen mode in `main.rs`).
 pub fn install_fallback(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowHandle, cx: &mut App) {
@@ -305,7 +283,10 @@ impl PaneWorkspace {
         let holds = |content: &PaneContent| {
             content.entity_id() == Some(owner)
                 || match content {
-                    PaneContent::Note(note) => note.read(cx).editor().entity_id() == owner,
+                    PaneContent::Note(note) => {
+                        let note = note.read(cx);
+                        note.editor().entity_id() == owner || note.applet_view().is_some_and(|view| view.entity_id() == owner)
+                    }
                     PaneContent::Feeds(feeds) => feeds.read(cx).header_id() == owner,
                     _ => false,
                 }
@@ -315,6 +296,20 @@ impl PaneWorkspace {
             return Some((None, pane));
         }
         self.spaces.stashed.iter().find_map(|(space, stashed)| find(&stashed.contents).map(|pane| (Some(space.clone()), pane)))
+    }
+
+    /// A pane's descriptor in the shown workspace or a hidden one (with that
+    /// workspace's id), and its tab title: the audio model's pane levels
+    /// (`audio_host`).
+    pub(super) fn panel_anywhere(&self, pane: &str) -> Option<(Option<&str>, &PaneDescriptor, String)> {
+        if let Some(descriptor) = self.layout.panels.get(pane) {
+            return Some((None, descriptor, self.title(pane).title.to_string()));
+        }
+        self.spaces.stashed.iter().find_map(|(id, space)| {
+            let descriptor = space.layout.panels.get(pane)?;
+            let title = space.titles.get(pane).map(|t| t.title.to_string()).unwrap_or_else(|| super::descriptor_title(descriptor));
+            Some((Some(id.as_str()), descriptor, title))
+        })
     }
 
     /// Shows and focuses the pane that shows `owner` (`pane_of_entity`),
@@ -783,7 +778,7 @@ impl PaneWorkspace {
         let kept_elsewhere = self.draft_kept_elsewhere(id);
         let flushed = match self.contents.get(id) {
             Some(PaneContent::Note(note)) => note.clone().update(cx, |note, cx| note.flush_for_explorer(cx)),
-            Some(PaneContent::Code(code)) => code.clone().update(cx, |code, cx| code.flush(cx)),
+            // A code file's unsaved edits move with its tab (saving is manual).
             _ => Ok(()),
         };
         if let Err(message) = flushed

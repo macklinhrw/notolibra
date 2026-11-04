@@ -477,11 +477,13 @@ impl NoteEditor {
     fn player_press(&mut self, embed: &EmbedBox, info: &MediaInfo, position: Point<Pixels>, cx: &mut Context<Self>) {
         let bounds = embed.target().unwrap_or_else(|| embed.host());
         let Some(zone) = control_at(bounds, info.video, position) else { return };
-        crate::audio::register(cx, Self::audio_sources, Self::control_audio);
+        crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
         let entry = match self.media.ui.players.entry(player_key(&info.url, embed.view.instance)) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let Some(player) = super::platform::Player::new(&info.url, info.video) else { return };
+                // At its pane's and the master's volume.
+                crate::audio::reapply(cx.entity_id(), cx);
                 // Verification runs never make a sound.
                 if std::env::var_os("NOTOLIBRA_CAPTURE").is_some() {
                     player.set_muted(true);
@@ -536,6 +538,15 @@ impl NoteEditor {
             crate::audio::Control::Play => entry.player.play(),
             crate::audio::Control::Pause => entry.player.pause(),
             crate::audio::Control::Mute(on) => entry.player.set_muted(on),
+        }
+        cx.notify();
+    }
+
+    /// The volume and mutes the audio model works out (`crate::audio`),
+    /// for each of the note's players.
+    fn apply_audio(&mut self, mix: &crate::audio::Mix, cx: &mut Context<Self>) {
+        for (key, entry) in &self.media.ui.players {
+            entry.player.set_output(mix.output(key));
         }
         cx.notify();
     }

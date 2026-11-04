@@ -306,7 +306,7 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                     push(item, &fold, &mut kept);
                 }
             }
-            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working => {}
+            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } => {}
         }
     }
     *cache = kept;

@@ -48,6 +48,8 @@ font-kit = [
     "dep:pathfinder_geometry",
 ]
 runtime_shaders = []
+# Notolibra patch: render_to_image without test-support.
+scene-image = ["gpui/scene-image"]
 test-support = ["gpui/test-support"]
 
 [lib]

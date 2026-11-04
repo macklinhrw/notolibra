@@ -538,6 +538,24 @@ impl LineLayoutCache {
         let mut current_frame = &mut *self.current_frame.write();
         let mut previous_frame = &mut *self.previous_frame.lock();
 
+        // Notolibra patch: a range that doesn't fit last frame's lists names
+        // lines that frame never had; copying nothing is safe (the lines are
+        // laid out again when asked for), reading past the lists panicked.
+        let fits = |start: usize, end: usize, len: usize| start <= end && end <= len;
+        if !(fits(range.start.lines_index, range.end.lines_index, previous_frame.used_lines.len())
+            && fits(range.start.wrapped_lines_index, range.end.wrapped_lines_index, previous_frame.used_wrapped_lines.len())
+            && fits(range.start.lines_by_hash_index, range.end.lines_by_hash_index, previous_frame.used_lines_by_hash.len())
+            && fits(range.start.wrapped_lines_by_hash_index, range.end.wrapped_lines_by_hash_index, previous_frame.used_wrapped_lines_by_hash.len()))
+        {
+            log::error!(
+                "line layouts: a reused range doesn't fit last frame's lines ({}..{} of {}); nothing copied",
+                range.start.lines_index,
+                range.end.lines_index,
+                previous_frame.used_lines.len()
+            );
+            return;
+        }
+
         for key in &previous_frame.used_lines[range.start.lines_index..range.end.lines_index] {
             if let Some((key, line)) = previous_frame.lines.remove_entry(key) {
                 current_frame.lines.insert(key, line);

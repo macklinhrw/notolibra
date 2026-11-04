@@ -5,8 +5,9 @@
 //! 125b619; behaviour only, nothing copied).
 //!
 //! - **Claude Code:** `claude -p` with a JSON schema for the answer, the
-//!   model (`--model`, `haiku` by default) and effort (`--effort`, when
-//!   chosen), no tools, no slash commands, no MCP servers, hooks off and no
+//!   model (`--model`, `haiku` by default) and effort (`--effort`, `low` by
+//!   default), [`ONE_SHOT`] added to the system prompt, no tools, no slash
+//!   commands, no MCP servers, hooks off and no
 //!   saved session, in an empty folder of its own.
 //! - **Codex:** `codex exec --ephemeral` with the model (`--model`,
 //!   `gpt-6-luna` by default) and effort (`model_reasoning_effort`, `low` by
@@ -37,6 +38,12 @@ pub const CLAUDE_TITLE_MODEL: &str = chat_model::text_generation::CLAUDE_TEXT_MO
 /// Codex's small model for text generation (T3 Code's default) and its effort.
 pub const CODEX_TITLE_MODEL: &str = chat_model::text_generation::CODEX_TEXT_MODEL;
 pub const CODEX_TITLE_EFFORT: &str = chat_model::text_generation::CODEX_TEXT_EFFORT;
+
+/// Added to Claude Code's system prompt for every one-shot run: Haiku 5.5
+/// thinks at length even at low effort, and this cuts it to none or a few
+/// hundred tokens: a note suggestion in 2–5 s instead of 6–9, with picks as
+/// good (scripts/research/tag-suggest, "Speed").
+pub const ONE_SHOT: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any, and call StructuredOutput immediately.";
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
 
@@ -133,6 +140,8 @@ fn claude(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, cwd: &
         "--no-session-persistence",
         "--settings",
         r#"{"disableAllHooks":true}"#,
+        "--append-system-prompt",
+        ONE_SHOT,
     ];
     // As a chat passes it (`claude::launch_args`); the model's default otherwise.
     if let Some(effort) = &model.effort {

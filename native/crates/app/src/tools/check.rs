@@ -146,6 +146,20 @@ pub fn scratch_vault() -> PathBuf {
             let _ = file.set_modified(base + Duration::from_secs(i * 60));
         }
     }
+    if std::env::var("NOTOLIBRA_TOOLS_TEST").as_deref() == Ok("meaning") {
+        // Notes a question finds only by meaning, and search by meaning on.
+        let meaning = [
+            ("Cooking/Kefir.md", "# Kefir\n\nKeep the grains in whole milk on the counter for a day, then strain them out. It turns tangy and a little fizzy.\n"),
+            ("Tech/Keyboard.md", "# Keyboard\n\nThe Kinesis Advantage360 with Clique switches, split and tented.\n"),
+            (".second-brain/settings.md", ""),
+        ];
+        for (file, text) in meaning {
+            let text = if text.is_empty() { SETTINGS.replace("inbox: Inbox\n", "inbox: Inbox\nsearchByMeaning: true\n") } else { text.to_owned() };
+            let path = vault.join(file);
+            let _ = std::fs::create_dir_all(path.parent().unwrap());
+            let _ = std::fs::write(path, text);
+        }
+    }
     if std::env::var("NOTOLIBRA_TOOLS_TEST").as_deref() == Ok("perf") {
         for i in 0..3840 {
             let path = vault.join(format!("Generated/{:02}/Note {i}.md", i % 40));
@@ -405,6 +419,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         latency_base(&run, cx).await;
     } else if step == "rename-latency" {
         rename_latency(&run, cx).await;
+    } else if step == "meaning" {
+        meaning(&run, &mut check, cx).await;
     } else {
         functional(&run, &mut check, cx).await;
     }
@@ -412,6 +428,67 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let _ = std::fs::remove_dir_all(scratch_electron().parent().unwrap_or(Path::new("/nonexistent")));
     }
     log::info!("tools: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+}
+
+/// Search by meaning (`NOTOLIBRA_TOOLS_TEST=meaning`, with the model in
+/// `NOTOLIBRA_MODELS_DIR`): it starts with its setting, embeds the vault
+/// into the vault, finds a note for a question in other words in the
+/// palette and in `search_vault`, and follows a note written later.
+async fn meaning(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    wait_index(run, cx).await;
+    let vault = run.vault.clone();
+    let started = run.until(60_000, cx, |_, _| crate::embeddings::get(&vault).is_some()).await;
+    check.ok("search by meaning starts when its setting is on and the model is here", started.is_some(), format!("{:?}", cx.update(|cx| crate::embeddings::state(cx))));
+    let Some(embeddings) = crate::embeddings::get(&vault) else { return };
+    let current = run.until(120_000, cx, |_, _| embeddings.status().current && embeddings.status().notes > 0).await;
+    check.ok("every note is embedded", current.is_some(), format!("{:?}", embeddings.status()));
+    let store = vault.join(".second-brain/embeddings").join(format!("{}.sqlite", crate::embeddings::MODEL.id()));
+    check.ok("the vault keeps the vectors", store.is_file(), store.display());
+    // The palette: a question sharing no word with the note.
+    run.key(40, "k", mac::CMD);
+    run.frames(150, cx).await;
+    run.type_text("fermented milk drink");
+    let view = run.with_window(cx, |window, cx| super::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten();
+    // The meaning rows come after the others (none here: no word matches).
+    if let Some(view) = &view {
+        run.until(5000, cx, |_, cx| cx.update(|cx| view.read(cx).rows_for_test().iter().any(|r| r.0 == "meaning"))).await;
+    }
+    let rows = view.as_ref().map(|v| cx.update(|cx| v.read(cx).rows_for_test())).unwrap_or_default();
+    check.ok("the palette lists a note by meaning for a question in other words", rows.iter().any(|r| r.0 == "meaning" && r.1 == "Cooking/Kefir.md"), format!("{rows:?}"));
+    run.frames(300, cx).await;
+    run.shot("lens-meaning", cx);
+    run.key(53, "\u{1b}", 0);
+    run.frames(150, cx).await;
+    // A note written now is found by meaning once the index hears of it.
+    let _ = std::fs::write(vault.join("Travel/Shikoku.md"), "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n").or_else(|_| {
+        let _ = std::fs::create_dir_all(vault.join("Travel"));
+        std::fs::write(vault.join("Travel/Shikoku.md"), "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n")
+    });
+    let found = run
+        .until(30_000, cx, |_, _| embeddings.search("pilgrimage on foot around many temples", "", 3).is_ok_and(|hits| hits.first().is_some_and(|h| h.path == "Travel/Shikoku.md")))
+        .await;
+    check.ok("a note written later is found by meaning", found.is_some(), format!("{:?}", embeddings.search("pilgrimage on foot around many temples", "", 3)));
+    // The Search applet: between the pages and the blocks, badged Meaning.
+    run.open_tool(cx, "search", Default::default());
+    run.frames(100, cx).await;
+    run.act(cx, |ws, window, cx| {
+        if let Some(ToolView::Search(view)) = ws.first_of_kind("search").and_then(|id| ws.tool(&id)) {
+            view.update(cx, |view, cx| view.type_query("fermented milk drink", window, cx));
+        }
+    });
+    let applet = run.search(cx);
+    if let Some(view) = &applet {
+        run.until(5000, cx, |_, cx| cx.update(|cx| view.update(cx, |v, cx| v.rows_for_test(cx)).iter().any(|r| r.1 == "meaning"))).await;
+    }
+    let rows = applet.as_ref().map(|v| cx.update(|cx| v.update(cx, |v, cx| v.rows_for_test(cx)))).unwrap_or_default();
+    check.ok("the Search applet lists notes close in meaning", rows.iter().any(|r| r.1 == "meaning" && r.0 == "Cooking/Kefir.md"), format!("{rows:?}"));
+    run.frames(200, cx).await;
+    run.shot("search-meaning", cx);
+    // The agents' search_vault.
+    let call = crate::app_tools::Call { name: "search_vault".into(), args: crate::app_tools::args::Args::from_value(&serde_json::json!({ "query": "split ergonomic keyboard" })), vault: vault.clone(), chat: None };
+    let task = cx.update(|cx| crate::app_tools::host::run(call, cx));
+    let answer = task.await;
+    check.ok("search_vault lists notes close in meaning", answer.success && answer.text.contains("Notes close in meaning") && answer.text.contains("[[Tech/Keyboard]]"), &answer.text);
 }
 
 async fn wait_index(run: &Run, cx: &mut AsyncApp) -> Option<Duration> {

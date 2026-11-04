@@ -31,7 +31,7 @@ pub async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
             let style = window
                 .update(cx, |_, window, cx| {
                     window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-                    window.cursor_style_for_test()
+                    window.cursor_style_for_test(cx)
                 })
                 .unwrap_or(CursorStyle::Arrow);
             *seen.entry(format!("{style:?}")).or_default() += 1;

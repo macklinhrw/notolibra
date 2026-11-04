@@ -10,6 +10,28 @@ use chrono::{Local, TimeZone};
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// Where a chat's images and files are in the vault, for its note to embed
+/// and link them (copied there by `chat_store::notes`): by image id, by
+/// file id, and by the absolute path of a picture a reply shows.
+#[derive(Clone, Debug, Default)]
+pub struct NoteAssets {
+    pub images: std::collections::HashMap<String, String>,
+    pub files: std::collections::HashMap<String, String>,
+    pub pictures: std::collections::HashMap<String, String>,
+}
+
+/// A reply's pictures shown from absolute paths (`![alt](</path/x.png>)`,
+/// as the app tools give them): each path, and the whole image's span.
+pub fn reply_pictures(text: &str) -> Vec<(String, std::ops::Range<usize>)> {
+    static PICTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)!\[[^\]\n]*\]\(<?(/[^)>\n]+?\.(?:png|jpe?g|gif|webp))>?\)").unwrap());
+    PICTURE.captures_iter(text).map(|c| (c[1].to_owned(), c.get(0).unwrap().range())).collect()
+}
+
+/// A vault path as an embed or a link that resolves exactly.
+fn vault_link(path: &str, embed: bool) -> String {
+    format!("{}[[{path}]]", if embed { "!" } else { "" })
+}
+
 fn local(time: Millis) -> chrono::DateTime<Local> {
     Local.timestamp_millis_opt(time).single().unwrap_or_else(|| Local.timestamp_millis_opt(0).unwrap())
 }
@@ -121,7 +143,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// The user's words with chips as links, followed by the passages they quoted.
-fn user_section(message: &ChatMessage) -> String {
+fn user_section(message: &ChatMessage, assets: &NoteAssets) -> String {
     let records: &[ContextRecord] = message.context.as_deref().unwrap_or(&[]);
     let mut text = String::new();
     let mut cursor = 0;
@@ -136,12 +158,23 @@ fn user_section(message: &ChatMessage) -> String {
     text.push_str(&message.text[cursor..]);
     let mut blocks = vec![plain_reader_links(text.trim())];
     if let Some(images) = message.images.as_ref().filter(|i| !i.is_empty()) {
-        let names: Vec<String> = images.iter().map(|i| i.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
-        let head = if images.len() == 1 { "Attached an image".to_owned() } else { format!("Attached {} images", images.len()) };
-        blocks.push(format!("*{head}: {}*", names.join(", ")));
+        // Images copied into the vault are embedded; any that couldn't be are named.
+        let (embedded, named): (Vec<_>, Vec<_>) = images.iter().partition(|i| assets.images.contains_key(&i.id));
+        if !embedded.is_empty() {
+            blocks.push(embedded.iter().map(|i| vault_link(&assets.images[&i.id], true)).collect::<Vec<_>>().join("\n"));
+        }
+        if !named.is_empty() {
+            let names: Vec<String> = named.iter().map(|i| i.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
+            let head = if named.len() == 1 { "Attached an image".to_owned() } else { format!("Attached {} images", named.len()) };
+            blocks.push(format!("*{head}: {}*", names.join(", ")));
+        }
     }
     if let Some(files) = message.files.as_ref().filter(|f| !f.is_empty()) {
         blocks.push(format!("*{}*", crate::attachments::summary(files)));
+        let links: Vec<String> = files.iter().filter_map(|f| assets.files.get(&f.id)).map(|path| format!("- {}", vault_link(path, false))).collect();
+        if !links.is_empty() {
+            blocks.push(links.join("\n"));
+        }
     }
     for record in records {
         let kind = record.kind.as_str();
@@ -238,6 +271,12 @@ fn work_summary(activities: &[&ChatActivity], root: &str, agent: &str) -> String
 /// `conversationTurns`: finished messages and activity in time order, each
 /// user message under `## You`, each run of replies and work under the agent.
 pub fn conversation_turns(messages: &[&ChatMessage], activities: &[&ChatActivity], root: &str, created_at: Millis, agent: &str) -> String {
+    conversation_turns_with(messages, activities, root, created_at, agent, &NoteAssets::default())
+}
+
+/// [`conversation_turns`], embedding the images and linking the files
+/// `assets` has placed in the vault.
+pub fn conversation_turns_with(messages: &[&ChatMessage], activities: &[&ChatActivity], root: &str, created_at: Millis, agent: &str, assets: &NoteAssets) -> String {
     enum Item<'a> {
         Message(&'a ChatMessage),
         Activity(&'a ChatActivity),
@@ -272,7 +311,7 @@ pub fn conversation_turns(messages: &[&ChatMessage], activities: &[&ChatActivity
             Item::Message(message) if message.role == Role::User => {
                 flush(&mut work, &mut blocks);
                 blocks.push(heading("You", message.created_at));
-                blocks.push(user_section(message));
+                blocks.push(user_section(message, assets));
                 role = Some(Role::User);
             }
             Item::Message(message) => {
@@ -284,7 +323,14 @@ pub fn conversation_turns(messages: &[&ChatMessage], activities: &[&ChatActivity
                     role = Some(Role::Assistant);
                 }
                 flush(&mut work, &mut blocks);
-                blocks.push(plain_reader_links(&vault_relative_links(message.text.trim(), root)));
+                // A picture the reply shows from the chat's own folder: its copy in the vault.
+                let mut text = message.text.trim().to_owned();
+                for (path, span) in reply_pictures(&text).into_iter().rev() {
+                    if let Some(vault_path) = assets.pictures.get(&path) {
+                        text.replace_range(span, &vault_link(vault_path, true));
+                    }
+                }
+                blocks.push(plain_reader_links(&vault_relative_links(&text, root)));
             }
         }
     }

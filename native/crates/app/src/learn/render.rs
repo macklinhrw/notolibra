@@ -1,17 +1,17 @@
 //! The Learn pane's layout, as the chat's: the lesson list docked on the
 //! left (Today, then each lesson with how far it is), the page beside it.
 
-use super::pane::{DOCK_WIDTH, LearnPane, MINUTES, Page};
+use super::pane::{DOCK_WIDTH, LearnPane, Page};
 use crate::chat::markdown::{MarkdownElement, MessageDoc, chat_metrics};
 
 /// Learn's reading size: 15.5 px text on 28 px lines (chat's is 14 on 22.4),
 /// so a fraction in a line doesn't touch the lines around it.
-fn learn_metrics() -> crate::editor::layout::Metrics {
+pub(super) fn learn_metrics() -> crate::editor::layout::Metrics {
     crate::editor::layout::Metrics { font_size: px(15.5), line_height: px(28.), code_font_size: px(13.5), code_line_height: px(22.), ..chat_metrics() }
 }
 
 /// A node's card: smaller text than a page's, for a few lines beside the graph.
-fn card_metrics() -> crate::editor::layout::Metrics {
+pub(super) fn card_metrics() -> crate::editor::layout::Metrics {
     crate::editor::layout::Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(19.), ..chat_metrics() }
 }
 use learn::library::{Item, Queued};
@@ -21,6 +21,7 @@ use ui::press::PressOutside as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::atom::Kind;
+use learn::lesson;
 use learn::schedule::{Rating, short_interval};
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
@@ -41,8 +42,9 @@ impl LearnPane {
     /// The page's width: the pane's, less the docked list.
     pub(super) fn content_width(&self) -> f32 {
         let width = self.width.get();
+        let whole = self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some() || matches!(self.page, Page::Study(_) | Page::Skill(_));
         let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_)) && self.session.is_none() && self.test_run.is_none();
-        if width >= DOCK_WIDTH && !lesson { width - LIST_WIDTH } else { width }
+        if width >= DOCK_WIDTH && !lesson && !whole { width - LIST_WIDTH } else { width }
     }
 
     fn render_sidebar(&self, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -68,7 +70,7 @@ impl LearnPane {
             let due = self.library.queue(&self.scheduler, now, Some(index)).len();
             let description = if progress.total == 0 { data.lesson.status.label().to_owned() } else { format!("{} of {} mastered", progress.mastered, progress.total) };
             let path = data.lesson.path.clone();
-            let selected = (self.page == Page::Dashboard(path.clone()) || self.page == Page::Lesson(path.clone())) && self.session.is_none();
+            let selected = (self.page == Page::Course(path.clone()) || self.page == Page::Lesson(path.clone())) && self.session.is_none();
             list = list.child(
                 ui::ListItem::new(("learn-lesson", index), data.lesson.title.clone())
                     .icon("graduation-cap")
@@ -77,7 +79,7 @@ impl LearnPane {
                     .when(due > 0, |item| item.trailing(ui::Badge::count(due.to_string())))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.session = None;
-                        this.show_dashboard(&path, cx);
+                        this.show_course(&path, cx);
                     })),
             );
         }
@@ -116,7 +118,15 @@ impl LearnPane {
         let memories: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Memory(_))).collect();
         let tests: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Test(_))).collect();
         let skills: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Skill(_))).collect();
+        let assignments: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Assignment(_))).collect();
+        let studies: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Study { .. })).collect();
         let mut parts = Vec::new();
+        if !assignments.is_empty() {
+            parts.push(count(assignments.len(), "assignment", "assignments"));
+        }
+        if !studies.is_empty() {
+            parts.push(count(studies.len(), "thing to study", "things to study"));
+        }
         if !tests.is_empty() {
             parts.push(count(tests.len(), "test to take", "tests to take"));
         }
@@ -126,7 +136,14 @@ impl LearnPane {
         if !skills.is_empty() {
             parts.push(count(skills.len(), "skill to learn", "skills to learn"));
         }
-        let summary = if parts.is_empty() { "Nothing due.".to_owned() } else { format!("{}.", parts.join(", ")) };
+        let minutes: u32 = queue.iter().map(|q| q.minutes).sum();
+        let summary = if parts.is_empty() {
+            "Nothing due.".to_owned()
+        } else if minutes > 0 {
+            format!("{} · about {}.", parts.join(", "), lesson::minutes_label(minutes))
+        } else {
+            format!("{}.", parts.join(", "))
+        };
         let mut page = div().flex().flex_col().gap_4().child(ui::SectionHeader::new("Today").page().description(summary));
         if let Some(notice) = self.render_notice(c) {
             page = page.child(notice);
@@ -150,6 +167,53 @@ impl LearnPane {
                 .into_any_element();
         }
         let heading = |text: &str| div().pt_2().pb_1().px_2().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(text.to_owned());
+        let minutes_of = |m: u32| if m > 0 { format!("{m} min") } else { String::new() };
+        if !assignments.is_empty() {
+            let mut rows = div().flex().flex_col().gap_px().child(heading("Assignments"));
+            for (index, q) in assignments.iter().enumerate() {
+                let Item::Assignment(ai) = q.item else { continue };
+                let data = &self.library.lessons[q.lesson];
+                let a = &data.assignments[ai];
+                let today = chrono::Local::now().date_naive();
+                let what = if a.in_progress() {
+                    match a.parts_left().first() {
+                        Some(n) => format!("Continue · part {n} of {}", a.parts.len()),
+                        None => "Every check passes · hand in".to_owned(),
+                    }
+                } else if a.redo_due(today).is_some() {
+                    "Redo due".to_owned()
+                } else {
+                    "Ready to start".to_owned()
+                };
+                let path = a.path.clone();
+                rows = rows.child(
+                    ui::ListItem::new(("learn-today-assignment", index), a.heading.clone())
+                        .icon("hammer")
+                        .description(format!("{} · {what}", data.lesson.title))
+                        .trailing(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)))
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))),
+                );
+            }
+            page = page.child(rows);
+        }
+        if !studies.is_empty() {
+            let mut rows = div().flex().flex_col().gap_px().child(heading("Study"));
+            for (index, q) in studies.iter().enumerate() {
+                let Item::Study { skill, content } = q.item else { continue };
+                let data = &self.library.lessons[q.lesson];
+                let atom = &data.atoms[skill];
+                let label = atom.content.get(content).map(|c| c.label()).unwrap_or_default();
+                let path = atom.path.clone();
+                rows = rows.child(
+                    ui::ListItem::new(("learn-today-study", index), label)
+                        .icon("book-open")
+                        .description(format!("{} · {}", data.lesson.title, atom.title))
+                        .trailing(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)))
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_study(&path, window, cx))),
+                );
+            }
+            page = page.child(rows);
+        }
         if !tests.is_empty() {
             let mut rows = div().flex().flex_col().gap_px().child(heading("Tests"));
             for (index, q) in tests.iter().enumerate() {
@@ -157,7 +221,8 @@ impl LearnPane {
                 let data = &self.library.lessons[q.lesson];
                 let test = &data.tests[ti];
                 let path = test.path.clone();
-                let detail = format!("{} · {}", test.kind.label(), count(test.questions.len(), "question", "questions"));
+                let kind = if test.recheck { "Re-check".to_owned() } else { test.kind.label().to_owned() };
+                let detail = format!("{kind} · {} · {} min", count(test.questions.len(), "question", "questions"), q.minutes.max(1));
                 rows = rows.child(
                     ui::ListItem::new(("learn-today-test", index), test.title.clone())
                         .icon("clipboard-check")
@@ -226,16 +291,71 @@ impl LearnPane {
             .flex_col()
             .gap_4()
             .child(ui::SectionHeader::new("New lesson").page().description("Say what you want to learn. The lesson is made from your goal, and is saved in the Learning folder once you start it."))
-            .child(ui::Field::new("Goal").control(ui::TextArea::new(&draft.goal)))
-            .child(
-                ui::Field::new("Time a day").help("Sets how many new atoms a day the lesson opens; change it in the lesson's note.").control(
-                    ui::Segmented::new("learn-minutes")
-                        .full_width()
-                        .segments(MINUTES.iter().map(|(_, label)| ui::Segment::new(*label)))
-                        .selected(draft.minutes)
-                        .on_change(cx.listener(|this, index: &usize, _, cx| this.set_minutes(*index, cx))),
+            .child(ui::Field::new("Goal").control(ui::TextArea::new(&draft.goal)));
+        // The pace: a number and its unit for each, and what they add up to.
+        let (minutes, finish) = self.draft_pace(cx).unwrap_or((Ok(None), Ok(None)));
+        let daily = ui::Field::new("Time a day").error(minutes.as_ref().err().cloned()).control(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(ui::TextField::input(&draft.daily).invalid(minutes.is_err()).w(px(96.)).flex_none())
+                .child(
+                    ui::Select::new("learn-day-unit")
+                        .options(lesson::DayUnit::ALL.iter().map(|u| u.label()))
+                        .selected(lesson::DayUnit::ALL.iter().position(|u| *u == draft.day_unit))
+                        .on_change(cx.listener(|this, index: &usize, _, cx| this.set_day_unit(*index, cx)))
+                        .w(px(112.))
+                        .flex_none(),
                 ),
-            );
+        );
+        let length = ui::Field::new("How long").error(finish.as_ref().err().cloned()).control(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(ui::TextField::input(&draft.length).invalid(finish.is_err()).w(px(96.)).flex_none())
+                .child(
+                    ui::Select::new("learn-length-unit")
+                        .options(lesson::LengthUnit::ALL.iter().map(|u| u.label()))
+                        .selected(lesson::LengthUnit::ALL.iter().position(|u| *u == draft.length_unit))
+                        .on_change(cx.listener(|this, index: &usize, _, cx| this.set_length_unit(*index, cx)))
+                        .w(px(112.))
+                        .flex_none(),
+                ),
+        );
+        let summary = match (&minutes, &finish) {
+            (Ok(minutes), Ok(finish_by)) => lesson::pace_summary(lesson::Pace { minutes: *minutes, finish_by: *finish_by }, chrono::Local::now().date_naive()),
+            _ => String::new(),
+        };
+        page = page.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().flex().flex_wrap().gap_x_8().gap_y_4().child(daily).child(length))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded(ui::radius::LG)
+                        .bg(c.surface_sunken)
+                        .child(div().flex_none().pt(px(2.)).child(ui::Icon::new("calendar-clock").size(ui::IconSize::Sm).color(c.muted_foreground)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .when(!summary.is_empty(), |d| d.child(div().text_style(ui::Type::Small).text_color(c.foreground).tabular_nums().child(summary)))
+                                .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Leave either empty if you're not sure. Both go in the lesson's note, where you can change them.")),
+                        ),
+                ),
+        );
         if let Some(error) = &draft.error {
             page = page.child(div().text_style(ui::Type::Small).text_color(c.danger).child(error.clone()));
         }
@@ -265,22 +385,29 @@ impl LearnPane {
     }
 
     fn markdown_with(&self, key: String, text: &str, width: f32, metrics: crate::editor::layout::Metrics, cx: &App) -> MarkdownElement {
+        let (_, doc) = self.doc_for(key, text);
+        MarkdownElement::new(doc, self.note_theme(cx), metrics, px(width.max(120.)))
+    }
+
+    /// The parsed Markdown for `text` under `key`, and its key in `docs`.
+    pub(super) fn doc_for(&self, key: String, text: &str) -> (String, Rc<RefCell<MessageDoc>>) {
         // Keyed by the text too, so a note edited meanwhile is drawn anew.
         let key = format!("{key}\u{0}{text}");
         let mut docs = self.docs.borrow_mut();
         if docs.len() > 64 && !docs.contains_key(&key) {
             docs.clear();
         }
-        let doc = docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(text, false)))).clone();
-        drop(docs);
-        let theme = self.theme.borrow_mut().get_or_insert_with(|| Rc::new(crate::editor::theme::Theme::current(cx))).clone();
-        MarkdownElement::new(doc, theme, metrics, px(width.max(120.)))
+        let doc = docs.entry(key.clone()).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(text, false)))).clone();
+        (key, doc)
+    }
+
+    pub(super) fn note_theme(&self, cx: &App) -> Rc<crate::editor::theme::Theme> {
+        self.theme.borrow_mut().get_or_insert_with(|| Rc::new(crate::editor::theme::Theme::current(cx))).clone()
     }
 
     fn render_review(&self, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(session) = &self.session else { return div().into_any_element() };
         let now = chrono::Utc::now();
-        let total = session.items.len();
         let bar = div()
             .flex_none()
             .h(px(40.))
@@ -291,7 +418,11 @@ impl LearnPane {
             .border_b_1()
             .border_color(c.border)
             .child(ui::Button::new("learn-end-review").icon("arrow-left").ghost().tooltip("End review · Esc").on_click(cx.listener(|this, _, _, cx| this.end_session(cx))))
-            .child(div().flex_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Review · {} of {total}", (session.index + 1).min(total))))
+            .child(div().flex_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match session.left {
+                0 => "Review".to_owned(),
+                1 => "Review · 1 left".to_owned(),
+                n => format!("Review · {n} left"),
+            }))
             .children(self.current().map(|(li, ai)| {
                 let (path, revealed) = (self.library.lessons[li].atoms[ai].path.clone(), session.revealed);
                 ui::Button::new("learn-review-ask-tutor")
@@ -302,20 +433,35 @@ impl LearnPane {
                     .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, if revealed { "the review screen, answer shown" } else { "the review screen, while recalling it" }, revealed, cx)))
             }));
         let content: AnyElement = match self.current() {
-            None => ui::EmptyState::new("Review done")
-                .icon("circle-check")
-                .description(match session.reviewed {
+            None => {
+                let reviewed = match session.reviewed {
+                    0 => "Nothing reviewed yet.".to_owned(),
                     1 => "You reviewed one atom.".to_owned(),
                     n => format!("You reviewed {n} atoms."),
-                })
+                };
+                // A memory due within the hour: a countdown, and it shows when due.
+                let wait = session.waiting.map(|due| due - now).filter(|wait| *wait <= chrono::Duration::hours(1));
+                let state = match wait {
+                    Some(wait) => {
+                        let seconds = wait.num_seconds().max(0);
+                        ui::EmptyState::new(format!("Next card in {}:{:02}", seconds / 60, seconds % 60)).icon("timer").description(format!("{reviewed} It shows here when it's due."))
+                    }
+                    None => ui::EmptyState::new("Review done").icon("circle-check").description(match session.waiting {
+                        Some(due) => format!("{reviewed} The next card is due in {}.", short_interval(due - now)),
+                        None => reviewed,
+                    }),
+                };
+                state
                 .action(ui::Button::new("learn-review-back").label("Done").primary().on_click(cx.listener(|this, _, _, cx| this.end_session(cx))))
-                .into_any_element(),
+                .into_any_element()
+            }
             Some((li, ai)) => {
                 let data = &self.library.lessons[li];
                 let atom = &data.atoms[ai];
                 let memory = atom.kind == Kind::Memory;
                 let answering = !memory || session.revealed;
                 let mut card = ui::Card::new()
+                    .bg(card_fill(c))
                     .w_full()
                     .max_w(px(640.))
                     .p_6()
@@ -336,10 +482,10 @@ impl LearnPane {
                 // Sessions hold memories only: skills are measured by tests.
                 let width = (self.content_width() - 48. - 48.).min(640. - 48.);
                 let question = if atom.question.is_empty() { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { atom.question.clone() };
-                card = card.child(self.markdown(format!("{}#question", atom.path), &question, width, cx));
+                card = card.child(self.text(format!("{}#question", atom.path), &question, width, cx));
                 if session.revealed {
                     let answer = if atom.answer.is_empty() { "(No answer written yet.)".to_owned() } else { atom.answer.clone() };
-                    card = card.child(ui::separator(cx)).child(self.markdown(format!("{}#answer", atom.path), &answer, width, cx));
+                    card = card.child(ui::separator(cx)).child(self.text(format!("{}#answer", atom.path), &answer, width, cx));
                 }
                 let actions = if answering {
                     let waits = self.scheduler.preview(&atom.memory, now).ok();
@@ -371,6 +517,28 @@ impl LearnPane {
             return;
         }
         let key = event.keystroke.key.as_str();
+        // An assignment's page, a study step, a skill's page: typing in one of
+        // their editors stays there, and Escape returns focus to the page.
+        if self.test_run.is_none() && (self.assignment_run.is_some() || matches!(self.page, Page::Study(_) | Page::Skill(_))) && self.session.is_none() {
+            if self.assignment_editor_focused(window, cx) || self.study_editor_focused(window, cx) {
+                if key == "escape" {
+                    self.focus(window, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            let used = if self.assignment_run.is_some() {
+                self.assignment_key(key, window, cx)
+            } else if matches!(self.page, Page::Study(_)) {
+                self.study_key(key, window, cx)
+            } else {
+                self.skill_key(key, window, cx)
+            };
+            if used {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(run) = &self.test_run {
             // Typing in one of the test's editors: keys are the editor's, Escape leaves it.
             if self.test_editor_focused(window, cx) {
@@ -381,7 +549,7 @@ impl LearnPane {
                 return;
             }
             let (finished, results) = (run.grades.is_some(), run.results);
-            let last = self.test_now().is_some_and(|(_, _, t)| run.index + 1 >= t.questions.len());
+            let last = self.test_at_end();
             match key {
                 "escape" => self.end_test(cx),
                 "enter" if results => self.end_test(cx),
@@ -390,6 +558,7 @@ impl LearnPane {
                 "enter" | "right" => self.step_question(1, window, cx),
                 "left" => self.step_question(-1, window, cx),
                 digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() && digit != "0" && !finished => self.choose(digit.parse::<usize>().unwrap_or(1) - 1, cx),
+                "d" if !finished => self.dont_know(cx),
                 _ => return,
             }
             cx.stop_propagation();
@@ -448,6 +617,10 @@ impl LearnPane {
 impl Render for LearnPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
+        // A visual in a chat's reply: only the page.
+        if self.inline.is_some() {
+            return self.render_inline(c, window, cx);
+        }
         if self.tutor_open {
             self.ensure_tutor_view(window, cx);
         }
@@ -456,8 +629,23 @@ impl Render for LearnPane {
             self.save_reading();
             self.explainer = None;
         }
+        // A study step shown again (back from an explainer it opened): its state.
+        if let Page::Study(path) = self.page.clone()
+            && self.study.as_ref().is_none_or(|s| s.skill != path)
+        {
+            let from = self.lesson_holding(&path).map(Page::Course).unwrap_or(Page::Today);
+            self.page = from;
+            self.open_study(&path, window, cx);
+        }
+        // Back and forward (`history`): the page shown now.
+        if self.test_run.is_none() && self.assignment_run.is_none() && self.session.is_none() {
+            let page = self.page.clone();
+            self.nav.shown(&page);
+        }
         let main: AnyElement = if self.test_run.is_some() {
             self.render_test(c, window, cx)
+        } else if self.assignment_run.is_some() {
+            self.render_assignment(c, window, cx)
         } else if self.session.is_some() {
             self.render_review(c, cx)
         } else {
@@ -468,16 +656,18 @@ impl Render for LearnPane {
                     Some(li) => self.render_lesson(li, c, cx),
                     None => div().into_any_element(),
                 },
-                Page::Dashboard(_) => match self.lesson_index() {
-                    Some(li) => self.render_dashboard(li, c, cx),
+                Page::Course(_) => match self.lesson_index() {
+                    Some(li) => self.render_course_page(li, c, cx),
                     None => div().into_any_element(),
                 },
                 Page::Explainer(_) => self.render_explainer(c, window, cx),
+                Page::Study(_) => self.render_study(c, window, cx),
+                Page::Skill(path) => self.render_skill(&path, c, cx),
             }
         };
         // A lesson, a review or a test takes the whole pane: no list, no top bar
         // (a lesson's bar floats at the bottom; a review's and a test's have a back arrow).
-        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_)) || self.session.is_some() || self.test_run.is_some();
+        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Study(_) | Page::Skill(_)) || self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some();
         let docked = self.width.get() >= DOCK_WIDTH && !lesson;
         let measure = {
             let cell = self.width.clone();
@@ -504,8 +694,10 @@ impl Render for LearnPane {
                 (Some(_), _) => "Review".to_owned(),
                 (None, Page::Today) => "Today".to_owned(),
                 (None, Page::NewLesson) => "New lesson".to_owned(),
-                (None, Page::Lesson(_) | Page::Dashboard(_)) => self.lesson_index().map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default(),
+                (None, Page::Lesson(_) | Page::Course(_)) => self.lesson_index().map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default(),
                 (None, Page::Explainer(_)) => "Explainer".to_owned(),
+                (None, Page::Study(_)) => "Study".to_owned(),
+                (None, Page::Skill(_)) => "Skill".to_owned(),
             };
             div()
                 .flex_none()
@@ -526,10 +718,22 @@ impl Render for LearnPane {
                 })))
                 .child(div().min_w_0().truncate().text_style(ui::Type::BodyStrong).child(label))
         });
-        div()
+        let root = div()
             .id("learn")
             .track_focus(&self.focus_handle)
+            .key_context("LearnPane");
+        self.history_listeners(root, cx)
+            // Escape in an embedded editor (`text_select::LeaveLearnBox`): focus back to the page.
+            .on_action(cx.listener(|this, _: &super::text_select::LeaveLearnBox, window, cx| {
+                this.focus(window, cx);
+                cx.notify();
+            }))
             .on_key_down(cx.listener(Self::key_down))
+            // Selecting text (`text_select`): a press outside it clears it.
+            .on_action(cx.listener(Self::copy_selection))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.press_elsewhere(cx)))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.select_up(cx)))
             .relative()
             .size_full()
             .flex()
@@ -554,5 +758,14 @@ impl Render for LearnPane {
                         })),
                 )
             })
+            .into_any_element()
     }
+}
+
+/// A question's card fill: the surface lifted a touch toward the text, so
+/// the card stands out from the pane it sits on (the two are the same
+/// colour, and in Tokyo Night the border is darker than both: Macklin,
+/// November 1, 2026, "the background of quizzes is standard bg").
+pub(super) fn card_fill(c: ui::Colors) -> gpui_kit::Hsla {
+    ui::mix(c.surface, c.foreground, 0.04)
 }

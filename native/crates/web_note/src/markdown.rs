@@ -11,7 +11,11 @@
 //! - fenced code with its language, the fence longer than any run of
 //!   backticks inside;
 //! - GFM tables, spans flattened (a spanned cell repeats nothing: the cells
-//!   it covers stay empty), block content joined with `<br>`;
+//!   it covers stay empty), a cell's paragraphs and items joined on one
+//!   line (the app draws `<br>` as text);
+//! - `<sup>`/`<sub>` as Unicode super- and subscripts (`10⁹`, `H₂O`) where
+//!   every character has one, else as plain text (the app draws neither
+//!   the tags nor `^x^`);
 //! - `$…$` and `$$…$$` math from the LaTeX Defuddle keeps;
 //! - `[^N]` footnotes, their definitions at the end;
 //! - links and images made absolute against the page's address.
@@ -39,6 +43,7 @@ pub struct Converted {
 /// Converts `html` (a fragment or a document), resolving links and images
 /// against `base`.
 pub fn convert(html: &str, base: Option<&str>) -> Converted {
+    let html: &str = &inline_pres(html);
     let dom = html5ever::parse_document(RcDom::default(), Default::default()).one(html);
     let base = base.and_then(|b| Url::parse(b).ok());
     let body = find(&dom.document, "body").unwrap_or_else(|| dom.document.clone());
@@ -189,6 +194,43 @@ fn is_block(node: &Handle) -> bool {
         Some("math") => attr_ref(node, "display", |d| d == "block").unwrap_or(false),
         _ => false,
     }
+}
+
+/// `html` with each one-line `<pre><code>…</code></pre>` in the middle of a
+/// sentence written as `<code>…</code>`: Defuddle's code standardizing wraps
+/// some inline code in `<pre>` (the SRE book's "the rate of calls to
+/// <pre><code>MakeRequest</code></pre> decreases"), and an HTML parser
+/// would end the paragraph there.
+fn inline_pres(html: &str) -> std::borrow::Cow<'_, str> {
+    if !html.contains("<pre><code>") {
+        return std::borrow::Cow::Borrowed(html);
+    }
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find("<pre><code>") {
+        let before = &rest[..at];
+        out.push_str(before);
+        let after = &rest[at + "<pre><code>".len()..];
+        let inline = after.find("</code></pre>").filter(|&end| !after[..end].contains(['\n', '<'])).filter(|&end| {
+            // Mid-sentence: words right before it and right after it.
+            let next = after[end + "</code></pre>".len()..].trim_start();
+            !out.trim_end().ends_with('>') && !out.trim_end().is_empty() && !next.starts_with('<') && !next.is_empty()
+        });
+        match inline {
+            Some(end) => {
+                out.push_str("<code>");
+                out.push_str(&after[..end]);
+                out.push_str("</code>");
+                rest = &after[end + "</code></pre>".len()..];
+            }
+            None => {
+                out.push_str("<pre><code>");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 fn has_block_descendant(node: &Handle) -> bool {
@@ -500,11 +542,30 @@ impl Converter {
         out.push(lines.join("\n"));
     }
 
-    /// A table cell's content on one line: blocks joined with `<br>`, pipes escaped.
+    /// A table cell's content on one line, pipes escaped: its paragraphs
+    /// joined by a space after a sentence's end, else by ` · `, and list
+    /// items as `• item`.
     fn cell(&mut self, cell: &Handle) -> String {
         let mut blocks = Vec::new();
         self.blocks(cell, &mut blocks);
-        let joined = blocks.join("<br>").replace('\n', "<br>");
+        let mut joined = String::new();
+        for line in blocks.iter().flat_map(|b| b.lines()).map(str::trim).filter(|l| !l.is_empty()) {
+            let item = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).or_else(|| {
+                let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+                (digits > 0 && line[digits..].starts_with(". ")).then(|| &line[digits + 2..])
+            });
+            if !joined.is_empty() {
+                let sentence = joined.ends_with(['.', '!', '?', ':', ';']);
+                joined.push_str(if item.is_some() || !sentence { " · " } else { " " });
+            }
+            match item {
+                Some(text) => {
+                    joined.push_str("• ");
+                    joined.push_str(text);
+                }
+                None => joined.push_str(line),
+            }
+        }
         escape_pipes(&joined)
     }
 
@@ -573,10 +634,10 @@ impl Converter {
                 if let Some(label) = footnote_ref(node) {
                     out.push_str(&format!("[^{label}]"));
                 } else {
-                    self.html_wrap(node, "sup", out);
+                    self.script(node, SUPERSCRIPTS, out);
                 }
             }
-            "sub" => self.html_wrap(node, "sub", out),
+            "sub" => self.script(node, SUBSCRIPTS, out),
             "q" => {
                 out.push('“');
                 self.inline_children(node, out);
@@ -636,12 +697,16 @@ impl Converter {
         }
     }
 
-    fn html_wrap(&mut self, node: &Handle, tag: &str, out: &mut String) {
+    /// A superscript or subscript: in Unicode's when every character has
+    /// one (`10⁹`, `H₂O`), else its text as is (`4th`).
+    fn script(&mut self, node: &Handle, table: &[(char, char)], out: &mut String) {
         let mut inner = String::new();
         self.inline_children(node, &mut inner);
         let trimmed = inner.trim();
-        if !trimmed.is_empty() {
-            out.push_str(&format!("<{tag}>{trimmed}</{tag}>"));
+        let mapped: Option<String> = trimmed.chars().map(|c| table.iter().find(|(from, _)| *from == c).map(|(_, to)| *to)).collect();
+        match mapped {
+            Some(script) if !script.is_empty() => out.push_str(&script),
+            _ => out.push_str(trimmed),
         }
     }
 
@@ -755,6 +820,9 @@ impl Converter {
 /// parsing serializes unchanged: a lowercase named host, then a path, and
 /// only characters no part of it percent-encodes; no port, user, dot
 /// segments or backslashes. Anything else is parsed.
+const SUPERSCRIPTS: &[(char, char)] = &[('0', '⁰'), ('1', '¹'), ('2', '²'), ('3', '³'), ('4', '⁴'), ('5', '⁵'), ('6', '⁶'), ('7', '⁷'), ('8', '⁸'), ('9', '⁹'), ('+', '⁺'), ('-', '⁻'), ('−', '⁻'), ('=', '⁼'), ('(', '⁽'), (')', '⁾'), ('n', 'ⁿ'), ('i', 'ⁱ')];
+const SUBSCRIPTS: &[(char, char)] = &[('0', '₀'), ('1', '₁'), ('2', '₂'), ('3', '₃'), ('4', '₄'), ('5', '₅'), ('6', '₆'), ('7', '₇'), ('8', '₈'), ('9', '₉'), ('+', '₊'), ('-', '₋'), ('−', '₋'), ('=', '₌'), ('(', '₍'), (')', '₎')];
+
 fn plain_absolute(href: &str) -> bool {
     let rest = match href.strip_prefix("https://").or_else(|| href.strip_prefix("http://")) {
         Some(rest) => rest,
@@ -1385,7 +1453,9 @@ mod tests {
     #[test]
     fn tables_with_spans() {
         let html = "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td colspan=\"2\">wide | cell</td></tr><tr><td>1</td><td><p>x</p><p>y</p></td></tr></tbody></table>";
-        assert_eq!(md(html), "| A | B |\n| --- | --- |\n| wide \\| cell |  |\n| 1 | x<br>y |\n");
+        assert_eq!(md(html), "| A | B |\n| --- | --- |\n| wide \\| cell |  |\n| 1 | x · y |\n");
+        assert_eq!(md("<table><tr><th>A</th><th>B</th></tr><tr><td>k</td><td><p>One.</p><p>Two</p><ul><li>x</li><li>y</li></ul></td></tr></table>"), "| A | B |\n| --- | --- |\n| k | One. Two · • x · • y |\n");
+        assert_eq!(md("<p>10<sup>9</sup> H<sub>2</sub>O, 4<sup>th</sup> and x<sup>n+1</sup></p>"), "10⁹ H₂O, 4th and xⁿ⁺¹\n");
         assert_eq!(md("<table><tr><td>layout</td></tr></table>"), "layout\n");
     }
 
@@ -1395,6 +1465,14 @@ mod tests {
         assert_eq!(md("<math display=\"block\" data-latex=\"\\sum_i x_i\"></math>"), "$$\n\\sum_i x_i\n$$\n");
         let html = "<p>Claim<sup id=\"fnref:1\"><a href=\"#fn:1\">1</a></sup>.</p><div id=\"footnotes\"><ol><li class=\"footnote\" id=\"fn:1\"><p>Source. <a href=\"#fnref:1\" class=\"footnote-backref\">↩</a></p></li></ol></div>";
         assert_eq!(md(html), "Claim[^1].\n\n[^1]: Source.\n");
+    }
+
+    #[test]
+    fn one_line_pre_in_a_paragraph_is_a_code_span() {
+        assert_eq!(md("<p>calls to <pre><code>MakeRequest</code></pre> decrease</p>"), "calls to `MakeRequest` decrease\n");
+        assert_eq!(md("<pre><code>MakeRequest</code></pre>"), "```\nMakeRequest\n```\n");
+        assert_eq!(md("<ul><li>The frontend calls <pre><code>MakeRequest</code></pre> at a constant rate</li></ul>"), "- The frontend calls `MakeRequest` at a constant rate\n");
+        assert_eq!(md("<p>Run:</p> <pre><code>make</code></pre> <p>then</p>"), "Run:\n\n```\nmake\n```\n\nthen\n");
     }
 
     #[test]

@@ -606,20 +606,42 @@ pub(crate) fn carry_over_line_layouts(previous: &mut FrameCache, current: &mut F
 }
 
 impl LineLayoutIndex {
+    /// A generation no frame has: an index copied across a font change.
+    pub(crate) const STALE: usize = usize::MAX;
+
     /// This index, taken from a range that started at `from`, as it falls in
     /// a copy of that range starting at `to`.
     pub(crate) fn shifted(&self, from: &Self, to: &Self) -> Self {
-        LineLayoutIndex {
-            font_generation: to.font_generation,
-            lines_index: self.lines_index - from.lines_index + to.lines_index,
-            wrapped_lines_index: self.wrapped_lines_index - from.wrapped_lines_index
-                + to.wrapped_lines_index,
-            lines_by_hash_index: self.lines_by_hash_index - from.lines_by_hash_index
-                + to.lines_by_hash_index,
-            wrapped_lines_by_hash_index: self.wrapped_lines_by_hash_index
-                - from.wrapped_lines_by_hash_index
-                + to.wrapped_lines_by_hash_index,
+        // Notolibra patch: a font change clears the line layouts, and
+        // `reuse_layouts` copies none of a range from another generation.
+        // Shifted into the new one, the copy would name lines that were
+        // never copied, and the next frame's reuse would read past the end
+        // of the list (a panic after a page's fonts loaded). Its copy is
+        // stale instead, so it is never reused either.
+        let stale = LineLayoutIndex { font_generation: Self::STALE, ..LineLayoutIndex::default() };
+        if self.font_generation != from.font_generation || from.font_generation != to.font_generation {
+            return stale;
         }
+        // Notolibra patch: a record's line index can sit before the range
+        // start it is shifted from, though its other indices don't (a
+        // notebook pane's splice, November 1, 2026: "attempt to subtract with
+        // overflow", cause not yet found). Such an index names no lines of
+        // the copy; it is stale, never reused, as above.
+        let shift = |index: usize, from: usize, to: usize| index.checked_sub(from).map(|offset| offset + to);
+        let shifted = || {
+            Some(LineLayoutIndex {
+                font_generation: to.font_generation,
+                lines_index: shift(self.lines_index, from.lines_index, to.lines_index)?,
+                wrapped_lines_index: shift(self.wrapped_lines_index, from.wrapped_lines_index, to.wrapped_lines_index)?,
+                lines_by_hash_index: shift(self.lines_by_hash_index, from.lines_by_hash_index, to.lines_by_hash_index)?,
+                wrapped_lines_by_hash_index: shift(
+                    self.wrapped_lines_by_hash_index,
+                    from.wrapped_lines_by_hash_index,
+                    to.wrapped_lines_by_hash_index,
+                )?,
+            })
+        };
+        shifted().unwrap_or(stale)
     }
 }
 

@@ -2,6 +2,8 @@
 
 The Ebook reader applet opens from New tab → Applets and lists EPUB files already inside the vault. Search by filename/folder, then open a book in a normal document tab. Files and Markdown/wiki links use the same reader. No import database, moved originals, or cloud service is involved.
 
+In Vim mode (November 3, 2026): `j` `k` and `J` `K` turn pages, `]]` `[[` chapters, `gg` `G`, and `Space e` the bookmark, contents and notes. The second pass the same day added, in both modes, find in the book (⌘F ⌘G ⇧⌘G; `/` `n` `N`), text size (⌘+ ⌘− ⌘0; `zi` `zo` `z0`), a history of jumps (⌘[ ⌘]; `H` `L`, ⌃O ⌃I) and Go to page (⌥⌘G; *N*`G`, page N of the chapter), and ⇥ for the contents ([keymaps.md → Readers](keymaps.md#readers)).
+
 The first reader provides paginated reflow, chapter navigation, selectable text, previous/next buttons and arrow/PageUp/PageDown keys, a progress slider, theme colors and 14–30 px text sizes. Contents overlay in narrow panes. Save an EPUB CFI (a passage locator rather than a page number), per-pane font size and contents state. A per-vault/path local reading position also survives closing the tab; open-pane layout state remains independent. Source EPUB bytes are never changed. Advanced annotation capture, full-book search, dictionaries, TTS, sync, DRM and general ebook format conversion are outside this increment. Fixed-layout books use the engine's fixed renderer with text-size/progress controls disabled; they are not the primary acceptance fixture.
 
 ## Research and decision

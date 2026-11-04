@@ -6,7 +6,7 @@
 //!   accent, memories in the warning colour (amber in most themes, so they
 //!   read apart from skills in every theme), tests neutral and smaller. A ring
 //!   around each shows its mastery (or a test's score), green once
-//!   mastered; a locked atom is faint.
+//!   mastered. Nothing is locked or faint (October 31, 2026).
 //! - **Order:** physics with a layered target per node
 //!   (`Simulation::set_targets`), so the graph reads left to right as the
 //!   lesson does. A node's column is its depth (`learn::graph`: right of
@@ -50,6 +50,8 @@ pub enum NodeKind {
     Skill,
     Memory,
     Test,
+    /// An assignment: long-form work testing several skills.
+    Assignment,
 }
 
 impl NodeKind {
@@ -59,6 +61,7 @@ impl NodeKind {
             NodeKind::Skill => 11.,
             NodeKind::Memory => 5.,
             NodeKind::Test => 7.,
+            NodeKind::Assignment => 9.,
         }
     }
 
@@ -67,6 +70,7 @@ impl NodeKind {
             NodeKind::Skill => c.accent,
             NodeKind::Memory => c.warning,
             NodeKind::Test => c.muted_foreground,
+            NodeKind::Assignment => c.info,
         }
     }
 }
@@ -81,7 +85,6 @@ pub struct GraphNode {
     /// 0 to 1: mastery, recall or a test's score.
     pub mastery: f32,
     pub mastered: bool,
-    pub locked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +100,8 @@ pub enum GraphEvent {
 
 /// Room around a circle for its label, in layout units.
 const LABEL_ROOM: f64 = 24.;
+/// The longest label drawn whole; hovering shows a longer title in full.
+const LABEL_CHARS: usize = 34;
 /// Links' resting length, in layout units (the vault graph's is 65).
 const LINK_LENGTH: f64 = 150.;
 /// The layered targets: columns and rows apart, and the gap above the
@@ -654,8 +659,8 @@ impl LessonGraph {
             .iter()
             .enumerate()
             .map(|(i, node)| {
-                let title: String = if node.title.chars().count() > 34 { format!("{}…", node.title.chars().take(32).collect::<String>()) } else { node.title.clone() };
-                let color = if node.locked { c.muted_foreground } else if lit(i) { c.foreground } else { c.foreground.opacity(0.85) };
+                let title = cut_label(&node.title);
+                let color = if lit(i) { c.foreground } else { c.foreground.opacity(0.85) };
                 let run = TextRun { len: title.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
                 let world = if node.kind == NodeKind::Memory { MEMORY_LABEL_SIZE } else { LABEL_SIZE };
                 let measured = window.text_system().shape_line(title.clone().into(), px(world), std::slice::from_ref(&run), None);
@@ -674,7 +679,7 @@ impl LessonGraph {
         let halves: Vec<f32> = labels.iter().map(|(_, area, _)| f32::from(area.size.width) / 2.).collect();
         // The hovered node's title in full, wrapped to its cut label's width
         // (at least a little wider), when the cut one ends in an ellipsis.
-        let hovered_label = self.hovered.filter(|&i| self.nodes[i].title.chars().count() > 34).and_then(|i| {
+        let hovered_label = self.hovered.filter(|&i| self.nodes[i].title.chars().count() > LABEL_CHARS).and_then(|i| {
             let (Some(cut), area, _) = &labels[i] else { return None };
             let node = &self.nodes[i];
             let size_px = cut.font_size;
@@ -724,7 +729,8 @@ impl LessonGraph {
             }
             let top = hull.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
             let middle = hull.iter().map(|p| p.0).sum::<f32>() / hull.len() as f32;
-            let caption = format!("Level {} · {}", level + 1, if members.len() == 1 { "1 memory".to_owned() } else { format!("{} memories", members.len()) });
+            // Just the count: "Level n" meant nothing to a learner (Macklin, October 31, 2026).
+            let caption = if members.len() == 1 { "1 memory".to_owned() } else { format!("{} memories", members.len()) };
             let run = TextRun { len: caption.len(), font: Font { weight: FontWeight::MEDIUM, ..font.clone() }, color: cloud_color.opacity(0.9), background_color: None, underline: None, strikethrough: None };
             let caption_px = CAPTION_SIZE * scale;
             let line = (caption_px >= LEGIBLE).then(|| window.text_system().shape_line(caption.into(), px(caption_px), &[run], None));
@@ -765,7 +771,7 @@ impl LessonGraph {
                 let color = if strong { c.foreground.opacity(0.55) } else { c.muted_foreground.opacity(0.35) };
                 let width = px(if strong { 1.6 } else { 1.1 });
                 // A test isn't built on: its edges are dashed.
-                let tested = self.nodes[b].kind == NodeKind::Test;
+                let tested = matches!(self.nodes[b].kind, NodeKind::Test | NodeKind::Assignment);
                 let head = (6. * self.camera.scale.sqrt()).clamp(3.5, 8.);
                 let (from, to, c1, c2, ux, uy);
                 if dx.abs() > ra + rb + 12. {
@@ -811,7 +817,7 @@ impl LessonGraph {
                 let center = at(i);
                 let r = self.radius(i);
                 let kind = node.kind.color(&c);
-                let faint = if node.locked { 0.45 } else { 1. };
+                let faint = 1.;
                 let circle = |radius: f32| Bounds::new(point(center.x - px(radius), center.y - px(radius)), size(px(radius * 2.), px(radius * 2.)));
                 if Some(i) == selected || Some(i) == self.hovered {
                     let ring = if Some(i) == selected { c.ring } else { c.muted_foreground.opacity(0.5) };
@@ -990,5 +996,45 @@ impl Element for GraphElement {
                 }
             }
         });
+    }
+}
+
+/// A label of at most [`LABEL_CHARS`] characters: a longer title keeps its
+/// start and its end, cut in the middle at word breaks, since titles that
+/// share a start ("Backpropagate by hand through …") differ at the end
+/// (October 31, 2026: a quiz cut at the end looked like its neighbour's).
+fn cut_label(title: &str) -> String {
+    let chars: Vec<char> = title.chars().collect();
+    if chars.len() <= LABEL_CHARS {
+        return title.to_owned();
+    }
+    let (head, tail) = (LABEL_CHARS * 3 / 5, LABEL_CHARS - LABEL_CHARS * 3 / 5 - 1);
+    // Back to a word break, unless that loses more than a third.
+    let mut h = head;
+    if let Some(space) = chars[..=head].iter().rposition(|&ch| ch == ' ').filter(|&at| at >= head * 2 / 3) {
+        h = space;
+    }
+    // Forward to a word break, likewise.
+    let mut t = chars.len() - tail;
+    if let Some(space) = chars[t - 1..].iter().position(|&ch| ch == ' ').filter(|&at| at <= tail / 3) {
+        t = t + space;
+    }
+    let start: String = chars[..h].iter().collect();
+    let end: String = chars[t..].iter().collect();
+    format!("{}… {}", start.trim_end(), end.trim_start())
+}
+
+#[cfg(test)]
+mod cut_label_tests {
+    use super::{LABEL_CHARS, cut_label};
+
+    #[test]
+    fn long_titles_keep_their_start_and_end() {
+        assert_eq!(cut_label("Limits"), "Limits");
+        let tanh = cut_label("Quiz Backpropagate by hand through a tanh neuron");
+        let graph = cut_label("Quiz Backpropagate by hand through an expression graph and check it numerically");
+        assert!(tanh.starts_with("Quiz Backpropagate") && tanh.ends_with("tanh neuron"), "{tanh}");
+        assert!(graph.ends_with("numerically"), "{graph}");
+        assert!(tanh.chars().count() <= LABEL_CHARS + 1 && graph.chars().count() <= LABEL_CHARS + 1);
     }
 }

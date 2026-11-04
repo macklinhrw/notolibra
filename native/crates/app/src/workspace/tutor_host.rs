@@ -14,7 +14,8 @@ impl PaneWorkspace {
     /// A Tutor pane's view, from its descriptor.
     pub(super) fn mount_tutor(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> (PaneContent, Vec<Subscription>) {
         let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
-        let view = cx.new(|cx| TutorPane::new(&state, window, cx));
+        let workspace = cx.entity().downgrade();
+        let view = cx.new(|cx| TutorPane::new(Some(workspace), &state, window, cx));
         let pane = id.to_owned();
         let subscription = cx.subscribe_in(&view, window, move |this, _, event: &TutorEvent, window, cx| this.tutor_event(&pane, event, window, cx));
         (PaneContent::Tutor(view), vec![subscription])
@@ -41,8 +42,9 @@ impl PaneWorkspace {
     }
 
     /// Brings up a Tutor pane on `lesson` (its chat `chat`, else the one used
-    /// last), beside `from`: the open one, else a new one. `records` go into
-    /// its composer as chips, focused. Returns the pane's id.
+    /// last), beside `from`: the open one, else a new one. `records` (Add to
+    /// Tutor) go into its composer as chips, focused: the chat shown if a
+    /// Tutor pane on the lesson was on screen, else a new chat. Returns the pane's id.
     pub fn open_tutor(&mut self, lesson: &str, chat: Option<String>, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
         let mut state = Map::new();
         state.insert("lesson".into(), Value::String(lesson.to_owned()));
@@ -51,15 +53,29 @@ impl PaneWorkspace {
         }
         // Never in place of a launcher tab: Add to Tutor comes from a page that stays.
         let from = from.filter(|f| self.pane(f).is_some_and(|p| p.kind != "launcher"));
-        let id = self.open_tool("tutor", state, from, window, cx)?;
+        // A Tutor pane on screen on this lesson keeps its chat for Add to Tutor
+        // (Macklin, November 1, 2026: "only make the new chat when the tutor
+        // window is not visible already, if it is then add to current chat").
+        let shown = (!records.is_empty()).then(|| self.shown_panes().into_iter().find(|id| self.tutor_view(id).is_some_and(|v| v.read(cx).lesson() == Some(lesson)))).flatten();
+        let on_screen = shown.is_some();
+        let id = match shown {
+            Some(id) => id,
+            None => self.open_tool("tutor", state, from, window, cx)?,
+        };
         let view = self.tutor_view(&id)?;
-        // A pane just opened was made on its saved state; one already open moves to the lesson.
+        // Add to Tutor: its chips go to the chat shown if the pane was on screen,
+        // else to a new chat. Otherwise a pane just opened was made on its saved
+        // state, and one already open moves to the lesson.
         view.update(cx, |view, cx| {
-            if view.lesson() != Some(lesson) || chat.is_some() {
-                view.set_lesson(lesson, chat, window, cx);
-            }
-            if !records.is_empty() {
-                view.insert_records(records, window, cx);
+            if !records.is_empty() && !on_screen {
+                view.add_in_new_chat(lesson, records, window, cx);
+            } else {
+                if view.lesson() != Some(lesson) || chat.is_some() {
+                    view.set_lesson(lesson, chat, window, cx);
+                }
+                if !records.is_empty() {
+                    view.insert_records(records, window, cx);
+                }
             }
         });
         self.activate(&id, true, window, cx);

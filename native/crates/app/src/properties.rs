@@ -1426,12 +1426,21 @@ impl NoteProperties {
                     });
                 }) as Box<dyn Fn(&mut Window, &mut App)>
             });
-            // A wiki link shows its alias or file name, and opens it.
+            // A wiki link shows its alias or file name, and opens it; a web
+            // address opens the page in the browser.
             let (text, follow) = match wiki_link(value) {
                 Some((target, label)) => {
                     let (entity, link) = (entity.clone(), page_link(&target));
                     let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| entity.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
                     (label, Some(follow))
+                }
+                None if web_address(value) => {
+                    let (entity, link) = (entity.clone(), value.trim().to_owned());
+                    let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| {
+                        log::info!("properties: opening {link}");
+                        entity.update(cx, |_, cx| cx.emit(PropertiesEvent::OpenUrl(link.clone())))
+                    });
+                    (value.clone(), Some(follow))
                 }
                 None => (value.clone(), None),
             };

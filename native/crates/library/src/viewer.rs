@@ -317,7 +317,8 @@ pub fn viewer_key(key: &Key, kind: crate::model::FileKind, readonly: bool) -> Op
     }
     if media {
         match name {
-            " " => return Some(ViewerCommand::PlayPause),
+            // `k` as well (YouTube's): in the app's Vim mode Space is the leader.
+            " " | "k" => return Some(ViewerCommand::PlayPause),
             "m" | "M" if !key.r#mod => return Some(ViewerCommand::Mute),
             "[" | "]" | "{" | "}" => return Some(ViewerCommand::Frame(if name == "]" || name == "}" { 1. } else { -1. } * if key.shift { 10. } else { 1. })),
             ">" | "<" if key.shift => return Some(ViewerCommand::Speed { up: name == ">" }),

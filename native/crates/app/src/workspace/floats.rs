@@ -46,6 +46,21 @@ use note_model::ribbon::RibbonEntry;
 use std::collections::HashSet;
 use ui::{Button, Tip};
 
+/// A minimized group as the ribbon's Minimized tabs panel lists it.
+#[derive(Clone, Debug)]
+pub struct MinimizedEntry {
+    pub id: String,
+    /// Its shown tab's title, kind and favicon.
+    pub title: String,
+    pub kind: String,
+    pub favicon: Option<std::sync::Arc<Image>>,
+    /// A web tab's site, else the vault file it shows.
+    pub site: Option<String>,
+    /// The chat whose tab it is (an agent's page), by its title.
+    pub agent: Option<String>,
+    pub tabs: usize,
+}
+
 /// What the drawer offers a tiled group, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawerAction {
@@ -104,12 +119,14 @@ impl DrawerAction {
         }
     }
 
+    /// The registry id whose key the tooltip shows (`crate::keymap`).
     fn shortcut(self) -> Option<&'static str> {
         match self {
-            DrawerAction::Maximize => Some("⇧⌘M"),
-            DrawerAction::FloatTab => Some("⌃⌘V"),
-            DrawerAction::SearchTabs => Some("⇧⌘K"),
-            DrawerAction::FloatPane | DrawerAction::MinimizePane | DrawerAction::TogglePane => None,
+            DrawerAction::Maximize => Some("pane::ToggleMaximize"),
+            DrawerAction::FloatTab => Some("pane::ToggleFloat"),
+            DrawerAction::FloatPane => Some("pane::FloatPane"),
+            DrawerAction::SearchTabs => Some("palette::OpenTabs"),
+            DrawerAction::MinimizePane | DrawerAction::TogglePane => None,
         }
     }
 }
@@ -388,12 +405,74 @@ impl PaneWorkspace {
             .collect()
     }
 
+    /// The minimized groups for the ribbon's Minimized tabs panel, oldest
+    /// first.
+    pub fn minimized_entries(&self, cx: &App) -> Vec<MinimizedEntry> {
+        let vault = crate::appearance::vault(cx).map(|v| v.to_owned());
+        self.layout
+            .minimized
+            .iter()
+            .filter_map(|m| {
+                let shown = m.group.active_view.clone().or_else(|| m.group.views.first().cloned())?;
+                let pane = self.pane(&shown)?;
+                let title = self.title(&shown);
+                let chat = pane.state.get(crate::app_tools::tab_control::OWNER_KEY).and_then(serde_json::Value::as_str);
+                let address = match self.contents.get(&shown) {
+                    Some(PaneContent::Browser(browser)) => Some(browser.read(cx).page.lock().unwrap().url.clone()).filter(|u| !u.is_empty()),
+                    _ => None,
+                }
+                .or_else(|| (pane.kind == "browser").then(|| pane.resource.clone()).flatten());
+                Some(MinimizedEntry {
+                    id: m.group.id.clone(),
+                    title: title.title.to_string(),
+                    kind: pane.kind.clone(),
+                    favicon: title.favicon.clone(),
+                    site: address.map(|a| crate::app_tools::tab_control::site(&a)).or_else(|| (pane.kind != "browser").then(|| pane.resource.clone()).flatten()),
+                    agent: chat.map(|chat| crate::app_tools::tab_control::chat_title(vault.as_deref(), chat, cx)),
+                    tabs: m.group.views.len(),
+                })
+            })
+            .collect()
+    }
+
+    /// The minimized group tab `pane` is in, if it is minimized.
+    pub fn minimized_group_of(&self, pane: &str) -> Option<String> {
+        self.layout.minimized.iter().find(|m| m.group.views.iter().any(|v| v == pane)).map(|m| m.group.id.clone())
+    }
+
+    /// Closes every tab of the minimized group `id` (Minimized tabs' ×), as
+    /// closing them in a pane would: unsaved edits still ask.
+    pub fn close_minimized(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(views) = self.layout.minimized.iter().find(|m| m.group.id == id).map(|m| m.group.views.clone()) else { return };
+        for view in views {
+            self.close(&view, window, cx);
+        }
+    }
+
     /// Restores a minimized group: floating where it floated, else back
     /// where it was, else where a new tab opens.
     pub fn restore_minimized(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(active) = self.restore_minimized_quietly(id, window, cx) {
+            self.activate(&active, true, window, cx);
+        }
+    }
+
+    /// [`Self::restore_minimized`] leaving the active group and the keyboard
+    /// where they are (`hand_over_tab` on an agent's minimized page); the
+    /// restored group's shown tab.
+    pub(super) fn restore_minimized_quietly(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let before = self.layout.active_group.clone();
         let (width, height) = (self.layout.grid.width, self.layout.grid.height);
         let fallback = floating::initial_bounds(self.area(), 0.6, width, height);
-        let Some((next, floats)) = floating::unminimize(&self.layout, id, fallback) else { return };
+        let Some((mut next, floats)) = floating::unminimize(&self.layout, id, fallback) else { return None };
+        // Brought back into sight, an agent's page is kept like any tab.
+        if let Some(group) = self.layout.minimized.iter().find(|m| m.group.id == id) {
+            for view in &group.group.views {
+                if let Some(pane) = next.panels.get_mut(view) {
+                    pane.state.remove(super::lifecycle::BEHIND_KEY);
+                }
+            }
+        }
         let active = next.floating(id).and_then(|f| f.group.active_view.clone());
         if floats {
             self.apply_geometry(next, window, cx);
@@ -409,9 +488,11 @@ impl PaneWorkspace {
                 None => self.apply_geometry(next, window, cx),
             }
         }
-        if let Some(active) = active {
-            self.activate(&active, true, window, cx);
+        if self.layout.active_group != before {
+            self.layout.active_group = before;
+            cx.notify();
         }
+        active
     }
 
     /// Restores every minimized group, oldest first.
@@ -641,7 +722,7 @@ impl PaneWorkspace {
         let floating = self.layout.is_floating(&group.id);
         let mut choices: Vec<(SharedString, &'static str, Tip, Option<DrawerAction>)> = Vec::new();
         if floating {
-            choices.push(("dock".into(), "pin", Tip::new("Dock").shortcut("⌃⌘V"), None));
+            choices.push(("dock".into(), "pin", crate::keymap::tip(Tip::new("Dock"), "pane::ToggleFloat", cx), None));
         }
         let chosen: Vec<DrawerAction> = drawer_layout(cx).iter().filter(|e| e.visible).filter_map(|e| DrawerAction::from_key(&e.id)).collect();
         // A maximized pane always offers Restore panes, first when hidden.
@@ -660,7 +741,7 @@ impl PaneWorkspace {
                 continue;
             }
             let (icon, label) = if action == DrawerAction::Maximize && maximized { ("minimize-2", "Restore panes") } else { (action.icon(), action.label()) };
-            let tip = action.shortcut().map_or_else(|| Tip::new(label), |key| Tip::new(label).shortcut(key));
+            let tip = action.shortcut().map_or_else(|| Tip::new(label), |id| crate::keymap::tip(Tip::new(label), id, cx));
             choices.push((action.key().into(), icon, tip, Some(action)));
         }
         choices

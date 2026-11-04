@@ -6,9 +6,9 @@
 //! lesson made from a goal typed with real keys (its folder and note made
 //! only then); skill and memory atoms added, each requiring the one
 //! selected, in the lesson's sequence; an atom's note edited on disk
-//! showing in the graph without a reload; only unlocked atoms queued; a
-//! review rated with the keyboard, written into the atom's properties and
-//! the review log, unlocking what builds on it; "I already know this"; a
+//! showing in the graph without a reload; every new atom queued, nothing
+//! locked behind its prerequisites; a review rated with the keyboard,
+//! written into the atom's properties and the review log; "I already know this"; a
 //! memory revealed with Space and rated Again. Pictures:
 //! `native-learn-window-<state>.png`.
 
@@ -108,6 +108,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let (page, titles, _, _) = look(&view, cx, |p, _| p.shown_for_test());
     d.ok("an empty vault opens on Today, with no lessons", loaded && page == Page::Today && titles.is_empty(), format!("{page:?} {titles:?}"));
     d.shot("empty", None, cx).await;
+    // Lessons shaped like courses (`check_course_ui`); alone with NOTOLIBRA_LEARN_ONLY=course.
+    if super::check_course_ui::only() {
+        super::check_course_ui::run(&mut d, &view, &vault, cx).await;
+        d.summary();
+        return;
+    }
 
     // A lesson from a goal typed with real keys; nothing on disk before Start.
     with(&d, &view, cx, |p, window, cx| p.start_new_lesson(window, cx));
@@ -117,6 +123,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let typed = look(&view, cx, |p, cx| p.draft.as_ref().map(|d| d.goal.read(cx).value().to_string()));
     d.ok("the goal field takes typing", typed.as_deref() == Some("I want to learn calculus starting from limits"), format!("{typed:?}"));
     d.ok("no lesson is made before it starts", !vault.join("Learning").exists(), "Learning exists");
+    // Any time a day and length: half an hour for 6 weeks.
+    with(&d, &view, cx, |p, window, cx| {
+        p.set_day_unit(1, cx);
+        if let Some(draft) = &p.draft {
+            draft.daily.update(cx, |input, cx| input.set_text("0.5", window, cx));
+            draft.length.update(cx, |input, cx| input.set_text("6", window, cx));
+        }
+    });
+    d.frames(100, cx).await;
+    let pace = look(&view, cx, |p, cx| p.draft_pace(cx));
+    let six_weeks = chrono::Local::now().date_naive() + chrono::Duration::days(42);
+    d.ok("the pace takes any number and a length", pace == Some((Ok(Some(30)), Ok(Some(six_weeks)))), format!("{pace:?}"));
     d.shot("new-lesson", None, cx).await;
     let scans = look(&view, cx, |p, _| p.scans);
     with(&d, &view, cx, |p, _, cx| p.create_lesson(cx));
@@ -125,7 +143,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let lesson_path = format!("Learning/{title}/{title}.md");
     let note = read(&vault, &lesson_path);
     let (page, titles, _, _) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("Start lesson makes its folder and note from the goal", note.contains("type: lesson") && note.contains("goal: \"I want to learn calculus starting from limits\"") && note.contains("new_per_day: 10"), &note);
+    d.ok("Start lesson makes its folder and note from the goal", note.contains("type: lesson") && note.contains("goal: \"I want to learn calculus starting from limits\"") && note.contains("new_per_day: 10") && note.contains("minutes_per_day: 30") && note.contains(&format!("finish_by: {}", six_weeks.format("%Y-%m-%d"))), &note);
     d.ok("the new lesson is listed and shown", titles == [title] && page == Page::Lesson(lesson_path.clone()), format!("{page:?} {titles:?}"));
     let (list, _, _) = look(&view, cx, |p, _| p.chrome_for_test());
     d.ok("an open lesson puts the lesson list away", !list, list);
@@ -134,11 +152,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&d, &view, cx, |p, _, cx| p.toggle_tutor(cx));
     d.ok("a new lesson opens its tutor popup", open, open);
     // Its dashboard, before the tutor has made anything.
-    with(&d, &view, cx, |p, _, cx| p.show_dashboard(&lesson_path, cx));
+    with(&d, &view, cx, |p, _, cx| p.show_course(&lesson_path, cx));
     d.frames(150, cx).await;
-    let empty = look(&view, cx, |p, _| p.dashboard_for_test());
-    d.ok("a new lesson's dashboard has no explainers or skills yet", empty.as_ref().is_some_and(|r| r.rows.is_empty() && r.current.is_none() && r.memories_today == 0), format!("{empty:?}"));
-    d.shot("dashboard-empty", None, cx).await;
+    let empty = look(&view, cx, |p, _| p.course_for_test());
+    d.ok("a new lesson's course page has no explainers or skills yet", empty.as_ref().is_some_and(|r| r.rows.is_empty() && r.current.is_none() && r.memories_today == 0), format!("{empty:?}"));
+    d.shot("course-page-empty", None, cx).await;
     with(&d, &view, cx, |p, _, cx| p.show_lesson(&lesson_path, cx));
     d.frames(60, cx).await;
 
@@ -181,7 +199,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("an atom's note edited on disk is read again", question.as_deref() == Some("What is the derivative of x²?"), format!("{question:?}"));
     d.ok("the graph lays the chain out in three columns", layout.columns == 3 && layout.edges.len() == 2, format!("{} columns, {} edges", layout.columns, layout.edges.len()));
     let (_, _, queue, _) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("only atoms whose prerequisites are mastered are queued", queue == 1, queue);
+    // Both skills are offered (nothing locked); the memory waits for its skill to be begun.
+    let memory_queued = library.queue(&look(&view, cx, |p, _| p.scheduler.clone()), chrono::Utc::now(), None).iter().any(|q| matches!(q.item, learn::library::Item::Memory(_)));
+    d.ok("every new skill is queued, nothing locked behind its prerequisites; a new memory waits for its skill", queue == 2 && !memory_queued, format!("{queue} queued, memory {memory_queued}"));
 
     // The graph: circles laid out by physics, clicked and dragged with the mouse.
     let graph = look(&view, cx, |p, _| p.graph.clone());
@@ -223,11 +243,14 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
 
 
-    // Skills aren't flashcards: Review has nothing to recall yet.
+    // Skills aren't flashcards: Review offers only the memory (nothing is
+    // locked behind its prerequisites, so it's there from the start).
     with(&d, &view, cx, |p, window, cx| p.start_review(None, window, cx));
     d.frames(100, cx).await;
     let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("a skill is never reviewed as a flashcard", review.is_none(), format!("{review:?}"));
+    d.ok("a skill is never reviewed as a flashcard", review.as_ref().is_none_or(|r| r.0 == "New memory"), format!("{review:?}"));
+    with(&d, &view, cx, |p, _, cx| p.end_session(cx));
+    d.frames(60, cx).await;
 
     // Its explainer opens in the app's browser.
     let scans = look(&view, cx, |p, _| p.scans);
@@ -301,6 +324,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("its quiz link opens Learn on the skill (no quiz is waiting yet, and it says so)", quizzed, format!("{:?} {:?}", d.active(cx), look(&view, cx, |p, _| p.notice_for_test())));
     d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
     d.frames(100, cx).await;
+    // Agents' view: the page drawn by Learn out of sight, for the explainer agent and reviewers.
+    super::explainer::checks::agent_view_page(&mut d, &vault, &title, cx).await;
     // The format's controls and components, and selecting text (explainer/checks.rs).
     super::explainer::checks::sampler(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
     // Reading it as a book: the outline, the foot, the settings, the place kept.
@@ -320,7 +345,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let parsed = data.test_named("Quiz New skill").map(|t| data.tests[t].questions.len());
     d.ok("the quiz's three questions are read", parsed == Some(3), format!("{parsed:?}"));
     let queued = library.queue(&look(&view, cx, |p, _| p.scheduler.clone()), chrono::Utc::now(), None);
-    d.ok("the new skill is queued as its quiz", queued.iter().any(|q| matches!(q.item, learn::library::Item::Test(_))) && !queued.iter().any(|q| matches!(q.item, learn::library::Item::Skill(_))), format!("{queued:?}"));
+    let as_skill = |name: &str| queued.iter().any(|q| matches!(q.item, learn::library::Item::Skill(i) if data.atoms[i].title == name));
+    d.ok("the new skill is queued as its quiz", queued.iter().any(|q| matches!(q.item, learn::library::Item::Test(_))) && !as_skill("New skill"), format!("{queued:?}"));
     with(&d, &view, cx, |p, _, cx| p.select_atom(Some(quiz.clone()), cx));
     d.frames(100, cx).await;
     let kept = look(&view, cx, |p, _| p.selected.clone());
@@ -427,16 +453,24 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         learn::library::Item::Skill(i) => Some(data.atoms[i].title.clone()),
         _ => None,
     });
-    // Three questions can't tell knowing from luck: the skill isn't mastered yet, so
-    // what builds on it waits; its mastery is the score (75%) times how well it has held.
-    let proof = data.atom_named("New skill").map(|i| (data.atoms[i].evidence, data.atoms[i].last_score, data.evidence_needed(i), data.mastery(&look(&view, cx, |p, _| p.scheduler.clone()), i, chrono::Utc::now())));
+    // Three multiple-choice answers, two right, can't show the skill (docs/learn-course-design.md,
+    // section 3): its measure has evidence, its low end is under the pass bar and its high end
+    // under the mastery bar (so it reads neither passed nor "needs more evidence"), it isn't
+    // decided "not yet" on one wrong answer, and what builds on it is offered anyway. Its shown
+    // mastery is the estimate times how well it has held.
+    let scheduler = look(&view, cx, |p, _| p.scheduler.clone());
+    let proof = data.atom_named("New skill").map(|i| {
+        let m = data.measure(i).into_owned();
+        let shown = data.mastery(&scheduler, i, chrono::Utc::now());
+        (m.clone(), data.needs_more_evidence(i), data.is_passed(&scheduler, i, chrono::Utc::now()), (shown - m.estimate * data.held(i)).abs() < 1e-4)
+    });
     d.ok(
-        "a quiz of three leaves the skill unproven: three more questions before what builds on it unlocks",
-        next.as_deref() != Some("New skill 2") && proof.is_some_and(|(evidence, last, needed, mastery)| evidence == 3 && last == Some(0.75) && needed == 3 && mastery < 0.75),
+        "a quiz of three leaves the skill unproven, and what builds on it is still offered",
+        next.as_deref() == Some("New skill 2") && proof.as_ref().is_some_and(|(m, needed, passed, shown)| m.has_evidence() && m.low < learn::measure::PASS_BAR && m.high < data.lesson.mastery_threshold && !m.not_yet() && !needed && !passed && *shown),
         format!("{next:?} {proof:?}"),
     );
 
-    // A diagnostic's miss on a skill not yet learned: it stays new, to be taught, not reviewed.
+    // A diagnostic's miss: it counts like any test (November 2, 2026): a review and evidence.
     let diagnostic = format!("Learning/{title}/Atoms/Quizzes/Diagnostic {title}.md");
     let question = "## Question 1\n\n- type: multiple-choice\n- objective: [[New skill 2]]\n- difficulty: 3\n\nWhat is $5 - 2$?\n\n- [ ] 2\n- [x] 3\n\n### Explanation\n\nFive less two.\n";
     let scans = look(&view, cx, |p, _| p.scans);
@@ -448,12 +482,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(18, "1", 0);
     d.frames(60, cx).await;
     d.key(36, "\r", 0);
-    let logged = d.until(3000, cx, |_| read(&vault, &format!("Learning/{title}/Review log.md")).contains("[[New skill 2]] · not known yet · [[Diagnostic")).await.is_some();
+    let logged = d.until(3000, cx, |_| read(&vault, &format!("Learning/{title}/Review log.md")).contains("[[New skill 2]] · Again · first review · [[Diagnostic")).await.is_some();
     d.frames(100, cx).await;
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
-    let missed = data.atom_named("New skill 2").map(|i| (data.atoms[i].memory.is_new(), data.atoms[i].evidence, data.atoms[i].last_score));
-    d.ok("a skill missed in the diagnostic stays new, its miss and evidence kept and logged", logged && missed == Some((true, 1, Some(0.))), format!("{missed:?}"));
+    let missed = data.atom_named("New skill 2").map(|i| (data.atoms[i].memory.is_new(), data.measure(i).has_evidence(), data.is_passed(&look(&view, cx, |p, _| p.scheduler.clone()), i, chrono::Utc::now())));
+    d.ok("a skill missed in the diagnostic is reviewed, its miss counted as evidence", logged && missed == Some((false, true, false)), format!("{missed:?}"));
     d.shot("diagnostic-results", None, cx).await;
     with(&d, &view, cx, |p, _, cx| p.end_test(cx));
     d.frames(60, cx).await;
@@ -464,7 +498,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&d, &view, cx, |p, window, cx| p.start_review(None, window, cx));
     d.frames(150, cx).await;
     let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("knowing a skill unlocks the memory built on it", review == Some(("New memory".to_owned(), false)), format!("{review:?}"));
+    d.ok("the memory built on a known skill comes up", review == Some(("New memory".to_owned(), false)), format!("{review:?}"));
     d.key(18, "1", 0);
     d.frames(100, cx).await;
     let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
@@ -481,6 +515,14 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let memory = data.atom_named("New memory").map(|i| data.atoms[i].memory);
     let soon = memory.and_then(|m| m.due).is_some_and(|due| due - chrono::Utc::now() < chrono::Duration::hours(12));
     d.ok("Again brings a memory back the same day", memory.is_some_and(|m| m.reps == 1) && soon, format!("{memory:?}"));
+    // The review picks each memory when it's due: the miss isn't shown early; the review waits for it.
+    let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
+    let waiting = look(&view, cx, |p, _| p.session.as_ref().and_then(|s| s.waiting));
+    let due = memory.and_then(|m| m.due);
+    // The atom's note keeps the due time to the second; the session has it to the millisecond.
+    let same_second = waiting.zip(due).is_some_and(|(w, d)| w.timestamp() == d.timestamp());
+    d.ok("a missed memory isn't shown before it's due; the review waits for it", review.is_none() && same_second, format!("{review:?}, waiting {waiting:?}, due {due:?}"));
+    d.shot("review-waiting", None, cx).await;
     let log = read(&vault, &format!("Learning/{title}/Review log.md"));
     d.ok("the log has every review, three of them first reviews", log.matches("first review").count() == 3, &log);
     d.key(53, "\u{1b}", 0);
@@ -498,7 +540,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let width = look(&view, cx, |p, _| p.width.get());
     d.ok("a maximized Learn pane docks its list", width >= super::pane::DOCK_WIDTH, width);
     d.shot("lesson-wide", None, cx).await;
-    with(&d, &view, cx, |p, _, cx| p.show_dashboard(&lesson_path, cx));
+    with(&d, &view, cx, |p, _, cx| p.show_course(&lesson_path, cx));
     d.frames(150, cx).await;
     d.shot("dashboard-wide", None, cx).await;
     with(&d, &view, cx, |p, _, cx| p.show_today(cx));
@@ -544,18 +586,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let graph_for_fit = graph.clone();
         d.with_window(cx, |_, cx| graph_for_fit.update(cx, |g, cx| g.fit(cx)));
         d.frames(150, cx).await;
-        // The bar's Progress panel and its tabs.
+        // The bar's unit popup.
         with(&d, &view, cx, |p, _, cx| p.toggle_progress(cx));
         d.frames(150, cx).await;
         let (_, open, _) = look(&view, cx, |p, _| p.chrome_for_test());
         d.ok("Progress opens its panel above the bar", open, open);
         d.shot("example-progress", None, cx).await;
-        with(&d, &view, cx, |p, _, cx| p.set_progress_tab_for_test(1, cx));
-        d.frames(150, cx).await;
-        d.shot("example-next", None, cx).await;
-        with(&d, &view, cx, |p, _, cx| p.set_progress_tab_for_test(3, cx));
-        d.frames(150, cx).await;
-        d.shot("example-overdue", None, cx).await;
         d.key(53, "\u{1b}", 0);
         d.frames(100, cx).await;
         let (_, open, _) = look(&view, cx, |p, _| p.chrome_for_test());
@@ -650,19 +686,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let (page, _, _, _) = look(&view, cx, |p, _| p.shown_for_test());
         let (list, _, _) = look(&view, cx, |p, _| p.chrome_for_test());
         let example_lesson = format!("Learning/{name}/{name}.md");
-        d.ok("Back from the map returns to the lesson's dashboard, with the lesson list", page == Page::Dashboard(example_lesson.clone()) && list, format!("{page:?}, list {list}"));
+        d.ok("Back from the map returns to the lesson's course page, with the lesson list", page == Page::Course(example_lesson.clone()) && list, format!("{page:?}, list {list}"));
         explainers(&mut d, &view, &target, &name, cx).await;
         // Its dashboard, once its explainers have been read through.
-        with(&d, &view, cx, |p, _, cx| p.show_dashboard(&example_lesson, cx));
+        with(&d, &view, cx, |p, _, cx| p.show_course(&example_lesson, cx));
         d.frames(200, cx).await;
-        let report = look(&view, cx, |p, _| p.dashboard_for_test());
+        let report = look(&view, cx, |p, _| p.course_for_test());
         log::info!("learn: the example's dashboard: {report:?}");
-        d.ok("the example's dashboard lists its explainers with their progress", report.as_ref().is_some_and(|r| r.rows.len() >= 8 && r.rows.iter().all(|row| row.fraction > 0.)), format!("{report:?}"));
-        d.shot("example-dashboard", None, cx).await;
-        with(&d, &view, cx, |p, _, cx| p.set_explainer_page(1, cx));
-        d.frames(100, cx).await;
-        d.shot("example-dashboard-page-2", None, cx).await;
+        d.ok("the example's course page reads its explainers with their progress", report.as_ref().is_some_and(|r| r.rows.len() >= 8 && r.rows.iter().all(|row| row.fraction > 0.)), format!("{report:?}"));
+        d.shot("example-course-page", None, cx).await;
     }
+    super::check_course_ui::run(&mut d, &view, &vault, cx).await;
     pipeline(&mut d, &view, &vault, &claude_log, cx).await;
     d.summary();
 }
@@ -682,34 +716,28 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     }
     crate::index::of(vault).touched(written);
     scanned(d, view, scans, cx).await;
-    with(d, view, cx, |p, _, cx| p.show_dashboard(lesson_path, cx));
+    with(d, view, cx, |p, _, cx| p.show_course(lesson_path, cx));
     d.frames(200, cx).await;
     let (page, _, _, _) = look(view, cx, |p, _| p.shown_for_test());
     let (list, _, _) = look(view, cx, |p, _| p.chrome_for_test());
-    d.ok("a lesson in the list opens its dashboard", page == Page::Dashboard(lesson_path.to_owned()), format!("{page:?}, list {list}"));
-    let Some(report) = look(view, cx, |p, _| p.dashboard_for_test()) else {
-        d.ok("the dashboard reads the lesson", false, "no report");
+    d.ok("a lesson in the list opens its course page", page == Page::Course(lesson_path.to_owned()), format!("{page:?}, list {list}"));
+    let Some(report) = look(view, cx, |p, _| p.course_for_test()) else {
+        d.ok("the course page reads the lesson", false, "no report");
         return;
     };
     log::info!("learn: the dashboard: {report:?}");
     // Progress: the skill worked on is the first not passed; the last worked on, the one known last.
-    d.ok("the dashboard names the skill worked on and the one worked on last", report.current.as_deref() == Some("New skill") && report.last.as_deref() == Some("New skill 2"), format!("current {:?}, last {:?}", report.current, report.last));
+    d.ok("the course page names the skill worked on and the one worked on last", report.current.as_deref() == Some("New skill") && report.last.as_deref() == Some("New skill 2"), format!("current {:?}, last {:?}", report.current, report.last));
     // Explainers: the skill's first, then the Content folder's others; each row's progress is what was kept.
     let records = look(view, cx, |p, _| p.reading_records_for_test());
     let reading = report.rows.iter().find(|r| r.path.ends_with("/Reading page.html"));
     let kept = reading.and_then(|r| records.get(&r.path)).map(|p| p.furthest);
     d.ok(
-        "the dashboard lists the explainers (the skill's first) with each one's kept progress",
+        "the course page reads the explainers (the skill's first) with each one's kept progress",
         report.rows.first().is_some_and(|r| r.title == "New skill") && report.rows.len() >= 7 && reading.zip(kept).is_some_and(|(r, f)| (r.fraction - f).abs() < 1e-3 && f > 0.),
         format!("{:?}", report.rows.iter().map(|r| (r.title.clone(), r.status, r.fraction)).collect::<Vec<_>>()),
     );
-    d.ok("explainers are five a page, opening on the page with the skill worked on", report.page == 0 && report.rows.len().div_ceil(super::dashboard::PER_PAGE) >= 2, format!("page {}, {} rows", report.page, report.rows.len()));
-    d.shot("dashboard", None, cx).await;
-    with(d, view, cx, |p, _, cx| p.set_explainer_page(1, cx));
-    d.frames(100, cx).await;
-    let page = look(view, cx, |p, _| p.dashboard_for_test()).map(|r| r.page);
-    d.ok("the explainers' next page shows the rest", page == Some(1), format!("{page:?}"));
-    d.shot("dashboard-page-2", None, cx).await;
+    d.shot("course-page", None, cx).await;
     // Memory: today's count is the map's Review count; the miss is listed.
     let library = look(view, cx, |p, _| p.library_for_test().clone());
     let scheduler = look(view, cx, |p, _| p.scheduler.clone());
@@ -724,7 +752,7 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     with(d, view, cx, |p, _, cx| p.close_explainer(cx));
     d.frames(100, cx).await;
     let (page, _, _, _) = look(view, cx, |p, _| p.shown_for_test());
-    d.ok("an explainer opened from the dashboard goes back to it", opened && page == Page::Dashboard(lesson_path.to_owned()), format!("{page:?}"));
+    d.ok("an explainer opened from the course page goes back to it", opened && page == Page::Course(lesson_path.to_owned()), format!("{page:?}"));
 }
 
 /// The example lesson's explainers, each drawn in Learn: every figure runs
@@ -775,6 +803,10 @@ async fn explainers(d: &mut Driver, view: &Entity<LearnPane>, lesson: &Path, nam
     super::explainer::checks::write_log(d, &interactions);
     with(d, view, cx, |p, _, cx| p.close_explainer(cx));
     d.frames(100, cx).await;
+    // Agents' view of the same pages (`view_explainer`, `explainer_figure`).
+    if let Some(vault) = lesson.parent().and_then(Path::parent) {
+        super::explainer::checks::agent_view(d, vault, name, &files, None, cx).await;
+    }
 }
 
 /// Question types (docs/learn-questions.md): a test with one question of each
@@ -890,6 +922,43 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     d.ok("a code question's thoughts are written on leaving it before it's submitted; it stays unanswered", kept && unanswered == 1 && runs() == 0, format!("{unanswered:?} {}", read(vault, &quiz)));
     with(d, view, cx, |p, window, cx| p.go_to_question(2, window, cx));
     d.frames(60, cx).await;
+    // Open in Code: a tab beside the test whose editor has no language
+    // features and starts no language server; a Code tab opened the usual
+    // way on the same file still has them (the setting is that tab's only).
+    let before = d.active(cx).0;
+    with(d, view, cx, |p, _, cx| p.open_question_file(cx));
+    let opened = d.until(3000, cx, |cx| d.active(cx).1 == "code").await.is_some();
+    let learn_tab = d.active(cx).0;
+    // The tab right after Learn's, in its group (no split).
+    let placed = d.read(cx, |w, _| {
+        let (_, views) = w.group_tabs(&before)?;
+        let (learn, code) = (views.iter().position(|v| *v == before)?, views.iter().position(|v| *v == learn_tab)?);
+        Some(code == learn + 1)
+    });
+    let quiet = d.read(cx, |w, cx| {
+        let pane = w.pane(&learn_tab)?;
+        let code = w.code(&learn_tab)?;
+        let (editor, document) = (code.read(cx).editor()?, code.read(cx).document()?);
+        Some((pane.state.get("language").and_then(serde_json::Value::as_bool), editor.read(cx).is_plain(), document.read(cx).has_language(), document.read(cx).mode == crate::code::document::Mode::Full))
+    });
+    let colored = look(view, cx, |p, cx| p.code_for_test(cx).is_some_and(|(document, _)| document.read(cx).colors_for_test()));
+    let path = look(view, cx, |p, cx| p.code_for_test(cx).map(|(document, _)| document.read(cx).path.clone())).unwrap_or_default();
+    let usual = d.act(cx, |w, window, cx| w.open_code(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, false, window, cx)).flatten();
+    d.frames(30, cx).await;
+    let usual_on = usual.as_ref().and_then(|id| d.read(cx, |w, cx| w.code(id).and_then(|c| c.read(cx).editor()).map(|e| !e.read(cx).is_plain())));
+    let other = usual.as_ref().is_some_and(|id| *id != learn_tab);
+    d.ok(
+        "Open in Code opens the question's file as the tab right after Learn's, in its group, with language features off and no language server; a usual Code tab on it keeps them; the test's editor has colours",
+        opened && placed == Some(true) && learn_tab != before && quiet == Some((Some(false), true, false, true)) && other && usual_on == Some(true) && colored,
+        format!("opened {opened}, after Learn's tab {placed:?}, quiet {quiet:?}, usual {usual:?} on {usual_on:?}, colours {colored}"),
+    );
+    d.act(cx, |w, window, cx| {
+        if let Some(usual) = &usual {
+            w.close(usual, window, cx);
+        }
+        w.close(&learn_tab, window, cx);
+    });
+    d.frames(30, cx).await;
     // A Code pane on the same file shares the test's document, and so the
     // file's text CRDT (`crate::text_files`): an edit in either is in the
     // other at once, with no banner; the test's editor stays plain.
@@ -926,7 +995,7 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     d.type_text("def add(a, b): return a + b");
     let saved = d.until(5000, cx, |_| std::fs::read_to_string(&file).unwrap_or_default().contains("return a + b")).await.is_some();
     let code = look(view, cx, |p, cx| p.boxes_for_test(cx)).and_then(|b| b.2);
-    d.ok("typing in the embedded editor edits the file (autosaved), and never runs the check", focused && saved && runs() == 1, format!("{code:?}, {} runs", runs()));
+    d.ok("typing in the embedded editor edits the file (autosaved), and never runs the check", focused && saved && runs() == 1, format!("focused {focused}, saved {saved}, box {code:?}, file {:?}, {} runs", std::fs::read_to_string(&file).unwrap_or_default(), runs()));
     d.shot("question-code-edited", None, cx).await;
     with(d, view, cx, |p, _, cx| p.submit_code(cx));
     let passed = d.until(5000, cx, |_| read(vault, &quiz).contains("- check: pass")).await.is_some();
@@ -1022,6 +1091,68 @@ async fn tool_result(d: &Driver, log: &Path, skip: usize, tool: &str, about: &st
 }
 
 /// The lesson pipeline (docs/learn-pipeline.md): a new lesson's tutor in
+/// The tutor's `@` menu is the Chat applet's: the workspace's open tabs
+/// before the vault's files, in the Chat applet's order (web pages, then
+/// terminals, then open files most recently viewed first, the tab the
+/// learner is on moved to the top). Learn once made its chat panes without
+/// the workspace, so the menu listed only the vault's files.
+async fn tutor_mentions(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, note: &str, cx: &mut AsyncApp) {
+    use crate::workspace::CurrentTab;
+    let layout = d.read(cx, |ws, _| ws.layout_for_test());
+    let own = d.read(cx, |ws, _| ws.first_of_kind("learn"));
+    let path = vault.join(note);
+    let opened = d.act(cx, |ws, window, cx| ws.open_note(&path, own.as_deref(), crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
+    d.frames(100, cx).await;
+    if let Some(own) = &own {
+        d.act(cx, |ws, window, cx| ws.activate(own, true, window, cx));
+        d.frames(100, cx).await;
+    }
+    with(d, view, cx, |p, window, cx| {
+        if let Some(chat) = p.tutor_chat_for_test() {
+            chat.update(cx, |chat, cx| chat.focus(window, cx));
+        }
+    });
+    d.frames(20, cx).await;
+    d.type_text("@");
+    // The open tabs' rows as the Chat applet orders them, from the workspace.
+    let expected: Vec<String> = d.read(cx, |ws, cx| {
+        let sources = ws.chat_mention_sources(cx);
+        let mut rows: Vec<(Option<CurrentTab>, String)> = sources.pages.iter().map(|p| (Some(CurrentTab::Page(p.tab.clone())), format!("web:{}", p.url))).collect();
+        rows.extend(sources.terminals.iter().map(|(id, title)| (Some(CurrentTab::Terminal(id.clone())), format!("terminal:{title}"))));
+        rows.extend(sources.open.iter().map(|path| (Some(CurrentTab::File(path.clone())), path.clone())));
+        if let Some(at) = rows.iter().position(|(tab, _)| tab.is_some() && *tab == sources.current) {
+            let row = rows.remove(at);
+            rows.insert(0, row);
+        }
+        rows.into_iter().map(|(_, row)| row).collect()
+    });
+    let rows = |cx: &mut AsyncApp| look(view, cx, |p, cx| p.tutor_chat_for_test().and_then(|chat| chat.read(cx).menu_rows()));
+    d.until(5000, cx, |cx| rows(cx).is_some_and(|r| r.starts_with(&expected) && r.len() > expected.len())).await;
+    let shown = rows(cx).unwrap_or_default();
+    d.ok(
+        "the tutor's @ menu is the Chat applet's: the open tabs first, in its order, then the vault's files",
+        opened.is_some() && expected.iter().any(|r| r == note) && shown.starts_with(&expected) && shown.len() > expected.len(),
+        format!("expected {expected:?}, shown {:?}", shown.iter().take(expected.len() + 2).collect::<Vec<_>>()),
+    );
+    d.shot("tutor-mention-menu", None, cx).await;
+    d.key(53, "\u{1b}", 0);
+    with(d, view, cx, |p, _, cx| {
+        if let Some(chat) = p.tutor_chat_for_test() {
+            chat.update(cx, |chat, cx| chat.set_composer_text_for_test(String::new(), cx));
+        }
+    });
+    if let Some(opened) = opened {
+        d.act(cx, |ws, window, cx| ws.close(&opened, window, cx));
+        d.frames(100, cx).await;
+    }
+    d.act(cx, |ws, window, cx| ws.restore_layout_for_test(layout, window, cx));
+    d.frames(100, cx).await;
+    if let Some(own) = own {
+        d.act(cx, |ws, window, cx| ws.activate(&own, true, window, cx));
+        d.frames(100, cx).await;
+    }
+}
+
 /// Learn's own chat store with its role, the tutor popup, and the Learn
 /// tools called through the fake Claude as the tutor and an agent call them.
 async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &Path, cx: &mut AsyncApp) {
@@ -1050,6 +1181,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.ok("the tutor popup opens on the tutor's chat", open && shown.as_deref() == Some(tutor.as_str()), format!("{open} {shown:?}"));
     let idle = d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &tutor, cx)) == Some(false)).await.is_some();
     d.shot("tutor-popup", None, cx).await;
+    tutor_mentions(d, view, vault, &lesson_path, cx).await;
     // Hovered, the stage header lists every stage of the making.
     let hover = |at: Point<Pixels>| move |_: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
     d.act(cx, hover(point(px(720.), px(262.))));
@@ -1067,6 +1199,10 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let first = std::fs::read_to_string(log).unwrap_or_default().contains("lesson_started");
     d.ok("the app's first message tells the tutor the lesson started", first, "");
     let named = cx.update(|cx| crate::chat::chat_title(vault, &tutor, cx));
+    // A chat the tutor started reports back as a `wake:` message; Learn's chats show it as a notice without its text.
+    let wake = chat_model::delegation::wake_text("c1", "Requiz: Index tensors", chat_model::types::SubagentStatus::Completed, Some("Answer: (a)"));
+    let report = crate::chat::pane::agent_report("wake:c1:t1", &wake);
+    d.ok("a started chat's report is recognised (title and status) so Learn's chats hide its text", report == Some(("Requiz: Index tensors".into(), "completed".into())) && crate::chat::pane::agent_report("m1", &wake).is_none(), format!("{report:?}"));
     d.ok("the tutor's chat is titled for its lesson, and the app's message is a notice", named.as_deref() == Some(&*format!("Tutor · {title}")) && crate::chat::pane::app_event(&crate::learn::agents::first_message(&learn::lesson::Lesson::parse(&lesson_path, &read(vault, &lesson_path)).unwrap_or_default())).is_some_and(|(l, s)| l == "Lesson started" && s.as_deref() == Some(title)), format!("{named:?}"));
 
     // The tutor's tools: the lesson, its stage, an atom, a pool, a test.
@@ -1075,14 +1211,15 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let questions = "## Q\n\n- type: multiple-choice\n- bloom: apply\n- difficulty: 2\n- source: \"https://example.com/book#ex-1\"\n- provenance: textbook\n\nWhat does the check apply?\n\n- [x] The check\n- [ ] Nothing ← misconception: nothing is checked\n- [ ] Everything ← misconception: too broad\n\n### Solution\n\n1. Read the skill.\n\n### Explanation\n\nThe skill applies the check.\n";
     let pool = serde_json::json!({ "objective": "Check skill", "questions": questions });
     let message = format!(
-        "TOOL lesson_status {{}} TOOL set_stage {} TOOL write_atoms {} TOOL add_pool_questions {} TOOL write_test {}",
+        "TOOL lesson_status {{}} TOOL set_stage {} TOOL write_atoms {} TOOL add_pool_questions {} TOOL write_test {} TOOL write_atoms {}",
         serde_json::json!({ "stage": "research", "summary": "Finding sources." }),
         atoms,
         pool,
-        serde_json::json!({ "questions": ["Check skill#Q1"] })
+        serde_json::json!({ "questions": ["Check skill#Q1"] }),
+        serde_json::json!({ "atoms": [{ "kind": "memory", "title": "Loose fact", "question": "Whose is it?", "answer": "No skill's." }] })
     );
     send(d, vault, &tutor, &message, cx).await;
-    let r = results(d, log, skip, 5, cx).await;
+    let r = results(d, log, skip, 6, cx).await;
     let text = |i: usize| r.get(i).map(|v| v["text"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
     let failed = |i: usize| r.get(i).is_some_and(|v| v["isError"] == true);
     d.ok("lesson_status reads the tutor's own lesson", text(0).contains(&format!("Lesson: [[Learning/{title}/{title}|{title}]]")) && !failed(0), text(0));
@@ -1095,6 +1232,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let pool_path = format!("Learning/{title}/Research/Questions/Check skill.md");
     d.ok("add_pool_questions adds a question to the objective's pool", text(3).contains("Q1") && read(vault, &pool_path).contains("## Q1"), text(3));
     d.ok("write_test refuses a question that isn't verified", failed(4) && text(4).contains("isn't verified"), text(4));
+    d.ok("write_atoms refuses a memory with no skill in `requires`", failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Memory/Loose fact.md")).exists(), text(5));
     // Verified (as the verifier marks it), then written into a quiz.
     let verified = read(vault, &pool_path).replace("- provenance: textbook", "- provenance: textbook\n- verified: 2026-10-29");
     let _ = std::fs::write(vault.join(&pool_path), verified);
@@ -1113,6 +1251,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     });
     d.ok("a quiz question keeps its source and solution, and its options don't show the misconceptions", shown_ok, format!("{parsed:?}"));
     question_types(d, view, vault, log, &tutor, title, cx).await;
+    super::check_course::run(d, vault, log, &tutor, cx).await;
         // An agent: started by the tutor with its role; it can't start agents itself.
     let skip = logged(log, "tool-result").len();
     send(d, vault, &tutor, &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })), cx).await;
@@ -1468,10 +1607,13 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let focused = d.with_window(cx, |window, cx| tutor_view.read(cx).chat_for_test().is_some_and(|c| c.read(cx).composer.focus_handle(cx).is_focused(window))).unwrap_or(false);
     let text = quoted(cx);
     let tutor_count = d.read(cx, |ws, _| ws.ordered_panes().iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "tutor")).count());
+    // The Tutor pane is on screen beside Learn: the chip goes to the chat it shows (`side`).
+    let fresh = |cx: &mut AsyncApp, not: &[String]| on(cx).filter(|c| !not.contains(c) && lesson_chats(cx, lesson_path).contains(c));
+    let visible = d.read(cx, |ws, _| ws.visible_for_test(&tutor_id));
     d.ok(
-        "the toolbar's Add to Tutor puts the selection in the Tutor pane (reused) as a quote chip naming the explainer and its section, the composer focused",
-        chip && text.contains("[Check skill · §1 The rule]") && focused && tutor_count == 1 && on(cx).as_deref() == Some(side.as_str()),
-        format!("{text:?}, focused {focused}, {tutor_count} tutor panes, showing {:?}", on(cx)),
+        "the toolbar's Add to Tutor puts the selection in the Tutor pane on screen, in the chat it shows, as a quote chip naming the explainer and its section, the composer focused",
+        chip && text.contains("[Check skill · §1 The rule]") && focused && tutor_count == 1 && visible && on(cx).as_deref() == Some(side.as_str()),
+        format!("{text:?}, focused {focused}, {tutor_count} tutor panes, visible {visible}, showing {:?} (was {side})", on(cx)),
     );
     d.shot("tutor-quote", None, cx).await;
     let skip = logged(log, "message").len();
@@ -1511,16 +1653,18 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         false
     }
     let shown_bar = browsed && script(d, &browser_tab, select, "tutor-bar shown", cx).await;
+    let tutor_visible = d.read(cx, |ws, _| ws.visible_for_test(&tutor_id));
     d.frames(60, cx).await;
     d.shot("tutor-browser-toolbar", None, cx).await;
     let clicked = shown_bar && script(d, &browser_tab, click, "tutor-bar clicked", cx).await;
     let chip = d.until(5000, cx, |cx| quoted(cx).contains("brain-context://v1/explainer-selection/")).await.is_some();
     let text = quoted(cx);
     d.ok(
-        "Add to Tutor in the app's browser (the page's toolbar, through the explainer bridge) reaches the Tutor pane as a quote chip with its section",
-        shown_bar && clicked && chip && text.contains("[Check skill · §1 The rule]") && d.active(cx).1 == "tutor",
-        format!("browsed {browsed}, toolbar {shown_bar}, clicked {clicked}: {text:?} ({:?})", d.active(cx)),
+        "Add to Tutor in the app's browser (the page's toolbar, through the explainer bridge) reaches the Tutor pane as a quote chip with its section: the chat shown if the pane was on screen, else a new one",
+        shown_bar && clicked && chip && text.contains("[Check skill · §1 The rule]") && d.active(cx).1 == "tutor" && if tutor_visible { on(cx).as_deref() == Some(side.as_str()) } else { fresh(cx, std::slice::from_ref(&side)).is_some() },
+        format!("browsed {browsed}, toolbar {shown_bar}, clicked {clicked}, tutor visible {tutor_visible}: {text:?} ({:?}, showing {:?})", d.active(cx), on(cx)),
     );
+    let side = on(cx).unwrap_or_default();
     // Cleared for the next chip.
     let tv = tutor_view.clone();
     d.with_window(cx, move |_, cx| {
@@ -1537,12 +1681,25 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         p.show_lesson(lesson_path, cx);
         p.select_atom(Some(memory.clone()), cx);
     });
+    // The Tutor pane hidden (its group toggled off): the next one starts a new chat.
+    let hidden = d.act(cx, |ws, window, cx| {
+        let group = ws.group_of_pane(&tutor_id)?;
+        ws.set_panes_visible(&[group], false, window, cx);
+        Some(!ws.visible_for_test(&tutor_id))
+    });
     d.frames(200, cx).await;
     d.shot("tutor-atom-card", None, cx).await;
     with(d, view, cx, |p, _, cx| p.ask_tutor_about(&memory, "its card in the lesson's graph", false, cx));
     let chip = d.until(3000, cx, |cx| quoted(cx).contains("brain-context://v1/learn-atom/")).await.is_some();
     let text = quoted(cx);
-    d.ok("Ask the tutor on a memory's card attaches the atom to the Tutor pane's composer", chip && text.contains("[Check fact]") && d.active(cx).1 == "tutor", format!("{text:?}"));
+    let added = fresh(cx, std::slice::from_ref(&side));
+    d.ok(
+        "Ask the tutor on a memory's card, the Tutor pane hidden, shows it again with the atom in a new chat's composer",
+        hidden == Some(Some(true)) && chip && text.contains("[Check fact]") && d.active(cx).1 == "tutor" && added.is_some(),
+        format!("hidden {hidden:?}: {text:?}, showing {:?} (was {side})", on(cx)),
+    );
+    let side = added.unwrap_or_default();
+    let side = on(cx).unwrap_or_default();
     let skip = logged(log, "message").len();
     if let Some(chat) = cx.update(|cx| tutor_view.read(cx).chat_for_test()) {
         send_from(d, &chat, "Help me remember this.", cx);

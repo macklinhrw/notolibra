@@ -2,9 +2,11 @@
 //! product spec §3): every chat has a note in the vault's conversations
 //! folder, appended after each turn with a revision check, found again by
 //! its `chat:` id after a move, and written again in full when deleted.
+//! The images and files a chat holds are copied into the vault's attachment
+//! folder as their messages are written, so the note embeds and links them.
 
 use crate::{read_revision, write_atomic, WriteError};
-use chat_model::note::{conversation_file_name, conversation_header, conversation_id, conversation_turns};
+use chat_model::note::{NoteAssets, conversation_file_name, conversation_header, conversation_id, conversation_turns_with, reply_pictures};
 use chat_model::{ActivityStatus, ChatNote, ThreadRecord, TurnState};
 use std::path::{Path, PathBuf};
 
@@ -123,10 +125,154 @@ pub fn cut_note(vault: &Path, record: &ThreadRecord, keep: usize) -> Result<(), 
     }
 }
 
+/// Where the store keeps a chat's sent images (and the pictures the app
+/// tools save for its replies) and its attached files.
+#[derive(Clone, Debug, Default)]
+pub struct ChatDirs {
+    pub images: PathBuf,
+    pub files: PathBuf,
+}
+
+/// Files larger than this are named in the note, not copied into the vault.
+const MAX_COPY: u64 = 100 * 1024 * 1024;
+
+/// A vault file name's stem from a display name: Obsidian's link-breaking
+/// characters dropped, at most 80 characters.
+fn file_stem(name: &str, fallback: &str) -> String {
+    let base = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let cleaned: String = base.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 { ' ' } else { c }).collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let stem: String = collapsed.chars().take(80).collect();
+    if stem.trim().is_empty() { fallback.to_owned() } else { stem.trim().to_owned() }
+}
+
+/// Copies `source` into the vault's `folder` as `stem.ext` (or `stem 2.ext`,
+/// …), reusing a file there with the same bytes, so writing a note again
+/// copies nothing twice. Returns its vault path.
+fn copy_in(vault: &Path, folder: &str, stem: &str, ext: &str, source: &Path) -> Option<String> {
+    if std::fs::metadata(source).ok()?.len() > MAX_COPY {
+        return None;
+    }
+    let bytes = std::fs::read(source).ok()?;
+    let ext = if ext.is_empty() { String::new() } else { format!(".{ext}") };
+    for n in 1..=500 {
+        let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem} {n}{ext}") };
+        let relative = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+        let file = safe_join(vault, &relative)?;
+        match std::fs::read(&file) {
+            Ok(existing) if existing == bytes => return Some(relative),
+            Ok(_) => continue,
+            Err(_) if file.exists() => continue,
+            Err(_) => {
+                std::fs::create_dir_all(file.parent()?).ok()?;
+                write_atomic(&file, &bytes, None).ok()?;
+                return Some(relative);
+            }
+        }
+    }
+    None
+}
+
+fn extension(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, ext)| ext)
+}
+
+/// Copies the images and files `messages` hold into the vault's attachment
+/// folder for the note at `note` (Obsidian's `attachmentFolderPath`, as
+/// pasting places images), for the note to embed and link.
+pub fn place_assets(vault: &Path, note: &str, messages: &[&chat_model::ChatMessage], dirs: &ChatDirs) -> NoteAssets {
+    let folder = vault_ops::settings::attachment_folder(vault, note);
+    let mut assets = NoteAssets::default();
+    for message in messages {
+        for image in message.images.iter().flatten() {
+            let source = dirs.images.join(&image.file);
+            if let Some(path) = copy_in(vault, &folder, &file_stem(&image.name, "Pasted image"), extension(&image.file), &source) {
+                assets.images.insert(image.id.clone(), path);
+            }
+        }
+        for file in message.files.iter().flatten().filter(|f| !f.file.is_empty()) {
+            let source = dirs.files.join(&file.file);
+            if let Some(path) = copy_in(vault, &folder, &file_stem(&file.name, "Attachment"), extension(&file.name), &source) {
+                assets.files.insert(file.id.clone(), path);
+            }
+        }
+        // Pictures a reply shows from the chat's own folder (the app tools save them there).
+        for (picture, _) in reply_pictures(&message.text) {
+            let source = PathBuf::from(&picture);
+            if !source.starts_with(&dirs.images) {
+                continue;
+            }
+            let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(path) = copy_in(vault, &folder, &file_stem(&name, "Picture"), extension(&name), &source) {
+                assets.pictures.insert(picture, path);
+            }
+        }
+    }
+    assets
+}
+
+/// Notes written before images and files were copied into the vault: each
+/// of your messages' "*Attached an image: …*" line becomes the images'
+/// embeds and its files' summary gains their links (your nth message is
+/// the note's nth `## You` heading, as a rewind's cut counts them), and a
+/// reply's picture shown from the chat's folder points at its vault copy.
+/// Revision-checked; returns whether the note changed.
+pub fn backfill_note(vault: &Path, record: &ThreadRecord, dirs: &ChatDirs) -> Result<bool, String> {
+    use std::sync::LazyLock;
+    static YOU: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^## You · .*$").unwrap());
+    static ATTACHED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^\*Attached (?:an image|\d+ images): [^\n]*\*$").unwrap());
+    let Some((path, text, revision)) = find_note(vault, record) else { return Ok(false) };
+    let mut messages: Vec<&chat_model::ChatMessage> = record.messages.iter().map(|m| &**m).collect();
+    messages.sort_by_key(|m| m.created_at);
+    let holds = |m: &&chat_model::ChatMessage| m.images.as_ref().is_some_and(|i| !i.is_empty()) || m.files.as_ref().is_some_and(|f| !f.is_empty()) || !reply_pictures(&m.text).is_empty();
+    if !messages.iter().any(holds) {
+        return Ok(false);
+    }
+    let assets = place_assets(vault, &path, &messages, dirs);
+    let heads: Vec<usize> = YOU.find_iter(&text).map(|m| m.start()).collect();
+    let users: Vec<&&chat_model::ChatMessage> = messages.iter().filter(|m| m.role == chat_model::Role::User).collect();
+    let mut out = text.clone();
+    // From the last section back, so earlier offsets hold.
+    for (nth, message) in users.iter().enumerate().rev() {
+        let Some(&start) = heads.get(nth) else { continue };
+        let end = text[start + 1..].find("\n## ").map_or(text.len(), |i| start + 1 + i);
+        let mut section = text[start..end].to_owned();
+        let embeds: Vec<String> = message.images.iter().flatten().filter_map(|i| assets.images.get(&i.id)).map(|p| format!("![[{p}]]")).collect();
+        if !embeds.is_empty() && let Some(line) = ATTACHED.find(&section).map(|m| m.range()) {
+            section.replace_range(line, &embeds.join("\n"));
+        }
+        let files: Vec<chat_model::ChatFile> = message.files.iter().flatten().cloned().collect();
+        let links: Vec<String> = files.iter().filter_map(|f| assets.files.get(&f.id)).map(|p| format!("- [[{p}]]")).filter(|l| !section.contains(l.as_str())).collect();
+        if !links.is_empty() {
+            let summary = format!("*{}*", chat_model::attachments::summary(&files));
+            if let Some(at) = section.find(&summary) {
+                section.insert_str(at + summary.len(), &format!("\n\n{}", links.join("\n")));
+            }
+        }
+        out.replace_range(start..end, &section);
+    }
+    for (picture, vault_path) in &assets.pictures {
+        for (found, span) in reply_pictures(&out.clone()).into_iter().rev() {
+            if &found == picture {
+                out.replace_range(span, &format!("![[{vault_path}]]"));
+            }
+        }
+    }
+    if out == text {
+        return Ok(false);
+    }
+    let file = safe_join(vault, &path).ok_or("The note's path leaves the vault.")?;
+    match write_atomic(&file, out.as_bytes(), Some(&revision)) {
+        Ok(_) => Ok(true),
+        Err(WriteError::Conflict) => Err("The conversation note changed while its images were being added.".into()),
+        Err(WriteError::Io(error)) => Err(error.to_string()),
+    }
+}
+
 /// Appends what finished since `note.through` (or writes the note anew) and
 /// returns where the note is and how far it goes. A conflicting edit
 /// leaves `through` unchanged, so the next turn retries.
-pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings) -> Result<ChatNote, String> {
+pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings, dirs: &ChatDirs) -> Result<ChatNote, String> {
     let existing = find_note(vault, record);
     let through = if existing.is_some() { record.meta.note.as_ref().map(|n| n.through).unwrap_or(0) } else { 0 };
     let running: Vec<&str> = record.turns.iter().filter(|t| t.state == TurnState::Running).map(|t| t.id.as_str()).collect();
@@ -134,7 +280,12 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings) 
     let messages: Vec<&chat_model::ChatMessage> = record.messages.iter().map(|m| &**m).filter(|m| done(m.created_at, m.turn_id.as_ref()) && !m.is_streaming()).collect();
     let activities: Vec<&chat_model::ChatActivity> =
         record.activities.iter().map(|a| &**a).filter(|a| done(a.created_at, a.turn_id.as_ref()) && a.status != ActivityStatus::Running).collect();
-    let body = conversation_turns(&messages, &activities, &record.meta.vault, record.meta.created_at, record.provider().name());
+    // The note's place decides where its attachments go (a `./` setting is beside it).
+    let folder = settings.folder();
+    let name = conversation_file_name(&record.meta.title, record.meta.created_at);
+    let note_path = existing.as_ref().map(|(path, ..)| path.clone()).unwrap_or_else(|| format!("{folder}/{name}.md"));
+    let assets = place_assets(vault, &note_path, &messages, dirs);
+    let body = conversation_turns_with(&messages, &activities, &record.meta.vault, record.meta.created_at, record.provider().name(), &assets);
     if body.is_empty() {
         return match existing {
             Some((path, ..)) => Ok(ChatNote { path, through }),
@@ -152,8 +303,6 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings) 
             Err(WriteError::Io(error)) => Err(error.to_string()),
         };
     }
-    let folder = settings.folder();
-    let name = conversation_file_name(&record.meta.title, record.meta.created_at);
     let created = chrono::DateTime::from_timestamp_millis(record.meta.created_at)
         .map(|d| d.with_timezone(&chrono::Local).date_naive())
         .unwrap_or_default();

@@ -19,7 +19,7 @@ use super::task_dialog::{TaskDialog, TaskDialogEvent};
 use super::ui::{self, Schedule};
 use crate::workspace::LinkOptions;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use organize::document::{Placement, TaskEntry, TaskRef};
@@ -185,6 +185,9 @@ enum Popup {
 const NARROW: f32 = 640.;
 
 pub struct TasksPane {
+    /// Vim mode's task cursor (`j` `k`): the row's task key and, for an
+    /// occurrence row, its day.
+    cursor: Option<(String, String)>,
     organize: Entity<Organize>,
     pub focus_handle: FocusHandle,
     pub view: View,
@@ -250,6 +253,7 @@ impl TasksPane {
             subscriptions.push(cx.subscribe_in(view, window, |this: &mut Self, _, event: &CalendarEvent, window, cx| this.calendar_event(event, window, cx)));
         }
         let mut this = TasksPane {
+            cursor: None,
             organize,
             focus_handle: cx.focus_handle(),
             view: View::read(state, schedule),
@@ -1301,6 +1305,7 @@ impl TasksPane {
         let description = task.description.lines().find(|l| !l.trim().is_empty()).map(|l| l.trim_start_matches(['-', '*', '+']).trim_start().to_owned());
         let project = if tree || label_view { None } else { Some(index.project_label(task)) };
         let row_id = SharedString::from(format!("task-row-{key}-{}", occurrence.as_ref().map_or("", |o| o.day.as_str())));
+        let at_cursor = self.cursor.as_ref().is_some_and(|(k, day)| *k == key && day.as_str() == occurrence.as_ref().map_or("", |o| o.day.as_str()));
         let dragged = DraggedTask { task: task.reference(), title: title.clone() };
         let link_task = task.clone();
         let weak = cx.entity().downgrade();
@@ -1429,6 +1434,8 @@ impl TasksPane {
             .border_color(pal.border)
             .cursor_pointer()
             .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
+            // The task cursor: an accent bar at the row's edge.
+            .when(at_cursor, |row| row.child(div().absolute().left(px(-6.)).top(px(6.)).bottom(px(6.)).w(px(3.)).rounded(px(2.)).bg(pal.accent)))
             .child(collapse)
             .child(checkbox)
             .child(
@@ -1943,6 +1950,17 @@ impl Render for TasksPane {
                     window.focus(&this.focus_handle, cx);
                 }
             }))
+            // Vim mode's task cursor (docs/keymaps.md → Lists and trees).
+            .on_action(cx.listener(|this, _: &CursorDown, _, cx| this.move_cursor(true, cx)))
+            .on_action(cx.listener(|this, _: &CursorUp, _, cx| this.move_cursor(false, cx)))
+            .on_action(cx.listener(|this, _: &ToggleDone, _, cx| this.toggle_at_cursor(cx)))
+            .on_action(cx.listener(|this, _: &OpenAtCursor, window, cx| this.open_at_cursor(window, cx)))
+            // Vim mode's `o` (docs/keymaps.md → Lists and trees): quick add, as `q`.
+            .on_action(cx.listener(|this, _: &NewTask, window, cx| {
+                if this.focus_handle.is_focused(window) {
+                    this.add_dialog(window, cx);
+                }
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // Only when the pane itself has the keys, not a field.
                 if !this.focus_handle.is_focused(window) {
@@ -1976,6 +1994,70 @@ impl Render for TasksPane {
                 }))
             })
             .children(popup)
+    }
+}
+
+actions!(tasks_pane, [NewTask, CursorDown, CursorUp, ToggleDone, OpenAtCursor]);
+
+/// A row's identity for the task cursor: its task key and occurrence day.
+fn row_key(item: &Item) -> Option<(String, String)> {
+    match item {
+        Item::Row { task, occurrence, .. } => Some((task.key(), occurrence.as_ref().map_or(String::new(), |o| o.day.clone()))),
+        _ => None,
+    }
+}
+
+impl TasksPane {
+    /// The cursor's row in `items`.
+    fn cursor_index(&self) -> Option<usize> {
+        let cursor = self.cursor.as_ref()?;
+        self.items.iter().position(|item| row_key(item).as_ref() == Some(cursor))
+    }
+
+    /// `j` (`down`) and `k`: the next or previous task row, the first or
+    /// last when none has the cursor.
+    fn move_cursor(&mut self, down: bool, cx: &mut Context<Self>) {
+        let rows: Vec<usize> = self.items.iter().enumerate().filter(|(_, item)| row_key(item).is_some()).map(|(i, _)| i).collect();
+        if rows.is_empty() {
+            return;
+        }
+        let old = self.cursor_index();
+        let next = match old.and_then(|at| rows.iter().position(|&r| r == at)) {
+            Some(at) if down => rows[(at + 1).min(rows.len() - 1)],
+            Some(at) => rows[at.saturating_sub(1)],
+            None if down => rows[0],
+            None => rows[rows.len() - 1],
+        };
+        self.cursor = row_key(&self.items[next]);
+        // Only the two rows involved draw again.
+        for ix in old.into_iter().chain([next]) {
+            self.list.splice(ix..ix + 1, 1);
+        }
+        self.list.scroll_to_reveal_item(next);
+        cx.notify();
+    }
+
+    /// `x`: the cursor's task done or open again.
+    fn toggle_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(Item::Row { task, occurrence, .. }) = self.cursor_index().and_then(|ix| self.items.get(ix).cloned()) else { return };
+        match &occurrence {
+            Some(o) => self.toggle_occurrence(o, cx),
+            None => self.toggle(&task, None, cx),
+        }
+    }
+
+    /// Enter: the cursor's task opens.
+    fn open_at_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Item::Row { task, .. }) = self.cursor_index().and_then(|ix| self.items.get(ix).cloned()) else { return };
+        self.open_task(&task.reference(), window, cx);
+    }
+
+    /// The cursor's task title, for verification runs.
+    pub fn cursor_for_test(&self) -> Option<(String, bool)> {
+        match self.cursor_index().and_then(|ix| self.items.get(ix)) {
+            Some(Item::Row { task, occurrence, .. }) => Some((display_title(&task.title).to_string(), occurrence.as_ref().map_or(task.completed, |o| o.done))),
+            _ => None,
+        }
     }
 }
 

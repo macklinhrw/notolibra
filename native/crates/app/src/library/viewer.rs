@@ -73,6 +73,8 @@ pub struct LibraryViewer {
 
 impl LibraryViewer {
     pub fn new(model: Entity<LibraryModel>, view: WeakEntity<LibraryView>, cx: &mut Context<Self>) -> Self {
+        // Its player plays in the Library's pane (`crate::audio`).
+        crate::audio::nest(cx.entity_id(), view.entity_id(), cx);
         let subscription = cx.subscribe(&model, |this, _, event: &ModelEvent, cx| {
             if matches!(event, ModelEvent::Viewer | ModelEvent::Data) {
                 this.sync_item(cx);
@@ -175,11 +177,13 @@ impl LibraryViewer {
         self.shown_frame = false;
         #[cfg(target_os = "macos")]
         {
-            crate::audio::register(cx, Self::audio_sources, Self::control_audio);
+            crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
             self.player = item.filter(|i| matches!(file_kind(&i.ext), FileKind::Video | FileKind::Audio)).and_then(|item| {
                 let absolute = self.model.read(cx).absolute(&item.src);
                 super::player::Player::open(&absolute, file_kind(&item.ext) == FileKind::Video)
             });
+            // At its pane's and the master's volume.
+            crate::audio::reapply(cx.entity_id(), cx);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (item, cx);
@@ -206,6 +210,16 @@ impl LibraryViewer {
             crate::audio::Control::Play => player.play(),
             crate::audio::Control::Pause => player.pause(),
             crate::audio::Control::Mute(on) => player.set_muted(on),
+        }
+        cx.notify();
+    }
+
+    /// The volume and mutes the audio model works out (`crate::audio`),
+    /// composed with the viewer's own.
+    #[cfg(target_os = "macos")]
+    fn apply_audio(&mut self, mix: &crate::audio::Mix, cx: &mut Context<Self>) {
+        if let Some(player) = &self.player {
+            player.set_output(mix.output("media"));
         }
         cx.notify();
     }

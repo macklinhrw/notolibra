@@ -74,6 +74,22 @@ pub fn set_new_tab_opens_page(page: bool) {
     }
 }
 
+/// Vim mode's passthrough list (`vim-passthrough`): sites whose own keys
+/// win, as typed (hosts or address prefixes, separated by spaces, commas or
+/// lines; Vimium's excluded URLs). Read through
+/// `browser_pane::vim::passthrough_sites`, which keeps it in memory.
+pub fn vim_passthrough_text() -> String {
+    super::store().setting("vim-passthrough").ok().flatten().unwrap_or_default()
+}
+
+fn set_vim_passthrough(text: &str) {
+    let text = crate::browser_pane::split_sites(text).join(" ");
+    if let Err(error) = super::store().set_setting("vim-passthrough", &text) {
+        log::warn!("browser settings: {error}");
+    }
+    crate::browser_pane::sites_changed(&text);
+}
+
 /// The home page, search engine and new tabs: the first rows of Web pages.
 pub fn start_rows() -> Vec<Row> {
     vec![
@@ -101,6 +117,13 @@ pub fn start_rows() -> Vec<Row> {
             title: "New tabs open",
             description: "What the + beside a pane’s tabs and ⌘T open. Right-click the + to switch.".into(),
             control: Control::Select { key: "browserNewTab", options: vec![("launcher", "Applets"), ("page", "Address bar")], current: if new_tab_opens_page() { "page" } else { "launcher" } },
+        },
+        Row {
+            id: "browser-vim-passthrough",
+            category: Category::WebPages,
+            title: "Pages that keep their keys",
+            description: "In Vim mode, pages on these sites start in passthrough: every key goes to the page until Esc, for sites with keyboard controls of their own (docs, design tools, games). Hosts or addresses, separated by spaces: docs.google.com figma.com mail.google.com/mail. Elsewhere, i passes keys through.".into(),
+            control: Control::Browsing("vim-passthrough"),
         },
     ]
 }
@@ -191,6 +214,48 @@ impl Global for Forms {}
 struct HomeForm(Option<FolderForm>);
 
 impl Global for HomeForm {}
+
+/// The passthrough list's field and the text it was made with, kept across
+/// the dialog's renders.
+struct PassthroughForm(Option<(Entity<::ui::TextInput>, String)>);
+
+impl Global for PassthroughForm {}
+
+/// The passthrough list: a field and Save, app-wide.
+fn passthrough_control(window: &mut Window, cx: &mut App) -> AnyElement {
+    let saved = vim_passthrough_text();
+    let stale = cx.try_global::<PassthroughForm>().and_then(|f| f.0.as_ref()).is_none_or(|(_, made)| *made != saved);
+    if stale {
+        let field = cx.new(|cx| {
+            let mut field = ::ui::TextInput::new("docs.google.com figma.com", &saved, window, cx, |_, _, cx| cx.refresh_windows());
+            field.on_key(|key, _, cx| {
+                if matches!(key, ::ui::InputKey::Enter { .. }) {
+                    save_passthrough(cx);
+                    return true;
+                }
+                false
+            });
+            field
+        });
+        cx.set_global(PassthroughForm(Some((field, saved.clone()))));
+    }
+    let Some((field, _)) = cx.global::<PassthroughForm>().0.clone() else { return div().into_any_element() };
+    let unchanged = crate::browser_pane::split_sites(&field.read(cx).text(cx)).join(" ") == saved;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .w(px(240.))
+        .child(::ui::TextField::input(&field).leading_icon("keyboard"))
+        .child(div().flex().justify_end().child(::ui::Button::new("vim-passthrough-save").label("Save").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_passthrough(cx))))
+        .into_any_element()
+}
+
+fn save_passthrough(cx: &mut App) {
+    let Some(text) = cx.try_global::<PassthroughForm>().and_then(|f| f.0.as_ref()).map(|(field, _)| field.read(cx).text(cx)) else { return };
+    set_vim_passthrough(&text);
+    cx.refresh_windows();
+}
 
 /// The home page: a field and Save, app-wide.
 fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
@@ -306,6 +371,7 @@ pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window
             .into_any_element(),
         "bookmarks-folder" => folder_control(window, cx),
         "home-page" => home_control(window, cx),
+        "vim-passthrough" => passthrough_control(window, cx),
         "import" => ::ui::Button::new("settings-import-browser")
             .label("Import…")
             .icon("download")

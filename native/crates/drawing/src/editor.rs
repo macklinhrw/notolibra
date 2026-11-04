@@ -62,6 +62,27 @@ pub enum Tool {
     Frame,
 }
 
+/// tldraw's tool letters (`toolKeys`): the key, its tool, and what the
+/// app's keymap lists for it (docs/keymaps.md shows these in Hotkeys,
+/// which-key and `?` from this table, so the lists can't drift).
+pub const TOOL_KEYS: &[(&str, Tool, &str)] = &[
+    ("v", Tool::Select, "Select tool"),
+    ("h", Tool::Hand, "Hand tool"),
+    ("d", Tool::Draw, "Draw tool"),
+    ("p", Tool::Draw, "Draw tool"),
+    ("b", Tool::Draw, "Draw tool"),
+    ("e", Tool::Eraser, "Eraser tool"),
+    ("k", Tool::Laser, "Laser pointer"),
+    ("a", Tool::Arrow, "Arrow tool"),
+    ("l", Tool::Line, "Line tool"),
+    ("t", Tool::Text, "Text tool"),
+    ("n", Tool::Note, "Note tool"),
+    ("f", Tool::Frame, "Frame tool"),
+    ("r", Tool::Geo, "Rectangle"),
+    ("o", Tool::Geo, "Ellipse"),
+    ("g", Tool::Geo, "Shape (the last one)"),
+];
+
 impl Tool {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -79,22 +100,9 @@ impl Tool {
             Tool::Frame => "frame",
         }
     }
-    /// `toolKeys`: the tldraw key for a tool.
+    /// `toolKeys`: the tldraw key for a tool ([`TOOL_KEYS`]).
     fn for_key(key: &str) -> Option<Tool> {
-        Some(match key {
-            "v" => Tool::Select,
-            "h" => Tool::Hand,
-            "d" | "p" | "b" => Tool::Draw,
-            "e" => Tool::Eraser,
-            "k" => Tool::Laser,
-            "a" => Tool::Arrow,
-            "l" => Tool::Line,
-            "t" => Tool::Text,
-            "n" => Tool::Note,
-            "f" => Tool::Frame,
-            "r" | "o" | "g" => Tool::Geo,
-            _ => return None,
-        })
+        TOOL_KEYS.iter().find(|(k, _, _)| *k == key).map(|(_, tool, _)| *tool)
     }
     /// `toolStyles`: the shape type whose styles the panel shows for the tool.
     fn shape_type(self) -> Option<&'static str> {

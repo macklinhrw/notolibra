@@ -150,7 +150,11 @@ impl TerminalElement {
                 prepainted.text.push((at(index, run.column), shaped, None));
             }
         }
-        if let Some(cursor) = snapshot.cursor
+        if let Some((row, column)) = pane.normal_cursor() {
+            // Terminal-normal's cursor (Vim mode): a block over the cell, the
+            // caret at 45% so the letter shows through, as in notes.
+            prepainted.cursor = Some((Bounds::new(at(row, column), size(cell.width, cell.height)), CursorKind::Block, c[Var::NoteCaret].opacity(0.45), None));
+        } else if let Some(cursor) = snapshot.cursor
             && (cursor_visible || !focused)
         {
             let width = cell.width * if cursor.wide { 2. } else { 1. };

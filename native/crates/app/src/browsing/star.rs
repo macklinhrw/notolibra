@@ -19,7 +19,7 @@
 use super::notes;
 use crate::browser_pane::BrowserPane;
 use browser_data::bookmark_notes::BookmarkNote;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use std::path::PathBuf;
 use ui::StyledExt as _;

@@ -89,7 +89,7 @@ pub fn block_seconds(block: &Block) -> f32 {
         }
         Block::Table(t) => table(t),
         Block::Code(c) => code(c),
-        Block::Image(_) => IMAGE_SECONDS,
+        Block::Image(_) | Block::Diagram { .. } => IMAGE_SECONDS,
         Block::Rule | Block::StopWatch { .. } => 0.,
     }
 }

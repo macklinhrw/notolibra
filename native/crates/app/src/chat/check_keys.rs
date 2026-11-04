@@ -4,8 +4,8 @@
 //! (`FAKE_CODEX_VERSION`), which takes Auto:
 //!
 //! - ⌘N makes a new chat from inside the chat; ⌥⌘1–3 show the list's
-//!   chats by place; ⇧⌘] and ⇧⌘[ step through them without wrapping, and
-//!   from a new chat ⇧⌘] is the first;
+//!   chats by place; ⌥⌘] and ⌥⌘[ step through them without wrapping, and
+//!   from a new chat ⌥⌘] is the first (⇧⌘[ ⇧⌘] are tabs since November 3, 2026);
 //! - ⌥⌘/ opens and closes the model dropup; ⇧⌘E opens the traits menu at
 //!   the effort, ↓ moves, Esc closes;
 //! - ⇧⌘A opens the permissions menu with Auto offered; ↓↓↵ chooses Auto,
@@ -96,22 +96,22 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     }
     r.d.ok("⌥⌘1, ⌥⌘2 and ⌥⌘3 show the list's first three chats", jumped.as_slice() == &order[..3.min(order.len())], format!("{jumped:?} vs {order:?}"));
 
-    // ---- ⇧⌘] and ⇧⌘[ ----
+    // ---- ⌥⌘] and ⌥⌘[ ----
     press(r, DIGITS[0], "1", CMD | ALT, cx).await;
-    press(r, RIGHT_BRACKET, "}", CMD | SHIFT, cx).await;
+    press(r, RIGHT_BRACKET, "]", CMD | ALT, cx).await;
     let next = title(r, pane, cx);
-    press(r, LEFT_BRACKET, "{", CMD | SHIFT, cx).await;
+    press(r, LEFT_BRACKET, "[", CMD | ALT, cx).await;
     let back = title(r, pane, cx);
-    press(r, LEFT_BRACKET, "{", CMD | SHIFT, cx).await;
+    press(r, LEFT_BRACKET, "[", CMD | ALT, cx).await;
     let stays = title(r, pane, cx);
     r.d.ok(
-        "⇧⌘] shows the next chat and ⇧⌘[ the one before, without wrapping",
+        "⌥⌘] shows the next chat and ⌥⌘[ the one before, without wrapping",
         next.as_deref() == order.get(1).map(String::as_str) && back.as_deref() == order.first().map(String::as_str) && stays == back,
         format!("{next:?} {back:?} {stays:?}"),
     );
     press(r, N, "n", CMD, cx).await;
-    press(r, RIGHT_BRACKET, "}", CMD | SHIFT, cx).await;
-    r.d.ok("from a new chat ⇧⌘] shows the first", title(r, pane, cx).as_deref() == order.first().map(String::as_str), format!("{:?}", title(r, pane, cx)));
+    press(r, RIGHT_BRACKET, "]", CMD | ALT, cx).await;
+    r.d.ok("from a new chat ⌥⌘] shows the first", title(r, pane, cx).as_deref() == order.first().map(String::as_str), format!("{:?}", title(r, pane, cx)));
 
     // ---- ⌥⌘/ and ⇧⌘E, on one of ours (imported chats are in Edit vault) ----
     let gamma = order.iter().position(|t| t == "Gamma soil").unwrap_or(0).min(8);

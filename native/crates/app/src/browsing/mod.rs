@@ -84,16 +84,8 @@ pub fn init(support_dir: &Path, cx: &mut App) {
         })
         .expect("start the browser data writer");
     let _ = SHARED.set(Shared { store, writer: Mutex::new(sender) });
-    import_dialog::init(cx);
     star::init(cx);
     address::init(cx);
-    bookmarks_browser::init(cx);
-    crate::browser_pane::init(cx);
-    cx.bind_keys([
-        KeyBinding::new("cmd-shift-h", ShowHistory, None),
-        KeyBinding::new("cmd-shift-o", ShowBookmarks, None),
-        KeyBinding::new("cmd-d", BookmarkPage, Some("BrowserPane")),
-    ]);
 }
 
 thread_local! {

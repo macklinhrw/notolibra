@@ -108,6 +108,7 @@ impl Player {
     pub fn muted(&self) -> bool {
         false
     }
+    pub fn set_output(&self, _output: crate::audio::Output) {}
     pub fn frame(&self) -> Option<VideoFrame> {
         None
     }

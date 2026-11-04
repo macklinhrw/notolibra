@@ -178,7 +178,7 @@ impl NotePane {
     /// `.pane-content .editor-toolbar`).
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let button = |id: &'static str, icon: &'static str, enabled: bool, back: bool, cx: &mut Context<Self>| {
-            let tip = if back { ::ui::Tip::new("Go back").shortcut("⌘[") } else { ::ui::Tip::new("Go forward").shortcut("⌘]") };
+            let tip = if back { crate::keymap::tip(::ui::Tip::new("Go back"), "pane::GoBack", cx) } else { crate::keymap::tip(::ui::Tip::new("Go forward"), "pane::GoForward", cx) };
             ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).tooltip_with(tip).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 cx.emit(super::NotePaneEvent::Navigate(if back { -1 } else { 1 }));
             }))

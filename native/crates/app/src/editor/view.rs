@@ -16,6 +16,7 @@ use super::model::{Model, Sel};
 mod view_state;
 mod navigation;
 mod incremental;
+mod vim;
 
 pub use incremental::refresh_counts;
 use editor_core::{
@@ -101,103 +102,16 @@ actions!(
         Redo,
         UndoSelection,
         RedoSelection,
+        ToggleBold,
+        ToggleItalic,
+        ToggleStrikethrough,
+        ToggleHighlight,
+        ToggleInlineCode,
+        InsertLink,
     ]
 );
 
 const CONTEXT: &str = "NotolibraEditor";
-
-/// Key bindings: CodeMirror's macOS default keymap plus the Electron
-/// editor's list keymap, as `editor_core::input::EditorCommand` names them.
-pub fn init(cx: &mut App) {
-    use gpui::KeyBinding;
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("left", CharLeft, c),
-        KeyBinding::new("right", CharRight, c),
-        KeyBinding::new("up", LineUp, c),
-        KeyBinding::new("down", LineDown, c),
-        KeyBinding::new("alt-left", GroupLeft, c),
-        KeyBinding::new("alt-right", GroupRight, c),
-        KeyBinding::new("cmd-left", Home, c),
-        KeyBinding::new("cmd-right", End, c),
-        KeyBinding::new("home", Home, c),
-        KeyBinding::new("end", End, c),
-        KeyBinding::new("ctrl-a", LineStart, c),
-        KeyBinding::new("ctrl-e", LineEnd, c),
-        KeyBinding::new("cmd-up", DocStart, c),
-        KeyBinding::new("cmd-down", DocEnd, c),
-        KeyBinding::new("cmd-home", DocStart, c),
-        KeyBinding::new("cmd-end", DocEnd, c),
-        KeyBinding::new("pageup", PageUp, c),
-        KeyBinding::new("pagedown", PageDown, c),
-        KeyBinding::new("ctrl-up", PageUp, c),
-        KeyBinding::new("ctrl-down", PageDown, c),
-        KeyBinding::new("shift-left", SelectCharLeft, c),
-        KeyBinding::new("shift-right", SelectCharRight, c),
-        KeyBinding::new("shift-up", SelectLineUp, c),
-        KeyBinding::new("shift-down", SelectLineDown, c),
-        KeyBinding::new("alt-shift-left", SelectGroupLeft, c),
-        KeyBinding::new("alt-shift-right", SelectGroupRight, c),
-        KeyBinding::new("cmd-shift-left", SelectHome, c),
-        KeyBinding::new("cmd-shift-right", SelectEnd, c),
-        KeyBinding::new("shift-home", SelectHome, c),
-        KeyBinding::new("shift-end", SelectEnd, c),
-        KeyBinding::new("ctrl-shift-a", SelectLineStart, c),
-        KeyBinding::new("ctrl-shift-e", SelectLineEnd, c),
-        KeyBinding::new("cmd-shift-up", SelectDocStart, c),
-        KeyBinding::new("cmd-shift-down", SelectDocEnd, c),
-        KeyBinding::new("shift-pageup", SelectPageUp, c),
-        KeyBinding::new("shift-pagedown", SelectPageDown, c),
-        KeyBinding::new("cmd-a", SelectAll, c),
-        KeyBinding::new("ctrl-l", SelectLine, c),
-        KeyBinding::new("escape", SimplifySelection, c),
-        KeyBinding::new("backspace", Backspace, c),
-        KeyBinding::new("shift-backspace", Backspace, c),
-        KeyBinding::new("delete", Delete, c),
-        KeyBinding::new("ctrl-d", Delete, c),
-        KeyBinding::new("ctrl-h", DeleteCharBackward, c),
-        KeyBinding::new("alt-backspace", DeleteGroupBackward, c),
-        KeyBinding::new("ctrl-alt-h", DeleteGroupBackward, c),
-        KeyBinding::new("alt-delete", DeleteGroupForward, c),
-        KeyBinding::new("cmd-backspace", DeleteLineBoundaryBackward, c),
-        KeyBinding::new("cmd-delete", DeleteLineBoundaryForward, c),
-        KeyBinding::new("ctrl-k", DeleteToLineEnd, c),
-        KeyBinding::new("enter", Enter, c),
-        KeyBinding::new("shift-enter", ShiftEnter, c),
-        KeyBinding::new("cmd-enter", InsertBlankLine, c),
-        KeyBinding::new("tab", Tab, c),
-        KeyBinding::new("shift-tab", ShiftTab, c),
-        KeyBinding::new("cmd-]", IndentMore, c),
-        KeyBinding::new("cmd-[", IndentLess, c),
-        KeyBinding::new("cmd-c", Copy, c),
-        KeyBinding::new("cmd-e", CopyBlockEmbed, c),
-        // `blockCommands`' Mod-Shift-B (reference) and Mod-Alt-Shift-B (embed).
-        KeyBinding::new("cmd-shift-b", ChooseBlockReference, c),
-        KeyBinding::new("ctrl-shift-b", ChooseBlockReference, c),
-        KeyBinding::new("cmd-alt-shift-b", ChooseBlockEmbed, c),
-        KeyBinding::new("ctrl-alt-shift-b", ChooseBlockEmbed, c),
-        // `searchKeymap` (basicSetup).
-        KeyBinding::new("cmd-d", SelectNextOccurrence, c),
-        KeyBinding::new("cmd-shift-l", SelectSelectionMatches, c),
-        KeyBinding::new("cmd-f", OpenSearch, c),
-        KeyBinding::new("cmd-g", FindNext, c),
-        KeyBinding::new("cmd-shift-g", FindPrevious, c),
-        KeyBinding::new("f3", FindNext, c),
-        KeyBinding::new("shift-f3", FindPrevious, c),
-        // The same keys while the search panel's fields have focus
-        // (`scope: "editor search-panel"`).
-        KeyBinding::new("cmd-f", OpenSearch, Some("SearchPanel")),
-        KeyBinding::new("cmd-g", FindNext, Some("SearchPanel")),
-        KeyBinding::new("cmd-shift-g", FindPrevious, Some("SearchPanel")),
-        KeyBinding::new("cmd-x", Cut, c),
-        KeyBinding::new("cmd-v", Paste, c),
-        KeyBinding::new("cmd-z", Undo, c),
-        KeyBinding::new("cmd-shift-z", Redo, c),
-        KeyBinding::new("cmd-y", Redo, c),
-        KeyBinding::new("cmd-u", UndoSelection, c),
-        KeyBinding::new("cmd-shift-u", RedoSelection, c),
-    ]);
-}
 
 /// The note pane's three views (`NoteActionItems.tsx`'s View submenu).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,7 +132,8 @@ pub enum EditorEvent {
     /// A rendered link or tag was clicked.
     OpenLink { target: String, new_tab: bool },
     /// Reveal in Files or Finder, from a link's or embed's right-click menu.
-    RevealLink { target: String, place: crate::file_actions::RevealIn },
+    /// A link's right-click menu row (`file_actions::link_rows`).
+    LinkAction { target: String, action: crate::file_actions::LinkAction },
     /// An action failed; the pane shows why (`runtime.error`).
     Error(String),
     /// `/drawing` chose a new drawing for `from..to` (the command's text): the pane creates
@@ -446,6 +361,9 @@ pub struct NoteEditor {
     blink_epoch: usize,
     _blink: Option<Task<()>>,
     was_focused: bool,
+    /// Vim mode's prompt, message, highlight and host settings (the engine
+    /// is the model's; `vim`).
+    vim: vim::VimState,
 }
 
 impl EventEmitter<EditorEvent> for NoteEditor {}
@@ -551,7 +469,9 @@ impl NoteEditor {
             blink_epoch: 0,
             _blink: None,
             was_focused: false,
+            vim: Default::default(),
         };
+        Self::register_vim(&editor.focus_handle, cx.weak_entity());
         editor.apply_settings(cx);
         editor.math_cache.set_error_style(super::math::ErrorStyle { body_family: editor.theme.body_family.clone(), warning: ::ui::colors(cx).warning });
         editor
@@ -671,7 +591,9 @@ impl NoteEditor {
 
     /// Replaces the whole text (a file opened or changed on disk).
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        let vim = self.model.take_vim();
         self.model = Model::replacing(text, &self.model);
+        self.model.put_vim(vim);
         self.settle_applied();
         self.folds = note_model::folding::FoldState::new(self.model.text(), self.model.tree());
         self.focus = Default::default();
@@ -757,7 +679,9 @@ impl NoteEditor {
             return;
         }
         let selected = self.slash.as_ref().filter(|m| m.query == query).map_or(0, |m| m.selected);
-        let commands = matching_commands(&query, |c| matches!(c.kind, CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard));
+        // Templates go into notes, not the chat composer.
+        let templates = self.chips.is_none();
+        let commands = matching_commands(&query, |c| matches!(c.kind, CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard) || (templates && c.kind == CommandKind::Template));
         let selected = selected.min(commands.len().saturating_sub(1));
         self.slash = Some(super::slash_menu::SlashMenu { from, to, query, commands, selected });
     }
@@ -930,6 +854,15 @@ impl NoteEditor {
             cx.emit(EditorEvent::NewDrawing { from: menu.from, to: menu.to });
         } else if let CommandKind::Artboard = command.kind {
             cx.emit(EditorEvent::NewArtboard { from: menu.from, to: menu.to });
+        } else if let CommandKind::Template = command.kind {
+            // `/template` (docs/keymaps.md): the query goes, then the
+            // workspace's Insert template (⌥⇧⌘T) opens at the caret.
+            self.model.replace(menu.from as u32..menu.to as u32, "");
+            self.model.set_selection(Sel::caret(menu.from as u32));
+            self.changed(cx);
+            if let Ok(action) = cx.build_action("pane_workspace::InsertTemplate", None) {
+                cx.defer(move |cx| cx.dispatch_action(action.as_ref()));
+            }
         } else if let CommandKind::Insert { insert, cursor } = command.kind {
             self.model.replace(menu.from as u32..menu.to as u32, insert);
             self.model.set_selection(Sel::caret((menu.from + cursor.unwrap_or(insert.len())) as u32));
@@ -1245,6 +1178,54 @@ impl NoteEditor {
         self.changed(cx);
     }
 
+    /// ⌘B, ⌘I, ⇧⌘X and the rest (docs/research/keymaps.md §5.4): wraps the
+    /// selection in `marker`, or takes the marker off when the selection is
+    /// already wrapped (inside or out); with nothing selected, inserts the
+    /// pair with the caret between. One edit; Reading view and table cells
+    /// take none.
+    fn toggle_marker(&mut self, marker: &str, cx: &mut Context<Self>) {
+        if self.cell.is_some() || self.mode == ViewMode::Reading || self.model.selections().len() != 1 {
+            return;
+        }
+        let sel = self.model.main_selection();
+        let (from, to) = (sel.anchor.min(sel.head), sel.anchor.max(sel.head));
+        let text = self.model.text();
+        let m = marker.len() as u32;
+        let slice = |a: u32, b: u32| text.get(a as usize..b as usize);
+        let inner = slice(from, to).unwrap_or_default().to_owned();
+        // `**word**` selected with its markers, or `word` between them.
+        let selected_wrapped = to - from >= 2 * m && inner.starts_with(marker) && inner.ends_with(marker) && !(marker == "*" && inner.starts_with("**"));
+        let around = from >= m && slice(from - m, from) == Some(marker) && slice(to, to + m) == Some(marker) && !(marker == "*" && (slice(from.saturating_sub(2), from) == Some("**") || slice(to, to + 2) == Some("**")));
+        if selected_wrapped {
+            let bare = &inner[marker.len()..inner.len() - marker.len()];
+            self.model.replace(from..to, bare);
+            self.model.set_selection(Sel { anchor: from, head: from + bare.len() as u32 });
+        } else if around && from != to {
+            self.model.replace(from - m..to + m, &inner);
+            self.model.set_selection(Sel { anchor: from - m, head: to - m });
+        } else {
+            self.model.replace(from..to, &format!("{marker}{inner}{marker}"));
+            self.model.set_selection(if from == to { Sel::caret(from + m) } else { Sel { anchor: from + m, head: to + m } });
+        }
+        self.changed(cx);
+    }
+
+    /// ⌥⌘K: the selection as a Markdown link's text, the caret where its
+    /// address goes; with nothing selected, an empty link, the caret in its
+    /// text.
+    fn insert_link(&mut self, cx: &mut Context<Self>) {
+        if self.cell.is_some() || self.mode == ViewMode::Reading || self.model.selections().len() != 1 {
+            return;
+        }
+        let sel = self.model.main_selection();
+        let (from, to) = (sel.anchor.min(sel.head), sel.anchor.max(sel.head));
+        let label = self.model.text().get(from as usize..to as usize).unwrap_or_default().to_owned();
+        self.model.replace(from..to, &format!("[{label}]()"));
+        let caret = if label.is_empty() { from + 1 } else { from + label.len() as u32 + 3 };
+        self.model.set_selection(Sel::caret(caret));
+        self.changed(cx);
+    }
+
     /// Text dropped at a window point (CodeMirror's drop of `text/plain`, as
     /// Library cards bring their embeds): inserted where it lands, selected,
     /// one edit. Reading view takes no drops.
@@ -1378,14 +1359,23 @@ impl NoteEditor {
         (link, self.cell.is_some())
     }
 
+    /// The first table's column count; for verification runs.
+    pub fn table_columns_for_test(&self) -> Option<usize> {
+        self.line_decorations.iter().find_map(|d| match d.block.as_ref().map(|b| &b.kind) {
+            Some(super::blocks::BlockKind::Table(table)) => Some(table.align.len().max(table.rows.iter().map(Vec::len).max().unwrap_or(0))),
+            _ => None,
+        })
+    }
+
     /// Window points at the start and end of a drawn table cell's text, and
     /// the text; for verification runs.
     pub fn table_cell_points_for_test(&self, row: usize, column: usize) -> Option<(Point<Pixels>, Point<Pixels>, String)> {
         self.layouts.iter().enumerate().find_map(|(index, layout)| {
-            let cell = layout.block.as_ref()?.cells.iter().find(|c| c.row == row && c.column == column)?;
+            let block = layout.block.as_ref()?;
+            let cell = block.cells.iter().find(|c| c.row == row && c.column == column)?;
             let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
             let text = table.rows.get(row)?.get(column)?.0.clone();
-            let origin = point(self.text_origin.x, self.text_origin.y + self.tops[index]) + cell.text_origin;
+            let origin = point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + cell.text_origin;
             let at = |offset: u32| {
                 let (r, x) = cell.layout.caret(offset);
                 let r = &cell.layout.rows[r];
@@ -1491,7 +1481,7 @@ impl NoteEditor {
 
     pub fn content_height(&self) -> Pixels {
         // Room for the search panel, so the last lines can scroll above it.
-        let panel = if self.search_panel.is_some() { px(72.) } else { px(0.) };
+        let panel = if self.search_panel.is_some() { px(72.) } else { px(0.) } + self.vim_line_height();
         let (top, _, bottom, _) = self.pad();
         self.total_height + self.header_height() + px(top + bottom) + panel + self.footer_height()
     }
@@ -1590,6 +1580,16 @@ impl NoteEditor {
         Some((target, spec.from, spec.to))
     }
 
+    /// The sideways-scrolling table under a window point, if any.
+    fn table_scroll_at(&self, position: Point<Pixels>) -> Option<super::blocks::TableScroll> {
+        let y = position.y - self.text_origin.y;
+        let index = self.tops.partition_point(|top| *top <= y).checked_sub(1)?;
+        let block = self.layouts.get(index)?.block.as_ref()?;
+        let scroll = block.scroll.as_ref()?;
+        let local = point(position.x - self.text_origin.x, y - self.tops[index]);
+        (local.x >= px(0.) && local.x <= scroll.viewport && local.y >= scroll.top && local.y <= scroll.bottom + px(12.)).then(|| scroll.clone())
+    }
+
     /// The link in a block widget (a table cell's) under a window point.
     fn block_link_at(&self, position: Point<Pixels>) -> Option<String> {
         let y = position.y - self.text_origin.y;
@@ -1610,7 +1610,7 @@ impl NoteEditor {
         let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
         let shown = &table.rows.get(row)?.get(column)?.0;
         let raw = self.cell.as_ref().map(|c| c.value.as_str())?;
-        Some(super::blocks::cell_source_offset(shown, raw, cell.offset_at(local) as usize))
+        Some(super::blocks::cell_source_offset(shown, raw, cell.offset_at(block.to_grid(local)) as usize))
     }
 
     /// The table that starts at `from`.
@@ -1763,8 +1763,10 @@ impl NoteEditor {
     fn editing_cell_offset(&self, position: Point<Pixels>, clamp: bool) -> Option<usize> {
         let cell = self.cell.as_ref()?;
         let index = self.lines.partition_point(|line| line.end < cell.table);
-        let editing = self.layouts.get(index)?.block.as_ref()?.editing.as_ref()?;
-        let block = point(self.text_origin.x, self.text_origin.y + self.tops[index]);
+        let layout = self.layouts.get(index)?.block.as_ref()?;
+        let editing = layout.editing.as_ref()?;
+        // (A scrolled table's grid is drawn shifted: `TableScroll`.)
+        let block = point(self.text_origin.x + layout.grid_shift(), self.text_origin.y + self.tops[index]);
         let bounds = Bounds::new(block + editing.cell.origin, editing.cell.size);
         if !clamp && !bounds.contains(&position) {
             return None;
@@ -1784,8 +1786,9 @@ impl NoteEditor {
     fn cell_text(&self) -> Option<(Point<Pixels>, Rc<LineLayout>)> {
         let cell = self.cell.as_ref()?;
         let index = self.lines.partition_point(|line| line.end < cell.table);
-        let editing = self.layouts.get(index)?.block.as_ref()?.editing.as_ref()?;
-        Some((point(self.text_origin.x, self.text_origin.y + self.tops[index]) + editing.text_origin, editing.layout.clone()))
+        let block = self.layouts.get(index)?.block.as_ref()?;
+        let editing = block.editing.as_ref()?;
+        Some((point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + editing.text_origin, editing.layout.clone()))
     }
 
     /// The active cell's caret and selection, window coordinates.
@@ -1793,8 +1796,9 @@ impl NoteEditor {
         let cell = self.cell.as_ref()?;
         let index = self.lines.partition_point(|line| line.end < cell.table);
         let layout = self.layouts.get(index)?;
-        let editing = layout.block.as_ref()?.editing.as_ref()?;
-        let origin = point(self.text_origin.x, self.text_origin.y + self.tops[index]) + editing.text_origin;
+        let block = layout.block.as_ref()?;
+        let editing = block.editing.as_ref()?;
+        let origin = point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + editing.text_origin;
         let line = &editing.layout;
         let selection = cell.selection();
         let rects = line
@@ -1864,7 +1868,7 @@ impl NoteEditor {
                 Some(if spec.wiki { format!("brain-note:{}", note_model::rename::encode_uri_component(&spec.target)) } else { spec.target.clone() })
             }),
         };
-        link.filter(|target| !target.is_empty() && !crate::file_actions::is_web_link(target))
+        link.filter(|target| !target.is_empty())
     }
 
     /// `BlockRuntime.copy`: the block at `position` (or the outermost blocks
@@ -1970,11 +1974,12 @@ impl NoteEditor {
             let label = if this.model.main_selection().is_empty() { "Add note to chat" } else { "Add selection to chat" };
             menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::chat::AddToChat)).separator();
         }
-        // A file link's or embed's place in Files and Finder (as chat's file chips offer).
+        // A link's or embed's actions: open, reveal, the system's app, copy (as chat's links offer).
         if let Some(link) = this.menu_link.clone().filter(|_| !this.note_path().is_empty()) {
             let editor = editor.clone();
-            menu = crate::file_actions::reveal_rows(menu, move |place, _, cx| {
-                editor.update(cx, |_, cx| cx.emit(EditorEvent::RevealLink { target: link.clone(), place }));
+            let target = link.clone();
+            menu = crate::file_actions::link_rows(menu, &link, move |action, _, cx| {
+                editor.update(cx, |_, cx| cx.emit(EditorEvent::LinkAction { target: target.clone(), action }));
             })
             .separator();
         }
@@ -2383,6 +2388,8 @@ impl NoteEditor {
                 });
             }))
         }).map(IntoElement::into_any_element));
+        // Vim's insert-mode completion (⌃X⌃L, ⌃X⌃N, ⌃X⌃P).
+        popups.extend(self.vim_completion_popup(cx));
         popups
     }
 
@@ -2419,6 +2426,26 @@ impl NoteEditor {
         }
         let line = &self.lines[index];
         line.start + self.layouts[index].source_at(x, y - self.tops[index])
+    }
+
+    /// The cursor over what's at `pointer` (a link, a checkbox, a fold arrow,
+    /// a tag, an embed's edges), worked out as the pointer moves
+    /// (`Window::set_cursor_style_with`) rather than while drawing, so the
+    /// editor isn't built again every time the pointer moves anywhere.
+    fn cursor_at(&self, pointer: Point<Pixels>) -> Option<CursorStyle> {
+        self.embed_cursor(pointer)
+            .or_else(|| self.widget_at(pointer).map(|(widget, _)| match widget {
+                Widget::Link { .. }
+                | Widget::Checkbox { .. }
+                | Widget::Bullet { .. }
+                | Widget::FoldPlaceholder { .. } => CursorStyle::PointingHand,
+                // `.live-editor .media-embed img { cursor: text }`.
+                // `.live-editor .note-math { cursor: text }`.
+                Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => CursorStyle::IBeam,
+            }))
+            .or_else(|| self.chevron_at(pointer).map(|_| CursorStyle::PointingHand))
+            .or_else(|| self.hovered_guide.map(|_| CursorStyle::PointingHand))
+            .or_else(|| self.tag_at(pointer).map(|_| CursorStyle::PointingHand))
     }
 
     /// The widget (and its line start) at a window point, if any.
@@ -3277,6 +3304,11 @@ impl EntityInputHandler for NoteEditor {
         if self.mode == ViewMode::Reading {
             return;
         }
+        // Vim's normal and visual modes take no text (a key the engine
+        // passed to the app, such as Space, mustn't type).
+        if self.marked.is_none() && !crate::vim_mode::takes_text(self.model.vim().filter(|_| crate::vim_mode::enabled(cx))) {
+            return;
+        }
         let started = std::time::Instant::now();
         let changed = match (range, self.marked.take()) {
             // Committing a composition: one more update to the marked text.
@@ -3317,6 +3349,9 @@ impl EntityInputHandler for NoteEditor {
             return;
         }
         if self.mode == ViewMode::Reading {
+            return;
+        }
+        if self.marked.is_none() && !crate::vim_mode::takes_text(self.model.vim().filter(|_| crate::vim_mode::enabled(cx))) {
             return;
         }
         let text = self.model.text();
@@ -3363,8 +3398,9 @@ impl EntityInputHandler for NoteEditor {
         ))
     }
 
-    fn accepts_text_input(&self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
-        self.mode != ViewMode::Reading
+    fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // In Vim's normal mode keys are commands, so input methods stay out.
+        self.mode != ViewMode::Reading && (self.cell.is_some() || crate::vim_mode::takes_text(self.model.vim().filter(|_| crate::vim_mode::enabled(cx))))
     }
 
     fn character_index_for_point(
@@ -3404,6 +3440,23 @@ impl Render for NoteEditor {
         }
         let mut context = KeyContext::new_with_defaults();
         context.add(CONTEXT);
+        // `vim_mode == normal` (or insert, visual, replace) for bindings
+        // that apply in one Vim state (docs/keymaps.md, Modes).
+        if self.sync_vim(cx)
+            && let Some(vim) = self.model.vim()
+        {
+            context.set("vim_mode", match vim.mode() {
+                editor_core::vim::Mode::Insert => "insert",
+                editor_core::vim::Mode::Replace => "replace",
+                editor_core::vim::Mode::Visual | editor_core::vim::Mode::VisualLine | editor_core::vim::Mode::VisualBlock => "visual",
+                editor_core::vim::Mode::OperatorPending => "operator",
+                editor_core::vim::Mode::Normal => "normal",
+            });
+        } else if crate::vim_mode::enabled(cx) {
+            // Reading view in Vim mode: no engine, no text; the app's Vim
+            // layer takes its keys (`vim_layer::table::classify`).
+            context.set("vim_mode", "read");
+        }
         let entity = cx.entity();
         let source = self.mode == ViewMode::Source;
         let root = div()
@@ -3444,7 +3497,7 @@ impl Render for NoteEditor {
             .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| this.exec(EditorCommand::PageDown { extend: true }, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.exec(EditorCommand::SelectAll, cx)))
             .on_action(cx.listener(|this, _: &SelectLine, _, cx| this.exec(EditorCommand::SelectLine, cx)))
-            .on_action(cx.listener(|this, _: &SimplifySelection, _, cx| this.exec(EditorCommand::SimplifySelection, cx)))
+            .on_action(cx.listener(|this, _: &SimplifySelection, window, cx| this.escape(window, cx)))
             .on_action(cx.listener(|this, _: &Backspace, _, cx| this.exec(EditorCommand::Backspace, cx)))
             .on_action(cx.listener(|this, _: &Delete, _, cx| this.exec(EditorCommand::Delete, cx)))
             .on_action(cx.listener(|this, _: &DeleteCharBackward, _, cx| this.exec(EditorCommand::DeleteCharBackward, cx)))
@@ -3465,6 +3518,12 @@ impl Render for NoteEditor {
             .on_action(cx.listener(|this, _: &UndoSelection, _, cx| this.exec(EditorCommand::UndoSelection, cx)))
             .on_action(cx.listener(|this, _: &RedoSelection, _, cx| this.exec(EditorCommand::RedoSelection, cx)))
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| this.open_search(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleBold, _, cx| this.toggle_marker("**", cx)))
+            .on_action(cx.listener(|this, _: &ToggleItalic, _, cx| this.toggle_marker("*", cx)))
+            .on_action(cx.listener(|this, _: &ToggleStrikethrough, _, cx| this.toggle_marker("~~", cx)))
+            .on_action(cx.listener(|this, _: &ToggleHighlight, _, cx| this.toggle_marker("==", cx)))
+            .on_action(cx.listener(|this, _: &ToggleInlineCode, _, cx| this.toggle_marker("`", cx)))
+            .on_action(cx.listener(|this, _: &InsertLink, _, cx| this.insert_link(cx)))
             .on_action(cx.listener(|this, _: &FindNext, window, cx| this.find(true, window, cx)))
             .on_action(cx.listener(|this, _: &FindPrevious, window, cx| this.find(false, window, cx)))
             .on_action(cx.listener(|this, _: &SelectNextOccurrence, _, cx| {
@@ -3561,7 +3620,14 @@ impl Render for NoteEditor {
             }))
             .child(EditorElement { editor: cx.entity() })
             // `.cm-panels-bottom`: the search panel over the editor's foot.
-            .children(self.search_panel.clone().map(|panel| div().absolute().left_0().right_0().bottom_0().child(panel)));
+            .children({
+                // The Vim line goes under the find bar (`vim::vim_line`).
+                let vim_line = self.vim_line(cx);
+                (self.search_panel.is_some() || vim_line.is_some()).then(|| {
+                    div().absolute().left_0().right_0().bottom_0().flex().flex_col().children(self.search_panel.clone()).children(vim_line)
+                })
+            });
+        let root = self.line_listeners(root, cx);
         let element = if source {
             root.into_any_element()
         } else {
@@ -3619,13 +3685,14 @@ pub struct Prepainted {
     lines: Vec<(usize, Point<Pixels>, Rc<LineLayout>)>,
     selection: Vec<Bounds<Pixels>>,
     carets: Vec<Bounds<Pixels>>,
+    /// Vim's block (over the grapheme) or underline, window coordinates.
+    vim_cursor: Option<(Bounds<Pixels>, editor_core::vim::CursorShape)>,
     fields: Vec<Bounds<Pixels>>,
     bracket_rects: Vec<(Bounds<Pixels>, bool)>,
     search_rects: Vec<(Bounds<Pixels>, bool)>,
     source: bool,
     text_left: Pixels,
     text_width: Pixels,
-    pointer: Option<CursorStyle>,
     hovered_guide: Option<u32>,
 }
 
@@ -3750,9 +3817,15 @@ impl Element for EditorElement {
         // One range: the platform look (no caret beside a selection). Several:
         // CodeMirror's `drawSelection`, a caret at every head.
         let multiple = selections.len() > 1;
+        // Vim's block or underline, in place of the carets (`vim::vim_cursor`).
+        let vim_cursor = editor
+            .vim_cursor()
+            .filter(|_| focused && editor.cursor_visible && editor.mode != ViewMode::Reading && editor.cell.is_none())
+            .map(|(rect, shape)| (Bounds::new(origin + rect.origin, rect.size), shape));
+        let vim_owns_cursor = editor.model.vim().is_some_and(|vim| vim.cursor_shape() != editor_core::vim::CursorShape::Bar);
         for sel in selections {
             if sel.is_empty() || multiple {
-                if focused && editor.cursor_visible && editor.mode != ViewMode::Reading
+                if focused && editor.cursor_visible && editor.mode != ViewMode::Reading && !vim_owns_cursor
                     && let Some((at, height)) = editor.caret_rect(sel.head)
                 {
                     carets.push(Bounds::new(
@@ -3826,13 +3899,14 @@ impl Element for EditorElement {
         // Search matches in view (`searchHighlighter`): `.cm-searchMatch`,
         // and `-selected` (an accent outline) where a selection is on one.
         let mut search_rects = Vec::new();
-        if editor.search_panel.is_some()
-            && editor.search_query.valid()
+        // Vim's `/` matches show the same way while no find bar is open.
+        let query = if editor.search_panel.is_some() { Some(&editor.search_query).filter(|q| q.valid()) } else { editor.vim_highlight() };
+        if let Some(query) = query
             && let Some((first_line, last_line)) = lines.first().zip(lines.last())
         {
             let (from, to) = (editor.lines[first_line.0].start as usize, editor.lines[last_line.0].end as usize);
             let selections = editor.model.selections();
-            for (start, end) in editor.search_query.highlight(editor.model.state(), from, to) {
+            for (start, end) in query.highlight(editor.model.state(), from, to) {
                 let selected = selections.iter().any(|s| s.from() as usize == start && s.to() as usize == end);
                 for (index, line_origin, layout) in &lines {
                     let line = &editor.lines[*index];
@@ -3844,6 +3918,20 @@ impl Element for EditorElement {
                     for (x, y, w, h) in layout.selection_rects(a, b, text_width) {
                         search_rects.push((Bounds::new(point(line_origin.x + x, line_origin.y + y), size(w, h)), selected));
                     }
+                }
+            }
+        }
+        // `:s///c`'s match, drawn as the current match while it asks.
+        if let Some((start, end)) = editor.vim.ui.confirm.filter(|_| editor.model.vim().is_some()) {
+            for (index, line_origin, layout) in &lines {
+                let line = &editor.lines[*index];
+                let (start, end) = (start as u32, end as u32);
+                if end < line.start || start > line.end {
+                    continue;
+                }
+                let (a, b) = (start.max(line.start) - line.start, end.min(line.end) - line.start);
+                for (x, y, w, h) in layout.selection_rects(a, b, text_width) {
+                    search_rects.push((Bounds::new(point(line_origin.x + x, line_origin.y + y), size(w, h)), true));
                 }
             }
         }
@@ -3898,21 +3986,6 @@ impl Element for EditorElement {
             }
         }
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        let pointer = window.mouse_position();
-        let pointer = editor
-            .embed_cursor(pointer)
-            .or_else(|| editor.widget_at(pointer).map(|(widget, _)| match widget {
-                Widget::Link { .. }
-                | Widget::Checkbox { .. }
-                | Widget::Bullet { .. }
-                | Widget::FoldPlaceholder { .. } => CursorStyle::PointingHand,
-                // `.live-editor .media-embed img { cursor: text }`.
-                // `.live-editor .note-math { cursor: text }`.
-                Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => CursorStyle::IBeam,
-            }))
-            .or_else(|| editor.chevron_at(pointer).map(|_| CursorStyle::PointingHand))
-            .or_else(|| editor.hovered_guide.map(|_| CursorStyle::PointingHand))
-            .or_else(|| editor.tag_at(pointer).map(|_| CursorStyle::PointingHand));
         let crumbs = if editor.focus.target().is_some() { editor.crumbs() } else { Vec::new() };
         let title = editor.title.clone().filter(|_| editor.focus.target().is_none() && header.is_none() && editor.mode != ViewMode::Source).map(|title| {
             let mut font = gpui::font(editor.theme.body_family.clone());
@@ -3990,13 +4063,13 @@ impl Element for EditorElement {
             lines,
             selection,
             carets,
+            vim_cursor,
             fields,
             bracket_rects,
             search_rects,
             source,
             text_left,
             text_width,
-            pointer,
             hovered_guide,
         }
     }
@@ -4017,9 +4090,8 @@ impl Element for EditorElement {
             ElementInputHandler::new(bounds, self.editor.clone()),
             cx,
         );
-        if let Some(style) = prepainted.pointer {
-            window.set_cursor_style(style, &prepainted.hitbox);
-        }
+        let cursor_editor = self.editor.downgrade();
+        window.set_cursor_style_with(&prepainted.hitbox, move |pointer, cx| cursor_editor.upgrade().and_then(|editor| editor.read(cx).cursor_at(pointer)));
         let theme = self.editor.read(cx).theme.clone();
         // A compact editor sits on its host's background.
         if self.editor.read(cx).compact.is_none() {
@@ -4111,6 +4183,11 @@ impl Element for EditorElement {
             for &caret in &prepainted.carets {
                 window.paint_quad(fill(caret, caret_color));
             }
+            // A block lets the grapheme under it show through.
+            if let Some((rect, shape)) = prepainted.vim_cursor {
+                let alpha = if shape == editor_core::vim::CursorShape::Block { 0.45 } else { 1. };
+                window.paint_quad(fill(rect, caret_color.opacity(alpha)));
+            }
             if let Some(thumb) = prepainted.thumb {
                 window.paint_quad(quad(
                     thumb,
@@ -4195,6 +4272,18 @@ impl Element for EditorElement {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let delta = event.delta.pixel_delta(px(20.));
                     editor.update(cx, |editor, cx| {
+                        // Over a table wider than the note, sideways motion
+                        // (or Shift with the wheel) scrolls the table.
+                        if let Some(table) = editor.table_scroll_at(event.position) {
+                            let sideways = if event.modifiers.shift && delta.x == px(0.) { delta.y } else { delta.x };
+                            if sideways != px(0.) && table.scroll_by(-sideways) {
+                                cx.notify();
+                            }
+                            if sideways != px(0.) && (event.modifiers.shift || delta.x.abs() > delta.y.abs()) {
+                                cx.stop_propagation();
+                                return;
+                            }
+                        }
                         editor.scroll_by(-delta.y);
                         editor.hovered_guide = None;
                         cx.notify();

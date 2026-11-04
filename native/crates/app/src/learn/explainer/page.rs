@@ -93,6 +93,8 @@ pub struct ExplainerPage {
     pub reader: super::reading::Reader,
     /// The page's top-level blocks as laid out (the reading settings' anchor).
     pub probes: Rc<RefCell<super::reading::Probes>>,
+    /// The page's Mermaid diagrams, drawn (`diagram`).
+    pub diagrams: RefCell<crate::editor::diagram::DiagramCache>,
 }
 
 impl ExplainerPage {
@@ -181,9 +183,10 @@ impl LearnPane {
             settings: Cell::new(self.reading_settings),
             reader: carried.map(|c| c.reader).unwrap_or_default(),
             probes: Rc::default(),
+            diagrams: RefCell::default(),
         });
         let reopened = self.explainer.as_ref().is_some_and(|e| e.loaded.is_some());
-        super::select::init(cx);
+        let agent_view = self.agent_view;
         self.page = Page::Explainer(page.to_owned());
         self.reading_settings_open = false;
         // A floating outline (a narrow pane) would cover the new page.
@@ -212,7 +215,8 @@ impl LearnPane {
                 match read {
                     Ok((doc, components, mut problems)) => {
                         // Kept ticks and stopwatches.
-                        let kept = vault_of.as_deref().map(|v| store::load(v, &page)).unwrap_or_default();
+                        // An agent's view starts as a first reading: no kept ticks, watches or place.
+                        let kept = vault_of.as_deref().filter(|_| !agent_view).map(|v| store::load(v, &page)).unwrap_or_default();
                         let mut stopwatch_keys = Vec::new();
                         {
                             let mut ticks = state.ticks.borrow_mut();

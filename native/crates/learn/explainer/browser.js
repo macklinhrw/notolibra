@@ -278,6 +278,19 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     set(key, value) { try { localStorage.setItem('explainer:' + PAGE + ':' + key, JSON.stringify(value)); } catch (e) { /* private browsing */ } },
   };
 
+  // ---------- diagrams (Mermaid, loaded from its CDN in the browser) ----------
+  const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  function loadMermaid(diagrams) {
+    for (const pre of diagrams) pre.style.cssText = 'background:none;border:0;text-align:center;font-family:var(--sans)';
+    import(MERMAID).then(({ default: mermaid }) => {
+      const v = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: {
+        darkMode: true, background: v('bg'), primaryColor: v('raised'), primaryTextColor: v('ink'), primaryBorderColor: v('edge'),
+        lineColor: v('muted'), textColor: v('ink'), fontFamily: v('sans') } });
+      return mermaid.run({ nodes: diagrams });
+    }).catch(e => problem('<pre class="mermaid">', 'could not be drawn: ' + (e && e.message || e)));
+  }
+
   // ---------- math (KaTeX, loaded from its CDN in the browser) ----------
   let mathReady = false;
   const MATH = { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], throwOnError: false, ignoredTags: ['script', 'pre', 'code', 'svg', 'button'] };
@@ -333,7 +346,7 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     p: ['kicker', 'byline', 'note', 'legend'], ul: ['checklist'], ol: [], li: [],
     aside: ['definition', 'remark', 'checkpoint'], div: ['columns', 'card'],
     figure: ['small'], figcaption: [], script: [],
-    pre: ['output'], table: ['numbers'], thead: [], tbody: [], tr: ['current'], th: COLOUR_CLASSES, td: COLOUR_CLASSES,
+    pre: ['output', 'mermaid'], table: ['numbers'], thead: [], tbody: [], tr: ['current'], th: COLOUR_CLASSES, td: COLOUR_CLASSES,
     details: [], summary: [], img: [], hr: [],
     'quiz-link': [], 'stop-watch': [], 'term-link': [],
     a: [], b: COLOUR_CLASSES, strong: COLOUR_CLASSES, i: COLOUR_CLASSES, em: COLOUR_CLASSES,
@@ -797,7 +810,10 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
       const wrap = document.createElement('div'); wrap.className = 'table';
       table.replaceWith(wrap); wrap.appendChild(table);
     }
-    for (const pre of main.querySelectorAll('pre')) {
+    // Mermaid diagrams (`pre.mermaid`, as Mermaid's own pages embed them), drawn when Mermaid arrives.
+    const diagrams = [...main.querySelectorAll('pre.mermaid')];
+    if (diagrams.length) loadMermaid(diagrams);
+    for (const pre of main.querySelectorAll('pre:not(.mermaid)')) {
       const wrap = document.createElement('div'); wrap.className = 'pre';
       pre.replaceWith(wrap); wrap.appendChild(pre);
       if (pre.classList.contains('output')) continue;

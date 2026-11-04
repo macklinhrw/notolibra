@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use learn::atom::{self, Atom, Kind};
 use learn::lesson;
-use learn::library::{Item, Library, Queued};
+use learn::library::Library;
 use learn::schedule::{Rating, Scheduler, short_interval};
 use learn::{log, props};
 use note_model::frontmatter::PropertyValue;
@@ -25,6 +25,12 @@ pub enum LearnEvent {
     /// relative path or a wiki link's target) resolved from `from`, the
     /// explainer's vault path, as a note's link is.
     OpenLink { from: String, target: String },
+    /// A Learn page in a new Learn tab (`beside`: a new pane beside this
+    /// one): a skill's page, else as `open_learn_note` shows the note.
+    OpenPage { path: String, beside: bool },
+    /// A row of a link's right-click menu in Learn's text (Open in new tab,
+    /// Reveal, Copy link…), the link resolved from `from` as a click's is.
+    LinkAction { from: String, target: String, action: crate::file_actions::LinkAction },
     /// What the tutor popup's chat pane asks of the workspace (links, notes, reveals).
     Chat(crate::chat::ChatEvent),
     /// Open as a pane: the lesson's chat (`chat`, else the one used last)
@@ -42,14 +48,16 @@ pub enum Page {
     NewLesson,
     /// A lesson's map: its graph across the whole pane, by its note's path.
     Lesson(String),
-    /// A lesson's dashboard (`dashboard`): its progress, explainers and memories.
-    Dashboard(String),
+    /// A lesson's course page (`course_page`): its units, assignments,
+    /// grades, skills and the tutor's changes, by its note's path.
+    Course(String),
     /// An explainer drawn in Learn, by its HTML's vault path (`explainer`).
     Explainer(String),
+    /// A skill's study step, by its atom's note (`study_view`): full-pane.
+    Study(String),
+    /// A skill's page: its estimate, range and evidence (`skill_view`): full-pane.
+    Skill(String),
 }
-
-/// How much time a day the learner has, as the new lesson form offers it.
-pub const MINUTES: [(Option<u32>, &str); 5] = [(Some(10), "10 min"), (Some(20), "20 min"), (Some(30), "30 min"), (Some(60), "1 hour"), (None, "Unsure")];
 
 /// Panes this wide or wider dock the lesson list, as the chat's list docks.
 pub const DOCK_WIDTH: f32 = 760.;
@@ -57,7 +65,12 @@ pub const DOCK_WIDTH: f32 = 760.;
 /// A new lesson's form; nothing is on disk until it is started.
 pub struct Draft {
     pub goal: Entity<ui::TextareaState>,
-    pub minutes: usize,
+    /// The time a day, typed in `day_unit`; empty: not known.
+    pub daily: Entity<ui::TextInput>,
+    pub day_unit: lesson::DayUnit,
+    /// How long the lesson lasts, typed in `length_unit`; empty: no end.
+    pub length: Entity<ui::TextInput>,
+    pub length_unit: lesson::LengthUnit,
     pub error: Option<String>,
     /// Start lesson was pressed and the title is being generated.
     pub naming: bool,
@@ -74,16 +87,27 @@ pub use super::test_run::TestRun;
 enum Source {
     /// A flashcard.
     Recall,
-    /// "I already know this": the learner vouches for it, so a skill counts
-    /// as having enough evidence.
+    /// "I already know this": an Easy review, and a skill is `skipped`
+    /// (the suggestions move past it; no evidence is added).
     Known,
 }
 
-/// A review: memory atoms in the order the queue gave them.
+/// A review: one memory at a time, each picked when it's reached
+/// (`Library::next_memory`), so memories that come due meanwhile join it.
 pub struct Session {
-    /// (lesson note, atom note, first time).
-    pub items: Vec<(String, String, bool)>,
-    pub index: usize,
+    /// The memory shown: (lesson note, atom note); none when done.
+    pub shown: Option<(String, String)>,
+    /// Memories left, the one shown included.
+    pub left: usize,
+    /// The lesson reviewed (its note), or every lesson.
+    pub only: Option<String>,
+    /// Recalling one memory (Recall now): the review ends after it.
+    pub one: bool,
+    /// With none shown: when the next memory comes due. The review shows
+    /// it then, if it's still open.
+    pub waiting: Option<chrono::DateTime<chrono::Utc>>,
+    /// Ticks each second: the wait's countdown, and the memory when due.
+    _clock: Option<Task<()>>,
     /// The answer (a memory) is showing.
     pub revealed: bool,
     pub reviewed: usize,
@@ -93,25 +117,52 @@ pub struct Session {
 
 pub struct LearnPane {
     pub(super) vault: Option<PathBuf>,
+    /// The window's workspace, handed to the tutor's chat pane so its
+    /// composer behaves as the Chat applet's (`ChatPane::new_in`); None in
+    /// an agent's own window.
+    workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>,
     /// Each note's text as [`Self::read_note`] last read it, until it's
     /// saved: what changed since then merges with Learn's write
     /// (`crate::text_files`).
     bases: std::cell::RefCell<std::collections::HashMap<String, String>>,
+    /// The last save written off the UI thread: the next waits for it, so
+    /// saves land in the order they were made ([`Self::save`]).
+    saving: std::cell::RefCell<Option<futures::future::Shared<Task<Result<(), String>>>>>,
     pub focus_handle: FocusHandle,
     pub(super) library: Library,
     pub(super) loaded: bool,
     pub(super) scheduler: Rc<Scheduler>,
     pub(super) page: Page,
+    /// The pages shown before and after this one (`history`).
+    pub(super) nav: super::history::LearnHistory,
     /// The atom shown beside a lesson's graph, by path.
     pub(super) selected: Option<String>,
     pub(super) draft: Option<Draft>,
     pub(super) session: Option<Session>,
     pub(super) test_run: Option<TestRun>,
+    /// An assignment open on its page (`assignment_view`).
+    pub(super) assignment_run: Option<super::assignment_view::AssignmentRun>,
+    /// The study step shown (`study_view`), on `Page::Study`.
+    pub(super) study: Option<super::study_view::StudyRun>,
+    /// Where a skill's page goes back to.
+    pub(super) skill_from: Option<Page>,
+    /// Each lesson's tutor decisions (`Decisions.md`), by the lesson's note, read with each scan.
+    pub(super) decisions: std::collections::HashMap<String, Vec<learn::decision::Decision>>,
+    /// Each started assignment's workspace's last change, by the
+    /// assignment's note, read with each scan (an idle one tells the tutor).
+    pub(super) workspace_changed: std::collections::HashMap<String, chrono::DateTime<chrono::Utc>>,
+    /// Tutor events told this session (an idle assignment, a return), so
+    /// none is told twice before its note records it.
+    pub(super) told: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The decision whose Undo is being confirmed (the Decisions tab).
+    pub(super) undo_confirm: Option<String>,
     /// The lesson shown's graph (`graph_view`), kept across renders for its physics.
     pub(super) graph: Entity<super::graph_view::LessonGraph>,
     /// Questions and explanations as Markdown (`chat::markdown`), by key.
     pub(super) docs: std::cell::RefCell<std::collections::HashMap<String, Rc<std::cell::RefCell<crate::chat::markdown::MessageDoc>>>>,
     pub(super) theme: std::cell::RefCell<Option<Rc<crate::editor::theme::Theme>>>,
+    /// The text selected in those docs (`text_select`).
+    pub(super) selecting: super::text_select::Selecting,
     /// A message under the page's header: (text, an error).
     pub(super) notice: Option<(String, bool)>,
     /// Scans finished (verification runs wait on it).
@@ -120,9 +171,18 @@ pub struct LearnPane {
     pub(super) width: Rc<std::cell::Cell<f32>>,
     /// Narrow: the lesson list's drawer is open.
     pub(super) list_open: bool,
-    /// A lesson's Progress panel is open, and its tab (`lesson_view::TABS`).
+    /// A lesson's unit popup is open (the bar's Unit N).
     pub(super) progress_open: bool,
-    pub(super) progress_tab: usize,
+    /// The course page's tab (`course_page::TABS`).
+    pub(super) course_tab: usize,
+    /// The Practice tab's scope (`practice_view::SCOPES`), unit (from 0;
+    /// `None`: every unit) and order (`practice_view::ORDERS`).
+    pub(super) practice_scope: usize,
+    pub(super) practice_unit: Option<usize>,
+    pub(super) practice_order: usize,
+    /// Units opened or closed by hand on the Units tab, by lesson and unit
+    /// (the current one starts open, the rest closed).
+    pub(super) unit_toggles: std::collections::HashSet<(String, usize)>,
     /// Where the selected node's card was last placed (its top left, the
     /// top estimated when the card hangs from its bottom edge).
     pub(super) card_at: std::cell::Cell<Option<(f32, f32)>>,
@@ -151,9 +211,14 @@ pub struct LearnPane {
     /// the lessons' explainers, by vault path (read with each scan).
     pub(super) reading_records: std::collections::HashMap<String, learn::explainer::reading::Progress>,
     pub(super) reading_estimates: std::collections::HashMap<String, f32>,
-    /// The dashboard's page of explainers (five a page).
-    pub(super) explainer_list_page: Option<(String, usize)>,
     tutor_events: Option<Subscription>,
+    /// An agent's view of an explainer (`agent_view`): drawn as the learner
+    /// sees it, but nothing the learner keeps is read back or saved (where
+    /// they left the page, its ticks, the last lesson).
+    pub(crate) agent_view: bool,
+    /// A visual drawn inside a chat's reply (`explainer::inline`): only
+    /// the page, at its own height, with the height it was last drawn at.
+    pub(crate) inline: Option<Rc<std::cell::Cell<f32>>>,
     scanning: bool,
     rescan: bool,
     _subscriptions: Vec<Subscription>,
@@ -176,7 +241,7 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl LearnPane {
-    pub fn new(state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> LearnPane {
+    pub fn new(workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> LearnPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {
@@ -199,39 +264,64 @@ impl LearnPane {
                 }
             }
         }));
-        // A lesson named by the pane's descriptor, else the lesson used last: its dashboard.
+        // A lesson named by the pane's descriptor, else the lesson used last: its course page.
         let last = vault.as_deref().and_then(super::explainer::reading::load_last_lesson);
         let page = match state.get("lesson").and_then(Value::as_str).map(str::to_owned).or(last) {
-            Some(path) => Page::Dashboard(path),
+            Some(path) => Page::Course(path),
             None => Page::Today,
         };
         let reading_settings = vault.as_deref().map(super::explainer::reading::load_settings).unwrap_or_default();
-        let mut pane = LearnPane {
+        let mut pane = LearnPane::bare(vault, page, reading_settings, graph, subscriptions, cx);
+        pane.workspace = workspace;
+        pane.scan(cx);
+        super::agents::register_learn_pane(cx.entity().downgrade());
+        pane
+    }
+
+    /// A pane with nothing read yet: no scan, not one of the panes the
+    /// tutor's context reads (`new` and `inline_visual` build on it).
+    pub(in crate::learn) fn bare(vault: Option<PathBuf>, page: Page, reading_settings: super::explainer::reading::ReadingSettings, graph: Entity<super::graph_view::LessonGraph>, subscriptions: Vec<Subscription>, cx: &mut Context<Self>) -> LearnPane {
+        LearnPane {
             vault,
             focus_handle: cx.focus_handle(),
             library: Library::default(),
             loaded: false,
             scheduler: Rc::new(Scheduler::default()),
             page,
+            nav: Default::default(),
             selected: None,
             draft: None,
             session: None,
             test_run: None,
+            assignment_run: None,
+            study: None,
+            skill_from: None,
+            decisions: Default::default(),
+            workspace_changed: Default::default(),
+            told: Default::default(),
+            undo_confirm: None,
             graph,
             docs: Default::default(),
             theme: Default::default(),
+            selecting: Default::default(),
             notice: None,
             bases: Default::default(),
+            saving: Default::default(),
             scans: 0,
             width: Rc::new(std::cell::Cell::new(1000.)),
             list_open: false,
             progress_open: false,
-            progress_tab: 0,
+            course_tab: 0,
+            practice_scope: super::practice_view::MISSED,
+            practice_unit: None,
+            practice_order: super::practice_view::BY_DUE,
+            unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),
             tutor_open: false,
             tutor_large: false,
             tutor_view: None,
+            workspace: None,
             popup_chat: None,
             explainer: None,
             explainer_details: Default::default(),
@@ -240,15 +330,13 @@ impl LearnPane {
             reading_settings_open: false,
             reading_records: Default::default(),
             reading_estimates: Default::default(),
-            explainer_list_page: None,
             tutor_events: None,
+            agent_view: false,
+            inline: None,
             scanning: false,
             rescan: false,
             _subscriptions: subscriptions,
-        };
-        pane.scan(cx);
-        super::agents::register_learn_pane(cx.entity().downgrade());
-        pane
+        }
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -279,10 +367,12 @@ impl LearnPane {
                     ::log::warn!("couldn't put the explainer runtime in {folder}: {error}");
                 }
             }
-            (library, records, estimates)
+            let decisions = super::course::read_decisions(&vault, &library);
+            let changed = super::course::workspace_changes(&vault, &library);
+            (library, records, estimates, decisions, changed)
         });
         cx.spawn(async move |this, cx| {
-            let (library, records, estimates) = task.await;
+            let (library, records, estimates, decisions, changed) = task.await;
             let _ = this.update(cx, |this, cx| {
                 // The tools find a call's lesson from its tutor chat.
                 if let Some(vault) = &this.vault {
@@ -293,23 +383,34 @@ impl LearnPane {
                     }
                 }
                 this.library = library;
+                this.decisions = decisions;
+                this.workspace_changed = changed;
                 this.reading_records = records;
                 this.reading_estimates = estimates;
                 // The open explainer's progress is newer than what's on disk.
                 if let Some(state) = this.explainer.as_ref().filter(|s| s.loaded.is_some()) {
                     this.reading_records.insert(state.path.clone(), state.reader.progress.borrow().clone());
                 }
+                let records = &this.reading_records;
+                this.library.set_reading(|page| records.get(page).is_some_and(super::explainer::reading::started));
                 this.test_scanned();
                 this.loaded = true;
                 this.scanning = false;
                 this.scans += 1;
+                this.course_scanned(cx);
                 // A lesson or atom that went away is no longer shown.
-                if let Page::Lesson(path) | Page::Dashboard(path) = &this.page
+                if let Page::Lesson(path) | Page::Course(path) = &this.page
                     && this.library.lesson_at(path).is_none()
                 {
                     this.page = Page::Today;
                 }
-                if this.selected.as_ref().is_some_and(|s| this.find_atom(s).is_none() && this.find_test(s).is_none()) {
+                if let Page::Study(path) | Page::Skill(path) = &this.page
+                    && this.find_atom(path).is_none()
+                {
+                    this.study = None;
+                    this.page = Page::Today;
+                }
+                if this.selected.as_ref().is_some_and(|s| this.find_atom(s).is_none() && this.find_test(s).is_none() && this.find_assignment(s).is_none()) {
                     this.selected = None;
                 }
                 if std::mem::take(&mut this.rescan) {
@@ -333,15 +434,15 @@ impl LearnPane {
 
     pub(super) fn lesson_index(&self) -> Option<usize> {
         match &self.page {
-            Page::Lesson(path) | Page::Dashboard(path) => self.library.lesson_at(path),
+            Page::Lesson(path) | Page::Course(path) => self.library.lesson_at(path),
             _ => None,
         }
     }
 
-    /// The lesson the page is about: its map or its dashboard.
+    /// The lesson the page is about: its map or its course page.
     pub(super) fn page_lesson(&self) -> Option<&String> {
         match &self.page {
-            Page::Lesson(path) | Page::Dashboard(path) => Some(path),
+            Page::Lesson(path) | Page::Course(path) => Some(path),
             _ => None,
         }
     }
@@ -353,17 +454,15 @@ impl LearnPane {
         cx.notify();
     }
 
-    /// A lesson's dashboard, with the lesson list beside it.
-    pub fn show_dashboard(&mut self, path: &str, cx: &mut Context<Self>) {
+    /// A lesson's course page, with the lesson list beside it.
+    pub fn show_course(&mut self, path: &str, cx: &mut Context<Self>) {
         self.list_open = false;
-        if self.page_lesson().is_none_or(|p| p != path) {
-            self.explainer_list_page = None;
-        }
-        self.page = Page::Dashboard(path.to_owned());
+        self.page = Page::Course(path.to_owned());
         self.notice = None;
         self.progress_open = false;
         self.tutor_open = false;
-        if let Some(vault) = &self.vault {
+        self.lesson_opened(path, cx);
+        if let Some(vault) = self.vault.as_ref().filter(|_| !self.agent_view) {
             super::explainer::reading::save_last_lesson(vault, path);
         }
         cx.notify();
@@ -372,11 +471,12 @@ impl LearnPane {
     /// A lesson's map: its graph across the whole pane.
     pub fn show_lesson(&mut self, path: &str, cx: &mut Context<Self>) {
         self.list_open = false;
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_ref().filter(|_| !self.agent_view) {
             super::explainer::reading::save_last_lesson(vault, path);
         }
         self.page = Page::Lesson(path.to_owned());
         self.notice = None;
+        self.lesson_opened(path, cx);
         if self.selected.as_ref().is_some_and(|s| !s.starts_with(&format!("{}/", path.rsplit_once('/').map_or("", |(f, _)| f)))) {
             self.selected = None;
         }
@@ -401,13 +501,13 @@ impl LearnPane {
         cx.notify();
     }
 
-    /// The map's back button: the lesson's dashboard.
+    /// The map's back button: the lesson's course page.
     pub fn back(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
         self.progress_open = false;
         self.tutor_open = false;
         match self.page.clone() {
-            Page::Lesson(path) => self.show_dashboard(&path, cx),
+            Page::Lesson(path) => self.show_course(&path, cx),
             _ => self.show_today(cx),
         }
     }
@@ -476,7 +576,7 @@ impl LearnPane {
             self.notice = Some(("Learn's chat store couldn't be opened.".into(), true));
             return;
         }
-        let view = cx.new(|cx| crate::chat::ChatPane::new_in(vault.clone(), crate::chat::Space::Learn, true, &state, window, cx).expect("the Learn store opened above"));
+        let view = cx.new(|cx| crate::chat::ChatPane::new_in(vault.clone(), crate::chat::Space::Learn, true, self.workspace.clone(), &state, window, cx).expect("the Learn store opened above"));
         let chats = self.lesson_chats();
         let me = cx.entity().downgrade();
         view.update(cx, |pane, cx| {
@@ -599,18 +699,22 @@ impl LearnPane {
     /// explainer, a test or a review was opened from.
     pub fn current_lesson(&self) -> Option<String> {
         let of_page = |page: &Page| match page {
-            Page::Lesson(path) | Page::Dashboard(path) => Some(path.clone()),
+            Page::Lesson(path) | Page::Course(path) => Some(path.clone()),
             _ => None,
         };
         if let Some(run) = &self.test_run {
             return self.find_test(&run.test).map(|(li, _)| self.library.lessons[li].lesson.path.clone()).or_else(|| of_page(&run.from));
         }
+        if let Some(run) = &self.assignment_run {
+            return self.find_assignment(&run.path).map(|(li, _)| self.library.lessons[li].lesson.path.clone()).or_else(|| of_page(&run.from));
+        }
         if let Some(session) = &self.session {
-            return session.items.get(session.index).map(|(lesson, _, _)| lesson.clone()).or_else(|| of_page(&session.from));
+            return session.shown.as_ref().map(|(lesson, _)| lesson.clone()).or_else(|| of_page(&session.from));
         }
         match &self.page {
-            Page::Lesson(path) | Page::Dashboard(path) => Some(path.clone()),
+            Page::Lesson(path) | Page::Course(path) => Some(path.clone()),
             Page::Explainer(path) => self.lesson_holding(path).or_else(|| self.explainer.as_ref().and_then(|e| of_page(&e.from))),
+            Page::Study(path) | Page::Skill(path) => self.lesson_holding(path),
             _ => None,
         }
     }
@@ -633,6 +737,12 @@ impl LearnPane {
             let state = if run.results { "its results".to_owned() } else if run.grades.is_some() { "it, finished".to_owned() } else { format!("question {} of {}", run.index + 1, test.questions.len()) };
             return Some(format!("taking the {} {} ({state}); never give away its answers while it is being taken", test.kind.label().to_lowercase(), link(&test.path, &test.title)));
         }
+        if let Some((li, _, a)) = self.assignment_now() {
+            let run = self.assignment_run.as_ref()?;
+            let part = a.part(run.part).map(|p| format!("part {} ({})", p.number, p.title)).unwrap_or_default();
+            let _ = li;
+            return Some(format!("the assignment {} ({}; {part}){}", link(&a.path, &a.heading), a.status.label().to_lowercase(), if a.help == learn::assignment::HelpMode::HintsOnly { "; hints only: never a worked solution" } else { "" }));
+        }
         if let (Some(session), Some((li, ai))) = (&self.session, self.current()) {
             let atom = &self.library.lessons[li].atoms[ai];
             return Some(format!("reviewing memories: {} ({})", link(&atom.path, &atom.title), if session.revealed { "its answer shown" } else { "recalling it, the answer not shown yet" }));
@@ -648,13 +758,23 @@ impl LearnPane {
                 let data = &self.library.lessons[li];
                 match self.selected.as_ref() {
                     Some(path) => {
-                        let title = data.atoms.iter().find(|a| &a.path == path).map(|a| a.title.clone()).or_else(|| data.tests.iter().find(|t| &t.path == path).map(|t| t.title.clone()))?;
+                        let title = data.atoms.iter().find(|a| &a.path == path).map(|a| a.title.clone()).or_else(|| data.tests.iter().find(|t| &t.path == path).map(|t| t.title.clone())).or_else(|| data.assignments.iter().find(|a| &a.path == path).map(|a| a.heading.clone()))?;
                         Some(format!("the lesson's graph, with {} selected", link(path, &title)))
                     }
                     None => Some("the lesson's graph".to_owned()),
                 }
             }
-            Page::Dashboard(_) => Some("the lesson's dashboard (its progress, explainers and memories)".to_owned()),
+            Page::Course(_) => Some(format!("the lesson's course page, {} tab (its units, assignments, grades, skills and your changes)", super::course_page::TABS[self.course_tab.min(super::course_page::TABS.len() - 1)].to_lowercase())),
+            Page::Study(path) => {
+                let (li, ai) = self.find_atom(path)?;
+                let atom = &self.library.lessons[li].atoms[ai];
+                let item = self.study.as_ref().and_then(|s| atom.content.get(s.item)).map(|c| format!(", at {}", c.label())).unwrap_or_default();
+                Some(format!("the study step of {}{item}", link(path, &atom.title)))
+            }
+            Page::Skill(path) => {
+                let (li, ai) = self.find_atom(path)?;
+                Some(format!("the skill {}'s page (its estimate and evidence)", link(path, &self.library.lessons[li].atoms[ai].title)))
+            }
             _ => None,
         }
     }
@@ -665,8 +785,8 @@ impl LearnPane {
         super::agents::lesson_context(&self.library, &lesson, &self.scheduler, self.learn_focus().as_deref())
     }
 
-    /// Add to Tutor: `records` go to the lesson's chat used last, in a
-    /// Tutor pane beside Learn.
+    /// Add to Tutor: `records` go to a Tutor pane beside Learn: the chat it
+    /// shows if it's on screen, else a new chat with the lesson's tutor.
     pub fn add_to_tutor(&mut self, lesson: Option<String>, records: Vec<chat_model::ContextRecord>, cx: &mut Context<Self>) {
         let Some(lesson) = lesson.or_else(|| self.current_lesson()) else {
             self.notice = Some(("This isn't part of a lesson, so it has no tutor.".into(), true));
@@ -724,20 +844,15 @@ impl LearnPane {
         self.card_at.get()
     }
 
-    /// Verification runs: whether the lesson list shows, and the Progress
-    /// panel (open, its tab).
+    /// Verification runs: whether the lesson list shows, whether the unit
+    /// popup is open, and the course page's tab.
     pub fn chrome_for_test(&self) -> (bool, bool, usize) {
-        (self.list_shown(), self.progress_open, self.progress_tab)
+        (self.list_shown(), self.progress_open, self.course_tab)
     }
 
     /// Whether the lesson list shows: never while a lesson is open.
     pub(super) fn list_shown(&self) -> bool {
-        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_)) && (self.width.get() >= DOCK_WIDTH || self.list_open)
-    }
-
-    pub fn set_progress_tab_for_test(&mut self, tab: usize, cx: &mut Context<Self>) {
-        self.progress_tab = tab;
-        cx.notify();
+        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Study(_) | Page::Skill(_)) && self.assignment_run.is_none() && (self.width.get() >= DOCK_WIDTH || self.list_open)
     }
 
     pub fn open_note(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -748,7 +863,14 @@ impl LearnPane {
     pub fn start_new_lesson(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.draft.is_none() {
             let goal = cx.new(|cx| ui::TextareaState::new(window, cx).auto_grow(4, 12).placeholder("What do you want to learn, and why? Say what you already know, too."));
-            self.draft = Some(Draft { goal, minutes: 2, error: None, naming: false });
+            // Typing in either number redraws the form, for its summary.
+            let pane = cx.entity().downgrade();
+            let redraw = move |_: String, _: &mut Window, cx: &mut App| {
+                let _ = pane.update(cx, |_, cx| cx.notify());
+            };
+            let daily = cx.new(|cx| ui::TextInput::new("Not sure", "30", window, cx, redraw.clone()));
+            let length = cx.new(|cx| ui::TextInput::new("No end", "", window, cx, redraw));
+            self.draft = Some(Draft { goal, daily, day_unit: lesson::DayUnit::Minutes, length, length_unit: lesson::LengthUnit::Weeks, error: None, naming: false });
         }
         self.page = Page::NewLesson;
         self.list_open = false;
@@ -761,11 +883,27 @@ impl LearnPane {
         cx.notify();
     }
 
-    pub fn set_minutes(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub fn set_day_unit(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(draft) = &mut self.draft {
-            draft.minutes = index.min(MINUTES.len() - 1);
+            draft.day_unit = lesson::DayUnit::ALL[index.min(lesson::DayUnit::ALL.len() - 1)];
             cx.notify();
         }
+    }
+
+    pub fn set_length_unit(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(draft) = &mut self.draft {
+            draft.length_unit = lesson::LengthUnit::ALL[index.min(lesson::LengthUnit::ALL.len() - 1)];
+            cx.notify();
+        }
+    }
+
+    /// The draft's pace as typed: the time a day and the end, each read or
+    /// its error.
+    pub fn draft_pace(&self, cx: &App) -> Option<(Result<Option<u32>, String>, Result<Option<chrono::NaiveDate>, String>)> {
+        let draft = self.draft.as_ref()?;
+        let minutes = lesson::minutes_from(&draft.daily.read(cx).text(cx), draft.day_unit);
+        let finish = lesson::finish_from(&draft.length.read(cx).text(cx), draft.length_unit, today());
+        Some((minutes, finish))
     }
 
     /// Start lesson: the lesson's folder and note are made now.
@@ -785,10 +923,15 @@ impl LearnPane {
             cx.notify();
             return;
         }
-        let minutes = MINUTES[draft.minutes].0;
+        let pace = match self.draft_pace(cx) {
+            Some((Ok(minutes), Ok(finish_by))) => lesson::Pace { minutes, finish_by },
+            // The fields show what's wrong.
+            _ => return,
+        };
+        let Some(draft) = &mut self.draft else { return };
         let settings = chat_store::notes::NoteSettings::read(&vault);
         if !settings.titles() {
-            self.make_lesson(lesson::title_from_goal(&goal), goal, minutes, cx);
+            self.make_lesson(lesson::title_from_goal(&goal), goal, pace, cx);
             return;
         }
         draft.naming = true;
@@ -815,14 +958,14 @@ impl LearnPane {
                 if let Some(title) = &title {
                     ::log::info!("learn: the new lesson is titled {title:?}");
                 }
-                this.make_lesson(title.unwrap_or_else(|| lesson::title_from_goal(&goal)), goal, minutes, cx);
+                this.make_lesson(title.unwrap_or_else(|| lesson::title_from_goal(&goal)), goal, pace, cx);
             });
         })
         .detach();
     }
 
     /// Makes the lesson titled `base` (a number added when its folder is taken), and starts its tutor.
-    fn make_lesson(&mut self, base: String, goal: String, minutes: Option<u32>, cx: &mut Context<Self>) {
+    fn make_lesson(&mut self, base: String, goal: String, pace: lesson::Pace, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.clone() else { return };
         if let Some(draft) = &mut self.draft {
             draft.naming = false;
@@ -837,7 +980,7 @@ impl LearnPane {
         let (folder, _) = lesson::paths(&title);
         // The lesson's one model (docs/learn-pipeline.md): the new-chat model for now.
         let (provider, model) = super::agents::default_model();
-        let content = lesson::new_note(&title, &goal, minutes, model.as_deref().map(|m| (provider.as_str(), m)), today());
+        let content = lesson::new_note(&title, &goal, pace, model.as_deref().map(|m| (provider.as_str(), m)), today());
         match crate::kind_notes::create(&vault, &folder, &title, &content, chrono::Local::now().naive_local(), crate::kind_notes::Taken::Refuse) {
             Ok(created) => {
                 // Its tutor starts at once, and the popup opens on it.
@@ -876,8 +1019,10 @@ impl LearnPane {
 
     /// Starts a review of today's queue, of one lesson or all.
     pub fn start_review(&mut self, lesson: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let queue = self.library.queue(&self.scheduler, now(), lesson).into_iter().filter(|q| matches!(q.item, Item::Memory(_))).collect();
-        self.start_session(queue, window, cx);
+        let only = lesson.map(|li| self.library.lessons[li].lesson.path.clone());
+        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, reviewed: 0, from: self.page.clone() };
+        self.pick_next(&mut session);
+        self.start_session(session, window, cx);
     }
 
     /// Recalls one memory atom now, due or not. (Skills are measured by tests only.)
@@ -887,25 +1032,67 @@ impl LearnPane {
         if a.kind != Kind::Memory {
             return;
         }
-        let new = a.memory.is_new();
-        self.start_session(vec![Queued { lesson, item: Item::Memory(atom), new }], window, cx);
+        let shown = Some((self.library.lessons[lesson].lesson.path.clone(), a.path.clone()));
+        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, reviewed: 0, from: self.page.clone() }, window, cx);
     }
 
-    fn start_session(&mut self, queue: Vec<Queued>, window: &mut Window, cx: &mut Context<Self>) {
-        if queue.is_empty() {
+    /// Shows the memory to recall next, from what's due now; with none,
+    /// waits for the next to come due.
+    fn pick_next(&self, session: &mut Session) {
+        (session.shown, session.left, session.waiting) = (None, 0, None);
+        if session.one {
+            return;
+        }
+        let only = match &session.only {
+            Some(path) => match self.library.lesson_at(path) {
+                Some(li) => Some(li),
+                None => return,
+            },
+            None => None,
+        };
+        let at = now();
+        match self.library.next_memory(&self.scheduler, at, only) {
+            Some(n) => {
+                let data = &self.library.lessons[n.lesson];
+                session.shown = Some((data.lesson.path.clone(), data.atoms[n.atom].path.clone()));
+                session.left = n.left;
+            }
+            None => session.waiting = self.library.next_due_memory(at, only),
+        }
+    }
+
+    /// Each second of a review: the wait's countdown redrawn, and the
+    /// next memory shown once it's due.
+    fn session_clock(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                let Ok(()) = this.update(cx, |this, cx| {
+                    let Some(mut session) = this.session.take() else { return };
+                    let waiting = session.shown.is_none() && session.waiting.is_some();
+                    if session.waiting.is_some_and(|due| due <= now()) {
+                        this.pick_next(&mut session);
+                    }
+                    this.session = Some(session);
+                    if waiting {
+                        cx.notify();
+                    }
+                }) else {
+                    break;
+                };
+            }
+        })
+    }
+
+    fn start_session(&mut self, session: Session, window: &mut Window, cx: &mut Context<Self>) {
+        if session.shown.is_none() {
             self.notice = Some(("Nothing to review now.".into(), false));
             cx.notify();
             return;
         }
-        let items = queue
-            .iter()
-            .filter_map(|q| {
-                let data = &self.library.lessons[q.lesson];
-                let Item::Memory(atom) = q.item else { return None };
-                Some((data.lesson.path.clone(), data.atoms[atom].path.clone(), q.new))
-            })
-            .collect();
-        self.session = Some(Session { items, index: 0, revealed: false, reviewed: 0, from: self.page.clone() });
+        let mut session = session;
+        session._clock = Some(Self::session_clock(cx));
+        self.session = Some(session);
         self.notice = None;
         self.focus(window, cx);
         cx.notify();
@@ -921,7 +1108,7 @@ impl LearnPane {
     /// The atom under review, if any.
     pub(super) fn current(&self) -> Option<(usize, usize)> {
         let session = self.session.as_ref()?;
-        let (_, path, _) = session.items.get(session.index)?;
+        let (_, path) = session.shown.as_ref()?;
         self.find_atom(path)
     }
 
@@ -938,15 +1125,16 @@ impl LearnPane {
         if let Err(error) = self.record(li, ai, rating, Source::Recall, cx) {
             self.notice = Some((error, true));
         }
-        if let Some(session) = &mut self.session {
-            session.index += 1;
+        if let Some(mut session) = self.session.take() {
             session.reviewed += 1;
             session.revealed = false;
+            self.pick_next(&mut session);
+            self.session = Some(session);
         }
         cx.notify();
     }
 
-    /// "I already know this": an Easy first review, so a lesson can start
+    /// "I already know this", on a new or started atom: an Easy review, so a lesson can start
     /// further along (its prerequisites seeded as known).
     pub fn mark_known(&mut self, path: &str, cx: &mut Context<Self>) {
         let Some((li, ai)) = self.find_atom(path) else { return };
@@ -969,19 +1157,25 @@ impl LearnPane {
         let atom_path = atom.path.clone();
         let log_path = format!("{}/{}", data.lesson.folder, log::FILE);
         let local = chrono::Local::now().naive_local();
-        // How it went, for the mastery (`LessonData::mastery`).
+        // How it went: a memory's recall (`LessonData::mastery`). A skill
+        // marked known is `skipped`, which adds no evidence to its measure.
+        let skill_known = matches!(source, Source::Known) && atom.kind == learn::atom::Kind::Skill;
         let (line, score, evidence) = match source {
             Source::Recall => (log::line(local, &atom.title, rating, first, &next), if rating == Rating::Again { 0. } else { 1. }, atom.evidence),
-            Source::Known => (log::line(local, &atom.title, rating, first, &next), 1., atom.evidence.max(learn::library::MIN_EVIDENCE)),
+            Source::Known => (log::line(local, &atom.title, rating, first, &next), 1., atom.evidence),
         };
         let log_text = log::append(data.log.as_deref(), &data.lesson.title, &line);
         let text = std::fs::read_to_string(vault.join(&atom_path)).map_err(|e| format!("Couldn't read {atom_path}: {e}"))?;
         let text = props::set(&text, &atom::memory_properties(&memory))?;
-        let text = props::set(&text, &atom::result_properties(score, evidence))?;
+        let text = if skill_known { props::set(&text, &atom::skip_properties(at))? } else { props::set(&text, &atom::result_properties(score, evidence))? };
         let data = &mut self.library.lessons[li];
         data.atoms[ai].memory = memory;
-        data.atoms[ai].last_score = Some(score);
-        data.atoms[ai].evidence = evidence;
+        if skill_known {
+            data.atoms[ai].skipped = Some(at);
+        } else {
+            data.atoms[ai].last_score = Some(score);
+            data.atoms[ai].evidence = evidence;
+        }
         data.log = Some(log_text.clone());
         if first {
             data.done_today.0 += 1;
@@ -998,7 +1192,10 @@ impl LearnPane {
     /// (`crate::text_files::write_merged`): a note open in the app takes it
     /// into its draft, merged with edits typed meanwhile, and saves it as
     /// typing is saved; any other is written off the UI thread, merged with
-    /// a change made on disk since.
+    /// a change made on disk since. Those writes land one after another, in
+    /// the order they were made: two saves of one note racing each merged
+    /// against a stale read and spliced two versions together (November 2,
+    /// 2026, a placement's answers with its finish).
     pub(super) fn save(&self, files: Vec<(String, String)>, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.clone() else { return };
         let mut closed = Vec::new();
@@ -1013,15 +1210,24 @@ impl LearnPane {
                 closed.push((path, base, text));
             }
         }
-        let task = cx.background_executor().spawn(async move {
-            let mut written = Vec::new();
-            for (path, base, text) in closed {
-                crate::text_files::write_file_merged(&vault.join(&path), base.as_deref(), &text).map_err(|e| format!("Couldn't save {path}: {e}"))?;
-                written.push(path);
-            }
-            crate::index::of(&vault).touched(written);
-            Ok::<_, String>(())
-        });
+        use futures::FutureExt as _;
+        let previous = self.saving.borrow_mut().take();
+        let task = cx
+            .background_executor()
+            .spawn(async move {
+                if let Some(previous) = previous {
+                    let _ = previous.await;
+                }
+                let mut written = Vec::new();
+                for (path, base, text) in closed {
+                    crate::text_files::write_file_merged(&vault.join(&path), base.as_deref(), &text).map_err(|e| format!("Couldn't save {path}: {e}"))?;
+                    written.push(path);
+                }
+                crate::index::of(&vault).touched(written);
+                Ok::<_, String>(())
+            })
+            .shared();
+        *self.saving.borrow_mut() = Some(task.clone());
         cx.spawn(async move |this, cx| {
             if let Err(error) = task.await {
                 let _ = this.update(cx, |this, cx| {
@@ -1079,6 +1285,30 @@ impl LearnPane {
     /// A link to a lesson, atom or test (from a chat, a note or an explainer):
     /// the lesson's page, the atom selected on it, or the test to take (its
     /// results once taken).
+    /// A Learn note's own page, once the library is read: a skill's page
+    /// (its estimate and evidence), else as [`Self::open_learn_note`]
+    /// shows it. A new Learn tab opens a page this way.
+    pub fn open_learn_page(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.loaded {
+            let path = path.to_owned();
+            cx.spawn_in(window, async move |this, cx| {
+                for _ in 0..200 {
+                    cx.background_executor().timer(std::time::Duration::from_millis(25)).await;
+                    if this.update(cx, |this, _| this.loaded).unwrap_or(true) {
+                        break;
+                    }
+                }
+                let _ = this.update_in(cx, |this, window, cx| this.open_learn_page(&path, window, cx));
+            })
+            .detach();
+            return;
+        }
+        match self.find_atom(path) {
+            Some((li, ai)) if self.library.lessons[li].atoms[ai].kind == learn::atom::Kind::Skill => self.open_skill(path, window, cx),
+            _ => self.open_learn_note(path, window, cx),
+        }
+    }
+
     pub fn open_learn_note(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.loaded {
             let path = path.to_owned();
@@ -1098,6 +1328,10 @@ impl LearnPane {
             self.start_test(path, window, cx);
             return;
         }
+        if self.find_assignment(path).is_some() {
+            self.open_assignment(path, window, cx);
+            return;
+        }
         let lesson = if let Some((li, _)) = self.find_atom(path) {
             self.selected = Some(path.to_owned());
             // The atom's card shows beside the graph, which the popups cover.
@@ -1113,6 +1347,7 @@ impl LearnPane {
         };
         self.session = None;
         self.test_run = None;
+        self.assignment_run = None;
         self.page = Page::Lesson(lesson);
         cx.notify();
     }
@@ -1145,7 +1380,7 @@ impl LearnPane {
             return;
         };
         let data = &self.library.lessons[li];
-        if let Some(test) = data.open_test_of(ai).filter(|&t| data.is_test_ready(&self.scheduler, t, now())) {
+        if let Some(test) = data.open_test_of(ai) {
             let test = data.tests[test].path.clone();
             self.start_test(&test, window, cx);
             return;

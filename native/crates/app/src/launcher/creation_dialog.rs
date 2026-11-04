@@ -13,7 +13,7 @@
 //! cancelling leaves everything as it was.
 
 use crate::workspace::PaneWorkspace;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use note_model::creation::properties::with_note_properties;
 use note_model::creation::templater::RenderedTemplate;
@@ -25,10 +25,6 @@ use vault_ops::creation::{CreateKind, CreateRequest, planned_destination};
 use ui::StyledExt as _;
 
 actions!(creation_dialog, [CancelCreation, SubmitCreation]);
-
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", CancelCreation, Some("CreationDialog")), KeyBinding::new("enter", SubmitCreation, Some("CreationDialog"))]);
-}
 
 thread_local! {
     static CURRENT: std::cell::RefCell<Option<WeakEntity<CreationDialog>>> = const { std::cell::RefCell::new(None) };
@@ -47,7 +43,7 @@ pub struct InsertTarget {
 }
 
 /// Opens the dialog over `window`: New note options, or with `insert`,
-/// Insert template (⇧⌘T).
+/// Insert template (⌥⇧⌘T, `/template`).
 pub fn open(vault: PathBuf, workspace: WeakEntity<PaneWorkspace>, from: Option<String>, insert: Option<InsertTarget>, window: &mut Window, cx: &mut App) {
     let focus_template = insert.is_some();
     let dialog = cx.new(|cx| CreationDialog::new(vault, workspace, from, insert, window, cx));

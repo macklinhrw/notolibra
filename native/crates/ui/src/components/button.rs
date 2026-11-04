@@ -409,8 +409,10 @@ impl RenderOnce for Button {
         } else if let Some(icon) = self.icon {
             button = button.child(paint_icon(icon));
         }
+        // A button held narrower than its label (`max_w`) ends the label
+        // with an ellipsis instead of letting it run past its edge.
         if let Some(label) = self.label {
-            button = button.child(label);
+            button = button.child(div().min_w_0().truncate().child(label));
         }
         button = button.children(self.children);
         if let Some(keys) = self.shortcut {

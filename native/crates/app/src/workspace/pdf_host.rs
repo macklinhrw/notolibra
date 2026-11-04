@@ -48,7 +48,9 @@ impl PaneWorkspace {
             }
             PdfPaneEvent::Navigate(direction) => this.navigate(&pane_id, *direction, window, cx),
             // Only a web PDF's (in a browser pane) offers these.
-            PdfPaneEvent::Download | PdfPaneEvent::SaveToVault => {}
+            PdfPaneEvent::Download | PdfPaneEvent::SaveToVault | PdfPaneEvent::MarkedArea { .. } => {}
+            // The header's Vim badge (VISUAL).
+            PdfPaneEvent::VimMode => cx.notify(),
         });
         (PaneContent::Pdf(pdf), vec![subscription])
     }

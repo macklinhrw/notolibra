@@ -4,6 +4,21 @@ Status: built (October 30, 2026). Macklin asked for "a good, extensible system o
 
 Multiple choice stays as it is. A `type` the app doesn't know is still kept and shown as unsupported, so a test written for a later version opens in an earlier one.
 
+**Built November 2, 2026** ([Learn: lessons shaped like courses](learn-course-design.md#question-types-follow)):
+- **Evidence:** answers count by how much they prove: multiple choice through its guess rate, every answer through a slip rate, lucky answers not at all.
+- **The question mix:** questions from apply level up are written and code answers first, each with a rubric, and the verifier grades the reference and two planted wrong answers against it.
+- **New fields, read and written both ways (older notes still read):**
+  - On a question:
+    - `- group: <name>`: questions sharing one stimulus. They count together for at most three answers per skill, and the test page shows their shared opening once.
+    - `- uses: [[Skill]], …`: the other skills it exercises; a right answer credits them at half weight.
+  - In a response:
+    - `- dont_know: yes`: **I don't know**. It counts as answered, graded 0, with no guess rate.
+    - `- state:`, written by the tutor: sound, lucky, slip, misconception, gap or confused.
+    - `- gap: [[Skill]]`: the prerequisite a gap is attributed to.
+    - `#### Disputed`: the learner's reason for disagreeing with the tutor's grade. The tutor re-grades or leaves it.
+- **Tests:** `kind: placement` (asked adaptively; `start: top` or middle), and re-checks (`recheck: true`, `targets`).
+- **Practices** (November 2, 2026; [Practice inside study](learn-course-design.md#practice-inside-study)): `kind: practice` with `after: "<content item's key>"`, the item of the skill's study it follows; a review of a missed practice has `review_of: "[[Practice …]]"`; a missed practice keeps its review schedule in its properties (`stability`, `difficulty`, `due`, … as an atom's). In a pool, `- for: practice` sets a question aside for practices: checks never take it, practices take only those.
+
 The code: the model is `learn::question` (types, parsing, responses, grades), `learn::test_atom` (statuses, scoring), `learn::grading` (finishing and scoring a test, shared by the app and the tutor's tool) and `learn::code` (a code question's file and check). The test screen is `app/src/learn/test_run.rs` and `test_view.rs`; the tools are in `app/src/app_tools/learn.rs`. The prompts of the roles that write, check or grade questions (quiz writer, question researcher, question verifier, tutor) include the three sections below (One question, every type; The types; Responses) verbatim, so they and the app read the same format.
 
 ## One question, every type
@@ -77,11 +92,11 @@ class Neuron:
 ````
 
 - **Required:** `language`, `file`, `### Starter` and `### Answer`, each code part one fenced block.
-- **The file** (`file`, relative to the lesson's folder, inside it): the code lives in a real file. It is made from `### Starter` the first time the question opens (never overwritten after), and the embedded editor edits it directly, saving as the Code applet does. Open in Code opens the same file in the Code applet beside the test, so the learner can also work on it there and run it. The test's editor and a Code pane edit one shared document (October 30, 2026: Macklin asked for the two to stay synchronized), as every editor on a file does: an edit in either is in the other at once, with no conflict. The document runs its language server and colours once a Code pane has it open; the test's editor still shows neither (`CodeEditor::plain`, a per-view setting).
-- **The editor:** the Code applet's editor, embedded in the question, as a plain editor (`CodeEditor::plain`): monospace, line numbers, indentation, undo and its keys, but no syntax colours, no error marks, no completion, no hover. While only plain editors have the file open, its document runs no language server (`code::document::Mode::Plain`).
+- **The file** (`file`, relative to the lesson's folder, inside it): the code lives in a real file. It is made from `### Starter` the first time the question opens (never overwritten after), and the embedded editor edits it directly, saving as the Code applet does. Open in Code opens the same file in the Code applet as the tab right after the Learn tab, in the same group (no split; November 1, 2026, at Macklin's request: it opened in a split beside the test before), so the learner can also work on it there and run it. That tab has language features off (no completion, problem marks or hover, and it starts no language server; November 1, 2026: Macklin asked that "open in code should open without language server/suggestions on (but not make this default in other code windows/tabs/new ones)"). It is kept so in the tab's state (`language: false`); every other Code tab, and any new one, has them as usual. The test's editor and a Code pane edit one shared document (October 30, 2026: Macklin asked for the two to stay synchronized), as every editor on a file does: an edit in either is in the other at once, with no conflict. The document runs its language server once a Code pane with language features has it open; the test's editor still shows no language features (`CodeEditor::plain`, a per-view setting).
+- **The editor:** the Code applet's editor, embedded in the question, as a plain editor (`CodeEditor::plain`): monospace, line numbers, syntax colours (since November 1, 2026, at Macklin's request), indentation, undo and its keys, but no error marks, no completion, no hover. While only plain editors (or Open in Code's tab) have the file open, its document runs no language server (`code::document::Mode::Plain`).
 - **Submit** saves the file and snapshots its code into the response (the file may change later). A code question counts as answered once submitted; edited after, it says so and can be submitted again until the test is finished.
 - **`check`** (optional): a command run with `/bin/sh -c` from the file's folder when the answer is submitted. Its exit status (0 passes) and output (stdout, then stderr, at most 8,000 characters) are recorded in the response and given to the grader. It is stopped after 30 seconds, and never runs on its own or while the learner types.
-- **Graded** by the tutor (reading the code, the check's result and the rubric), or by the learner.
+- **Graded** by the tutor (reading the code, the check's result and the rubric), or by the learner. **In a practice** (`kind: practice`), the check grades it alone, as it is submitted: it passes, right (1); it fails, a miss (0), `graded: app`. So a practice's code question needs a `check` that tests what the prompt asks and nothing more.
 
 ## Responses
 
@@ -131,7 +146,8 @@ What the learner thought while solving it (every type).
 - **The tutor grades** them with `grade_answers` (test, then per question a grade from 0 to 1 and its feedback), scoring against the rubric and the reference answer, using the learner's thoughts and the check's output to find the misconception, never the score alone.
 - **Grading yourself:** on the results, and on a waiting question in review, Grade it myself shows the reference answer and the rubric, and the learner picks right (1), partly (0.5) or wrong (0). A grade by the learner can still be replaced by the tutor's.
 - **Once every question has a grade**, the test is scored (each question's grade weighted by its difficulty) and recorded once (`learn::grading::score` refuses a test already taken), whoever gives the last grade. A tutor's grade arriving after the learner's own grades scored the test replaces the grade and adds its feedback on the question, but the recorded score stands.
-- **Review** shows each answer, the reference answer, the grade and who gave it, the feedback, the check's output, the thoughts and the time over. The strip of question numbers marks right (green), partly right (amber), wrong (red) and waiting (outlined).
+- **Review** shows each answer, the check's output, the grade and who gave it and the time over; then, in this order, the reference answer and solution, the tutor's review (the feedback and the explanation), and last, under a divider, the learner's thoughts (Macklin, November 1, 2026: "solution, tutor review, my thinking. in that order").
+- **Selecting and copying.** A question's text and everything in its review (answers, reference, solution, feedback, explanation, thoughts), and a review card's question and answer, select as the chat's replies do: drag, double click (a word), triple click (a line), shift-click; ⌘C or the right-click menu's Copy copies the Markdown. A hovered code block shows Wrap and Copy; a table shows Copy. A multiple-choice option stays a button (`learn/text_select.rs`; Macklin, November 1, 2026). A finished selection shows **Add to Tutor** under its end (and in the right-click menu): the passage goes to the lesson's Tutor as a quote chip (the chat a Tutor pane on screen shows, else a new chat) (`learn-selection`) naming the test and where in it, such as "question 5 · solution"; the selection then clears. The strip of question numbers marks right (green), partly right (amber), wrong (red) and waiting (outlined).
 
 ## The thoughts box and the answer box
 

@@ -23,6 +23,8 @@ mod browser;
 #[cfg(target_os = "macos")]
 pub mod check;
 mod element;
+mod vim;
+pub use vim::{Word, word_motion};
 pub mod saved;
 
 use crate::code::service;
@@ -38,20 +40,6 @@ pub const CONTEXT: &str = "TerminalPane";
 
 actions!(terminal_pane, [CopySelection, PasteText, Clear, SendTab, SendBacktab]);
 
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("cmd-c", CopySelection, c),
-        KeyBinding::new("cmd-v", PasteText, c),
-        KeyBinding::new("cmd-k", Clear, c),
-        // Tab and Shift-Tab are the shell's (completion), bound here so the
-        // window's own Tab (the next control) never takes them (Macklin,
-        // October 21, 2026: "it tabs the active focused object in the app").
-        KeyBinding::new("tab", SendTab, c),
-        KeyBinding::new("shift-tab", SendBacktab, c),
-    ]);
-}
-
 /// What a terminal asks of the workspace.
 pub enum TerminalPaneEvent {
     /// A web link in the output was clicked, or a program in the shell
@@ -59,6 +47,9 @@ pub enum TerminalPaneEvent {
     OpenUrl(String),
     /// "New terminal" in the context menu: another tab beside this one.
     NewTerminal,
+    /// Vim mode: insert, terminal-normal or visual changed, for the pane
+    /// header's badge (`vim`).
+    VimMode,
 }
 
 impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
@@ -167,6 +158,8 @@ pub struct TerminalPane {
     /// Where the shell's programs send web pages; it outlives each shell.
     _browser: Option<browser::Bridge>,
     _opened: Task<()>,
+    /// Vim mode: terminal-normal (⌃\ ⌃N) and its cursor (`vim`).
+    vim: vim::TermVim,
 }
 
 /// How often a terminal with new output is saved.
@@ -284,7 +277,9 @@ impl TerminalPane {
             because: None,
             _browser: bridge,
             _opened: opened,
+            vim: Default::default(),
         };
+        this.register_vim(cx);
         this.pause_blink(cx);
         if this.id.is_some() {
             this.start_saving(cx);
@@ -452,6 +447,16 @@ impl TerminalPane {
     pub(crate) fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         let keystroke = &event.keystroke;
+        // Terminal-normal (Vim mode): no key reaches the shell (`vim`); Vim
+        // mode turned off meanwhile puts the shell back.
+        if self.in_normal() {
+            if !crate::vim_mode::enabled(cx) {
+                self.leave_normal(cx);
+            } else if !keystroke.modifiers.platform {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if terminal.exited().is_some() {
             if !keystroke.modifiers.platform {
                 self.restart(cx);
@@ -788,6 +793,9 @@ impl EntityInputHandler for TerminalPane {
     /// Typed text, and what an input method commits.
     fn replace_text_in_range(&mut self, _: Option<std::ops::Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
+        if self.in_normal() && crate::vim_mode::enabled(cx) {
+            return;
+        }
         if terminal.exited().is_some() {
             self.restart(cx);
             return;
@@ -816,7 +824,7 @@ impl EntityInputHandler for TerminalPane {
         None
     }
 
-    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
-        true
+    fn accepts_text_input(&self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        !(self.in_normal() && crate::vim_mode::enabled(cx))
     }
 }

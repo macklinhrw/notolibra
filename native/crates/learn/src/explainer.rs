@@ -9,6 +9,8 @@
 
 pub mod doc;
 pub mod reading;
+pub mod svg;
+pub mod visual;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -96,7 +98,7 @@ fn classes(tag: &str) -> Option<&'static [&'static str]> {
         "aside" => &["definition", "remark", "checkpoint"],
         "div" => &["columns", "card"],
         "figure" => &["small"],
-        "pre" => &["output"],
+        "pre" => &["output", "mermaid"],
         "table" => &["numbers"],
         "tr" => &["current"],
         "th" | "td" | "b" | "strong" | "i" | "em" | "code" | "span" => COLOUR_CLASSES,
@@ -290,7 +292,9 @@ impl Checker {
                 self.problem(where_, &format!("uses {what}"));
             }
         }
-        if let Some(hex) = hex_colour(text) {
+        // Charts take colours as Plotly and Chart.js code writes them and draw the palette's nearest.
+        let charts = text.contains("f.plot(") || text.contains("f.chart(");
+        if let Some(hex) = hex_colour(text).filter(|_| !charts) {
             self.problem(where_, &format!("writes the colour {hex} (use the palette's names: blue, green, muted, …)"));
         }
     }

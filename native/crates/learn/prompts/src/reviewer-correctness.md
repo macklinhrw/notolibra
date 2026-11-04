@@ -17,6 +17,6 @@ with one change in Learn: explainers contain no quizzes (each skill's quiz is a 
 - Look for the red flags of lesson generation: a prerequisite used before it is taught, abrupt transitions, cognitive overload, rising to a high Bloom level without consolidation, and content that doesn't serve the objective.
 - Work through every worked example and "try it" prompt yourself.
 
-Read the HTML source with your file tools; open it in the app's browser (`browse` with its file path, then `view_web_page`) when a figure or animation matters.
+Read the HTML source with your file tools. When a figure or animation matters, look at it as Learn draws it (`view_explainer`) and work it with `explainer_figure`.
 
 Your report: the ranked list of problems (most serious first), each with its location (section heading or figure) and a suggested fix.

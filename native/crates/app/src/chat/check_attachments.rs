@@ -184,6 +184,12 @@ pub async fn attachment_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Asy
     let note = r.d.until(8000, cx, |cx| r.record(pane, cx).and_then(|t| t.meta.note).is_some()).await.and_then(|_| r.record(pane, cx)?.meta.note).map(|n| r.vault.join(n.path));
     let written = note.as_ref().and_then(|n| std::fs::read_to_string(n).ok()).unwrap_or_default();
     r.d.ok("the conversation note names the attachments", written.contains("*Attached 3 files and folders: Paper.pdf, Letter.rtf, Photos*"), &written);
+    // November 1, 2026: the note can show them: the picture embedded and the files linked, copied into the vault.
+    r.d.ok(
+        "the note embeds the picture and links the files, copied into the vault",
+        written.contains("![[shot.png]]") && written.contains("- [[Paper.pdf]]") && written.contains("- [[Letter.rtf]]") && r.vault.join("shot.png").is_file() && r.vault.join("Paper.pdf").is_file(),
+        &written,
+    );
 
     // ---- pasted, to Codex ----
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));

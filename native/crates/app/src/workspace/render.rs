@@ -65,6 +65,11 @@ pub const TRAFFIC_LIGHTS: (f32, f32) = (12., 13.);
 
 
 
+/// Vim mode's focus outline, and the margin every group keeps for it.
+const FOCUS_OUTLINE: Pixels = px(2.);
+/// How far the outline moves from the border's colour toward the ring's.
+const FOCUS_OUTLINE_TINT: f32 = 0.35;
+
 pub fn to_pixels(rect: LayoutBounds) -> Bounds<Pixels> {
     Bounds::new(point(px(rect.x as f32), px(rect.y as f32)), size(px(rect.width as f32), px(rect.height as f32)))
 }
@@ -140,6 +145,9 @@ pub struct Motion {
     /// Each strip's furthest scroll and active tab, from its last layout.
     strip_extent: HashMap<String, (f32, Option<String>)>,
     strip_springs: HashMap<String, Spring>,
+    /// Each lane's drawn width, gliding with its tabs so New tab after it
+    /// moves with them instead of jumping.
+    lane_springs: HashMap<String, Spring>,
     /// Label widths, measured once per title and weight.
     widths: HashMap<(SharedString, bool, bool), f32>,
     frames: u64,
@@ -173,6 +181,7 @@ impl Motion {
             || self.preview.as_ref().is_some_and(|p| !p.rect.settled() || !p.opacity.settled())
             || self.divider_fades.values().any(|f| !f.settled())
             || self.strip_springs.values().any(|s| !s.settled())
+            || self.lane_springs.values().any(|s| !s.settled())
     }
 
     /// Brings group springs to the frame's targets. `fixed` groups (browser
@@ -247,6 +256,9 @@ impl Motion {
         for spring in self.strip_springs.values_mut() {
             spring.step(dt, motion::OMEGA);
         }
+        for spring in self.lane_springs.values_mut() {
+            spring.step(dt, motion::OMEGA);
+        }
     }
 
     pub(super) fn group(&self, id: &str) -> Option<Bounds<Pixels>> {
@@ -285,6 +297,14 @@ impl Motion {
 
     pub(super) fn animating_for_check(&self) -> bool {
         self.animating()
+    }
+
+    /// The room between a lane's drawn end and the end of `last`, its last
+    /// tab, as drawn (New tab follows the lane): for checks.
+    pub(super) fn lane_room(&self, group: &str, last: &str) -> Option<f32> {
+        let lane = self.lane_springs.get(group)?.position;
+        let tab = self.tabs.get(last)?;
+        Some(lane - (tab.x.position + tab.width.position))
     }
 
     pub(super) fn tab_rect(&self, pane: &str) -> Option<(f32, f32)> {
@@ -340,6 +360,17 @@ impl Motion {
     fn strip_scroll(&mut self, group: &str, target: f32) -> f32 {
         let instant = self.snap || self.reduce;
         let spring = self.strip_springs.entry(group.to_owned()).or_insert_with(|| Spring::at(target));
+        spring.target = target;
+        if instant {
+            spring.snap();
+        }
+        spring.position
+    }
+
+    /// A lane's drawn width, gliding to `target` as its tabs do.
+    fn lane_width(&mut self, group: &str, target: f32) -> f32 {
+        let instant = self.snap || self.reduce;
+        let spring = self.lane_springs.entry(group.to_owned()).or_insert_with(|| Spring::at(target));
         spring.target = target;
         if instant {
             spring.snap();
@@ -404,9 +435,13 @@ impl PaneWorkspace {
         for id in views {
             let title = self.title(id);
             let preview = self.pane(id).is_some_and(|p| p.is_preview());
-            let is_active = Some(id.as_str()) == active;
-            let label = self.motion.label_width(&title.title, is_active, preview, window);
-            naturals.push(label.ceil() + tab_strip::TAB_CHROME as f32 + if title.dirty { tab_strip::DOT_WIDTH as f32 } else { 0. });
+            // A tab is the same width active or not, saved or not (Macklin,
+            // October 31, 2026: "the size of the tab shouldn't change even
+            // when its selected/active"): every title is measured in the
+            // active tab's semibold, and the unsaved dot takes the close
+            // button's place rather than room of its own.
+            let label = self.motion.label_width(&title.title, true, preview, window);
+            naturals.push(label.ceil() + tab_strip::TAB_CHROME as f32);
         }
         // New tab, and Pane actions with its group's padding, always show.
         let always = (CONTROL + 2. * ACTIONS_PADDING) * 2.;
@@ -418,7 +453,7 @@ impl PaneWorkspace {
         let available = (space - controls).max(0.);
         let widths: Vec<f32> = match plan.mode {
             TabMode::Full => naturals.iter().map(|w| w.min(tab_strip::MAX as f32)).collect(),
-            TabMode::Shrink => shrink(&naturals, active_index, available),
+            TabMode::Shrink => shrink(&naturals, available),
             TabMode::Active => {
                 let icons = (views.len().saturating_sub(1)) as f32 * tab_strip::ICON as f32;
                 views
@@ -507,10 +542,11 @@ impl PaneWorkspace {
 /// CSS flex shrinking for the shrink mode: tabs give up width in proportion
 /// to their basis and factor (4 for inactive tabs, 1 for the active one),
 /// down to their minimums (`panes.css`).
-fn shrink(naturals: &[f32], active: Option<usize>, available: f32) -> Vec<f32> {
+fn shrink(naturals: &[f32], available: f32) -> Vec<f32> {
     let basis: Vec<f32> = naturals.iter().map(|w| w.min(tab_strip::MAX as f32)).collect();
-    let minimum = |i: usize| if Some(i) == active { tab_strip::ACTIVE_MIN as f32 } else { tab_strip::LABEL_MIN as f32 };
-    let factor = |i: usize| if Some(i) == active { 1. } else { 4. };
+    // Every tab shrinks alike, so activating one never resizes the strip.
+    let minimum = |_: usize| tab_strip::LABEL_MIN as f32;
+    let factor = |_: usize| 1.;
     let mut sizes = basis.clone();
     let mut frozen = vec![false; sizes.len()];
     for _ in 0..sizes.len() + 1 {
@@ -539,7 +575,7 @@ fn shrink(naturals: &[f32], active: Option<usize>, available: f32) -> Vec<f32> {
 }
 
 /// A pane kind's tab icon (`paneDefinition`'s icons).
-pub(super) fn icon_name(kind: &str) -> &'static str {
+pub(crate) fn icon_name(kind: &str) -> &'static str {
     if let Some(icon) = crate::tools::icon(kind).or_else(|| crate::organize::icon(kind)) {
         return icon;
     }
@@ -754,12 +790,32 @@ impl Render for PaneWorkspace {
         // October 29, 2026: "the transparent part shows but the main
         // dialog/popover/etc doesn't show yet").
         if look.blur && look.float_opacity < 0.999 {
-            let frames = ::ui::dialog_frames(window);
+            let frames = ::ui::modal_frames(window);
             for i in 0..DIALOG_BLURS {
                 let (rect, corner) = frames.get(i).copied().unwrap_or_default();
                 plan.layers.push(pane_layers::Layer::Blur { key: format!("dialog-blur-{i}"), rect: Some(rect), corner: f32::from(corner), holes: Vec::new() });
             }
         }
+        // Menus, dropdowns and tooltips over the overlay, on `popups`, each
+        // blurring what is under it, dialogs included (gpui-component's
+        // `floating::set_surface`). On the overlay itself, a dropdown over
+        // Settings showed Settings through it unblurred (Macklin, October
+        // 31, 2026).
+        let popups = if look.float_opacity < 0.999 {
+            plan.layers.push(pane_layers::Layer::Overlay);
+            if look.blur {
+                let frames = ::ui::popup_frames(window);
+                for i in 0..DIALOG_BLURS {
+                    let (rect, corner) = frames.get(i).copied().unwrap_or_default();
+                    plan.layers.push(pane_layers::Layer::Blur { key: format!("popup-blur-{i}"), rect: Some(rect), corner: f32::from(corner), holes: Vec::new() });
+                }
+            }
+            plan.layers.push(pane_layers::Layer::Surface { key: "popups".into(), opacity: 1. });
+            self.pane_layers.surface("popups", window)
+        } else {
+            None
+        };
+        ::ui::set_popup_surface(window, popups);
         // Tabs keep their places under Zen mode, so none grows in after it.
         if !zen_full {
             self.motion.forget_tabs(&live_tabs);
@@ -790,7 +846,13 @@ impl Render for PaneWorkspace {
         }
         // The drop preview, the dragged tab and the status line draw over
         // pages (deferred draws go above native surfaces).
-        root = root.child(deferred(self.render_overlay(pal, window, cx)).with_priority(1));
+        // Only while it shows something: an empty deferred draw kept every
+        // hover in the app from redrawing just what changed (a view with a
+        // deferred draw outside the changed part is built again whole;
+        // `gpui::fast::splice`).
+        if self.motion.preview.is_some() || self.drag.ghost().is_some() {
+            root = root.child(deferred(self.render_overlay(pal, window, cx)).with_priority(1));
+        }
         if let Some((message, _)) = &self.status {
             root = root.child(
                 deferred(
@@ -886,6 +948,11 @@ impl Render for PaneWorkspace {
         let root_view = super::switching::listeners(div().id("pane-workspace"), cx);
         // ⌃⌥Q, ⌃⌥E and ⌃1–⌃9 (`spaces`).
         let root_view = super::spaces::listeners(root_view, cx);
+        // Directional panes, tab moves, history (`pane_keys`).
+        let root_view = super::pane_keys::listeners(root_view, cx);
+        let root_view = super::audio_host::listeners(root_view, cx);
+        // Vim mode's `:`, resize mode, ⌃W x and the leader's applets (`vim_host`).
+        let root_view = super::vim_host::listeners(root_view, cx);
         // ⇧⌘H, ⇧⌘O, ⌘D and the History and Bookmarks menus (`browsing_host`).
         let vault = self.vault.clone();
         let root_view = Self::browsing_actions(root_view, &vault, cx);
@@ -905,6 +972,10 @@ impl Render for PaneWorkspace {
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_search_notes))
             .on_action(cx.listener(Self::on_search_tabs))
+            .on_action(cx.listener(Self::on_open_commands))
+            .on_action(cx.listener(Self::on_recently_closed))
+            .on_action(cx.listener(|this, _: &crate::tools::palette::OpenBoardCommands, window, cx| this.open_commands_scope(crate::tools::commands::Scope::Artboard, window, cx)))
+            .on_action(cx.listener(Self::on_quick_open))
             .on_action(cx.listener(Self::on_new_note))
             .on_action(cx.listener(Self::on_new_note_options))
             .on_action(cx.listener(Self::on_daily_note))
@@ -944,16 +1015,27 @@ impl PaneWorkspace {
             rect.size.height.max(target.size.height.min(px(160.))),
         );
         let covered = covered || rect != target;
+        // Vim mode: every group keeps a margin for the focus outline, so
+        // focusing another pane changes no size (a page's native surface
+        // would be resized) and the outline never draws over a page.
+        let margin = if crate::vim_mode::enabled(cx) { FOCUS_OUTLINE } else { px(0.) };
+        let outlined = margin > px(0.) && self.active_group().as_deref() == Some(group.id.as_str()) && self.maximized.is_none();
         let insets = self.header_insets(target);
         let header = self.render_header(group, rect, f32::from(inner.width), insets, pal, live_tabs, window, cx);
-        let content_size = size(inner.width, (inner.height - px(HEADER_HEIGHT)).max(px(0.)));
+        // The margin is round the content only: the tabs keep the full width.
+        let content_size = size((inner.width - margin * 2.).max(px(0.)), (inner.height - px(HEADER_HEIGHT) - margin * 2.).max(px(0.)));
         let content = self.render_content(group, content_size, covered, pal, drawn_browsers, cx);
         let group_id = group.id.clone();
         let active = group.active_view.clone();
+        let hover_view = group.active_view.clone();
         let lead_x = f32::from(target.origin.x) > 0.5;
         let lead_y = f32::from(target.origin.y) > 0.5;
+        let mut group_context = KeyContext::default();
+        group_context.add(super::pane_keys::GROUP_CONTEXT);
+        group_context.set("group", group.id.clone());
         div()
             .id(SharedString::from(format!("group-{}", group.id)))
+            .key_context(group_context)
             .absolute()
             .left(rect.origin.x)
             .top(rect.origin.y)
@@ -970,6 +1052,16 @@ impl PaneWorkspace {
                 }
                 let _ = &group_id;
             }))
+            // Vim mode: focus follows the pointer into a pane, as in a tiling
+            // window manager (Macklin, November 3, 2026). On entering only, so
+            // a pane chosen with the keyboard keeps focus until the pointer
+            // goes into another; not while dragging or while the Vim layer
+            // holds keys (which-key, a prompt).
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                if *hovered && let Some(view) = &hover_view {
+                    this.focus_on_hover(view, window, cx);
+                }
+            }))
             .child(
                 div()
                     .absolute()
@@ -980,12 +1072,33 @@ impl PaneWorkspace {
                     .flex()
                     .flex_col()
                     .child(header)
-                    .child(content),
+                    .child(div().p(margin).child(content)),
             )
             // Dockview's separator: a 1px line on the leading edge of every
-            // group after the first in a split.
-            .when(lead_x, |this| this.child(div().absolute().top_0().left_0().w(px(1.)).h_full().bg(pal.border)))
+            // group after the first in a split; beside the content, Vim
+            // mode's translucent outline takes its place.
+            .when(lead_x, |this| {
+                let line = div().absolute().top_0().left_0().w(px(1.)).bg(pal.border);
+                this.child(if outlined { line.h(px(HEADER_HEIGHT)) } else { line.h_full() })
+            })
             .when(lead_y, |this| this.child(div().absolute().top_0().left_0().h(px(1.)).w_full().bg(pal.border)))
+            // Vim mode's focused pane: a soft outline round its content (not
+            // the tabs) in the margin, as a tiling window manager draws the
+            // focused window's border: the border's colour, a third of the
+            // way to the focus ring's.
+            .when(outlined, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(HEADER_HEIGHT))
+                        .left_0()
+                        .w(inner.width)
+                        .h((inner.height - px(HEADER_HEIGHT)).max(px(0.)))
+                        .rounded_b(::ui::radius::SM)
+                        .border(margin)
+                        .border_color(::ui::mix(pal.border, pal.ring, FOCUS_OUTLINE_TINT)),
+                )
+            })
             .into_any_element()
     }
 
@@ -1041,6 +1154,12 @@ impl PaneWorkspace {
                 for tab in strip.tabs.iter_mut().skip(index) {
                     tab.x -= shift;
                 }
+                // The lane shrinks with them, so New tab follows the last
+                // tab with no empty room (Macklin, October 31, 2026). An
+                // overflowing lane keeps its width.
+                if strip.plan.mode != TabMode::Overflow {
+                    strip.lane = (strip.lane - shift).max(0.);
+                }
                 gap_place = Some((slot.x, gap_width));
                 strip
             }
@@ -1052,11 +1171,12 @@ impl PaneWorkspace {
         let scroll = self.motion.strip_scroll(&group.id, strip.scroll);
         let strip = Strip { scroll, ..strip };
         let scroll_group = group.id.clone();
+        let lane_width = self.motion.lane_width(&group.id, strip.lane);
         let mut lane = div()
             .id(SharedString::from(format!("lane-{}", group.id)))
             .relative()
             .h(px(TAB_HEIGHT))
-            .w(px(strip.lane))
+            .w(px(lane_width))
             .flex_none()
             .overflow_hidden()
             .on_scroll_wheel(cx.listener(move |this, event: &ScrollWheelEvent, _, cx| this.scroll_strip(&scroll_group, event, cx)));
@@ -1095,7 +1215,7 @@ impl PaneWorkspace {
             Button::new(SharedString::from(format!("new-tab-{}", group.id)))
                 .icon("plus")
                 .quiet()
-                .tooltip_with(Tip::new(tip).shortcut("⌘T"))
+                .tooltip_with(crate::keymap::tip(Tip::new(tip), "pane::NewTab", cx))
                 .on_click(cx.listener({
                     let group = group_id.clone();
                     move |this, _: &ClickEvent, window, cx| this.new_tab(Some(&group), window, cx)
@@ -1129,6 +1249,13 @@ impl PaneWorkspace {
         // A floating pane's moves the pane.
         let floating = self.layout.is_floating(&group.id);
         let top_row = !floating && f32::from(rect.origin.y) < 0.5;
+        // Only where the header has room for it beside the tabs and buttons.
+        let badge_room = width - lane_width - 160. > 72.;
+        let vim_badge = (crate::vim_mode::enabled(cx) && badge_room)
+            .then(|| group.active_view.as_ref().and_then(|v| self.pane(v).map(|p| (v.clone(), p.kind.clone()))))
+            .flatten()
+            .and_then(|(view, kind)| self.vim_badge(&view, &kind, cx))
+            .map(|(label, tone)| div().flex_none().px(px(6.)).child(ui::Badge::new(label).tone(tone)));
         let float_group = group.id.clone();
         div()
             .h(px(HEADER_HEIGHT))
@@ -1146,7 +1273,15 @@ impl PaneWorkspace {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .h(px(TAB_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .overflow_hidden()
+                    // Vim mode: the pane's mode, in the header's free room
+                    // (text panes show their editor's own badge).
+                    .children(vim_badge)
                     .when(top_row, |this| this.on_mouse_down(MouseButton::Left, titlebar_press))
                     .when(floating, |this| {
                         this.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1188,7 +1323,11 @@ impl PaneWorkspace {
                 .when(!active && !icon_only && !hovered, |this| this.opacity(0.))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.close(&id, window, cx)))
         };
-        // The label's room: the padding, icon, gaps, unsaved dot and close button.
+        // An unsaved tab shows a dot in the close button's place until
+        // hovered, when the button takes it back, as VS Code does (Macklin,
+        // October 31, 2026: no layout shift for unsaved changes).
+        let dot_in_place = title.dirty && !hovered && !icon_only;
+        // The label's room: the padding, icon, gaps and close button.
         // An inactive tab hides its close button until hovered, so its title
         // runs on under it (as in Chrome) unless an unsaved dot sits there.
         // Hovered, the button shows and the title retreats before it, as
@@ -1196,8 +1335,7 @@ impl PaneWorkspace {
         // the X should cause the text to retreat").
         const CLOSE_ROOM: f32 = 20. + 7.;
         let under_close = !active && !title.dirty && !hovered;
-        // The label's room: the padding, icon, gaps, unsaved dot and close button.
-        let room = width - 12. - 8. - TAB_ICON - 7. - if under_close { 0. } else { CLOSE_ROOM } - if title.dirty { 6. + 7. } else { 0. };
+        let room = width - 12. - 8. - TAB_ICON - 7. - if under_close { 0. } else { CLOSE_ROOM };
         let truncated = label_width(&title.title, active, cx) > room;
         // A title too long for its tab is cut and fades out, as Chrome's
         // tabs do (Macklin, October 21, 2026: "don't do three dots ... for
@@ -1233,7 +1371,13 @@ impl PaneWorkspace {
                     .child(title.title.clone()),
             )
             .children(fade);
-        let dot = div().flex_none().size(px(6.)).rounded_full().bg(pal.muted_foreground);
+        let dot = div()
+            .flex_none()
+            .size(px(20.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().size(px(6.)).rounded_full().bg(if active { pal.tab_active_foreground } else { pal.muted_foreground }));
         // A web page's favicon: the page's own, else (unloaded, or before it
         // loads) the one history keeps for its address; the globe otherwise.
         let favicon = (kind == "browser")
@@ -1266,7 +1410,8 @@ impl PaneWorkspace {
                     let now = if *hovered { Some(pane.clone()) } else { this.hovered_tab.clone().filter(|tab| *tab != pane) };
                     if now != this.hovered_tab {
                         this.hovered_tab = now;
-                        cx.notify();
+                        // Only the tab's look changes (its close button).
+                        cx.notify_visual();
                     }
                 }
             }))
@@ -1275,8 +1420,7 @@ impl PaneWorkspace {
                 None => Icon::new(icon_name(&kind)).size(IconSize::Md).color(icon_color).into_any_element(),
             }))
             .when(!icon_only, |this| this.child(label))
-            .when(title.dirty && !icon_only, |this| this.child(dot))
-            .child(close)
+            .map(|this| if dot_in_place { this.child(dot) } else { this.child(close) })
             .on_mouse_down(MouseButton::Left, cx.listener({
                 let (group, pane) = (group_id.clone(), pane_id.clone());
                 move |this, event: &MouseDownEvent, window, cx| this.tab_pressed(&group, &pane, event, window, cx)
@@ -1399,7 +1543,7 @@ impl PaneWorkspace {
                 EmptyState::new("Your workspace is clear")
                     .icon("panel-top")
                     .description("Open a view or create a note to get started.")
-                    .action(Button::new("empty-note").label("New note").icon("file-plus").primary().small().shortcut("⌘N").on_click(cx.listener(|this, _, window, cx| this.new_note(None, window, cx))))
+                    .action(Button::new("empty-note").label("New note").icon("file-plus").primary().small().when_some(crate::keymap::hint("workspace::NewNote", cx), |b, keys| b.shortcut(keys)).on_click(cx.listener(|this, _, window, cx| this.new_note(None, window, cx))))
                     .action(Button::new("empty-files").label("Open Files").icon("folder").outline().small().on_click(cx.listener(|this, _, window, cx| this.open_files(window, cx))))
                     .size_full(),
             )
@@ -1436,7 +1580,7 @@ impl PaneWorkspace {
                 } else if !pressed {
                     fade.set(0., Duration::ZERO, reduce);
                 }
-                cx.notify();
+                cx.notify_visual();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -1465,6 +1609,8 @@ impl PaneWorkspace {
                     .items_center()
                     .justify_center()
                     .overflow_hidden()
+                    // A drop target, not a floating surface (`ui::declared_floating`).
+                    .child(ui::declared_floating())
                     .when(!preview.label.is_empty(), |this| {
                         // A larger accent badge: where the tab will go.
                         this.child(ui::Badge::new(preview.label.clone()).tone(ui::Tone::Accent).solid().max_w(rect.size.width - px(16.)).h(px(26.)).px(px(10.)).rounded_full().text_size(ui::Type::Small.size()).font_weight(FontWeight::SEMIBOLD).overflow_hidden())
@@ -1494,6 +1640,8 @@ impl PaneWorkspace {
                     .border_color(pal.border)
                     .shadow(ui::Elevation::Lg.shadows())
                     .opacity(0.94)
+                    // The tab being dragged, not a floating surface.
+                    .child(ui::declared_floating())
                     .child(match favicon {
                         Some(favicon) => favicon_mark(favicon, cx),
                         None => Icon::new(icon_name(&kind)).size(IconSize::Md).color(pal.tab_active_foreground).into_any_element(),

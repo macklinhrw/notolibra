@@ -331,6 +331,17 @@ mod enter_and_indentation {
     }
 
     #[test]
+    fn converts_indentation_between_spaces_and_tabs() {
+        let four = "a\n    b\n        c\n      d\n    \n";
+        assert_eq!(apply_edits(four, &convert_indentation(four, &[], PY, TWO).edits), "a\n  b\n    c\n    d\n    \n");
+        assert_eq!(apply_edits(four, &convert_indentation(four, &[], PY, TABS).edits), "a\n\tb\n\t\tc\n\t  d\n    \n");
+        let tabs = "\tb\n\t\tc";
+        assert_eq!(apply_edits(tabs, &convert_indentation(tabs, &[], TABS, TWO).edits), "  b\n    c");
+        assert!(convert_indentation(four, &[], PY, PY).edits.is_empty());
+        assert_eq!(show("    x", &convert_indentation("    x", &[cursor(5)], PY, TWO)), "  x|");
+    }
+
+    #[test]
     fn indents_the_same_on_a_rope() {
         let text = "é\nü\n\nx";
         let rope = Rope::from_str(text);
@@ -645,5 +656,47 @@ mod movement {
         assert_eq!(vertical(&rope, 5, None, 2, 4), vertical(text, 5, None, 2, 4));
         // Goal columns count characters: "é" is one column.
         assert_eq!(vertical("éé\nabc", 4, None, 1, 4), (7, 2));
+    }
+}
+
+mod reindent {
+    use crate::indent::reindent_rows;
+    use crate::plans::IndentConfig;
+
+    const SPACES: IndentConfig = IndentConfig { tabs: false, size: 4 };
+
+    fn run(text: &str, first: usize, last: usize, language: &str) -> String {
+        let lang = crate::language_of(match language {
+            "rust" => "a.rs",
+            "python" => "a.py",
+            _ => "a.md",
+        });
+        let regex = lang.and_then(|l| l.indent_after_regex());
+        let mut out = text.to_owned();
+        for e in reindent_rows(text, first, last, language, regex, SPACES).iter().rev() {
+            out.replace_range(e.start..e.end, &e.text);
+        }
+        out
+    }
+
+    #[test]
+    fn brace_languages_indent_by_brackets() {
+        let text = "fn f() {\nlet a = [\n1,\n  2,\n];\n        }\n";
+        assert_eq!(run(text, 0, 6, "rust"), "fn f() {\n    let a = [\n        1,\n        2,\n    ];\n}\n");
+        // A range keeps the depth of what is around it.
+        assert_eq!(run("{\n    {\nx\n    }\n}", 2, 2, "rust"), "{\n    {\n        x\n    }\n}");
+        // Brackets in strings and comments don't count.
+        assert_eq!(run("a(\"(\" // (\n  b", 1, 1, "rust"), "a(\"(\" // (\n    b");
+    }
+
+    #[test]
+    fn python_follows_colons_and_keeps_dedents() {
+        let text = "def f():\nreturn 1\n  x = 2\nprint(\n1)\n";
+        assert_eq!(run(text, 0, 5, "python"), "def f():\n    return 1\n  x = 2\nprint(\n    1)\n");
+    }
+
+    #[test]
+    fn other_languages_keep_their_indentation() {
+        assert_eq!(run("- a\n    - b\n   \nc", 0, 3, "markdown"), "- a\n    - b\n\nc");
     }
 }

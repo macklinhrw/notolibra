@@ -28,12 +28,14 @@ pub use super::open_tabs::{OpenTab, OpenTabsView, Scope, TabList, TabSource, Wor
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::*;
 
-actions!(tools, [SearchNotes, SearchTabs, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
+actions!(tools, [SearchNotes, SearchTabs, OpenCommands, RecentlyClosed, OpenBoardCommands, QuickOpen, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     All,
     Tabs,
+    /// Commands (⌘P, ⇧⌘P; `commands`).
+    Commands,
 }
 
 /// `SearchDialog`.
@@ -41,6 +43,7 @@ pub struct SearchPalette {
     pub mode: Mode,
     pub search: Entity<LensSearch>,
     pub tabs: Entity<OpenTabsView>,
+    pub commands: Entity<super::commands::CommandsView>,
     focus_handle: FocusHandle,
     /// The settle's clock (a slow first frame doesn't skip it).
     opened: ui::motion::Clock,
@@ -52,8 +55,12 @@ pub struct SearchPalette {
 }
 
 impl SearchPalette {
-    pub fn new(mode: Mode, search: Entity<LensSearch>, tabs: Entity<OpenTabsView>, cx: &mut Context<Self>) -> Self {
-        let subscriptions = vec![cx.subscribe(&search, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())), cx.subscribe(&tabs, |_, _, event: &ToolEvent, cx| cx.emit(event.clone()))];
+    pub fn new(mode: Mode, search: Entity<LensSearch>, tabs: Entity<OpenTabsView>, commands: Entity<super::commands::CommandsView>, cx: &mut Context<Self>) -> Self {
+        let subscriptions = vec![
+            cx.subscribe(&search, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())),
+            cx.subscribe(&tabs, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())),
+            cx.subscribe(&commands, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())),
+        ];
         // "!t " typed in search: to Open tabs, the rest as its query.
         let palette = cx.entity().downgrade();
         search.update(cx, |search, _| {
@@ -68,7 +75,7 @@ impl SearchPalette {
         // Refine widens the panel: draw again as it changes.
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&search, |_, _, cx| cx.notify()));
-        SearchPalette { mode, search, tabs, focus_handle: cx.focus_handle(), opened: ui::motion::Clock::start(), alt_down: false, alt_alone: false, _subscriptions: subscriptions }
+        SearchPalette { mode, search, tabs, commands, focus_handle: cx.focus_handle(), opened: ui::motion::Clock::start(), alt_down: false, alt_alone: false, _subscriptions: subscriptions }
     }
 
     /// Focuses the current mode's field.
@@ -81,6 +88,7 @@ impl SearchPalette {
         match self.mode {
             Mode::All => self.search.read(cx).field(),
             Mode::Tabs => self.tabs.read(cx).field(),
+            Mode::Commands => self.commands.read(cx).field(),
         }
     }
 
@@ -90,7 +98,7 @@ impl SearchPalette {
         match (self.mode == mode, mode) {
             (false, _) => self.set_mode(mode, window, cx),
             (true, Mode::Tabs) => self.set_mode(Mode::All, window, cx),
-            (true, Mode::All) => cx.emit(ToolEvent::Close),
+            (true, Mode::All | Mode::Commands) => cx.emit(ToolEvent::Close),
         }
     }
 
@@ -104,11 +112,18 @@ impl SearchPalette {
         cx.notify();
     }
 
+    /// ⌘O: search, scoped to notes and files.
+    pub fn quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.set_kind(super::lens_model::Kind::Pages, cx));
+        self.set_mode(Mode::All, window, cx);
+    }
+
     /// The current mode's preview over the panel, on or off.
     fn set_peek(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
             Mode::All => self.search.update(cx, |s, cx| s.set_peek(on, window, cx)),
             Mode::Tabs => self.tabs.update(cx, |t, cx| t.set_peek(on, window, cx)),
+            Mode::Commands => {}
         }
     }
 
@@ -116,6 +131,7 @@ impl SearchPalette {
         match self.mode {
             Mode::All => self.search.read(cx).peeking(),
             Mode::Tabs => self.tabs.read(cx).peeking(),
+            Mode::Commands => false,
         }
     }
 
@@ -143,13 +159,21 @@ impl SearchPalette {
         match self.mode {
             Mode::All => self.search.update(cx, |s, cx| s.cycle_kind(step, cx)),
             Mode::Tabs => self.tabs.update(cx, |t, cx| t.cycle_scope(cx)),
+            Mode::Commands => self.commands.update(cx, |c, cx| c.cycle_scope(step, cx)),
         }
     }
 
-    fn open_nth(&mut self, n: usize, cx: &mut Context<Self>) {
+    /// The Commands mode in `scope` (Recently closed, the Artboard's).
+    pub fn show_commands(&mut self, scope: super::commands::Scope, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_mode(Mode::Commands, window, cx);
+        self.commands.update(cx, |c, cx| c.set_scope(scope, cx));
+    }
+
+    fn open_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
             Mode::All => self.search.update(cx, |s, cx| s.open_nth(n, cx)),
             Mode::Tabs => self.tabs.update(cx, |t, cx| t.open_nth(n, cx)),
+            Mode::Commands => self.commands.update(cx, |c, cx| c.open_nth(n, window, cx)),
         }
     }
 }
@@ -175,6 +199,7 @@ impl Render for SearchPalette {
         let body: AnyView = match self.mode {
             Mode::All => self.search.clone().into(),
             Mode::Tabs => self.tabs.clone().into(),
+            Mode::Commands => self.commands.clone().into(),
         };
         let panel = div()
             .id("search-dialog")
@@ -200,17 +225,19 @@ impl Render for SearchPalette {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| this.shortcut(Mode::All, window, cx)))
             .on_action(cx.listener(|this, _: &SearchTabs, window, cx| this.shortcut(Mode::Tabs, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenCommands, window, cx| this.shortcut(Mode::Commands, window, cx)))
+            .on_action(cx.listener(|this, _: &QuickOpen, window, cx| this.quick_open(window, cx)))
             .on_action(cx.listener(|this, _: &NextKind, _, cx| this.cycle(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousKind, _, cx| this.cycle(-1, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult1, _, cx| this.open_nth(0, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult2, _, cx| this.open_nth(1, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult3, _, cx| this.open_nth(2, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult4, _, cx| this.open_nth(3, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult5, _, cx| this.open_nth(4, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult6, _, cx| this.open_nth(5, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult7, _, cx| this.open_nth(6, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult8, _, cx| this.open_nth(7, cx)))
-            .on_action(cx.listener(|this, _: &OpenResult9, _, cx| this.open_nth(8, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult1, window, cx| this.open_nth(0, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult2, window, cx| this.open_nth(1, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult3, window, cx| this.open_nth(2, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult4, window, cx| this.open_nth(3, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult5, window, cx| this.open_nth(4, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult6, window, cx| this.open_nth(5, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult7, window, cx| this.open_nth(6, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult8, window, cx| this.open_nth(7, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenResult9, window, cx| this.open_nth(8, window, cx)))
             .child(ui::modal_frame(FRAME, px(12.)))
             .child(div().flex_1().min_h_0().child(body));
         // The rim contracting onto the panel's edge as it fades.
@@ -225,10 +252,12 @@ impl Render for SearchPalette {
         let peek = match self.mode {
             Mode::All => self.search.update(cx, |s, cx| s.render_peek(peek_width, peek_height, cx)),
             Mode::Tabs => self.tabs.update(cx, |t, cx| t.render_peek(peek_width, peek_height, cx)),
+            Mode::Commands => None,
         };
         let settling = match self.mode {
             Mode::All => self.search.read(cx).peek_busy(),
             Mode::Tabs => self.tabs.read(cx).peek_busy(),
+            Mode::Commands => false,
         };
         if settling {
             window.request_animation_frame();
@@ -293,8 +322,8 @@ impl Render for PaletteLayer {
     }
 }
 
-/// Mounts the palette's layer over every window and binds ⌘K, ⇧⌘K and the
-/// keys inside it.
+/// Mounts the palette's layer over every window (its keys are in the
+/// shortcut registry, `crate::keymap`).
 pub fn register(cx: &mut App) {
     Root::register_plugin(cx, |_, cx| {
         cx.observe_global::<crate::appearance::Appearance>(|layer: &mut PaletteLayer, cx| {
@@ -305,22 +334,6 @@ pub fn register(cx: &mut App) {
         .detach();
         PaletteLayer { palette: None, colors: None }
     });
-    let c = Some("SearchPalette");
-    cx.bind_keys([
-        KeyBinding::new("cmd-k", SearchNotes, None),
-        KeyBinding::new("cmd-shift-k", SearchTabs, None),
-        KeyBinding::new("tab", NextKind, c),
-        KeyBinding::new("shift-tab", PreviousKind, c),
-        KeyBinding::new("cmd-1", OpenResult1, c),
-        KeyBinding::new("cmd-2", OpenResult2, c),
-        KeyBinding::new("cmd-3", OpenResult3, c),
-        KeyBinding::new("cmd-4", OpenResult4, c),
-        KeyBinding::new("cmd-5", OpenResult5, c),
-        KeyBinding::new("cmd-6", OpenResult6, c),
-        KeyBinding::new("cmd-7", OpenResult7, c),
-        KeyBinding::new("cmd-8", OpenResult8, c),
-        KeyBinding::new("cmd-9", OpenResult9, c),
-    ]);
 }
 
 pub fn layer(window: &Window, cx: &App) -> Option<Entity<PaletteLayer>> {

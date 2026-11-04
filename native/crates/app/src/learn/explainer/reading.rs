@@ -188,6 +188,21 @@ pub fn save_last_lesson(vault: &Path, lesson: &str) {
     }
 }
 
+/// The vault's lessons, knowing which explainers the learner has started
+/// (a new memory waits for its skill's: `LessonData::memory_ready`).
+/// Off the UI thread.
+pub fn scan_library(vault: &Path) -> learn::library::Library {
+    let mut library = learn::library::Library::scan(vault, chrono::Local::now().date_naive());
+    let records = load_records(vault);
+    library.set_reading(|page| records.get(page).is_some_and(started));
+    library
+}
+
+/// An explainer begun: opened, or read some way.
+pub fn started(progress: &Progress) -> bool {
+    progress.status() != learn::explainer::reading::Status::NotStarted
+}
+
 /// Every explainer's kept progress in the vault, by its vault path.
 pub fn load_records(vault: &Path) -> HashMap<String, Progress> {
     super::store::load_vault(vault)
@@ -534,6 +549,9 @@ impl LearnPane {
 
     /// Keeps where the open explainer is, and how far it has been read.
     pub fn save_reading(&mut self) {
+        if self.agent_view {
+            return;
+        }
         let (Some(vault), Some(state)) = (self.vault.clone(), self.explainer.as_ref()) else { return };
         if state.loaded.is_none() {
             return;
@@ -567,6 +585,14 @@ impl LearnPane {
         progress.last = Some(now);
         *state.reader.progress.borrow_mut() = progress.clone();
         super::store::save(&vault, &state.path, KEY, serde_json::to_value(&progress).unwrap_or(Value::Null));
+        // Begun: its skill's memories join the reviews.
+        if started(&progress) {
+            for data in &mut self.library.lessons {
+                if !data.reading.contains(&state.path) && (0..data.atoms.len()).any(|i| data.explainer_of(i).as_deref() == Some(state.path.as_str())) {
+                    data.reading.insert(state.path.clone());
+                }
+            }
+        }
         self.reading_records.insert(state.path.clone(), progress);
     }
 
@@ -607,7 +633,7 @@ impl LearnPane {
             return;
         }
         self.reading_settings = settings;
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_ref().filter(|_| !self.agent_view) {
             save_settings(vault, &settings);
         }
         if let Some(state) = self.explainer.as_ref() {

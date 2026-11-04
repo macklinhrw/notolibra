@@ -749,7 +749,7 @@ impl Render for RibbonBuilder {
             && let Some(item) = (catalog.item)(&drag.id)
         {
             let at = drag.pointer - point(px(BAR_ITEM[0] / 2.), px(16.));
-            root = root.child(deferred(anchored().position(at).child(div().w(px(34.)).h(px(32.)).rounded(ui::radius::SM).bg(c.tool_hover).flex().items_center().justify_center().child(ui::Icon::new(item.icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)))).with_priority(5));
+            root = root.child(deferred(anchored().position(at).child(div().relative().w(px(34.)).h(px(32.)).rounded(ui::radius::SM).bg(c.tool_hover).flex().items_center().justify_center().child(ui::declared_floating()).child(ui::Icon::new(item.icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)))).with_priority(5));
         }
         root
     }
@@ -770,7 +770,7 @@ impl RibbonBuilder {
                     } else if this.hovered.as_deref() == Some(key.as_str()) {
                         this.hovered = None;
                     }
-                    cx.notify();
+                    cx.notify_visual();
                 }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener({

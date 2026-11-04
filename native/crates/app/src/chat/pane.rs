@@ -55,10 +55,9 @@ mod select;
 mod share;
 mod status;
 mod tab_requests;
+mod timeline_keys;
+mod visuals;
 mod work_log;
-pub use select::init as init_select;
-pub use find_bar::init as init_find;
-pub use keys::init as init_keys;
 pub use position::forget_positions_for_test;
 pub use status::pending_count;
 
@@ -75,7 +74,10 @@ pub enum ChatEvent {
     /// vault-relative or absolute path): its right-click menu.
     Reveal { path: String, place: crate::file_actions::RevealIn },
     /// Reveal in Files or Finder the file a message's link goes to.
-    RevealLink { target: String, place: crate::file_actions::RevealIn },
+    /// A link's right-click menu row (`file_actions::link_rows`): a reply's
+    /// link or a step's file, as written (an agent's absolute path or
+    /// `path:line` too; the workspace reads it as `chat::links::agent_target`).
+    LinkAction { target: String, action: crate::file_actions::LinkAction },
     /// New chat in an embedded pane: the embedding applet makes it.
     NewChat,
 }
@@ -98,6 +100,8 @@ enum Row {
     Compaction(String, u64),
     /// A finished turn's changed files, with a version of them.
     Changes(String, u64),
+    /// A visual an agent showed (`html_render`): its step's id and its own.
+    Visual { step: String, visual: String },
     /// What the chat is doing now, at the end (`status`): background work
     /// and the queue, with a version of them.
     Foot(u64),
@@ -141,6 +145,17 @@ pub fn app_event(text: &str) -> Option<(String, Option<String>)> {
     Some((label, attr("summary").filter(|s| !s.is_empty())))
 }
 
+/// A chat this one started, reporting that it ended (`wake:<chat>:<turn>`,
+/// `chat_model::delegation::wake_text`): its title and status word. In
+/// Learn's chats it shows as a one-line notice without its text
+/// ([`ChatPane::hide_reports`]).
+pub fn agent_report(id: &str, text: &str) -> Option<(String, String)> {
+    id.strip_prefix("wake:")?;
+    let title = text.split_once('“').and_then(|(_, rest)| rest.split_once('”')).map_or("A chat it started", |(t, _)| t).to_owned();
+    let status = text.split_once("ended [").and_then(|(_, rest)| rest.split_once(']')).map_or("ended", |(s, _)| s).to_owned();
+    Some((title, status))
+}
+
 fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
@@ -164,6 +179,12 @@ pub struct ChatPane {
     /// applet for one ([`ChatEvent::NewChat`]); the agents' chats it opens
     /// stay in it.
     embedded: bool,
+    /// Learn's chats: the reports of chats the tutor started (quiz writers,
+    /// explainer agents) show as a notice, not their text, since they give
+    /// away answers (November 1, 2026: Macklin asked "I don't want to be
+    /// able to see those because they often contain spoilers or answers").
+    /// The tutor still reads them.
+    pub(super) hide_reports: bool,
     /// The chats its list shows, when an embedding applet narrows it (a
     /// lesson's chats); `None` lists the space's.
     scope: Option<Vec<String>>,
@@ -207,8 +228,13 @@ pub struct ChatPane {
     /// Whether the timeline shows its last row.
     at_end: bool,
     work: work_log::WorkLog,
+    /// The visuals drawn in the chat's replies, by visual id (`visuals`).
+    visuals: visuals::Visuals,
     answering: questions::Answering,
     drafts: drafts::Drafts,
+    /// The chats viewed before and after this one (⌘[ ⌘], Vim's `H` `L`
+    /// and ⌃O ⌃I in the timeline; `timeline_keys`).
+    nav: timeline_keys::ChatHistory,
     /// Where each chat was left (`position`).
     position: position::Restore,
     chats: chat_list::ChatList,
@@ -223,6 +249,8 @@ pub struct ChatPane {
     list_search: chat_search::ListSearch,
     reveal: reveal::Reveal,
     citing: cite::Citing,
+    /// Vim mode: the timeline's current message (`timeline_keys`).
+    vim_message: Option<String>,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
     pub last_pump_rows: usize,
@@ -243,13 +271,17 @@ impl Focusable for ChatPane {
 }
 
 impl ChatPane {
-    pub fn new(vault: PathBuf, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
-        Self::new_in(vault, super::Space::Chat, false, state, window, cx)
+    pub fn new(vault: PathBuf, workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
+        Self::new_in(vault, super::Space::Chat, false, workspace, state, window, cx)
     }
 
     /// A pane on a space's chats; `embedded` for one inside another applet
-    /// (its `threadId` in `state`).
-    pub fn new_in(vault: PathBuf, space: super::Space, embedded: bool, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
+    /// (its `threadId` in `state`). `workspace` is the window's, which the
+    /// composer reads for everything it knows of the app: `@`'s open tabs
+    /// and their order, Share what's open, live captures. Every pane gets
+    /// it, embedded or not, so an applet's chat behaves as the Chat
+    /// applet's does; None only off the workspace (an agent's own window).
+    pub fn new_in(vault: PathBuf, space: super::Space, embedded: bool, workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
         let hub = super::hub_in(&vault, space, cx)?;
         // Its chat stays in memory while it shows it (`unload`).
         let view = cx.entity().downgrade();
@@ -266,7 +298,7 @@ impl ChatPane {
             this.draft_changed(cx);
             cx.notify();
         }));
-        let composing = context::Composing::new(&composer, cx);
+        let composing = context::Composing::new(&composer, workspace, cx);
         let chats = chat_list::ChatList::new(state, window, cx);
         subscriptions.push(cx.subscribe_in(&picker, window, |this, _, event: &PickerEvent, window, cx| this.picked(event, window, cx)));
         // A request to act in a web tab shows on the composer (`tab_requests`).
@@ -307,6 +339,7 @@ impl ChatPane {
         let mut pane = ChatPane {
             vault,
             hub,
+            hide_reports: space == super::Space::Learn,
             embedded,
             scope: None,
             placeholder: None,
@@ -336,8 +369,10 @@ impl ChatPane {
             rewinding: None,
             at_end: true,
             work: Default::default(),
+            visuals: Default::default(),
             answering: Default::default(),
             drafts: Default::default(),
+            nav: Default::default(),
             position: Default::default(),
             chats,
             details: Default::default(),
@@ -350,8 +385,21 @@ impl ChatPane {
             citing: Default::default(),
             renders: 0,
             last_pump_rows: 0,
+            vim_message: None,
             _subscriptions: subscriptions,
         };
+        // Vim mode (docs/keymaps.md → Vim mode in editors): the composer
+        // starts in insert, Enter in normal mode sends, the footer shows the
+        // mode, and a second Escape returns focus to the chat. Embedded
+        // chats (the Learn tutor) are this same pane.
+        let focus = pane.focus_handle.clone();
+        pane.composer.update(cx, |editor, _| {
+            editor.set_vim_starts_insert(true);
+            editor.set_vim_enter_passes(true);
+            editor.set_vim_hosted_badge(true);
+            editor.set_vim_up_focus(focus.clone());
+            editor.set_vim_escape_focus(focus);
+        });
         pane.restore_details(state);
         pane.composing.unshared = state.get("chatWorkspace") == Some(&Value::Bool(false));
         match state.get("threadId").and_then(Value::as_str) {
@@ -399,11 +447,13 @@ impl ChatPane {
         }
         if self.thread != id {
             self.forget_find();
+            self.nav.left(self.thread.clone());
         }
         self.leave_position();
         self.thread = id.clone();
         self.docs.clear();
         self.work.clear();
+        self.visuals.clear();
         self.recall_position();
         self.rows.clear();
         self.list.reset(0);
@@ -885,6 +935,31 @@ impl ChatPane {
         let body = match row {
             Row::User(id) => {
                 let Some(message) = self.record(cx).and_then(|r| r.messages.iter().find(|m| m.id == id)).cloned() else { return div().into_any_element() };
+                // A started chat's report, in Learn: a notice with no text (it may give answers away).
+                if self.hide_reports
+                    && let Some((title, status)) = agent_report(&message.id, &message.text)
+                {
+                    return div()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .py(px(6.))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("chat-agent-report-{}", message.id)))
+                                .max_w(px(column))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(12.))
+                                .text_color(pal.muted_foreground)
+                                .child(::ui::Icon::new("bot").size_px(px(13.)).color(pal.muted_foreground))
+                                .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(format!("Agent {status}")))
+                                .child(div().min_w_0().truncate().child(format!("· {title}")))
+                                .tooltip(|window, cx| ::ui::Tip::new("Its report went to the tutor. It's hidden here because it can give away answers.").build(window, cx)),
+                        )
+                        .into_any_element();
+                }
                 // A message an applet sent (Learn's events): a one-line notice, its full text in a tooltip.
                 if let Some((label, summary)) = app_event(&message.text) {
                     let full = message.text.clone();
@@ -968,6 +1043,7 @@ impl ChatPane {
             Row::Fold { turn, label, expanded } => self.render_fold(&turn, &label, expanded, pal, cx),
             Row::Compaction(id, _) => self.render_compaction(&id, pal, cx),
             Row::Changes(turn, _) => self.render_changes(&turn, pal, cx),
+            Row::Visual { visual, .. } => self.render_visual(&visual, cx),
             Row::Foot(_) => self.render_foot(pal, cx),
         };
         // `.chat-timeline { max-width: 720px; padding: 12px 20px 20px; gap: 14px }`
@@ -975,13 +1051,18 @@ impl ChatPane {
         // A reply's rows join seamlessly; the gap follows its last.
         let continued = matches!((self.rows.get(ix), self.rows.get(ix + 1)), (Some(Row::Assistant(a, _)), Some(Row::Assistant(b, _))) if a == b);
         let bottom = if ix + 1 == self.rows.len() { 20. } else if continued { 0. } else { 14. };
+        // Vim mode's current message (`timeline_keys`): an accent bar beside it.
+        let current = match self.rows.get(ix) {
+            Some(Row::User(id) | Row::Assistant(id, _)) => self.timeline_current() == Some(id.as_str()),
+            _ => false,
+        };
         div()
             .w_full()
             .flex()
             .justify_center()
             .pt(px(top))
             .pb(px(bottom))
-            .child(div().w(px(column)).child(body))
+            .child(div().w(px(column)).relative().child(body).when(current, |d| d.child(div().absolute().left(px(-12.)).top_0().bottom_0().w(px(2.)).rounded(px(1.)).bg(pal.accent))))
             .into_any_element()
     }
 
@@ -1001,7 +1082,7 @@ impl ChatPane {
             .child(div().flex_1().min_w_0().pl(px(4.)).text_style(::ui::Type::BodyStrong).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
             .when_some(note, |d, note| d.child(button("chat-note", "file-text", "Open the conversation note").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenNote(note.path.clone()))))))
             .child(button("chat-details-toggle", "bot", "Agents and related chats").selected(self.details_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_details(cx))))
-            .child(::ui::Button::new("chat-new").icon("message-square-plus").ghost().small().tooltip_with(::ui::Tip::new("New chat").shortcut(keys::NEW_CHAT)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
+            .child(::ui::Button::new("chat-new").icon("message-square-plus").ghost().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("New chat"), "chat::NewChat", cx)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
     }
 
     fn render_empty(&self, pal: ::ui::Colors, cx: &App) -> impl IntoElement {
@@ -1254,14 +1335,18 @@ impl ChatPane {
                             .gap(px(2.))
                             .min_w_0()
                             .child(self.context_buttons(pal, cx))
+                            // Vim mode's badge and pending keys (`NORMAL d2`).
+                            .children(self.composer.read(cx).vim_badge().map(|(badge, pending)| {
+                                div().flex().items_center().gap(px(6.)).px(px(4.)).child(badge).when(!pending.is_empty(), |d| d.child(div().text_size(px(12.)).font_family(::ui::MONO).text_color(pal.document_muted).child(pending)))
+                            }))
                             .child(
                                 model_picker::trigger(provider, model_label, cx)
-                                    .tooltip(|window, cx| ::ui::Tip::new("Model").shortcut(keys::MODEL_PICKER).build(window, cx))
+                                    .tooltip(|window, cx| crate::keymap::tip(::ui::Tip::new("Model"), "chat::ToggleModelPicker", cx).build(window, cx))
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_picker(window, cx))),
                             )
                             .child(
                                 model_picker::traits_trigger(&traits, cx)
-                                    .tooltip(|window, cx| ::ui::Tip::new("Effort and chat settings").shortcut(keys::EFFORT).build(window, cx))
+                                    .tooltip(|window, cx| crate::keymap::tip(::ui::Tip::new("Effort and chat settings"), "chat::OpenEffortMenu", cx).build(window, cx))
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Settings, cx))),
                             )
                             .children(self.permission_chip(pal, cx)),
@@ -1432,6 +1517,11 @@ impl ChatPane {
             .id("chat-pane")
             .key_context("ChatPane")
             .track_focus(&self.focus_handle)
+            // Vim mode: `i` or `a` from the chat back into the composer.
+            .on_action(cx.listener(|this, _: &crate::vim_layer::EnterText, window, cx| {
+                let focus = this.composer.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }))
             .on_action(cx.listener(Self::copy_selection))
             .on_action(cx.listener(|this, _: &find_bar::FindInChat, window, cx| this.open_find(window, cx)))
             .on_action(cx.listener(|this, _: &find_bar::FindNextInChat, _, cx| this.find_step(1, cx)))
@@ -1473,6 +1563,7 @@ impl ChatPane {
             .font_family(::ui::FONT)
             .child(measure);
         root = self.key_listeners(root, cx);
+        root = self.timeline_listeners(root, cx);
         if docked {
             root = root.child(self.render_chat_list(pal, window, cx));
         }

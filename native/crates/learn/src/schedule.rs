@@ -18,7 +18,8 @@ const MIN_INTERVAL_SECONDS: f64 = 60.;
 /// The longest (100 years, as Anki's maximum).
 const MAX_INTERVAL_DAYS: f64 = 36500.;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Ordered worst to best.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Rating {
     Again,
     Hard,

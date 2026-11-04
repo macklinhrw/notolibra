@@ -99,6 +99,96 @@ pub fn word_right<T: Text + ?Sized>(text: &T, offset: usize) -> usize {
     text.line_start(row) + i
 }
 
+/// One step of a subword run over ASCII word bytes: lower-case letters,
+/// upper-case letters or digits.
+fn same_part(a: u8, b: u8) -> bool {
+    (a.is_ascii_lowercase() && b.is_ascii_lowercase())
+        || (a.is_ascii_uppercase() && b.is_ascii_uppercase())
+        || (a.is_ascii_digit() && b.is_ascii_digit())
+}
+
+/// Like [`word_left`], but stopping inside identifiers (⌃⌥←): at camelCase
+/// humps (`parse|Html`, `HTML|Parser`), after underscores and where digits
+/// meet letters.
+pub fn subword_left<T: Text + ?Sized>(text: &T, offset: usize) -> usize {
+    let (row, column) = text.point_at(offset);
+    if column == 0 {
+        return char_left(text, offset);
+    }
+    let line = text.line(row);
+    let mut i = column;
+    while i > 0 && kind(before(&line, i)) == Kind::Space {
+        i -= before(&line, i).map_or(1, char::len_utf8);
+    }
+    if kind(before(&line, i)) == Kind::Symbol {
+        while i > 0 && kind(before(&line, i)) == Kind::Symbol {
+            i -= before(&line, i).map_or(1, char::len_utf8);
+        }
+        return text.line_start(row) + i;
+    }
+    // Word characters are ASCII, so the rest steps by bytes.
+    let b = line.as_bytes();
+    while i > 0 && b[i - 1] == b'_' {
+        i -= 1;
+    }
+    if i > 0 && b[i - 1].is_ascii_alphanumeric() {
+        let last = b[i - 1];
+        while i > 0 && same_part(b[i - 1], last) {
+            i -= 1;
+        }
+        // `Parser|`: the hump's capital belongs to it.
+        if last.is_ascii_lowercase() && i > 0 && b[i - 1].is_ascii_uppercase() {
+            i -= 1;
+        }
+    }
+    text.line_start(row) + i
+}
+
+/// Like [`word_right`], but stopping inside identifiers (⌃⌥→): at camelCase
+/// humps (`parse|Html`, `HTML|Parser`), before underscores and where digits
+/// meet letters.
+pub fn subword_right<T: Text + ?Sized>(text: &T, offset: usize) -> usize {
+    let (row, column) = text.point_at(offset);
+    let line = text.line(row);
+    if column == line.len() {
+        return char_right(text, offset);
+    }
+    let mut i = column;
+    while i < line.len() && kind(after(&line, i)) == Kind::Space {
+        i += after(&line, i).map_or(1, char::len_utf8);
+    }
+    if kind(after(&line, i)) == Kind::Symbol {
+        while i < line.len() && kind(after(&line, i)) == Kind::Symbol {
+            i += after(&line, i).map_or(1, char::len_utf8);
+        }
+        return text.line_start(row) + i;
+    }
+    let b = line.as_bytes();
+    while i < b.len() && b[i] == b'_' {
+        i += 1;
+    }
+    if i < b.len() && b[i].is_ascii_alphanumeric() {
+        let first = b[i];
+        let start = i;
+        while i < b.len() && same_part(b[i], first) {
+            i += 1;
+        }
+        if first.is_ascii_uppercase() {
+            let next_lower = i < b.len() && b[i].is_ascii_lowercase();
+            if i - start == 1 {
+                // `Foo`: a capital and its lower-case letters.
+                while i < b.len() && b[i].is_ascii_lowercase() {
+                    i += 1;
+                }
+            } else if next_lower {
+                // `HTMLParser`: the last capital starts the next hump.
+                i -= 1;
+            }
+        }
+    }
+    text.line_start(row) + i
+}
+
 /// The word around an offset, for double-click and "add next occurrence".
 /// Empty when the offset isn't next to a word character.
 pub fn word_at<T: Text + ?Sized>(text: &T, offset: usize) -> Range<usize> {

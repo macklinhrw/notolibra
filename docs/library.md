@@ -128,3 +128,7 @@ Files other than pictures get QuickLook's thumbnail (or icon) through the same c
 
 Differences: the media controls are the app's own row (play, time, seek bar, mute) rather than Chromium's; menus and tooltips are gpui's. Setup, the hidden checks (drags, previews of each kind, muted playback), the side-by-side capture with this app, and measurements (10,000 items) are in [native/README.md](../native/README.md#artboard-and-library).
 
+
+## Vim mode (November 3, 2026)
+
+The grid takes `h` `j` `k` `l` (registry actions `library::GridLeft` … `GridDown`); Space is the leader in Vim mode, so Enter opens the viewer, and in the viewer `k` plays and pauses media as Space does. See [keymaps.md → One leader everywhere](keymaps.md#one-leader-everywhere).

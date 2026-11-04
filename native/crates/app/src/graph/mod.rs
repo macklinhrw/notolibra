@@ -56,23 +56,6 @@ actions!(graph, [NextControl, PreviousControl, ListUp, ListDown, ListOpen, ListE
 
 const CONTEXT: &str = "GraphPane";
 
-pub fn init(cx: &mut App) {
-    let list = Some("GraphList");
-    cx.bind_keys([
-        KeyBinding::new("tab", NextControl, Some(CONTEXT)),
-        KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),
-        KeyBinding::new("up", ListUp, list),
-        KeyBinding::new("down", ListDown, list),
-        KeyBinding::new("enter", ListOpen, list),
-        KeyBinding::new("shift-enter", ListExplore, list),
-        KeyBinding::new("right", ListExplore, list),
-        KeyBinding::new("home", ListHome, list),
-        KeyBinding::new("end", ListEnd, list),
-        KeyBinding::new("pageup", ListPageUp, list),
-        KeyBinding::new("pagedown", ListPageDown, list),
-    ]);
-}
-
 impl EventEmitter<ToolEvent> for GraphPane {}
 
 /// A control Tab reaches, in order.

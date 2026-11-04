@@ -224,6 +224,14 @@ impl Window {
     /// than only moving it around: `nodes_reused` against `nodes_created` shows
     /// how much of the tree survived the frame, and `style_writes` shows how
     /// much of it was dirtied again anyway.
+    /// Notolibra patch (diagnostics): the time spent building, prepainting
+    /// and painting frames so far, for a verification run to difference
+    /// around one frame.
+    pub fn frame_phase_totals(&self) -> (Duration, Duration, Duration) {
+        let phases = &self.fast_layout.phase_times;
+        (phases.build, phases.prepaint, phases.paint)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn layout_stats(&self) -> LayoutStats {
         let phases = &self.fast_layout.phase_times;
@@ -291,4 +299,132 @@ impl Window {
         }));
         lines
     }
+}
+
+/// Notolibra patch: which views each frame renders, and for how long (their
+/// `render` alone; a child view renders separately). Off unless a
+/// verification run turns it on ([`set_render_log`]).
+pub(crate) static RENDER_LOG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RENDER_LOG: std::sync::Mutex<Vec<(&'static str, crate::EntityId, Duration)>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn log_render(view: &'static str, entity: crate::EntityId, took: Duration) {
+    RENDER_LOG.lock().unwrap_or_else(|e| e.into_inner()).push((view, entity, took));
+}
+
+/// Notolibra patch: hover changes and the view each one notified, with the
+/// hovered element's bounds (verification runs; [`set_hover_log`]).
+pub(crate) static HOVER_LOG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HOVER_LOG: std::sync::Mutex<Vec<(crate::EntityId, crate::Bounds<crate::Pixels>, bool)>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn log_hover(view: crate::EntityId, bounds: crate::Bounds<crate::Pixels>, hovered: bool) {
+    if HOVER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        HOVER_LOG.lock().unwrap_or_else(|e| e.into_inner()).push((view, bounds, hovered));
+    }
+}
+
+/// Turns the hover log on or off, clearing it.
+pub fn set_hover_log(on: bool) {
+    HOVER_LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    HOVER_LOG_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The hover changes since the last call: the view notified, the hovered
+/// element's bounds, and whether it became hovered.
+pub fn take_hover_log() -> Vec<(crate::EntityId, crate::Bounds<crate::Pixels>, bool)> {
+    std::mem::take(&mut *HOVER_LOG.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Turns the render log on or off, clearing it.
+pub fn set_render_log(on: bool) {
+    RENDER_LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    RENDER_LOG_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The views rendered since the last call, with each render's time.
+pub fn take_render_log() -> Vec<(&'static str, crate::EntityId, Duration)> {
+    std::mem::take(&mut *RENDER_LOG.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+static REBUILD_REASONS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn log_rebuild_reason(why: String) {
+    REBUILD_REASONS.lock().unwrap_or_else(|e| e.into_inner()).push(why);
+}
+
+/// Why views were built again since the last call (with the render log on).
+pub fn take_rebuild_reasons() -> Vec<String> {
+    std::mem::take(&mut *REBUILD_REASONS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+static NOTIFY_LOG: std::sync::Mutex<Vec<(crate::EntityId, &'static std::panic::Location<'static>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Notolibra patch: notifications while the hover log is on, with where
+/// they were sent from.
+pub(crate) fn log_notify(entity: crate::EntityId, at: &'static std::panic::Location<'static>) {
+    if HOVER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        NOTIFY_LOG.lock().unwrap_or_else(|e| e.into_inner()).push((entity, at));
+    }
+}
+
+/// The notifications sent since the last call while the hover log was on.
+pub fn take_notify_log() -> Vec<(crate::EntityId, &'static std::panic::Location<'static>)> {
+    std::mem::take(&mut *NOTIFY_LOG.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+static GLOBAL_NAMES: std::sync::Mutex<Vec<(std::any::TypeId, &'static str)>> = std::sync::Mutex::new(Vec::new());
+
+/// Notolibra patch (diagnostics): remembers a global's type name.
+pub(crate) fn note_global_name(id: std::any::TypeId, name: &'static str) {
+    let mut names = GLOBAL_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if !names.iter().any(|(known, _)| *known == id) {
+        names.push((id, name));
+    }
+}
+
+pub(crate) fn global_name(id: std::any::TypeId) -> String {
+    GLOBAL_NAMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(known, _)| *known == id).map(|(_, n)| (*n).to_owned()).unwrap_or_else(|| format!("{id:?}"))
+}
+
+static GLOBAL_LOG: std::sync::Mutex<Vec<(&'static str, &'static std::panic::Location<'static>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Notolibra patch: a global changed (named for diagnostics), and, while the
+/// hover log is on, where from.
+pub(crate) fn log_global(id: std::any::TypeId, name: &'static str, at: &'static std::panic::Location<'static>) {
+    if HOVER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        note_global_name(id, name);
+        GLOBAL_LOG.lock().unwrap_or_else(|e| e.into_inner()).push((name, at));
+    }
+}
+
+/// The global changes since the last call while the hover log was on.
+pub fn take_global_log() -> Vec<(&'static str, &'static std::panic::Location<'static>)> {
+    std::mem::take(&mut *GLOBAL_LOG.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+static AMBIENT_TRACES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Notolibra patch (diagnostics): the first few stacks reading ambient
+/// state (the pointer) while a view is recorded.
+pub(crate) fn log_ambient_read(what: &'static str) {
+    let mut traces = AMBIENT_TRACES.lock().unwrap_or_else(|e| e.into_inner());
+    if traces.len() < 4 {
+        traces.push(format!("{what}\n{}", std::backtrace::Backtrace::force_capture()));
+    }
+}
+
+pub fn take_ambient_traces() -> Vec<String> {
+    std::mem::take(&mut *AMBIENT_TRACES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+thread_local! {
+    static SPLICE_FAIL: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+}
+
+/// Notolibra patch (diagnostics): where the last splice attempt gave up.
+pub(crate) fn note_splice_fail(at: &'static str) {
+    SPLICE_FAIL.with(|cell| cell.set(at));
+}
+
+pub(crate) fn take_splice_fail() -> &'static str {
+    SPLICE_FAIL.with(|cell| cell.replace(""))
 }

@@ -43,11 +43,6 @@ const COMMIT_MAX_WAIT: Duration = Duration::from_millis(2500);
 
 actions!(library, [PasteFiles]);
 
-/// ⌘V in the library adds pasted files, images or an address.
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-v", PasteFiles, Some("Library"))]);
-}
-
 /// What changed in the model, so each view redraws only for what it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelEvent {

@@ -7,7 +7,7 @@
 use super::links::{self, Grouping, Scope};
 use super::render::PreviewKey;
 use super::{PdfPane, SidebarMode};
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

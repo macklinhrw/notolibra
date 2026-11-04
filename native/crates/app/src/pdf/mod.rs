@@ -34,6 +34,7 @@ mod overlays;
 mod trace;
 pub mod layout;
 pub mod links;
+mod vim;
 pub mod model;
 pub mod render;
 mod sidebar;
@@ -45,7 +46,7 @@ pub mod check;
 
 use engine::PageBox;
 use futures::StreamExt as _;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use layout::{CSS_PER_POINT, PageLayout, Rect, ScrollMode, SpreadMode};
 use links::{Annotation, Location, Passage};
@@ -64,35 +65,16 @@ pub use sidebar::PdfSidebar;
 
 actions!(
     pdf_pane,
-    [Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace]
+    [
+        Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace,
+        // Vim mode's (docs/keymaps.md → Readers).
+        ScrollLeft, ScrollRight, ToggleDark, ToggleDualPage, ToggleSidebar, FitWidth, FitPage, HighlightSelection, Rotate
+    ]
 );
 
 const CONTEXT: &str = "PdfPane";
 /// `scrollbar-width: thin`'s width in Chromium on macOS.
 const SCROLLBAR: f64 = 11.;
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("cmd-f", Find, c),
-        KeyBinding::new("escape", Cancel, c),
-        KeyBinding::new("cmd-=", ZoomIn, c),
-        KeyBinding::new("cmd-+", ZoomIn, c),
-        KeyBinding::new("cmd--", ZoomOut, c),
-        KeyBinding::new("cmd-0", ZoomReset, c),
-        KeyBinding::new("cmd-alt-shift-z", SaveTrace, c),
-        KeyBinding::new("pagedown", NextPage, c),
-        KeyBinding::new("pageup", PreviousPage, c),
-        KeyBinding::new("cmd-c", Copy, c),
-        KeyBinding::new("cmd-a", SelectAll, c),
-        KeyBinding::new("up", LineUp, c),
-        KeyBinding::new("down", LineDown, c),
-        KeyBinding::new("space", ScreenDown, c),
-        KeyBinding::new("shift-space", ScreenUp, c),
-        KeyBinding::new("home", Top, c),
-        KeyBinding::new("end", Bottom, c),
-    ]);
-}
 
 /// What the pane asks of the workspace.
 pub enum PdfPaneEvent {
@@ -108,12 +90,18 @@ pub enum PdfPaneEvent {
     Download,
     /// A web PDF's Save to vault: a copy in the vault's attachment folder.
     SaveToVault,
+    /// A web PDF's marked area, to the chat (`true`) or the clipboard: the
+    /// browser pane takes it (`browser_pane::annotate`), as its own marks.
+    MarkedArea { chat: bool },
+    /// Vim mode: visual mode began or ended (the pane header's badge).
+    VimMode,
 }
 
 impl EventEmitter<PdfPaneEvent> for PdfPane {}
 
-/// Copies go to the system clipboard, or to this log in verification runs
-/// (`check`), which never touch the clipboard.
+/// Copies go to the clipboard (`app_clipboard`, which other verification
+/// runs replace), or to this log in the PDF's own (`check`), which never
+/// touch the clipboard.
 pub static COPY_LOG: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 fn copy_text(text: String, cx: &mut App) {
@@ -122,7 +110,7 @@ fn copy_text(text: String, cx: &mut App) {
         log.push(text);
         return;
     }
-    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    crate::app_clipboard::write_text(text, cx);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -241,6 +229,8 @@ pub struct Timing {
 }
 
 pub struct PdfPane {
+    /// Vim mode's hints and visual selection (`vim`).
+    vim: vim::PdfVim,
     vault: PathBuf,
     /// Vault-relative, `/`-separated.
     path: String,
@@ -484,6 +474,7 @@ impl PdfPane {
         })
         .detach();
         let mut pane = PdfPane {
+            vim: vim::PdfVim::default(),
             vault,
             path,
             file,
@@ -580,6 +571,7 @@ impl PdfPane {
             pane.take_location(location);
         }
         pane.open(cx);
+        pane.register_vim(cx);
         // A web PDF isn't in a vault: nothing to follow.
         if pane.web.is_none() {
             pane.start_polling(cx);
@@ -791,10 +783,21 @@ impl PdfPane {
     /// Try again after a failure, or reload a changed file, keeping the view.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.doc = None;
+        // The text model (find, link hints, visual mode) starts once the new
+        // document's first page is drawn (`start_model`, from the canvas),
+        // which waits for this to be unset: until November 3, 2026 a reload
+        // kept the first opening's time, so the reloaded PDF never got one.
+        self.timing.first_page = None;
         self.retire_all();
         self.open(cx);
         cx.notify();
         self.canvas.update(cx, |_, cx| cx.notify());
+    }
+
+    /// Whether the document has its text model (find, hints, visual mode),
+    /// for verification runs.
+    pub fn has_text_model_for_test(&self) -> bool {
+        self.doc.as_ref().is_some_and(|doc| doc.model.is_some())
     }
 
     fn retire_all(&mut self) {
@@ -910,6 +913,7 @@ impl PdfPane {
             ModelEvent::Text(page, Ok(text)) => {
                 self.texts.insert(page, text);
                 self.geometry.remove(&page);
+                self.vim_text_arrived(cx);
                 if self.search.open && !self.search.folded.is_empty() && !self.search.searched.contains(&page) {
                     self.search_page(page);
                 }
@@ -1546,6 +1550,17 @@ impl PdfPane {
 
     // Areas (`beginRectangle`).
 
+    /// Whether Select an area waits for a box to be dragged.
+    pub fn marking_area(&self) -> bool {
+        self.rect_mode
+    }
+
+    /// Drops the marked area (once it went to the chat or the clipboard).
+    pub fn clear_marked_area(&mut self, cx: &mut Context<Self>) {
+        self.bar = false;
+        self.clear_area(cx);
+    }
+
     pub fn toggle_rect_mode(&mut self, cx: &mut Context<Self>) {
         self.rect_mode = !self.rect_mode;
         self.set_selection(None, cx);
@@ -2000,6 +2015,11 @@ impl PdfPane {
     }
 
     /// The page balloon's field is open.
+    /// Whether the sidebar shows the outline (⇥ in Vim mode).
+    pub fn outline_shown_for_test(&self) -> bool {
+        self.prefs.sidebar && self.prefs.sidebar_mode == SidebarMode::Outline
+    }
+
     pub fn page_entry_open(&self) -> bool {
         self.page_entry
     }
@@ -2051,6 +2071,12 @@ impl PdfPane {
 
     /// The window point of a text offset (the start of its glyph, at the
     /// middle of the line).
+    /// A window point `dx`, `dy` CSS pixels into a page's top-left, for checks.
+    pub fn page_point_for_test(&self, page: usize, dx: f64, dy: f64) -> Option<Point<Pixels>> {
+        let rect = (*self.layout.pages.get(page)?)?;
+        Some(self.content_to_window(rect.x + dx, rect.y + dy, 0., 0.).origin)
+    }
+
     pub fn text_point_for_test(&mut self, page: usize, item: usize, offset: u32, window: &mut Window) -> Option<Point<Pixels>> {
         let geometry = self.page_geometry(page, window)?;
         let b = geometry.boxes.get(item)?.as_ref()?;

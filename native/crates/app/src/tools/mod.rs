@@ -29,6 +29,7 @@ pub mod lens;
 pub mod lens_chrome;
 pub mod lens_model;
 pub mod leveldb;
+pub mod commands;
 pub mod open_tabs;
 pub mod outline;
 pub mod palette;
@@ -46,8 +47,6 @@ use serde_json::{Map, Value};
 /// Key bindings and the palette's window layer.
 pub fn init(cx: &mut App) {
     palette::register(cx);
-    outline::init(cx);
-    calendar::init(cx);
 }
 
 

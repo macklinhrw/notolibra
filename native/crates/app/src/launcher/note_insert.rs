@@ -1,4 +1,4 @@
-//! Insert template (⇧⌘T) into a note: App.tsx's `insertTemplate`. The
+//! Insert template (⌥⇧⌘T, `/template`) into a note: App.tsx's `insertTemplate`. The
 //! rendered template's body goes in at the editor's selection with the caret
 //! at its first cursor (or its end); its properties merge into the note's
 //! (`note_model::creation::insertion`: missing keys added, list values

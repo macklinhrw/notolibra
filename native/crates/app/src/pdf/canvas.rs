@@ -172,7 +172,7 @@ impl PdfPane {
         Some(self.content_to_window(rect.x + d[0] * s, rect.y + d[1] * s, d[2] * s, d[3] * s))
     }
 
-    fn content_to_window(&self, x: f64, y: f64, w: f64, h: f64) -> Bounds<Pixels> {
+    pub(super) fn content_to_window(&self, x: f64, y: f64, w: f64, h: f64) -> Bounds<Pixels> {
         Bounds::new(
             point(self.origin.x + px((x - self.scroll.0) as f32), self.origin.y + px((y - self.scroll.1) as f32)),
             size(px(w as f32), px(h as f32)),
@@ -212,7 +212,7 @@ impl PdfPane {
     }
 
     /// The text position under (or nearest) a window point.
-    fn text_at(&mut self, at: Point<Pixels>, exact: bool, window: &mut Window) -> Option<TextPos> {
+    pub(super) fn text_at(&mut self, at: Point<Pixels>, exact: bool, window: &mut Window) -> Option<TextPos> {
         let (page, x, y) = if exact { self.page_at(at)? } else { self.nearest_page(at)? };
         let (ux, uy) = self.local_to_units(page, x, y)?;
         let geometry = self.page_geometry(page, window)?;
@@ -304,7 +304,7 @@ impl PdfPane {
     }
 
     /// An area's window rectangle (PDF user space through the viewport).
-    fn area_rect(&self, page: usize, rect: [f64; 4]) -> Option<Bounds<Pixels>> {
+    pub(super) fn area_rect(&self, page: usize, rect: [f64; 4]) -> Option<Bounds<Pixels>> {
         let b = self.doc.as_ref()?.boxes.get(page)?;
         let r = (*self.layout.pages.get(page)?)?;
         let (t, _, _) = super::engine::viewport(b.view, b.rotate + self.rotation as i32, self.css_scale());

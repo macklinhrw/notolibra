@@ -385,6 +385,10 @@ impl Explorer {
             self.open(&cursor, true, cx);
         }
     }
+    fn on_open_split(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(cursor) = self.cursor.clone() else { return };
+        self.open_split(&cursor, down, cx);
+    }
     fn on_select_all(&mut self, _: &SelectAllVisible, _: &mut Window, cx: &mut Context<Self>) {
         self.selection = self.visible_paths();
         cx.notify();
@@ -418,6 +422,26 @@ impl Explorer {
     fn on_new_note(&mut self, _: &NewNote, window: &mut Window, cx: &mut Context<Self>) {
         let folder = self.current_folder();
         self.start_form(Form::NewNote { folder }, window, cx);
+    }
+    /// `/` in Vim mode: the filter field.
+    fn on_focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.filter_field.read(cx).state.clone();
+        let handle = field.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+    /// `d` in Vim mode (netrw's): a folder in the selection's folder.
+    fn on_new_folder(&mut self, _: &NewFolder, window: &mut Window, cx: &mut Context<Self>) {
+        let parent = self.current_folder();
+        self.start_form(Form::NewFolder { parent }, window, cx);
+    }
+    /// `l` in Vim mode: a folder opens (or its first child), a file opens.
+    fn on_open_or_expand(&mut self, _: &OpenOrExpand, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cursor) = self.cursor.clone() else { return };
+        if self.tree.is_folder(&cursor) {
+            self.on_right(&ExpandOrChild, window, cx);
+        } else {
+            self.open(&cursor, true, cx);
+        }
     }
     fn on_escape(&mut self, _: &ClearSelection, _: &mut Window, cx: &mut Context<Self>) {
         self.clipboard = None;
@@ -496,7 +520,7 @@ impl Render for Explorer {
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.tree_hovered != *hovered {
                     this.tree_hovered = *hovered;
-                    cx.notify();
+                    cx.notify_visual();
                 }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.focus.focus(window, cx)))
@@ -520,6 +544,11 @@ impl Render for Explorer {
             .on_action(cx.listener(Self::on_left))
             .on_action(cx.listener(Self::on_right))
             .on_action(cx.listener(Self::on_open))
+            .on_action(cx.listener(|this, _: &super::OpenSplitRight, _, cx| this.on_open_split(false, cx)))
+            .on_action(cx.listener(|this, _: &super::OpenSplitDown, _, cx| this.on_open_split(true, cx)))
+            .on_action(cx.listener(Self::on_focus_filter))
+            .on_action(cx.listener(Self::on_new_folder))
+            .on_action(cx.listener(Self::on_open_or_expand))
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_rename))
             .on_action(cx.listener(Self::on_trash))
@@ -633,6 +662,14 @@ impl MenuState {
         let mut menu = menu;
         if targets.len() > 1 {
             menu = menu.item(item("Open selected files".into(), None, !busy, Rc::new(|this, _, cx| this.open_selected(cx))));
+        }
+        // netrw's `v` and `o` (Vim mode's keys for them).
+        if !folder && !path.is_empty() {
+            let (right, below) = (path.clone(), path.clone());
+            menu = menu
+                .item(item("Open to the right".into(), Some("columns-2"), true, Rc::new(move |this, _, cx| this.open_split(&right, false, cx))))
+                .item(item("Open below".into(), Some("rows-2"), true, Rc::new(move |this, _, cx| this.open_split(&below, true, cx))))
+                .separator();
         }
         menu = menu
             .item(item("Cut".into(), Some("scissors"), !busy && has_selection, Rc::new(|this, _, cx| this.copy_files(true, cx))))

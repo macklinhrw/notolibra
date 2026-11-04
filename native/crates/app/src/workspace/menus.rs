@@ -2,7 +2,8 @@
 //! `PaneMenu`, `GroupActions` and `WorkspaceMenu`). Since October 27, 2026
 //! the ⋯ menu is Tab ▸ (keep, float, minimize, move and close the tab),
 //! Pane ▸ (split, maximize, float or dock, minimize, swap, move, resize and
-//! Pane settings) and Recently closed ▸.
+//! Pane settings), Volume ▸ for a tab with sound (`audio_host`) and
+//! Recently closed ▸.
 //!
 //! Differences: the note's own items (View, Insert template, Save, Reveal,
 //! Delete) stay in the note pane's ⋯ menu; the directional Swap pane and
@@ -16,7 +17,7 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use pane_layout::geometry::Edge;
 
 /// Recently closed ▸: the tabs closed this session, newest first, each
-/// reopening where it was (`closed_tabs`); the first shows ⌥⌘T. Disabled
+/// reopening where it was (`closed_tabs`); the first shows ⇧⌘T. Disabled
 /// while there are none.
 fn with_recently_closed(workspace: &WeakEntity<PaneWorkspace>, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let Some(this) = workspace.upgrade() else { return menu };
@@ -47,25 +48,6 @@ fn item(
     PopupMenuItem::new(label).icon(::ui::menu::icon(name)).on_click(move |_, window, cx| {
         let _ = workspace.update(cx, |this, cx| run(this, window, cx));
     })
-}
-
-/// Minimized tabs (the ribbon's): each minimized tab or pane, oldest first,
-/// restored by a click; Restore all; or that nothing is minimized.
-pub fn minimized(workspace: WeakEntity<PaneWorkspace>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, cx| {
-        let Some(this) = workspace.upgrade() else { return menu };
-        let list = this.read(cx).minimized_list();
-        let mut menu = menu.min_w(px(220.)).max_w(px(340.));
-        if list.is_empty() {
-            return menu.item(PopupMenuItem::new("Nothing is minimized").icon(::ui::menu::icon("eye")).disabled(true));
-        }
-        for (id, title, kind, tabs) in &list {
-            let id = id.clone();
-            let label = if *tabs > 1 { format!("{title} (+{} more)", tabs - 1) } else { title.clone() };
-            menu = menu.item(item(&workspace, label, super::render::icon_name(kind), move |this, window, cx| this.restore_minimized(&id, window, cx)));
-        }
-        menu.separator().item(item(&workspace, "Restore all", "eye", |this, window, cx| this.restore_all_minimized(window, cx)))
-    }
 }
 
 pub fn pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: String) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -173,6 +155,8 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
         .min_w(px(180.))
         .submenu_with_icon(Some(::ui::menu::icon("rectangle-horizontal")), "Tab", window, cx, tab_menu)
         .submenu_with_icon(Some(::ui::menu::icon("panels-top-left")), "Pane", window, cx, pane_menu);
+    // Volume ▸ for a tab with sound (docs/audio.md).
+    let menu = super::audio_host::volume_row(&id, menu, window, cx);
     with_recently_closed(&workspace, menu.separator(), window, cx)
 }
 

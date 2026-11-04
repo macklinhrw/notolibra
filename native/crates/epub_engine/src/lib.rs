@@ -9,6 +9,7 @@
 //! - [`paint`]: pages rastered by vello_cpu on two threads.
 //! - [`net`]: the only way a document loads anything (the book's files).
 //! - [`plain`]: a section as plain text, for the chat's reader tools.
+//! - [`snippet`]: an HTML fragment or SVG drawn once (notebook outputs).
 //! - [`speech`]: a section as sentences with CFIs, for reading aloud.
 //! - [`sanitize`], [`bionic`], [`text_map`], [`dom`], [`geometry`].
 //!
@@ -27,6 +28,7 @@ pub mod net;
 pub mod paint;
 pub mod plain;
 pub mod sanitize;
+pub mod snippet;
 pub mod speech;
 pub mod text;
 pub mod text_map;

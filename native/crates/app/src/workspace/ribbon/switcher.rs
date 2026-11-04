@@ -12,7 +12,7 @@
 //! the ribbon (`super::Ribbon`).
 
 use super::{PaneWorkspace, Ribbon};
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use ui::prelude::*;
 use pane_layout::workspaces::{DEFAULT_ID, WorkspaceEntry};
@@ -41,6 +41,8 @@ pub struct SwitcherPanel {
     /// Where it was drawn last (window coordinates), and each row, for checks.
     pub drawn: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub rows_drawn: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Bounds<Pixels>>>>,
+    /// Whether the pointer was last seen over the list.
+    pointer_over: std::rc::Rc<std::cell::Cell<bool>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -82,7 +84,7 @@ impl SwitcherPanel {
         if let Some(ws) = workspace.upgrade() {
             subscriptions.push(cx.observe(&ws, |_, _, cx| cx.notify()));
         }
-        SwitcherPanel { workspace, ribbon, focus: cx.focus_handle(), editing: None, name, emoji, icon: String::new(), highlighted: None, drawn: Default::default(), rows_drawn: Default::default(), _subscriptions: subscriptions }
+        SwitcherPanel { workspace, ribbon, focus: cx.focus_handle(), editing: None, name, emoji, icon: String::new(), highlighted: None, drawn: Default::default(), rows_drawn: Default::default(), pointer_over: Default::default(), _subscriptions: subscriptions }
     }
 
     fn entries(&self, cx: &App) -> (Vec<WorkspaceEntry>, String, bool) {
@@ -349,22 +351,23 @@ impl Render for SwitcherPanel {
             .relative()
             .on_key_down(cx.listener(Self::key_down))
             .child(Panel::popover().w(px(280.)).gap(px(4.)).p(px(6.)).child(heading).child(rows).child(footer))
-            // Hover and presses outside are heard on a clear layer over the
-            // panel: the panel blocks the pointer from everything beneath it,
-            // this element included, so the list never knew the pointer had
-            // come over and closed 250 ms after it left the button.
+            // Hover is the pointer's position against the list's bounds, read
+            // from every move, never a hit test. Hit tests followed paint
+            // order, and twice something drew over the element listening:
+            // first the panel itself (it blocks the pointer from what is
+            // beneath it), then, with translucent popups, the panel's own
+            // surface above the overlay (October 31, 2026). Either way the
+            // list never knew the pointer had come over and closed 250 ms
+            // after it left the button. Presses outside close it.
             .child({
                 let drawn = self.drawn.clone();
+                let (over, ribbon) = (self.pointer_over.clone(), self.ribbon.clone());
                 div()
                     .id("workspace-switcher-pointer")
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_full()
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        let hovered = *hovered;
-                        let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.switcher_hovered(hovered, cx));
-                    }))
                     // A press elsewhere closes it; the button's own press keeps or toggles it.
                     // press-outside: the ribbon button is excluded by its bounds and toggles it itself.
                     .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -373,7 +376,34 @@ impl Render for SwitcherPanel {
                             this.close(window, cx);
                         }
                     }))
-                    .child(canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).size_full())
+                    .child(
+                        canvas(
+                            move |b, _, _| drawn.set(b),
+                            move |bounds, _, window, _| {
+                                let report = {
+                                    let (over, ribbon) = (over.clone(), ribbon.clone());
+                                    move |inside: bool, cx: &mut App| {
+                                        if over.replace(inside) != inside {
+                                            let _ = ribbon.update(cx, |ribbon, cx| ribbon.switcher_hovered(inside, cx));
+                                        }
+                                    }
+                                };
+                                let moved = report.clone();
+                                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                    if phase == DispatchPhase::Bubble {
+                                        moved(bounds.contains(&event.position), cx);
+                                    }
+                                });
+                                // The pointer can leave the window without a last move.
+                                window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                                    if phase == DispatchPhase::Bubble {
+                                        report(false, cx);
+                                    }
+                                });
+                            },
+                        )
+                        .size_full(),
+                    )
             })
     }
 }

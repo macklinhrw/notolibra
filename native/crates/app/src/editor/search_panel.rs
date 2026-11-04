@@ -3,7 +3,7 @@
 //! previous and all, the match case / regexp / by word options, replace and
 //! replace all, and ×. The editor owns the query and runs the commands.
 
-use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
+use ::ui::{InputEscape, InputEvent, InputState};
 use gpui_kit::*;
 use editor_core::search::SearchQuery;
 use ui::StyledExt as _;

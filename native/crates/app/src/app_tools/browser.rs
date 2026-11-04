@@ -68,16 +68,41 @@ const LIST_LIMIT: usize = 30_000;
 
 // ---- the tab and its page ----
 
-fn web_tab(call: &Call, cx: &App) -> Result<WebTab, String> {
-    let (workspace, _) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
-    workspace.read(cx).web_tab(call.args.text("tab").as_deref(), cx)
+fn web_tab(call: &Call, cx: &mut App) -> Result<WebTab, String> {
+    let (workspace, window) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
+    let tab = wake(call, &workspace, window, cx);
+    workspace.read(cx).web_tab(tab.as_deref(), cx)
+}
+
+/// Readies the tab a call is for while out of sight
+/// (`PaneWorkspace::wake_web_tab`: minimized and unloaded tabs work as
+/// shown ones do), and names it: `tab`, else `default_tool_tab` (the
+/// chat's own), else none (`web_tab`'s default).
+fn wake(call: &Call, workspace: &Entity<crate::workspace::PaneWorkspace>, window: AnyWindowHandle, cx: &mut App) -> Option<String> {
+    let chat = call.chat.clone();
+    let ws = workspace.clone();
+    let named = call.args.text("tab");
+    let wake_one = |tab: Option<String>, cx: &mut App| {
+        let (ws, chat) = (ws.clone(), chat.clone());
+        let _ = window.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.wake_web_tab(tab.as_deref(), chat.as_deref(), window, cx)));
+    };
+    wake_one(named.clone(), cx);
+    if named.is_some() {
+        return named;
+    }
+    let default = workspace.read(cx).default_tool_tab(call.chat.as_deref(), cx);
+    if default.is_some() {
+        wake_one(default.clone(), cx);
+    }
+    default
 }
 
 /// The web tab a tool that acts in the page (clicks, typing, scrolling, a
 /// navigation) works in: one the calling chat controls (`tab_control`).
-fn acting_tab(call: &Call, cx: &App) -> Result<WebTab, String> {
-    let (workspace, _) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
-    workspace.read(cx).acting_web_tab(call.args.text("tab").as_deref(), call.chat.as_deref(), cx)
+fn acting_tab(call: &Call, cx: &mut App) -> Result<WebTab, String> {
+    let (workspace, window) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
+    let tab = wake(call, &workspace, window, cx);
+    workspace.read(cx).acting_web_tab(tab.as_deref(), call.chat.as_deref(), cx)
 }
 
 /// What the tab shows now.
@@ -567,7 +592,7 @@ fn view_web_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         (pane.frame_pixels(), tab.visible && pane.page_shown())
     };
     let Some((bgra, width, height, scale)) = frame else {
-        return super::ready(Err(format!("{} hasn't been drawn yet (a tab not shown since the app started has no picture). Show it with browse or open_in_app first.", heading(&tab.id, &now))));
+        return super::ready(Err(format!("{} hasn't been drawn yet (a tab not shown since the app started has no picture until its page paints). Wait a moment and try again, or ask the user to select its tab.", heading(&tab.id, &now))));
     };
     let folder = match picture::folder(&call, cx) {
         Ok(folder) => folder,
@@ -577,7 +602,7 @@ fn view_web_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         match picture(bgra, width, height) {
             Ok((png, w, h)) => {
                 let points = (width as f32 / scale).round();
-                let note = if on_screen { String::new() } else { " The tab isn't on screen now: this is how it looked when last shown.".into() };
+                let note = if on_screen { String::new() } else { " The tab isn't on screen, so this picture may be older than the page.".into() };
                 let mut caption = format!("{}: the part of the page in view ({points} points wide), drawn {w} × {h} px.{note} scroll_page moves the view.", heading(&tab.id, &now));
                 if let Some(folder) = folder {
                     match picture::save(&folder, &png, if now.title.is_empty() { &now.url } else { &now.title }) {
@@ -650,8 +675,8 @@ fn short_url(text: &str) -> String {
     if bare.chars().count() > 48 { format!("{}…", bare.chars().take(47).collect::<String>()) } else { bare.to_owned() }
 }
 
-/// Shows the user `url` in a new web tab beside the chat; the tab, once
-/// its view exists.
+/// Opens `url` in a new web tab of the chat's, behind the user's tabs
+/// (`open_web_for_chat`); the tab, once its view exists.
 async fn open_tab(call: &Call, url: &str, cx: &mut AsyncApp) -> Result<WebTab, String> {
     let Some((workspace, window)) = cx.update(|cx| crate::chat::notify::workspace_for(call.chat.as_deref(), cx)) else { return Err("No window is open.".into()) };
     let chat = call.chat.clone();
@@ -859,7 +884,7 @@ fn scroll_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         }
         let what = answer["what"].as_str().filter(|w| !w.is_empty()).map(|w| format!(" to {w}")).unwrap_or_else(|| format!(" {}", if to == "top" || to == "bottom" { format!("to the {to}") } else { to.clone() }));
         let at = position(answer["top"].as_f64().unwrap_or(0.), answer["view"].as_f64().unwrap_or(0.), answer["height"].as_f64().unwrap_or(0.));
-        let hidden = if tab.visible { "" } else { " The tab isn't on screen; open_in_app or browse shows it." };
+        let hidden = if tab.visible { "" } else { " The tab isn't on screen (it is behind the user's tabs); the user sees it when they select it." };
         ToolResult::ok(format!("Scrolled {}{what}: {at}.{hidden}", heading(&tab.id, &shown)))
     })
 }
@@ -969,10 +994,11 @@ async fn locate(tab: &WebTab, reference: &Ref, cx: &mut AsyncApp) -> Result<(Val
             None => found["reachable"] = json!(false),
         }
     }
-    let on_screen = cx.update(|cx| tab.visible && tab.pane.read(cx).page_shown());
+    // Off screen too (a tab of the chat's opened behind the user's).
+    let live = cx.update(|cx| tab.pane.read(cx).takes_real_input());
     let zoom = cx.update(|cx| tab.pane.read(cx).page().map(|page| page.zoom() as f32));
     // Page coordinates are CSS pixels scaled by the page's zoom.
-    let at = match (found["reachable"] == true && on_screen, zoom, found["x"].as_f64(), found["y"].as_f64()) {
+    let at = match (found["reachable"] == true && live, zoom, found["x"].as_f64(), found["y"].as_f64()) {
         (true, Some(zoom), Some(x), Some(y)) => Some((x as f32 * zoom, y as f32 * zoom)),
         _ => None,
     };
@@ -1007,7 +1033,7 @@ fn click_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         if found["link"] == true {
             human::before_load(call.chat.as_deref(), &before.url, cx).await;
         }
-        let on_screen = cx.update(|cx| tab.visible && tab.pane.read(cx).page_shown());
+        let live = cx.update(|cx| tab.pane.read(cx).takes_real_input());
         let page = cx.update(|cx| tab.pane.read(cx).page());
         let how = match (at, page) {
             (Some((x, y)), Some(page)) => {
@@ -1019,7 +1045,7 @@ fn click_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                 let clicked = cx.update(|cx| evaluate_json_in(&tab.pane, frame.as_deref(), page_script(CLICK, &json!({ "ref": reference.n })), cx));
                 match clicked.await {
                     Ok(answer) if answer["missing"] == true => return ToolResult::failed(missing(&reference, &tab.id, &before)),
-                    Ok(_) => if on_screen { "covered by something else on the page, so clicked directly" } else { "the tab isn't on screen, so clicked directly" },
+                    Ok(_) => if live { "covered by something else on the page, so clicked directly" } else { "the tab's page isn't laid out yet, so clicked directly" },
                     Err(error) => return ToolResult::failed(error),
                 }
             }
@@ -1089,12 +1115,13 @@ enum Way {
     Fill,
 }
 
-/// How text goes in: key by key when the tab is on screen (a real click
-/// into the field first), long text (over `human::LONG_TEXT` characters)
-/// as a paste, filled in when the tab isn't on screen. `real_keys` true
-/// types keys even off screen; false always fills in.
-fn way(real_keys: Option<bool>, on_screen: bool, has_page: bool, long: bool) -> Way {
-    if real_keys == Some(false) || !has_page || (real_keys.is_none() && !on_screen) {
+/// How text goes in: key by key when the page takes real input (a real
+/// click into the field first; `BrowserPane::takes_real_input`, on screen
+/// or not), long text (over `human::LONG_TEXT` characters) as a paste,
+/// filled in when it doesn't yet. `real_keys` true types keys regardless;
+/// false always fills in.
+fn way(real_keys: Option<bool>, live: bool, has_page: bool, long: bool) -> Way {
+    if real_keys == Some(false) || !has_page || (real_keys.is_none() && !live) {
         Way::Fill
     } else if long {
         Way::Paste
@@ -1115,8 +1142,8 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
     let Some(text) = call.args.get("text").and_then(Value::as_str).map(str::to_owned) else { return super::ready(Err("Give `text`: what to type (or the option to choose).".into())) };
     let (submit, append) = (call.args.flag("submit"), call.args.flag("append"));
     let real_keys = call.args.get("real_keys").and_then(Value::as_bool);
-    let on_screen = tab.visible && tab.pane.read(cx).page_shown();
-    let chosen = way(real_keys, on_screen, tab.pane.read(cx).page().is_some(), text.chars().count() > human::LONG_TEXT);
+    let live = tab.pane.read(cx).takes_real_input();
+    let chosen = way(real_keys, live, tab.pane.read(cx).page().is_some(), text.chars().count() > human::LONG_TEXT);
     let frame = reference.frame.clone();
     let before = shown(&tab.pane, cx);
     let tabs_before = web_tab_ids(&call, cx);
@@ -1161,9 +1188,9 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                 };
             }
         }
-        // On screen, Enter is a real key press (pages see a trusted event);
-        // otherwise the page's script sends one and submits the form.
-        let real_enter = submit && (on_screen || way != Way::Fill);
+        // With real input, Enter is a real key press (pages see a trusted
+        // event); otherwise the page's script sends one and submits the form.
+        let real_enter = submit && (live || way != Way::Fill);
         if way == Way::Fill {
             if submit && !real_enter {
                 human::before_load(call.chat.as_deref(), &before.url, cx).await;
@@ -1186,7 +1213,7 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
             Way::Keys => " (typed key by key)",
             Way::Paste => " (put in as typed text, as a paste)",
             Way::Fill if real_keys == Some(false) => " (filled in)",
-            Way::Fill if !on_screen => " (filled in: the tab isn't on screen)",
+            Way::Fill if !live => " (filled in: the tab's page isn't laid out yet)",
             Way::Fill => "",
         };
         let mut out = format!("Typed into [{reference}] {what}{how}: it now reads “{}”.", answer["value"].as_str().unwrap_or_default());
@@ -1299,7 +1326,7 @@ pub fn tools() -> Vec<Tool> {
             name: "browse",
             category: Category::Web,
             effect: Effect::Shows,
-            description: "Open a web page in the app's browser, where the user is signed in to their sites, in a tab beside the chat, and read it. `url` is a web address or search words (searched with the user's search engine). Waits for the page to load (up to 20 s), then gives its title, address, tab id and readable content as Markdown (a long page's rest through read_tab with the tab and `offset`). Pass `tab` to load it in an open web tab instead of a new one, and `wait_for` to wait for text a page fills in after loading. Then page_links, find_in_page, page_elements, click_on_page and type_on_page work in that tab.",
+            description: "Open a web page in the app's browser, where the user is signed in to their sites, in a new tab behind the user's tabs (it never takes them from what they're viewing; with no web page open, a pane beside the chat), and read it. `url` is a web address or search words (searched with the user's search engine). Waits for the page to load (up to 20 s), then gives its title, address, tab id and readable content as Markdown (a long page's rest through read_tab with the tab and `offset`). Pass `tab` to load it in an open web tab instead of a new one, and `wait_for` to wait for text a page fills in after loading. Then page_links, find_in_page, page_elements, click_on_page and type_on_page work in that tab.",
             schema: || (json!({ "url": string("A web address, or words to search for."), "tab": string("Load it in this open web tab (its id from list_tabs, or the address it shows) instead of a new tab."), "wait_for": wait::wait_for_arg() }), &["url"]),
             title: |args, now| match args.text("url") {
                 Some(url) if !is_address(&url) => format!("{} the web for “{url}”", if now { "Searching" } else { "Searched" }),
@@ -1397,7 +1424,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Fill a text field, text area or editable area on a web tab by its ref from page_elements (replacing its text, or adding to it with `append`), or choose a select menu's option by its text. When the tab is on screen it types as a person does: a real click into the field, then the text key by key (long text, over 500 characters, goes in as a paste); otherwise the field is filled in. `submit` presses Enter (a real key press when the tab is on screen), submitting the field's form, and waits for any navigation. It acts on the website as the user: never enter passwords, payment or personal details unless the user gave them for this, and ask before submitting anything that sends, posts or buys.",
             schema: || {
                 (
-                    json!({ "tab": tab_arg(), "ref": frames::ref_schema("The field"), "text": string("The text to put in, or the option to choose."), "append": boolean("Add to the field's text instead of replacing it."), "submit": boolean("Press Enter afterwards (submits the form)."), "real_keys": boolean("true: type key by key even when the tab isn't on screen; false: fill the field in rather than typing (faster, but some editors ignore it). Default: key by key when the tab is on screen."), "wait_for": wait::wait_for_arg() }),
+                    json!({ "tab": tab_arg(), "ref": frames::ref_schema("The field"), "text": string("The text to put in, or the option to choose."), "append": boolean("Add to the field's text instead of replacing it."), "submit": boolean("Press Enter afterwards (submits the form)."), "real_keys": boolean("true: type key by key even before the page is laid out; false: fill the field in rather than typing (faster, but some editors ignore it). Default: key by key, on screen or not."), "wait_for": wait::wait_for_arg() }),
                     &["ref", "text"],
                 )
             },

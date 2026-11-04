@@ -33,18 +33,6 @@ pub mod check;
 
 actions!(pane_workspace, [NewNote, NewNoteOptions, DailyNote, InsertTemplate]);
 
-/// ⌘N, ⇧⌘N and ⇧⌘D, in the workspace's context (the Files explorer keeps
-/// its own ⌘N, New note in the selected folder, as Electron's does).
-pub fn init(cx: &mut App) {
-    let c = Some(super::CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("cmd-n", NewNote, c),
-        KeyBinding::new("cmd-shift-n", NewNoteOptions, c),
-        KeyBinding::new("cmd-shift-d", DailyNote, c),
-        KeyBinding::new("cmd-shift-t", InsertTemplate, c),
-    ]);
-}
-
 /// File operations make the workspace busy too (`task` in
 /// use-workspace.ts runs them): the launcher's tiles and ⌘N wait for them.
 /// Observed from the app, so the workspace isn't updated on the explorer's
@@ -248,7 +236,7 @@ impl PaneWorkspace {
         crate::launcher::creation_dialog::open(vault, workspace, from, None, window, cx);
     }
 
-    /// ⇧⌘T: Insert template into the active note (else the note last
+    /// ⌥⇧⌘T and `/template`: Insert template into the active note (else the note last
     /// focused), which must be in Write or source mode.
     pub fn open_insert_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.active_pane().filter(|id| self.pane(id).is_some_and(|p| p.kind == "note")).or_else(|| self.focused_note.clone());

@@ -12,6 +12,7 @@
 //! monospace arithmetic (column × character width), as the Electron view is.
 
 use super::document::{CodeDocument, DocumentEvent};
+use super::features::EditorFeatures;
 use super::service;
 use code_lsp::{Bias, Patch, Status, Trigger};
 use code_model::{Edit, Plan, Selection, Text as _};
@@ -32,85 +33,12 @@ actions!(
         DeleteRight, Newline, Tab, Outdent, Undo, Redo, AddCursorAbove, AddCursorBelow, AddNextOccurrence, SingleCursor,
         Save, GoToDefinition, ToggleLineComment, MoveLinesUp, MoveLinesDown, CopyLinesUp, CopyLinesDown, DeleteLines,
         InsertLineBelow, Find, Replace, FindNext, FindPrevious, FormatDocument, TriggerCompletion, TriggerSignatureHelp,
-        Copy, Cut, Paste
+        Copy, Cut, Paste, Fold, Unfold, FoldAll, UnfoldAll, ToggleWordWrap, ToggleLanguageServers, NextProblem, PreviousProblem, UndoSelection,
+        SelectAllOccurrences, IndentLines, OutdentLines, DeleteWordRight, GoToLine, JoinLines, Transpose, DeleteToLineStart,
+        DeleteToLineEnd, SubwordLeft, SubwordRight, SelectSubwordLeft, SelectSubwordRight, JumpToBracket, ExpandSelection,
+        ShrinkSelection, AddCursorsToLineEnds, SortLines, UpperCase, LowerCase
     ]
 );
-
-/// `EDITOR_COMMANDS`' keys, as gpui spells them.
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("left", Left, c),
-        KeyBinding::new("right", Right, c),
-        KeyBinding::new("up", Up, c),
-        KeyBinding::new("down", Down, c),
-        KeyBinding::new("alt-left", WordLeft, c),
-        KeyBinding::new("alt-right", WordRight, c),
-        KeyBinding::new("pageup", PageUp, c),
-        KeyBinding::new("pagedown", PageDown, c),
-        KeyBinding::new("home", LineStart, c),
-        KeyBinding::new("cmd-left", LineStart, c),
-        KeyBinding::new("end", LineEnd, c),
-        KeyBinding::new("cmd-right", LineEnd, c),
-        KeyBinding::new("cmd-home", DocumentStart, c),
-        KeyBinding::new("cmd-up", DocumentStart, c),
-        KeyBinding::new("cmd-end", DocumentEnd, c),
-        KeyBinding::new("cmd-down", DocumentEnd, c),
-        KeyBinding::new("shift-left", SelectLeft, c),
-        KeyBinding::new("shift-right", SelectRight, c),
-        KeyBinding::new("shift-up", SelectUp, c),
-        KeyBinding::new("shift-down", SelectDown, c),
-        KeyBinding::new("alt-shift-left", SelectWordLeft, c),
-        KeyBinding::new("alt-shift-right", SelectWordRight, c),
-        KeyBinding::new("shift-pageup", SelectPageUp, c),
-        KeyBinding::new("shift-pagedown", SelectPageDown, c),
-        KeyBinding::new("shift-home", SelectLineStart, c),
-        KeyBinding::new("cmd-shift-left", SelectLineStart, c),
-        KeyBinding::new("shift-end", SelectLineEnd, c),
-        KeyBinding::new("cmd-shift-right", SelectLineEnd, c),
-        KeyBinding::new("cmd-shift-home", SelectDocumentStart, c),
-        KeyBinding::new("cmd-shift-up", SelectDocumentStart, c),
-        KeyBinding::new("cmd-shift-end", SelectDocumentEnd, c),
-        KeyBinding::new("cmd-shift-down", SelectDocumentEnd, c),
-        KeyBinding::new("cmd-a", SelectAll, c),
-        KeyBinding::new("backspace", DeleteLeft, c),
-        KeyBinding::new("shift-backspace", DeleteLeft, c),
-        KeyBinding::new("alt-backspace", DeleteWordLeft, c),
-        KeyBinding::new("delete", DeleteRight, c),
-        KeyBinding::new("enter", Newline, c),
-        KeyBinding::new("tab", Tab, c),
-        KeyBinding::new("shift-tab", Outdent, c),
-        KeyBinding::new("cmd-z", Undo, c),
-        KeyBinding::new("cmd-shift-z", Redo, c),
-        KeyBinding::new("cmd-y", Redo, c),
-        KeyBinding::new("cmd-alt-up", AddCursorAbove, c),
-        KeyBinding::new("cmd-alt-down", AddCursorBelow, c),
-        KeyBinding::new("cmd-d", AddNextOccurrence, c),
-        KeyBinding::new("escape", SingleCursor, c),
-        KeyBinding::new("cmd-s", Save, c),
-        KeyBinding::new("f12", GoToDefinition, c),
-        KeyBinding::new("cmd-/", ToggleLineComment, c),
-        KeyBinding::new("alt-up", MoveLinesUp, c),
-        KeyBinding::new("alt-down", MoveLinesDown, c),
-        KeyBinding::new("alt-shift-up", CopyLinesUp, c),
-        KeyBinding::new("alt-shift-down", CopyLinesDown, c),
-        KeyBinding::new("cmd-shift-k", DeleteLines, c),
-        KeyBinding::new("cmd-enter", InsertLineBelow, c),
-        KeyBinding::new("cmd-f", Find, c),
-        KeyBinding::new("cmd-alt-f", Replace, c),
-        KeyBinding::new("f3", FindNext, c),
-        KeyBinding::new("cmd-g", FindNext, c),
-        KeyBinding::new("shift-f3", FindPrevious, c),
-        KeyBinding::new("cmd-shift-g", FindPrevious, c),
-        KeyBinding::new("alt-shift-f", FormatDocument, c),
-        KeyBinding::new("ctrl-space", TriggerCompletion, c),
-        KeyBinding::new("ctrl-shift-space", TriggerSignatureHelp, c),
-        KeyBinding::new("cmd-c", Copy, c),
-        KeyBinding::new("cmd-x", Cut, c),
-        KeyBinding::new("cmd-v", Paste, c),
-    ]);
-    super::find::init(cx);
-}
 
 /// What an editor asks of its pane.
 pub enum EditorEvent {
@@ -123,6 +51,13 @@ pub enum EditorEvent {
     Notice(String),
     /// The pane was used (a click or a key keeps a preview tab).
     Used,
+    /// A web page from a link in the docs: the app's browser.
+    OpenWeb(String),
+    /// Vim's `j` or `k` on a notebook cell's last or first line, in normal
+    /// mode with nothing pending: the notebook moves to the next or
+    /// previous cell (Zed's and VS Code's Vim notebooks); `column` is the
+    /// cursor's, in characters.
+    LeaveCell { down: bool, column: usize },
 }
 
 impl EventEmitter<EditorEvent> for CodeEditor {}
@@ -153,6 +88,8 @@ pub(super) struct Drag {
     /// Selections kept beside the dragged one (⌥-click).
     pub others: Vec<Selection>,
     pub tail: usize,
+    /// A column selection (⇧⌥-drag): the display row and column pressed.
+    pub column: Option<(usize, f32)>,
 }
 
 /// The editor's font: what the Electron applet's `--code-font` (SF Mono, else
@@ -189,11 +126,46 @@ pub struct CodeEditor {
     pub(super) signature: super::popups::Signature,
     pub(super) snippet: Option<super::popups::SnippetSession>,
     pub(super) find: super::find::FindState,
+    pub(super) goto: super::goto::GoToState,
+    /// The text last copied as whole lines (a copy with nothing selected),
+    /// so pasting it puts the lines above the cursor's.
+    line_copy: Option<String>,
     brackets: (u64, usize, Option<(usize, usize)>),
-    /// A plain editor ([`CodeEditor::plain`]): no colours, problems,
-    /// completion, hover or other language features, whatever its document
-    /// runs for the Code panes sharing it.
-    pub(super) plain: bool,
+    /// Folded regions, sorted, carried through edits.
+    pub(super) folds: Vec<code_model::display::Fold>,
+    fold_epoch: u64,
+    /// Counts every change to this editor's text, for the display map.
+    text_epoch: u64,
+    /// Rows on screen: folds hidden, long lines wrapped.
+    display: std::cell::RefCell<code_model::display::DisplayMap>,
+    /// The pointer is over the gutter (its fold arrows show).
+    pub(super) gutter_hover: bool,
+    /// Where the ⋯ of each folded line was drawn, and the line.
+    pub(super) fold_pills: Vec<(Bounds<Pixels>, usize)>,
+    /// While a drag is past the top or bottom: the task scrolling, and
+    /// where the pointer is.
+    pub(super) drag_scroll: Option<Task<()>>,
+    pub(super) drag_position: Point<Pixels>,
+    /// A scrollbar being dragged, and where on its thumb it was grabbed.
+    pub(super) scrollbar_drag: Option<(super::element::Axis, Pixels)>,
+    /// Selections before each cursor-only change, for ⌘U.
+    selection_history: Vec<Vec<Selection>>,
+    /// Selections before each Expand selection, for Shrink selection.
+    pub(super) expansions: Vec<Vec<Selection>>,
+    /// What this editor shows and does ([`EditorFeatures`]), chosen by its
+    /// surface; a plain one ([`CodeEditor::plain`]) has no colours,
+    /// problems, completion, hover or other language features, whatever its
+    /// document runs for the Code panes sharing it.
+    pub(super) features: EditorFeatures,
+    /// Long lines wrap at the view's width (Settings → Code, ⌥Z).
+    pub(super) wrap: bool,
+    /// Vim mode's engine while it is on (`super::vim`); every transaction
+    /// is applied through it ([`CodeEditor::apply_tr`]).
+    pub(super) vim: Option<Box<editor_core::vim::Vim>>,
+    pub(super) vim_ui: crate::vim_mode::VimUi,
+    /// Back and forward (⌃− ⌃⇧−, Vim's ⌃O ⌃I past its jump list): where
+    /// the cursor was before each jump of ten lines or more (`super::history`).
+    pub(super) nav: super::history::NavHistory,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -208,9 +180,9 @@ fn unit(indent: code_model::IndentConfig) -> String {
     code_model::indent_unit(indent)
 }
 
-fn config(document: &CodeDocument) -> editor_core::Config {
+fn config(document: &CodeDocument, read_only: bool) -> editor_core::Config {
     editor_core::Config {
-        read_only: false,
+        read_only,
         auto_pair: false,
         live: false,
         history: true,
@@ -226,10 +198,17 @@ pub(super) fn is_word(ch: char) -> bool {
 }
 
 impl CodeEditor {
+    /// The Code applet's editor on `document`: every feature.
     pub fn new(document: Entity<CodeDocument>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_features(document, EditorFeatures::full(), window, cx)
+    }
+
+    /// An editor on `document` showing what `features` asks for (a
+    /// notebook cell, a Learn question, code in chat).
+    pub fn with_features(document: Entity<CodeDocument>, features: EditorFeatures, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (text, config) = {
             let doc = document.read(cx);
-            (doc.text().to_string(), config(doc))
+            (doc.text().to_string(), config(doc, features.read_only))
         };
         let state = EditorState::new(&text, config);
         let subscriptions = vec![
@@ -261,10 +240,28 @@ impl CodeEditor {
             signature: Default::default(),
             snippet: None,
             find: Default::default(),
+            goto: Default::default(),
+            line_copy: None,
             brackets: (u64::MAX, 0, None),
-            plain: false,
+            folds: Vec::new(),
+            fold_epoch: 0,
+            text_epoch: 0,
+            display: Default::default(),
+            gutter_hover: false,
+            fold_pills: Vec::new(),
+            scrollbar_drag: None,
+            drag_scroll: None,
+            drag_position: point(px(0.), px(0.)),
+            selection_history: Vec::new(),
+            expansions: Vec::new(),
+            features,
+            wrap: features.wrap.unwrap_or(crate::appearance::settings(cx).code_word_wrap),
+            vim: None,
+            vim_ui: Default::default(),
+            nav: Default::default(),
             _subscriptions: subscriptions,
         };
+        Self::register_vim(&this.focus_handle, cx.weak_entity());
         // `on_focus_out` needs the editor's own handle.
         this._subscriptions.pop();
         let handle = this.focus_handle.clone();
@@ -276,18 +273,41 @@ impl CodeEditor {
         this
     }
 
-    /// A plain text editor on `document` (a Learn code question's): the
-    /// Code applet's editing, in monospace with line numbers, but no syntax
-    /// colours, problems, completion, hover or other language features.
+    /// A plain editor on `document` (a Learn code question's): the Code
+    /// applet's editing, in monospace with line numbers and syntax colours,
+    /// but no problems, completion, hover or other language features.
     /// Its document can be shared with Code panes, which show them.
     pub fn plain(document: Entity<CodeDocument>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut editor = Self::new(document, window, cx);
-        editor.plain = true;
-        editor
+        // It has no ⌘S: its edits autosave even after a Code pane joins the document.
+        let editor = cx.entity_id();
+        document.update(cx, |document, _| document.autosave_edits_from(editor));
+        Self::with_features(document, EditorFeatures::plain(), window, cx)
     }
 
+    /// Without language features (a Learn question's, or a Code tab opened from one).
     pub fn is_plain(&self) -> bool {
-        self.plain
+        !self.features.language
+    }
+
+    pub fn features(&self) -> EditorFeatures {
+        self.features
+    }
+
+    /// The gutter's width: line numbers and fold arrows, or a margin.
+    pub(super) fn gutter(&self) -> f32 {
+        if self.features.line_numbers {
+            GUTTER
+        } else if self.features.folding {
+            24.
+        } else {
+            4.
+        }
+    }
+
+    /// Whether language features run: the surface wants them and the
+    /// document has a server.
+    pub(super) fn language_on(&self) -> bool {
+        self.features.language
     }
 
     pub fn document(&self) -> &Entity<CodeDocument> {
@@ -345,33 +365,68 @@ impl CodeEditor {
             return;
         }
         let len = self.rope().len_bytes();
+        let before = self.selections();
         let ranges: Vec<_> = selections
             .iter()
             .map(|s| EditorSelection::range(s.tail.min(len), s.head.min(len)).with_goal_column(s.goal.map(|g| g as f32)))
             .collect();
         let main = ranges.len() - 1;
         let selection = EditorSelection::create(ranges, main);
-        self.state.apply(self.state.select(selection));
+        self.apply_tr(self.state.select(selection));
+        if self.selections() != before && self.drag.is_none() {
+            let same = |a: &[Selection], b: &[Selection]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.tail == y.tail && x.head == y.head);
+            if !self.selection_history.last().is_some_and(|last| same(last, &before)) {
+                self.selection_history.push(before);
+                if self.selection_history.len() > 100 {
+                    self.selection_history.remove(0);
+                }
+            }
+        }
         self.after_selection(reveal, cx);
     }
 
+    /// ⌘U: back to the selections before the last cursor change.
+    pub(super) fn undo_selection(&mut self, cx: &mut Context<Self>) {
+        let Some(previous) = self.selection_history.pop() else { return };
+        let len = self.selection_history.len();
+        self.set_selections(previous, true, cx);
+        self.selection_history.truncate(len);
+    }
+
     fn after_selection(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        self.unfold_at_cursors();
         if reveal {
             self.autoscroll = true;
         }
         self.pause_blink(cx);
         self.completion.cursor_moved();
-        if self.signature.active {
-            self.schedule_signature(Duration::from_millis(40), cx);
+        // Escape's "stay closed" lasts while the cursor is in that word.
+        if let Some(start) = self.completion.suppressed {
+            let head = self.primary().head;
+            if head <= start || self.word_start_before(head) != start {
+                self.completion.suppressed = None;
+            }
         }
+        if self.signature.active {
+            self.schedule_signature(super::popups::SIGNATURE_DEBOUNCE, cx);
+        }
+        // Off the word being typed, problems held back there show.
+        let head = self.primary().head;
+        let line = self.rope().byte_to_line(head.min(self.rope().len_bytes()));
+        self.nav.moved(line, head - self.rope().line_to_byte(line));
+        self.document.update(cx, |document, cx| document.cursor_moved(head, cx));
         cx.emit(EditorEvent::Selection);
         cx.notify();
     }
 
     /// Applies a transaction and tells the document (and through it the
     /// language server, colours, autosave and other panes).
-    fn dispatch(&mut self, tr: Transaction, cx: &mut Context<Self>) {
-        let applied = self.state.apply(tr);
+    pub(super) fn dispatch(&mut self, tr: Transaction, cx: &mut Context<Self>) {
+        // Read-only: selections move, the text never changes.
+        if self.features.read_only && !tr.changes.is_empty() {
+            return;
+        }
+        let applied = self.apply_tr(tr);
         if !applied.doc_changed() {
             self.after_selection(true, cx);
             return;
@@ -388,12 +443,27 @@ impl CodeEditor {
         if let Some(session) = self.snippet.as_mut() {
             session.map(&patches);
         }
+        self.text_changed(&patches);
         self.find.text_changed();
+        // Typing closes the hover, as in VS Code and Zed.
+        if self.hover.visible() || self.hover.task.is_some() {
+            self.hover.hide();
+        }
         let id = cx.entity_id();
         let step = crate::text_files::StepEdit { edits, step: applied.history_step.clone() };
         self.document.update(cx, |document, cx| document.apply(patches, step, Some(id), cx));
         self.after_selection(true, cx);
         cx.emit(EditorEvent::Used);
+    }
+
+    /// Applies a transaction to the state: through Vim mode's engine while
+    /// it is on, so the editor's own edits (typing, IME, paste, the mouse,
+    /// other panes' edits) group undo, map marks and follow the mode.
+    pub(super) fn apply_tr(&mut self, tr: Transaction) -> Transaction {
+        match self.vim.as_deref_mut() {
+            Some(vim) => vim.apply(&mut self.state, tr),
+            None => self.state.apply(tr),
+        }
     }
 
     /// Applies edits (ascending, in offsets before them) and the selections
@@ -471,15 +541,30 @@ impl CodeEditor {
                 for patch in patches {
                     let len = self.rope().len_bytes();
                     let changes = self.state.changes([ChangeSpec::replace(patch.start.min(len), patch.end.min(len), patch.text.clone())]);
-                    self.state.apply(Transaction::new(changes).add_to_history(false).unfiltered());
+                    self.apply_tr(Transaction::new(changes).add_to_history(false).unfiltered());
                 }
                 if let Some(session) = self.snippet.as_mut() {
                     session.map(patches);
                 }
+                self.text_changed(patches);
                 self.find.text_changed();
                 cx.notify();
             }
-            DocumentEvent::Status | DocumentEvent::Highlighted => cx.notify(),
+            DocumentEvent::Status => {
+                // The indentation menu: Tab, Enter and outdent follow.
+                let config = config(self.document.read(cx), self.features.read_only);
+                if self.state.config().tab_size != config.tab_size || self.state.config().indent_unit != config.indent_unit {
+                    self.state.reconfigure(config);
+                }
+                // Language servers turned off: their popups go too.
+                if !self.document.read(cx).has_language() {
+                    self.completion.close();
+                    self.hover.hide();
+                    self.signature.close();
+                }
+                cx.notify();
+            }
+            DocumentEvent::Highlighted => cx.notify(),
         }
     }
 
@@ -504,11 +589,6 @@ impl CodeEditor {
         ((f32::from(self.bounds.size.height) / f32::from(line_height)).floor() as isize - 1).max(1)
     }
 
-    fn vertical(&self, rows: isize, head: usize, s: &Selection, cx: &App) -> (usize, Option<usize>) {
-        let (offset, goal) = code_model::movement::vertical(self.rope(), head, s.goal, rows, self.tab_size(cx));
-        (offset, Some(goal))
-    }
-
     pub(super) fn run_motion(&mut self, motion: Motion, extend: bool, cx: &mut Context<Self>) {
         if self.completion_key(motion_command(motion), cx) {
             return;
@@ -529,17 +609,62 @@ impl CodeEditor {
                     Motion::PageUp => -page,
                     _ => page,
                 };
-                self.move_by(extend, |_, head, s| {
-                    let (offset, goal) = m::vertical(&rope, head, s.goal, rows, tab);
-                    (offset, Some(goal))
-                }, cx)
+                self.move_by(extend, |this, head, s| this.vertical_display(head, s.goal, rows, tab), cx)
             }
-            Motion::LineStart => self.move_by(extend, |_, head, _| (m::line_home(&rope, head), None), cx),
-            Motion::LineEnd => self.move_by(extend, |_, head, _| (m::line_end(&rope, head), None), cx),
+            Motion::LineStart => self.move_by(extend, |this, head, _| (this.home(head, tab), None), cx),
+            Motion::LineEnd => self.move_by(extend, |this, head, _| (this.end(head, tab), None), cx),
             Motion::DocumentStart => self.move_by(extend, |_, _, _| (0, None), cx),
             Motion::DocumentEnd => self.move_by(extend, |_, _, _| (rope.len_bytes(), None), cx),
         }
-        let _ = Self::vertical;
+    }
+
+    /// Up or down by display rows, aiming at the goal column (display
+    /// columns on screen). Above the first row is the start of the text;
+    /// below the last, its end.
+    pub(super) fn vertical_display(&self, head: usize, goal: Option<usize>, rows: isize, tab: usize) -> (usize, Option<usize>) {
+        let rope = self.rope();
+        let map = self.display();
+        let row = map.row_of(rope, head) as isize;
+        let goal = goal.unwrap_or_else(|| map.x_of(rope, head, tab));
+        let target = row + rows;
+        if target < 0 {
+            return (0, Some(goal));
+        }
+        let count = map.row_count(rope) as isize;
+        if target >= count {
+            return (rope.len_bytes(), Some(goal));
+        }
+        (map.offset_in_row(rope, target as usize, goal as f32, tab), Some(goal))
+    }
+
+    /// Home: on a wrapped continuation, the row's start; else the first
+    /// non-blank character, then the line's start.
+    fn home(&self, head: usize, tab: usize) -> usize {
+        let rope = self.rope();
+        let map = self.display();
+        let row = map.row(rope, map.row_of(rope, head));
+        let start = rope.line_to_byte(row.line) + row.start;
+        if !row.first() && head != start {
+            return start;
+        }
+        let _ = tab;
+        code_model::movement::line_home(rope, head)
+    }
+
+    /// End: the end of the wrapped row, then the end of the line.
+    fn end(&self, head: usize, tab: usize) -> usize {
+        let rope = self.rope();
+        let map = self.display();
+        let index = map.row_of(rope, head);
+        let row = map.row(rope, index);
+        let line_end = code_model::movement::line_end(rope, head);
+        if row.line == rope.byte_to_line(head.min(rope.len_bytes())) && rope.line_to_byte(row.line) + row.end < line_end {
+            let end = map.offset_in_row(rope, index, f32::MAX / 4., tab);
+            if end != head {
+                return end;
+            }
+        }
+        line_end
     }
 
     // Typing.
@@ -595,7 +720,26 @@ impl CodeEditor {
                 cx,
             );
         }
+        if ch == ':' && language == "python" {
+            self.python_dedent(cx);
+        }
         self.typed_hooks(ch, cx);
+    }
+
+    /// After `else:`, `elif …:`, `except …:` or `finally:`, the line moves
+    /// out to its `if` or `try`.
+    fn python_dedent(&mut self, cx: &mut Context<Self>) {
+        let indent = self.indent(cx);
+        let rope = self.rope().clone();
+        let mut rows: Vec<usize> = self.selections().iter().filter(|s| s.is_empty()).map(|s| rope.byte_to_line(s.head)).collect();
+        rows.dedup();
+        let mut edits: Vec<code_model::Edit> = rows.iter().filter_map(|&row| code_model::python_dedent(&rope, row, indent)).collect();
+        if edits.is_empty() {
+            return;
+        }
+        edits.sort_by_key(|e| e.start);
+        let selections = self.selections().iter().map(|s| code_model::map_selection(&edits, s)).collect();
+        self.commit(edits, selections, false, cx);
     }
 
     /// Completion and signature help react to what was typed.
@@ -609,11 +753,11 @@ impl CodeEditor {
 
     /// The server's trigger characters for this document.
     fn triggers(&self, cx: &App) -> (Vec<String>, Vec<String>) {
-        if self.plain {
+        if !self.language_on() {
             return Default::default();
         }
         let document = self.document.read(cx);
-        document.languages().map(|l| l.triggers(&document.path)).unwrap_or_default()
+        document.lsp_triggers()
     }
 
     pub(super) fn delete_left(&mut self, word: bool, cx: &mut Context<Self>) {
@@ -678,7 +822,9 @@ impl CodeEditor {
             |this, s| {
                 let (before, after) = this.line_around(s);
                 let enter = code_model::enter_text(&code_model::EnterContext { language: language.id, before: &before, after: &after, indent, indent_after: language.indent_after_regex() });
-                Some(Change { start: s.start(), end: s.end(), text: enter.text, cursor: Some(enter.cursor), anchor: None })
+                // A line of only indentation left behind is emptied.
+                let start = if !before.is_empty() && before.trim().is_empty() && after.trim().is_empty() { s.start() - before.len() } else { s.start() };
+                Some(Change { start, end: s.end(), text: enter.text, cursor: Some(enter.cursor), anchor: None })
             },
             cx,
         );
@@ -710,12 +856,12 @@ impl CodeEditor {
 
     fn add_cursor(&mut self, rows: isize, cx: &mut Context<Self>) {
         let primary = self.primary();
-        let (offset, goal) = code_model::movement::vertical(self.rope(), primary.head, primary.goal, rows, self.tab_size(cx));
+        let (offset, goal) = self.vertical_display(primary.head, primary.goal, rows, self.tab_size(cx));
         let mut selections = self.selections();
         // The newest last, so it is the primary.
         selections.retain(|s| *s != primary);
         selections.push(primary);
-        selections.push(Selection { tail: offset, head: offset, goal: Some(goal) });
+        selections.push(Selection { tail: offset, head: offset, goal });
         self.set_selections(selections, true, cx);
     }
 
@@ -755,7 +901,17 @@ impl CodeEditor {
         true
     }
 
-    fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
+    /// The newest undo step's number (`History::last_event`): a notebook
+    /// sees a new step in a cell by it changing.
+    pub(super) fn last_undo_event(&self) -> Option<u64> {
+        self.state.history().last_event()
+    }
+
+    pub(super) fn undo_depths(&self) -> (usize, usize) {
+        (self.state.history().undo_depth(), self.state.history().redo_depth())
+    }
+
+    pub(super) fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
         let tr = if redo { editor_core::redo(&self.state) } else { editor_core::undo(&self.state) };
         if let Some(tr) = tr {
             self.dispatch(tr, cx);
@@ -769,6 +925,83 @@ impl CodeEditor {
         self.set_selections(vec![Selection::cursor(offset)], true, cx);
     }
 
+    /// A link clicked in the docs (a hover, the completion list's docs):
+    /// web pages open in the app's browser, files in the vault at their
+    /// line; anything else says where it points.
+    pub fn follow_doc_link(&mut self, target: &hover_docs::LinkTarget, cx: &mut Context<Self>) {
+        self.hover.hide();
+        match target {
+            hover_docs::LinkTarget::Web(url) => cx.emit(EditorEvent::OpenWeb(url.clone())),
+            hover_docs::LinkTarget::File { path, line, column } => {
+                let (line, character) = (line.unwrap_or(1).saturating_sub(1) as usize, column.unwrap_or(1).saturating_sub(1) as usize);
+                let (own, vault) = {
+                    let document = self.document.read(cx);
+                    (document.path.clone(), document.vault.clone())
+                };
+                match path.strip_prefix(&vault).ok().map(|p| p.to_string_lossy().replace('\\', "/")) {
+                    Some(relative) if relative == own => self.reveal_position(line, character, cx),
+                    Some(relative) => cx.emit(EditorEvent::OpenLocation { path: relative, line, character }),
+                    None => cx.emit(EditorEvent::Notice(format!("That file is outside the vault: {}:{}", path.display(), line + 1))),
+                }
+            }
+            hover_docs::LinkTarget::Server(uri) => cx.emit(EditorEvent::Notice(format!("The language server’s link can’t be opened here: {uri}"))),
+        }
+        cx.notify();
+    }
+
+    /// The hover's docs in a large dialog, to read them whole: the same
+    /// view at a larger size, scrolling inside the window's height.
+    pub fn expand_docs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.hover.doc.clone() else { return };
+        let doc = std::rc::Rc::new(doc);
+        // The dialog's title: the name under the pointer.
+        let title = self.hover.offset.map(|offset| {
+            let rope = self.rope();
+            let text = rope.byte_slice(offset.saturating_sub(200)..(offset + 200).min(rope.len_bytes())).to_string();
+            let at = offset - offset.saturating_sub(200);
+            let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+            let start = text.get(..at.min(text.len())).map_or(at, |before| before.rfind(|c: char| !is_name(c)).map_or(0, |i| i + 1));
+            let end = text.get(at.min(text.len())..).map_or(at, |after| at + after.find(|c: char| !is_name(c)).unwrap_or(after.len()));
+            text.get(start..end).unwrap_or_default().to_owned()
+        });
+        let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| "Documentation".to_owned());
+        self.hover.hide();
+        cx.notify();
+        let editor = cx.entity().downgrade();
+        let actions = super::docs_view::DocActions {
+            on_link: std::rc::Rc::new(move |target, window, cx| {
+                ::ui::close_dialog(window, cx);
+                let _ = editor.update(cx, |editor, cx| editor.follow_doc_link(target, cx));
+            }),
+            on_copy: std::rc::Rc::new(|text, cx| super::service::copy(text, cx)),
+        };
+        ::ui::open_dialog(window, cx, move |window, cx| {
+            let viewport = window.viewport_size();
+            let width = (viewport.width - px(80.)).min(px(880.)).max(px(320.));
+            let height = (viewport.height * 0.78).max(px(240.));
+            let look = super::docs_view::DocLook { compact: false, signature: true, bare: false, large: true };
+            ::ui::Dialog::new("code-docs-dialog").title(title.clone()).width(width).child(
+                div()
+                    .id("code-docs-dialog-body")
+                    .max_h(height)
+                    .overflow_y_scroll()
+                    .pr(px(6.))
+                    .child(super::docs_view::doc_element("code-docs-dialog-doc", &doc, look, actions.clone(), cx)),
+            )
+        });
+    }
+
+    /// What clicks in a docs view do, for this editor.
+    pub fn doc_actions(&self, cx: &Context<Self>) -> super::docs_view::DocActions {
+        let editor = cx.entity().downgrade();
+        super::docs_view::DocActions {
+            on_link: std::rc::Rc::new(move |target, _, cx| {
+                let _ = editor.update(cx, |editor, cx| editor.follow_doc_link(target, cx));
+            }),
+            on_copy: std::rc::Rc::new(|text, cx| super::service::copy(text, cx)),
+        }
+    }
+
     // Clipboard.
 
     fn selected_text(&self) -> String {
@@ -776,11 +1009,26 @@ impl CodeEditor {
         self.selections().iter().filter(|s| !s.is_empty()).map(|s| rope.byte_slice(s.start()..s.end()).to_string()).collect::<Vec<_>>().join("\n")
     }
 
+    /// With nothing selected, copy and cut take the cursors' whole lines.
     fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+        let selections = self.selections();
+        if selections.iter().all(Selection::is_empty) {
+            let rope = self.rope().clone();
+            let mut rows: Vec<usize> = selections.iter().map(|s| rope.byte_to_line(s.head)).collect();
+            rows.dedup();
+            let text: String = rows.iter().map(|&row| format!("{}\n", code_model::Text::line(&rope, row))).collect();
+            service::copy(text.clone(), cx);
+            self.line_copy = Some(text);
+            if cut {
+                self.apply_plan(Some(code_model::delete_lines(&rope, &selections)), cx);
+            }
+            return;
+        }
         let text = self.selected_text();
         if text.is_empty() {
             return;
         }
+        self.line_copy = None;
         service::copy(text, cx);
         if cut {
             self.type_text("", cx);
@@ -790,6 +1038,25 @@ impl CodeEditor {
     fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = service::paste_text(cx) else { return };
         let text = editor_core::normalize_line_breaks(&text).into_owned();
+        // Whole lines copied with nothing selected go in above the cursor's line.
+        if self.line_copy.as_deref() == Some(text.as_str()) && self.selections().iter().all(Selection::is_empty) {
+            let rope = self.rope().clone();
+            let count = self.selections().len();
+            let lines: Vec<&str> = text.split_inclusive('\n').collect();
+            let mut index = 0;
+            self.replace_each(
+                |_, s| {
+                    let at = code_model::Text::line_start(&rope, rope.byte_to_line(s.head));
+                    // One line per cursor when the counts match, else all of them.
+                    let insert = if lines.len() == count && count > 1 { lines[index].to_owned() } else { text.clone() };
+                    index += 1;
+                    let cursor = s.head - at + insert.len();
+                    Some(Change { start: at, end: at, text: insert, cursor: Some(cursor), anchor: None })
+                },
+                cx,
+            );
+            return;
+        }
         // Copied with several cursors, pasted with as many: each gets its own line.
         let lines: Vec<&str> = text.split('\n').collect();
         if self.selections().len() > 1 && lines.len() == self.selections().len() {
@@ -804,22 +1071,32 @@ impl CodeEditor {
                 cx,
             );
         } else {
-            self.type_text(&text, cx);
+            // Several lines pasted on a blank stretch of a line keep their
+            // shape at the cursor's indentation.
+            let indent = self.indent(cx);
+            let tab = self.tab_size(cx);
+            self.replace_each(
+                |this, s| {
+                    let (before, _) = this.line_around(s);
+                    let text = code_model::reindent_paste(&text, &before, indent, tab);
+                    Some(Change { start: s.start(), end: s.end(), text, cursor: None, anchor: None })
+                },
+                cx,
+            );
         }
     }
 
     // Language features.
 
     pub(super) fn go_to_definition(&mut self, offset: usize, cx: &mut Context<Self>) {
-        if self.plain {
+        if !self.language_on() {
             return;
         }
-        let (languages, path, vault, version) = {
+        let (answer, path, vault, version) = {
             let document = self.document.read(cx);
-            (document.languages().cloned(), document.path.clone(), document.vault.clone(), document.version())
+            (document.lsp_definition(offset), document.path.clone(), document.vault.clone(), document.version())
         };
-        let Some(languages) = languages else { return };
-        let answer = languages.definition(&path, offset);
+        let Some(answer) = answer else { return };
         cx.spawn(async move |this, cx| {
             let Some(location) = answer.await else { return };
             let _ = this.update(cx, |this, cx| {
@@ -838,7 +1115,7 @@ impl CodeEditor {
     /// Formats the whole document with the language server; the changed
     /// lines are edited, as one undo step.
     fn format(&mut self, cx: &mut Context<Self>) {
-        if self.plain {
+        if !self.language_on() {
             return;
         }
         let (languages, path, indent) = {
@@ -928,9 +1205,12 @@ impl CodeEditor {
 
     pub(super) fn max_scroll(&self) -> Point<Pixels> {
         let Some(metrics) = self.metrics else { return point(px(0.), px(0.)) };
-        let lines = self.rope().len_lines() as f32;
-        let height = (lines - 1.).max(0.) * f32::from(metrics.line_height);
-        let width = (self.widest as f32 + 4.) * f32::from(metrics.char_width) + CONTENT_LEFT - (f32::from(self.bounds.size.width) - GUTTER);
+        let rows = self.display().row_count(self.rope()) as f32;
+        let height = (rows - 1.).max(0.) * f32::from(metrics.line_height);
+        if self.wrap_columns().is_some() {
+            return point(px(0.), px(height));
+        }
+        let width = (self.widest as f32 + 4.) * f32::from(metrics.char_width) + CONTENT_LEFT - (f32::from(self.bounds.size.width) - self.gutter());
         point(px(width.max(0.)), px(height))
     }
 
@@ -950,7 +1230,7 @@ impl CodeEditor {
         let (x, y) = self.offset_position(self.primary().head, cx);
         let (lh, cw) = (metrics.line_height, metrics.char_width);
         let height = self.bounds.size.height;
-        let width = self.bounds.size.width - px(GUTTER);
+        let width = self.bounds.size.width - px(self.gutter());
         if y < self.scroll.y {
             self.scroll.y = y;
         } else if y + lh > self.scroll.y + height {
@@ -971,10 +1251,10 @@ impl CodeEditor {
     pub(super) fn offset_position(&self, offset: usize, cx: &App) -> (Pixels, Pixels) {
         let Some(metrics) = self.metrics else { return (px(0.), px(0.)) };
         let rope = self.rope();
-        let (row, column) = rope.point_at(offset.min(rope.len_bytes()));
-        let line = code_model::Text::line(rope, row);
-        let display = code_model::movement::display_column(&line, column, self.tab_size(cx));
-        (metrics.char_width * display as f32, metrics.line_height * row as f32)
+        let map = self.display();
+        let row = map.row_of(rope, offset);
+        let x = map.x_of(rope, offset, self.tab_size(cx));
+        (metrics.char_width * x as f32, metrics.line_height * row as f32)
     }
 
     /// The offset under a window position (`offsetAt`).
@@ -982,24 +1262,252 @@ impl CodeEditor {
         let Some(metrics) = self.metrics else { return 0 };
         let rope = self.rope();
         let origin = self.content_origin();
-        let row = ((f32::from(position.y - origin.y) / f32::from(metrics.line_height)).floor().max(0.) as usize).min(rope.len_lines() - 1);
-        let line = code_model::Text::line(rope, row);
+        let map = self.display();
+        let row = ((f32::from(position.y - origin.y) / f32::from(metrics.line_height)).floor().max(0.) as usize).min(map.row_count(rope) - 1);
         let display = f32::from(position.x - origin.x) / f32::from(metrics.char_width);
-        let column = code_model::movement::buffer_column(&line, display.max(0.) as usize, self.tab_size(cx));
-        // `bufferColumn` picks the nearest boundary.
-        let column = nearest_column(&line, display.max(0.), self.tab_size(cx)).unwrap_or(column);
-        code_model::Text::line_start(rope, row) + column
+        map.offset_in_row(rope, row, display.max(0.), self.tab_size(cx))
+    }
+
+    /// The character under a window position, if the position is on one:
+    /// not in the gutter, past a line's end or below the last line (where
+    /// VS Code and Zed start no hover).
+    pub(super) fn text_offset_at(&self, position: Point<Pixels>, cx: &App) -> Option<usize> {
+        let metrics = self.metrics?;
+        if !self.bounds.contains(&position) {
+            return None;
+        }
+        let rope = self.rope();
+        let origin = self.content_origin();
+        let map = self.display();
+        let (x, y) = (f32::from(position.x - origin.x), f32::from(position.y - origin.y));
+        if x < 0. || y < 0. {
+            return None;
+        }
+        let row = (y / f32::from(metrics.line_height)).floor() as usize;
+        if row >= map.row_count(rope) {
+            return None;
+        }
+        let column = x / f32::from(metrics.char_width);
+        // Past the row's last character: blank space.
+        let end = map.offset_in_row(rope, row, f32::MAX, self.tab_size(cx));
+        if column >= map.x_of(rope, end, self.tab_size(cx)) as f32 {
+            return None;
+        }
+        // The character whose cell holds the pointer (not the nearest edge).
+        Some(map.offset_in_row(rope, row, (column - 0.5).max(0.), self.tab_size(cx)))
+    }
+
+    /// The display row under a window position.
+    pub(super) fn row_at(&self, position: Point<Pixels>) -> usize {
+        let Some(metrics) = self.metrics else { return 0 };
+        let origin = self.content_origin();
+        let map = self.display();
+        ((f32::from(position.y - origin.y) / f32::from(metrics.line_height)).floor().max(0.) as usize).min(map.row_count(self.rope()) - 1)
+    }
+
+    // Display rows, folds and wrapping.
+
+    /// Columns a wrapped row may take, when word wrap is on.
+    pub(super) fn wrap_columns(&self) -> Option<usize> {
+        if !self.wrap {
+            return None;
+        }
+        let metrics = self.metrics?;
+        let width = f32::from(self.bounds.size.width) - self.gutter() - CONTENT_LEFT - 16.;
+        Some(((width / f32::from(metrics.char_width)).floor() as usize).max(20))
+    }
+
+    /// The display map, brought up to date.
+    pub(super) fn display(&self) -> std::cell::Ref<'_, code_model::display::DisplayMap> {
+        // Already borrowed means a caller up the stack synced it just now.
+        if let Ok(mut map) = self.display.try_borrow_mut() {
+            map.sync(self.rope(), self.text_epoch, self.wrap_columns(), self.state.config().tab_size.max(1), &self.folds, self.fold_epoch);
+        }
+        self.display.borrow()
+    }
+
+    /// Carries folds and caches through an edit to the text.
+    fn text_changed(&mut self, patches: &[Patch]) {
+        self.text_epoch += 1;
+        self.expansions.clear();
+        if self.folds.is_empty() {
+            return;
+        }
+        let rope = self.rope();
+        let len = rope.len_bytes();
+        let before = self.folds.len();
+        let mut folds: Vec<_> = self
+            .folds
+            .iter()
+            .map(|f| code_model::display::Fold { start: code_lsp::map_offset(f.start, patches, Bias::Right), end: code_lsp::map_offset(f.end, patches, Bias::Right) })
+            .filter(|f| {
+                f.start < f.end
+                    && f.end <= len
+                    && rope.byte(f.start) == b'\n'
+                    && (f.end == len || rope.byte(f.end) == b'\n')
+            })
+            .collect();
+        code_model::display::normalize(&mut folds);
+        let _ = before;
+        self.folds = folds;
+        self.fold_epoch += 1;
+    }
+
+    /// A cursor inside a folded region opens it.
+    fn unfold_at_cursors(&mut self) {
+        if self.folds.is_empty() {
+            return;
+        }
+        let heads: Vec<usize> = self.selections().iter().map(|s| s.head).collect();
+        let before = self.folds.len();
+        self.folds.retain(|f| !heads.iter().any(|&h| h > f.start && h <= f.end));
+        if self.folds.len() != before {
+            self.fold_epoch += 1;
+        }
+    }
+
+    /// Folds the innermost region around each cursor that isn't folded yet.
+    pub(super) fn fold(&mut self, cx: &mut Context<Self>) {
+        let tab = self.tab_size(cx);
+        let rope = self.rope().clone();
+        let mut changed = false;
+        for s in self.selections() {
+            let row = rope.byte_to_line(s.head);
+            let mut r = row as isize;
+            while r >= 0 && row - (r as usize) < 5000 {
+                if let Some((header, last)) = code_model::display::fold_region(&rope, r as usize, tab, 100_000)
+                    && last >= row
+                {
+                    let fold = code_model::display::fold_for(&rope, header, last);
+                    if !self.folds.iter().any(|f| f.start == fold.start) {
+                        self.folds.push(fold);
+                        changed = true;
+                        break;
+                    }
+                }
+                r -= 1;
+            }
+        }
+        if changed {
+            self.folds_changed(cx);
+        }
+    }
+
+    /// Opens the folds on or around each cursor's line.
+    pub(super) fn unfold(&mut self, cx: &mut Context<Self>) {
+        let rope = self.rope().clone();
+        let rows: Vec<usize> = self.selections().iter().map(|s| rope.byte_to_line(s.head)).collect();
+        let before = self.folds.len();
+        self.folds.retain(|f| {
+            let header = rope.byte_to_line(f.start);
+            let last = rope.byte_to_line(f.end);
+            !rows.iter().any(|&r| r >= header && r <= last)
+        });
+        if self.folds.len() != before {
+            self.fold_epoch += 1;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn fold_all(&mut self, cx: &mut Context<Self>) {
+        let rope = self.rope().clone();
+        self.folds = code_model::display::all_fold_regions(&rope, self.tab_size(cx)).into_iter().map(|(h, l)| code_model::display::fold_for(&rope, h, l)).collect();
+        self.folds_changed(cx);
+    }
+
+    pub(super) fn unfold_all(&mut self, cx: &mut Context<Self>) {
+        if !self.folds.is_empty() {
+            self.folds.clear();
+            self.fold_epoch += 1;
+            cx.notify();
+        }
+    }
+
+    /// Folds or unfolds the region headed by a line (the gutter's arrows).
+    pub(super) fn toggle_fold_at(&mut self, line: usize, cx: &mut Context<Self>) {
+        let rope = self.rope().clone();
+        let end = code_model::Text::line_end(&rope, line);
+        if let Some(index) = self.folds.iter().position(|f| f.start == end) {
+            self.folds.remove(index);
+            self.fold_epoch += 1;
+            cx.notify();
+            return;
+        }
+        if let Some((header, last)) = code_model::display::fold_region(&rope, line, self.tab_size(cx), 100_000) {
+            self.folds.push(code_model::display::fold_for(&rope, header, last));
+            self.folds_changed(cx);
+        }
+    }
+
+    /// After folding: tidy the list and bring hidden cursors to the header.
+    fn folds_changed(&mut self, cx: &mut Context<Self>) {
+        code_model::display::normalize(&mut self.folds);
+        self.fold_epoch += 1;
+        let folds = self.folds.clone();
+        let moved: Vec<Selection> = self
+            .selections()
+            .iter()
+            .map(|s| match folds.iter().find(|f| s.head > f.start && s.head <= f.end) {
+                Some(f) => Selection::cursor(f.start),
+                None => *s,
+            })
+            .collect();
+        if moved != self.selections() {
+            self.set_selections(moved, true, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether a line heads a folded region.
+    pub(super) fn folded_at(&self, line: usize) -> bool {
+        let end = code_model::Text::line_end(self.rope(), line);
+        self.folds.iter().any(|f| f.start == end)
+    }
+
+    /// The indentation menu's Convert: every line's indentation, as the
+    /// file has it now, rewritten in the chosen indentation (one undo step).
+    pub(super) fn convert_indentation(&mut self, cx: &mut Context<Self>) {
+        let (from, to) = {
+            let document = self.document.read(cx);
+            (document.detected_indent(), document.indent)
+        };
+        let plan = code_model::convert_indentation(self.rope(), &self.selections(), from, to);
+        if !plan.edits.is_empty() {
+            self.apply_plan(Some(plan), cx);
+        }
+    }
+
+    /// ⌥Z: word wrap on or off (Settings → Code → Wrap long lines).
+    pub(super) fn toggle_wrap(&mut self, cx: &mut Context<Self>) {
+        let on = !crate::appearance::settings(cx).code_word_wrap;
+        if let Err(error) = crate::appearance::save("codeWordWrap", note_model::settings::SettingValue::Bool(on), cx) {
+            log::warn!("code: cannot save word wrap: {error}");
+        }
+        self.wrap = on;
+        self.autoscroll = true;
+        cx.refresh_windows();
     }
 
     /// The window position of the content's top-left (scrolled).
     pub(super) fn content_origin(&self) -> Point<Pixels> {
-        point(self.bounds.left() + px(GUTTER + CONTENT_LEFT) - self.scroll.x, self.bounds.top() - self.scroll.y)
+        let pad = if self.features.grow { px(super::element::GROW_PADDING) } else { px(0.) };
+        point(self.bounds.left() + px(self.gutter() + CONTENT_LEFT) - self.scroll.x, self.bounds.top() + pad - self.scroll.y)
     }
 
     // Commands from the keyboard.
 
     pub(super) fn command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         if self.completion_key(command, cx) {
+            return;
+        }
+        // Commands for parts the surface turned off do nothing.
+        let off = match command {
+            Command::Find | Command::Replace | Command::FindNext | Command::FindPrevious | Command::GoToLine => !self.features.find,
+            Command::Fold | Command::Unfold | Command::FoldAll | Command::UnfoldAll => !self.features.folding,
+            Command::ToggleWordWrap => self.features.wrap.is_some(),
+            _ => false,
+        };
+        if off {
             return;
         }
         let rope = self.rope().clone();
@@ -1020,11 +1528,17 @@ impl CodeEditor {
             Command::AddCursorBelow => self.add_cursor(1, cx),
             Command::AddNextOccurrence => self.add_next_occurrence(cx),
             Command::SingleCursor => {
-                if self.snippet.take().is_some() || self.signature.dismiss() || self.find.close(window, &self.focus_handle, cx) {
+                let hover = self.hover.visible();
+                if hover {
+                    self.hover.hide();
+                }
+                if hover || self.snippet.take().is_some() || self.signature.dismiss() || self.find.close(window, &self.focus_handle, cx) {
                     cx.notify();
                     return;
                 }
                 if !self.single_cursor(cx) {
+                    // Also Vim's Escape in normal mode with nothing pending:
+                    // the pane's (a notebook's command mode, Learn's page).
                     cx.propagate();
                 }
             }
@@ -1057,8 +1571,132 @@ impl CodeEditor {
             Command::Copy => self.copy(false, cx),
             Command::Cut => self.copy(true, cx),
             Command::Paste => self.paste(cx),
+            Command::Fold => self.fold(cx),
+            Command::Unfold => self.unfold(cx),
+            Command::FoldAll => self.fold_all(cx),
+            Command::UnfoldAll => self.unfold_all(cx),
+            Command::ToggleWordWrap => self.toggle_wrap(cx),
+            Command::ToggleLanguageServers => super::service::toggle(cx),
+            Command::NextProblem => self.next_problem(true, cx),
+            Command::PreviousProblem => self.next_problem(false, cx),
+            Command::UndoSelection => self.undo_selection(cx),
+            Command::SelectAllOccurrences => self.select_all_occurrences(cx),
+            Command::IndentLines => self.apply_plan(Some(code_model::indent_lines(&rope, &selections, indent)), cx),
+            Command::OutdentLines => self.apply_plan(Some(code_model::outdent_lines(&rope, &selections, indent)), cx),
+            Command::DeleteWordRight => self.replace_each(
+                |_, s| {
+                    let end = if s.is_empty() { code_model::movement::word_right(&rope, s.head) } else { s.end() };
+                    Some(Change { start: s.start(), end, text: String::new(), cursor: None, anchor: None })
+                },
+                cx,
+            ),
+            Command::GoToLine => self.open_go_to_line(window, cx),
+            Command::JoinLines => self.apply_plan(code_model::join_lines(&rope, &selections), cx),
+            Command::Transpose => self.apply_plan(code_model::transpose(&rope, &selections), cx),
+            Command::DeleteToLineStart => self.apply_plan(Some(code_model::delete_to_line_start(&rope, &selections)), cx),
+            Command::DeleteToLineEnd => self.apply_plan(Some(code_model::delete_to_line_end(&rope, &selections)), cx),
+            Command::JumpToBracket => self.jump_to_bracket(cx),
+            Command::ExpandSelection => self.expand_selection(cx),
+            Command::ShrinkSelection => {
+                if let Some(previous) = self.expansions.pop() {
+                    let kept = std::mem::take(&mut self.expansions);
+                    self.set_selections(previous, true, cx);
+                    self.expansions = kept;
+                }
+            }
+            Command::AddCursorsToLineEnds => {
+                let ends = code_model::select_line_ends(&rope, &selections);
+                self.set_selections(ends, true, cx);
+            }
+            Command::SortLines => self.apply_plan(code_model::sort_lines(&rope, &selections), cx),
+            Command::UpperCase => self.apply_plan(code_model::case(&rope, &selections, true), cx),
+            Command::LowerCase => self.apply_plan(code_model::case(&rope, &selections, false), cx),
             Command::Up | Command::Down | Command::PageUp | Command::PageDown => {}
         }
+    }
+
+    /// ⌘⇧L: a selection at every place the selected text (or the word at
+    /// the cursor, as a whole word) appears.
+    fn select_all_occurrences(&mut self, cx: &mut Context<Self>) {
+        let primary = self.primary();
+        let rope = self.rope().clone();
+        let (needle, whole) = if primary.is_empty() {
+            let word = code_model::movement::word_at(&rope, primary.head);
+            (rope.byte_slice(word).to_string(), true)
+        } else {
+            (rope.byte_slice(primary.start()..primary.end()).to_string(), false)
+        };
+        if needle.is_empty() {
+            return;
+        }
+        let text = rope.to_string();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let mut found: Vec<Selection> = text
+            .match_indices(needle.as_str())
+            .filter(|(at, _)| !whole || !(text[..*at].chars().next_back().is_some_and(is_word) || text[at + needle.len()..].chars().next().is_some_and(is_word)))
+            .take(10_000)
+            .map(|(at, _)| Selection::new(at, at + needle.len()))
+            .collect();
+        // The one at the cursor stays the primary (last).
+        if let Some(index) = found.iter().position(|s| s.start() <= primary.head && primary.head <= s.end()) {
+            let current = found.remove(index);
+            found.push(current);
+        }
+        if !found.is_empty() {
+            self.set_selections(found, true, cx);
+        }
+    }
+
+    /// ⌃⌥←/→: by parts of a camelCase or snake_case name.
+    fn subword(&mut self, forward: bool, extend: bool, cx: &mut Context<Self>) {
+        let rope = self.rope().clone();
+        self.move_by(extend, |_, head, _| (if forward { code_model::movement::subword_right(&rope, head) } else { code_model::movement::subword_left(&rope, head) }, None), cx);
+    }
+
+    /// ⇧⌘\: to the matching bracket, or the end of the enclosing pair.
+    fn jump_to_bracket(&mut self, cx: &mut Context<Self>) {
+        let language = self.language(cx).id;
+        let rope = self.rope().clone();
+        let moved: Vec<Selection> = self
+            .selections()
+            .iter()
+            .map(|s| {
+                let (from, text) = window_around(&rope, s.head);
+                match code_model::jump_to_bracket(&text, s.head - from, language) {
+                    Some(at) => Selection::cursor(at + from),
+                    None => *s,
+                }
+            })
+            .collect();
+        self.set_selections(moved, true, cx);
+    }
+
+    /// ⌃⇧⌘→: each selection grows to the next enclosing word, string,
+    /// bracket contents, brackets, lines, then the whole file; ⌃⇧⌘← goes back.
+    fn expand_selection(&mut self, cx: &mut Context<Self>) {
+        let language = self.language(cx).id;
+        let rope = self.rope().clone();
+        let before = self.selections();
+        let grown: Vec<Selection> = before
+            .iter()
+            .map(|s| {
+                let (from, text) = window_around(&rope, s.head);
+                let local = Selection::new(s.tail.saturating_sub(from).min(text.len()), s.head.saturating_sub(from).min(text.len()));
+                let whole_window = from == 0 && from + text.len() == rope.len_bytes();
+                match code_model::expand_selection(&text, local, language) {
+                    // Past the window's edges, the whole file.
+                    Some(next) if whole_window || (next.start() > 0 && next.end() < text.len()) => Selection::new(next.start() + from, next.end() + from),
+                    _ => Selection::new(0, rope.len_bytes()),
+                }
+            })
+            .collect();
+        if grown == before {
+            return;
+        }
+        let mut stack = std::mem::take(&mut self.expansions);
+        stack.push(before);
+        self.set_selections(grown, true, cx);
+        self.expansions = stack;
     }
 
     // Verification runs.
@@ -1083,6 +1721,15 @@ impl CodeEditor {
         tokens.into_iter().map(|t| (rope.byte_slice(t.start..t.end).to_string(), t.style)).collect()
     }
 
+    /// Rows on screen for the whole text (folds hidden, long lines wrapped).
+    pub fn display_rows_for_test(&self) -> usize {
+        self.display().row_count(self.rope())
+    }
+
+    pub fn go_to_line_for_test(&self) -> Option<Entity<super::goto::GoToLine>> {
+        self.goto.bar.clone()
+    }
+
     pub fn scroll_for_test(&self) -> Point<Pixels> {
         self.scroll
     }
@@ -1091,20 +1738,6 @@ impl CodeEditor {
         self.scroll.y = y.clamp(px(0.), self.max_scroll().y);
         cx.notify();
     }
-}
-
-/// The column nearest a display position: before a character when the
-/// position is in its first half (`bufferColumn`).
-fn nearest_column(line: &str, display: f32, tab: usize) -> Option<usize> {
-    let mut current = 0usize;
-    for (at, ch) in line.char_indices() {
-        let width = if ch == '\t' { tab - current % tab } else { 1 };
-        if display < current as f32 + width as f32 / 2. {
-            return Some(at);
-        }
-        current += width;
-    }
-    Some(line.len())
 }
 
 /// Cursor motions.
@@ -1159,6 +1792,31 @@ pub enum Command {
     Copy,
     Cut,
     Paste,
+    Fold,
+    Unfold,
+    FoldAll,
+    UnfoldAll,
+    ToggleWordWrap,
+    ToggleLanguageServers,
+    NextProblem,
+    PreviousProblem,
+    UndoSelection,
+    SelectAllOccurrences,
+    IndentLines,
+    OutdentLines,
+    DeleteWordRight,
+    GoToLine,
+    JoinLines,
+    Transpose,
+    DeleteToLineStart,
+    DeleteToLineEnd,
+    JumpToBracket,
+    ExpandSelection,
+    ShrinkSelection,
+    AddCursorsToLineEnds,
+    SortLines,
+    UpperCase,
+    LowerCase,
     /// Motions the completion list claims while open.
     Up,
     Down,
@@ -1245,12 +1903,42 @@ impl CodeEditor {
         let root = command!(root, TriggerSignatureHelp, Command::TriggerSignatureHelp);
         let root = command!(root, Copy, Command::Copy);
         let root = command!(root, Cut, Command::Cut);
+        let root = command!(root, Fold, Command::Fold);
+        let root = command!(root, Unfold, Command::Unfold);
+        let root = command!(root, FoldAll, Command::FoldAll);
+        let root = command!(root, UnfoldAll, Command::UnfoldAll);
+        let root = command!(root, ToggleWordWrap, Command::ToggleWordWrap);
+        let root = command!(root, ToggleLanguageServers, Command::ToggleLanguageServers);
+        let root = command!(root, NextProblem, Command::NextProblem);
+        let root = command!(root, PreviousProblem, Command::PreviousProblem);
+        let root = command!(root, UndoSelection, Command::UndoSelection);
+        let root = command!(root, SelectAllOccurrences, Command::SelectAllOccurrences);
+        let root = command!(root, IndentLines, Command::IndentLines);
+        let root = command!(root, OutdentLines, Command::OutdentLines);
+        let root = command!(root, DeleteWordRight, Command::DeleteWordRight);
+        let root = command!(root, GoToLine, Command::GoToLine);
+        let root = command!(root, JoinLines, Command::JoinLines);
+        let root = command!(root, Transpose, Command::Transpose);
+        let root = command!(root, DeleteToLineStart, Command::DeleteToLineStart);
+        let root = command!(root, DeleteToLineEnd, Command::DeleteToLineEnd);
+        let root = command!(root, JumpToBracket, Command::JumpToBracket);
+        let root = command!(root, ExpandSelection, Command::ExpandSelection);
+        let root = command!(root, ShrinkSelection, Command::ShrinkSelection);
+        let root = command!(root, AddCursorsToLineEnds, Command::AddCursorsToLineEnds);
+        let root = command!(root, SortLines, Command::SortLines);
+        let root = command!(root, UpperCase, Command::UpperCase);
+        let root = command!(root, LowerCase, Command::LowerCase);
+        let root = root
+            .on_action(cx.listener(|this, _: &SubwordLeft, _, cx| this.subword(false, false, cx)))
+            .on_action(cx.listener(|this, _: &SubwordRight, _, cx| this.subword(true, false, cx)))
+            .on_action(cx.listener(|this, _: &SelectSubwordLeft, _, cx| this.subword(false, true, cx)))
+            .on_action(cx.listener(|this, _: &SelectSubwordRight, _, cx| this.subword(true, true, cx)));
         command!(root, Paste, Command::Paste)
     }
 
     /// The server's state, for completion's choice between server and words.
     pub(super) fn server_status(&self, cx: &App) -> Status {
-        if self.plain {
+        if !self.language_on() {
             return Status::None;
         }
         self.document.read(cx).server.status
@@ -1262,10 +1950,17 @@ impl CodeEditor {
     }
 
     pub(super) fn completion_request(&self, offset: usize, trigger: Trigger, cx: &App) -> Option<impl std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>> + 'static + use<>> {
-        if self.plain {
+        if !self.language_on() {
             return None;
         }
-        let document = self.document.read(cx);
-        Some(document.languages()?.completion(&document.path, offset, trigger))
+        self.document.read(cx).lsp_completion(offset, trigger)
     }
+}
+
+/// About 20 KB of text around an offset, from a line start, for rules that
+/// read a window (brackets, selections): its start and text.
+fn window_around(rope: &Rope, at: usize) -> (usize, String) {
+    let from = rope.line_to_byte(rope.byte_to_line(at.saturating_sub(20_000)));
+    let to = rope.char_to_byte(rope.byte_to_char((at + 20_000).min(rope.len_bytes())));
+    (from, rope.byte_slice(from..to).to_string())
 }

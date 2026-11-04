@@ -221,6 +221,12 @@ pub trait Page: Send + Sync {
     fn go_back(&self);
     fn go_forward(&self);
     fn reload(&self);
+    /// Reloads bypassing the cache (⇧⌘R, Vim's `R`).
+    fn hard_reload(&self) {
+        self.reload();
+    }
+    /// Stops loading (⌘., Vim's ⌃C).
+    fn stop(&self) {}
     /// Runs `script` in the main frame's page world. Any thread.
     fn run_script(&self, script: &str);
     /// Runs `script` in the page world of the frame `id` (`FrameInfo::id`)
@@ -459,6 +465,10 @@ pub struct PageState {
     pub page_background: Option<[u8; 3]>,
     /// The cursor Chromium wants over the page.
     pub cursor: Option<gpui_kit::CursorStyle>,
+    /// The page's native surface's cursor, which GPUI shows while the
+    /// pointer is over the page (`WindowComposition::cursor_cell`): set with
+    /// [`PageState::cursor`] whenever Chromium reports one.
+    pub cursor_cell: Option<std::sync::Arc<std::sync::Mutex<Option<gpui_kit::CursorStyle>>>>,
     /// Requests the ad blocker cancelled since the page started loading.
     pub blocked: u32,
     /// What dark mode for web pages did on the page (`dark_mode`).
@@ -495,6 +505,10 @@ pub struct PageState {
     pub opened: Vec<OpenedTab>,
     /// The focused element takes text (input methods apply).
     pub text_input: bool,
+    /// The focused element takes typed keys: a text field, password fields
+    /// included, or editable content. Vim mode's insert is decided by it
+    /// (docs/keymaps.md → Web pages in Vim mode).
+    pub editable: bool,
     /// The tooltip under the pointer.
     pub tooltip: Option<String>,
     /// The page's icon (PNG).
@@ -537,10 +551,19 @@ pub struct PageState {
 pub struct PageAudio {
     /// Frame id → (playing, playing with sound, paused by the app).
     pub frames: std::collections::HashMap<String, (u32, u32, u32)>,
-    /// Muted from the Audio panel: the engine mutes the whole tab; an
-    /// engine without that mutes media elements, and frames that commit
-    /// later start muted too.
+    /// Frame id → players on it, playing or paused (`AUDIO_SCRIPT`): the
+    /// Audio panel lists a page with one, and Vim mode gives it Space.
+    pub players: std::collections::HashMap<String, u32>,
+    /// Muted by its pane or on its own (`crate::audio`), so the Audio
+    /// panel keeps listing it to unmute.
     pub muted: bool,
+    /// Silent: the master, its pane or the page muted (`crate::audio`).
+    /// The engine mutes the whole tab; an engine without that mutes media
+    /// elements, and frames that commit later start muted too.
+    pub silenced: bool,
+    /// Master volume × pane volume (`crate::audio`), `None` for full:
+    /// `AUDIO_SCRIPT` scales media elements and Web Audio by it.
+    pub gain: Option<f32>,
     /// Paused from the Audio panel (until Play, or another page commits).
     pub paused: bool,
     /// When the engine last heard the page: it stays listed a while after,
@@ -552,6 +575,11 @@ pub struct PageAudio {
 const HEARD_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl PageAudio {
+    /// The volume factor its scripts apply (1 unless the model set one).
+    pub fn gain(&self) -> f32 {
+        self.gain.unwrap_or(1.)
+    }
+
     fn total(&self, pick: impl Fn(&(u32, u32, u32)) -> u32) -> u32 {
         self.frames.values().map(pick).sum()
     }
@@ -562,6 +590,18 @@ impl PageAudio {
 
     pub fn audible(&self) -> bool {
         self.total(|f| f.1) > 0
+    }
+
+    /// Whether the page has a player, playing or paused.
+    pub fn has_player(&self) -> bool {
+        self.players.values().any(|n| *n > 0)
+    }
+
+    /// Whether the Audio panel shows the page: everything `listed`, and a
+    /// page with a paused player too, so Play can resume it. (Only `listed`
+    /// keeps a tab from unloading.)
+    pub fn shown(&self, audible: Option<bool>) -> bool {
+        self.listed(audible) || self.has_player()
     }
 
     /// Media the app paused, which Play resumes.
@@ -923,7 +963,8 @@ pub const PDF_EMBED_SCRIPT: &str = r#"(() => {
 })();"#;
 
 /// Prefix of the console messages `AUDIO_SCRIPT` sends: how many media
-/// elements play, how many of those with sound, and how many the app paused.
+/// elements play, how many of those with sound, how many the app paused,
+/// and how many players the frame has, playing or not.
 const AUDIO_MESSAGE: &str = "\u{1}notolibra-audio ";
 
 /// Watches the frame's `<audio>` and `<video>` elements (also ones never
@@ -931,23 +972,65 @@ const AUDIO_MESSAGE: &str = "\u{1}notolibra-audio ";
 /// (`AUDIO_MESSAGE`) when it changes, for the ribbon's Audio panel. Its
 /// `mute`, `pause` and `resume` are what the panel's buttons call
 /// ([`audio_script`]): unmuting and resuming touch only what the app muted
-/// or paused, so a page's own muted previews stay muted. Web Audio isn't
-/// seen. Runs in every frame at document start
-/// (`engine_notolibra::document_start`).
+/// or paused, so a page's own muted previews stay muted. Runs in every
+/// frame at document start (`engine_notolibra::document_start`), with the
+/// page's volume factor ([`audio_script_with`]).
+///
+/// Volume (`crate::audio`, docs/audio.md): `gain(g)` scales what the frame
+/// plays by master volume × pane volume.
+/// - A media element plays at the volume the page set × `g`, and the page
+///   reads back what it set: `volume` is wrapped on the prototype, so the
+///   page's own volume control still works and composes.
+/// - Web Audio: every `AudioContext`'s `destination` (the getter, patched
+///   before any page script runs) is a `GainNode` in front of the real
+///   destination, so new graphs connect through it. An element fed into a
+///   graph (`createMediaElementSource`) plays at the page's volume there,
+///   the graph's gain scaling it once.
+/// - `levels()` reports what the page sees and what plays, for checks.
 pub const AUDIO_SCRIPT: &str = r#"(() => {
   if (window.__notolibraAudio) return;
   const media = new Set();
-  const events = ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied'];
-  let muted = false, last = '';
+  const events = ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata'];
+  let muted = false, last = '', lastPaused = null;
+  let gain = 1;
+  // A player: on the page, and played once, a video big enough to be one,
+  // or shown with its own controls (not a hidden or thumbnail-sized element).
+  const player = m => m.isConnected && (m.__notolibraStarted
+    || (m instanceof HTMLVideoElement && m.offsetWidth >= 200 && m.offsetHeight >= 120)
+    || (m.controls && m.offsetWidth >= 100));
   const send = text => console.log('\u0001notolibra-audio ' + text);
+  // The volume the page set, and what the element plays at.
+  const volume = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+  const own = new WeakMap();
+  const routed = new WeakSet();
+  const pageVolume = m => own.has(m) ? own.get(m) : volume.get.call(m);
+  const scale = m => {
+    const v = pageVolume(m);
+    own.set(m, v);
+    const want = routed.has(m) ? v : v * gain;
+    if (volume.get.call(m) !== want) volume.set.call(m, want);
+  };
+  Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+    configurable: true, enumerable: volume.enumerable,
+    get() { return pageVolume(this); },
+    set(v) {
+      const n = +v;
+      // Out of range: the engine's own setter throws as it would.
+      if (!(n >= 0 && n <= 1)) return volume.set.call(this, v);
+      own.set(this, n);
+      seen(this);
+      scale(this);
+    },
+  });
   const report = () => {
-    let playing = 0, audible = 0, held = 0;
+    let playing = 0, audible = 0, held = 0, players = 0;
     for (const m of media) {
       if (!m.paused && !m.ended) { playing++; if (!m.muted && m.volume > 0) audible++; }
       else if (m.__notolibraHeld) held++;
-      else if (!m.isConnected) media.delete(m);
+      else if (!m.isConnected) { media.delete(m); continue; }
+      if (player(m)) players++;
     }
-    const text = playing + ' ' + audible + ' ' + held;
+    const text = playing + ' ' + audible + ' ' + held + ' ' + players;
     if (text !== last) { last = text; send(text); }
   };
   const silence = m => { if (muted && !m.muted) { m.__notolibraMuted = true; m.muted = true; } };
@@ -955,18 +1038,59 @@ pub const AUDIO_SCRIPT: &str = r#"(() => {
     const m = event.target;
     if (!(m instanceof HTMLMediaElement)) return;
     seen(m);
-    if (event.type === 'play') { m.__notolibraHeld = false; silence(m); }
+    if (event.type === 'play') { m.__notolibraHeld = false; m.__notolibraStarted = true; silence(m); }
+    if (event.type === 'pause' && !m.ended) lastPaused = m;
     report();
   };
   const seen = m => {
     if (media.has(m)) return;
     media.add(m);
+    scale(m);
     for (const type of events) m.addEventListener(type, changed, true);
   };
   for (const type of events) window.addEventListener(type, changed, true);
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () { seen(this); silence(this); return play.apply(this, arguments); };
-  window.addEventListener('pagehide', () => { last = ''; send('0 0 0'); }, true);
+  // Web Audio: each context's destination is a gain in front of the real one.
+  const graphs = [];
+  const Base = window.BaseAudioContext || window.AudioContext;
+  const destination = Base && Object.getOwnPropertyDescriptor(Base.prototype, 'destination');
+  if (destination && destination.get) {
+    const createGain = Base.prototype.createGain, connect = AudioNode.prototype.connect;
+    const outs = new WeakMap();
+    Object.defineProperty(Base.prototype, 'destination', {
+      configurable: true, enumerable: destination.enumerable,
+      get() {
+        const real = destination.get.call(this);
+        if (window.OfflineAudioContext && this instanceof OfflineAudioContext) return real;
+        let node = outs.get(this);
+        if (!node) {
+          node = createGain.call(this);
+          node.gain.value = muted ? 0 : gain;
+          connect.call(node, real);
+          // What pages read of a destination.
+          Object.defineProperty(node, 'maxChannelCount', { get: () => real.maxChannelCount });
+          outs.set(this, node);
+          graphs.push(new WeakRef(node));
+        }
+        return node;
+      },
+    });
+    const source = window.AudioContext && AudioContext.prototype.createMediaElementSource;
+    if (source) AudioContext.prototype.createMediaElementSource = function (m) {
+      const node = source.apply(this, arguments);
+      if (m instanceof HTMLMediaElement) { routed.add(m); seen(m); scale(m); }
+      return node;
+    };
+  }
+  const regain = () => {
+    for (const m of media) scale(m);
+    for (let i = graphs.length - 1; i >= 0; i--) {
+      const node = graphs[i].deref();
+      if (node) node.gain.value = muted ? 0 : gain; else graphs.splice(i, 1);
+    }
+  };
+  window.addEventListener('pagehide', () => { last = ''; send('0 0 0 0'); }, true);
   Object.defineProperty(window, '__notolibraAudio', { value: {
     mute(on) {
       muted = on;
@@ -974,12 +1098,46 @@ pub const AUDIO_SCRIPT: &str = r#"(() => {
         if (on) silence(m);
         else if (m.__notolibraMuted) { m.__notolibraMuted = false; m.muted = false; }
       }
+      regain();
       report();
     },
+    // Master volume × pane volume (`crate::audio`).
+    gain(g) { gain = Math.max(0, Math.min(1, +g || 0)); regain(); report(); },
+    // For checks: the gain, each element's [the page's volume, what it plays at], each graph's gain.
+    levels() {
+      return { gain, media: [...media].map(m => [pageVolume(m), volume.get.call(m)]), graphs: graphs.map(r => r.deref()).filter(Boolean).map(n => n.gain.value) };
+    },
     pause() { for (const m of media) if (!m.paused && !m.ended) { m.__notolibraHeld = true; m.pause(); } report(); },
-    resume() { for (const m of media) if (m.__notolibraHeld) { m.__notolibraHeld = false; m.play().catch(() => {}); } report(); },
+    // What the app paused; else what the page or its listener paused last
+    // (the Audio panel lists paused players, and its Play resumes them).
+    resume() {
+      let any = false;
+      for (const m of media) if (m.__notolibraHeld) { any = true; m.__notolibraHeld = false; m.play().catch(() => {}); }
+      if (!any) {
+        const target = lastPaused && lastPaused.isConnected && lastPaused.paused ? lastPaused : [...media].find(m => player(m) && m.paused);
+        if (target) target.play().catch(() => {});
+      }
+      report();
+    },
+    // `<` `>` in Vim mode: the playing medium, else the last paused, else
+    // the first player.
+    seek(seconds) {
+      const all = [...media].filter(m => m.isConnected);
+      const target = all.find(m => !m.paused && !m.ended) || (lastPaused && lastPaused.isConnected ? lastPaused : null) || all.find(player);
+      if (target && isFinite(target.duration)) target.currentTime = Math.max(0, Math.min(target.duration, target.currentTime + seconds));
+      else if (target) target.currentTime = Math.max(0, target.currentTime + seconds);
+    },
   } });
 })();"#;
+
+/// [`AUDIO_SCRIPT`] starting at volume factor `gain` (a frame of a page
+/// whose pane or the master is turned down plays quieter from its start).
+pub fn audio_script_with(gain: f32) -> String {
+    if (gain - 1.).abs() < f32::EPSILON {
+        return AUDIO_SCRIPT.to_owned();
+    }
+    AUDIO_SCRIPT.replacen("let gain = 1;", &format!("let gain = {};", gain.clamp(0., 1.)), 1)
+}
 
 /// The script that runs one of `AUDIO_SCRIPT`'s controls in a frame.
 pub fn audio_script(control: crate::audio::Control) -> &'static str {
@@ -992,17 +1150,15 @@ pub fn audio_script(control: crate::audio::Control) -> &'static str {
     }
 }
 
-/// An Audio panel control. Mute is the engine's tab mute, which nothing
-/// the page does can undo; Pause and Play go to the page's media session
-/// and to its media elements (`AUDIO_SCRIPT`). An engine without tab muting
-/// mutes the media elements, in every frame and in frames that commit later
-/// (`frame_committed`).
+/// Play and Pause from the Audio panel and `m`: the page's media session
+/// and its media elements (`AUDIO_SCRIPT`). Muting is the model's
+/// ([`apply_audio`]); a source mute here does nothing.
 pub fn control_audio(page: &SharedPage, control: crate::audio::Control) {
     use crate::audio::Control;
     let handle = {
         let mut state = page.lock().unwrap();
         match control {
-            Control::Mute(on) => state.audio.muted = on,
+            Control::Mute(_) => return,
             Control::Pause => {
                 state.audio.paused = true;
                 state.audio.heard = None;
@@ -1013,15 +1169,40 @@ pub fn control_audio(page: &SharedPage, control: crate::audio::Control) {
         state.page.clone()
     };
     let Some(handle) = handle.filter(|h| h.is_valid()) else { return };
-    let in_frames = match control {
-        Control::Mute(on) => !handle.set_audio_muted(on),
-        Control::Pause | Control::Play => {
-            handle.media_control(control == Control::Pause);
-            true
-        }
+    handle.media_control(control == Control::Pause);
+    let script = audio_script(control);
+    for frame in handle.frames() {
+        handle.run_script_in_frame(&frame.id, script);
+    }
+}
+
+/// What the audio model asks of the page (`crate::audio::Mix`): `gain` is
+/// master volume × pane volume; `silenced` mutes the tab (the engine's tab
+/// mute, which nothing the page does can undo; an engine without it mutes
+/// the media elements, in every frame and in frames that commit later);
+/// `muted` is whether its pane or the page itself is muted (it stays
+/// listed in the Audio panel).
+pub fn apply_audio(page: &SharedPage, gain: f32, silenced: bool, muted: bool) {
+    let (handle, gain_changed, mute_changed) = {
+        let mut state = page.lock().unwrap();
+        let gain = (gain < 1.).then_some(gain.clamp(0., 1.));
+        let gain_changed = state.audio.gain != gain;
+        let mute_changed = state.audio.silenced != silenced;
+        state.audio.gain = gain;
+        state.audio.silenced = silenced;
+        state.audio.muted = muted;
+        state.dirty = true;
+        (state.page.clone(), gain_changed, mute_changed)
     };
-    if in_frames {
-        let script = audio_script(control);
+    let Some(handle) = handle.filter(|h| h.is_valid()) else { return };
+    let mut scripts = Vec::new();
+    if mute_changed && !handle.set_audio_muted(silenced) {
+        scripts.push(audio_script(crate::audio::Control::Mute(silenced)).to_owned());
+    }
+    if gain_changed {
+        scripts.push(format!("window.__notolibraAudio && window.__notolibraAudio.gain({})", gain.clamp(0., 1.)));
+    }
+    for script in &scripts {
         for frame in handle.frames() {
             handle.run_script_in_frame(&frame.id, script);
         }
@@ -1035,15 +1216,18 @@ pub fn frame_committed(page: &SharedPage, handle: &PageHandle, frame: &str, main
         let mut state = page.lock().unwrap();
         if main {
             state.audio.frames.clear();
+            state.audio.players.clear();
             state.audio.paused = false;
         } else {
             state.audio.frames.remove(frame);
+            state.audio.players.remove(frame);
         }
         state.dirty = true;
-        state.audio.muted
+        state.audio.silenced
     };
-    // The engine's tab mute lasts across navigations by itself.
-    if muted && handle.audible().is_none() {
+    // The engine's tab mute lasts across navigations by itself; a page
+    // made again (unloaded, crashed) gets it once more with its first commit.
+    if muted && (handle.audible().is_none() || (main && !handle.set_audio_muted(true))) {
         handle.run_script_in_frame(frame, audio_script(crate::audio::Control::Mute(true)));
     }
 }
@@ -1116,13 +1300,20 @@ pub fn console_message(page: &SharedPage, handle: &PageHandle, message: &str, so
     }
     if let Some(counts) = message.strip_prefix(AUDIO_MESSAGE) {
         let numbers: Vec<u32> = counts.split(' ').filter_map(|n| n.parse().ok()).collect();
-        if let (&[playing, audible, held], Some(frame)) = (numbers.as_slice(), source_frame) {
+        // Three numbers from an older script, four with the players.
+        if let (Some(&[playing, audible, held]), Some(frame)) = (numbers.get(..3).and_then(|n| <&[u32; 3]>::try_from(n).ok()), source_frame) {
+            let players = numbers.get(3).copied().unwrap_or(0);
             let frame = frame.to_owned();
             update(page, |state| {
                 if playing + held == 0 {
                     state.audio.frames.remove(&frame);
                 } else {
-                    state.audio.frames.insert(frame, (playing, audible, held));
+                    state.audio.frames.insert(frame.clone(), (playing, audible, held));
+                }
+                if players == 0 {
+                    state.audio.players.remove(&frame);
+                } else {
+                    state.audio.players.insert(frame, players);
                 }
             });
         }

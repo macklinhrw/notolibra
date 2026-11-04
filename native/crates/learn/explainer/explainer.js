@@ -496,6 +496,8 @@
         }
         return f.path(d, Object.assign({ stroke: 'violet', 'stroke-width': 2.5 }, s));
       },
+      plot: (data, layout) => drawChart(f, fromPlotly(data, layout), measure, W, H),
+      chart: config => drawChart(f, fromChartJs(config), measure, W, H),
     };
     // Internal: graph draws through these.
     f._head = head; f._group = group; f._lineStyle = lineStyle;
@@ -595,6 +597,216 @@
   }
 
   // ---------- the graph: values, operations and labels joined by arrows ----------
+  // ---------- charts: f.plot (Plotly's shape) and f.chart (Chart.js's) ----------
+  // Both read what agents already write for those libraries and draw through
+  // one core (`drawChart`), in the palette's colours.
+  // About `count` round values (1, 2, 2.5 or 5 times a power of ten) covering [lo, hi].
+  function niceTicks(lo, hi, count) {
+    if (!(hi > lo)) return [lo];
+    const raw = (hi - lo) / Math.max(1, count), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
+    const out = [];
+    for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toFixed(12));
+    return out;
+  }
+  // A range widened to round ends, as the ticks fall.
+  function niceRange(lo, hi, count, zero) {
+    if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const ticks = niceTicks(lo, hi, count), step = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
+    return [Math.floor(lo / step + 1e-9) * step, Math.ceil(hi / step - 1e-9) * step];
+  }
+  const CHART_HUES = ['blue', 'violet', 'green', 'red', 'cyan', 'pink'];
+  // A colour as charting code writes it (a palette name, #hex, rgb(), hsl() or a CSS name),
+  // as the palette's nearest: the theme decides the colours, so code copied from Plotly or
+  // Chart.js examples still draws in them.
+  const CSS_NAMES = { red: 'red', crimson: 'red', orange: 'red', tomato: 'red', coral: 'red', gold: 'red', yellow: 'red', orangered: 'red', green: 'green', lime: 'green', olive: 'green', teal: 'cyan', aqua: 'cyan', turquoise: 'cyan', skyblue: 'cyan', navy: 'blue', royalblue: 'blue', steelblue: 'blue', purple: 'violet', indigo: 'violet', magenta: 'pink', fuchsia: 'pink', hotpink: 'pink', black: 'ink', white: 'ink', gray: 'muted', grey: 'muted', silver: 'faint' };
+  function chartColour(c) {
+    if (c == null || typeof c !== 'string') return null;
+    const v = c.trim().toLowerCase();
+    if (COLOUR_SET.has(v)) return v;
+    if (CSS_NAMES[v]) return CSS_NAMES[v];
+    let r, g, b, m;
+    if ((m = /^#([0-9a-f]{3,8})$/.exec(v))) {
+      const h = m[1].length <= 4 ? m[1].slice(0, 3).split('').map(x => x + x).join('') : m[1].slice(0, 6);
+      [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+    } else if ((m = /^rgba?\(([^)]+)\)$/.exec(v))) {
+      [r, g, b] = m[1].split(/[\s,/]+/).slice(0, 3).map(x => x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x) / 255);
+    } else if ((m = /^hsla?\(\s*([\d.]+)/.exec(v))) {
+      return nearestHue(parseFloat(m[1]));
+    } else return null;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    if (max - min < 0.12) return max > 0.6 ? 'ink' : 'muted';
+    let h = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+    return nearestHue((h * 60 + 360) % 360);
+  }
+  function nearestHue(h) {
+    const at = { red: 5, green: 130, cyan: 185, blue: 220, violet: 270, pink: 325 };
+    let best = 'blue', d = 999;
+    for (const [name, a] of Object.entries(at)) { const x = Math.min(Math.abs(h - a), 360 - Math.abs(h - a)); if (x < d) { d = x; best = name; } }
+    return best;
+  }
+  // Light hues would vanish as text; a fill's soft tint needs a hue.
+  const hueOnly = c => (HUES.includes(c) ? c : null);
+  const PLOTLY_DASH = { solid: null, dot: '2 4', dash: '8 5', longdash: '14 6', dashdot: '8 4 2 4', longdashdot: '14 5 2 5' };
+  const titleText = t => t == null ? null : typeof t === 'object' ? (t.text ?? null) : String(t);
+  const unsupported = what => { throw new Error(`${what} isn't drawn by the format's charts (see docs/learn-explainer-format.md → Charts)`); };
+
+  // Plotly: f.plot(data, layout), as Plotly.newPlot(el, data, layout).
+  function fromPlotly(data, layout) {
+    layout = layout || {};
+    data = Array.isArray(data) ? data : [data];
+    const pie = data.find(t => t.type === 'pie');
+    if (pie) return { pie: { labels: pie.labels || [], values: (pie.values || []).map(Number), colors: (pie.marker && pie.marker.colors) || null, hole: +pie.hole || 0 }, title: titleText(layout.title), legend: layout.showlegend };
+    const xs = data.flatMap(t => t.x || []);
+    const categories = xs.some(v => typeof v === 'string') ? [...new Set(xs.map(String))] : null;
+    const series = data.map((t, i) => {
+      const type = t.type || 'scatter';
+      if (!['scatter', 'bar', 'scattergl'].includes(type)) unsupported(`A trace of type "${type}"`);
+      if (t.orientation === 'h') unsupported('A horizontal bar (orientation: "h")');
+      const ys = (t.y || []).map(Number), x = t.x || ys.map((_, j) => j);
+      const mode = t.mode || (ys.length < 20 ? 'lines+markers' : 'lines');
+      const line = t.line || {}, marker = t.marker || {};
+      return {
+        kind: type === 'bar' ? 'bars' : t.fill === 'tozeroy' || t.fill === 'tonexty' ? 'area' : mode.includes('lines') ? 'line' : 'points',
+        points: type !== 'bar' && mode.includes('markers'), name: t.name ?? null, showlegend: t.showlegend,
+        color: line.color || (typeof marker.color === 'string' ? marker.color : null) || null,
+        dash: PLOTLY_DASH[line.dash] ?? (line.dash && /\d/.test(line.dash) ? line.dash : null), width: line.width, r: marker.size ? marker.size / 2 : null,
+        data: x.map((v, j) => [categories ? categories.indexOf(String(v)) : +v, ys[j]]),
+      };
+    });
+    const ax = a => a || {};
+    return {
+      categories, series, stacked: layout.barmode === 'stack',
+      x: ax(layout.xaxis).range, y: ax(layout.yaxis).range,
+      xLabel: titleText(ax(layout.xaxis).title), yLabel: titleText(ax(layout.yaxis).title),
+      title: titleText(layout.title), legend: layout.showlegend,
+      xTicks: ax(layout.xaxis).tickvals, yTicks: ax(layout.yaxis).tickvals,
+      grid: ax(layout.yaxis).showgrid,
+    };
+  }
+
+  // Chart.js: f.chart(config), as new Chart(ctx, config).
+  function fromChartJs(config) {
+    config = config || {};
+    const type = config.type || 'line', data = config.data || {}, options = config.options || {};
+    const scales = options.scales || {}, sx = scales.x || {}, sy = scales.y || {}, plugins = options.plugins || {};
+    const datasets = data.datasets || [];
+    const colorOf = c => Array.isArray(c) ? null : c || null;
+    if (type === 'pie' || type === 'doughnut') {
+      const d = datasets[0] || {};
+      return { pie: { labels: data.labels || [], values: (d.data || []).map(Number), colors: Array.isArray(d.backgroundColor) ? d.backgroundColor : null, hole: type === 'doughnut' ? +(String(options.cutout ?? '50%').replace('%', '')) / 100 : 0 }, title: titleText(plugins.title && plugins.title.display !== false ? plugins.title : null), legend: plugins.legend ? plugins.legend.display : undefined };
+    }
+    if (!['line', 'bar', 'scatter'].includes(type)) unsupported(`A chart of type "${type}"`);
+    if (options.indexAxis === 'y') unsupported('A horizontal bar (indexAxis: "y")');
+    const labels = data.labels || null;
+    const categories = labels && type !== 'scatter' ? labels.map(String) : null;
+    const series = datasets.map(d => {
+      const t = d.type || type;
+      const pts = (d.data || []).map((v, j) => v !== null && typeof v === 'object' ? [+v.x, +v.y] : [categories ? j : labels ? +labels[j] : j, +v]);
+      return {
+        kind: t === 'bar' ? 'bars' : t === 'scatter' ? 'points' : d.fill ? 'area' : 'line',
+        points: t === 'line' && d.pointRadius !== 0, name: d.label ?? null, showlegend: true,
+        color: colorOf(d.borderColor) || colorOf(d.backgroundColor), dash: Array.isArray(d.borderDash) && d.borderDash.length ? d.borderDash.join(' ') : null,
+        width: d.borderWidth, r: d.pointRadius || null, data: pts,
+      };
+    });
+    const range = s => s.min != null || s.max != null ? [s.min, s.max] : null;
+    return {
+      categories, series, stacked: !!(sy.stacked || sx.stacked),
+      x: range(sx), y: range(sy), xLabel: titleText(sx.title && sx.title.display !== false ? sx.title : null), yLabel: titleText(sy.title && sy.title.display !== false ? sy.title : null),
+      title: titleText(plugins.title && plugins.title.display !== false ? plugins.title : null), legend: plugins.legend ? plugins.legend.display : undefined,
+      zero: sy.beginAtZero, grid: sy.grid ? sy.grid.display : undefined,
+    };
+  }
+
+  function drawPie(f, m, measure, W, H) {
+    const p = m.pie, total = p.values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    const legend = m.legend !== false;
+    const titleH = m.title ? 26 : 0;
+    const legendW = legend ? Math.max(0, ...p.labels.map(l => measure(String(l), { 'font-size': 12 }).width)) + 34 : 0;
+    const r = Math.max(10, Math.min((W - legendW - 24) / 2, (H - titleH - 16) / 2)), cx = 12 + r, cy = titleH + 8 + r;
+    if (m.title) f.text(0, 16, m.title, { 'font-size': 14, 'font-weight': 700 });
+    let a = -Math.PI / 2;
+    p.values.forEach((v, i) => {
+      const color = chartColour(p.colors && p.colors[i]) || CHART_HUES[i % CHART_HUES.length], da = Math.max(0, v) / total * 2 * Math.PI;
+      if (da <= 0) return;
+      if (da >= 2 * Math.PI - 1e-9) { f.circle(cx, cy, r, { fill: color, stroke: 'bg', 'stroke-width': 2 }); a += da; return; }
+      const x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(a + da), y2 = cy + r * Math.sin(a + da);
+      f.path(`M${cx},${cy}L${x1.toFixed(2)},${y1.toFixed(2)}A${r},${r} 0 ${da > Math.PI ? 1 : 0} 1 ${x2.toFixed(2)},${y2.toFixed(2)}Z`, { fill: color, stroke: 'bg', 'stroke-width': 2 });
+      a += da;
+    });
+    if (p.hole > 0) f.circle(cx, cy, r * Math.min(0.9, p.hole), { fill: 'card', stroke: 'none' });
+    if (legend) p.labels.forEach((l, i) => {
+      const y = cy - p.labels.length * 11 + i * 22, x = cx + r + 22;
+      f.rect(x, y, 12, 12, { fill: chartColour(p.colors && p.colors[i]) || CHART_HUES[i % CHART_HUES.length], stroke: 'none', rx: 3 });
+      f.text(x + 18, y + 11, `${l} (${f.num(100 * Math.max(0, p.values[i] || 0) / total, 1)}%)`, { 'font-size': 12, fill: 'muted' });
+    });
+    return { cx, cy, r };
+  }
+
+  function drawChart(f, m, measure, W, H) {
+    if (m.pie) return drawPie(f, m, measure, W, H);
+    const categories = m.categories || null;
+    const series = m.series.map((s, i) => Object.assign({}, s, { color: chartColour(s.color) || CHART_HUES[i % CHART_HUES.length] }));
+    const bars = series.filter(s => s.kind === 'bars');
+    // Stacked bars: each series sits on the ones before it, per x.
+    if (m.stacked) {
+      const height = new Map();
+      for (const s of bars) s.data = s.data.map(([x, y]) => { const b = height.get(x) || 0; height.set(x, b + y); return [x, b + y, b]; });
+    }
+    const xs = series.flatMap(s => s.data.map(d => d[0])), ys = series.flatMap(s => s.data.map(d => d[1])).filter(isFinite);
+    const ticks = 5;
+    let xr = m.x && m.x[0] != null && m.x[1] != null ? m.x : null, yr = m.y;
+    if (!xr) xr = categories ? [-0.5, categories.length - 0.5] : xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+    if (xr[0] === xr[1]) xr = [xr[0] - 1, xr[1] + 1];
+    const auto = ys.length ? niceRange(Math.min(...ys), Math.max(...ys), ticks, bars.length > 0 || series.some(s => s.kind === 'area') || !!m.zero) : [0, 1];
+    yr = yr ? [yr[0] ?? auto[0], yr[1] ?? auto[1]] : auto;
+    const yTicks = m.yTicks === false ? [] : m.yTicks || niceTicks(yr[0], yr[1], ticks);
+    const xTicks = categories || m.xTicks === false ? [] : m.xTicks || niceTicks(xr[0], xr[1], Math.max(2, Math.round((W - 80) / 90)));
+    const tickW = Math.max(0, ...yTicks.map(v => measure(f.num(v), { 'font-size': 11 }).width));
+    const named = series.filter(s => s.name != null && s.showlegend !== false);
+    const legend = m.legend ?? named.length > 1;
+    const top = (m.title ? 26 : 0) + (m.yLabel ? 26 : 12) + (legend && named.length ? 22 : 0);
+    const box = [Math.ceil(tickW) + 14, top, W - 14, H - (m.xLabel ? 44 : 26)];
+    if (m.title) f.text(0, 16, m.title, { 'font-size': 14, 'font-weight': 700 });
+    const ax = f.axes({ x: xr, y: yr, box, lines: 'frame', xTicks, yTicks, xLabel: m.xLabel, yLabel: m.yLabel });
+    const [L, T, R, B] = box;
+    if (m.grid !== false) for (const v of yTicks) if (ax.y(v) < B - 0.5) f.line(L, ax.y(v), R, ax.y(v), { stroke: 'line', 'stroke-width': 1 });
+    if (categories) categories.forEach((c, i) => f.text(ax.x(i), B + 17, String(c), { 'font-size': 11, fill: 'muted', 'text-anchor': 'middle' }));
+    const clamp = y => Math.max(T, Math.min(B, y));
+    const zero = clamp(ax.y(Math.max(yr[0], Math.min(yr[1], 0))));
+    // Bars of several series sit side by side in each slot (one column when stacked).
+    const gaps = bars.flatMap(s => s.data.slice(1).map((d, j) => Math.abs(ax.x(d[0]) - ax.x(s.data[j][0])))).filter(g => g > 0);
+    const slot = categories ? ax.x(1) - ax.x(0) : gaps.length ? Math.min(...gaps) : (R - L) / 10;
+    const columns = m.stacked ? 1 : Math.max(1, bars.length), barW = slot * 0.72 / columns;
+    for (const s of series) {
+      const pts = s.data.filter(d => isFinite(d[1])).map(d => [ax.x(d[0]), clamp(ax.y(d[1])), d[2] == null ? zero : clamp(ax.y(d[2]))]);
+      const stroke = { stroke: s.color, 'stroke-width': s.width || 2.5 };
+      if (s.dash) stroke['stroke-dasharray'] = s.dash;
+      if (s.kind === 'bars') {
+        const k = m.stacked ? 0 : bars.indexOf(s);
+        for (const [x, y, b] of pts) f.rect(x - barW * columns / 2 + k * barW + 1, Math.min(y, b), Math.max(1, barW - 2), Math.max(1, Math.abs(b - y)), { fill: s.color, stroke: 'none', rx: 3 });
+        continue;
+      }
+      if (s.kind === 'area' && pts.length && hueOnly(s.color)) f.polygon([[pts[0][0], zero], ...pts.map(p => [p[0], p[1]]), [pts[pts.length - 1][0], zero]], { fill: s.color + '-soft', stroke: 'none' });
+      if (s.kind !== 'points') f.polyline(pts.map(p => [p[0], p[1]]), stroke);
+      if (s.kind === 'points' || s.points) for (const [x, y] of pts) f.circle(x, y, s.r || (s.kind === 'points' ? 4 : 3.5), { fill: s.color, stroke: 'none' });
+    }
+    if (legend && named.length) {
+      let x = R;
+      const y = (m.title ? 26 : 0) + 14;
+      for (const s of named.slice().reverse()) {
+        x -= measure(String(s.name), { 'font-size': 12 }).width;
+        f.text(x, y, String(s.name), { 'font-size': 12, fill: 'muted' });
+        x -= 18;
+        f.rect(x, y - 10, 12, 12, { fill: s.color, stroke: 'none', rx: 3 });
+        x -= 16;
+      }
+    }
+    return ax;
+  }
+
   function drawGraph(f, spec, measure) {
     const nodes = {}, order = [];
     spec.nodes.forEach((n, i) => {
@@ -636,10 +848,12 @@
       return [cx + dx * s, cy + dy * s];
     }
     for (const e of edges) {
-      const [a, b, s0] = Array.isArray(e) ? e : [e.from, e.to, e];
+      // [from, to, style], or an object as vis-network ({ from, to }) and d3 ({ source, target }) write them.
+      const [a, b, s0] = Array.isArray(e) ? e : [e.from ?? e.source, e.to ?? e.target, e];
       const A = nodes[a], B = nodes[b];
       if (!A || !B) throw new Error(`graph edge ${a} → ${b} names a node that isn't there`);
       const s = Object.assign({}, s0);
+      delete s.from; delete s.to; delete s.source; delete s.target; delete s.id;
       // A routed edge: through waypoints (`via`), or at a right angle (`elbow`: 'hv' across then down, 'vh' down then across).
       const via = s.via || (s.elbow === 'hv' ? [[B.x, A.y]] : s.elbow === 'vh' ? [[A.x, B.y]] : null);
       if (via) {
@@ -1005,6 +1219,19 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     set(key, value) { try { localStorage.setItem('explainer:' + PAGE + ':' + key, JSON.stringify(value)); } catch (e) { /* private browsing */ } },
   };
 
+  // ---------- diagrams (Mermaid, loaded from its CDN in the browser) ----------
+  const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  function loadMermaid(diagrams) {
+    for (const pre of diagrams) pre.style.cssText = 'background:none;border:0;text-align:center;font-family:var(--sans)';
+    import(MERMAID).then(({ default: mermaid }) => {
+      const v = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: {
+        darkMode: true, background: v('bg'), primaryColor: v('raised'), primaryTextColor: v('ink'), primaryBorderColor: v('edge'),
+        lineColor: v('muted'), textColor: v('ink'), fontFamily: v('sans') } });
+      return mermaid.run({ nodes: diagrams });
+    }).catch(e => problem('<pre class="mermaid">', 'could not be drawn: ' + (e && e.message || e)));
+  }
+
   // ---------- math (KaTeX, loaded from its CDN in the browser) ----------
   let mathReady = false;
   const MATH = { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], throwOnError: false, ignoredTags: ['script', 'pre', 'code', 'svg', 'button'] };
@@ -1060,7 +1287,7 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     p: ['kicker', 'byline', 'note', 'legend'], ul: ['checklist'], ol: [], li: [],
     aside: ['definition', 'remark', 'checkpoint'], div: ['columns', 'card'],
     figure: ['small'], figcaption: [], script: [],
-    pre: ['output'], table: ['numbers'], thead: [], tbody: [], tr: ['current'], th: COLOUR_CLASSES, td: COLOUR_CLASSES,
+    pre: ['output', 'mermaid'], table: ['numbers'], thead: [], tbody: [], tr: ['current'], th: COLOUR_CLASSES, td: COLOUR_CLASSES,
     details: [], summary: [], img: [], hr: [],
     'quiz-link': [], 'stop-watch': [], 'term-link': [],
     a: [], b: COLOUR_CLASSES, strong: COLOUR_CLASSES, i: COLOUR_CLASSES, em: COLOUR_CLASSES,
@@ -1524,7 +1751,10 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
       const wrap = document.createElement('div'); wrap.className = 'table';
       table.replaceWith(wrap); wrap.appendChild(table);
     }
-    for (const pre of main.querySelectorAll('pre')) {
+    // Mermaid diagrams (`pre.mermaid`, as Mermaid's own pages embed them), drawn when Mermaid arrives.
+    const diagrams = [...main.querySelectorAll('pre.mermaid')];
+    if (diagrams.length) loadMermaid(diagrams);
+    for (const pre of main.querySelectorAll('pre:not(.mermaid)')) {
       const wrap = document.createElement('div'); wrap.className = 'pre';
       pre.replaceWith(wrap); wrap.appendChild(pre);
       if (pre.classList.contains('output')) continue;

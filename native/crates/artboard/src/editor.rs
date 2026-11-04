@@ -1877,6 +1877,17 @@ impl ArtboardEditor {
         self.run(action);
         true
     }
+    /// Space is down and so far a tap (no drag since it went down).
+    pub fn space_tapped(&self) -> bool {
+        self.space_tap && self.held.contains("Space")
+    }
+
+    /// The tap went to the host (Vim mode's leader): its release runs
+    /// nothing here.
+    pub fn cancel_space_tap(&mut self) {
+        self.space_tap = false;
+    }
+
     pub fn key_up(&mut self, event: &KeyInput) -> bool {
         self.shift_down = event.shift;
         self.alt_down = event.alt;

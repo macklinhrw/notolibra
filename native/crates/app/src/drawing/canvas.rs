@@ -82,6 +82,9 @@ pub struct DrawingCanvas {
     field_overlay: Option<Overlay>,
     retired: Vec<Arc<RenderImage>>,
     pub field: Option<TextField>,
+    /// When Space went down and the camera then, for Vim mode's tapped
+    /// leader (a press of the pointer meanwhile makes it a pan).
+    space_at: Option<(Instant, (f64, f64, f64))>,
     /// The pointer that pressed on the canvas, until released.
     pressed: Option<MouseButton>,
     ui_seen: u64,
@@ -136,6 +139,7 @@ impl DrawingCanvas {
             field_overlay: None,
             retired: Vec::new(),
             field: None,
+            space_at: None,
             pressed: None,
             ui_seen: 0,
             started: Instant::now(),
@@ -261,6 +265,7 @@ impl DrawingCanvas {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        self.space_at = None;
         let button = match event.button {
             MouseButton::Left => 0,
             MouseButton::Middle => 1,
@@ -355,7 +360,15 @@ impl DrawingCanvas {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.field.is_none() && event.keystroke.key == "space" && !event.is_held {
+            let c = self.editor.camera();
+            self.space_at = Some((Instant::now(), (c.x, c.y, c.z)));
+        }
         if self.field.is_some() {
+            if self.field_vim_key(event, cx) {
+                cx.stop_propagation();
+                return;
+            }
             self.field_key(event, window, cx);
             return;
         }
@@ -398,10 +411,17 @@ impl DrawingCanvas {
         }
     }
 
-    fn key_up(&mut self, event: &KeyUpEvent, cx: &mut Context<Self>) {
+    fn key_up(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key == "space" {
             self.editor.key_up(" ");
             self.after(cx);
+            // Vim mode: a quick tap with no drag is the leader, as in every
+            // pane; holding Space and dragging still pans.
+            let c = self.editor.camera();
+            let tap = self.space_at.take().is_some_and(|(at, camera)| at.elapsed() < crate::vim_layer::TAP && camera == (c.x, c.y, c.z));
+            if tap && self.field.is_none() && crate::vim_mode::enabled(cx) {
+                crate::vim_layer::leader(window, cx);
+            }
         }
     }
 
@@ -477,6 +497,34 @@ impl DrawingCanvas {
         let shape = self.editing_shape()?;
         let local = drawing::geometry::to_local(&shape, self.editor.screen_to_page(point));
         Some(field_geometry(&shape, field.text(), field.range())?.offset_at(local))
+    }
+
+    /// Vim mode in the field (`field::TextField::vim_key`): true when the
+    /// engine took the key.
+    fn field_vim_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let on = crate::vim_mode::enabled(cx);
+        let Some(field) = self.field.as_mut() else { return false };
+        field.sync_vim(on);
+        let clipboard = || crate::vim_mode::read_clipboard(cx);
+        match field.vim_key(&event.keystroke, &clipboard) {
+            super::field::VimField::Own => false,
+            super::field::VimField::Finish => {
+                self.editor.finish_editing();
+                self.after(cx);
+                true
+            }
+            super::field::VimField::Taken { changed, clipboard } => {
+                if let Some(text) = clipboard {
+                    crate::vim_mode::write_clipboard(text, cx);
+                }
+                if changed {
+                    self.field_changed(cx);
+                } else {
+                    cx.notify();
+                }
+                true
+            }
+        }
     }
 
     fn field_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -747,7 +795,23 @@ impl DrawingCanvas {
             let target = self.rect_to_window(overlay.rect);
             let _ = window.paint_image(target, target, Corners::default(), overlay.image.clone(), 0, false);
         }
-        if range.0 == range.1 && (field.moved.elapsed().as_millis() / 530) % 2 == 0 {
+        // Vim's normal mode: a block over the grapheme, the caret colour at
+        // 45% so the letter shows through (as in the note editor).
+        if let Some((from, to)) = field.vim_block() {
+            let mut block = selection;
+            block.a = 0.45;
+            let rects = geometry.selection_rects(from, to);
+            if rects.is_empty() {
+                let (top, height) = geometry.caret(from);
+                let a = self.page_to_window(page(top));
+                let b = self.page_to_window(page(Point { x: top.x, y: top.y + height }));
+                stroke_polyline(window, &[a, b], 3.0, block);
+            }
+            for rect in rects {
+                let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(|p| self.page_to_window(page(p)));
+                fill_polygon(window, &quad, block);
+            }
+        } else if range.0 == range.1 && (field.moved.elapsed().as_millis() / 530) % 2 == 0 {
             let (top, height) = geometry.caret(field.selection().1);
             let a = self.page_to_window(page(top));
             let b = self.page_to_window(page(Point { x: top.x, y: top.y + height }));
@@ -1056,11 +1120,12 @@ impl Render for DrawingCanvas {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("drawing-canvas")
-            .key_context("DrawingCanvas")
+            // `VimText` while a shape's text is edited: Vim mode's keys stay out.
+            .key_context(if self.editor.editing().is_some() { "DrawingCanvas VimText" } else { "DrawingCanvas" })
             .track_focus(&self.focus)
             .size_full()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.key_down(event, window, cx)))
-            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| this.key_up(event, cx)))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| this.key_up(event, window, cx)))
             // Images dropped from Finder become attachments placed where they land.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 if this.editor.readonly() {
@@ -1199,7 +1264,7 @@ impl EntityInputHandler for DrawingCanvas {
     }
 
     fn replace_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.field.as_mut() else { return };
+        let Some(field) = self.field.as_mut().filter(|f| f.takes_text()) else { return };
         let range = match (field.marked.take(), range) {
             (Some(marked), _) => marked,
             (None, Some(range)) => field.from_utf16(range.start)..field.from_utf16(range.end),
@@ -1216,7 +1281,7 @@ impl EntityInputHandler for DrawingCanvas {
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, selected: Option<std::ops::Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.field.as_mut() else { return };
+        let Some(field) = self.field.as_mut().filter(|f| f.takes_text()) else { return };
         let range = match (field.marked.clone(), range) {
             (Some(marked), _) => marked,
             (None, Some(range)) => field.from_utf16(range.start)..field.from_utf16(range.end),

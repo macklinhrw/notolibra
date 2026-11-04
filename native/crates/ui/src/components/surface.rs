@@ -58,13 +58,20 @@ impl ParentElement for Panel {
 
 /// A floating surface as a plain `div`, for chrome that needs its own
 /// events or ids (a canvas's tool bar, a style panel): the popover's
-/// fill (`Colors::floating`), border, corners and shadow. Shown through
+/// fill (`Colors::floating`), border, corners and shadow.
+///
+/// It takes the pointer (`occlude`): clicks, hovers and the scroll wheel
+/// over it are its own and never reach what it covers (a list's wheel
+/// doesn't also scroll the code under it). Every popover, menu, bar and
+/// card drawn over content is built on this or [`Panel`], never on a
+/// hand-styled `div` (the design-debt test counts hand-added shadows).
+/// Shown through
 /// [`popover_at`] it takes the floating opacity; elsewhere on the overlay,
 /// wrap it in [`floating`]. It doesn't clip its content: add
 /// `.overflow_hidden()` when content reaches its edge (docs/design-system.md,
 /// Corners and shadows).
 pub fn floating_surface(c: &crate::theme::Colors) -> Div {
-    div().bg(c.floating()).border_1().border_color(c.floating_edge()).rounded(radius::LG).elevation(Elevation::Md).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
+    div().occlude().bg(c.floating()).border_1().border_color(c.floating_edge()).rounded(radius::LG).elevation(Elevation::Md).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
 }
 
 impl RenderOnce for Panel {

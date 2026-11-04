@@ -18,6 +18,11 @@
 //!   double-click keeps the tab. An empty query lists recent pages.
 //! - **More and create:** Show more results adds 200 up to 5,000; Create
 //!   page “…” appears when no page has that name.
+//! - **Close in meaning:** with search by meaning on (Settings → Search;
+//!   `crate::embeddings`), All lists up to [`MEANING_ROWS`] notes nearest
+//!   the query in meaning between the pages and the blocks, each with its
+//!   nearest passage and a Meaning badge, unless a strict filter is on.
+//!   They come off the UI thread after the word results, as the palette's.
 
 use super::index::IndexService;
 use super::{ ToolEvent, marked_runs, patch};
@@ -34,6 +39,10 @@ use ui::StyledExt as _;
 /// `rowHeight`.
 pub const ROW_HEIGHT: f32 = 88.;
 const FIRST_LIMIT: usize = 100;
+/// Notes close in meaning listed under All.
+pub const MEANING_ROWS: usize = 6;
+/// The score that marks a row as close in meaning (word hits score 0–5).
+const MEANING: u8 = u8::MAX;
 const MAX_LIMIT: usize = 5000;
 
 /// What the view asks the index, and what it answered.
@@ -65,6 +74,8 @@ pub struct SearchView {
     refining: bool,
     selected: usize,
     response: Option<Response>,
+    /// Notes close in meaning, for a query and scope.
+    meaning: Option<(String, String, Vec<SearchHit>)>,
     running: bool,
     queued: bool,
     generation: u64,
@@ -118,6 +129,7 @@ impl SearchView {
             service,
             field,
             query,
+            meaning: None,
             filters,
             scope,
             limit: FIRST_LIMIT,
@@ -253,6 +265,7 @@ impl SearchView {
         }
         self.running = true;
         let request = self.request();
+        self.run_meaning(&request, cx);
         let index = self.service.read(cx).index.clone();
         let source = self.drafts.clone();
         cx.spawn(async move |this, cx| {
@@ -283,7 +296,50 @@ impl SearchView {
         .detach();
     }
 
-    /// The rows shown: matching pages and blocks, or recent pages.
+    /// Notes close in meaning for `request` under All, when search by
+    /// meaning runs and no strict filter is on; they join the rows when
+    /// they come, if the query and scope are still the ones shown.
+    fn run_meaning(&mut self, request: &Request, cx: &mut Context<Self>) {
+        let strict = request.filters.case_sensitive || request.filters.whole_word || request.filters.exact_phrase;
+        if strict || request.filters.kind != ResultKind::All || self.meaning.as_ref().is_some_and(|(q, scope, _)| *q == request.query && *scope == request.scope) {
+            return;
+        }
+        let Some(embeddings) = crate::embeddings::get(&self.root) else { return };
+        let index = self.service.read(cx).index.clone();
+        let (root, query, scope) = (self.root.clone(), request.query.clone(), request.scope.clone());
+        let task = cx.background_executor().spawn({
+            let (query, scope) = (query.clone(), scope.clone());
+            // A few more than shown: pages already listed are left out.
+            async move { super::lens::meaning_hits(&embeddings, &index, &root, &query, &scope, MEANING_ROWS * 2) }
+        });
+        cx.spawn(async move |this, cx| {
+            let mut hits = task.await;
+            for hit in &mut hits {
+                hit.score = MEANING;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if this.query == query && this.scope == scope {
+                    this.meaning = Some((query, scope, hits));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The notes close in meaning shown for the current query: those not
+    /// already listed as pages, at most [`MEANING_ROWS`].
+    fn meaning_rows(&self) -> Vec<SearchHit> {
+        let strict = self.filters.case_sensitive || self.filters.whole_word || self.filters.exact_phrase;
+        let Some((_, _, hits)) = self.meaning.as_ref().filter(|(q, scope, _)| *q == self.query && *scope == self.scope && self.filters.kind == ResultKind::All && !strict) else {
+            return Vec::new();
+        };
+        let pages: Vec<&str> = self.current().map(|r| r.results.pages.iter().map(|p| p.path.as_str()).collect()).unwrap_or_default();
+        hits.iter().filter(|hit| !pages.contains(&hit.path.as_str())).take(MEANING_ROWS).cloned().collect()
+    }
+
+    /// The rows shown: matching pages, notes close in meaning and blocks,
+    /// or recent pages.
     fn hits(&self, cx: &mut App) -> Vec<SearchHit> {
         if self.query.trim().is_empty() {
             if self.filters.kind == ResultKind::Blocks {
@@ -292,7 +348,7 @@ impl SearchView {
             return self.recent(cx);
         }
         match self.current() {
-            Some(response) => response.results.pages.iter().chain(response.results.blocks.iter()).cloned().collect(),
+            Some(response) => response.results.pages.iter().cloned().chain(self.meaning_rows()).chain(response.results.blocks.iter().cloned()).collect(),
             None => Vec::new(),
         }
     }
@@ -369,7 +425,7 @@ impl SearchView {
     /// The first rows drawn for the current query: (path, kind, title), for
     /// verification runs.
     pub fn rows_for_test(&self, cx: &mut App) -> Vec<(String, &'static str, String)> {
-        self.hits(cx).into_iter().map(|h| (h.path, if h.kind == HitKind::Page { "page" } else { "block" }, h.title)).collect()
+        self.hits(cx).into_iter().map(|h| (h.path, if h.score == MEANING { "meaning" } else if h.kind == HitKind::Page { "page" } else { "block" }, h.title)).collect()
     }
 
     pub fn counts_for_test(&self) -> Option<(usize, usize)> {
@@ -435,6 +491,7 @@ impl SearchView {
         let selected = index == self.selected;
         let hovered = self.hovered == Some(index);
         let colors = row_colors(pal, selected, hovered);
+        let meaning = hit.score == MEANING;
         let font = |size_weight: FontWeight| Font { family: ::ui::FONT.into(), weight: size_weight, ..gpui_kit::font(::ui::FONT) };
         let title_ranges = highlight_ranges(&hit.title, &self.query, self.filters);
         let title = StyledText::new(hit.title.clone()).with_runs(marked_runs(&hit.title, &title_ranges, font(FontWeight::MEDIUM), colors.text, colors.mark));
@@ -479,7 +536,7 @@ impl SearchView {
                 let next = if *hovered { Some(index) } else if this.hovered == Some(index) { None } else { this.hovered };
                 if next != this.hovered {
                     this.hovered = next;
-                    cx.notify();
+                    cx.notify_visual();
                 }
             }))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -501,9 +558,9 @@ impl SearchView {
                 this.open(&open_hit, options, cx);
                 cx.notify();
             }))
-            .child(div().mt(px(2.)).flex_none().child(ui::Icon::new(if hit.kind == HitKind::Page { "file-text" } else { "hash" }).color(colors.secondary)))
+            .child(div().mt(px(2.)).flex_none().child(ui::Icon::new(if meaning { "sparkles" } else if hit.kind == HitKind::Page { "file-text" } else { "hash" }).color(colors.secondary)))
             .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_style(ui::Type::Body).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)).child(detail))
-            .child(ui::Badge::new(if hit.kind == HitKind::Page { "Page" } else { "Block" }).mt(px(1.)))
+            .child(ui::Badge::new(if meaning { "Meaning" } else if hit.kind == HitKind::Page { "Page" } else { "Block" }).mt(px(1.)))
             .into_any_element()
     }
 
@@ -514,9 +571,11 @@ impl SearchView {
         }
         let Some(response) = response else { return "Searching…".into() };
         let r = &response.results;
+        let meaning = self.meaning_rows().len();
         match self.filters.kind {
             ResultKind::Blocks => format!("{} blocks", r.block_count),
             ResultKind::Pages => format!("{} pages", r.page_count),
+            ResultKind::All if meaning > 0 => format!("{} pages · {meaning} close in meaning · {} blocks", r.page_count, r.block_count),
             ResultKind::All => format!("{} pages · {} blocks", r.page_count, r.block_count),
         }
     }
@@ -624,7 +683,7 @@ impl Render for SearchView {
         })
         .track_scroll(&self.scroll)
         .size_full();
-        let current = self.current().map(|r| (r.results.page_count > r.results.pages.len() || r.results.block_count > r.results.blocks.len(), r.results.pages.is_empty() && r.results.blocks.is_empty()));
+        let current = self.current().map(|r| (r.results.page_count > r.results.pages.len() || r.results.block_count > r.results.blocks.len(), hits.is_empty()));
         let empty = (!self.query.trim().is_empty() && !self.running && current.is_some_and(|(_, none)| none)).then(|| {
             let kinds = match self.filters.kind {
                 ResultKind::All => "pages or blocks",

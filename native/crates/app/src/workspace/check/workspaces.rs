@@ -191,40 +191,68 @@ pub(super) async fn workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
     let mark = run.read(cx, |ws, _| ws.active_workspace().mark());
     check.ok("the button shows Default's initial", mark == "D", &mark);
 
-    // Hovering opens the list after 150 ms, without taking focus; leaving
-    // closes it. (Pointer moves through gpui's dispatch, as the ribbon's
-    // check sends them: an off-screen window's AppKit moves don't hover.)
+    // Hovering opens the list after 150 ms, without taking focus; moving
+    // into it and lingering over its rows keeps it open; leaving closes it.
+    // (Pointer moves through gpui's dispatch, as the ribbon's check sends
+    // them: an off-screen window's AppKit moves don't hover.) Opaque, then
+    // translucent with blur: translucent popups draw on a surface above the
+    // overlay, which hid the list from its own hover layer (October 31,
+    // 2026; Macklin: the list "will still close very quickly after hover").
     let (cx0, cy0) = (f32::from(at.center().x), f32::from(at.center().y));
-    hover(run, cx, cx0, cy0);
-    run.wait(60, cx).await;
-    run.draw();
-    let early = switcher(run, cx).is_some();
-    run.wait(200, cx).await;
-    frames(run, 3, cx).await;
-    let opened = switcher(run, cx);
-    let focused = match &opened {
-        Some(panel) => run.window.update(cx, |_, window, cx| panel.read(cx).focus_handle(cx).is_focused(window)).unwrap_or(true),
-        None => true,
-    };
-    check.ok("hovering the button opens the list after its delay, without taking focus", !early && opened.is_some() && !focused, format!("early {early}, open {}, focused {focused}", opened.is_some()));
-    run.shot("workspaces-hover");
-    // Moving from the button into the list keeps it open past the close delay.
-    let list = opened.as_ref().map(|panel| cx.update(|cx| panel.read(cx).drawn.get()));
-    if let Some(list) = list {
-        let (lx, ly) = (f32::from(list.left()) + 40., f32::from(list.bottom()) - 20.);
-        for step in 1..=6 {
-            let t = step as f32 / 6.;
-            hover(run, cx, cx0 + (lx - cx0) * t, cy0 + (ly - cy0) * t);
-            run.wait(16, cx).await;
+    let looks = [("opaque", crate::look::Look { float_opacity: 1., ..crate::look::Look::default() }), ("translucent", crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() })];
+    for (label, look) in looks {
+        run.act(cx, |ws, _, cx| ws.set_look(look, false, cx));
+        frames(run, 3, cx).await;
+        hover(run, cx, cx0, cy0);
+        run.wait(60, cx).await;
+        run.draw();
+        let early = switcher(run, cx).is_some();
+        run.wait(200, cx).await;
+        frames(run, 3, cx).await;
+        let opened = switcher(run, cx);
+        let focused = match &opened {
+            Some(panel) => run.window.update(cx, |_, window, cx| panel.read(cx).focus_handle(cx).is_focused(window)).unwrap_or(true),
+            None => true,
+        };
+        check.ok(&format!("{label}: hovering the button opens the list after its delay, without taking focus"), !early && opened.is_some() && !focused, format!("early {early}, open {}, focused {focused}", opened.is_some()));
+        if label == "opaque" {
+            run.shot("workspaces-hover");
         }
+        // Moving from the button into the list keeps it open past the close delay.
+        let list = opened.as_ref().map(|panel| cx.update(|cx| panel.read(cx).drawn.get()));
+        if let Some(list) = list {
+            let (lx, ly) = (f32::from(list.left()) + 40., f32::from(list.bottom()) - 20.);
+            for step in 1..=6 {
+                let t = step as f32 / 6.;
+                hover(run, cx, cx0 + (lx - cx0) * t, cy0 + (ly - cy0) * t);
+                run.wait(16, cx).await;
+            }
+            run.wait(400, cx).await;
+            frames(run, 3, cx).await;
+            check.ok(&format!("{label}: moving from the button into the list keeps it open"), switcher(run, cx).is_some(), format!("closed; list at {list:?}"));
+            // Then up and down over its rows, as a person reads them.
+            let (rx, top, bottom) = (f32::from(list.left()) + 60., f32::from(list.top()) + 10., f32::from(list.bottom()) - 10.);
+            let mut closed_at = None;
+            for step in 0..=30 {
+                let y = bottom + (top - bottom) * (step as f32 / 30.);
+                hover(run, cx, rx + (step % 3) as f32 * 40., y);
+                run.wait(60, cx).await;
+                frames(run, 1, cx).await;
+                if closed_at.is_none() && switcher(run, cx).is_none() {
+                    closed_at = Some(step);
+                }
+            }
+            run.wait(400, cx).await;
+            frames(run, 3, cx).await;
+            check.ok(&format!("{label}: lingering over the rows keeps it open"), closed_at.is_none() && switcher(run, cx).is_some(), format!("closed at step {closed_at:?} of 30"));
+        }
+        hover(run, cx, 600., 500.);
         run.wait(400, cx).await;
         frames(run, 3, cx).await;
-        check.ok("moving from the button into the list keeps it open", switcher(run, cx).is_some(), format!("closed; list at {list:?}"));
+        check.ok(&format!("{label}: leaving the button and the list closes it"), switcher(run, cx).is_none(), "still open");
     }
-    hover(run, cx, 600., 500.);
-    run.wait(400, cx).await;
+    run.act(cx, |ws, _, cx| ws.set_look(crate::look::Look::default(), false, cx));
     frames(run, 3, cx).await;
-    check.ok("leaving the button and the list closes it", switcher(run, cx).is_none(), "still open");
 
     // A click opens it, focused; New workspace with a name and an emoji.
     run.mouse(mac::MouseKind::Down, cx0, cy0);

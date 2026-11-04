@@ -46,6 +46,12 @@ pub struct NoteRecord {
     /// A drawing's or artboard's embed metadata (`NoteInfo.drawing`): its size and frames
     /// from the header line, and the file's full SHA-256, which names its cached previews.
     pub drawing: Option<DrawingMeta>,
+    /// Its words and their counts, sorted by word, for note suggestions
+    /// (`note_model::suggest::note_words` of the file name and the text
+    /// after the frontmatter; a canvas note's knowledge text).
+    pub words: Arc<note_model::suggest::NoteWords>,
+    /// How many words the text has in all.
+    pub word_total: usize,
 }
 
 /// What a drawing embed needs to reserve its box and find its preview without reading the file.
@@ -107,6 +113,8 @@ pub fn analyse(path: &str, text: &str, stamp: Stamp) -> Analysis {
     // `readNote`: drawings, artboards and libraries hold no reminders.
     let reminders = if text.contains("@reminder") && note_model::rename::applet_kind(text).is_none() { extract_reminders(text) } else { Vec::new() };
     let search = SearchIndex::prepare(&title, text, &aliases);
+    let body_start = inspect_frontmatter(&knowledge).body_start().unwrap_or(0).min(knowledge.len());
+    let (words, word_total) = note_model::suggest::note_words(&title, knowledge.get(body_start..).unwrap_or(""));
     let record = NoteRecord {
         path: path.to_owned(),
         title,
@@ -122,6 +130,8 @@ pub fn analyse(path: &str, text: &str, stamp: Stamp) -> Analysis {
         header,
         targets: note_model::rename::rename_link_targets(text),
         drawing: drawing_meta(text),
+        words: Arc::new(words),
+        word_total,
     };
     let mut record = record;
     record.prose_grams = record.prose.iter().map(Bloom::of_prose).collect();
@@ -195,8 +205,9 @@ impl Codec for Bloom {
 // ----- The cache's encoding -----------------------------------------------------
 
 /// Bumped whenever the analyses or the encoding change: older rows are
-/// cache misses (5: artboards carry [`DrawingMeta`]).
-pub const VERSION: u64 = 5;
+/// cache misses (5: artboards carry [`DrawingMeta`]; 6: each note's words
+/// for note suggestions).
+pub const VERSION: u64 = 6;
 
 fields!(MentionRange { from, to });
 fields!(MentionExcerpt { from, to, snippet, preview, block_from, context, highlights, preview_start, preview_lead, preview_tail, preview_scope });
@@ -259,6 +270,10 @@ pub fn encode(analysis: &Analysis) -> Vec<u8> {
     r.header.put(&mut w);
     r.targets.put(&mut w);
     r.drawing.put(&mut w);
+    let (words, counts) = r.words.parts();
+    words.to_owned().put(&mut w);
+    counts.to_vec().put(&mut w);
+    r.word_total.put(&mut w);
     let (revision, title, names, blocks) = analysis.search.parts();
     revision.put(&mut w);
     title.to_owned().put(&mut w);
@@ -285,6 +300,8 @@ pub fn decode(path: &str, bytes: &[u8]) -> Option<Analysis> {
     let header = Codec::get(&mut r)?;
     let targets = Codec::get(&mut r)?;
     let drawing = Codec::get(&mut r)?;
+    let words = note_model::suggest::NoteWords::from_parts(Codec::get(&mut r)?, Codec::get(&mut r)?)?;
+    let word_total = Codec::get(&mut r)?;
     let search_revision: u64 = Codec::get(&mut r)?;
     let search_title: String = Codec::get(&mut r)?;
     let names: Vec<String> = Codec::get(&mut r)?;
@@ -309,6 +326,8 @@ pub fn decode(path: &str, bytes: &[u8]) -> Option<Analysis> {
         header,
         targets,
         drawing,
+        words: Arc::new(words),
+        word_total,
     };
     Some(Analysis { record, search: PreparedPage::from_parts(search_revision, search_title, names, search_blocks) })
 }

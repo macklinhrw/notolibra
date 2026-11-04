@@ -605,6 +605,32 @@ impl Window {
 
     /// Whether the subtree last frame's record `previous` stands for would be
     /// drawn at `bounds` just as it was.
+    /// Notolibra patch (diagnostics): what differs from the context the
+    /// record was drawn in.
+    pub(crate) fn context_difference(&self, previous: usize, bounds: Bounds<Pixels>) -> String {
+        let context = &self.rendered_frame.retained.records[previous].context;
+        let mut out = Vec::new();
+        if crate::fast::layers::paint::inside_layer(self) {
+            out.push("inside a layer".to_owned());
+        }
+        if context.bounds != bounds {
+            out.push(format!("bounds {:?} -> {:?}", context.bounds, bounds));
+        }
+        if context.opacity != self.element_opacity {
+            out.push("opacity".into());
+        }
+        if context.content_mask != self.content_mask() {
+            out.push(format!("mask {:?} -> {:?}", context.content_mask.bounds, self.content_mask().bounds));
+        }
+        if context.text_style != self.text_style() {
+            out.push("text style".into());
+        }
+        if context.composition_surface != crate::fast::composition::input_surface(self) {
+            out.push("surface".into());
+        }
+        out.join(", ")
+    }
+
     pub(crate) fn retained_context_matches(&self, previous: usize, bounds: Bounds<Pixels>) -> bool {
         let context = &self.rendered_frame.retained.records[previous].context;
         !crate::fast::layers::paint::inside_layer(self)
@@ -750,7 +776,12 @@ impl Window {
             && fonts(&(start.clone()..end.clone()))
             && prepaint_range.start.line_layout_index.font_generation == start.line_layout_index.font_generation
             && end == prepaint_range.end.shifted(&prepaint_range.start, &start);
-        debug_assert!(copied_whole, "a reused prepaint range changed length");
+        // Across a font change (or from a stale copy) no lines are copied, so
+        // the length differs by design; only a range of this generation must hold.
+        let same_fonts = fonts(&prepaint_range)
+            && fonts(&(start.clone()..end.clone()))
+            && prepaint_range.start.line_layout_index.font_generation == start.line_layout_index.font_generation;
+        debug_assert!(copied_whole || !same_fonts, "a reused prepaint range changed length");
         if copied_whole {
             crate::fast::layers::reuse::follow_prepaint(self, &prepaint_range, &start);
         }
@@ -1157,6 +1188,70 @@ impl Window {
         }
     }
 
+    /// Notolibra patch: why the view `id` is being built again rather than
+    /// drawn from last frame or spliced (verification runs' render log).
+    pub(crate) fn why_rebuilt(&self, id: &GlobalElementId, entity: EntityId, cx: &App) -> String {
+        let mut why = vec![format!("{entity:?}")];
+        let dirty = self.dirty_views.contains(&entity);
+        why.push(if dirty { "dirty" } else { "clean" }.to_owned());
+        if self.refreshing {
+            why.push("refreshing".into());
+        }
+        if cx.has_active_drag() {
+            why.push("drag".into());
+        }
+        if self.retained_state.dirty_subtrees.contains(id) {
+            why.push("dirty subtree".into());
+        }
+        if self.retained_state.notified_entities.contains(&entity) {
+            why.push("notified".into());
+        }
+        if crate::fast::layers::paint::inside_layer(self) {
+            why.push("inside layer".into());
+        }
+        match self.rendered_frame.retained.find(id) {
+            None => why.push("no record".into()),
+            Some(index) => {
+                let record = &self.rendered_frame.retained.records[index];
+                if record.layout.is_none() {
+                    why.push("no layout".into());
+                }
+                if cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view()) {
+                    let deps = &record.own_dependencies;
+                    let mut parts = cx.entities.access_log.explain(&deps.entities, deps.updates, &deps.writes);
+                    if cx.globals_or_states_changed_pub(deps) {
+                        parts.push(cx.explain_globals_and_states(deps));
+                    }
+                    why.push(format!("own dependencies changed [{}]", parts.join("; ")));
+                }
+                if cx.dependencies_changed(&record.dependencies, self.inside_notified_view()) {
+                    why.push("dependencies changed".into());
+                }
+                if crate::fast::layers::invalidate::offset_read_changed(self, &record.own_dependencies) {
+                    why.push("offset read".into());
+                }
+                if !self.hovers_unchanged(&record.own_hovers) {
+                    why.push(format!("own hovers changed ({} read)", record.own_hovers.len()));
+                }
+                if !self.hovers_unchanged(&record.hover_dependencies) {
+                    why.push("nested hovers changed".into());
+                }
+                let mut gaps_bad = 0;
+                for nested in &self.rendered_frame.retained.records[index + 1..=index + record.nested] {
+                    if crate::fast::splice::view_entity(&nested.id).is_some_and(|e| self.dirty_views.contains(&e))
+                        && (nested.rebuild.is_none() || nested.layout.is_none() || !matches!(nested.paint, PaintStatus::Painted { .. }))
+                    {
+                        gaps_bad += 1;
+                    }
+                }
+                if gaps_bad > 0 {
+                    why.push(format!("{gaps_bad} dirty nested views can't be gaps"));
+                }
+            }
+        }
+        why.join(", ")
+    }
+
     /// Whether the view being drawn, or one around it, was notified since
     /// the last frame. See [`App::dependencies_changed`].
     pub(crate) fn inside_notified_view(&self) -> bool {
@@ -1226,6 +1321,15 @@ pub(crate) fn note_hover_read(window: &Window, hitbox: HitboxId) -> Option<bool>
         return None;
     }
     let hovered = hitbox.hovered_now(window);
+    if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed)
+        && let Some(entity) = window.rendered_entity_stack.last()
+    {
+        let bounds = window.next_frame.hitboxes.iter().find(|h| h.id == hitbox).map(|h| h.bounds);
+        crate::fast::stats::log_rebuild_reason(format!("hover read in {entity:?}: {bounds:?} hovered {hovered}"));
+        if bounds.is_some_and(|b| f32::from(b.size.width) * f32::from(b.size.height) > 200_000.) {
+            crate::fast::stats::log_ambient_read("large hover read");
+        }
+    }
     window
         .retained_state
         .hover_reads
@@ -1494,6 +1598,9 @@ impl<V: View> ViewElement<V> {
                                     window, global_id, entity_id, cx,
                                 )
                         {
+                            if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                                crate::fast::stats::log_rebuild_reason(format!("{entity_id:?} kept layout, built again: {}", window.why_rebuilt(global_id, entity_id, cx)));
+                            }
                             return (layout_id, ViewLayout::Kept(kept));
                         }
                         if window.dirty_views.contains(&entity_id)
@@ -1501,6 +1608,10 @@ impl<V: View> ViewElement<V> {
                             && let Some(root) = window.retained_layout_root(splice.previous())
                         {
                             return (root, ViewLayout::Spliced(splice));
+                        }
+                        if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                            let splice = crate::fast::stats::take_splice_fail();
+                            crate::fast::stats::log_rebuild_reason(format!("{}, splice gave up at {splice}", window.why_rebuilt(global_id, entity_id, cx)));
                         }
                         let start = note_rendering(window, cx, entity_id);
                         let mut recording = window.begin_retained_layout(cx);
@@ -1589,6 +1700,18 @@ impl<V: View> ViewElement<V> {
             };
         };
 
+        if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            let kind = match &layout {
+                ViewLayout::Built { .. } => "built",
+                ViewLayout::Retained { .. } => "retained",
+                ViewLayout::Kept(_) => "kept",
+                ViewLayout::Prebuilt(_) => "prebuilt",
+                ViewLayout::Spliced(_) => "spliced",
+                ViewLayout::Cached { .. } => "cached",
+                _ => "other",
+            };
+            crate::fast::stats::log_rebuild_reason(format!("prepaint {entity_id:?} {} as {kind}", std::any::type_name::<V>().rsplit("::").next().unwrap_or("")));
+        }
         window.set_view_id(entity_id);
         window.with_rendered_view(entity_id, |window| {
             let global_id = global_id.expect("a view always has an id");
@@ -1630,6 +1753,9 @@ impl<V: View> ViewElement<V> {
                             window.reuse_retained_prepaint(previous, true, cx),
                         );
                     }
+                    if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                        crate::fast::stats::log_rebuild_reason(format!("{entity_id:?} prepainted again: {}", window.context_difference(previous, bounds)));
+                    }
                     self.build_at_retained_layout(previous, global_id, bounds, window, cx)
                 }
                 ViewLayout::Kept(layout) => {
@@ -1659,6 +1785,9 @@ impl<V: View> ViewElement<V> {
                         && window.splice_layout_holds(&splice)
                     {
                         return window.splice_prepaint(global_id, splice, cx);
+                    }
+                    if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                        crate::fast::stats::log_rebuild_reason(format!("{entity_id:?} splice abandoned: {}, layout holds {}", window.context_difference(previous, bounds), window.splice_layout_holds(&splice)));
                     }
                     window.abandon_splice(splice);
                     self.build_at_retained_layout(previous, global_id, bounds, window, cx)

@@ -107,7 +107,7 @@ The format was read from our own boards. A `.pur` is a header of N bytes followe
   - Crop mode (⇧⌘⌥C): handles move the crop's edges in image pixels, ⇧ keeps the aspect ratio, and dragging inside pans the picture. Esc or ↩ finishes.
   - Reset crop (⇧⌘C), grayscale (⌥G), pixelated sampling (⌥T), flip (⇧⌥H, ⇧⌥V), reset transform (⇧⌥R), and reveal in Files (⇧⌘O).
 - **Arrange** acts on the selection, or everything when nothing is selected. A lone selected group means its members, and locked items stay put unless selected.
-  - **Optimally** (⌘P): guillotine bin packing. It uses best-short-side fit and minimize-area splits, with free-space merging. The bin is shaped to the pane's aspect ratio, about 5% larger than the items, and grows only in the blocked dimension. The layout is anchored at the old top-left.
+  - **Optimally** (⌃⌘P; ⌘P is the app's Commands palette since November 3, 2026): guillotine bin packing. It uses best-short-side fit and minimize-area splits, with free-space merging. The bin is shaped to the pane's aspect ratio, about 5% larger than the items, and grows only in the blocked dimension. The layout is anchored at the old top-left.
   - **By name, by order or by time added** (⌘⌥N, ⌘⌥O, ⌘⌥A): rows as wide as the pane's shape suggests. Repeating reverses the order. **Randomly** (⌘⌥R) shuffles.
   - **Pack all and fit** (⌘⌥P), and **stack** (⌘⌥S).
 - **Align:** push left, right, up or down (⌘ with an arrow key). Items slide toward the edge, nearest first, and stop one padding short of items already in their way. Row and column (⇧⌘⌥↑ / ↓) use even gaps.
@@ -158,3 +158,7 @@ Embedded boards show a cached preview picture through the drawings' preview pipe
 
 Differences: the note field is the Drawing applet's Markdown field, so lines away from the caret show rendered rather than as plain source; menus and tooltips are gpui's. Setup, the hidden checks (including 30 embedded boards and turned-note editing), the side-by-side capture with this app, and measurements (500 images, ten of them 6000 × 4000) are in [native/README.md](../native/README.md#artboard-and-library).
 
+
+## Keys in the app's keymap (November 3, 2026)
+
+The board's keys show in Settings → Hotkeys, `?` and which-key from its action registry without being bound (`keymap/display.rs`). ⇧⌘P and the toolbar's Command palette open the app palette's Artboard scope (`:` too in Vim mode). In Vim mode a tapped Space is the leader (held, it pans), and a note's text has normal mode (Escape, then Escape again finishes). See [keymaps.md → Canvases](keymaps.md#canvases).

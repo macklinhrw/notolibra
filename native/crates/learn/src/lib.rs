@@ -1,45 +1,71 @@
-//! The Learn applet's model (docs/learn.md), without gpui.
+//! The Learn applet's model (docs/learn.md, and docs/learn-course-design.md
+//! for lessons shaped like courses, November 2, 2026), without gpui.
 //!
 //! Everything is Markdown in the vault's `Learning` folder:
 //!
 //! - **Lessons** ([`lesson`]): `Learning/<Lesson>/<Lesson>.md`, a note with
-//!   `type: lesson`, the goal, the daily limits and the planned sequence.
+//!   `type: lesson`, the goal, the daily limits, the mastery threshold
+//!   (0.8 on a skill's low end), the grading breakdown and the planned
+//!   sequence.
 //! - **Atoms** ([`atom`]): the notes under the lesson's `Atoms` folder,
-//!   one folder per type (`Atoms/Skills`, `Atoms/Memory`, `Atoms/Quizzes`),
-//!   with
-//!   `type: skill-atom` (a Bloom-style learning objective, learned from its
-//!   explainer and mastered) or `type: memory-atom` (a question and answer,
-//!   recalled as a flashcard). Each carries its FSRS memory state in its
-//!   properties and links the atoms it requires.
-//! - **Test atoms** ([`test_atom`], [`question`]): quizzes and diagnostics
-//!   (both in `Atoms/Quizzes`),
-//!   the only measure of a skill's mastery. Each is taken once; its
-//!   questions target objectives at their Bloom level, with a difficulty,
-//!   and keep the learner's answer and thoughts.
+//!   one folder per type (`Atoms/Skills`, `Atoms/Memory`, `Atoms/Quizzes`,
+//!   `Atoms/Assignments`), with `type: skill-atom` (a Bloom-style learning
+//!   objective, learned from its content: readings, videos, code-alongs,
+//!   audio and explainers, sources first) or `type: memory-atom` (a
+//!   question and answer, recalled as a flashcard). Each carries its FSRS
+//!   memory state in its properties and links the atoms it requires.
+//! - **Test atoms** ([`test_atom`], [`question`]): quizzes, re-checks,
+//!   diagnostics and placements (all in `Atoms/Quizzes`). Each is taken
+//!   once; its questions target objectives at their Bloom level, with a
+//!   difficulty, and keep the learner's answer (or "I don't know"),
+//!   thoughts and the tutor's diagnosis.
+//! - **Assignment atoms** ([`assignment`]): long-form work in a real
+//!   workspace, with parts, checks and a rubric, attempted, handed in,
+//!   graded per criterion, revised and redone.
+//! - **Evidence from conversation and help** ([`evidence`]):
+//!   `Learning/<Lesson>/Evidence.md`.
+//! - **Measuring a skill** ([`measure`], [`history`]): every answer,
+//!   criterion and evidence entry is evidence with a guess rate, a slip
+//!   rate and weights; a skill's estimate, low end and high end come from
+//!   the newest full measure of it, computed from the notes at scan time.
+//!   Successes credit what a skill builds on; diagnosed gaps name failures.
 //! - **Content** ([`CONTENT`]): explainers and other material the atoms
 //!   are learned from, in the lesson's `Content` folder.
 //! - **The review log** ([`log`]): `Learning/<Lesson>/Review log.md`, one
 //!   line per review, which also counts the day's reviews for the limits.
 //! - **Scheduling** ([`schedule`]): FSRS-7 (fsrs-rs) at 90% retention. A
-//!   memory atom is reviewed by recall; a skill atom by each test that
-//!   covers it, and its mastery is its retrievability.
-//! - **The day's queue** ([`library`]) and **the lesson graph** ([`graph`]).
+//!   memory atom is reviewed by recall; a skill atom by each occasion that
+//!   covers it (a test, an assignment attempt), and by credit from harder
+//!   skills' successes; its stability says how well it has held.
+//! - **The day's queue, the next step** ([`library`]), **the lesson's
+//!   grade** ([`lesson_grade`]) and **the lesson graph** ([`graph`]).
+//! - **Placement** ([`placement`]): a placement test asked adaptively, the
+//!   next question where an answer settles the most.
+//! - **Practices** ([`practice`]): short exercises inside a skill's study,
+//!   after a content item; never mastery, and a missed one is reviewed on
+//!   its own FSRS schedule when the learner chooses.
 //!
-//! Defaults for the questions docs/learn.md leaves open (how a combined
-//! skill's lapse flows to its parts, edge weights, de-duplication) are the
-//! simplest: atoms are scheduled independently, prerequisites gate new
-//! atoms, and edges are unweighted.
+//! Nothing is locked: prerequisites order the suggestions, never gate
+//! what can be opened.
 
+pub mod assignment;
 pub mod atom;
 pub mod code;
+pub mod decision;
+pub mod evidence;
 pub mod explainer;
 pub mod grading;
 pub mod graph;
+pub mod history;
 pub mod lesson;
+pub mod lesson_grade;
 pub mod library;
 pub mod log;
+pub mod measure;
 pub mod pipeline;
+pub mod placement;
 pub mod pool;
+pub mod practice;
 pub mod props;
 pub mod question;
 pub mod schedule;
@@ -60,9 +86,9 @@ pub const ATOMS: &str = "Atoms";
 pub const CONTENT: &str = "Content";
 
 /// Whether a note is one Learn shows itself (a lesson, a skill or memory
-/// atom, a test), by its `type`: a link to it opens in Learn, not as Markdown.
+/// atom, a test, an assignment), by its `type`: a link to it opens in Learn, not as Markdown.
 pub fn is_learn_note(content: &str) -> bool {
-    matches!(props::Props::read(content).text("type"), Some("lesson" | "skill-atom" | "memory-atom" | "test-atom"))
+    matches!(props::Props::read(content).text("type"), Some("lesson" | "skill-atom" | "memory-atom" | "test-atom" | "assignment-atom"))
 }
 
 /// `<lesson folder>/Content`.

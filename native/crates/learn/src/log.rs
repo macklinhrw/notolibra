@@ -14,8 +14,13 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 pub const FILE: &str = "Review log.md";
 const FIRST: &str = "first review";
-/// A diagnostic's miss: the skill stays new (no review), so it isn't counted.
+/// An older diagnostic's result (before November 2, 2026, a diagnostic
+/// reviewed nothing): neither is counted.
 const UNKNOWN: &str = "not known yet";
+const KNOWN: &str = "known in the diagnostic";
+/// A review credited by a harder skill's success: not the learner's own,
+/// so not counted in the day's limits.
+const CREDITED: &str = "credited by";
 
 /// One review's line.
 pub fn line(at: NaiveDateTime, atom: &str, rating: Rating, first: bool, next: &str) -> String {
@@ -35,20 +40,31 @@ pub fn tally(correct: f32) -> String {
 
 /// A skill's line after a test that covered it.
 /// `(correct, answered)`: the skill's questions in the test (their grades added up).
-pub fn test_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, test: &str, (correct, answered): (f32, usize), next: &str) -> String {
+pub fn test_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, test: &str, tally: (f32, usize), next: &str) -> String {
+    occasion_line(at, skill, rating, first, &link(test), tally, next)
+}
+
+/// A skill's line after an occasion that covered it, `occasion` as written
+/// (`[[Quiz Limits]]`, `[[Rebuild micrograd]] attempt 2`): the questions'
+/// or criteria's grades added up, of how many.
+pub fn occasion_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, occasion: &str, (correct, answered): (f32, usize), next: &str) -> String {
     let correct = tally(correct);
     let mut out = format!("- {} · {} · {}", at.format("%Y-%m-%d %H:%M"), link(skill), rating.label());
     if first {
         out.push_str(&format!(" · {FIRST}"));
     }
-    out.push_str(&format!(" · {} {correct}/{answered} · next in {next}", link(test)));
+    out.push_str(&format!(" · {occasion} {correct}/{answered} · next in {next}"));
     out
 }
 
-/// A skill a diagnostic found unknown: no FSRS review, it is taught first.
-pub fn unknown_line(at: NaiveDateTime, skill: &str, test: &str, (correct, answered): (f32, usize)) -> String {
-    let correct = tally(correct);
-    format!("- {} · {} · {UNKNOWN} · {} {correct}/{answered}", at.format("%Y-%m-%d %H:%M"), link(skill), link(test))
+/// A prerequisite's review credited by `by`'s success in `occasion`.
+pub fn credit_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, by: &str, occasion: &str, next: &str) -> String {
+    let mut out = format!("- {} · {} · {}", at.format("%Y-%m-%d %H:%M"), link(skill), rating.label());
+    if first {
+        out.push_str(&format!(" · {FIRST}"));
+    }
+    out.push_str(&format!(" · {CREDITED} {} in {occasion} · next in {next}", link(by)));
+    out
 }
 
 /// The log with `line` appended (a new log if there was none).
@@ -70,7 +86,7 @@ pub fn counts(log: &str, day: NaiveDate) -> (u32, u32) {
     let prefix = format!("- {}", day.format("%Y-%m-%d"));
     let (mut new, mut reviews) = (0, 0);
     for entry in log.lines().filter(|l| l.starts_with(&prefix)) {
-        if entry.split(" · ").any(|part| part.trim() == UNKNOWN) {
+        if entry.split(" · ").any(|part| [UNKNOWN, KNOWN].contains(&part.trim()) || part.trim().starts_with(CREDITED)) {
             continue;
         }
         if entry.split(" · ").any(|part| part.trim() == FIRST) {
@@ -102,5 +118,14 @@ mod tests {
         let tested = test_line(at, "Chain rule", Rating::Good, false, "Quiz Chain rule", (2., 3), "5d");
         assert_eq!(tested, "- 2026-10-29 14:03 · [[Chain rule]] · Good · [[Quiz Chain rule]] 2/3 · next in 5d");
         assert_eq!(counts(&append(Some(&log), "Calculus", &tested), day), (1, 2));
+        // An older diagnostic's lines and credited reviews aren't the learner's reviews.
+        let found = "- 2026-10-29 14:03 · [[Limits]] · known in the diagnostic · [[Diagnostic Calculus]] 2/2";
+        let missed = "- 2026-10-29 14:03 · [[Limits]] · not known yet · [[Diagnostic Calculus]] 0/2";
+        let credited = credit_line(at, "Limits", Rating::Good, false, "Chain rule", "[[Quiz Chain rule]]", "4d");
+        assert_eq!(credited, "- 2026-10-29 14:03 · [[Limits]] · Good · credited by [[Chain rule]] in [[Quiz Chain rule]] · next in 4d");
+        let log = append(Some(&append(Some(&append(Some(&log), "Calculus", found)), "Calculus", missed)), "Calculus", &credited);
+        assert_eq!(counts(&log, day), (1, 1), "a diagnostic's lines aren't reviews");
+        let attempt = occasion_line(at, "Chain rule", Rating::Hard, false, "[[Rebuild]] attempt 2", (2.5, 4), "1d");
+        assert_eq!(attempt, "- 2026-10-29 14:03 · [[Chain rule]] · Hard · [[Rebuild]] attempt 2 2.5/4 · next in 1d");
     }
 }

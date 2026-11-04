@@ -24,7 +24,7 @@
 use super::ChatHub;
 use chat_model::schedules::{self as sched, CreatedBy, RunStatus, Schedule, ScheduleKind, ScheduleTarget};
 use chat_model::{ChatSettings, Millis, ProviderId, RuntimeMode};
-use gpui_kit::component::input::{InputState, TextareaState};
+use ::ui::{InputState, TextareaState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::rc::Rc;
 use ui::StyledExt as _;

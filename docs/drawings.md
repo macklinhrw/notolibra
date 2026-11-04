@@ -317,3 +317,7 @@ The native app (`native/`, Rust and gpui) opens, edits and embeds the same drawi
 - **Text field.** The note editor's `editor_core` commands over the shape's text, painted by the canvas's own renderer with the caret's lines showing their source, so text doesn't move when editing starts or ends.
 - **Math** goes through the native KaTeX port (`crates/math`), flattened to outlines as `mathjax.ts` flattens MathJax's; KaTeX's fonts are the same Computer Modern design as the MathJax TeX font, with small metric differences.
 - **Previews** keep the Electron cache's layout and key grammar (`<sha256>-d<renderer>-<tier>[-f<frame>]`) in the native app's own support folder, with renderer number 101 so its pictures never mix with the Electron app's; an Electron-cached picture of the same revision is used when there is one. The vault index records each drawing's size, frames and SHA-256, so embeds reserve their box before anything loads.
+
+## Keys in the app's keymap (November 3, 2026)
+
+The tool letters are one table (`drawing::editor::TOOL_KEYS`) that the key handler reads and Settings → Hotkeys, `?` and which-key list (never bound). In Vim mode a tapped Space is the leader and Space held while dragging pans; a shape's text has normal mode. See [keymaps.md → Canvases](keymaps.md#canvases).

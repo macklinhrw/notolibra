@@ -66,6 +66,19 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
             const a = document.createElement('audio'); a.loop = true; a.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); document.documentElement.appendChild(a);\
             a.play().then(() => document.title = 'audio:playing', e => document.title = 'audio:' + e.name);\
             document.write('<iframe src=\"http://localhost:' + location.port + '/inner\"></iframe>');</script>"), vec![]),
+        // The audio check's page (`workspace::audio_check`): a looping tone
+        // in an `<audio controls>` (a player, so it is listed paused too)
+        // at the page's own volume 0.5, and a Web Audio oscillator, both
+        // made in the page; `play()` and the context may wait for a gesture.
+        "/volume" => ("200 OK", html("<title>volume</title><p>volume</p><script>\
+            const rate = 8000, n = rate; const b = new ArrayBuffer(44 + n * 2), d = new DataView(b); const w = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));\
+            w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);\
+            for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 16, true);\
+            const src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));\
+            const a = document.createElement('audio'); a.loop = true; a.controls = true; a.style.width = '300px'; a.src = src; document.body.appendChild(a); a.volume = 0.5;\
+            const ctx = new AudioContext(); const o = ctx.createOscillator(), g = ctx.createGain(); g.gain.value = 0.0005; o.connect(g); g.connect(ctx.destination); o.start();\
+            window.__page = { a, ctx, more() { const m = new Audio(); m.src = src; m.loop = true; m.volume = 0.8; document.body.appendChild(m); m.play().catch(() => {}); return m; } };\
+            a.play().then(() => document.title = 'volume:playing', e => document.title = 'volume:' + e.name);</script>"), vec![]),
         "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
         "/tab" => ("200 OK", html("<title>tab</title><input id=a onfocus=\"document.title='tab:a'\" style='position:absolute;left:40px;top:40px;width:200px;height:36px'><input id=b onfocus=\"document.title='tab:b'\" style='position:absolute;left:40px;top:120px;width:200px;height:36px'>"), vec![]),
         // A page on 127.0.0.1 holding a frame from localhost, another site,
@@ -184,7 +197,7 @@ fn check_fingerprint(check: &mut Check, report: &str) {
 }
 
 /// Serves the test pages on a local port.
-fn serve() -> Option<u16> {
+pub(crate) fn serve() -> Option<u16> {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();

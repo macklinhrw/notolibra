@@ -46,6 +46,10 @@ pub enum Entry {
     Compaction(String),
     /// The files a finished turn changed, under its answer.
     Changes { turn: String, files: Vec<ChangedFile> },
+    /// A visual an agent showed (`html_render`), by its step's id and the
+    /// visual's (`crate::visuals`). It stays in view when its turn folds,
+    /// above the reply, as T3 keeps its HTML renders out of folds.
+    Visual { step: String, visual: String },
 }
 
 /// A file a turn changed: its last kind of change, and the lines added and
@@ -306,6 +310,11 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
                 },
             }
         }
+        if let Item::Activity(a) = item
+            && let Some(visual) = crate::visuals::of_activity(a)
+        {
+            entries.push(Entry::Visual { step: a.id.clone(), visual: visual.to_owned() });
+        }
         if let Some(change) = changes[index].take() {
             entries.push(change);
         }
@@ -440,6 +449,7 @@ mod tests {
                 Entry::Working => "working".into(),
                 Entry::Compaction(_) => "compaction".into(),
                 Entry::Changes { .. } => "changes".into(),
+                Entry::Visual { visual, .. } => format!("visual:{visual}"),
             })
             .collect()
     }
@@ -483,6 +493,26 @@ mod tests {
         // Nothing worked on after the steer but the answer: no second fold.
         record.activities.retain(|a| a.id != "b");
         assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "r"]);
+    }
+
+    #[test]
+    fn a_visual_stays_in_view_above_the_answer_when_its_turn_folds() {
+        let shown = |at| {
+            with("v", at, |a| {
+                a.kind = ActivityKind::Tool;
+                a.output = Some(crate::visuals::marker("abc"));
+            })
+        };
+        let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
+        assert_eq!(entries(&done(vec![activity("a", 3_000), shown(4_000)])), ["u", "fold:Worked for 2m 19s", "visual:abc", "r"]);
+        let open: HashSet<String> = ["t".to_owned()].into();
+        assert_eq!(shape(&timeline_entries(&done(vec![activity("a", 3_000), shown(4_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:a,v", "visual:abc", "r"]);
+        // Still running: no visual yet.
+        let running = with("v", 4_000, |a| {
+            a.kind = ActivityKind::Tool;
+            a.status = ActivityStatus::Running;
+        });
+        assert_eq!(entries(&done(vec![running])), ["u", "fold:Worked for 2m 19s", "r"]);
     }
 
     #[test]

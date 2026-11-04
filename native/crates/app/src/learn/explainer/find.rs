@@ -5,7 +5,7 @@
 //! and ⇧Enter (or the arrows) step through them, scrolling each into view.
 //! Escape closes it and gives the page back its focus.
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use ui::StyledExt as _;
 

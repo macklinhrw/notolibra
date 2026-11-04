@@ -183,6 +183,9 @@ impl AmbientReads {
     #[inline]
     pub(crate) fn note<T: 'static>(&self) {
         if self.recordings.get() > 0 {
+            if crate::fast::stats::HOVER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::fast::stats::log_ambient_read(std::any::type_name::<T>());
+            }
             self.globals.borrow_mut().push(TypeId::of::<T>());
         }
     }
@@ -257,6 +260,9 @@ impl App {
 
     /// Stamps a change to the ambient state `T`, as a write to a global.
     pub(crate) fn ambient_changed<T: 'static>(&mut self) {
+        if crate::fast::stats::HOVER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::fast::stats::note_global_name(TypeId::of::<T>(), std::any::type_name::<T>());
+        }
         self.dependencies.global_changed(TypeId::of::<T>());
     }
 
@@ -561,6 +567,23 @@ impl App {
             || self.globals_or_states_changed(dependencies)
     }
 
+    pub(crate) fn globals_or_states_changed_pub(&self, dependencies: &RenderDependencies) -> bool {
+        self.globals_or_states_changed(dependencies)
+    }
+
+    /// Notolibra patch (diagnostics): which globals (by name where known)
+    /// and how many versioned states changed.
+    pub(crate) fn explain_globals_and_states(&self, dependencies: &RenderDependencies) -> String {
+        let globals: Vec<String> = dependencies
+            .globals
+            .iter()
+            .filter(|global| self.dependencies.global_changed_at.get(*global).is_some_and(|at| *at > dependencies.generation))
+            .map(|global| crate::fast::stats::global_name(*global))
+            .collect();
+        let states = dependencies.states.iter().filter(|(version, read_at)| version.get() != *read_at).count();
+        format!("globals [{}], {states} states", globals.join(", "))
+    }
+
     fn globals_or_states_changed(&self, dependencies: &RenderDependencies) -> bool {
         dependencies.globals.iter().any(|global| {
             self.dependencies
@@ -662,6 +685,24 @@ impl EntityAccessLog {
                     .get(entity)
                     .is_some_and(|written_at| writes.is_foreign(*written_at))
             })
+    }
+
+    /// Notolibra patch (diagnostics): how each of `entities` changed since
+    /// `generation`: notified, updated, written while drawing.
+    pub(crate) fn explain(&self, entities: &[EntityId], generation: u64, writes: &Writes) -> Vec<String> {
+        let mut out = Vec::new();
+        for entity in entities {
+            if self.changed_at.get(entity).is_some_and(|at| *at > generation) {
+                out.push(format!("{entity:?} notified"));
+            }
+            if self.updated_at.get(entity).is_some_and(|at| *at > generation) {
+                out.push(format!("{entity:?} updated"));
+            }
+            if self.written_at.get(entity).is_some_and(|at| writes.is_foreign(*at)) {
+                out.push(format!("{entity:?} written"));
+            }
+        }
+        out
     }
 
     /// Stamps `entity_id` as changed.

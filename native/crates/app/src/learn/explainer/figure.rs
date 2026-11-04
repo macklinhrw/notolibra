@@ -60,7 +60,18 @@ impl Draw<'_> {
             let element = div().w_full().border_t_1().border_color(pal.line).pt(px(10.)).child(self.paragraph(&inlines, &text, Align::Left));
             items.push(Item::new(element, 12., 0.));
         }
+        // Where the card was drawn (window coordinates), for agents' pictures (`agent_view`).
+        let cards = self.page.live.cards.clone();
+        let index = figure.index;
+        let record = canvas(move |b, _, _| {
+            cards.borrow_mut().insert(index, b);
+        }, |_, _, _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
+            .relative()
             .w_full()
             .bg(if inside_details { pal.bg } else { pal.card })
             .border_1()
@@ -70,6 +81,7 @@ impl Draw<'_> {
             .px(px(side))
             .pb(px(bottom))
             .child(stack(items, false))
+            .child(record)
             .into_any_element()
     }
 

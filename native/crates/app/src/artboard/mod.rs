@@ -162,12 +162,40 @@ impl ArtboardView {
             Request::Toast(message) => self.chrome.update(cx, |chrome, cx| chrome.toast(message, cx)),
             Request::Reveal(path) => cx.emit(NoteAppletEvent::Reveal(path)),
             Request::InsertImages => self.choose_images(cx),
-            Request::OpenPalette => self.chrome.update(cx, |chrome, cx| chrome.open_palette(cx)),
+            // The app palette's Artboard scope (docs/keymaps.md → Canvases):
+            // the board's commands beside the app's, with their keys.
+            Request::OpenPalette => self.open_app_palette(cx),
             Request::OpenShortcuts => self.chrome.update(cx, |chrome, cx| chrome.open_shortcuts(cx)),
             Request::ExportPng { copy } => self.export_png(copy, cx),
             Request::AlwaysOnTop => self.chrome.update(cx, |chrome, cx| chrome.float_window(None, cx)),
             Request::WindowOpacity(delta) => self.chrome.update(cx, |chrome, cx| chrome.float_window(Some(delta), cx)),
         }
+    }
+
+    /// ⇧⌘P and the toolbar's Command palette: the app palette, scoped to
+    /// the board's commands; the board's own palette where there is no
+    /// workspace (a board in another host).
+    fn open_app_palette(&mut self, cx: &mut Context<Self>) {
+        let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
+            self.chrome.update(cx, |chrome, cx| chrome.open_palette(cx));
+            return;
+        };
+        let chrome = self.chrome.downgrade();
+        cx.defer(move |cx| {
+            let opened = window
+                .update(cx, |_, window, cx| {
+                    let action = crate::tools::palette::OpenBoardCommands;
+                    let available = window.is_action_available(&action, cx);
+                    if available {
+                        window.dispatch_action(Box::new(action), cx);
+                    }
+                    available
+                })
+                .unwrap_or(false);
+            if !opened {
+                let _ = chrome.update(cx, |chrome, cx| chrome.open_palette(cx));
+            }
+        });
     }
 
     /// Insert images… (⌘I): the system's open panel, images only.
@@ -483,6 +511,15 @@ impl Render for ArtboardView {
             .relative()
             .overflow_hidden()
             .on_action(cx.listener(|this, _: &chrome::PasteImages, _, cx| this.paste(cx)))
+            // A row of the app palette's Artboard scope.
+            .on_action(cx.listener(|this, _: &crate::tools::commands::RunBoardCommand, _, cx| {
+                if let Some(id) = crate::tools::commands::take_board_command() {
+                    this.board.update(cx, |board, cx| {
+                        board.editor.run_by_id(id);
+                        board.changed(cx);
+                    });
+                }
+            }))
             .child(AnyView::from(self.board.clone()).cached(StyleRefinement::default().size_full()))
             .child(div().absolute().inset_0().child(AnyView::from(self.chrome.clone()).cached(StyleRefinement::default().size_full())))
             .into_any_element()

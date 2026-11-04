@@ -161,7 +161,7 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
 
     // ---- Settings → Chat ----
     let settings = note_model::settings::Settings::default();
-    let row = crate::settings_dialog::rows(&settings, None).into_iter().find(|row| row.id == "chatGeneratedTitles");
+    let row = crate::settings_dialog::rows(&settings, None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular).into_iter().find(|row| row.id == "chatGeneratedTitles");
     r.d.ok("Settings → Chat has “Name new chats for me”, on by default", row.is_some_and(|row| matches!(row.control, crate::settings_dialog::Control::Toggle { value: true, .. })), "no row");
 
     text_model_steps(r, pane, cx).await;

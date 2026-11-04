@@ -4,6 +4,12 @@
 //! laid out and painted by the canvas's own renderer with the caret's lines
 //! showing their source (`drawing::field`), so text stays in place when
 //! editing starts and ends. Escape or ⌘Enter finishes.
+//!
+//! In Vim mode a multi-line field (a shape's or an Artboard note's text,
+//! not a frame's one-line name) runs `editor_core::vim` as the note editor
+//! does ([`TextField::vim_key`]): editing starts in insert mode, Escape
+//! goes to normal mode, and Escape there finishes. Normal mode's cursor is
+//! a block over the grapheme ([`TextField::vim_block`]).
 
 use editor_core::{CompositionPhase, EditorCommand, EditorSelection, EditorState, Transaction};
 use gpui_kit::Keystroke;
@@ -14,6 +20,8 @@ pub struct TextField {
     /// The shape whose text this edits.
     pub id: String,
     pub state: EditorState,
+    /// Vim mode's engine, while Vim mode is on (multi-line fields only).
+    pub vim: Option<Box<editor_core::vim::Vim>>,
     /// IME composition in progress (bytes).
     pub marked: Option<Range<usize>>,
     /// When the caret last moved, for blinking.
@@ -32,7 +40,7 @@ impl TextField {
         // A frame name starts selected, as its textarea does.
         let selection = if plain { EditorSelection::single(0, state.text().len()) } else { EditorSelection::single_cursor(caret) };
         let state = state.with_selection(selection);
-        Self { id, state, marked: None, moved: Instant::now(), anchor: None, plain }
+        Self { id, state, vim: None, marked: None, moved: Instant::now(), anchor: None, plain }
     }
 
     pub fn text(&self) -> &str {
@@ -54,7 +62,14 @@ impl TextField {
     pub fn apply(&mut self, transaction: Option<Transaction>) -> bool {
         let Some(transaction) = transaction else { return false };
         let changed = transaction.doc_changed();
-        self.state.apply(transaction);
+        match self.vim.as_deref_mut() {
+            Some(vim) => {
+                vim.apply(&mut self.state, transaction);
+            }
+            None => {
+                self.state.apply(transaction);
+            }
+        }
         self.moved = Instant::now();
         if self.plain && self.state.text().contains('\n') {
             let flat = self.state.text().replace('\n', " ");
@@ -95,8 +110,79 @@ impl TextField {
         let len = self.state.text().len();
         let selection = EditorSelection::single(floor(self.state.text(), anchor.min(len)), floor(self.state.text(), head.min(len)));
         let transaction = self.state.select(selection);
-        self.state.apply(transaction);
+        self.apply(Some(transaction));
+    }
+
+    // ---- Vim mode ----
+
+    /// Follows the app's mode: an engine, in insert mode, while Vim mode is
+    /// on; none for a one-line field (single-line fields stay insert-only,
+    /// as in Zed and VSCodeVim).
+    pub fn sync_vim(&mut self, on: bool) {
+        match (on && !self.plain, self.vim.is_some()) {
+            (true, false) => self.vim = Some(Box::new(crate::vim_mode::new_vim(&self.state, true))),
+            (false, true) => self.vim = None,
+            _ => {}
+        }
+    }
+
+    /// Whether typed text goes in: always without Vim, and in insert mode.
+    pub fn takes_text(&self) -> bool {
+        crate::vim_mode::takes_text(self.vim.as_deref())
+    }
+
+    /// The mode, for verification runs.
+    pub fn vim_mode(&self) -> Option<editor_core::vim::Mode> {
+        self.vim.as_deref().map(|vim| vim.mode())
+    }
+
+    /// Normal mode's block: the grapheme under the cursor (`None` for the
+    /// usual caret).
+    pub fn vim_block(&self) -> Option<(usize, usize)> {
+        let vim = self.vim.as_deref()?;
+        if vim.cursor_shape() == editor_core::vim::CursorShape::Bar || vim.mode().is_visual() {
+            return None;
+        }
+        let pos = vim.cursor(&self.state).min(self.text().len());
+        let end = crate::vim_mode::grapheme_end(self.text(), pos);
+        Some((pos, end.max(pos)))
+    }
+
+    /// A key in Vim mode, before the field's own keys: the engine's
+    /// commands (with the app's registers and the clipboard), or the field's
+    /// typing in insert mode.
+    pub fn vim_key(&mut self, keystroke: &Keystroke, clipboard: &dyn Fn() -> Option<String>) -> VimField {
+        let Some(vim) = self.vim.as_deref() else { return VimField::Own };
+        let Some(key) = crate::vim_mode::key_of(keystroke) else { return VimField::Own };
+        let gate = crate::vim_mode::Gate { composing: self.marked.is_some(), popup: false, enter_passes: false };
+        if !crate::vim_mode::engine_sees(&key, vim.mode(), !vim.pending_keys().is_empty(), gate) {
+            return VimField::Own;
+        }
+        let mut vim = self.vim.take().expect("vim");
+        let host = crate::vim_mode::Host::new(clipboard, None);
+        crate::vim_app::prepare(&mut vim);
+        let outcome = vim.handle_key(&self.state, key, &host);
+        crate::vim_app::settle(&vim);
+        self.vim = Some(vim);
+        let mut changed = false;
+        for tr in outcome.transactions {
+            changed |= tr.doc_changed();
+            self.apply(Some(tr));
+        }
+        let clip = outcome.requests.into_iter().find_map(|r| match r {
+            editor_core::vim::HostRequest::SetClipboard(text) => Some(text),
+            _ => None,
+        });
         self.moved = Instant::now();
+        match outcome.pass {
+            None => VimField::Taken { changed, clipboard: clip },
+            Some(pass) if pass.to == editor_core::vim::PassTo::Editor => VimField::Own,
+            // Escape with nothing pending, in normal mode: editing ends.
+            Some(pass) if pass.keys.first().is_some_and(|k| k.code == editor_core::vim::KeyCode::Escape) => VimField::Finish,
+            // The app's keys (the leader, ⌃W) don't reach a canvas's text;
+            // nothing types in normal mode.
+            Some(_) => VimField::Taken { changed, clipboard: clip },
+        }
     }
 
     pub fn selected_text(&self) -> String {
@@ -126,6 +212,17 @@ fn floor(text: &str, mut at: usize) -> usize {
         at -= 1;
     }
     at
+}
+
+/// What [`TextField::vim_key`] did with a key.
+#[derive(Debug, PartialEq, Eq)]
+pub enum VimField {
+    /// The engine took it; the text changed, and a yank to copy.
+    Taken { changed: bool, clipboard: Option<String> },
+    /// The field's own (typing, ⌘ keys, an IME's).
+    Own,
+    /// Escape in normal mode: editing ends.
+    Finish,
 }
 
 /// What a key does in the field, as the note editor binds it (`editor/view.rs`).
@@ -180,4 +277,49 @@ pub fn field_key(keystroke: &Keystroke, plain: bool) -> Option<FieldKey> {
         "[" if cmd => IndentLess,
         _ => return None,
     }))
+}
+
+#[cfg(test)]
+mod vim_tests {
+    use super::{TextField, VimField};
+    use gpui_kit::Keystroke;
+
+    fn key(field: &mut TextField, k: &str) -> VimField {
+        let stroke = Keystroke::parse(k).unwrap();
+        let result = field.vim_key(&stroke, &|| None);
+        // A key the engine passed to the field types, as the platform would.
+        if result == VimField::Own && stroke.key.chars().count() == 1 && !stroke.modifiers.platform && !stroke.modifiers.control {
+            field.insert(&stroke.key);
+        }
+        result
+    }
+
+    #[test]
+    fn a_canvas_text_field_has_vims_normal_mode() {
+        let mut field = TextField::new("shape".into(), "hello world", Some(11), false, true);
+        field.sync_vim(true);
+        // Editing starts in insert mode: letters type.
+        assert_eq!(field.vim_mode(), Some(editor_core::vim::Mode::Insert));
+        key(&mut field, "x");
+        assert_eq!(field.text(), "hello worldx");
+        // Escape: normal mode, a block cursor, and no typing.
+        assert!(matches!(key(&mut field, "escape"), VimField::Taken { .. }));
+        assert_eq!(field.vim_mode(), Some(editor_core::vim::Mode::Normal));
+        assert!(!field.takes_text() && field.vim_block().is_some());
+        for k in ["0", "d", "w"] {
+            key(&mut field, k);
+        }
+        assert_eq!(field.text(), "worldx");
+        key(&mut field, "u");
+        assert_eq!(field.text(), "hello worldx");
+        // A second Escape ends the editing.
+        assert_eq!(key(&mut field, "escape"), VimField::Finish);
+        // One-line fields (a frame's name) stay insert-only.
+        let mut name = TextField::new("frame".into(), "Frame", None, true, false);
+        name.sync_vim(true);
+        assert!(name.vim.is_none() && name.takes_text());
+        // Vim mode off: nothing runs.
+        field.sync_vim(false);
+        assert!(field.vim.is_none() && field.takes_text());
+    }
 }

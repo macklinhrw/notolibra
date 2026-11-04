@@ -2545,7 +2545,13 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(&Style, &mut Window, &mut App),
     ) {
-        self.hovered = hitbox.map(|hitbox| hitbox.is_hovered(window));
+        // Notolibra patch: without noting a hover dependency. Through
+        // `is_hovered`, every interactive element made its view depend on
+        // whether the pointer was over it, so entering or leaving any of
+        // them built the whole view again (the note editor: ~50 ms each
+        // time the pointer crossed into or out of a note). Nothing reads
+        // this field; hover styles and listeners note their own reads.
+        self.hovered = hitbox.map(|hitbox| hitbox.id.hovered_now(window));
         window.with_optional_element_state::<InteractiveElementState, _>(
             global_id,
             |element_state, window| {
@@ -2735,7 +2741,7 @@ impl Interactivity {
                                         crate::fast::retained::invalidate_retained_subtrees(
                                             window, &subtrees,
                                         );
-                                        cx.notify(current_view)
+                                        window.invalidator.invalidate_view_visual(current_view);
                                     }
                                 }
                             }
@@ -2898,9 +2904,12 @@ impl Interactivity {
                     .is_some_and(|state| state.borrow().element);
                 if phase == DispatchPhase::Capture && hovered != was_hovered {
                     if let Some(hover_state) = &hover_state {
+                        crate::fast::stats::log_hover(current_view, hitbox.bounds, hovered);
                         hover_state.borrow_mut().element = hovered;
                         crate::fast::retained::invalidate_retained_subtrees(window, &subtrees);
-                        cx.notify(current_view);
+                        // Notolibra patch: only this view's look changed;
+                        // see `WindowInvalidator::invalidate_view_visual`.
+                        window.invalidator.invalidate_view_visual(current_view);
                     }
                 }
             });
@@ -2924,7 +2933,7 @@ impl Interactivity {
                         if let Some(hover_state) = &hover_state {
                             hover_state.borrow_mut().group = group_hovered;
                             crate::fast::retained::invalidate_retained_subtrees(window, &subtrees);
-                            cx.notify(current_view);
+                            window.invalidator.invalidate_view_visual(current_view);
                         }
                     }
                 });
@@ -3248,7 +3257,7 @@ impl Interactivity {
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
                             && pending_mouse_down.borrow().is_none()
-                            && source_bounds.contains(&window.mouse_position())
+                            && source_bounds.contains(&window.mouse_position_untracked())
                     }
                 });
                 let check_is_hovered = Rc::new({
@@ -3356,7 +3365,8 @@ impl Interactivity {
                 let hovered = group_hitbox.is_hovered(window);
                 if phase == DispatchPhase::Capture && hovered != was_hovered {
                     crate::fast::retained::invalidate_retained_subtrees(window, &subtrees);
-                    cx.notify(current_view);
+                    // Notolibra patch: only the look changed (`invalidate_view_visual`).
+                    window.invalidator.invalidate_view_visual(current_view);
                 }
             });
         }
@@ -3713,21 +3723,39 @@ pub(crate) enum ActiveTooltip {
     },
 }
 
+/// Notolibra patch: draws the view a tooltip belongs to again, so it shows
+/// or stops showing it. Tooltips used `window.refresh()`, which builds every
+/// view in the window from scratch: 5–18 ms each time a tooltip appeared or
+/// the pointer left a button whose tooltip was up.
+pub(crate) type TooltipInvalidate = Rc<dyn Fn(&mut Window)>;
+
+fn tooltip_invalidate(window: &Window) -> TooltipInvalidate {
+    let current_view = window.current_view();
+    let subtrees = crate::fast::retained::enclosing_retained_subtrees(window);
+    Rc::new(move |window: &mut Window| {
+        crate::fast::retained::invalidate_retained_subtrees(window, &subtrees);
+        window.invalidator.invalidate_view_visual(current_view);
+    })
+}
+
 pub(crate) fn clear_active_tooltip(
     active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
     window: &mut Window,
+    invalidate: &TooltipInvalidate,
 ) {
-    match active_tooltip.borrow_mut().take() {
+    let taken = active_tooltip.borrow_mut().take();
+    match taken {
         None => {}
         Some(ActiveTooltip::WaitingForShow { .. }) => {}
-        Some(ActiveTooltip::Visible { .. }) => window.refresh(),
-        Some(ActiveTooltip::WaitingForHide { .. }) => window.refresh(),
+        Some(ActiveTooltip::Visible { .. }) => invalidate(window),
+        Some(ActiveTooltip::WaitingForHide { .. }) => invalidate(window),
     }
 }
 
 pub(crate) fn clear_active_tooltip_if_not_hoverable(
     active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
     window: &mut Window,
+    invalidate: &TooltipInvalidate,
 ) {
     let should_clear = match active_tooltip.borrow().as_ref() {
         None => false,
@@ -3737,7 +3765,7 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
     };
     if should_clear {
         active_tooltip.borrow_mut().take();
-        window.refresh();
+        invalidate(window);
     }
 }
 
@@ -3765,6 +3793,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
     window: &mut Window,
 ) {
     let current_view = window.current_view();
+    let invalidate = tooltip_invalidate(window);
     let show_delay = show_delay.unwrap_or(DEFAULT_TOOLTIP_SHOW_DELAY);
 
     window.on_mouse_event({
@@ -3772,6 +3801,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
         let build_tooltip = build_tooltip.clone();
         let check_is_hovered = check_is_hovered.clone();
         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+        let invalidate = invalidate.clone();
         move |_: &MouseMoveEvent, phase, window, cx| {
             handle_tooltip_mouse_move(
                 &active_tooltip,
@@ -3780,6 +3810,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
                 &check_is_hovered_during_prepaint,
                 tooltip_id,
                 current_view,
+                &invalidate,
                 phase,
                 show_delay,
                 window,
@@ -3790,9 +3821,10 @@ pub(crate) fn register_tooltip_mouse_handlers(
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
+        let invalidate = invalidate.clone();
         move |_: &MouseDownEvent, _phase, window: &mut Window, _cx| {
             if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
-                clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
+                clear_active_tooltip_if_not_hoverable(&active_tooltip, window, &invalidate);
             }
         }
     });
@@ -3801,6 +3833,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
         let active_tooltip = active_tooltip.clone();
         let build_tooltip = build_tooltip.clone();
         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+        let invalidate = invalidate.clone();
         move |event: &LongPressEvent, phase, window, cx| {
             if !phase.bubble() {
                 return;
@@ -3813,6 +3846,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
                         &build_tooltip,
                         &check_is_hovered_during_prepaint,
                         Some(long_press_tooltip_active.clone()),
+                        &invalidate,
                         window,
                         cx,
                     ) {
@@ -3824,7 +3858,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
                 TouchPhase::Ended | TouchPhase::Cancelled
                     if long_press_tooltip_active.replace(false) =>
                 {
-                    clear_active_tooltip(&active_tooltip, window);
+                    clear_active_tooltip(&active_tooltip, window, &invalidate);
                     cx.stop_propagation();
                 }
                 TouchPhase::Started
@@ -3839,7 +3873,7 @@ pub(crate) fn register_tooltip_mouse_handlers(
         let active_tooltip = active_tooltip.clone();
         move |_: &ScrollWheelEvent, _phase, window: &mut Window, _cx| {
             if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
-                clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
+                clear_active_tooltip_if_not_hoverable(&active_tooltip, window, &invalidate);
             }
         }
     });
@@ -3863,6 +3897,7 @@ fn handle_tooltip_mouse_move(
     check_is_hovered_during_prepaint: &Rc<dyn Fn(&Window) -> bool>,
     tooltip_id: Option<TooltipId>,
     current_view: EntityId,
+    invalidate: &TooltipInvalidate,
     phase: DispatchPhase,
     show_delay: Duration,
     window: &mut Window,
@@ -3928,6 +3963,7 @@ fn handle_tooltip_mouse_move(
                 let weak_active_tooltip = Rc::downgrade(active_tooltip);
                 let build_tooltip = build_tooltip.clone();
                 let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+                let invalidate = invalidate.clone();
                 async move |cx| {
                     cx.background_executor().timer(show_delay).await;
                     let Some(active_tooltip) = weak_active_tooltip.upgrade() else {
@@ -3939,6 +3975,7 @@ fn handle_tooltip_mouse_move(
                             &build_tooltip,
                             &check_is_hovered_during_prepaint,
                             None,
+                            &invalidate,
                             window,
                             cx,
                         );
@@ -3952,7 +3989,7 @@ fn handle_tooltip_mouse_move(
                     _task: delayed_show_task,
                 });
         }
-        Action::CheckVisible => cx.notify(current_view),
+        Action::CheckVisible => invalidate(window),
     }
 }
 
@@ -3961,12 +3998,14 @@ fn show_tooltip(
     build_tooltip: &Rc<dyn Fn(&mut Window, &mut App) -> Option<(AnyView, bool)>>,
     check_is_hovered_during_prepaint: &Rc<dyn Fn(&Window) -> bool>,
     long_press_tooltip_active: Option<Rc<Cell<bool>>>,
+    invalidate: &TooltipInvalidate,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
     let new_tooltip = build_tooltip(window, cx).map(|(view, tooltip_is_hoverable)| {
         let weak_active_tooltip = Rc::downgrade(active_tooltip);
         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+        let invalidate = invalidate.clone();
         ActiveTooltip::Visible {
             tooltip: AnyTooltip {
                 view,
@@ -3985,6 +4024,7 @@ fn show_tooltip(
                         &active_tooltip,
                         tooltip_is_hoverable,
                         &check_is_hovered_during_prepaint,
+                        &invalidate,
                         tooltip_bounds,
                         window,
                         cx,
@@ -3996,7 +4036,7 @@ fn show_tooltip(
     });
     let did_show = new_tooltip.is_some();
     *active_tooltip.borrow_mut() = new_tooltip;
-    window.refresh();
+    invalidate(window);
     did_show
 }
 
@@ -4007,6 +4047,7 @@ fn handle_tooltip_check_visible_and_update(
     active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
     tooltip_is_hoverable: bool,
     check_is_hovered: &Rc<dyn Fn(&Window) -> bool>,
+    invalidate: &TooltipInvalidate,
     tooltip_bounds: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
@@ -4021,7 +4062,7 @@ fn handle_tooltip_check_visible_and_update(
     }
 
     let is_hovered = check_is_hovered(window)
-        || (tooltip_is_hoverable && tooltip_bounds.contains(&window.mouse_position()));
+        || (tooltip_is_hoverable && tooltip_bounds.contains(&window.mouse_position_untracked()));
     let action = match active_tooltip.borrow().as_ref() {
         Some(ActiveTooltip::Visible { tooltip, .. }) => {
             if is_hovered {
@@ -4046,10 +4087,11 @@ fn handle_tooltip_check_visible_and_update(
 
     match action {
         Action::None => {}
-        Action::Hide => clear_active_tooltip(active_tooltip, window),
+        Action::Hide => clear_active_tooltip(active_tooltip, window, invalidate),
         Action::ScheduleHide(tooltip) => {
             let delayed_hide_task = window.spawn(cx, {
                 let weak_active_tooltip = Rc::downgrade(active_tooltip);
+                let invalidate = invalidate.clone();
                 async move |cx| {
                     cx.background_executor()
                         .timer(HOVERABLE_TOOLTIP_HIDE_DELAY)
@@ -4058,7 +4100,7 @@ fn handle_tooltip_check_visible_and_update(
                         return;
                     };
                     if active_tooltip.borrow_mut().take().is_some() {
-                        cx.update(|window, _cx| window.refresh()).ok();
+                        cx.update(|window, _cx| invalidate(window)).ok();
                     }
                 }
             });
@@ -4087,8 +4129,22 @@ pub(crate) struct GroupHitboxes(HashMap<SharedString, SmallVec<[HitboxId; 1]>>);
 impl Global for GroupHitboxes {}
 
 impl GroupHitboxes {
+    /// Notolibra patch: the groups are the frame's own bookkeeping, pushed
+    /// and popped thousands of times as it is drawn. Through
+    /// `default_global` each push counted as the global changing, so every
+    /// view that used a group hover (`.group(..)` with `group_hover`), the
+    /// workspace among them, was built again on every frame, a hover's
+    /// included. They are kept out of change tracking.
+    fn scratch(cx: &mut App) -> &mut Self {
+        cx.globals_by_type
+            .entry(std::any::TypeId::of::<Self>())
+            .or_insert_with(|| Box::<Self>::default())
+            .downcast_mut::<Self>()
+            .expect("GroupHitboxes")
+    }
+
     pub fn get(name: &SharedString, cx: &mut App) -> Option<HitboxId> {
-        cx.default_global::<Self>()
+        Self::scratch(cx)
             .0
             .get(name)
             .and_then(|bounds_stack| bounds_stack.last())
@@ -4096,7 +4152,7 @@ impl GroupHitboxes {
     }
 
     pub fn push(name: SharedString, hitbox_id: HitboxId, cx: &mut App) {
-        cx.default_global::<Self>()
+        Self::scratch(cx)
             .0
             .entry(name)
             .or_default()
@@ -4104,7 +4160,7 @@ impl GroupHitboxes {
     }
 
     pub fn pop(name: &SharedString, cx: &mut App) {
-        cx.default_global::<Self>().0.get_mut(name).unwrap().pop();
+        Self::scratch(cx).0.get_mut(name).unwrap().pop();
     }
 }
 

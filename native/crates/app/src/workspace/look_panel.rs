@@ -254,6 +254,9 @@ impl PaneWorkspace {
                 cx.stop_propagation();
                 this.close_pane_settings(cx);
             }));
+        // The floating material's opacity and blur (`ui::floating`), as
+        // every popover's; until October 31, 2026 it was drawn solid.
+        let surface = ui::floating(surface, ui::radius::LG);
         Some(deferred(anchored().position(point(px(0.), px(0.))).child(div().size(px(10000.)).child(catcher).child(surface))).with_priority(3).into_any_element())
     }
 }

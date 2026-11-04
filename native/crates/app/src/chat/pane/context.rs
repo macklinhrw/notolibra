@@ -30,7 +30,7 @@ use super::*;
 use crate::chat::records;
 use crate::workspace::{CurrentTab, PaneWorkspace};
 use chat_model::context::context_references;
-use note_model::completion::{WikiFile, match_wiki_files, wiki_files};
+use note_model::completion::{WikiFile, rank_wiki_files, wiki_files};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -38,6 +38,11 @@ pub const IMAGE_COUNT: usize = 8;
 pub const IMAGE_BYTES: usize = 20 * 1024 * 1024;
 /// `@` lists at most this many.
 const MENU_LIMIT: usize = 40;
+/// Notes close in meaning that `@` lists (`crate::embeddings`), after the
+/// notes whose names match and before those matched give or take a typo.
+const MEANING_LIMIT: usize = 4;
+/// A query this short is a name being typed, not a meaning.
+const MEANING_MIN_CHARS: usize = 3;
 
 /// An image waiting in the composer.
 #[derive(Clone)]
@@ -102,10 +107,17 @@ pub(super) struct Composing {
     /// The `@` whose menu Esc closed.
     dismissed: Option<usize>,
     highlight: usize,
+    /// The menu list's scroll, so the highlighted row stays in view as ↑↓
+    /// move it past the visible rows (Macklin, November 3, 2026).
+    menu_scroll: ScrollHandle,
     items: Vec<MenuItem>,
     /// The vault's mentionable files, by the catalog they came from.
     catalog: Option<(usize, Arc<Vec<WikiFile>>)>,
     loading: bool,
+    /// Notes close in meaning to a query (search by meaning on), and the
+    /// query asked for last.
+    meaning: Option<(String, Vec<String>)>,
+    meaning_asked: Option<String>,
     workspace: Option<WeakEntity<PaneWorkspace>>,
     /// Share what's open is off for this pane (`share`).
     pub(super) unshared: bool,
@@ -113,8 +125,8 @@ pub(super) struct Composing {
 
 impl Composing {
     /// The composer draws its chips from these records.
-    pub(super) fn new(composer: &Entity<NoteEditor>, cx: &mut App) -> Composing {
-        let composing = Composing::default();
+    pub(super) fn new(composer: &Entity<NoteEditor>, workspace: Option<WeakEntity<PaneWorkspace>>, cx: &mut App) -> Composing {
+        let composing = Composing { workspace, ..Composing::default() };
         let records = composing.records.clone();
         composer.update(cx, |editor, cx| {
             editor.set_chips(Rc::new(move |text: &str| super::super::chips::chips_in(text, &|id| records.borrow().get(id).cloned())), cx);
@@ -190,11 +202,6 @@ fn any_trigger(text: &str, head: usize) -> Option<Trigger> {
 }
 
 impl ChatPane {
-    /// Lets the composer list open files and terminals and capture live references.
-    pub fn set_workspace(&mut self, workspace: WeakEntity<PaneWorkspace>) {
-        self.composing.workspace = Some(workspace);
-    }
-
     pub(super) fn workspace(&self) -> Option<Entity<PaneWorkspace>> {
         self.composing.workspace.as_ref().and_then(WeakEntity::upgrade)
     }
@@ -224,6 +231,7 @@ impl ChatPane {
         self.composing.trigger = next;
         if query_changed {
             self.composing.highlight = 0;
+            self.composing.menu_scroll.scroll_to_item(0);
         }
         self.update_items(cx);
     }
@@ -273,10 +281,34 @@ impl ChatPane {
             }
         }
         if let Some((_, files)) = &self.composing.catalog {
-            for file in match_wiki_files(files, &trigger.query, None) {
+            let ranked = rank_wiki_files(files, &trigger.query, None);
+            let loose = ranked.iter().position(|(_, tier)| *tier > 2).unwrap_or(ranked.len());
+            for (file, _) in &ranked[..loose] {
+                add(&mut items, &file.path, false);
+            }
+            // Then notes close in meaning, labelled so, then the loose matches.
+            if let Some((_, paths)) = self.composing.meaning.as_ref().filter(|(q, _)| *q == trigger.query) {
+                let mut taken = 0;
+                for path in paths {
+                    let before = items.len();
+                    add(&mut items, path, false);
+                    if items.len() == before {
+                        continue;
+                    }
+                    if let Some(MenuItem::File { folder, .. }) = items.last_mut() {
+                        *folder = if folder.is_empty() { "Close in meaning".to_owned() } else { format!("Close in meaning · {folder}") };
+                    }
+                    taken += 1;
+                    if taken == MEANING_LIMIT {
+                        break;
+                    }
+                }
+            }
+            for (file, _) in &ranked[loose..] {
                 add(&mut items, &file.path, false);
             }
         }
+        self.ask_meaning(&trigger.query, cx);
         // Chats, after the files (`mention_chats`).
         items.extend(self.mention_chats(&trigger.query, cx));
         // The tab the user is on goes first, whatever it shows.
@@ -292,6 +324,39 @@ impl ChatPane {
         }
         self.composing.highlight = self.composing.highlight.min(items.len().saturating_sub(1));
         self.composing.items = items;
+    }
+
+    /// Notes close in meaning to the `@` query, off the UI thread, when
+    /// search by meaning runs (Settings → Search); the menu takes them in
+    /// when they come, if the query is still the one typed.
+    fn ask_meaning(&mut self, query: &str, cx: &mut Context<Self>) {
+        if query.chars().count() < MEANING_MIN_CHARS || self.composing.meaning_asked.as_deref() == Some(query) {
+            return;
+        }
+        let Some(embeddings) = crate::embeddings::get(&self.vault) else { return };
+        self.composing.meaning_asked = Some(query.to_owned());
+        let query = query.to_owned();
+        let task = cx.background_executor().spawn({
+            let query = query.clone();
+            async move {
+                let hits = embeddings.search(&query, "", MEANING_LIMIT * 3).unwrap_or_else(|error| {
+                    log::warn!("chat @: search by meaning: {error}");
+                    Vec::new()
+                });
+                hits.into_iter().map(|hit| hit.path).filter(|path| records::mentionable(path)).collect::<Vec<String>>()
+            }
+        });
+        cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+            let paths = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.composing.meaning = Some((query.clone(), paths));
+                if this.composing.trigger.as_ref().is_some_and(|t| t.query == query) {
+                    this.update_items(cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// The vault's notes, PDFs, books and code files, off the UI thread once per catalog.
@@ -322,6 +387,16 @@ impl ChatPane {
         .detach();
     }
 
+    /// How many images wait in the composer, for checks.
+    pub fn draft_images_for_test(&self) -> usize {
+        self.composing.images.len()
+    }
+
+    /// The `@` menu's rows, highlighted row and list scroll, for checks.
+    pub fn mention_menu_for_test(&self) -> Option<(usize, usize, f32)> {
+        self.menu_open().then(|| (self.composing.items.len(), self.composing.highlight, -f32::from(self.composing.menu_scroll.offset().y)))
+    }
+
     /// ↑↓, ↵/⇥ and Esc while the `@` menu is open; `false` leaves the key to the editor.
     pub(super) fn menu_key(&mut self, key: MenuKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.menu_open() || (self.composing.items.is_empty() && !matches!(key, MenuKey::Dismiss)) {
@@ -329,8 +404,14 @@ impl ChatPane {
         }
         let count = self.composing.items.len().max(1);
         match key {
-            MenuKey::Up => self.composing.highlight = (self.composing.highlight + count - 1) % count,
-            MenuKey::Down => self.composing.highlight = (self.composing.highlight + 1) % count,
+            MenuKey::Up => {
+                self.composing.highlight = (self.composing.highlight + count - 1) % count;
+                self.composing.menu_scroll.scroll_to_item(self.composing.highlight);
+            }
+            MenuKey::Down => {
+                self.composing.highlight = (self.composing.highlight + 1) % count;
+                self.composing.menu_scroll.scroll_to_item(self.composing.highlight);
+            }
             MenuKey::Choose => {
                 let item = self.composing.items.get(self.composing.highlight).cloned();
                 if let Some(item) = item {
@@ -754,7 +835,7 @@ impl ChatPane {
             (TriggerKind::Command, _) => "Commands and skills".to_owned(),
         };
         let key = |text: &'static str| div().px(px(4.)).rounded(px(4.)).border_1().border_color(pal.border).text_size(px(10.)).child(text);
-        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(264.)).overflow_y_scroll();
+        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(264.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
             let mut token = None;
@@ -800,7 +881,7 @@ impl ChatPane {
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {
                             this.composing.highlight = index;
-                            cx.notify();
+                            cx.notify_visual();
                         }
                     }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.choose(chosen.clone(), window, cx))),
@@ -819,9 +900,9 @@ impl ChatPane {
                 .absolute()
                 .left(px(14.))
                 .right(px(14.))
+                // On the composer's top edge, as a tab of it: drawn after
+                // the composer's own border, it would cover it if it reached in.
                 .bottom_full()
-                .mb(px(-12.))
-                .pb(px(12.))
                 .rounded_t(px(12.))
                 .border_1()
                 .border_b_0()

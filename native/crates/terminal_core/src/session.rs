@@ -7,7 +7,7 @@
 //! output at any rate never waits for drawing and drawing never waits for
 //! more than a lock.
 
-use crate::ffi::{FORMAT_PLAIN, GhosttySelection, POINT_SCREEN, POINT_VIEWPORT, SCROLL_BOTTOM, SCROLL_DELTA};
+use crate::ffi::{FORMAT_PLAIN, GhosttySelection, POINT_SCREEN, POINT_VIEWPORT, SCROLL_BOTTOM, SCROLL_DELTA, SCROLL_TOP};
 use crate::input::{Key, KeyEncoder, Mouse, MouseEncoder};
 use crate::pty::{self, WindowSize};
 use crate::render::{Modes, Palette, Renderer, Rgb, Snapshot};
@@ -345,6 +345,62 @@ impl Terminal {
             Modes::read(&inner.vt)
         };
         renderer.finish(modes, focused)
+    }
+
+    /// The scrollback's rows: how many the screen has, the first one in view
+    /// and how many are in view (screen rows, `POINT_SCREEN`).
+    pub fn scroll_position(&self) -> (u64, u64, u64) {
+        let bar = self.inner.lock().unwrap().vt.scrollbar();
+        (bar.total, bar.offset, bar.len)
+    }
+
+    /// Shows screen row `row` at the top of the view, as near as the
+    /// scrollback allows.
+    pub fn scroll_to_row(&self, row: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.vt.scroll(SCROLL_TOP, 0);
+        inner.vt.scroll(SCROLL_DELTA, row as isize);
+    }
+
+    /// The cursor as a screen point: (column, screen row).
+    pub fn cursor_on_screen(&self) -> (u16, u64) {
+        let inner = self.inner.lock().unwrap();
+        let (column, row) = inner.vt.cursor();
+        let (_, lines) = inner.vt.size();
+        let total = inner.vt.scrollbar().total;
+        (column, total.saturating_sub(lines as u64) + row as u64)
+    }
+
+    /// The screen rows that start a shell prompt (OSC 133;A), top first:
+    /// what `[[` and `]]` jump between. Empty when the shell marks none.
+    pub fn prompt_rows(&self) -> Vec<u64> {
+        let inner = self.inner.lock().unwrap();
+        let total = inner.vt.scrollbar().total;
+        (0..total).filter(|&y| inner.vt.row_is_prompt(y as u32)).collect()
+    }
+
+    /// The scrollback and screen as plain text, one line per screen row
+    /// (wrapped rows apart), for terminal-normal's `/`.
+    pub fn row_text(&self) -> Vec<String> {
+        self.inner.lock().unwrap().vt.format_with(FORMAT_PLAIN, false).split('\n').map(|line| line.trim_end().to_owned()).collect()
+    }
+
+    /// Selects from one screen point to the other, inclusive, whichever
+    /// comes first; whole rows with `lines` (terminal-normal's `v` and `V`).
+    pub fn select_between(&self, from: (u16, u64), to: (u16, u64), lines: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        let (mut a, mut b) = (from, to);
+        if (b.1, b.0) < (a.1, a.0) {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if lines {
+            let (columns, _) = inner.vt.size();
+            a.0 = 0;
+            b.0 = columns.saturating_sub(1);
+        }
+        let selection = Self::selection(&inner.vt, (a.0, a.1 as u32), (b.0, b.1 as u32));
+        inner.vt.set_selection(selection.as_ref());
+        inner.gesture = None;
     }
 
     /// Scrolls the view by `lines` (up is positive), within the scrollback.

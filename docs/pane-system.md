@@ -31,6 +31,8 @@ Every group has **Maximize** and **Pane actions** controls. Menus provide split,
 | Shift-Command/Ctrl-Enter | Keep active preview |
 | Command/Ctrl-K | Open/focus Search |
 
+In the native app these keys and the rest live in the shortcut registry ([keymaps.md](keymaps.md)). Since November 3, 2026, ⌥⌘ arrows focus the pane in that direction, ⌃⌘ arrows resize it, ⌥⇧⌘ arrows swap it, and ⇧⌘W closes a whole pane; ⌃⌘= (⌃W = in Vim mode) equalizes every split ([keymaps.md → Panes](keymaps.md#panes)).
+
 ## Persistence and recovery
 
 A versioned, per-vault workspace preference stores pane IDs, resources, view state, group order, active views, and nested split sizes. The decoder checks structure, duplicate/stranded pane identities, finite sizes, and bounded depth/count before passing a clean layout to the geometry engine. Unreadable layout preferences fall back to a usable initial arrangement. Missing notes retain a retryable pane instead of silently disappearing. Existing 0.1.10 tab preferences migrate when no pane layout exists.

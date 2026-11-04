@@ -297,7 +297,18 @@ impl Render for ActivityPane {
             .text_style(ui::Type::Body)
             .child(canvas(move |bounds, _, _| width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full())
             .child(header)
-            .child(div().id("activity-list").flex_1().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&self.scroll).vertical_scrollbar(&self.scroll).child(list))
+            // The scrollbar on a frame that doesn't scroll, so it follows the list.
+            .child(
+                div()
+                    .id("activity-list-frame")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().id("activity-list").flex_1().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&self.scroll).child(list))
+                    .vertical_scrollbar(&self.scroll),
+            )
             .child(footer)
     }
 }

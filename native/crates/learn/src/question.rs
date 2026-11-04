@@ -54,6 +54,23 @@
 //! `#### Thoughts`. Older multiple-choice responses have their thoughts as
 //! plain text after the fields; they are still read.
 //!
+//! **Evidence** (docs/learn-course-design.md, section 3; November 2, 2026):
+//!
+//! - **"I don't know"** (`- dont_know: yes`) is offered on every question:
+//!   it counts as answered, graded 0 by the app, and as evidence a wrong
+//!   answer with no guess rate.
+//! - **The answer's state** (`- state: sound`, `lucky`, `slip`,
+//!   `misconception`, `gap` or `confused`), written by the tutor when it
+//!   grades or reviews an answer ([`with_diagnosis`]); a `lucky` answer
+//!   counts for nothing. `- gap: [[Skill]]` names the missing prerequisite:
+//!   the answer then also counts as a failure on that skill.
+//! - **`group: <name>`** on questions sharing one stimulus (a code listing
+//!   with several questions): together they count for at most three
+//!   answers per skill (a testlet).
+//! - **`uses: [[A]], [[B]]`**: the skills a question actually exercises
+//!   besides its objective. A right answer credits them at half weight
+//!   (else the objective's `requires`; `crate::history`).
+//!
 //! Pool questions (`Research/Questions/<objective>.md`, docs/learn-pipeline.md)
 //! use the same format with more: `source` (shown as a small link), the
 //! pool's own fields (`provenance`, `adapted`, `verified`, `repaired`,
@@ -62,6 +79,7 @@
 //! `← misconception: …` (hidden from the learner; the tutor diagnoses with it).
 
 use crate::atom::Bloom;
+use crate::measure::State;
 use crate::props::link_name;
 use chrono::{DateTime, SecondsFormat, Utc};
 
@@ -197,12 +215,27 @@ pub struct Response {
     pub feedback: String,
     /// What the learner thought as they solved it.
     pub thoughts: String,
+    /// "I don't know": answered, graded 0 by the app, no guess rate.
+    pub dont_know: bool,
+    /// The answer's state, as the tutor diagnosed it.
+    pub state: Option<State>,
+    /// The missing prerequisite a `gap` names, by name.
+    pub gap: Option<String>,
+    /// The learner's reason for disputing the grade (`#### Disputed`),
+    /// empty when not disputed (docs/learn-course-design.md, "When the
+    /// grader is wrong").
+    pub disputed: String,
 }
 
 impl Response {
     /// A multiple-choice answer: graded by the app at once.
     pub fn choice(chosen: usize, correct: bool, seconds: u32, thoughts: String) -> Response {
         Response { answered: None, chosen: Some(chosen), correct, seconds, grade: Some(if correct { 1. } else { 0. }), graded: Some(Grader::App), thoughts, ..Default::default() }
+    }
+
+    /// "I don't know", on any type: graded 0 by the app at once.
+    pub fn dont_know(seconds: u32, thoughts: String) -> Response {
+        Response { seconds, grade: Some(0.), graded: Some(Grader::App), thoughts, dont_know: true, ..Default::default() }
     }
 }
 
@@ -234,6 +267,10 @@ pub struct Question {
     pub solution: String,
     /// Every `- key: value` field as written (the pool's included).
     pub fields: Vec<(String, String)>,
+    /// The stimulus it shares with other questions (`group`): a testlet.
+    pub group: Option<String>,
+    /// The skills it exercises besides its objective (`uses`), by name.
+    pub uses: Vec<String>,
 }
 
 impl Question {
@@ -262,6 +299,9 @@ impl Question {
     /// the learner works, before answering, or after clearing an answer).
     pub fn is_answered(&self) -> bool {
         let Some(r) = &self.response else { return false };
+        if r.dont_know {
+            return true;
+        }
         match &self.kind {
             Kind::MultipleChoice { .. } => r.chosen.is_some(),
             Kind::FreeResponse => !r.answer.trim().is_empty(),
@@ -599,11 +639,32 @@ fn parse(section: &str) -> Option<Question> {
         rubric: sub("rubric"),
         response,
         source: get("source").map(str::to_owned),
+        group: get("group").map(str::to_owned),
+        uses: get("uses").map(links).unwrap_or_default(),
         misconceptions: options.into_iter().map(|(_, _, note)| note).collect(),
         solution: sub("solution"),
         kind,
         fields,
     })
+}
+
+/// Wiki links in a field's value (`[[A]], [[B]]`, or `["[[A]]", "[[B]]"]`),
+/// by name; plain comma-separated names when there are none.
+pub fn links(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = value;
+    while let Some(start) = rest.find("[[") {
+        let Some(end) = rest[start..].find("]]") else { break };
+        let name = link_name(&rest[start..start + end + 2]);
+        if !name.is_empty() {
+            out.push(name);
+        }
+        rest = &rest[start + end + 2..];
+    }
+    if out.is_empty() {
+        out = value.trim().trim_start_matches('[').trim_end_matches(']').split(',').map(|n| link_name(n.trim().trim_matches('"'))).filter(|n| !n.is_empty()).collect();
+    }
+    out
 }
 
 /// A `### Response` section's lines.
@@ -628,6 +689,10 @@ fn parse_response(body: &[&str], kind: &Kind) -> Option<Response> {
         feedback: sub("feedback").unwrap_or_default(),
         // Older responses: the thoughts as plain text after the fields.
         thoughts: sub("thoughts").unwrap_or_else(|| loose.join("\n").trim().to_owned()),
+        dont_know: get("dont_know").is_some_and(|v| matches!(v.trim(), "yes" | "true")),
+        state: get("state").and_then(|s| State::parse(&s)),
+        gap: get("gap").and_then(|g| links(&g).into_iter().next()),
+        disputed: sub("disputed").unwrap_or_default(),
         ..Default::default()
     };
     match kind {
@@ -657,6 +722,11 @@ fn parse_response(body: &[&str], kind: &Kind) -> Option<Response> {
     if response.graded.is_some() && response.grade.is_none() {
         response.graded = None;
     }
+    // "I don't know" is graded 0 by the app, whatever else it holds.
+    if response.dont_know {
+        response.grade = Some(0.);
+        response.graded = Some(Grader::App);
+    }
     Some(response)
 }
 
@@ -672,6 +742,9 @@ pub fn response_section(response: &Response, kind: &Kind) -> String {
     if let Some(at) = response.answered {
         out.push_str(&format!("- answered: {}\n", at.to_rfc3339_opts(SecondsFormat::Secs, true)));
     }
+    if response.dont_know {
+        out.push_str("- dont_know: yes\n");
+    }
     let choice = matches!(kind, Kind::MultipleChoice { .. });
     if choice && let Some(chosen) = response.chosen {
         out.push_str(&format!("- chosen: {}\n- correct: {}\n", chosen + 1, if response.correct { "yes" } else { "no" }));
@@ -683,12 +756,18 @@ pub fn response_section(response: &Response, kind: &Kind) -> String {
     if let Some(check) = &response.check {
         out.push_str(&format!("- check: {}\n", check.field()));
     }
-    // Multiple choice's grade is `correct`.
-    if !choice && let Some(grade) = response.grade {
+    // Multiple choice's grade is `correct`; "I don't know" is its own.
+    if !choice && !response.dont_know && let Some(grade) = response.grade {
         out.push_str(&format!("- grade: {}\n", grade_text(grade)));
         if let Some(by) = response.graded {
             out.push_str(&format!("- graded: {}\n", by.id()));
         }
+    }
+    if let Some(state) = response.state {
+        out.push_str(&format!("- state: {}\n", state.id()));
+    }
+    if let Some(gap) = &response.gap {
+        out.push_str(&format!("- gap: [[{gap}]]\n"));
     }
     let mut part = |title: &str, text: &str| {
         if !text.trim().is_empty() {
@@ -706,6 +785,7 @@ pub fn response_section(response: &Response, kind: &Kind) -> String {
         part("Check output", &fenced(&check.output, ""));
     }
     part("Feedback", &contained(&response.feedback));
+    part("Disputed", &contained(&response.disputed));
     part("Thoughts", &contained(&response.thoughts));
     out
 }
@@ -728,6 +808,18 @@ fn subsection(text: &str, title: &str) -> Option<std::ops::Range<usize>> {
         offset += line.len();
     }
     start.map(|s| s..text.len())
+}
+
+/// A question's section (`## Question n` and what follows) without its
+/// response, renumbered as question `number`: the question as it was
+/// asked, to ask again (a practice's review, `crate::practice`).
+pub fn unanswered_section(text: &str, number: usize) -> String {
+    let kept = match subsection(text, "Response") {
+        Some(range) => format!("{}{}", &text[..range.start], &text[range.end..]),
+        None => text.to_owned(),
+    };
+    let rest = kept.split_once('\n').map_or("", |(_, rest)| rest);
+    format!("## Question {number}\n{}", rest.trim_end_matches('\n')).trim_end().to_owned() + "\n"
 }
 
 /// `body` with the `index`th question's response written (replacing one
@@ -771,6 +863,35 @@ pub fn with_grade(body: &str, index: usize, grade: f32, by: Grader, feedback: &s
         response.feedback = feedback.trim().to_owned();
     }
     with_response(body, index, &response).ok_or_else(|| "Couldn't write the grade.".into())
+}
+
+/// `body` with the `index`th answer's state as the tutor diagnosed it,
+/// and the prerequisite a `gap` names (`None` clears it). Any answered
+/// question, multiple choice included.
+pub fn with_diagnosis(body: &str, index: usize, state: Option<State>, gap: Option<&str>) -> Result<String, String> {
+    let section = sections(body).into_iter().nth(index).ok_or_else(|| format!("There is no question {}.", index + 1))?;
+    let q = &section.question;
+    let mut response = q.response.clone().filter(|_| q.is_answered()).ok_or_else(|| format!("{}: it hasn't been answered.", q.heading))?;
+    response.state = state;
+    response.gap = gap.map(link_name).filter(|g| !g.is_empty());
+    with_response(body, index, &response).ok_or_else(|| "Couldn't write the state.".into())
+}
+
+/// `body` with the learner's dispute of the `index`th answer's grade (their
+/// reason, under `#### Disputed`). Only a graded written or code answer can
+/// be disputed: the app grades multiple choice and "I don't know".
+pub fn with_dispute(body: &str, index: usize, reason: &str) -> Result<String, String> {
+    let section = sections(body).into_iter().nth(index).ok_or_else(|| format!("There is no question {}.", index + 1))?;
+    let q = &section.question;
+    let mut response = q.response.clone().filter(|_| q.is_answered()).ok_or_else(|| format!("{}: it hasn't been answered.", q.heading))?;
+    if response.graded == Some(Grader::App) || response.grade.is_none() {
+        return Err(format!("{}: only a written or code answer's grade can be disputed.", q.heading));
+    }
+    if reason.trim().is_empty() {
+        return Err("Say why you disagree.".into());
+    }
+    response.disputed = reason.trim().to_owned();
+    with_response(body, index, &response).ok_or_else(|| "Couldn't write the dispute.".into())
 }
 
 /// A template question for a test written by hand.
@@ -939,6 +1060,50 @@ mod tests {
         assert!(matches!(q.kind, Kind::MultipleChoice { ref options, correct: 1 } if options.len() == 4));
         assert_eq!(q.objective, "Limits");
     }
+
+    #[test]
+    fn a_dispute_is_kept_with_its_reason() {
+        let body = "## Question 1\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Because (1).\n";
+        let answered = with_response(body, 0, &Response { answered: None, answer: "Since.".into(), seconds: 9, ..Default::default() }).unwrap();
+        assert!(with_dispute(&answered, 0, "fair").is_err(), "not graded yet");
+        let graded = with_grade(&answered, 0, 0., Grader::Tutor, "Not it.").unwrap();
+        assert!(with_dispute(&graded, 0, "  ").is_err());
+        let disputed = with_dispute(&graded, 0, "Since and because\nmean the same here.").unwrap();
+        assert!(disputed.contains("#### Disputed\n\nSince and because\nmean the same here.\n"));
+        let r = sections(&disputed)[0].question.response.clone().unwrap();
+        assert_eq!((r.disputed.as_str(), r.grade, r.feedback.as_str()), ("Since and because\nmean the same here.", Some(0.), "Not it."));
+        // The tutor's re-grade keeps the dispute beside it.
+        let regraded = with_grade(&disputed, 0, 1., Grader::Tutor, "Fair: they are the same here.").unwrap();
+        assert_eq!(sections(&regraded)[0].question.response.clone().unwrap().disputed, "Since and because\nmean the same here.");
+    }
+
+    #[test]
+    fn i_dont_know_states_gaps_groups_and_uses() {
+        let body = "## Question 1\n\n- type: multiple-choice\n- group: listing\n- uses: [[Limits]], [[Algebra]]\n\nPick.\n\n- [x] A\n- [ ] B\n- [ ] C\n\n## Question 2\n\n- type: free-response\n- group: listing\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says because (1).\n";
+        let q = sections(body).remove(0).question;
+        assert_eq!((q.group.as_deref(), q.uses.clone()), (Some("listing"), vec!["Limits".to_owned(), "Algebra".to_owned()]));
+        // "I don't know" on multiple choice and on a written answer: answered, graded 0.
+        let body = with_response(body, 0, &Response::dont_know(12, "no idea".into())).unwrap();
+        let body = with_response(&body, 1, &Response::dont_know(5, String::new())).unwrap();
+        assert!(body.contains("- dont_know: yes\n"));
+        for q in sections(&body).into_iter().map(|s| s.question) {
+            let r = q.response.clone().unwrap();
+            assert!(q.is_answered() && !q.waits_for_grade() && r.dont_know && r.grade == Some(0.) && r.graded == Some(Grader::App), "{q:?}");
+        }
+        assert!(!body.contains("- grade:"), "its grade is the app's, not written");
+        // The tutor diagnoses: lucky, then a gap naming a prerequisite.
+        let answered = with_response(&body, 0, &Response::choice(0, true, 9, String::new())).unwrap();
+        let lucky = with_diagnosis(&answered, 0, Some(State::Lucky), None).unwrap();
+        assert_eq!(sections(&lucky)[0].question.response.as_ref().and_then(|r| r.state), Some(State::Lucky));
+        let gap = with_diagnosis(&lucky, 1, Some(State::Gap), Some("[[Limits]]")).unwrap();
+        let r = sections(&gap)[1].question.response.clone().unwrap();
+        assert_eq!((r.state, r.gap.as_deref(), r.dont_know), (Some(State::Gap), Some("Limits"), true));
+        assert!(gap.contains("- state: gap\n- gap: [[Limits]]\n"));
+        assert!(with_diagnosis(BODY, 0, Some(State::Sound), None).is_err(), "not answered");
+        assert_eq!(links("[[A]], [[Folder/B|b]]"), ["A", "B"]);
+        assert_eq!(links("A, B"), ["A", "B"]);
+    }
+
     #[test]
     fn thoughts_alone_are_not_an_answer() {
         let body = "## Question 1\n\n- type: multiple-choice\n\nPick.\n\n- [x] A\n- [ ] B\n- [ ] C\n\n## Question 2\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says because (1).\n";

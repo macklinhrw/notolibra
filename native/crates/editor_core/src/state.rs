@@ -162,6 +162,13 @@ pub struct Transaction {
     pub(crate) serial: u64,
     /// Where the transaction stands in the undo history, once applied.
     pub history_step: HistoryStep,
+    /// Joins the newest undo event whatever the time, adjacency and user
+    /// event: the later edits of one modal change, such as a Vim insert
+    /// session, undo as one step ([`Transaction::join_previous`]).
+    pub(crate) join_history: bool,
+    /// Made by the Vim engine (`crate::vim`), which has already mapped its
+    /// marks through it.
+    pub(crate) from_vim: bool,
 }
 
 impl Transaction {
@@ -180,7 +187,21 @@ impl Transaction {
             from_history: None,
             serial: 0,
             history_step: HistoryStep::None,
+            join_history: false,
+            from_vim: false,
         }
+    }
+
+    /// Joins the newest undo event, so one undo step takes this and the
+    /// change before it (a modal editor's change spanning several keys).
+    pub fn join_previous(mut self) -> Self {
+        self.join_history = true;
+        self
+    }
+
+    /// Whether the transaction joins the newest undo event.
+    pub fn joins_previous(&self) -> bool {
+        self.join_history
     }
 
     pub fn with_selection(mut self, selection: EditorSelection) -> Self {
@@ -301,6 +322,8 @@ impl Transaction {
             from_history: self.from_history.or(next.from_history),
             serial: 0,
             history_step: HistoryStep::None,
+            join_history: self.join_history,
+            from_vim: self.from_vim && next.from_vim,
         }
     }
 }
@@ -378,6 +401,23 @@ impl EditorState {
         }
         self.selection = selection;
         self
+    }
+
+    /// A copy for working out a run of transactions (the Vim engine's
+    /// replays), with the undo history only when `history` (undo inside a
+    /// macro needs it). The rope and caches are shared, not copied.
+    pub(crate) fn scratch(&self, history: bool) -> EditorState {
+        EditorState {
+            doc: self.doc.clone(),
+            selection: self.selection.clone(),
+            config: self.config.clone(),
+            history: if history { self.history.clone() } else { History::default() },
+            pairs: self.pairs.clone(),
+            closed: self.closed.clone(),
+            clock: self.clock.clone(),
+            tree: self.tree.clone(),
+            base: self.base.clone(),
+        }
     }
 
     pub fn with_clock(mut self, clock: Clock) -> EditorState {

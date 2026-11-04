@@ -283,9 +283,31 @@ impl Vt {
     /// The active screen and its scrollback, formatted (`FORMAT_PLAIN` or
     /// `FORMAT_VT`), wrapped rows joined.
     pub fn format(&self, emit: std::ffi::c_int) -> String {
+        self.format_with(emit, true)
+    }
+
+    /// Whether the screen row `y` (`POINT_SCREEN`) starts a shell prompt,
+    /// as OSC 133;A marked it.
+    pub fn row_is_prompt(&self, y: u32) -> bool {
+        let Some(grid_ref) = self.grid_ref(POINT_SCREEN, 0, y) else { return false };
+        let mut row: GhosttyRow = 0;
+        // SAFETY: a fresh reference from this terminal, and out-values of the
+        // types the header names.
+        unsafe {
+            if ghostty_grid_ref_row(&grid_ref, &mut row) != SUCCESS {
+                return false;
+            }
+            let mut state: std::ffi::c_int = 0;
+            ghostty_row_get(row, ROW_SEMANTIC_PROMPT, (&mut state as *mut std::ffi::c_int).cast()) == SUCCESS && state == ROW_PROMPT
+        }
+    }
+
+    /// [`Vt::format`], with wrapped rows joined or (`unwrap` false) one
+    /// line per screen row.
+    pub fn format_with(&self, emit: std::ffi::c_int, unwrap: bool) -> String {
         let mut extra = GhosttyFormatterTerminalExtra { size: std::mem::size_of::<GhosttyFormatterTerminalExtra>(), ..Default::default() };
         extra.screen.size = std::mem::size_of::<GhosttyFormatterScreenExtra>();
-        let options = GhosttyFormatterTerminalOptions { size: std::mem::size_of::<GhosttyFormatterTerminalOptions>(), emit, unwrap: true, trim: true, extra, selection: std::ptr::null() };
+        let options = GhosttyFormatterTerminalOptions { size: std::mem::size_of::<GhosttyFormatterTerminalOptions>(), emit, unwrap, trim: true, extra, selection: std::ptr::null() };
         let mut formatter: GhosttyFormatter = std::ptr::null_mut();
         // SAFETY: the formatter borrows this terminal only for this call.
         unsafe {

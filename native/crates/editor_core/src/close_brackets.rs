@@ -110,7 +110,9 @@ fn probably_in_string(state: &EditorState, pos: usize, quote: &str) -> bool {
     let mut node = state.tree().resolve_inner(pos as u32, -1);
     for _ in 0..5 {
         let (from, to) = (node.from() as usize, node.to() as usize);
-        let start = &text[from..to.min(from + quote.len()).max(from)];
+        // A node starting with a wider character doesn't start with the
+        // quote (and slicing into that character would panic).
+        let start = text.get(from..to.min(from + quote.len()).max(from)).unwrap_or("");
         let quote_pos = start.find(quote);
         if quote_pos == Some(0) {
             let mut first = node.first_child();

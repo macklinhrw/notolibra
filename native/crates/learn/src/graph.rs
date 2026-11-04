@@ -3,8 +3,13 @@
 //! then by where their prerequisites are, to keep edges short. Cycles are
 //! tolerated: an edge that would close one is still drawn, but doesn't
 //! push its atom further right.
+//!
+//! **The lesson's graph** ([`lesson_graph`]) has its atoms, tests and
+//! assignments (November 2, 2026): a test or an assignment sits right of
+//! the skills it tests, with an edge from each.
 
 use crate::atom::Atom;
+use crate::library::LessonData;
 use crate::props::same_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +97,38 @@ pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Lay
     Layout { nodes: (0..n).map(|i| Node { atom: i, column: depth[i], row: row[i] }).collect(), edges, columns, rows }
 }
 
+/// A node of the lesson's graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphItem {
+    Atom(usize),
+    Test(usize),
+    Assignment(usize),
+}
+
+/// The lesson's graph: its items (atoms, then tests, then assignments) and
+/// their layout, `Layout::nodes[i]` placing `items[i]`; an edge `(from,
+/// to)` means `to` requires (or tests) `from`.
+pub fn lesson_graph(data: &LessonData) -> (Vec<GraphItem>, Layout) {
+    // Keyed by path, so a test or assignment named like a skill stays apart.
+    let path_of = |name: &str| data.atom_named(name).map(|i| data.atoms[i].path.clone());
+    let mut items: Vec<GraphItem> = Vec::new();
+    let mut keyed: Vec<(String, Vec<String>)> = Vec::new();
+    for (i, a) in data.atoms.iter().enumerate() {
+        items.push(GraphItem::Atom(i));
+        keyed.push((a.path.clone(), a.requires.iter().filter_map(|r| path_of(r)).collect()));
+    }
+    for (i, t) in data.tests.iter().enumerate() {
+        items.push(GraphItem::Test(i));
+        keyed.push((t.path.clone(), t.tests.iter().filter_map(|s| path_of(s)).collect()));
+    }
+    for (i, a) in data.assignments.iter().enumerate() {
+        items.push(GraphItem::Assignment(i));
+        keyed.push((a.path.clone(), a.tests.iter().filter_map(|s| path_of(s)).collect()));
+    }
+    let sequence: Vec<String> = data.lesson.sequence.iter().filter_map(|s| path_of(s)).collect();
+    (items, layout_items(&keyed, &sequence))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +149,17 @@ mod tests {
         // The sequence puts Product rule above Chain rule.
         assert!(l.nodes[2].row < l.nodes[1].row);
         assert_eq!(l.edges.len(), 4);
+    }
+
+    #[test]
+    fn assignments_sit_right_of_the_skills_they_test() {
+        let mut data = LessonData { atoms: vec![atom("Limits", &[]), atom("Chain rule", &["Limits"])], ..Default::default() };
+        let note = crate::assignment::tests::NOTE.replace("[\"[[Backward closures]]\", \"[[Topological sort]]\", \"[[MLP classes]]\"]", "[\"[[Chain rule]]\", \"[[Limits]]\"]");
+        data.assignments.push(crate::assignment::Assignment::parse("Learning/L/Atoms/Assignments/Chain rule.md", &note).unwrap());
+        let (items, layout) = lesson_graph(&data);
+        assert_eq!(items, [GraphItem::Atom(0), GraphItem::Atom(1), GraphItem::Assignment(0)]);
+        assert_eq!(layout.nodes[2].column, 2);
+        assert!(layout.edges.contains(&(1, 2)) && layout.edges.contains(&(0, 2)) && layout.edges.contains(&(0, 1)));
     }
 
     #[test]

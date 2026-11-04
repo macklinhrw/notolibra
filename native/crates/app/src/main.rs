@@ -62,6 +62,9 @@ mod player_check;
 mod engine_ui_check;
 #[cfg(target_os = "macos")]
 mod hover_check;
+#[cfg(target_os = "macos")]
+mod ui_hover_check;
+mod floating_check;
 mod epub;
 mod explorer;
 mod feeds;
@@ -72,9 +75,11 @@ mod graph;
 mod icons;
 // Pictures on the GPU for the Artboard and Library (decoded levels, atlas residency).
 mod images;
+mod embeddings;
 mod index;
 #[cfg(target_os = "macos")]
 mod index_check;
+mod keymap;
 mod kind_notes;
 mod launcher;
 // The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
@@ -89,6 +94,7 @@ mod note_pane;
 mod note_suggest;
 mod organize;
 mod osr;
+mod web_view;
 mod pdf;
 mod piano;
 mod design_check;
@@ -104,6 +110,9 @@ mod text_files;
 mod tools;
 mod ubo_resources;
 mod vaults;
+mod vim_layer;
+mod vim_mode;
+mod vim_app;
 // `NOTOLIBRA_WINDOW_TEST`: resizing and zooming the window, main-thread stalls.
 #[cfg(target_os = "macos")]
 mod window_check;
@@ -136,6 +145,17 @@ fn main() -> anyhow::Result<()> {
         })
         .init();
     let capture_path = std::env::var_os("NOTOLIBRA_CAPTURE").map(PathBuf::from);
+    // A check without capture mode would start as an ordinary, visible copy
+    // of the app on the user's real vault, profile and workspace beside the
+    // copy in use (October 30, 2026: a hover check run without
+    // NOTOLIBRA_CAPTURE did). Every check needs it; refuse instead.
+    if capture_path.is_none() {
+        let tests: Vec<String> = std::env::vars_os().filter_map(|(key, _)| key.into_string().ok()).filter(|key| key.starts_with("NOTOLIBRA_") && key.ends_with("_TEST")).collect();
+        if !tests.is_empty() {
+            eprintln!("notolibra: {} set without NOTOLIBRA_CAPTURE=<dir/native.png>. Checks run hidden, on scratch data, only in capture mode; not starting.", tests.join(", "));
+            std::process::exit(2);
+        }
+    }
     // Every verification run is hidden: off screen, unfocused, no Dock icon.
     let background = std::env::var_os("NOTOLIBRA_BACKGROUND").is_some() || capture_path.is_some();
     let host_options = browser_engine::HostOptions { background };
@@ -362,17 +382,12 @@ fn main() -> anyhow::Result<()> {
         // Pages take the theme's colours, and follow its changes.
         dark_mode::sync_colors(cx);
         cx.observe_global::<appearance::Appearance>(|cx| dark_mode::sync_colors(cx)).detach();
-        note_pane::init(cx);
-        artboard::chrome::init(cx);
-        library::init(cx);
-        explorer::init(cx);
-        pdf::init(cx);
-        workspace::init(cx);
+        // The Code applet's language servers follow their setting.
+        cx.observe_global::<appearance::Appearance>(code::service::sync).detach();
         // New tabs' Applets launcher and note creation's shared state.
         launcher::init(cx);
         // Search, the ⌘K palette, Bookmarks, Recent, Activity, Outline, Calendar.
         tools::init(cx);
-        graph::init(cx);
         // History, bookmarks and imports: `<support>/browser-data.sqlite`.
         browsing::init(&support_dir, cx);
         // Tasks, Schedule, Pomodoro and Timer: their state and scheduler for the vault.
@@ -380,13 +395,13 @@ fn main() -> anyhow::Result<()> {
         feeds::store::init(cx);
         editor::init(cx);
         drawing::init(cx);
-        code::init(cx);
-        terminal::init(cx);
         chat::init(cx);
-        // The menus again, now that every key is bound: AppKit takes each
-        // item's shortcut from the keymap as the menus are installed (View →
-        // Zen Mode's ⌃⌘Z).
-        appearance::install_menus(cx);
+        // Every key, from the shortcut registry (`keymap`), once every
+        // module's actions exist; it installs the menus again, since AppKit
+        // takes each item's shortcut from the keymap as the menus are set
+        // (View → Zen Mode's ⌃⌘Z).
+        keymap::init(cx);
+        vim_mode::init(cx);
         if background {
             cx.set_activation_policy(ActivationPolicy::Accessory);
         }
@@ -402,9 +417,10 @@ fn main() -> anyhow::Result<()> {
         // `NOTOLIBRA_IMPORT_ZEN=1`: Zen's cookies and site data, once (browsing::import).
         browsing::import::import_at_launch(host_options.background || capture_path.is_some());
         vault_index::release();
-        // Code files save, and language servers stop, when the app quits.
+        // Code files save (unless the quit prompt's Don't Save dropped
+        // their edits), and language servers stop, when the app quits.
         cx.on_app_quit(|cx| {
-            let _ = code::service::flush_all(cx);
+            code::service::save_on_quit(cx);
             code::service::dispose(cx);
             // Visits waiting to be written.
             browsing::flush();
@@ -539,11 +555,34 @@ fn main() -> anyhow::Result<()> {
             })
             .detach();
         } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_AUDIO_TEST").is_some()
+        {
+            // The audio control system: see workspace::audio_check.
+            cx.spawn(async move |cx| {
+                workspace::audio_check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
             && std::env::var_os("NOTOLIBRA_PDF_TEST").is_some()
         {
             // The PDF pane: see pdf::check.
             cx.spawn(async move |cx| {
                 pdf::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if capture_path.is_some() && std::env::var_os("NOTOLIBRA_FLOATING_TEST").is_some() {
+            // Floating surfaces' material: see floating_check.
+            cx.spawn(async move |cx| {
+                floating_check::run(workspace, window.into(), cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if capture_path.is_some() && std::env::var_os("NOTOLIBRA_UI_HOVER_TEST").is_some() {
+            // Hovering the interface: see ui_hover_check.
+            cx.spawn(async move |cx| {
+                ui_hover_check::run(workspace, window.into(), cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -807,7 +846,13 @@ fn main() -> anyhow::Result<()> {
             })
             .detach();
         }
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        // Closing the app's window quits; a window never shown (an agent's view) closing doesn't.
+        cx.on_window_closed(|cx, window| {
+            if !crate::learn::explainer::agent::closed_hidden(window, cx) {
+                cx.quit();
+            }
+        })
+        .detach();
     });
     Ok(())
 }

@@ -143,6 +143,14 @@ impl ChatPane {
         true
     }
 
+    /// The last queued message back to the composer to edit (`Space e q`):
+    /// false with nothing queued.
+    pub(super) fn edit_last_queued(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(last) = self.queued(cx).into_iter().rev().find(|q| !q.compact) else { return false };
+        self.edit_queued(&last.id, cx);
+        true
+    }
+
     /// ⌥↑ at the composer's start takes the last queued message back to edit (T3's key).
     pub(super) fn queue_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let (key, m) = (event.keystroke.key.as_str(), &event.keystroke.modifiers);

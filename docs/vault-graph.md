@@ -6,7 +6,7 @@ Version 0.2.168 adds a graph applet to Applets → Explore and the pane tools me
 
 - Circles are notes. Larger circles have more connections in the displayed graph. Hover highlights direct connections; labels are collision-limited and become denser when zoomed in.
 - Click a circle to open its note. Command/Ctrl-click opens in the background. Shift-click focuses a neighborhood. Drag a circle to reposition it, or drag the background to pan.
-- Scroll or use +/− to zoom. Arrow keys pan a focused canvas; `0` and Fit frame the graph. Escape cancels a pointer gesture.
+- Scroll or use +/− to zoom. Arrow keys pan a focused canvas (and `h` `j` `k` `l` in Vim mode, November 3, 2026, where `f` labels the most connected nodes in view and typing a label opens its note); `0` and Fit frame the graph. Escape cancels a pointer gesture.
 - Filter notes by title/path. Tags adds tags without a Markdown note as square nodes; clicking these explores their neighborhood without creating a page. Tags backed by actual notes retain the app's normal page-reference semantics even when this option is off.
 - Unlinked notes includes disconnected nodes. Around a note, select one, two or three connections of depth, or Whole vault to return.
 - Show note list provides keyboard-accessible open/explore actions, ordered by visible degree then title, in pages of 40. In very narrow panes the list takes the available body width when open.

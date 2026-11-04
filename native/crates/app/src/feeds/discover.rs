@@ -12,7 +12,7 @@ use super::store::Feeds;
 use super::{FeedsEvent, compact, host, month_year, short_day, updated_label};
 use ::feeds::directory::{DIRECTORY, Entry, TOPICS};
 use ::feeds::service::{Candidate, Preview, SearchResult, Source};
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use regex::Regex;

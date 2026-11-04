@@ -8,7 +8,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::js;
-use crate::languages::{language, language_of};
+use crate::languages::{CODE_LANGUAGES, extension_of, language, language_of};
 
 /// The Code folder when the setting is empty (`defaultCodeFolder`).
 pub const DEFAULT_CODE_FOLDER: &str = "Code";
@@ -85,20 +85,31 @@ fn trim_slashes(text: &str) -> &str {
     text.trim_matches('/')
 }
 
-/// A new code file in the Code folder (Settings, Code). `name` may include
-/// subfolders ("Interview Prep/two_sum"); the language's extension is added
-/// unless the name already has one of its extensions. The file starts with
-/// the language's template, and never replaces an existing file.
-/// `code_folder` is the `codeFolder` setting: empty means
+/// The file name a new file gets: `name` as typed when its last part has
+/// an extension (any extension, known or not), else with `language`'s
+/// first extension added. With no language, the name stays as typed
+/// ("Makefile").
+pub fn new_file_name(name: &str, language_id: Option<&str>) -> String {
+    let clean = trim_slashes(js::trim(name));
+    match language_id {
+        Some(id) if extension_of(clean).is_empty() && !clean.is_empty() => format!("{clean}.{}", language(id).extensions[0]),
+        _ => clean.to_string(),
+    }
+}
+
+/// A new file in the Code folder (Settings, Code). `name` may include
+/// subfolders ("Interview Prep/two_sum") and any extension
+/// ([`new_file_name`]: a name without one gets `language_id`'s). The file
+/// starts with its language's template, if it has one, and never replaces
+/// an existing file. `code_folder` is the `codeFolder` setting: empty means
 /// [`DEFAULT_CODE_FOLDER`], and `"/"` the vault root.
 pub fn create_code_file(
     root: &Path,
     name: &str,
-    language_id: &str,
+    language_id: Option<&str>,
     code_folder: &str,
 ) -> Result<CreatedCodeFile, CodeFileError> {
-    let language = language(language_id);
-    if !language.creatable {
+    if language_id.is_some_and(|id| !CODE_LANGUAGES.iter().any(|l| l.id == id)) {
         return Err(CodeFileError::new("Choose a language for the new file.", "LANGUAGE"));
     }
     let clean = trim_slashes(js::trim(name));
@@ -108,18 +119,17 @@ pub fn create_code_file(
     {
         return Err(CodeFileError::new("Use a file name without \\ : * ? \" < > or |.", "NAME"));
     }
-    let named = if language_of(clean).is_some_and(|found| found.id == language.id) {
-        clean.to_string()
-    } else {
-        format!("{clean}.{}", language.extensions[0])
-    };
+    if clean.ends_with('.') {
+        return Err(CodeFileError::new("End the file name with a letter or digit, not a dot.", "NAME"));
+    }
+    let named = new_file_name(clean, language_id);
+    let template = language_of(&named).and_then(|language| language.template).unwrap_or("$0\n");
     let folder = trim_slashes(if code_folder.is_empty() { DEFAULT_CODE_FOLDER } else { code_folder });
     let relative = if folder.is_empty() { named } else { format!("{folder}/{named}") };
     let absolute = safe_path(root, &relative, true)?;
     if let Some(parent) = absolute.parent() {
         std::fs::create_dir_all(parent).map_err(CodeFileError::io)?;
     }
-    let template = language.template.unwrap_or("$0\n");
     let marker = template.find("$0").unwrap_or(0);
     let content = template.replacen("$0", "", 1);
     let mut file = OpenOptions::new().write(true).create_new(true).open(&absolute).map_err(|error| {

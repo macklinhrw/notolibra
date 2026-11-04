@@ -40,7 +40,24 @@ fn search_vault(call: Call, cx: &mut App) -> Task<ToolResult> {
                 out.push(format!("- [[{}]]{at}: {}", hit.path.strip_suffix(".md").unwrap_or(&hit.path), hit.text.split_whitespace().collect::<Vec<_>>().join(" ")));
             }
         }
-        if results.page_count + results.block_count == 0 {
+        // Search by meaning (Settings → Search), when it runs and the query
+        // isn't a literal one.
+        let literal = filters.case_sensitive || filters.whole_word || filters.exact_phrase;
+        let mut meaning = 0;
+        if let (false, Some(embeddings)) = (literal, crate::embeddings::get(&vault)) {
+            let hits = embeddings.search(&query, &folder, limit.min(20)).unwrap_or_default();
+            meaning = hits.len();
+            if !hits.is_empty() {
+                out.push(format!("Notes close in meaning ({}):", hits.len()));
+            }
+            for hit in hits {
+                let text = std::fs::read_to_string(vault.join(&hit.path)).unwrap_or_default();
+                let passage = text.get(hit.start..hit.end).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+                let passage: String = passage.chars().take(240).collect();
+                out.push(format!("- [[{}]] line {}: {passage}", hit.path.strip_suffix(".md").unwrap_or(&hit.path), line_of(&text, hit.start)));
+            }
+        }
+        if results.page_count + results.block_count + meaning == 0 {
             return Ok(format!("Nothing in {} matches “{query}”.", if folder.is_empty() { "the vault".into() } else { folder }));
         }
         Ok(out.join("\n"))
@@ -52,11 +69,11 @@ pub fn tools() -> Vec<Tool> {
         name: "search_vault",
         category: Category::Search,
         effect: Effect::Reads,
-        description: "Search the vault as the app's Search applet does: notes whose title or alias matches, and passages (paragraphs, list items, headings) containing the words, best first, with each passage's line. Unsaved edits are searched in place of their files. Filters: `folder`, `kind` (all, pages, blocks), `case_sensitive`, `whole_word`, `exact_phrase`.",
+        description: "Search the vault as the app's Search applet does: notes whose title or alias matches, and passages (paragraphs, list items, headings) containing the words, best first, with each passage's line. When search by meaning is on (Settings → Search), also the notes closest in meaning, with their nearest passage, which finds notes in other words or another language: a question works as a query. Unsaved edits are searched in place of their files. Filters: `folder`, `kind` (all, pages, blocks), `case_sensitive`, `whole_word`, `exact_phrase`.",
         schema: || {
             (
                 json!({
-                    "query": string("Words to find (every word must appear)."),
+                    "query": string("Words to find (every word must appear for the literal results), or a question (for results by meaning)."),
                     "folder": string("Only notes in this vault-relative folder."),
                     "kind": { "type": "string", "enum": ["all", "pages", "blocks"], "description": "Titles (pages), passages (blocks) or both." },
                     "case_sensitive": boolean("Match case."),

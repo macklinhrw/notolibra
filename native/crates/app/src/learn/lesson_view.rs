@@ -7,10 +7,11 @@
 //!   progress; Review (its memories due); the lesson's note; Fit; and
 //!   Progress. Atoms and quizzes aren't made here: the lesson's agent
 //!   writes them (docs/learn.md, milestone 2).
-//! - **Progress** opens a panel above the bar with four tabs: Progress (how
-//!   far the lesson is, its goal and the graph's key), Next (today's next
-//!   steps), Upcoming (what comes back, soonest first) and Overdue (what is
-//!   past due, and tests left part-way). A row selects its node.
+//! - **Unit N** (the bar's last button) opens the unit popup above the bar:
+//!   the unit being worked on, each of its skills and its assignment with
+//!   where it stands, the one next step and the course page
+//!   (`course_page.rs`), which holds what the popup's tabs used to (today's
+//!   work, what's coming back, the tutor's changes).
 //! - **A selected node** shows a card beside it, where it was clicked: its
 //!   title, one line of state, its description or question, and its
 //!   actions (Read explainer, Take quiz, Recall now, I already know this,
@@ -29,16 +30,16 @@ use super::render::{count, percent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::atom::Kind;
-use learn::library::{Item, LessonData};
+use learn::library::{Entry, Item};
 use learn::pipeline::Stage;
 use learn::schedule::short_interval;
 use learn::test_atom;
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
 
-/// The Progress panel's tabs.
-pub const TABS: [&str; 4] = ["Progress", "Next", "Upcoming", "Overdue"];
-const PANEL_WIDTH: f32 = 420.;
+/// The unit popup's rows scroll past this height.
+const UNIT_ROWS_HEIGHT: f32 = 320.;
+const PANEL_WIDTH: f32 = 480.;
 /// The tutor popup's size: room for a conversation.
 const TUTOR_WIDTH: f32 = 560.;
 const TUTOR_HEIGHT: f32 = 600.;
@@ -55,25 +56,6 @@ const CARD_GUESS: f32 = 320.;
 enum Edge {
     Top(f32),
     Bottom(f32),
-}
-/// The Progress panel's content height, the same for every tab (a longer
-/// tab scrolls).
-const PANEL_CONTENT_HEIGHT: f32 = 260.;
-
-/// A row in a tab: a node and what to say about it.
-struct Row {
-    path: String,
-    title: String,
-    kind: NodeKind,
-    detail: String,
-}
-
-fn node_kind(data: &LessonData, path: &str) -> NodeKind {
-    match data.atoms.iter().find(|a| a.path == path) {
-        Some(a) if a.kind == Kind::Skill => NodeKind::Skill,
-        Some(_) => NodeKind::Memory,
-        None => NodeKind::Test,
-    }
 }
 
 impl LearnPane {
@@ -186,18 +168,31 @@ impl LearnPane {
                 kind: if atom.kind == Kind::Skill { NodeKind::Skill } else { NodeKind::Memory },
                 mastery: data.mastery(&self.scheduler, i, now),
                 mastered: data.is_mastered(&self.scheduler, i, now),
-                locked: atom.memory.is_new() && !data.is_unlocked(&self.scheduler, i, now),
             })
             .collect();
-        nodes.extend(data.tests.iter().enumerate().map(|(ti, test)| GraphNode {
+        nodes.extend(data.tests.iter().map(|test| GraphNode {
             path: test.path.clone(),
             title: test.title.clone(),
             kind: NodeKind::Test,
             mastery: test.score.unwrap_or(0.),
             mastered: test.score.is_some_and(|s| s >= 0.75),
-            locked: test.is_open() && !data.is_test_ready(&self.scheduler, ti, now),
+        }));
+        let tests = data.tests.len();
+        nodes.extend(data.assignments.iter().map(|a| GraphNode {
+            path: a.path.clone(),
+            title: a.heading.clone(),
+            kind: NodeKind::Assignment,
+            mastery: a.score().unwrap_or(0.),
+            mastered: a.passed(data.lesson.mastery_threshold),
         }));
         let mut edges: Vec<(usize, usize)> = Vec::new();
+        for (ai, a) in data.assignments.iter().enumerate() {
+            for name in &a.tests {
+                if let Some(j) = data.atom_named(name) {
+                    edges.push((j, atoms + tests + ai));
+                }
+            }
+        }
         for (i, atom) in data.atoms.iter().enumerate() {
             for name in &atom.requires {
                 if let Some(j) = data.atom_named(name).filter(|&j| j != i) {
@@ -222,6 +217,10 @@ impl LearnPane {
     fn render_bar(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
+        let unit_label = {
+            let units = data.units(&self.scheduler, now);
+            data.current_unit(&units, &self.scheduler, now).map_or("Progress".to_owned(), |u| format!("Unit {}", u + 1))
+        };
         let progress = data.progress(&self.scheduler, now);
         let fraction = if progress.total == 0 { 0. } else { progress.mastered as f32 / progress.total as f32 };
         let due = self.library.queue(&self.scheduler, now, Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
@@ -275,7 +274,7 @@ impl LearnPane {
             )
             .child(
                 ui::Button::new("learn-progress")
-                    .label("Progress")
+                    .label(unit_label)
                     .leading(ui::Icon::new("chart-no-axes-column"))
                     .ghost()
                     .selected(self.progress_open)
@@ -366,7 +365,7 @@ impl LearnPane {
                 .child(
                     ui::EmptyState::new("No tutor yet")
                         .icon("messages-square")
-                        .description("This lesson was made before lessons had tutors. Start one to plan the rest with you and its agents.")
+                        .description("This lesson has no tutor yet. Start one to take you through it: it grades your work, helps when you're stuck and adjusts the course with its agents.")
                         .action(ui::Button::new("learn-start-tutor").label("Start the tutor").primary().on_click(cx.listener(move |this, _, _, cx| this.start_lesson_tutor(li, cx)))),
                 )
                 .into_any_element(),
@@ -388,137 +387,113 @@ impl LearnPane {
         )
     }
 
-    /// The rows of the Next, Upcoming and Overdue tabs.
-    fn tab_rows(&self, li: usize, tab: usize) -> Vec<Row> {
-        let now = chrono::Utc::now();
-        let data = &self.library.lessons[li];
-        match tab {
-            1 => self
-                .library
-                .queue(&self.scheduler, now, Some(li))
-                .into_iter()
-                .map(|q| match q.item {
-                    Item::Test(t) => {
-                        let test = &data.tests[t];
-                        let detail = if test.status == test_atom::Status::Started { "Continue the test" } else { "Take the test" };
-                        Row { path: test.path.clone(), title: test.title.clone(), kind: NodeKind::Test, detail: detail.into() }
-                    }
-                    Item::Skill(a) => {
-                        let detail = if q.new { "Read the explainer, then a quiz" } else { "Needs a new quiz" };
-                        Row { path: data.atoms[a].path.clone(), title: data.atoms[a].title.clone(), kind: NodeKind::Skill, detail: detail.into() }
-                    }
-                    Item::Memory(a) => Row { path: data.atoms[a].path.clone(), title: data.atoms[a].title.clone(), kind: NodeKind::Memory, detail: if q.new { "Learn it".into() } else { "Recall it".into() } },
-                })
-                .collect(),
-            2 => {
-                let mut coming: Vec<_> = data.atoms.iter().filter(|a| !a.memory.is_new() && a.memory.due.is_some_and(|d| d > now)).collect();
-                coming.sort_by_key(|a| a.memory.due);
-                coming
-                    .into_iter()
-                    .map(|a| {
-                        let wait = short_interval(a.memory.due.unwrap_or(now) - now);
-                        let detail = if a.kind == Kind::Skill { format!("Quiz in {wait}") } else { format!("Review in {wait}") };
-                        Row { path: a.path.clone(), title: a.title.clone(), kind: node_kind(data, &a.path), detail }
-                    })
-                    .collect()
-            }
-            3 => {
-                let mut late: Vec<_> = data.atoms.iter().filter(|a| a.memory.is_due(now)).collect();
-                late.sort_by_key(|a| a.memory.due);
-                let mut rows: Vec<Row> = late
-                    .into_iter()
-                    .map(|a| {
-                        let over = now - a.memory.due.unwrap_or(now);
-                        let detail = if over < chrono::Duration::minutes(1) { "Due now".to_owned() } else { format!("{} overdue", short_interval(over)) };
-                        Row { path: a.path.clone(), title: a.title.clone(), kind: node_kind(data, &a.path), detail }
-                    })
-                    .collect();
-                rows.extend(data.tests.iter().filter(|t| t.status == test_atom::Status::Started).map(|t| {
-                    let answered = t.questions.iter().filter(|q| q.is_answered()).count();
-                    Row { path: t.path.clone(), title: t.title.clone(), kind: NodeKind::Test, detail: format!("Left at {answered} of {}", t.questions.len()) }
-                }));
-                rows
-            }
-            _ => Vec::new(),
-        }
-    }
-
+    /// The bar's unit popup: the unit being worked on (its name, where it
+    /// is in the course, how far), each skill and assignment in it with
+    /// where it stands, its one next step and the course page (November 2,
+    /// 2026: it had six tabs; Next, Upcoming and Overdue are now the course
+    /// page's Today, and Decisions its Changes). A row opens its skill or
+    /// assignment.
     fn render_progress(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
-        let tab = self.progress_tab.min(TABS.len() - 1);
-        let counts: Vec<usize> = (0..TABS.len()).map(|t| self.tab_rows(li, t).len()).collect();
-        let tabs = ui::FilterTabs::new("learn-progress-tabs")
-            .tabs(TABS.iter().enumerate().map(|(i, name)| {
-                let tab = ui::FilterTab::new(*name);
-                if i == 0 || counts[i] == 0 { tab } else { tab.count(counts[i].to_string()) }
+        let units = data.units(&self.scheduler, now);
+        let current = data.current_unit(&units, &self.scheduler, now);
+        let lesson_path = data.lesson.path.clone();
+        let course = ui::Button::new("learn-unit-course").label("Course page").trailing_icon("arrow-right").ghost().small().on_click(cx.listener(move |this, _, _, cx| {
+            this.progress_open = false;
+            this.show_course(&lesson_path, cx);
+        }));
+        let step = data.next_step(&self.scheduler, now);
+        let next = step.clone().map(|step| {
+            let label = data.step_label(&step);
+            ui::Button::new("learn-unit-next").label(label.clone()).tooltip(label).leading(ui::Icon::new("play")).primary().small().max_w(px(320.)).on_click(cx.listener(move |this, _, window, cx| {
+                this.progress_open = false;
+                this.take_step(li, step.clone(), window, cx);
             }))
-            .selected(tab)
-            .fill()
-            .on_change(cx.listener(|this, index: &usize, _, cx| {
-                this.progress_tab = *index;
-                cx.notify();
-            }));
-        let content: AnyElement = if tab == 0 {
-            let progress = data.progress(&self.scheduler, now);
-            let fraction = if progress.total == 0 { 0. } else { progress.mastered as f32 / progress.total as f32 };
-            let locked = (0..data.atoms.len()).filter(|&i| data.atoms[i].memory.is_new() && !data.is_unlocked(&self.scheduler, i, now)).count();
-            let fresh = data.atoms.iter().filter(|a| a.memory.is_new()).count() - locked;
-            let taken = data.tests.iter().filter(|t| !t.is_open()).count();
-            let stat = |value: usize, label: &str| div().flex().flex_col().child(div().text_style(ui::Type::Title).tabular_nums().child(value.to_string())).child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(label.to_owned()));
-            let dot = |color: Hsla, label: &'static str| div().flex().items_center().gap_1p5().child(div().size(px(8.)).rounded_full().bg(color)).child(label);
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_4()
-                        .child(ui::ProgressRing::new(fraction, 56.).stroke(6.).color(c.success))
-                        .child(div().flex().flex_col().child(div().text_style(ui::Type::Heading).child(format!("{} of {}", progress.mastered, progress.total))).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("atoms mastered"))),
-                )
-                .child(div().flex().gap_6().child(stat(progress.learning, "learning")).child(stat(fresh, "ready to start")).child(stat(locked, "locked")).child(stat(taken, if taken == 1 { "test taken" } else { "tests taken" })))
-                .when(!data.lesson.goal.is_empty(), |d| d.child(div().text_color(c.muted_foreground).child(self.markdown(format!("{}#goal", data.lesson.path), &data.lesson.goal, PANEL_WIDTH - 32., cx))))
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .text_style(ui::Type::Caption)
-                        .text_color(c.muted_foreground)
-                        .child(dot(NodeKind::Skill.color(&c), "Skill"))
-                        .child(dot(NodeKind::Memory.color(&c), "Memory"))
-                        .child(dot(NodeKind::Test.color(&c), "Test"))
-                        .child(dot(c.success, "Mastered")),
-                )
-                .into_any_element()
-        } else {
-            let rows = self.tab_rows(li, tab);
-            if rows.is_empty() {
-                let empty = match tab {
-                    1 => "Nothing to do today.",
-                    2 => "Nothing is scheduled yet.",
-                    _ => "Nothing is overdue.",
-                };
-                div().py_4().text_style(ui::Type::Small).text_color(c.muted_foreground).child(empty).into_any_element()
-            } else {
-                let mut list = div().flex().flex_col().gap_px();
-                for (index, row) in rows.into_iter().enumerate() {
-                    let path = row.path.clone();
-                    list = list.child(
-                        ui::ListItem::new(("learn-progress-row", index), row.title)
-                            .prefix(div().size(px(8.)).rounded_full().bg(row.kind.color(&c)))
-                            .detail(row.detail)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.progress_open = false;
-                                this.select_atom(Some(path.clone()), cx);
-                            })),
-                    );
-                }
-                list.into_any_element()
+        });
+        let mut body = div().flex().flex_col().gap_2();
+        match current {
+            None => {
+                let text = if units.is_empty() { "No units yet: a unit is the skills an assignment needs, then that assignment." } else { "Every unit is done." };
+                body = body.child(div().px_1().py_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(text));
             }
-        };
+            Some(u) => {
+                let unit = &units[u];
+                let left = if unit.minutes_left > 0 { format!(" · ≈ {} left", learn::lesson::minutes_label(unit.minutes_left)) } else { String::new() };
+                let header = div()
+                    .px_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_style(ui::Type::Title).line_clamp(2).child(unit.name(data, u)))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("Unit {} of {} · {} of {} skills{left}", u + 1, units.len(), unit.done, unit.skills)));
+                // One segment a skill, in the step colours.
+                let mut segments = div().px_1().flex().gap(px(3.));
+                let mut rows = div().id("learn-unit-rows").flex().flex_col().gap_px().max_h(px(UNIT_ROWS_HEIGHT)).overflow_y_scrollbar();
+                for (k, entry) in unit.entries.iter().enumerate() {
+                    match *entry {
+                        Entry::Atom(ai) if data.atoms[ai].kind == Kind::Skill => {
+                            let (step, _, badge) = self.skill_standing(li, ai, c);
+                            let color = match step {
+                                ui::Step::Done | ui::Step::Credited => c.success,
+                                ui::Step::Now => c.accent,
+                                ui::Step::Partly => c.warning,
+                                ui::Step::ToDo => c.floating_edge(),
+                            };
+                            segments = segments.child(div().flex_1().h(px(4.)).rounded_full().bg(color));
+                            let path = data.atoms[ai].path.clone();
+                            let now_row = step == ui::Step::Now;
+                            rows = rows.child(
+                                div()
+                                    .id(("learn-unit-row", k))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .px_1()
+                                    .py_1()
+                                    .rounded(ui::radius::MD)
+                                    .cursor_pointer()
+                                    .when(now_row, |d| d.bg(c.floating_selected()))
+                                    .hover(move |s| s.bg(c.floating_hover()))
+                                    .child(ui::StepMark::new(step))
+                                    .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).text_color(if matches!(step, ui::Step::Done | ui::Step::Credited) { c.muted_foreground } else { c.foreground }).child(data.atoms[ai].title.clone()))
+                                    .child(div().flex_none().child(badge))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.progress_open = false;
+                                        this.open_skill(&path, window, cx);
+                                    })),
+                            );
+                        }
+                        Entry::Atom(_) => {}
+                        Entry::Assignment(a) => {
+                            let (step, badge) = self.assignment_standing(li, a);
+                            let path = data.assignments[a].path.clone();
+                            rows = rows.child(
+                                div()
+                                    .id(("learn-unit-row", k))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .px_1()
+                                    .py_1()
+                                    .rounded(ui::radius::MD)
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(c.floating_hover()))
+                                    .child(ui::StepMark::new(step))
+                                    .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::BodyStrong).child(data.assignments[a].heading.clone()))
+                                    .child(div().flex_none().child(badge))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.progress_open = false;
+                                        this.open_assignment(&path, window, cx);
+                                    })),
+                            );
+                        }
+                    }
+                }
+                body = body.child(header).child(segments.mt_1()).child(rows);
+            }
+        }
+        let foot = div().mt_1().pt_2p5().border_t_1().border_color(c.floating_edge()).flex().items_center().justify_between().gap_2().children(next).child(course);
         ui::themed(
             c.floating_scope(),
             ui::floating_surface(&c)
@@ -527,13 +502,12 @@ impl LearnPane {
                 .w(px(PANEL_WIDTH))
                 .max_w_full()
                 .rounded(ui::radius::XL)
-                .p_4()
+                .p_3()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .child(tabs)
-                // One height for every tab, so the panel doesn't jump as tabs change; a longer one scrolls.
-                .child(div().id("learn-progress-content").flex_none().h(px(PANEL_CONTENT_HEIGHT)).overflow_y_scrollbar().child(content)),
+                .gap_2()
+                .child(body)
+                .child(foot),
         )
     }
 
@@ -549,12 +523,10 @@ impl LearnPane {
         };
         let (kind, title, eyebrow, meta, label, text, actions): (NodeKind, String, String, String, &str, String, Div) = if let Some(ti) = data.tests.iter().position(|t| t.path == path) {
             let test = &data.tests[ti];
-            let ready = data.is_test_ready(&self.scheduler, ti, now);
             let state = match (test.status, test.score) {
                 (test_atom::Status::Taken, Some(score)) => format!("taken, {}", percent(score)),
                 (test_atom::Status::Started, _) => "started".to_owned(),
-                _ if ready => "ready".to_owned(),
-                _ => "opens once its skills are unlocked".to_owned(),
+                _ => "ready".to_owned(),
             };
             let meta = format!("{} · {state}", count(test.questions.len(), "question", "questions"));
             let take = test.path.clone();
@@ -564,21 +536,45 @@ impl LearnPane {
                     .label(if test.status == test_atom::Status::Started { "Continue" } else { "Take test" })
                     .leading(ui::Icon::new("play"))
                     .primary()
-                    .disabled(!ready)
                     .on_click(cx.listener(move |this, _, window, cx| this.start_test(&take, window, cx)))
             } else {
                 // A taken test opens on its results, its answers and explanations to review.
                 ui::Button::new("learn-take-test").label("Review answers").outline().on_click(cx.listener(move |this, _, window, cx| this.start_test(&take, window, cx)))
             });
-            (NodeKind::Test, test.title.clone(), test.kind.label().to_owned(), meta, "What it tests", test.tests.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n"), actions)
+            let eyebrow = if test.recheck { "Re-check".to_owned() } else { test.kind.label().to_owned() };
+            let tests = test.tests.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n");
+            let text = if test.recheck && !test.targets.is_empty() { format!("{tests}\n\n**Aims at:** {}", test.targets.join("; ")) } else { tests };
+            (NodeKind::Test, test.title.clone(), eyebrow, meta, "What it tests", text, actions)
+        } else if let Some(a) = data.assignments.iter().find(|a| a.path == path) {
+            let threshold = data.lesson.mastery_threshold;
+            let mut meta = vec![a.status.label().to_owned(), count(a.parts.len(), "part", "parts")];
+            if let Some(score) = a.score() {
+                meta.push(format!("score {}{}", percent(score), if a.passed(threshold) { ", passed" } else { "" }));
+            }
+            if let Some(redo) = &a.redo {
+                meta.push(format!("redo {}", redo.due.format("%b %-d")));
+            }
+            let open = a.path.clone();
+            let label = match a.status {
+                learn::assignment::Status::Assigned => "Start assignment",
+                _ if a.in_progress() => "Continue",
+                learn::assignment::Status::Submitted | learn::assignment::Status::Grading => "Open (waiting for grades)",
+                _ => "Open",
+            };
+            let actions = div().child(ui::Button::new("learn-open-assignment").label(label).leading(ui::Icon::new("hammer")).primary().on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&open, window, cx))));
+            let eyebrow = if a.capstone { "Assignment · capstone".to_owned() } else { "Assignment".to_owned() };
+            let mut text = a.goal.clone();
+            if !a.tests.is_empty() {
+                text.push_str(&format!("\n\n**Tests:** {}", a.tests.join(", ")));
+            }
+            (NodeKind::Assignment, a.heading.clone(), eyebrow, meta.join(" · "), "Goal", text, actions)
         } else {
             let ai = data.atoms.iter().position(|a| a.path == path)?;
             let atom = &data.atoms[ai];
             let skill = atom.kind == Kind::Skill;
             let mastery = data.mastery(&self.scheduler, ai, now);
-            let locked = atom.memory.is_new() && !data.is_unlocked(&self.scheduler, ai, now);
             let when = match atom.memory.due {
-                _ if atom.memory.is_new() => if locked { "locked".to_owned() } else { "new".to_owned() },
+                _ if atom.memory.is_new() => "new".to_owned(),
                 Some(due) if due > now => format!("{} in {}", if skill { "quiz" } else { "review" }, short_interval(due - now)),
                 _ => if skill { "needs a new quiz".to_owned() } else { "due now".to_owned() },
             };
@@ -587,41 +583,50 @@ impl LearnPane {
                 None => atom.kind.label().to_owned(),
             };
             let mut parts = Vec::new();
-            if !atom.memory.is_new() {
-                parts.push(format!("{} {}", percent(mastery), if skill { "mastery" } else { "recall" }));
-            }
-            // Too few questions answered to call it mastered yet.
-            let needed = data.evidence_needed(ai);
-            if skill && needed > 0 && (atom.evidence > 0 || !atom.memory.is_new()) {
-                parts.push(format!("{needed} more question{} to be sure", if needed == 1 { "" } else { "s" }));
+            if skill {
+                // Its standing (needs more evidence, placed, passed, mastered…); the meter shows the range.
+                parts.push(super::skill_view::standing(data, &self.scheduler, ai, now).label.to_lowercase());
+                if data.measure(ai).has_evidence() {
+                    parts.push(format!("{} shown", percent(mastery)));
+                }
+            } else if !atom.memory.is_new() {
+                parts.push(format!("{} recall", percent(mastery)));
             }
             parts.push(when);
-            if locked {
+            if atom.memory.is_new() {
                 let missing: Vec<String> = atom.requires.iter().filter(|r| data.atom_named(r).is_some_and(|i| !data.is_passed(&self.scheduler, i, now))).cloned().collect();
                 if !missing.is_empty() {
-                    parts.push(format!("after {}", missing.join(", ")));
+                    parts.push(format!("builds on {}", missing.join(", ")));
                 }
             }
             let known = atom.path.clone();
             let mut actions = div();
             if skill {
-                let explain = atom.path.clone();
-                let explainer = data.explainer_of(ai);
-                actions = actions.child(
-                    ui::Button::new("learn-explainer")
-                        .label("Read explainer")
-                        .leading(ui::Icon::new("book-open"))
-                        .primary()
-                        .disabled(explainer.is_none())
-                        .tooltip(if explainer.is_some() { "Opens in the app's browser" } else { "No explainer yet" })
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_explainer(&explain, cx))),
-                );
-                let ready = data.open_test_of(ai).filter(|&t| data.is_test_ready(&self.scheduler, t, now)).map(|t| (data.tests[t].path.clone(), data.tests[t].status == test_atom::Status::Started));
-                actions = match ready {
-                    Some((test, started)) => actions.child(ui::Button::new("learn-take-test").label(if started { "Continue quiz" } else { "Take quiz" }).outline().on_click(cx.listener(move |this, _, window, cx| this.start_test(&test, window, cx)))),
-                    // Quizzes are written by the lesson's agent, not here.
-                    None => actions,
-                };
+                let study_next = data.next_content(ai).is_some();
+                if !atom.content.is_empty() || data.explainer_of(ai).is_some() {
+                    let study = atom.path.clone();
+                    let has_content = !atom.content.is_empty();
+                    let button = ui::Button::new("learn-explainer").label(if has_content { "Study" } else { "Read explainer" }).leading(ui::Icon::new("book-open")).tooltip(if has_content { "Its readings, videos and explainers" } else { "Its explainer" }).on_click(cx.listener(move |this, _, window, cx| if has_content { this.open_study(&study, window, cx) } else { this.open_explainer(&study, cx) }));
+                    actions = actions.child(if study_next { button.primary() } else { button.outline() });
+                }
+                let ready = data.open_test_of(ai).map(|t| (data.tests[t].path.clone(), data.tests[t].status == test_atom::Status::Started, data.tests[t].recheck));
+                if let Some((test, started, recheck)) = ready {
+                    let button = ui::Button::new("learn-take-test").label(if started { "Continue check" } else if recheck { "Take re-check" } else { "Take check" }).on_click(cx.listener(move |this, _, window, cx| this.start_test(&test, window, cx)));
+                    actions = actions.child(if study_next { button.outline() } else { button.primary() });
+                }
+                if let Some(a) = data.assignments_of(ai).into_iter().find(|&a| data.assignment_ready(&self.scheduler, a, now) || data.assignments[a].in_progress()) {
+                    let open = data.assignments[a].path.clone();
+                    let label = if data.assignments[a].in_progress() { "Continue assignment" } else { "Start assignment" };
+                    actions = actions.child(ui::Button::new("learn-card-assignment").label(label).leading(ui::Icon::new("hammer")).outline().tooltip(data.assignments[a].heading.clone()).on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&open, window, cx))));
+                }
+                let details = atom.path.clone();
+                actions = actions.child(ui::Button::new("learn-card-details").label("Evidence").leading(ui::Icon::new("chart-no-axes-column")).ghost().tooltip("Its estimate, range and evidence").on_click(cx.listener(move |this, _, window, cx| this.open_skill(&details, window, cx))));
+                let ask = atom.path.clone();
+                actions = actions.child(ui::Button::new("learn-ask-tutor").icon("message-circle-question-mark").ghost().tooltip("Ask the tutor about it").on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&ask, "its card in the lesson's graph", false, cx))));
+                if data.is_skipped(ai) {
+                    let ask = atom.path.clone();
+                    actions = actions.child(ui::Button::new("learn-card-placement").label("Short placement").leading(ui::Icon::new("compass")).ghost().tooltip("Ask the tutor for a short placement on it and what it builds on").on_click(cx.listener(move |this, _, _, cx| this.ask_placement(&ask, cx))));
+                }
             } else {
                 let recall = atom.path.clone();
                 actions = actions.child(ui::Button::new("learn-practise").label("Recall now").leading(ui::Icon::new("play")).primary().on_click(cx.listener(move |this, _, window, cx| this.practise(&recall, window, cx))));
@@ -636,12 +641,16 @@ impl LearnPane {
                         .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&ask, "its card in the lesson's graph", false, cx))),
                 );
             }
-            if atom.memory.is_new() {
-                actions = actions.child(ui::Button::new("learn-known").label("I know this").ghost().tooltip("Counts it as learned (an Easy first review), so the lesson can start further along").on_click(cx.listener(move |this, _, _, cx| this.mark_known(&known, cx))));
+            // Any atom not yet mastered, new or started, can be skipped (Macklin, October 31, 2026).
+            if !data.is_mastered(&self.scheduler, ai, now) && !data.is_skipped(ai) {
+                let tip = if skill { "Skip it: the suggestions move past it, and a short placement can measure it" } else { "Counts it as known (an Easy review), so the lesson moves past it" };
+                actions = actions.child(ui::Button::new("learn-known").label("I know this").ghost().tooltip(tip).on_click(cx.listener(move |this, _, _, cx| if skill { this.skip_skill(&known, cx) } else { this.mark_known(&known, cx) })));
             }
             let text = if skill { atom.description.clone() } else { atom.question.clone() };
             (if skill { NodeKind::Skill } else { NodeKind::Memory }, atom.title.clone(), eyebrow, parts.join(" · "), if skill { "What mastering it looks like" } else { "Question" }, text, actions)
         };
+        // A skill's estimate with its range, against the pass and mastery bars.
+        let meter = data.atoms.iter().position(|a| a.path == path && a.kind == Kind::Skill).filter(|&ai| data.measure(ai).has_evidence()).map(|ai| div().pt_1().child(super::skill_view::meter(data, ai, true)));
         // The text scrolls past its height, with a fade at its foot while there is more below.
         let scroll = self.card_scroll.clone();
         let more = {
@@ -704,11 +713,98 @@ impl LearnPane {
                         )
                         // The whole title, wrapped; an unreasonably long one stops at three lines.
                         .child(div().text_style(ui::Type::Large).font_weight(FontWeight::SEMIBOLD).line_height(rems(1.35)).line_clamp(3).text_ellipsis().child(title))
-                        .when(!meta.is_empty(), |d| d.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))),
+                        .when(!meta.is_empty(), |d| d.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta)))
+                        .children(meter),
                 )
                 .children(body)
                 .child(actions.pt_1().flex().flex_wrap().items_center().gap_2().child(div().flex_1()).child(open)),
         ))
+    }
+}
+
+impl LearnPane {
+    /// The Progress panel's Decisions tab: each decision of the lesson's
+    /// tutor, newest first, its moves, and Undo where it can be undone.
+    pub(super) fn render_decisions(&self, li: usize, decisions: &[learn::decision::Decision], c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        if decisions.is_empty() {
+            return div().py_4().text_style(ui::Type::Small).text_color(c.muted_foreground).child("No decisions yet. After a check, an assignment or a placement, the tutor records here what it changed and why; each can be undone.").into_any_element();
+        }
+        let _ = li;
+        let mut list = div().flex().flex_col().gap_2();
+        for (k, d) in decisions.iter().enumerate() {
+            let confirming = self.undo_confirm.as_deref() == Some(d.id.as_str());
+            let id = d.id.clone();
+            let mut row = div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .px_3()
+                .py_2p5()
+                .rounded(ui::radius::LG)
+                .border_1()
+                .border_color(c.floating_edge())
+                .when(d.undone, |r| r.opacity(0.6))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(d.when.clone())).child(div().text_style(ui::Type::BodyStrong).child(d.title.replace("[[", "").replace("]]", ""))))
+                        .child(if d.undone {
+                            ui::Badge::new("Undone").into_any_element()
+                        } else if d.undoable {
+                            ui::Button::new(("learn-decision-undo", k)).label("Undo").leading(ui::Icon::new("undo-2")).ghost().small().selected(confirming).on_click(cx.listener(move |this, _, _, cx| {
+                                this.undo_confirm = if this.undo_confirm.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
+                                cx.notify();
+                            })).into_any_element()
+                        } else {
+                            div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("kept").into_any_element()
+                        }),
+                )
+                .when(!d.moves.is_empty(), |r| r.child(div().flex().flex_wrap().gap_1().children(d.moves.iter().map(|m| ui::Badge::new(m.replace('_', " ")).outline()))));
+            if confirming {
+                let id = d.id.clone();
+                let changes = d.changes.iter().map(|ch| ch.path.rsplit('/').next().unwrap_or(&ch.path).trim_end_matches(".md").to_owned()).collect::<Vec<_>>();
+                row = row.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .pt_1()
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(if changes.is_empty() { "Undo restores what it changed, and logs the undo.".to_owned() } else { format!("Undo restores {} as they were before it; anything edited since is kept and named.", changes.join(", ")) }))
+                        .child(div().flex().gap_2().child(ui::Button::new(("learn-decision-undo-confirm", k)).label("Undo it").primary().small().on_click(cx.listener(move |this, _, _, cx| this.undo_decision(&id, cx)))).child(ui::Button::new(("learn-decision-undo-cancel", k)).label("Keep it").ghost().small().on_click(cx.listener(|this, _, _, cx| {
+                            this.undo_confirm = None;
+                            cx.notify();
+                        })))),
+                );
+            }
+            list = list.child(row);
+        }
+        list.into_any_element()
+    }
+
+    /// Undo on a decision: what its moves replaced, restored (`learn::decision::undo_report`).
+    pub fn undo_decision(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.undo_confirm = None;
+        let Some(vault) = self.vault.clone() else { return };
+        let Some(li) = self.lesson_index() else { return };
+        let folder = self.library.lessons[li].lesson.folder.clone();
+        let store = crate::chat::Space::Learn.store_root();
+        match learn::decision::undo_report(&vault, &store, &folder, id) {
+            Ok(undone) => {
+                crate::index::of(&vault).touched(undone.written.clone());
+                self.notice = Some((if undone.kept.is_empty() { "Undone.".to_owned() } else { format!("Undone; kept as edited since: {}.", undone.kept.join(", ")) }, false));
+                self.scan(cx);
+            }
+            Err(error) => self.notice = Some((error, true)),
+        }
+        cx.notify();
+    }
+
+    /// Verification runs: the Decisions tab's decisions (title, undoable, undone).
+    pub fn decisions_for_test(&self) -> Vec<(String, bool, bool)> {
+        let Some(li) = self.lesson_index() else { return Vec::new() };
+        self.decisions.get(&self.library.lessons[li].lesson.path).map(|d| d.iter().map(|d| (d.title.clone(), d.undoable, d.undone)).collect()).unwrap_or_default()
     }
 }
 
@@ -751,7 +847,8 @@ impl Render for StageCard {
                     .child(text),
             );
         }
-        ui::themed(
+        // The floating material (opacity and blur beneath), as every floating surface has.
+        ui::floating(ui::themed(
             c.floating_scope(),
             ui::floating_surface(&c)
                 .id("learn-stage-card")
@@ -764,6 +861,6 @@ impl Render for StageCard {
                 .gap_1()
                 .child(div().px_2().pt_1().pb(px(2.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(format!("Making the lesson · step {} of {}", self.at + 1, Stage::ALL.len())))
                 .child(list),
-        )
+        ), ui::radius::LG)
     }
 }

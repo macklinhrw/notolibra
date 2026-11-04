@@ -5,7 +5,7 @@
 
 use super::host::{CallLog, CallRecord, run};
 use super::{Call, Category, Effect, Tool, ToolResult, catalogue, find};
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use ::ui::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};

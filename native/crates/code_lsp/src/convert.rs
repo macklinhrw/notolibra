@@ -151,6 +151,10 @@ pub struct Diagnostic {
     pub severity: Severity,
     pub message: String,
     pub source: Option<String>,
+    /// `DiagnosticTag.Unnecessary`: unused code, drawn faded.
+    pub unnecessary: bool,
+    /// `DiagnosticTag.Deprecated`: drawn struck through.
+    pub deprecated: bool,
 }
 
 /// `report`: diagnostics as offsets, with the rule's code after the source
@@ -175,10 +179,19 @@ pub fn diagnostics(view: &View, server: &str, items: &[Value]) -> Vec<Diagnostic
             let source = item.get("source").and_then(Value::as_str).filter(|s| !s.eq_ignore_ascii_case("ts"));
             let who = source.unwrap_or(server).to_owned();
             let message = item.get("message").map(scalar).unwrap_or_default();
-            Some(Diagnostic { start, end, severity, message, source: Some(match code {
-                Some(code) => format!("{who} ({code})"),
-                None => who,
-            }) })
+            let tags: Vec<u64> = item.get("tags").and_then(Value::as_array).map(|t| t.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            Some(Diagnostic {
+                start,
+                end,
+                severity,
+                message,
+                source: Some(match code {
+                    Some(code) => format!("{who} ({code})"),
+                    None => who,
+                }),
+                unnecessary: tags.contains(&1),
+                deprecated: tags.contains(&2),
+            })
         })
         .collect()
 }
@@ -216,6 +229,16 @@ pub fn documentation_of(value: Option<&Value>) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Docs with their kind: `(text, markdown)`. A bare string is plain text;
+/// a MarkupContent says.
+pub fn documentation_markup(value: Option<&Value>) -> Option<(String, bool)> {
+    let (text, markdown) = match value? {
+        Value::String(text) => (text.clone(), false),
+        other => (other.get("value")?.as_str()?.to_owned(), other.get("kind").and_then(Value::as_str) == Some("markdown")),
+    };
+    (!text.trim().is_empty()).then_some((text, markdown))
+}
+
 /// The kinds a completion item's icon shows, by `CompletionItemKind`.
 pub const COMPLETION_KINDS: [Option<&str>; 26] = [
     None, Some("text"), Some("method"), Some("function"), Some("constructor"), Some("field"), Some("variable"), Some("class"), Some("interface"),
@@ -232,6 +255,13 @@ pub struct CompletionItem {
     pub kind: Option<&'static str>,
     pub detail: Option<String>,
     pub documentation: Option<String>,
+    /// `documentation` is Markdown (else plain text).
+    pub docs_markdown: bool,
+    /// Marked deprecated (`tags: [1]` or `deprecated`): drawn struck through.
+    pub deprecated: bool,
+    /// The item as sent, for `completionItem/resolve` when its docs are
+    /// missing (servers fill them in on request).
+    pub unresolved: Option<Value>,
     pub filter_text: String,
     pub sort_text: String,
     pub preselect: bool,
@@ -315,6 +345,9 @@ pub fn completion(view: &View, cursor: usize, result: &Value) -> Option<Completi
                 kind: item.get("kind").and_then(Value::as_u64).and_then(|k| COMPLETION_KINDS.get(k as usize).copied().flatten()),
                 detail: item.get("detail").and_then(Value::as_str).map(str::to_owned).or_else(|| label_details.filter(|d| !d.is_empty())),
                 documentation: documentation_of(item.get("documentation")),
+                docs_markdown: documentation_markup(item.get("documentation")).is_some_and(|(_, markdown)| markdown),
+                deprecated: item.get("deprecated").and_then(Value::as_bool).unwrap_or(false) || item.get("tags").and_then(Value::as_array).is_some_and(|tags| tags.iter().any(|t| t.as_u64() == Some(1))),
+                unresolved: (item.get("documentation").is_none() || item.get("detail").is_none()).then(|| item.clone()),
                 filter_text: item.get("filterText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label.clone()),
                 sort_text: item.get("sortText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label.clone()),
                 preselect: item.get("preselect").and_then(Value::as_bool).unwrap_or(false),
@@ -340,6 +373,9 @@ pub fn completion(view: &View, cursor: usize, result: &Value) -> Option<Completi
 pub struct SignatureHelp {
     pub label: String,
     pub documentation: Option<String>,
+    pub docs_markdown: bool,
+    /// The active parameter's own docs, and whether they're Markdown.
+    pub parameter_docs: Option<(String, bool)>,
     /// Each parameter's byte range in `label`.
     pub parameters: Vec<(usize, usize)>,
     pub active_parameter: usize,
@@ -398,13 +434,27 @@ pub fn signature_help(result: &Value) -> Option<SignatureHelp> {
         })
         .unwrap_or_default();
     let active_parameter = signature.get("activeParameter").or_else(|| result.get("activeParameter")).and_then(Value::as_u64).unwrap_or(0) as usize;
+    let parameter_docs = signature.get("parameters").and_then(Value::as_array).and_then(|p| p.get(active_parameter)).and_then(|p| documentation_markup(p.get("documentation")));
     Some(SignatureHelp {
         documentation: documentation_of(signature.get("documentation")),
+        docs_markdown: documentation_markup(signature.get("documentation")).is_some_and(|(_, markdown)| markdown),
+        parameter_docs,
         parameters,
         active_parameter,
         overloads: (signatures.len() > 1).then(|| format!("{}/{}", index + 1, signatures.len())),
         label,
     })
+}
+
+/// A resolved completion item's docs and detail (`completionItem/resolve`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resolved {
+    pub detail: Option<String>,
+    pub documentation: Option<(String, bool)>,
+}
+
+pub fn resolved(result: &Value) -> Resolved {
+    Resolved { detail: result.get("detail").and_then(Value::as_str).filter(|d| !d.is_empty()).map(str::to_owned), documentation: documentation_markup(result.get("documentation")) }
 }
 
 /// A definition target: an absolute path, a zero-based line and a UTF-16

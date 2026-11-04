@@ -71,6 +71,26 @@ pub fn dialog_frames(window: &Window) -> Vec<(Bounds<Pixels>, Pixels)> {
     frames
 }
 
+/// The modal panels (dialogs, palettes, pickers) last drawn in `window`,
+/// bottom to top: on the overlay, blurred beneath it.
+pub fn modal_frames(window: &Window) -> Vec<(Bounds<Pixels>, Pixels)> {
+    let id = window.window_handle().window_id();
+    FRAMES.with(|f| f.borrow().get(&id).map(|v| v.iter().map(|(_, b, r)| (*b, *r)).collect()).unwrap_or_default())
+}
+
+/// The menus, popovers and tooltips drawn translucent in `window`
+/// (`floating`): above the overlay, blurred beneath them, over the dialogs.
+pub fn popup_frames(window: &Window) -> Vec<(Bounds<Pixels>, Pixels)> {
+    gpui_kit::component::floating::frames(window)
+}
+
+/// The surface above the overlay that translucent menus, popovers and
+/// tooltips draw on in `window` (gpui-component's `floating::set_surface`);
+/// `None` keeps them on the overlay.
+pub fn set_popup_surface(window: &Window, surface: Option<CompositionSurfaceId>) {
+    gpui_kit::component::floating::set_surface(window, surface);
+}
+
 /// Forgets `window`'s dialogs' panels (dialogs opened or closed); those
 /// still open report again as they draw. Panels of other overlays
 /// ([`modal_frame`]) are kept: they forget their own.
@@ -112,6 +132,16 @@ pub fn modal_frame(key: impl Into<SharedString>, corner: Pixels) -> impl IntoEle
     canvas(move |bounds, window, cx| record_frame(&key, bounds, corner, window, cx), |_, _, _, _| {}).absolute().inset_0()
 }
 
+/// Inside a surface drawn over the window (`relative`), it tells the
+/// floating guard (vendor/gpui-fast, `fast::floating_guard`) the surface is
+/// the floating material's on purpose, without a blur: a dragged tab's
+/// ghost, a solid lightbox. Menus, popovers and dialogs get the material
+/// from [`crate::floating`], [`crate::Panel`], [`crate::popover_at`] or
+/// [`Dialog`] instead.
+pub fn declared_floating() -> impl IntoElement {
+    canvas(|bounds, window, _| window.declare_floating(bounds), |_, _, _, _| {}).absolute().inset_0()
+}
+
 /// A panel reported with [`modal_frame`] closed: its blur goes.
 pub fn forget_modal_frame(key: &str, window: &mut Window, cx: &mut App) {
     let id = window.window_handle().window_id();
@@ -128,6 +158,7 @@ pub fn forget_modal_frame(key: &str, window: &mut Window, cx: &mut App) {
 }
 
 fn record_frame(key: &SharedString, bounds: Bounds<Pixels>, corner: Pixels, window: &mut Window, cx: &mut App) {
+    window.declare_floating(bounds);
     let id = window.window_handle().window_id();
     let changed = FRAMES.with(|f| {
         let mut f = f.borrow_mut();
@@ -332,7 +363,13 @@ impl Dialog {
         });
         let actions = std::mem::take(&mut self.actions);
         // A modal panel reports where it is, for the blur under it.
-        let frame = (self.modal_backdrop && !self.opaque).then(|| modal_frame(format!("{DIALOG_KEY}{:?}", self.id), self.unframed.unwrap_or(radius::XL)));
+        // An opaque one (a lightbox's image) is still the floating material's,
+        // deliberately solid (`declared_floating`).
+        let frame = if self.modal_backdrop && !self.opaque {
+            modal_frame(format!("{DIALOG_KEY}{:?}", self.id), self.unframed.unwrap_or(radius::XL)).into_any_element()
+        } else {
+            declared_floating().into_any_element()
+        };
         let mut panel = div()
             .id(crate::components::focus::child_id(&self.id, "panel"))
             .flex()
@@ -351,7 +388,7 @@ impl Dialog {
             .text_color(c.foreground)
             // Presses inside the panel never reach the backdrop.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(frame)
+            .child(frame)
             .children(header)
             .children(std::mem::take(&mut self.children))
             .when(!actions.is_empty(), |d| d.child(div().flex().justify_end().gap(px(8.)).pt(px(4.)).children(actions)));
@@ -490,13 +527,16 @@ pub struct Confirm {
     body: Option<Body>,
     /// One button only: a notice to acknowledge.
     alert: bool,
+    /// A third button that changes nothing (Save / Don't Save / Cancel);
+    /// the cancel button moves to the left, as macOS lays it out.
+    keep: Option<SharedString>,
     on_cancel: Option<Action>,
     on_close: Option<Action>,
 }
 
 impl Confirm {
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Confirm {
-        Confirm { id: id.into(), title: title.into(), description: None, confirm: "OK".into(), cancel: "Cancel".into(), danger: false, default_cancel: false, body: None, alert: false, on_cancel: None, on_close: None }
+        Confirm { id: id.into(), title: title.into(), description: None, confirm: "OK".into(), cancel: "Cancel".into(), danger: false, default_cancel: false, body: None, alert: false, keep: None, on_cancel: None, on_close: None }
     }
 
     pub fn title(mut self, title: impl Into<SharedString>) -> Confirm {
@@ -533,6 +573,14 @@ impl Confirm {
     /// Fields or detail under the description, built each time it draws.
     pub fn body(mut self, body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Confirm {
         self.body = Some(Rc::new(body));
+        self
+    }
+
+    /// A third button, `label` (Cancel), that only closes the dialog: for
+    /// questions whose cancel button is an answer of its own (Don't Save),
+    /// which moves to the left.
+    pub fn keep(mut self, label: impl Into<SharedString>) -> Confirm {
+        self.keep = Some(label.into());
         self
     }
 
@@ -588,6 +636,11 @@ pub fn confirm(window: &mut Window, cx: &mut App, question: Confirm, on_confirm:
         let mut dialog = Dialog::new(q.id.clone()).title(q.title.clone()).width(px(420.)).without_close_button();
         if !q.alert {
             dialog = dialog.action(cancel_button);
+        }
+        // Don't Save at the left; Cancel beside the confirming button.
+        if let Some(keep) = q.keep.clone().filter(|_| !q.alert) {
+            let keep_button = Button::new(SharedString::from(format!("{}-keep", q.id))).label(keep).outline().on_click(|_, window, cx| close_dialog(window, cx));
+            dialog = dialog.action(div().flex_1()).action(keep_button);
         }
         let mut dialog = dialog.action(confirm_button).on_confirm(move |_, window, cx| {
             if !default_cancel {

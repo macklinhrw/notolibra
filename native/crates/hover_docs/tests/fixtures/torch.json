@@ -1,0 +1,48 @@
+{
+ "ty": {
+  "server_info": {
+   "name": "ty",
+   "version": "0.0.95 (48c5ea1ba 2026-10-29)"
+  },
+  "hovers": {
+   "randn": {
+    "contents": {
+     "kind": "markdown",
+     "value": "```python\ndef randn(\n    size: Sequence[int | SymInt],\n    *,\n    out: Tensor | None = None,\n    dtype: dtype | None = None,\n    layout: layout | None = None,\n    device: str | device | int | None = None,\n    pin_memory: bool | None = False,\n    requires_grad: bool | None = False\n) -> Tensor\n```\n---\nrandn(*size, *, generator=None, out=None, dtype=None, layout=torch.strided, device=None, requires\\_grad=False, pin\\_memory=False) -&gt; Tensor  \n  \n  \nReturns a tensor filled with random numbers from a normal distribution  \nwith mean `0` and variance `1` (also called the standard normal  \ndistribution).  \n  \n  \n```````````python\n    \\text{out}_{i} \\sim \\mathcal{N}(0, 1)\n\n```````````\nFor complex dtypes, the tensor is i.i.d. sampled from a `complex normal distribution`\\_ with zero mean and  \nunit variance as  \n  \n  \n```````````python\n    \\text{out}_{i} \\sim \\mathcal{CN}(0, 1)\n\n```````````\nThis is equivalent to separately sampling the real :math:`(\\operatorname{Re})` and imaginary  \n:math:`(\\operatorname{Im})` part of :math:`\\text{out}_i` as  \n  \n  \n```````````python\n    \\operatorname{Re}(\\text{out}_{i}) \\sim \\mathcal{N}(0, \\frac{1}{2}),\\quad\n    \\operatorname{Im}(\\text{out}_{i}) \\sim \\mathcal{N}(0, \\frac{1}{2})\n\n```````````\nThe shape of the tensor is defined by the variable argument :attr:`size`.\n\n## Arguments\n**size**: `int...`  \na sequence of integers defining the shape of the output tensor.  \nCan be a variable number of arguments or a collection like a list or tuple.\n\n## Keyword Arguments\n**generator**: `torch.Generator, optional`  \na pseudorandom number generator for sampling\n\n**out**: `Tensor, optional`  \nthe output tensor.\n\n**dtype**: `torch.dtype, optional`  \nthe desired data type of returned tensor.  \nDefault: if ``None``, uses a global default (see :func:`torch.set_default_dtype`).\n\n**layout**: `torch.layout, optional`  \nthe desired layout of returned Tensor.  \nDefault: ``torch.strided``.\n\n**device**: `torch.device, optional`  \nthe desired device of returned tensor.  \nDefault: if ``None``, uses the current device for the default tensor type  \n(see :func:`torch.set_default_device`). :attr:`device` will be the CPU  \nfor CPU tensor types and the current CUDA device for CUDA tensor types.\n\n**requires\\_grad**: `bool, optional`  \nIf autograd should record operations on the  \nreturned tensor. Default: ``False``.\n\n**pin\\_memory**: `bool, optional`  \nIf set, returned tensor would be allocated in  \nthe pinned memory. Works only for CPU tensors. Default: ``False``.\n\nExample:    \n```````````python\n    >>> torch.randn(4)\n    tensor([-2.1436,  0.9966,  2.3426, -0.6366])\n    >>> torch.randn(2, 3)\n    tensor([[ 1.5954,  2.8929, -1.0923],\n            [ 1.1719, -0.4709, -0.1996]])\n\n```````````\n.. \\_complex normal distribution: https://en.wikipedia.org/wiki/Complex\\_normal\\_distribution"
+    },
+    "range": {
+     "end": {
+      "character": 15,
+      "line": 1
+     },
+     "start": {
+      "character": 10,
+      "line": 1
+     }
+    }
+   }
+  }
+ },
+ "pyright": {
+  "server_info": null,
+  "hovers": {
+   "randn": {
+    "contents": {
+     "kind": "markdown",
+     "value": "```python\n(function) def randn(\n    size: Sequence[int | SymInt],\n    *,\n    out: Tensor | None = None,\n    dtype: dtype | None = None,\n    layout: layout | None = None,\n    device: DeviceLikeType | None = None,\n    pin_memory: bool | None = False,\n    requires_grad: bool | None = False\n) -> Tensor\n```\n---\nrandn(\\*size, \\*, generator=None, out=None, dtype=None, layout=torch.strided, device=None, requires\\_grad=False, pin\\_memory=False) -&gt; Tensor\n\nReturns a tensor filled with random numbers from a normal distribution\nwith mean `0` and variance `1` (also called the standard normal\ndistribution).\n\nFor complex dtypes, the tensor is i.i.d. sampled from a `complex normal distribution`\\_ with zero mean and\nunit variance as\n\nThis is equivalent to separately sampling the real `(\\operatorname{Re})` and imaginary  \n`(\\operatorname{Im})` part of `\\text{out}_i` as\n\nThe shape of the tensor is defined by the variable argument `size`.\n\nArgs:  \n&nbsp;&nbsp;&nbsp;&nbsp;size (int...): a sequence of integers defining the shape of the output tensor.  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Can be a variable number of arguments or a collection like a list or tuple.\n\nKeyword args:  \n&nbsp;&nbsp;&nbsp;&nbsp;generator (`torch.Generator`, optional): a pseudorandom number generator for sampling  \n&nbsp;&nbsp;&nbsp;&nbsp;out (Tensor, optional): the output tensor.  \n&nbsp;&nbsp;&nbsp;&nbsp;dtype (`torch.dtype`, optional): the desired data type of returned tensor.  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Default: if `None`, uses a global default (see `torch.set_default_dtype`).  \n&nbsp;&nbsp;&nbsp;&nbsp;layout (`torch.layout`, optional): the desired layout of returned Tensor.  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Default: `torch.strided`.  \n&nbsp;&nbsp;&nbsp;&nbsp;device (`torch.device`, optional): the desired device of returned tensor.  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Default: if `None`, uses the current device for the default tensor type  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(see `torch.set_default_device`). `device` will be the CPU\nfor CPU tensor types and the current CUDA device for CUDA tensor types.  \n&nbsp;&nbsp;&nbsp;&nbsp;requires\\_grad (bool, optional): If autograd should record operations on the  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;returned tensor. Default: `False`.  \n&nbsp;&nbsp;&nbsp;&nbsp;pin\\_memory (bool, optional): If set, returned tensor would be allocated in  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;the pinned memory. Works only for CPU tensors. Default: `False`.\n\nExample:\n\n```\n    >>> torch.randn(4)\n    tensor([-2.1436,  0.9966,  2.3426, -0.6366])\n    >>> torch.randn(2, 3)\n    tensor([[ 1.5954,  2.8929, -1.0923],\n            [ 1.1719, -0.4709, -0.1996]])\n```"
+    },
+    "range": {
+     "start": {
+      "line": 1,
+      "character": 10
+     },
+     "end": {
+      "line": 1,
+      "character": 15
+     }
+    }
+   }
+  }
+ },
+ "_note": "Captured October 31, 2026 from ty and Pyright over the karpathy venv (torch), docs/research/hover-samples/probe.py with a torch sample."
+}

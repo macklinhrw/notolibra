@@ -9,7 +9,7 @@
 use super::{LibraryModel, LibraryView, ModelEvent};
 use crate::images::thumbs::{Thumb, service};
 use crate::images::GpuTextures;
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use ::ui::{InputEvent, TextareaState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;

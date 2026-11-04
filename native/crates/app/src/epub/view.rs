@@ -299,6 +299,38 @@ impl EpubPane {
 
 use crate::reading::duration;
 
+// The reader's keys in Vim mode (docs/keymaps.md → Readers;
+// docs/research/keymaps.md §5.9: zathura's J and K, `gg` `G`, `]]` `[[`
+// chapters, and `Space m` for the bookmark and the sidebar).
+actions!(epub_pane, [NextPage, PreviousPage, NextChapter, PreviousChapter, BookStart, BookEnd, ToggleBookmark, ShowContents, ShowNotes]);
+
+impl EpubPane {
+    fn vim_listeners(root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let sidebar = |tab: SidebarTab| move |this: &mut EpubPane, cx: &mut Context<EpubPane>| {
+            let open = this.sidebar() == Some(tab);
+            this.set_sidebar((!open).then_some(tab), cx);
+            cx.notify();
+        };
+        let (contents, notes) = (sidebar(SidebarTab::Contents), sidebar(SidebarTab::Notes));
+        root.on_action(cx.listener(|this, _: &NextPage, _, cx| this.turn(true, cx)))
+            .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.turn(false, cx)))
+            .on_action(cx.listener(|this, _: &NextChapter, _, cx| this.chapter(true, cx)))
+            .on_action(cx.listener(|this, _: &PreviousChapter, _, cx| this.chapter(false, cx)))
+            // Vim's *N*`gg` and *N*`G`: page N of the chapter.
+            .on_action(cx.listener(|this, _: &BookStart, _, cx| match crate::vim_layer::take_count(cx) {
+                Some(page) => this.go_to_page(page, cx),
+                None => this.go_to(epub_engine::Target::Fraction(0.), cx),
+            }))
+            .on_action(cx.listener(|this, _: &BookEnd, _, cx| match crate::vim_layer::take_count(cx) {
+                Some(page) => this.go_to_page(page, cx),
+                None => this.go_to(epub_engine::Target::Fraction(1.), cx),
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
+            .on_action(cx.listener(move |this, _: &ShowContents, _, cx| contents(this, cx)))
+            .on_action(cx.listener(move |this, _: &ShowNotes, _, cx| notes(this, cx)))
+    }
+}
+
 impl Render for EpubPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drop_retired(window);
@@ -724,8 +756,8 @@ impl Render for EpubPane {
             div().absolute().bottom(px(66.)).left_0().right_0().flex().justify_center().child(::ui::Toast::new(text.clone()).max_w(px(520.)))
         });
 
-        let mut root = div()
-            .id("epub-pane")
+        let find = self.render_find(cx);
+        let mut root = Self::find_listeners(Self::vim_listeners(div().id("epub-pane"), cx), cx)
             .key_context("EpubPane")
             .track_focus(&self.focus)
             .size_full()
@@ -744,7 +776,8 @@ impl Render for EpubPane {
             .children(message)
             .child(toolbar)
             .child(footer)
-            .children(notice);
+            .children(notice)
+            .children(find);
         if let Some(tab) = sidebar {
             root = root.child(self.render_sidebar(tab, window, cx));
         }

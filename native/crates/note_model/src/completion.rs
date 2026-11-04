@@ -147,6 +147,8 @@ pub struct WikiFile {
     /// otherwise the rooted path (`/Course/Lesson`), with `%#|[]?`
     /// percent-encoded.
     pub target: String,
+    /// The name prepared for the typo and close-letters tiers, once.
+    loose: crate::search::Loose,
 }
 
 fn strip_md(name: &str) -> &str {
@@ -213,6 +215,7 @@ pub fn wiki_files(paths: &[impl AsRef<str>]) -> Vec<WikiFile> {
                 name: name.to_string(),
                 search: path.to_lowercase(),
                 target,
+                loose: crate::search::Loose::new(name),
             }
         })
         .collect();
@@ -227,42 +230,69 @@ pub fn wiki_files(paths: &[impl AsRef<str>]) -> Vec<WikiFile> {
 /// `matchWikiFiles(files, query, ranking)`: files whose path contains every
 /// whitespace-separated term, exact names first, then name prefixes, then
 /// open and newest (with a ranking), then by name and path. An empty query
-/// without a ranking returns the catalog in order.
+/// without a ranking returns the catalog in order. After them, as the
+/// palette's search finds pages (`search::page_score`): names with every
+/// term a word give or take a typo, then names holding every term's
+/// letters close together ([`rank_wiki_files`]).
 pub fn match_wiki_files<'a>(
     files: &'a [WikiFile],
     query: &str,
     ranking: Option<&CompletionRanking>,
 ) -> Vec<&'a WikiFile> {
+    rank_wiki_files(files, query, ranking).into_iter().map(|(file, _)| file).collect()
+}
+
+/// [`match_wiki_files`] with each file's tier (`files` as [`wiki_files`]
+/// makes them, in name and path order): 0 the exact name, 1 a name
+/// prefix, 2 the path contains every term, 3 every term a word of the name
+/// give or take a typo, 4 every term's letters close together in the name.
+pub fn rank_wiki_files<'a>(
+    files: &'a [WikiFile],
+    query: &str,
+    ranking: Option<&CompletionRanking>,
+) -> Vec<(&'a WikiFile, u8)> {
+    use crate::search::{LooseTerm, subsequence, typo_match};
     let needle = js_trim(query).to_lowercase();
     let terms: Vec<&str> = needle
         .split(crate::text::is_js_space)
         .filter(|term| !term.is_empty())
         .collect();
     if terms.is_empty() && ranking.is_none() {
-        return files.iter().collect();
+        return files.iter().map(|file| (file, 2)).collect();
     }
+    let loose_terms: Vec<LooseTerm> = terms.iter().map(|t| LooseTerm::new(t)).collect();
+    // Letters close together mean little in one or two letters.
+    let fuzzy = terms.iter().all(|t| t.chars().count() >= 2);
     let rank = |file: &WikiFile| {
-        let name = file.name.to_lowercase();
-        if name == needle {
-            0
-        } else if name.starts_with(&needle) {
-            1
+        if terms.iter().all(|term| file.search.contains(term)) {
+            let name = file.name.to_lowercase();
+            return Some(if name == needle {
+                0
+            } else if name.starts_with(&needle) {
+                1
+            } else {
+                2
+            });
+        }
+        let loose = &file.loose;
+        if typo_match(loose, &loose_terms) {
+            Some(3)
+        } else if fuzzy && loose_terms.iter().all(|t| subsequence(&loose.lower, &t.lower)) {
+            Some(4)
         } else {
-            2
+            None
         }
     };
     let mut matching: Vec<(&WikiFile, u8)> = files
         .iter()
-        .filter(|file| terms.iter().all(|term| file.search.contains(term)))
-        .map(|file| (file, rank(file)))
+        .filter_map(|file| rank(file).map(|r| (file, r)))
         .collect();
-    matching.sort_by(|(a, ra), (b, rb)| {
-        ra.cmp(rb)
-            .then_with(|| compare_completion_context(Some(&a.path), Some(&b.path), ranking))
-            .then_with(|| NAMES.compare(&a.name, &b.name))
-            .then_with(|| NAMES.compare(&a.path, &b.path))
-    });
-    matching.into_iter().map(|(file, _)| file).collect()
+    // `files` is a catalog from [`wiki_files`], in name and path order: a
+    // stable sort keeps that order within a tier and context without
+    // comparing names again (the collator made one letter's 40,000 matches
+    // take 170 ms).
+    matching.sort_by(|(a, ra), (b, rb)| ra.cmp(rb).then_with(|| compare_completion_context(Some(&a.path), Some(&b.path), ranking)));
+    matching
 }
 
 /// Accepting a file (`accept`): replace `query.from..query.end` with

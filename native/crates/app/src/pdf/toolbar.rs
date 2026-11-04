@@ -502,14 +502,65 @@ impl PdfPane {
         self.scroll_by(0., step, cx);
     }
 
+    fn on_left(&mut self, _: &super::ScrollLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_by(-40., 0., cx);
+    }
+
+    fn on_right(&mut self, _: &super::ScrollRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_by(40., 0., cx);
+    }
+
+    /// The reader's commands for Vim mode's `Space m` (docs/keymaps.md →
+    /// Readers): dark mode, two pages, the sidebar, fit width and fit page,
+    /// highlight the selection in the last colour, rotate.
+    fn on_reader(&mut self, command: ReaderCommand, cx: &mut Context<Self>) {
+        match command {
+            ReaderCommand::Dark => self.set_dark(!self.prefs.dark, cx),
+            ReaderCommand::DualPage => {
+                let spread = if self.spread_mode == super::layout::SpreadMode::None { super::layout::SpreadMode::Odd } else { super::layout::SpreadMode::None };
+                self.set_modes(self.scroll_mode, spread, cx);
+            }
+            ReaderCommand::Sidebar => self.toggle_sidebar(!self.prefs.sidebar, cx),
+            ReaderCommand::FitWidth => self.set_zoom("page-width", cx),
+            ReaderCommand::FitPage => self.set_zoom("page-fit", cx),
+            ReaderCommand::Highlight => {
+                let color = self.prefs.color.clone();
+                self.highlight(&color, cx);
+            }
+            ReaderCommand::Rotate => self.rotate(cx),
+        }
+    }
+
     fn on_top(&mut self, _: &super::Top, _: &mut Window, cx: &mut Context<Self>) {
+        // Vim's *N*`gg`: page N.
+        if let Some(page) = crate::vim_layer::take_count(cx) {
+            self.jump_to_page(page, cx);
+            return;
+        }
         self.scroll_by(0., -self.scroll.1, cx);
     }
 
     fn on_bottom(&mut self, _: &super::Bottom, _: &mut Window, cx: &mut Context<Self>) {
+        // zathura's *N*`G`: page N.
+        if let Some(page) = crate::vim_layer::take_count(cx) {
+            self.jump_to_page(page, cx);
+            return;
+        }
         let max = self.max_scroll().1;
         self.scroll_by(0., max - self.scroll.1, cx);
     }
+}
+
+/// A reader command of `Space m`.
+#[derive(Clone, Copy)]
+enum ReaderCommand {
+    Dark,
+    DualPage,
+    Sidebar,
+    FitWidth,
+    FitPage,
+    Highlight,
+    Rotate,
 }
 
 impl Render for PdfPane {
@@ -523,8 +574,8 @@ impl Render for PdfPane {
         let overlay = sidebar && pane_width <= 560.;
         self.sidebar_overlaid = overlay;
         let width = self.sidebar_live.unwrap_or(self.prefs.sidebar_width).min(if overlay { (pane_width - 24.).max(220.) } else { (pane_width * 0.65).max(220.) });
-        v_flex()
-            .key_context(super::CONTEXT)
+        let root = v_flex().key_context(super::CONTEXT);
+        self.vim_listeners(root, cx)
             .on_action(cx.listener(Self::on_find))
             .on_action(cx.listener(Self::on_cancel))
             .on_action(cx.listener(Self::on_zoom_in))
@@ -541,6 +592,15 @@ impl Render for PdfPane {
             .on_action(cx.listener(Self::on_screen_down))
             .on_action(cx.listener(Self::on_top))
             .on_action(cx.listener(Self::on_bottom))
+            .on_action(cx.listener(Self::on_left))
+            .on_action(cx.listener(Self::on_right))
+            .on_action(cx.listener(|this, _: &super::ToggleDark, _, cx| this.on_reader(ReaderCommand::Dark, cx)))
+            .on_action(cx.listener(|this, _: &super::ToggleDualPage, _, cx| this.on_reader(ReaderCommand::DualPage, cx)))
+            .on_action(cx.listener(|this, _: &super::ToggleSidebar, _, cx| this.on_reader(ReaderCommand::Sidebar, cx)))
+            .on_action(cx.listener(|this, _: &super::FitWidth, _, cx| this.on_reader(ReaderCommand::FitWidth, cx)))
+            .on_action(cx.listener(|this, _: &super::FitPage, _, cx| this.on_reader(ReaderCommand::FitPage, cx)))
+            .on_action(cx.listener(|this, _: &super::HighlightSelection, _, cx| this.on_reader(ReaderCommand::Highlight, cx)))
+            .on_action(cx.listener(|this, _: &super::Rotate, _, cx| this.on_reader(ReaderCommand::Rotate, cx)))
             .size_full()
             .relative()
             .bg(colors.document)
@@ -573,7 +633,8 @@ impl Render for PdfPane {
                             .children(self.render_floating(cx))
                             .children(self.render_balloons(window, cx))
                             .children(self.render_message(cx))
-                            .children(self.render_feedback(cx)),
+                            .children(self.render_feedback(cx))
+                            .children(self.render_vim(cx)),
                     ),
             )
             .children(self.render_menu(cx))

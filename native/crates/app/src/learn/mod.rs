@@ -25,18 +25,37 @@
 //!   in a popup above the bar.
 //! - [`tutor_pane`]: the Tutor applet, a lesson's chats in their own pane
 //!   with a lesson picker (Open as a pane, Add to Tutor).
-//! - [`check`]: the hidden end-to-end check (`NOTOLIBRA_LEARN_TEST=1`).
+//! - `assignment_view`, `study_view`, `skill_view`, `course`: lessons
+//!   shaped like courses (docs/learn-course-design.md): an assignment's
+//!   page, a skill's study step and its page (estimate, range, evidence),
+//!   and the tutor's course events (an idle assignment, a return, a
+//!   finished lesson).
+//! - `practice_view`: practices (`learn::practice`): the card after the
+//!   content item a practice follows, a missed practice's review, and the
+//!   course page's Practice tab.
+//! - [`check`]: the hidden end-to-end check (`NOTOLIBRA_LEARN_TEST=1`), with
+//!   `check_course_ui` for the course pages.
 
 pub mod agents;
+mod assignment_view;
 pub mod check;
-pub mod dashboard;
+mod check_course;
+mod check_course_ui;
+mod course;
+mod course_store;
+pub mod course_page;
 pub mod explainer;
 pub mod graph_view;
+mod history;
 mod lesson_view;
 pub mod pane;
+mod practice_view;
 mod render;
+mod skill_view;
+mod study_view;
 mod test_run;
 mod test_view;
+mod text_select;
 pub mod tutor_pane;
 
 pub use pane::{LearnEvent, LearnPane};

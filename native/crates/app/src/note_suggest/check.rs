@@ -14,7 +14,8 @@
 //! a dismissed tag writes nothing; an accepted tag and related note join
 //! their lists in the template's YAML style; the accepted title renames the
 //! file to `<ID> <title>.md` and rewrites a link to it; Dismiss writes
-//! nothing. Also: Cancel drops a slow answer, a failure shows, a note
+//! nothing; every suggestion offered, and what became of it, is recorded in
+//! the vault's feedback file. Also: Cancel drops a slow answer, a failure shows, a note
 //! without frontmatter gets some for its tag, Codex runs read-only and
 //! ephemeral, and typing in a long unique note asks nothing by itself.
 //! Pictures: `native-suggest-<suggestions|running|failed|plain>.png`.
@@ -27,6 +28,11 @@ use crate::workspace::{LinkOptions, PaneWorkspace};
 use gpui_kit::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// The scratch vault's feedback record, a JSON object per line.
+fn feedback(vault: &Path) -> Vec<Value> {
+    std::fs::read_to_string(vault.join(note_model::suggest::FEEDBACK_FILE)).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-suggest-test-{}", std::process::id()))
@@ -209,9 +215,14 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     );
     let prompt = first["prompt"].as_str().unwrap_or_default();
     d.ok(
-        "the prompt carries the note, the vault's tags and the candidates",
-        prompt.contains("Native explainer chrome") && prompt.contains("- rust (1)") && prompt.contains("- Text CRDT |") && prompt.contains("- Gardening |") && prompt.contains("named by its ID, 202610301306"),
-        prompt.chars().take(600).collect::<String>(),
+        "the prompt carries the note, both lists of the vault's tags (with profile reasons) and the candidates with their kind and length",
+        prompt.contains("Native explainer chrome")
+            && prompt.contains("the likeliest first (notes using each; why it may fit):\n- editors (1; like your notes with it, named in this note)\n- rust (1; a little like your notes with it, named in this note)\n")
+            && prompt.contains("Tags used lately and often (notes using each; last used):\n- rust (1; today)\n")
+            && prompt.contains("- Text CRDT | written note, ")
+            && prompt.contains("- Gardening | written note, ")
+            && prompt.contains("named by its ID, 202610301306"),
+        prompt.split("The vault's existing tags").nth(1).unwrap_or(prompt).chars().take(1200).collect::<String>(),
     );
     d.frames(300, cx).await;
     let bounds = header_bounds(&pane, cx);
@@ -254,9 +265,34 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("the rest stay after accepting some", left == Some((true, 2, 1)), format!("{left:?}"));
     let before = read(&vault, RENAMED);
     let properties = cx.update(|cx| pane.read(cx).properties());
-    d.with_window(cx, |_, cx| properties.update(cx, |p, cx| p.clear_suggestions(cx)));
+    d.with_window(cx, |_, cx| properties.update(cx, |p, cx| p.dismiss_remaining_suggestions(cx)));
     d.frames(900, cx).await;
     d.ok("Dismiss removes the rest and writes nothing", state(&pane, cx) == SuggestState::Idle && read(&vault, RENAMED) == before, format!("{:?}", state(&pane, cx)));
+
+    // ---- the feedback record: what was offered and what became of each ----
+    let expected = [
+        ("offered", "title", "202610301306 Native explainer chrome"),
+        ("offered", "tag", "rust"),
+        ("offered", "tag", "brand-new-one"),
+        ("offered", "related", "Notes/Gardening.md"),
+        ("dismissed", "tag", "brand-new-one"),
+        ("accepted", "tag", "rust"),
+        ("accepted", "related", "Notes/Text CRDT.md"),
+        ("accepted", "title", "202610301306 Native explainer chrome"),
+        ("dismissed", "tag", "editors"),
+        ("dismissed", "tag", "crdt"),
+        ("dismissed", "related", "Notes/Gardening.md"),
+    ];
+    let has = |lines: &[Value], (action, kind, value): (&str, &str, &str)| lines.iter().any(|l| l["action"] == action && l["kind"] == kind && l["value"] == value && l["note"] == UNIQUE);
+    let recorded = d.until(3000, cx, |_| expected.iter().all(|e| has(&feedback(&vault), *e))).await.is_some();
+    let lines = feedback(&vault);
+    let offered_new = lines.iter().any(|l| l["action"] == "offered" && l["value"] == "brand-new-one" && l["new"] == true && l["rank"] == 3);
+    let mine: Vec<&Value> = lines.iter().filter(|l| l["note"] == UNIQUE).collect();
+    d.ok(
+        "each suggestion offered, accepted and dismissed is recorded once in the vault's feedback file, nothing ignored",
+        recorded && offered_new && mine.len() == 14 /* 7 offered, 7 answered */ && !mine.iter().any(|l| l["action"] == "ignored"),
+        lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"),
+    );
 
     // ---- Accept all: every suggestion written, the note renamed, its title shown ----
     if let Some(all) = open(&d, &vault, ALL, cx).await {
@@ -448,7 +484,7 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
     let args = run.map(|r| r.0).unwrap_or_default();
     d.ok(
         "Reset puts each back: suggestions follow text generation, then text generation is Claude's small model again",
-        own && follows && reset && back && arg_after(&args, "--model") == Some("haiku") && !args.iter().any(|a| a == "--effort"),
+        own && follows && reset && back && arg_after(&args, "--model") == Some("haiku") && arg_after(&args, "--effort") == Some("low"),
         format!("{own} {follows} {reset} {back} {args:?}"),
     );
 

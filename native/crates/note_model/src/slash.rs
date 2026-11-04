@@ -16,6 +16,8 @@ pub enum CommandKind {
     /// Ask the note pane to create a drawing or artboard and insert its embed.
     Drawing,
     Artboard,
+    /// Insert template (⌥⇧⌘T): the query goes, and the template chooser opens.
+    Template,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +47,7 @@ pub const EDITOR_COMMANDS: &[EditorCommand] = &[
     EditorCommand { id: "divider", label: "Divider", description: "Separate sections", keywords: "divider rule separator", kind: CommandKind::Insert { insert: "---\n", cursor: None } },
     EditorCommand { id: "drawing", label: "Drawing", description: "Sketch on a new canvas, embedded here", keywords: "drawing sketch canvas whiteboard diagram tldraw excalidraw", kind: CommandKind::Drawing },
     EditorCommand { id: "artboard", label: "Artboard", description: "Gather reference images on a new board, embedded here", keywords: "artboard reference board images moodboard pureref", kind: CommandKind::Artboard },
+    EditorCommand { id: "template", label: "Template", description: "Insert one of your templates", keywords: "template snippet boilerplate", kind: CommandKind::Template },
 ];
 
 /// `matchingCommands(query)`: every whitespace-separated term must occur in

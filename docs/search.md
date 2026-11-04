@@ -4,6 +4,8 @@ Confirmed September 22, 2026. Cmd/Ctrl+K opens a quick-search popup; the sidebar
 
 Behavior reference: [Logseq's official introduction to block references](https://discuss.logseq.com/t/the-basics-of-logseq-block-references/8458), inspected September 22, 2026, describes Cmd/Ctrl+K page-and-block search. This is a behavior adaptation, not an import of Logseq implementation or a claim of full query-language parity.
 
+Search by meaning (November 3, 2026), the test set it was measured on, and the plan for the search by words: [vault-embeddings.md](vault-embeddings.md).
+
 ## Search controls
 
 Both views use a collapsed-by-default **Refine** disclosure beside the result count. Its badge shows the number of active filters, and collapsing it does not reset the search. Expand it for All / Pages / Blocks, Match case, Whole words, and Exact phrase. Filters combine and update without retyping. Default behavior still uses case-insensitive terms in any order with fuzzy page-name fallback. Whole words treats Unicode letters, marks, numbers, and underscore as word characters; punctuation separates words. Exact phrase requires contiguous text in the given order, including spaces. Both strict modes disable fuzzy page fallback. Queries remain literal: regex punctuation is escaped. Highlights and source offsets use the same matching rules, including when an earlier partial/case-mismatched occurrence must be skipped.
@@ -64,7 +66,7 @@ Version 0.2.42 moves the unsaved-draft overlay into a DOM-independent worker and
 **Open tabs (⇧⌘K).** The same single column, with the Tabs toggle lit. Macklin, October 22, 2026: "we also need a separate mode for viewing active tabs, either in the current workspace or all workspaces".
 - **Back to search:** ⇧⌘K, ⌘K, or the toggle.
 - **Scope:** This workspace or All workspaces, as a chip before the toggle. Tab switches it, and so does a click. The choice lasts for the vault's session, the only thing the palette remembers.
-- **All workspaces** groups the rows by workspace (its emoji and name, the shown one first), then by pane, keeping `matchOpenTabs`' order in each group. Pane ids can repeat across workspaces, so a tab is identified by its workspace and pane.
+- **All workspaces** groups the rows by workspace (its emoji and name, the shown one first), then by pane (the pane the palette was opened from first, then the others in order), keeping `matchOpenTabs`' order in each group. Pane ids can repeat across workspaces, so a tab is identified by its workspace and pane.
 - **Loading:** only workspaces already shown, visited or prepared (they are prepared shortly after launch) are listed. The others are named as not loaded yet; nothing is read for them.
 - **Rows:** the kind's glyph, the title, the path or address, Current, Hidden or Unloaded, and the row's ⌘1–⌘9 shortcut, always shown.
 - **Enter** activates the tab. A tab in another workspace switches to that workspace first.

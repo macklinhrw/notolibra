@@ -7,9 +7,11 @@
 //!   (unsaved edits included) or the file, a reader's location, a
 //!   terminal's recent output.
 //! - **⌘L (`AddToChat`):** the active pane's selection, or the document
-//!   itself, goes to the current chat as chips — from notes, PDFs, books,
-//!   code, terminals and web pages. The current chat is the last one used, else the
-//!   first open one, else a new one beside the documents.
+//!   itself, goes to a chat as chips — from notes, PDFs, books, code,
+//!   terminals and web pages (and Ask chat in Tasks and Calendar). A chat
+//!   pane on screen keeps its chat (the one used last, if it's on screen);
+//!   otherwise the chips start a new chat in the chat pane, brought up or
+//!   opened beside the documents.
 
 use super::{PaneContent, PaneWorkspace};
 use crate::chat::records;
@@ -303,10 +305,8 @@ impl PaneWorkspace {
             Some(PaneContent::Pdf(pdf)) => pdf.read(cx).marked_area_picture(cx),
             _ => None,
         };
-        if !self.add_to_chat(records, Some(&active), window, cx) {
-            return;
-        }
-        if let (Some(picture), Some(chat)) = (picture, crate::chat::current_chat(cx)) {
+        let Some(chat) = self.add_to_chat_view(records, Some(&active), window, cx) else { return };
+        if let Some(picture) = picture {
             let chat = chat.downgrade();
             cx.spawn(async move |_, cx| {
                 let Some(png) = picture.await else {
@@ -324,29 +324,78 @@ impl PaneWorkspace {
     pub(super) fn add_marked_area_to_chat(&mut self, id: &str, area: crate::browser_pane::MarkedArea, window: &mut Window, cx: &mut Context<Self>) {
         let Some((url, title)) = self.web_page_of(id, cx) else { return };
         let mut record = records::web_page_mention(&url, &title, id);
-        let [x, y, width, height] = area.region.map(|v| v.round());
-        record.fields.insert("region".into(), serde_json::json!({ "x": x, "y": y, "width": width, "height": height }));
-        if !self.add_to_chat(vec![record], Some(id), window, cx) {
-            return;
+        match &area.pdf {
+            // A PDF the page opened: the page, the box in PDF points and its text.
+            Some(mark) => {
+                let [x0, y0, x1, y1] = mark.rect;
+                record.fields.insert("page".into(), serde_json::json!(mark.page));
+                if let Some(label) = mark.label.as_ref().filter(|l| !l.is_empty()) {
+                    record.fields.insert("pageLabel".into(), serde_json::json!(label));
+                }
+                record.fields.insert("area".into(), serde_json::json!({ "x0": x0, "y0": y0, "x1": x1, "y1": y1 }));
+                if !mark.text.trim().is_empty() {
+                    record.fields.insert("text".into(), serde_json::json!(mark.text.trim()));
+                }
+            }
+            None => {
+                let [x, y, width, height] = area.region.map(|v| v.round());
+                record.fields.insert("region".into(), serde_json::json!({ "x": x, "y": y, "width": width, "height": height }));
+            }
         }
-        if let Some(chat) = crate::chat::current_chat(cx) {
+        if let Some(chat) = self.add_to_chat_view(vec![record], Some(id), window, cx) {
             chat.update(cx, |chat, cx| chat.add_images(vec![("Marked area.png".into(), area.png)], cx));
         }
     }
 
-    /// Puts chips in the current chat's composer, opening a chat if none is open.
+    /// Puts chips in a chat's composer: the chat a chat pane on screen
+    /// shows (the one used last, if it's on screen), else a new chat in the
+    /// chat pane, brought up or opened beside `from` (Macklin, November 1,
+    /// 2026, after Learn's Add to Tutor: "you should also make add to chat
+    /// buttons in the rest of the app work similarly").
     pub fn add_to_chat(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let current = crate::chat::current_chat(cx).and_then(|chat| self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|view| view.entity_id() == chat.entity_id())));
-        let id = match current {
+        self.add_to_chat_view(records, from, window, cx).is_some()
+    }
+
+    /// [`Self::add_to_chat`], giving the chat the chips went to.
+    pub fn add_to_chat_view(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::ChatPane>> {
+        let shown: Vec<String> = self.shown_panes().into_iter().filter(|id| self.chat_view(id).is_some()).collect();
+        let last = crate::chat::current_chat(cx).map(|chat| chat.entity_id());
+        let on_screen = shown.iter().find(|id| self.chat_view(id).is_some_and(|v| Some(v.entity_id()) == last)).or_else(|| shown.iter().max_by_key(|id| self.recency.rank(id))).cloned();
+        let view = match on_screen {
             Some(id) => {
                 self.activate(&id, true, window, cx);
-                Some(id)
+                let view = self.chat_view(&id)?;
+                view.update(cx, |chat, cx| chat.insert_records(records, window, cx));
+                view
             }
-            None => self.open_tool("chat", Map::new(), from, window, cx),
+            None => {
+                // No chat open at all: one joins the pane already on the
+                // documents' right as a tab, splitting only when there is
+                // none (Macklin, November 3, 2026: "only if one doesn't exist
+                // split the pane, and also be intelligent about splitting like
+                // add to an existing right split pane instead"). A chat tab
+                // anywhere is reused (`open_tool`'s `first_of_kind`).
+                let right = (self.first_of_kind("chat").is_none())
+                    .then(|| self.document_group(from).or_else(|| self.active_group()))
+                    .flatten()
+                    .and_then(|origin| pane_layout::geometry::neighbor_group(&self.layout, &origin, pane_layout::geometry::Edge::Right));
+                let id = match right {
+                    Some(right) if self.show_group(&right, cx) => {
+                        let id = self.add(pane_layout::layout::PaneDescriptor::new("chat"), Some(&right), None, false, window, cx);
+                        self.activate(&id, true, window, cx);
+                        id
+                    }
+                    _ => self.open_tool("chat", Map::new(), from, window, cx)?,
+                };
+                let view = self.chat_view(&id)?;
+                view.update(cx, |chat, cx| {
+                    chat.new_chat(window, cx);
+                    chat.insert_records(records, window, cx);
+                });
+                view
+            }
         };
-        let Some(view) = id.as_ref().and_then(|id| self.chat_view(id)) else { return false };
-        view.update(cx, |chat, cx| chat.insert_records(records, window, cx));
-        true
+        Some(view)
     }
 }
 

@@ -472,7 +472,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         check.ok("the dialog closed", launcher::creation_dialog::current().is_none(), "still open");
     }
 
-    // Insert template (⇧⌘T) at the caret, with the properties merged.
+    // Insert template (⌥⇧⌘T) at the caret, with the properties merged.
     let target = vault.join("Insert target.md");
     run.act(cx, |ws, window, cx| ws.open_file(&target, true, window, cx));
     run.frames(300, cx).await;
@@ -485,10 +485,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             editor.update(cx, |editor, cx| editor.place_caret_for_test(end, cx));
         }
     });
-    run.key(17, "t", mac::CMD | mac::SHIFT);
+    run.key(17, "t", mac::CMD | mac::ALT | mac::SHIFT);
     run.frames(200, cx).await;
     let dialog = launcher::creation_dialog::current();
-    check.ok("⇧⌘T opens Insert template", dialog.is_some(), "no dialog");
+    check.ok("⌥⇧⌘T opens Insert template", dialog.is_some(), "no dialog");
     if let Some(dialog) = dialog {
         let _ = cx.update(|cx| dialog.update(cx, |d, cx| d.choose_template_for_test("Templates/Meeting.md", cx)));
         for _ in 0..100 {

@@ -64,8 +64,10 @@ impl ReaderHeader {
     fn toggle(&mut self, cx: &mut Context<Self>) {
         let Some(url) = self.audio.clone() else { return };
         if self.player.is_none() {
-            crate::audio::register(cx, Self::audio_sources, Self::control_audio);
+            crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
             self.player = Player::new(&url, false);
+            // At its pane's and the master's volume.
+            crate::audio::reapply(cx.entity_id(), cx);
             let probe = cx.background_executor().spawn(async move { crate::editor::platform::probe_media(&url, false).ok().map(|p| p.duration) });
             cx.spawn(async move |this, cx| {
                 let duration = probe.await;
@@ -111,6 +113,14 @@ impl ReaderHeader {
             crate::audio::Control::Play if !player.playing() => self.toggle(cx),
             crate::audio::Control::Pause if player.playing() => self.toggle(cx),
             _ => {}
+        }
+        cx.notify();
+    }
+
+    /// The volume and mutes the audio model works out (`crate::audio`).
+    fn apply_audio(&mut self, mix: &crate::audio::Mix, cx: &mut Context<Self>) {
+        if let Some(player) = &self.player {
+            player.set_output(mix.output("episode"));
         }
         cx.notify();
     }

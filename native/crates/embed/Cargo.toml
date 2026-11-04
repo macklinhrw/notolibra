@@ -1,0 +1,18 @@
+[package]
+name = "embed"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Text embeddings on the device for vault search (docs/vault-embeddings.md):
+# an embedding model in GGUF run by llama.cpp, prebuilt and vendored
+# (native/vendor/llama-cpp, built by native/scripts/build-llama-cpp.sh),
+# through a small C shim (src/shim.c) so no llama.cpp struct is mirrored in
+# Rust. Nothing leaves the machine.
+
+[dependencies]
+log.workspace = true
+
+[build-dependencies]
+# Compiles src/shim.c against the vendored llama.h (MIT/Apache-2.0).
+cc = "1"

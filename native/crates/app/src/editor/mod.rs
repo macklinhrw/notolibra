@@ -8,6 +8,7 @@ pub mod collapse_till;
 pub mod completion;
 pub mod diagram;
 pub mod layout;
+pub mod line_ops;
 pub mod math_completion;
 pub mod math_preview;
 pub mod math;
@@ -28,5 +29,4 @@ pub use view::{EditorEvent, NoteEditor, ViewMode, refresh_counts};
 
 pub fn init(cx: &mut gpui_kit::App) {
     theme::load_fonts(cx);
-    view::init(cx);
 }

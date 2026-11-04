@@ -12,7 +12,8 @@
 //! - **A change on disk** merges into the draft ([`TextFile::ingest`]):
 //!   unsaved edits stay where they were typed, and where both sides changed
 //!   the same words both sides' text is kept. There is no conflict state.
-//! - **Structured notes** (drawings, artboards, libraries) take a disk
+//! - **Structured notes** (drawings, artboards, libraries) and Jupyter
+//!   notebooks (by cell, `notebook::NotebookFormat`) take a disk
 //!   change by record instead ([`text_crdt::records`]): shapes and items by
 //!   id, the header's bounds recomputed. A disk text their format can't
 //!   read is set aside in the support folder's `Set aside` folder, logged,
@@ -172,7 +173,12 @@ impl TextFile {
     /// unsaved edits. `from` is the holder that read it. Returns the draft's
     /// patches, in order. A structured note merges by record.
     pub fn ingest(&mut self, disk: &str, from: Option<EntityId>, cx: &mut Context<Self>) -> Vec<Patch> {
-        let format = (self.path.extension().is_some_and(|e| e == "md")).then(|| crate::note_applet::record_format_of(self.file.text())).flatten();
+        // Notebooks merge by cell (`notebook::NotebookFormat`).
+        let format: Option<&dyn text_crdt::RecordFormat> = if self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
+            Some(&notebook::NotebookFormat)
+        } else {
+            (self.path.extension().is_some_and(|e| e == "md")).then(|| crate::note_applet::record_format_of(self.file.text())).flatten()
+        };
         let Change { patches, .. } = match format {
             Some(format) => {
                 let ingested = self.file.ingest_structured(disk, format);

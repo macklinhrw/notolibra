@@ -167,6 +167,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let (again, _) = run.clicks(cx);
     run.d.ok("a loading button ignores clicks", loading && again == saved, format!("loading {loading}, {saved} → {again}"));
     run.d.shot("button-loading", None, cx).await;
+    // A button held narrower than its label ends the label with an ellipsis, inside its edge.
+    // It's low on the page: scroll the page there first.
+    if let Some(b) = ui::gallery::story::probed("btn-narrow") {
+        let at = point(px(1000.), px(600.));
+        run.input(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(500.) - b.origin.y)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+        run.d.frames(80, cx).await;
+    }
+    let narrow = run.d.until(2000, cx, |_| ui::gallery::story::probed("btn-narrow").is_some()).await.and_then(|_| ui::gallery::story::probed("btn-narrow"));
+    run.d.ok("a button held narrower than its label stays at its width", narrow.is_some_and(|b| b.size.width <= px(240.5)), format!("{narrow:?}"));
+    if let Some(b) = narrow {
+        run.d.shot("button-narrow", Some(Bounds::new(point(b.origin.x - px(16.), b.origin.y - px(12.)), size(px(280.), b.size.height + px(24.)))), cx).await;
+    }
 
     // Switches and checkboxes.
     run.page(Page::Switch, cx).await;

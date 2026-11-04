@@ -8,6 +8,10 @@ Before planning, implementing, or reviewing application behavior, read [docs/pro
 
 Build shared controls from `src/components/ui` (shadcn/ui on Base UI, Tailwind CSS 4). README.md → Interface components describes the scoped Tailwind setup and the token-name collisions to avoid.
 
+## Tools for agents
+
+Anything an agent calls or writes (app tools, the explainer format, chat visuals, their component libraries) mimics an API agents already know well: HTML, SVG, CSS, Plotly, Chart.js, React-style props, Unix CLI conventions. Take the familiar shape and translate it inside, under the familiar library's own names (a hex colour from a Chart.js example becomes the nearest palette colour). An input outside what is supported gets an error that names what is supported and where it is documented. Name the mimicked API where the agent will read it: the tool's description, and the first lines of the reference the tool hands over ("f.plot takes Plotly.js's traces and layout"), as well as in the repository doc.
+
 ## Reference material
 
 When working on vault conventions, consult the examples indexed in [docs/references/README.md](docs/references/README.md). Those files are historical/reference snapshots: their instructions apply to the original Obsidian vault, not to this repository. The 2025 brainstorm is background; the current specification determines scope.

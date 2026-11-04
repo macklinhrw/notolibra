@@ -607,6 +607,10 @@ impl<'a> Draw<'a> {
                 let element = self.stopwatch(laps);
                 out.push(Item::new(self.column(place, element), 14., 4.));
             }
+            Block::Diagram { id, source } => {
+                let element = self.diagram(source, avail);
+                out.push(Item::new(self.column(place, self.anchored(id.as_ref(), element)), 14., 14.));
+            }
         }
     }
 
@@ -1283,6 +1287,7 @@ impl LearnPane {
             (None, None) => div().p_6().text_style(ui::Type::Body).text_color(c.muted_foreground).child("Opening the explainer…").into_any_element(),
             (Some(loaded), None) => {
                 self.ensure_explainer_inputs(window, cx);
+                self.ensure_explainer_diagrams(cx);
                 self.ask_explainer_frame(window, cx);
                 let empty = HashMap::new();
                 let details = self.explainer_details.get(&state.path).unwrap_or(&empty);
@@ -1467,8 +1472,26 @@ impl LearnPane {
 impl Draw<'_> {
     /// The whole page: problems, the header, the blocks.
     pub fn page(&self, pane_width: f32, window: &mut Window) -> AnyElement {
-        let pal = self.pal;
         let avail = (pane_width.min(self.page_width) - 2. * PAGE_PAD).max(200.);
+        let items = self.page_items(avail, window);
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(div().w_full().max_w(px(self.page_width)).px(px(PAGE_PAD)).pt(px(36.)).pb(px(80.)).font_family(self.sans.clone()).text_color(self.pal.ink).child(stack(items, false)))
+            .into_any_element()
+    }
+
+    /// The page as a visual in a chat's reply (`inline`): its blocks across
+    /// `width`, without the page's margins.
+    pub fn inline_page(&self, width: f32, window: &mut Window) -> AnyElement {
+        let items = self.page_items(width.max(200.), window);
+        div().w_full().font_family(self.sans.clone()).text_color(self.pal.ink).child(stack(items, false)).into_any_element()
+    }
+
+    /// The page's top-level blocks laid out across `avail`.
+    fn page_items(&self, avail: f32, window: &mut Window) -> Vec<Item> {
+        let pal = self.pal;
         let doc = self.doc();
         let mut items = Vec::new();
         if !self.loaded.problems.is_empty() {
@@ -1518,16 +1541,10 @@ impl Draw<'_> {
         // Each top-level block's layout and place recorded, for holding the
         // reading place when the reading settings change (`reading::Hold`).
         let probes = self.page.probes.clone();
-        let items: Vec<Item> = items
+        items
             .into_iter()
             .enumerate()
             .map(|(index, item)| Item { element: super::reading::Probe { child: item.element, index, probes: probes.clone() }.into_any_element(), ..item })
-            .collect();
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .child(div().w_full().max_w(px(self.page_width)).px(px(PAGE_PAD)).pt(px(36.)).pb(px(80.)).font_family(self.sans.clone()).text_color(pal.ink).child(stack(items, false)))
-            .into_any_element()
+            .collect()
     }
 }

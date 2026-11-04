@@ -31,10 +31,6 @@ use ui::StyledExt as _;
 
 actions!(import_dialog, [CloseImport]);
 
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", CloseImport, Some("ImportDialog"))]);
-}
-
 thread_local! {
     static CURRENT: std::cell::RefCell<Option<WeakEntity<ImportDialog>>> = const { std::cell::RefCell::new(None) };
 }

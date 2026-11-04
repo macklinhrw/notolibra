@@ -17,6 +17,7 @@ pub struct Item {
     pub title: &'static str,
     /// The Lucide icon, as `icons::path` names it.
     pub icon: &'static str,
+    /// The registry id whose key its tooltip shows (`crate::keymap`).
     pub shortcut: Option<&'static str>,
     /// The tooltip's muted line (`hint`), when it doesn't change.
     pub hint: Option<&'static str>,
@@ -30,10 +31,10 @@ const fn item(id: &'static str, title: &'static str, icon: &'static str, shortcu
 
 /// Every action, in `ribbonIds`' order.
 pub const ITEMS: [Item; 31] = [
-    item("new-note", "Create new note", "file-plus-corner", Some("⌘N"), None, true),
-    item("daily-note", "Open today’s note", "calendar-days", Some("⌘⇧D"), None, true),
-    item("search", "Search notes", "search", Some("⌘K"), None, true),
-    item("note-options", "New note options", "list-plus", Some("⌘⇧N"), None, true),
+    item("new-note", "Create new note", "file-plus-corner", Some("workspace::NewNote"), None, true),
+    item("daily-note", "Open today’s note", "calendar-days", Some("workspace::DailyNote"), None, true),
+    item("search", "Search notes", "search", Some("palette::Open"), None, true),
+    item("note-options", "New note options", "list-plus", Some("workspace::NewNoteOptions"), None, true),
     item("activity", "Recent notes", "clock-3", None, None, true),
     item("references", "References", "network", None, None, true),
     // The Electron app's Codex chat (0.2.184; `crate::chat`).
@@ -52,7 +53,7 @@ pub const ITEMS: [Item; 31] = [
     // Minimized tabs and panes, to restore (`workspace::floats`).
     item("minimized", "Minimized tabs", "eye", None, Some("Restore a minimized tab or pane"), true),
     item("workspace", "Workspace views", "panels-top-left", None, None, true),
-    item("settings", "Settings", "settings-2", Some("⌘,"), None, true),
+    item("settings", "Settings", "settings-2", Some("app::OpenSettings"), None, true),
     item("recent-references", "Recent references", "network", None, Some("Notes and tags linked recently"), true),
     item("bookmarks", "Bookmarks", "bookmark", None, Some("Your saved notes and folders"), true),
     // Electron's `History` is Lucide's `rotate-ccw-clock`.

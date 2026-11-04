@@ -240,8 +240,13 @@ impl Fake {
             self.agent(&thread, &turn, &format!("msg-{turn}-reply"), &text, 8);
         }
         // `TOOL name {"json":"args"}` calls an app tool and quotes its reply.
+        let mut seen = std::collections::HashMap::new();
         for (tool, args) in tool_calls(&prompt) {
-            let item = json!({ "type": "dynamicToolCall", "id": format!("tool-{turn}-{tool}"), "namespace": "second_brain", "tool": tool, "arguments": args, "status": "inProgress", "contentItems": null, "success": null });
+            // A tool called again in the turn gets its own item.
+            let n = *seen.entry(tool.clone()).and_modify(|n| *n += 1).or_insert(1);
+            let again = if n == 1 { String::new() } else { format!("-{n}") };
+            let id = format!("tool-{turn}-{tool}{again}");
+            let item = json!({ "type": "dynamicToolCall", "id": id, "namespace": "second_brain", "tool": tool, "arguments": args, "status": "inProgress", "contentItems": null, "success": null });
             self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item }));
             let result = self.request("item/tool/call", json!({ "threadId": thread, "turnId": turn, "callId": item["id"], "namespace": "second_brain", "tool": tool, "arguments": args }));
             let success = result["success"] == json!(true);
@@ -251,7 +256,7 @@ impl Fake {
             done["success"] = json!(success);
             self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": done }));
             self.log(json!({ "method": "tool-result", "tool": tool, "result": result }));
-            self.agent(&thread, &turn, &format!("msg-{turn}-{tool}"), &format!("Tool {tool} {}.", if success { "answered" } else { "failed" }), 8);
+            self.agent(&thread, &turn, &format!("msg-{turn}-{tool}{again}"), &format!("Tool {tool} {}.", if success { "answered" } else { "failed" }), 8);
         }
         if prompt.contains("ASK ME") {
             let answer = self.request("item/tool/requestUserInput", json!({ "threadId": thread, "turnId": turn, "itemId": format!("ask-{turn}"), "isBlocking": true, "questions": [

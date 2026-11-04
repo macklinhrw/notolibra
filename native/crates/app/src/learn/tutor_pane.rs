@@ -38,6 +38,8 @@ pub enum TutorEvent {
 
 pub struct TutorPane {
     vault: Option<PathBuf>,
+    /// The window's workspace, for its chat pane (`ChatPane::new_in`).
+    workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>,
     pub focus_handle: FocusHandle,
     library: Library,
     scheduler: Rc<Scheduler>,
@@ -50,6 +52,8 @@ pub struct TutorPane {
     chat_events: Option<Subscription>,
     /// Chips for the composer, waiting for the chat pane to be made.
     pending: Vec<ContextRecord>,
+    /// Add to Tutor came before the lessons were read: start its new chat once they are.
+    fresh: bool,
     notice: Option<String>,
     scanning: bool,
     rescan: bool,
@@ -66,7 +70,7 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl TutorPane {
-    pub fn new(state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> TutorPane {
+    pub fn new(workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> TutorPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {
@@ -79,6 +83,7 @@ impl TutorPane {
         }
         let mut pane = TutorPane {
             vault,
+            workspace,
             focus_handle: cx.focus_handle(),
             library: Library::default(),
             scheduler: Rc::new(Scheduler::default()),
@@ -88,6 +93,7 @@ impl TutorPane {
             chat: None,
             chat_events: None,
             pending: Vec::new(),
+            fresh: false,
             notice: None,
             scanning: false,
             rescan: false,
@@ -116,7 +122,7 @@ impl TutorPane {
             return;
         }
         self.scanning = true;
-        let task = cx.background_executor().spawn(async move { Library::scan(&vault, chrono::Local::now().date_naive()) });
+        let task = cx.background_executor().spawn(async move { super::explainer::reading::scan_library(&vault) });
         cx.spawn(async move |this, cx| {
             let library = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -140,6 +146,12 @@ impl TutorPane {
                         this.chat_events = None;
                         this.save_state(cx);
                     }
+                }
+                // Add to Tutor while reading: its new chat, shown when the chat pane is made.
+                if std::mem::take(&mut this.fresh)
+                    && let Some(chat) = this.start_fresh(cx)
+                {
+                    this.wanted = Some(chat);
                 }
                 // The lesson's chats may have changed (a fork, a chat started elsewhere).
                 let chats = this.lesson_chats();
@@ -234,7 +246,7 @@ impl TutorPane {
         if let Some(show) = &show {
             state.insert("threadId".into(), Value::String(show.clone()));
         }
-        let view = cx.new(|cx| ChatPane::new_in(vault.clone(), Space::Learn, true, &state, window, cx).expect("the Learn store opened above"));
+        let view = cx.new(|cx| ChatPane::new_in(vault.clone(), Space::Learn, true, self.workspace.clone(), &state, window, cx).expect("the Learn store opened above"));
         let me = cx.entity().downgrade();
         view.update(cx, |pane, cx| {
             pane.set_placeholder("Message your tutor", cx);
@@ -317,7 +329,43 @@ impl TutorPane {
         cx.notify();
     }
 
-    /// Add to Tutor: chips in the composer, focused.
+    /// Add to Tutor: `records` as chips in a new chat with `lesson`'s tutor
+    /// (Macklin, November 1, 2026: "when i click add to tutor it should
+    /// show in a new chat not the last used one"), the composer focused.
+    pub fn add_in_new_chat(&mut self, lesson: &str, records: Vec<ContextRecord>, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_lesson(lesson, None, window, cx);
+        if !self.loaded {
+            self.fresh = true;
+            self.pending.extend(records);
+            cx.notify();
+            return;
+        }
+        if let Some(chat) = self.start_fresh(cx) {
+            self.set_lesson(lesson, Some(chat), window, cx);
+        }
+        self.insert_records(records, window, cx);
+    }
+
+    /// A new side chat with the lesson's tutor, recorded in the lesson and
+    /// marked used, so it's the one shown. None (with a notice) if it couldn't start.
+    fn start_fresh(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        let (vault, lesson) = (self.vault.clone()?, self.lesson.clone()?);
+        let li = self.library.lesson_at(&lesson)?;
+        let data = self.library.lessons[li].lesson.clone();
+        match agents::start_side_chat(&vault, &data, cx) {
+            Ok(chat) => {
+                self.record(&chat, cx);
+                agents::note_used(&vault, &lesson, &chat);
+                Some(chat)
+            }
+            Err(error) => {
+                self.notice = Some(error);
+                None
+            }
+        }
+    }
+
+    /// Chips in the composer of the chat shown, focused.
     pub fn insert_records(&mut self, records: Vec<ContextRecord>, window: &mut Window, cx: &mut Context<Self>) {
         match self.chat.clone() {
             Some(view) => view.update(cx, |view, cx| view.insert_records(records, window, cx)),
@@ -397,7 +445,7 @@ impl Render for TutorPane {
                 } else if self.library.lessons.is_empty() {
                     ("No lessons yet", "Start a lesson in Learn: its tutor talks it through with you here.".to_owned())
                 } else {
-                    ("No tutor yet", "This lesson was made before lessons had tutors. Open it in Learn and start one from the Tutor popup.".to_owned())
+                    ("No tutor yet", "This lesson has no tutor yet. Open it in Learn and start one from the Tutor popup.".to_owned())
                 };
                 div().flex_1().flex().items_center().justify_center().p_6().child(ui::EmptyState::new(title).icon("graduation-cap").description(description)).into_any_element()
             }

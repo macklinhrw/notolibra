@@ -6,6 +6,10 @@
 //! clicking a table cell reveals the table's Markdown with the caret at that
 //! cell (the Electron editor edits cells in place; that comes later).
 //!
+//! A table wider than the note even with each column at a readable floor
+//! scrolls sideways in place (`TableScroll`), as `.lp-table`'s
+//! `overflow-x: auto` would, instead of breaking words.
+//!
 //! Geometry follows the CSS: `.lp-table` (12px above, 18px below, `.note-table`
 //! cells 8px 12px with 1px borders, at least 44px tall and 100px wide, the
 //! header semibold on the code background, text at .95em) and `.callout`
@@ -187,6 +191,48 @@ pub struct BlockLayout {
     /// Table cells' drawn text (block-relative), so a press or drag inside
     /// a cell can find the character under it (selecting and copying).
     pub cells: Vec<CellText>,
+    /// A table wider than the note: its grid scrolls sideways. Items,
+    /// targets, links and cells are laid out on the whole grid; painting and
+    /// the methods here shift them by the offset.
+    pub scroll: Option<TableScroll>,
+}
+
+/// A table grid wider than the note's column (`overflow-x: auto` on
+/// `.lp-table`): the grid's width, the width shown, the band of the block it
+/// occupies (the tools below it stay put), how many of `items` are the
+/// grid's, and the offset, shared with every later layout of the table.
+#[derive(Clone, Debug)]
+pub struct TableScroll {
+    pub content: Pixels,
+    pub viewport: Pixels,
+    pub top: Pixels,
+    pub bottom: Pixels,
+    pub grid_items: usize,
+    pub offset: Rc<std::cell::Cell<Pixels>>,
+}
+
+impl TableScroll {
+    pub fn max_offset(&self) -> Pixels {
+        (self.content - self.viewport).max(px(0.))
+    }
+
+    /// Scrolls by `delta`; whether the offset moved.
+    pub fn scroll_by(&self, delta: Pixels) -> bool {
+        let before = self.offset.get();
+        let after = (before + delta).max(px(0.)).min(self.max_offset());
+        self.offset.set(after);
+        after != before
+    }
+
+    fn in_band(&self, point: Point<Pixels>) -> bool {
+        point.y >= self.top && point.y <= self.bottom + px(8.)
+    }
+}
+
+thread_local! {
+    /// Each table's sideways offset, by where it starts and its header, so
+    /// it survives the table being laid out again (typing in a cell).
+    static TABLE_OFFSETS: std::cell::RefCell<std::collections::HashMap<(u32, u64), Rc<std::cell::Cell<Pixels>>>> = Default::default();
 }
 
 /// A table cell's drawn text: its cell, where the text starts, and its
@@ -212,9 +258,30 @@ impl CellText {
 }
 
 impl BlockLayout {
+    /// The sideways shift of the grid at `point` (block-relative): minus the
+    /// offset inside a scrolled grid's band, else nothing.
+    pub fn shift_at(&self, point: Point<Pixels>) -> Pixels {
+        match &self.scroll {
+            Some(scroll) if scroll.in_band(point) => -scroll.offset.get(),
+            _ => px(0.),
+        }
+    }
+
+    /// The grid's own sideways shift (for its cells and the cell being
+    /// edited): minus the offset.
+    pub fn grid_shift(&self) -> Pixels {
+        self.scroll.as_ref().map_or(px(0.), |s| -s.offset.get())
+    }
+
+    /// `point` (block-relative, as drawn) in the grid's own coordinates.
+    pub fn to_grid(&self, point: Point<Pixels>) -> Point<Pixels> {
+        gpui::point(point.x - self.shift_at(point), point.y)
+    }
+
     /// The table cell nearest `point` (block-relative): the one under it,
     /// or in its row (or the nearest row) the nearest by column.
     pub fn cell_near(&self, point: Point<Pixels>) -> Option<&CellText> {
+        let point = self.to_grid(point);
         if let Some(cell) = self.cells.iter().find(|c| c.cell.contains(&point)) {
             return Some(cell);
         }
@@ -227,11 +294,13 @@ impl BlockLayout {
 
     /// The link under `point` (block-relative), if any.
     pub fn link_at(&self, point: Point<Pixels>) -> Option<&str> {
+        let point = self.to_grid(point);
         self.links.iter().find(|(bounds, _)| bounds.contains(&point)).map(|(_, target)| target.as_str())
     }
 
     /// What a click at `point` (block-relative) does.
     pub fn target_at(&self, point: Point<Pixels>) -> Option<Target> {
+        let point = self.to_grid(point);
         self.targets
             .iter()
             .find(|(bounds, _)| bounds.contains(&point))
@@ -356,7 +425,7 @@ pub fn layout_block(
     window: &mut Window,
 ) -> BlockLayout {
     match &spec.kind {
-        BlockKind::Table(table) => layout_table(table, width, theme, metrics, window),
+        BlockKind::Table(table) => layout_table(table, spec.from, width, theme, metrics, window),
         BlockKind::Callout(callout) => layout_callout(callout, width, theme, metrics, window),
         BlockKind::Math { layout, text_size, caret } => {
             // `.note-math.math-display` with `.katex-display`, centred.
@@ -369,6 +438,7 @@ pub fn layout_block(
                 editing: None,
                 links: Vec::new(),
                 cells: Vec::new(),
+                scroll: None,
             }
         }
         BlockKind::Diagram { image, natural, caret } => {
@@ -385,6 +455,7 @@ pub fn layout_block(
                 editing: None,
                 links: Vec::new(),
                 cells: Vec::new(),
+                scroll: None,
             }
         }
     }
@@ -392,9 +463,17 @@ pub fn layout_block(
 
 /// A table cell's padding above and below its text.
 const CELL_PAD_Y: f32 = 6.;
+/// The narrowest a column of long text gets before the table scrolls
+/// sideways instead: room for a few words a line.
+const MIN_TEXT_COLUMN: f32 = 140.;
+/// A long column's width in a table that scrolls sideways anyway.
+const SCROLLED_COLUMN: f32 = 260.;
+/// Room under a scrolled grid for its position bar.
+const SCROLL_BAR_GAP: f32 = 8.;
 
 fn layout_table(
     table: &TableSpec,
+    from: u32,
     width: Pixels,
     theme: &Theme,
     metrics: Metrics,
@@ -412,7 +491,7 @@ fn layout_table(
         .collect();
     let columns = table.align.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
     if columns == 0 {
-        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new() };
+        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new(), scroll: None };
     }
     // Natural column widths: the widest cell on one line, plus padding;
     // and minimum widths: the longest word, so short columns don't wrap
@@ -454,13 +533,22 @@ fn layout_table(
             }
         }
     }
+    // A readable floor: the longest word, and a column of long text keeps
+    // room for a few words a line (wrapping a sentence into a 60px column,
+    // or inside its words, is worse than scrolling sideways).
     for column in 0..columns {
-        minimum[column] = minimum[column].min(natural[column]);
+        minimum[column] = minimum[column].max(px(MIN_TEXT_COLUMN)).min(natural[column]);
     }
     let total: Pixels = natural.iter().copied().fold(px(0.), |a, b| a + b);
     let available = width.max(px(240.));
     let least: Pixels = minimum.iter().copied().fold(px(0.), |a, b| a + b);
-    let widths: Vec<Pixels> = if total > available && least < available {
+    // Wider than the note even at the floors: the grid scrolls sideways
+    // (a chat reply, which can't, still shrinks to fit).
+    let scrolls = !table.read_only && least > available;
+    let widths: Vec<Pixels> = if scrolls {
+        // Each column at its floor, or its line up to a comfortable width.
+        (0..columns).map(|c| minimum[c].max(natural[c].min(px(SCROLLED_COLUMN)))).collect()
+    } else if total > available && least <= available {
         // Columns whose line fits in an even share of what's left keep it
         // whole, so short columns ("Thu Oct 8") never wrap; then, as a
         // browser shares an auto-layout table, the long columns keep their
@@ -510,6 +598,8 @@ fn layout_table(
     let top = px(12.);
     let mut y = top;
     let table_width: Pixels = widths.iter().copied().fold(px(0.), |a, b| a + b);
+    // In a scrolled grid the cell being edited may reach to the grid's end.
+    let width = if scrolls { table_width.max(width) } else { width };
     for (row_index, row) in rows.iter().enumerate() {
         // Lay out the row's cells to find its height.
         let mut cells = Vec::with_capacity(columns);
@@ -643,11 +733,37 @@ fn layout_table(
     });
     if table.read_only {
         // `.chat-table`'s margin below.
-        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts };
+        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts, scroll: None };
     }
+    let scroll = scrolls.then(|| {
+        let header = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for (text, _) in rows.first().into_iter().flatten() {
+                text.hash(&mut h);
+            }
+            h.finish()
+        };
+        let offset = TABLE_OFFSETS.with(|offsets| offsets.borrow_mut().entry((from, header)).or_default().clone());
+        let scroll = TableScroll { content: table_width + px(1.), viewport: available, top, bottom: bottom + px(1.), grid_items: items.len(), offset };
+        // Keep the offset in range, and the cell being edited in view.
+        let mut at = scroll.offset.get().min(scroll.max_offset());
+        if let Some(editing) = &editing {
+            let (left, right) = (editing.cell.left(), editing.cell.right().min(editing.cell.left() + available));
+            if left < at {
+                at = left;
+            } else if right > at + available {
+                at = right - available;
+            }
+        }
+        scroll.offset.set(at.max(px(0.)).min(scroll.max_offset()));
+        scroll
+    });
+
     // The tools under the grid (`.table-tools`: 12px, muted, 28px buttons
     // with 14px icons): Add row, Add column, Edit table source.
-    let tools_top = bottom + px(1.) + px(3.);
+    // (A scrolled grid's position bar sits in the gap: `paint_block`.)
+    let tools_top = bottom + px(1.) + px(3.) + if scroll.is_some() { px(SCROLL_BAR_GAP) } else { px(0.) };
     let tool_metrics = Metrics {
         font_size: px(12.),
         line_height: px(18.),
@@ -691,6 +807,7 @@ fn layout_table(
         editing,
         links,
         cells: cell_texts,
+        scroll,
     }
 }
 
@@ -801,6 +918,7 @@ fn layout_callout(
         editing: None,
         links,
         cells: Vec::new(),
+        scroll: None,
     }
 }
 
@@ -812,7 +930,28 @@ pub fn paint_block(
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
-    for item in &block.items {
+    // A scrolled grid: its items shifted by the offset and clipped to the
+    // note's column; then its position bar under it.
+    let scroll = block.scroll.as_ref();
+    let clip = scroll.map(|s| gpui::ContentMask { bounds: Bounds::new(origin, size(s.viewport + px(1.), block.height)) });
+    for (index, item) in block.items.iter().enumerate() {
+        let shifted = scroll.is_some_and(|s| index < s.grid_items);
+        let origin = if shifted { origin - point(scroll.map_or(px(0.), |s| s.offset.get()), px(0.)) } else { origin };
+        let mask = if shifted { clip.clone() } else { None };
+        window.with_content_mask(mask, |window| paint_item(origin, item, theme, window, cx));
+    }
+    if let Some(scroll) = scroll {
+        let track = scroll.viewport;
+        let thumb = (track * (scroll.viewport / scroll.content)).max(px(32.));
+        let at = if scroll.max_offset() > px(0.) { (track - thumb) * (scroll.offset.get() / scroll.max_offset()) } else { px(0.) };
+        let y = origin.y + scroll.bottom + px(3.);
+        window.paint_quad(gpui::quad(Bounds::new(point(origin.x, y), size(track, px(4.))), px(2.), theme.code_background, px(0.), gpui::transparent_black(), Default::default()));
+        window.paint_quad(gpui::quad(Bounds::new(point(origin.x + at, y), size(thumb, px(4.))), px(2.), theme.border, px(0.), gpui::transparent_black(), Default::default()));
+    }
+}
+
+fn paint_item(origin: Point<Pixels>, item: &Item, theme: &Theme, window: &mut Window, cx: &mut gpui::App) {
+    {
         match item {
             Item::Rect { bounds, color, radius } => {
                 window.paint_quad(gpui::quad(

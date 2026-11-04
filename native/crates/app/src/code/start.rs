@@ -1,47 +1,253 @@
-//! The Code applet's start page (`CodeStart` in `src/code/CodePane.tsx`,
-//! `.code-start` in `code.css`): a new file in the Code folder (a name, which
-//! may include subfolders, and a language, whose template it starts from),
-//! the code files in that folder, then those elsewhere in the vault.
+//! The Code applet's home page (November 2026 redesign, after the Books
+//! library's "Folder rail", `crate::epub::books`): the vault's code as
+//! folders, with what was worked on last up front.
+//!
+//! - **Sidebar:** Go to folder, Home, Recent, the Code folder (when it
+//!   isn't a top folder already), then the
+//!   folders holding code as a tree (the Books library's [`Shelf`]: from the
+//!   deepest folder holding every file, chains folded, sort prefixes
+//!   hidden), each with its file count. Clicking a folder opens it; clicking
+//!   the open one folds or unfolds it. Settings at the bottom. At 800 px and
+//!   narrower (under 560 px left for the page) the sidebar folds away by
+//!   itself, and its button shows it over the page.
+//! - **Home:** a new file in the Code folder, Recent (eight), the top
+//!   folders as tiles, and files outside any folder.
+//! - **Recent:** every file, last opened in Code or edited first.
+//! - **A folder:** its trail, its folders as tiles, then its files, by name
+//!   or last edit. New file creates there.
+//! - **Search:** names and paths, within the folder shown, else everywhere.
+//! - **Noise:** JSON files and build output (`node_modules`, `target`,
+//!   `build`, `dist`, `__pycache__` and the like) are hidden unless "Show
+//!   data and build files" is on (remembered in the support folder).
+//!
+//! Recently opened files are kept per vault in the support folder
+//! (`code-recent.json`, fifty at most).
 
 use super::CodePaneEvent;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::*;
-use std::path::PathBuf;
+use crate::epub::books::shelf::{Shelf, natural};
+use ::ui::prelude::*;
+use ::ui::{InputEvent, InputState};
+use gpui_kit::{prelude::FluentBuilder as _, *};
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 impl EventEmitter<CodePaneEvent> for CodeStart {}
+
+const RAIL_WIDTH: f32 = 240.;
+const NARROW: f32 = 800.;
+const HOME_RECENT: usize = 8;
+const LIST_LIMIT: usize = 300;
+/// Folders whose files are generated or installed, not written.
+const BUILD_FOLDERS: &[&str] = &["node_modules", "target", "build", "_build", "dist", "out", "__pycache__", "venv", ".venv", "site-packages", "vendor", "coverage"];
+
+/// What the home page shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum View {
+    Home,
+    Recent,
+    /// A folder, by its path ([`crate::epub::books::shelf::Folder::path`]).
+    Folder(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+    Name,
+    Edited,
+}
+
+struct CodeFile {
+    path: String,
+    /// Last change on disk, in ms.
+    modified: i64,
+}
 
 pub struct CodeStart {
     vault: PathBuf,
     name: Entity<InputState>,
-    language: &'static str,
+    /// The extension for a name typed without one (`None`: no extension).
+    language: Option<&'static str>,
     error: Option<String>,
+    /// Every code file in the vault (noise included), by path.
     files: Vec<String>,
+    all: Vec<CodeFile>,
+    /// The files shown (noise left out unless `show_all`), indices into `all`.
+    shown: Vec<usize>,
+    shelf: Shelf,
+    /// When each file was last opened in Code, in ms.
+    opened: HashMap<String, i64>,
+    show_all: bool,
+    view: View,
+    order: Order,
+    /// The new-file form, in a folder (always on Home).
+    creating: bool,
+    search: Entity<::ui::TextInput>,
+    query: String,
+    goto: Entity<::ui::TextInput>,
+    goto_query: String,
+    goto_selected: usize,
+    /// Unfolded folders in the sidebar, by path.
+    open: BTreeSet<String>,
+    rail: bool,
+    rail_over: bool,
+    width: Rc<Cell<Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
 
-/// The language last used for a new file (`code:new-language`), kept in the
-/// support folder.
-fn remembered_language() -> &'static str {
-    let file = crate::vaults::support_dir().map(|d| d.join("code-new-language"));
-    let saved = file.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-    code_model::CODE_LANGUAGES.iter().find(|l| l.creatable && l.id == saved.trim()).map_or("python", |l| l.id)
+// Remembered between runs, in the support folder.
+
+fn support_file(name: &str) -> Option<PathBuf> {
+    crate::vaults::support_dir().map(|d| d.join(name))
 }
 
-fn remember_language(id: &str) {
+fn write_support(name: &str, text: &str) {
     if let Some(dir) = crate::vaults::support_dir() {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(dir.join("code-new-language"), id);
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(name), text);
     }
+}
+
+/// The language last used for a new file (`code:new-language`; `none`
+/// for no extension).
+fn remembered_language() -> Option<&'static str> {
+    let saved = support_file("code-new-language").and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    if saved.trim() == "none" {
+        return None;
+    }
+    Some(code_model::CODE_LANGUAGES.iter().find(|l| l.id == saved.trim()).map_or("python", |l| l.id))
+}
+
+/// A typed name split at its extension: the name without it and the
+/// extension (lowercased, `""` when there is none).
+fn split_extension(name: &str) -> (&str, String) {
+    let name = name.trim().trim_end_matches('/');
+    let extension = code_model::extension_of(name);
+    if extension.is_empty() { (name, extension) } else { (&name[..name.len() - extension.len() - 1], extension) }
+}
+
+/// What the New file menu's choices do.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// The extension typed in the name, which no language claims.
+    Typed,
+    Language(&'static str),
+    NoExtension,
+}
+
+fn show_all_saved() -> bool {
+    support_file("code-home-all").and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| t.trim() == "1")
+}
+
+fn read_recent() -> serde_json::Map<String, serde_json::Value> {
+    support_file("code-recent.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// When each file in `vault` was last opened in Code.
+pub(super) fn opened_files(vault: &Path) -> HashMap<String, i64> {
+    let all = read_recent();
+    let Some(list) = all.get(&vault.to_string_lossy().into_owned()).and_then(|v| v.as_array()) else { return HashMap::new() };
+    list.iter().filter_map(|entry| Some((entry.get("path")?.as_str()?.to_owned(), entry.get("at")?.as_i64()?))).collect()
+}
+
+/// Notes a file opened in a Code pane, for Recent.
+pub fn record_open(vault: &Path, path: &str) {
+    if super::service::TEST_LOG.lock().unwrap().is_some() {
+        return;
+    }
+    let mut all = read_recent();
+    let key = vault.to_string_lossy().into_owned();
+    let mut list: Vec<(String, i64)> = all.get(&key).and_then(|v| v.as_array()).map(|list| list.iter().filter_map(|e| Some((e.get("path")?.as_str()?.to_owned(), e.get("at")?.as_i64()?))).collect()).unwrap_or_default();
+    list.retain(|(p, _)| p != path);
+    list.insert(0, (path.to_owned(), now_ms()));
+    list.truncate(50);
+    all.insert(key, serde_json::Value::Array(list.into_iter().map(|(path, at)| serde_json::json!({ "path": path, "at": at })).collect()));
+    write_support("code-recent.json", &serde_json::Value::Object(all).to_string());
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// JSON, and anything inside build output.
+fn is_noise(path: &str) -> bool {
+    code_model::language_of(path).is_some_and(|l| l.id == "json") || path.split('/').rev().skip(1).any(|segment| BUILD_FOLDERS.contains(&segment))
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn plural(count: usize, word: &str) -> String {
+    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
 }
 
 impl CodeStart {
     pub fn new(vault: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> CodeStart {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("two_sum or Interview Prep/two_sum"));
-        let subscriptions = vec![cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| match event {
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("two_sum, Cargo.toml or Interview Prep/two_sum"));
+        let mut subscriptions = vec![cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| match event {
             InputEvent::PressEnter { .. } => this.create(cx),
             InputEvent::Change | InputEvent::Focus | InputEvent::Blur => cx.notify(),
         })];
-        let mut this = CodeStart { vault, name, language: remembered_language(), error: None, files: Vec::new(), _subscriptions: subscriptions };
+        let weak = cx.entity().downgrade();
+        let search = cx.new(|cx| {
+            let changed = weak.clone();
+            let mut input = ::ui::TextInput::new("Search code", "", window, cx, move |text, _, cx| {
+                let _ = changed.update(cx, |this, cx| {
+                    this.query = text;
+                    cx.notify();
+                });
+            });
+            let keys = weak.clone();
+            input.on_key(move |key, window, cx| key == ::ui::InputKey::Escape && keys.update(cx, |this, cx| this.clear_search(window, cx)).is_ok());
+            input
+        });
+        let goto = cx.new(|cx| {
+            let changed = weak.clone();
+            let mut input = ::ui::TextInput::new("Go to folder…", "", window, cx, move |text, _, cx| {
+                let _ = changed.update(cx, |this, cx| {
+                    this.goto_query = text;
+                    this.goto_selected = 0;
+                    cx.notify();
+                });
+            });
+            let keys = weak.clone();
+            input.on_key(move |key, window, cx| keys.update(cx, |this, cx| this.goto_key(key, window, cx)).unwrap_or(false));
+            input
+        });
+        // Files come and go with the vault (the index's events).
+        let service = crate::index::IndexService::of(&vault, cx);
+        subscriptions.push(cx.subscribe(&service, |this, _, change: &std::sync::Arc<vault_index::Change>, cx| {
+            if change.initial || change.entries.iter().any(|p| code_model::is_code_path(p) || this.opened.contains_key(p)) {
+                this.refresh(cx);
+            }
+        }));
+        let opened = opened_files(&vault);
+        let mut this = CodeStart {
+            vault,
+            name,
+            language: remembered_language(),
+            error: None,
+            files: Vec::new(),
+            all: Vec::new(),
+            shown: Vec::new(),
+            shelf: Shelf::build(&[]),
+            opened,
+            show_all: show_all_saved(),
+            view: View::Home,
+            order: Order::Name,
+            creating: false,
+            search,
+            query: String::new(),
+            goto,
+            goto_query: String::new(),
+            goto_selected: 0,
+            open: BTreeSet::new(),
+            rail: true,
+            rail_over: false,
+            width: Rc::new(Cell::new(px(900.))),
+            _subscriptions: subscriptions,
+        };
         this.refresh(cx);
         this
     }
@@ -49,15 +255,31 @@ impl CodeStart {
     /// Lists the vault's code files on a background thread.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let vault = self.vault.clone();
-        let task = cx.background_spawn(async move { super::code_files(&vault) });
+        let task = cx.background_spawn(async move { super::code_entries(&vault) });
         cx.spawn(async move |this, cx| {
-            let files = task.await;
+            let entries = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.files = files;
+                this.files = entries.iter().map(|(path, _)| path.clone()).collect();
+                this.all = entries.into_iter().map(|(path, modified)| CodeFile { path, modified }).collect();
+                this.opened = opened_files(&this.vault);
+                this.rebuild();
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The shown files and their folders, after the files or the noise
+    /// switch change.
+    fn rebuild(&mut self) {
+        self.shown = (0..self.all.len()).filter(|&i| self.show_all || !is_noise(&self.all[i].path)).collect();
+        let paths: Vec<String> = self.shown.iter().map(|&i| self.all[i].path.clone()).collect();
+        self.shelf = Shelf::build(&paths);
+        if let View::Folder(path) = &self.view
+            && self.shelf.find(path).is_none_or(|f| f == 0)
+        {
+            self.view = View::Home;
+        }
     }
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -65,23 +287,53 @@ impl CodeStart {
     }
 
     /// `codeFolder || defaultCodeFolder`, without its slashes.
-    fn folder(cx: &App) -> String {
+    fn code_folder(cx: &App) -> String {
         let folder = &crate::appearance::settings(cx).code_folder;
         if folder.is_empty() { code_model::DEFAULT_CODE_FOLDER.to_owned() } else { folder.trim_matches('/').to_owned() }
     }
 
-    /// `create`: the file from its template in the Code folder, opened at
+    fn folder(&self) -> Option<usize> {
+        match &self.view {
+            View::Folder(path) => self.shelf.find(path),
+            _ => None,
+        }
+    }
+
+    /// The folder on disk a shelf folder's files are in (a chain's inner one).
+    fn disk_path(&self, f: usize) -> String {
+        let folder = &self.shelf.folders[f];
+        match folder.parent {
+            Some(_) => {
+                let parent = folder.path.rsplit_once('/').map_or("", |(p, _)| p);
+                if parent.is_empty() { folder.disk.clone() } else { format!("{parent}/{}", folder.disk) }
+            }
+            None => folder.path.clone(),
+        }
+    }
+
+    /// Where New file puts the file: the folder shown, else the Code folder.
+    fn target(&self, cx: &App) -> String {
+        self.folder().map(|f| self.disk_path(f)).filter(|p| !p.is_empty()).unwrap_or_else(|| Self::code_folder(cx))
+    }
+
+    /// `create`: the file from its template in the target folder, opened at
     /// the template's cursor.
     pub fn create(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().to_string();
         if name.trim().is_empty() {
             return;
         }
-        let folder = crate::appearance::settings(cx).code_folder.clone();
+        let folder = self.target(cx);
+        // An empty target is the vault root ("" would mean the default Code folder).
+        let folder = if folder.is_empty() { "/".to_owned() } else { folder };
         match code_model::create_code_file(&self.vault, &name, self.language, &folder) {
             Ok(created) => {
                 self.error = None;
-                remember_language(self.language);
+                write_support("code-new-language", self.language.unwrap_or("none"));
+                // Files of any type are Code's once opened there (Recent, folders).
+                record_open(&self.vault, &created.path);
+                self.opened.insert(created.path.clone(), now_ms());
+                self.refresh(cx);
                 cx.emit(CodePaneEvent::OpenFile { path: created.path, location: Some((created.line, created.character)) });
             }
             Err(error) => self.error = Some(error.message),
@@ -89,13 +341,203 @@ impl CodeStart {
         cx.notify();
     }
 
-    pub fn set_for_test(&mut self, name: &str, language: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    fn go(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        let view = match view {
+            View::Folder(path) if self.shelf.find(&path).is_none_or(|f| f == 0) => View::Home,
+            view => view,
+        };
+        if let View::Folder(path) = &view
+            && let Some(folder) = self.shelf.find(path)
+        {
+            for f in self.shelf.trail(folder).into_iter().skip(1) {
+                if !self.shelf.folders[f].children.is_empty() {
+                    self.open.insert(self.shelf.folders[f].path.clone());
+                }
+            }
+        }
+        if self.view != view {
+            self.creating = false;
+            self.error = None;
+        }
+        self.view = view;
+        self.rail_over = false;
+        if !self.query.is_empty() {
+            self.clear_search(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// A sidebar folder clicked: open it, or fold and unfold it when open.
+    fn choose_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let has_children = self.shelf.find(&path).is_some_and(|f| !self.shelf.folders[f].children.is_empty());
+        if self.view == View::Folder(path.clone()) && self.query.is_empty() && has_children {
+            if !self.open.remove(&path) {
+                self.open.insert(path);
+            }
+            cx.notify();
+        } else {
+            self.go(View::Folder(path), window, cx);
+        }
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.clear();
+        self.search.update(cx, |input, cx| input.set_text("", window, cx));
+        cx.notify();
+    }
+
+    /// Folders matching "Go to folder": names starting with the text, then
+    /// containing it, then paths containing every word.
+    fn goto_hits(&self) -> Vec<usize> {
+        let needle = self.goto_query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let terms: Vec<&str> = needle.split_whitespace().collect();
+        let mut hits: Vec<(u8, usize)> = (1..self.shelf.folders.len())
+            .filter_map(|f| {
+                let folder = &self.shelf.folders[f];
+                let name = folder.name.to_lowercase();
+                let full = format!("{} {}", self.shelf.location(f), folder.path).to_lowercase();
+                let score = if name.starts_with(&needle) {
+                    0
+                } else if name.contains(&needle) {
+                    1
+                } else if terms.iter().all(|t| full.contains(t)) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((score, f))
+            })
+            .collect();
+        hits.sort();
+        hits.into_iter().map(|(_, f)| f).take(50).collect()
+    }
+
+    fn goto_key(&mut self, key: ::ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let hits = self.goto_hits();
+        match key {
+            ::ui::InputKey::Down if !hits.is_empty() => self.goto_selected = (self.goto_selected + 1).min(hits.len() - 1),
+            ::ui::InputKey::Up if !hits.is_empty() => self.goto_selected = self.goto_selected.saturating_sub(1),
+            ::ui::InputKey::Enter { .. } => {
+                let Some(&folder) = hits.get(self.goto_selected) else { return true };
+                let path = self.shelf.folders[folder].path.clone();
+                self.clear_goto(window, cx);
+                self.go(View::Folder(path), window, cx);
+            }
+            ::ui::InputKey::Escape if !self.goto_query.is_empty() => self.clear_goto(window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    fn clear_goto(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.goto_query.clear();
+        self.goto_selected = 0;
+        self.goto.update(cx, |input, cx| input.set_text("", window, cx));
+    }
+
+    fn set_show_all(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.show_all = on;
+        write_support("code-home-all", if on { "1" } else { "0" });
+        self.rebuild();
+        cx.notify();
+    }
+
+    fn toggle_rail(&mut self, cx: &mut Context<Self>) {
+        if f32::from(self.width.get()) <= NARROW {
+            self.rail_over = !self.rail_over;
+        } else {
+            self.rail = !self.rail;
+        }
+        cx.notify();
+    }
+
+    // What the files say.
+
+    fn path(&self, file: usize) -> &str {
+        &self.all[file].path
+    }
+
+    /// Last opened in Code or edited, whichever is later.
+    fn touched(&self, file: usize) -> i64 {
+        let entry = &self.all[file];
+        self.opened.get(&entry.path).copied().unwrap_or(0).max(entry.modified)
+    }
+
+    /// Shown files, most recently touched first.
+    fn recent(&self) -> Vec<usize> {
+        let mut files = self.shown.clone();
+        files.sort_by_key(|&f| std::cmp::Reverse(self.touched(f)));
+        files
+    }
+
+    /// Indices into `all` of a shelf folder's own files, or every file under it.
+    fn files_in(&self, folder: usize, nested: bool) -> Vec<usize> {
+        let books = if nested { self.shelf.books_under(folder) } else { self.shelf.folders[folder].books.clone() };
+        books.into_iter().map(|b| self.shown[b]).collect()
+    }
+
+    fn sorted(&self, mut files: Vec<usize>) -> Vec<usize> {
+        match self.order {
+            Order::Name => files.sort_by(|&a, &b| natural(file_name(self.path(a)), file_name(self.path(b)))),
+            Order::Edited => files.sort_by_key(|&f| std::cmp::Reverse(self.touched(f))),
+        }
+        files
+    }
+
+    /// Search hits within the folder shown (or everywhere), newest first.
+    fn search_hits(&self) -> Vec<usize> {
+        let terms: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        let scope = match self.folder() {
+            Some(f) => self.files_in(f, true),
+            None => self.shown.clone(),
+        };
+        let mut hits: Vec<(u8, usize)> = scope
+            .into_iter()
+            .filter_map(|f| {
+                let path = self.path(f).to_lowercase();
+                let name = file_name(&path);
+                if !terms.iter().all(|t| path.contains(t.as_str())) {
+                    return None;
+                }
+                Some((if terms.iter().all(|t| name.contains(t.as_str())) { 0 } else { 1 }, f))
+            })
+            .collect();
+        hits.sort_by_key(|&(score, f)| (score, std::cmp::Reverse(self.touched(f))));
+        hits.into_iter().map(|(_, f)| f).take(LIST_LIMIT).collect()
+    }
+
+    /// The most common languages under a folder, at most two.
+    fn languages_under(&self, folder: usize) -> String {
+        let mut counts: HashMap<&'static str, usize> = HashMap::new();
+        for f in self.files_in(folder, true) {
+            let path = self.path(f);
+            let name = if code_model::is_notebook_path(path) { Some("Notebook") } else { code_model::language_of(path).map(|l| l.name) };
+            if let Some(name) = name {
+                *counts.entry(name).or_default() += 1;
+            }
+        }
+        let mut counts: Vec<_> = counts.into_iter().collect();
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        counts.into_iter().take(2).map(|(name, _)| name).collect::<Vec<_>>().join(" · ")
+    }
+
+    pub fn set_for_test(&mut self, name: &str, language: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         self.name.update(cx, |state, cx| state.set_value(name.to_owned(), window, cx));
         self.language = language;
     }
 
+    /// Every code file found, noise included.
     pub fn files_for_test(&self) -> &[String] {
         &self.files
+    }
+
+    /// The files the page shows (noise hidden unless asked for).
+    pub fn shown_for_test(&self) -> Vec<String> {
+        self.shown.iter().map(|&f| self.all[f].path.clone()).collect()
     }
 
     pub fn error_for_test(&self) -> Option<&str> {
@@ -103,150 +545,521 @@ impl CodeStart {
     }
 }
 
+// Drawing.
+
+impl CodeStart {
+    fn rail(&self, overlay: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let c = *::ui::colors(cx);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let searching = !self.query.trim().is_empty();
+        if !self.goto_query.trim().is_empty() {
+            let hits = self.goto_hits();
+            if hits.is_empty() {
+                rows.push(div().px_3().py_2().text_style(Type::Small).text_color(c.muted_foreground).child("No folders match").into_any_element());
+            }
+            for (index, &f) in hits.iter().enumerate() {
+                let folder = &self.shelf.folders[f];
+                let parent = folder.parent.map(|p| self.shelf.location(p)).unwrap_or_default();
+                let path = folder.path.clone();
+                rows.push(
+                    ListItem::new(("code-goto", index), folder.name.clone())
+                        .icon("folder")
+                        .when(!parent.is_empty(), |item| item.detail(parent))
+                        .trailing(folder.total.to_string())
+                        .force_state((index == self.goto_selected).then_some(::ui::Interaction::Hover))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.clear_goto(window, cx);
+                            this.go(View::Folder(path.clone()), window, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
+        } else {
+            let place = |id: &'static str, label: String, icon: &'static str, count: Option<usize>, view: View, cx: &mut Context<Self>| {
+                ListItem::new(id, label)
+                    .icon(icon)
+                    .selected(self.view == view && !searching)
+                    .when_some(count, |item, n| item.trailing(n.to_string()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx)))
+                    .into_any_element()
+            };
+            rows.push(SectionHeader::new("Code").overline().px_2().pt_2().pb_1().into_any_element());
+            rows.push(place("code-home", "Home".into(), "house", Some(self.shown.len()), View::Home, cx));
+            rows.push(place("code-recent", "Recent".into(), "clock", None, View::Recent, cx));
+            let code_folder = Self::code_folder(cx);
+            // A shortcut to the Code folder when the tree doesn't show it at the top.
+            if let Some(f) = self.shelf.find(&code_folder).filter(|&f| self.shelf.folders[f].depth > 1) {
+                let total = self.shelf.folders[f].total;
+                rows.push(place("code-folder", self.shelf.folders[f].name.clone(), "folder-code", Some(total), View::Folder(code_folder), cx));
+            }
+            if !self.shelf.folders.is_empty() && !self.shelf.folders[0].children.is_empty() {
+                let root = &self.shelf.folders[0].path;
+                let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
+                rows.push(SectionHeader::new("Folders").overline().action(div().text_style(Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().max_w(px(140.)).child(label)).px_2().pt_4().pb_1().into_any_element());
+                let mut folders = Vec::new();
+                self.visit_tree(0, &mut |f| folders.push(f));
+                for f in folders {
+                    rows.push(self.tree_row(f, cx));
+                }
+            }
+        }
+        div()
+            .id("code-rail")
+            .w(px(RAIL_WIDTH))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(c.surface_sunken)
+            .border_r_1()
+            .border_color(c.border)
+            .when(overlay, |this| this.absolute().top_0().left_0().bottom_0().shadow_lg())
+            .child(div().p_2().child(TextField::input(&self.goto).leading_icon("search").cleanable()))
+            .child(div().id("code-tree").flex_1().min_h_0().overflow_y_scroll().px_1p5().pb_3().flex().flex_col().children(rows))
+            .child(
+                div().p_1p5().border_t_1().border_color(c.border).child(
+                    ListItem::new("code-settings", "Code settings")
+                        .icon("settings-2")
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
+                ),
+            )
+    }
+
+    /// The folders open in the sidebar, depth first.
+    fn visit_tree(&self, folder: usize, visit: &mut impl FnMut(usize)) {
+        for &child in &self.shelf.folders[folder].children {
+            visit(child);
+            if self.open.contains(&self.shelf.folders[child].path) {
+                self.visit_tree(child, visit);
+            }
+        }
+    }
+
+    fn tree_row(&self, f: usize, cx: &mut Context<Self>) -> AnyElement {
+        let folder = &self.shelf.folders[f];
+        let open = self.open.contains(&folder.path);
+        let has_children = !folder.children.is_empty();
+        let path = folder.path.clone();
+        ListItem::new(("code-tree-row", f), folder.name.clone())
+            .tree(has_children.then_some(open))
+            .indent(folder.depth.saturating_sub(1))
+            .icon(if open && has_children { "folder-open" } else { "folder" })
+            .selected(self.view == View::Folder(folder.path.clone()) && self.query.trim().is_empty())
+            .trailing(folder.total.to_string())
+            .on_click(cx.listener(move |this, _, window, cx| this.choose_folder(path.clone(), window, cx)))
+            .into_any_element()
+    }
+
+    fn header(&self, narrow: bool, rail_button: bool, cx: &mut Context<Self>) -> Div {
+        let c = *::ui::colors(cx);
+        let folder = self.folder();
+        let (title, meta) = match (&self.view, folder) {
+            (View::Folder(_), Some(f)) => {
+                let folder = &self.shelf.folders[f];
+                let mut meta = plural(folder.total, "file");
+                if !folder.children.is_empty() {
+                    meta.push_str(&format!(" · {}", plural(folder.children.len(), "folder")));
+                }
+                (folder.name.clone(), meta)
+            }
+            (View::Recent, _) => ("Recent".to_owned(), "Opened or edited, newest first".to_owned()),
+            _ => ("Code".to_owned(), plural(self.shown.len(), "file")),
+        };
+        let crumbs = folder.map(|f| {
+            let trail = self.shelf.trail(f);
+            let last = trail.len() - 1;
+            div().flex().flex_wrap().items_center().gap(px(2.)).ml(px(-6.)).children(trail.into_iter().enumerate().map(|(i, t)| {
+                let name = if i == 0 { "Code".to_owned() } else { self.shelf.folders[t].name.clone() };
+                if i == last {
+                    return div().px(px(6.)).text_style(Type::Small).text_color(c.foreground).child(name).into_any_element();
+                }
+                let view = if i == 0 { View::Home } else { View::Folder(self.shelf.folders[t].path.clone()) };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(Button::new(("code-crumb", i)).label(name).ghost().xsmall().text_color(c.muted_foreground).on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))))
+                    .child(div().text_style(Type::Caption).text_color(c.muted_foreground).child("›"))
+                    .into_any_element()
+            }))
+        });
+        let in_folder = folder.is_some();
+        let order = match self.order {
+            Order::Name => 0,
+            Order::Edited => 1,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pt(px(if narrow { 16. } else { 20. }))
+            .px(px(if narrow { 20. } else { 28. }))
+            .pb(px(14.))
+            .border_b_1()
+            .border_color(c.border)
+            .children(crumbs)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(12.))
+                    .gap_y(px(10.))
+                    .when(rail_button, |this| {
+                        this.child(Button::new("code-rail-toggle").icon("panel-left").quiet().small().tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" }).on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(10.))
+                            .min_w_0()
+                            .child(div().text_style(Type::Heading).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
+                            .child(div().text_style(Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)),
+                    )
+                    .child(div().flex_1())
+                    .child(TextField::input(&self.search).leading_icon("search").cleanable().w(px(220.)).when(narrow, |this| this.w_full()))
+                    .when(self.view != View::Home, |this| {
+                        this.child(Button::new("code-new").label("New file").icon("file-plus-corner").outline().small().selected(self.creating).on_click(cx.listener(|this, _, window, cx| {
+                            this.creating = !this.creating;
+                            this.error = None;
+                            if this.creating {
+                                let handle = this.name.read(cx).focus_handle(cx);
+                                window.focus(&handle, cx);
+                            }
+                            cx.notify();
+                        })))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(12.))
+                    .when(in_folder, |this| {
+                        this.child(Segmented::new("code-order").segments(["Name", "Edited"]).selected(order).small().on_change(cx.listener(|this, index: &usize, _, cx| {
+                            this.order = if *index == 1 { Order::Edited } else { Order::Name };
+                            cx.notify();
+                        })))
+                    })
+                    .child(Switch::new("code-show-all").label("Show data and build files").checked(self.show_all).on_change(cx.listener(|this, on: &bool, _, cx| this.set_show_all(*on, cx)))),
+            )
+    }
+
+    /// New file: a name (subfolders and any extension allowed), a type,
+    /// Create. The name's own extension decides the type; the menu shows it,
+    /// and choosing another type rewrites the extension. A name without one
+    /// gets the menu's type, or none ("Makefile").
+    fn create_card(&self, home: bool, cx: &mut Context<Self>) -> AnyElement {
+        let c = *::ui::colors(cx);
+        let typed = self.name.read(cx).value().to_string();
+        let empty = typed.trim().is_empty();
+        let target = self.target(cx);
+        let (_, extension) = split_extension(&typed);
+        let detected = (!extension.is_empty()).then(|| code_model::CODE_LANGUAGES.iter().find(|l| l.extensions.contains(&extension.as_str())));
+        let mut labels: Vec<String> = Vec::new();
+        let mut kinds: Vec<Kind> = Vec::new();
+        if let Some(None) = detected {
+            labels.push(format!(".{extension} file"));
+            kinds.push(Kind::Typed);
+        }
+        for language in &code_model::CODE_LANGUAGES {
+            labels.push(format!("{} (.{})", language.name, language.extensions[0]));
+            kinds.push(Kind::Language(language.id));
+        }
+        labels.push("No extension".into());
+        kinds.push(Kind::NoExtension);
+        let chosen = match detected {
+            Some(Some(language)) => Some(language.id),
+            Some(None) => None,
+            None => self.language,
+        };
+        let selected = match (detected, chosen) {
+            (Some(None), _) => Some(0),
+            (_, Some(id)) => kinds.iter().position(|k| matches!(k, Kind::Language(l) if *l == id)),
+            (_, None) => Some(kinds.len() - 1),
+        };
+        let select = Select::new("code-new-language").options(labels).selected(selected).w(px(170.)).on_change(cx.listener(move |this, index: &usize, window, cx| {
+            let typed = this.name.read(cx).value().to_string();
+            let (stem, extension) = split_extension(&typed);
+            let renamed = match kinds[*index] {
+                Kind::Typed => None,
+                Kind::Language(id) => {
+                    this.language = Some(id);
+                    let language = code_model::language(id);
+                    (!extension.is_empty() && !language.extensions.contains(&extension.as_str())).then(|| format!("{stem}.{}", language.extensions[0]))
+                }
+                Kind::NoExtension => {
+                    this.language = None;
+                    (!extension.is_empty()).then(|| stem.to_owned())
+                }
+            };
+            if let Some(renamed) = renamed {
+                this.name.update(cx, |state, cx| state.set_value(renamed, window, cx));
+            }
+            this.error = None;
+            cx.notify();
+        }));
+        let folder = target.trim_matches('/');
+        let file = code_model::new_file_name(&typed, self.language);
+        let creates = if folder.is_empty() { file } else { format!("{folder}/{file}") };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .p(px(16.))
+            .rounded(px(10.))
+            .bg(c.surface_sunken)
+            .border_1()
+            .border_color(c.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Icon::new("file-plus-corner").size(IconSize::Sm).color(c.muted_foreground))
+                    .child(div().text_style(Type::BodyStrong).text_color(c.foreground).child("New file"))
+                    .child(div().text_style(Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("in {target}/")))
+                    .child(div().flex_1())
+                    .when(home, |this| {
+                        this.child(Button::new("code-folder-setting").label("Change folder").link().small().on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(TextField::new(&self.name)))
+                    .child(select)
+                    .child(Button::new("code-create").label("Create").primary().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.create(cx)))),
+            )
+            .when(!empty && self.error.is_none(), |this| {
+                this.child(div().text_style(Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("Creates {creates}")))
+            })
+            .when_some(self.error.clone(), |this, error| this.child(Callout::new(error).tone(Tone::Warning)))
+            .into_any_element()
+    }
+
+    fn tile(&self, f: usize, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let c = *::ui::colors(cx);
+        let folder = &self.shelf.folders[f];
+        let mut detail = plural(folder.total, "file");
+        if !folder.children.is_empty() {
+            detail.push_str(&format!(" · {}", plural(folder.children.len(), "folder")));
+        }
+        let languages = self.languages_under(f);
+        let latest = self.files_in(f, true).into_iter().map(|file| self.touched(file)).max().unwrap_or(0);
+        let path = folder.path.clone();
+        let hover = c.list_hover;
+        div()
+            .id(("code-tile", f))
+            .w(px(width))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .p(px(12.))
+            .rounded(px(10.))
+            .bg(c.surface_sunken)
+            .border_1()
+            .border_color(c.border)
+            .hover(move |s| s.bg(hover))
+            .cursor_pointer()
+            .child(div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(c.surface).border_1().border_color(c.border).child(Icon::new("folder").color(c.muted_foreground)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .child(div().text_style(Type::BodyStrong).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(folder.name.clone()))
+                    .child(div().text_style(Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(detail))
+                    .child(
+                        div()
+                            .text_style(Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child([languages, if latest > 0 { crate::feeds::ago(latest, now_ms()) } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
+            .into_any_element()
+    }
+
+    /// A file: its name, where it is (`located`), its language and when it
+    /// was last touched.
+    fn row(&self, file: usize, located: bool, cx: &mut Context<Self>) -> AnyElement {
+        let c = *::ui::colors(cx);
+        let path = self.path(file).to_owned();
+        let name = file_name(&path).to_owned();
+        let folder = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
+        let notebook = code_model::is_notebook_path(&path);
+        let language: SharedString = if notebook { "Notebook".into() } else { code_model::language_of(&path).map_or_else(|| code_model::extension_of(&path).to_uppercase().into(), |l| l.name.into()) };
+        let touched = self.touched(file);
+        let when = if touched > 0 { crate::feeds::ago(touched, now_ms()) } else { String::new() };
+        let mono = SharedString::from(crate::code::MONO);
+        ListItem::new(SharedString::from(format!("code-file-{path}")), name)
+            .icon(if notebook {
+                "notebook"
+            } else if language == "JSON" {
+                "file-braces"
+            } else {
+                "file-code"
+            })
+            .when(located && !folder.is_empty(), |item| item.detail(folder))
+            .trailing(div().w(px(76.)).text_style(Type::Caption).text_color(c.muted_foreground).child(language))
+            .trailing(div().w(px(64.)).text_style(Type::Caption).text_color(c.muted_foreground).flex().justify_end().child(when))
+            .font_family(mono)
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: None })))
+            .into_any_element()
+    }
+
+    fn section(title: Option<String>, action: Option<AnyElement>, body: impl IntoElement) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .when_some(title, |this, title| {
+                let header = SectionHeader::new(title);
+                this.child(match action {
+                    Some(action) => header.action(action),
+                    None => header,
+                })
+            })
+            .child(body)
+            .into_any_element()
+    }
+
+    fn list(rows: Vec<AnyElement>) -> Div {
+        div().flex().flex_col().gap(px(1.)).children(rows)
+    }
+}
+
 impl Render for CodeStart {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *::ui::colors(cx);
-        let family = SharedString::from(crate::code::MONO);
-        let folder = Self::folder(cx);
-        let creatable: Vec<&'static code_model::CodeLanguage> = code_model::CODE_LANGUAGES.iter().filter(|l| l.creatable).collect();
-        let language_name = code_model::language(self.language).name;
-        let empty = self.name.read(cx).value().trim().is_empty();
-        let _entity = cx.entity();
-        let open = |file: &String, cx: &mut Context<Self>| {
-            let path = file.clone();
-            let name = file.rsplit('/').next().unwrap_or(file).to_owned();
-            let parent = file.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
-            let language = code_model::language_of(file).map(|l| l.name).unwrap_or("");
-            let hover = c.list_hover;
-            div()
-                .id(SharedString::from(format!("code-file-{file}")))
-                .flex()
-                .gap(px(10.))
-                .items_baseline()
-                .w_full()
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(family.clone()).text_size(px(12.5)).child(name))
-                // The folder gives way first (basis 0), then the name.
-                .child(div().flex_1().min_w_0().text_color(c.document_muted).text_size(px(12.)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(parent))
-                .child(div().ml_auto().flex_none().text_color(c.document_muted).text_size(px(11.)).child(language))
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: None })))
-        };
-        let prefix = format!("{folder}/");
-        let (inside, elsewhere): (Vec<&String>, Vec<&String>) = self.files.iter().partition(|f| f.starts_with(&prefix));
-        let heading = |icon: Option<&'static str>, text: String| {
-            div()
-                .flex()
-                .gap(px(6.))
-                .items_center()
-                .mt(px(24.))
-                .mb(px(8.))
-                .text_size(px(13.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(c.document_muted)
-                .children(icon.map(|icon| ::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(c.document_muted)))
-                .child(text)
-        };
-        let _label = |text: &'static str| div().text_size(px(12.)).text_color(c.document_muted).child(text);
-        let mut page = div()
-            .id("code-start")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(c.document)
-            .text_color(c.document_foreground)
-            .text_size(px(13.))
-            .line_height(px(19.5))
-            .flex()
-            .flex_col()
-            .items_center()
-            .py(px(32.))
-            .px(px(24.));
-        let mut column = div().w_full().max_w(px(680.)).flex().flex_col();
-        column = column.child(
-            div()
-                .flex()
-                .gap(px(14.))
-                .items_center()
-                .mb(px(24.))
-                .child(::ui::Icon::new("code-xml").size_px(px(28.)).color(c.accent))
-                .child(
-                    div()
-                        .child(div().text_size(px(20.)).line_height(px(30.)).font_weight(FontWeight::BOLD).child("Code"))
-                        .child(
-                            div()
-                                .mt(px(2.))
-                                .flex()
-                                .flex_wrap()
-                                .text_color(c.document_muted)
-                                .child("Files are ordinary vault files. New ones go in\u{a0}")
-                                .child(
-                                    div()
-                                        .id("code-folder-link")
-                                        .cursor_pointer()
-                                        .text_color(c.document_muted)
-                                        .child(if folder.is_empty() { "the vault root".to_owned() } else { folder.clone() })
-                                        .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
-                                )
-                                .child("."),
-                        ),
-                ),
-        );
-        let name_field = ::ui::TextField::new(&self.name).xlarge();
-        let selected = creatable.iter().position(|l| l.name == language_name);
-        let names: Vec<&'static str> = creatable.iter().map(|l| l.name).collect();
-        let ids: Vec<_> = creatable.iter().map(|l| l.id).collect();
-        let select = ::ui::Select::new("code-new-language").options(names).selected(selected).xlarge().w(px(120.)).on_change(cx.listener(move |this, index: &usize, _, cx| {
-            this.language = ids[*index];
-            cx.notify();
-        }));
-        column = column.child(
-            div()
-                .flex()
-                .gap(px(10.))
-                .items_end()
-                .child(::ui::Field::new("File name").control(name_field).flex_1().min_w_0())
-                .child(::ui::Field::new("Language").control(select))
-                .child(::ui::Button::new("code-create").label("Create").icon("file-plus-corner").primary().xlarge().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.create(cx)))),
-        );
-        if let Some(error) = &self.error {
-            column = column.child(::ui::Callout::new(error.clone()).tone(::ui::Tone::Warning).mt(px(10.)));
-        }
-        column = column.child(heading(Some("folder-open"), if folder.is_empty() { "Vault".into() } else { folder.clone() }));
-        if inside.is_empty() {
-            column = column.child(div().text_color(c.document_muted).child("No code files here yet."));
+        let width = f32::from(self.width.get());
+        let narrow = width <= NARROW;
+        let rail_shown = self.rail && !narrow;
+        let main = width - if rail_shown { RAIL_WIDTH } else { 0. };
+        let pad = if narrow { 20. } else { 28. };
+        let header = self.header(narrow, narrow || !self.rail || rail_shown, cx);
+        // Folder tiles: `repeat(auto-fill, minmax(230px, 1fr))`, 12 px apart.
+        let inner = (main - 2. * pad).max(200.);
+        let columns = (((inner + 12.) / (230. + 12.)).floor() as usize).max(1);
+        let tile_width = ((inner - 12. * (columns - 1) as f32) / columns as f32).min(340.);
+        let tiles = |this: &Self, folders: &[usize], cx: &mut Context<Self>| div().flex().flex_wrap().gap(px(12.)).children(folders.iter().map(|&f| this.tile(f, tile_width, cx)).collect::<Vec<_>>());
+
+        let mut content: Vec<AnyElement> = Vec::new();
+        let loaded = !self.shelf.folders.is_empty();
+        if !self.query.trim().is_empty() {
+            let hits = self.search_hits();
+            let place = self.folder().map(|f| format!(" in {}", self.shelf.folders[f].name)).unwrap_or_default();
+            let rows: Vec<AnyElement> = hits.iter().map(|&f| self.row(f, true, cx)).collect();
+            if rows.is_empty() {
+                content.push(div().min_h(px(220.)).flex().items_center().justify_center().child(EmptyState::new("No matching files").icon("file-code").description("Try another name or folder.")).into_any_element());
+            } else {
+                content.push(Self::section(Some(format!("{}{place}", plural(hits.len(), "result"))), None, Self::list(rows)));
+            }
         } else {
-            for file in &inside {
-                column = column.child(open(file, cx));
+            match self.view.clone() {
+                View::Home => {
+                    content.push(self.create_card(true, cx));
+                    let recent: Vec<usize> = self.recent().into_iter().take(HOME_RECENT).collect();
+                    if !recent.is_empty() {
+                        let rows = recent.iter().map(|&f| self.row(f, true, cx)).collect();
+                        let all = Button::new("code-recent-all").label("Show all").link().small().on_click(cx.listener(|this, _, window, cx| this.go(View::Recent, window, cx))).into_any_element();
+                        content.push(Self::section(Some("Recent".into()), Some(all), Self::list(rows)));
+                    }
+                    if loaded {
+                        let top = self.shelf.folders[0].children.clone();
+                        if !top.is_empty() {
+                            content.push(Self::section(Some("Folders".into()), None, tiles(self, &top, cx)));
+                        }
+                        let loose = self.sorted(self.files_in(0, false));
+                        if !loose.is_empty() {
+                            let rows = loose.iter().take(LIST_LIMIT).map(|&f| self.row(f, false, cx)).collect();
+                            let root = &self.shelf.folders[0].path;
+                            content.push(Self::section(Some(if root.is_empty() { "Not in a folder".into() } else { format!("In {root}") }), None, Self::list(rows)));
+                        }
+                    }
+                    if loaded && self.shown.is_empty() {
+                        let hidden = self.all.len();
+                        let description = if hidden > 0 { format!("{} hidden as data or build files.", plural(hidden, "file")) } else { "Create one above, or add code files anywhere in your vault.".into() };
+                        content.push(div().min_h(px(200.)).flex().items_center().justify_center().child(EmptyState::new("No code yet").icon("code-xml").description(description)).into_any_element());
+                    }
+                }
+                View::Recent => {
+                    let rows: Vec<AnyElement> = self.recent().into_iter().take(LIST_LIMIT).map(|f| self.row(f, true, cx)).collect();
+                    if rows.is_empty() {
+                        content.push(div().min_h(px(220.)).flex().items_center().justify_center().child(EmptyState::new("Nothing yet").icon("clock").description("Files you open or edit show here.")).into_any_element());
+                    } else {
+                        content.push(Self::list(rows).into_any_element());
+                    }
+                }
+                View::Folder(_) => {
+                    if self.creating {
+                        content.push(self.create_card(false, cx));
+                    }
+                    if let Some(f) = self.folder() {
+                        let children = self.shelf.folders[f].children.clone();
+                        if !children.is_empty() {
+                            content.push(Self::section(Some("Folders".into()), None, tiles(self, &children, cx)));
+                        }
+                        let files = self.sorted(self.files_in(f, false));
+                        if !files.is_empty() {
+                            let rows = files.iter().take(LIST_LIMIT).map(|&file| self.row(file, false, cx)).collect();
+                            content.push(Self::section((!children.is_empty()).then(|| "Files".into()), None, Self::list(rows)));
+                        }
+                    }
+                }
             }
         }
-        if !elsewhere.is_empty() {
-            column = column.child(heading(None, "Elsewhere in the vault".into()));
-            for file in &elsewhere {
-                column = column.child(open(file, cx));
-            }
-        }
-        let muted = c.document_muted;
-        column = column.child(
-            div().mt(px(28.)).child(
+
+        let width_cell = self.width.clone();
+        let entity = cx.entity().downgrade();
+        // Beside the page when there's room; over it, on request, when not.
+        let rail = (rail_shown || (narrow && self.rail_over)).then(|| self.rail(narrow, cx));
+        let (beside, over) = if narrow { (None, rail) } else { (rail, None) };
+        div()
+            .id("code-start")
+            .relative()
+            .size_full()
+            .flex()
+            .bg(c.surface)
+            .text_color(c.foreground)
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        // The rail and the tile columns follow the width, so
+                        // lay out again as soon as the pane is resized.
+                        if bounds.size.width != width_cell.get() {
+                            width_cell.set(bounds.size.width);
+                            let entity = entity.clone();
+                            cx.defer(move |cx| {
+                                let _ = entity.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .children(beside)
+            .child(
                 div()
-                    .id("code-settings-link")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
                     .flex()
-                    .gap(px(6.))
-                    .items_center()
-                    .px(px(10.))
-                    .py(px(7.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(c.hover))
-                    .child(::ui::Icon::new("settings-2").size(::ui::IconSize::Sm).color(muted))
-                    .child("Code settings and language servers")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
-            ),
-        );
-        page = page.child(column);
-        page
+                    .flex_col()
+                    .child(header)
+                    .child(div().id("code-list").flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).child(div().w_full().max_w(px(1100.)).flex().flex_col().gap(px(28.)).children(content))),
+            )
+            .children(over)
     }
 }

@@ -43,6 +43,9 @@ pub struct Live {
     /// How long building the page took: the last time and the longest (ms).
     pub render_ms: Cell<(f32, f32)>,
     pub drawings: Rc<RefCell<HashMap<usize, (Point<Pixels>, f32)>>>,
+    /// Where each figure's card was last drawn (window coordinates), by
+    /// [`Figure::index`](learn::explainer::doc::Figure::index).
+    pub cards: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
 }
 
 impl ExplainerPage {

@@ -86,6 +86,12 @@ pub fn open_in_place(workspace: WeakEntity<PaneWorkspace>, pane: String, window:
 }
 
 fn show(workspace: WeakEntity<PaneWorkspace>, target: Target, window: &mut Window, cx: &mut App) {
+    // Never two stacked: one already open takes focus again.
+    if let Some(bar) = CURRENT.with(|current| current.borrow().as_ref().and_then(WeakEntity::upgrade)) {
+        let input = bar.read(cx).input.clone();
+        input.update(cx, |state, cx| state.focus(window, cx));
+        return;
+    }
     let bar = cx.new(|cx| AddressBar::new(workspace, target, window, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(bar.downgrade()));
     let view = bar.clone();

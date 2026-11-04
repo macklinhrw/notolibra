@@ -218,8 +218,18 @@ impl<'a, T: 'static> Context<'a, T> {
     }
 
     /// Tell GPUI that this entity has changed and observers of it should be notified.
+    #[track_caller]
     pub fn notify(&mut self) {
         self.app.notify(self.entity_state.entity_id);
+    }
+
+    /// Notolibra patch: draws this entity's views again for a change only
+    /// they show (hover state, a tooltip, an animation step), without
+    /// notifying observers or rebuilding views that merely read it. See
+    /// [`App::notify_visual`].
+    #[track_caller]
+    pub fn notify_visual(&mut self) {
+        self.app.notify_visual(self.entity_state.entity_id);
     }
 
     /// Spawn the future returned by the given function.

@@ -26,6 +26,7 @@ mod panels;
 mod read_aloud;
 mod store;
 mod view;
+mod vim;
 
 pub use books::{BooksPane, BooksPaneEvent};
 
@@ -124,6 +125,8 @@ pub(crate) enum SidebarTab {
 }
 
 pub struct EpubPane {
+    /// Find, zoom keys, history and Go to page (`vim`).
+    vim: vim::EpubVim,
     vault: PathBuf,
     /// The book, vault-relative.
     pub path: String,
@@ -259,6 +262,7 @@ impl EpubPane {
             });
         });
         let mut pane = EpubPane {
+            vim: vim::EpubVim::default(),
             vault,
             path,
             focus: cx.focus_handle(),
@@ -500,6 +504,8 @@ impl EpubPane {
                 self.last_render_ms = shown.spread.render_ms;
                 self.turns_answered = self.turns_answered.max(shown.spread.turn);
                 let changed = self.shown.as_ref().map(|s| s.spread.place) != Some(shown.spread.place);
+                let before = self.shown.as_ref().map(|s| (s.spread.place, s.spread.next, s.spread.previous, s.spread.generation, s.spread.info.cfi.clone()));
+                self.vim_moved(before, (shown.spread.place, shown.spread.generation));
                 if let Some(old) = self.shown.take() {
                     old.warmed.set(true);
                     self.keep_neighbor(old);
@@ -554,6 +560,7 @@ impl EpubPane {
                 }
             }
             Incoming::Other(Event::Speech { request, section, sentences, next }) => self.speech_arrived(request, section, sentences, next, cx),
+            Incoming::Other(Event::Found { request, section, hits, done }) => self.found(request, section, hits, done, cx),
             Incoming::Other(Event::Current(_) | Event::Neighbor(_)) => {}
         }
         cx.notify();

@@ -13,11 +13,7 @@ impl PaneWorkspace {
         let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
         let vault = self.vault.clone();
         let workspace = cx.entity().downgrade();
-        let view = cx.new(|cx| {
-            let mut pane = ChatPane::new(vault, &state, window, cx).expect("the chat store opens");
-            pane.set_workspace(workspace);
-            pane
-        });
+        let view = cx.new(|cx| ChatPane::new(vault, Some(workspace), &state, window, cx).expect("the chat store opens"));
         crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
         let pane = id.to_owned();
         let subscription = cx.subscribe_in(&view, window, move |this, _, event: &ChatEvent, window, cx| this.chat_event(&pane, event, window, cx));
@@ -134,6 +130,22 @@ impl PaneWorkspace {
         self.persist();
     }
 
+    /// Follows a link in a chat: a chat or message link opens the chat; a web
+    /// address a new tab of the app's browser; anything else, read as
+    /// `chat::links::agent_target` (an agent's absolute path, `path:line`), as
+    /// a vault link from the vault's root, as the conversation note's are.
+    fn open_chat_reference(&mut self, target: &str, options: LinkOptions, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let lower = target.to_ascii_lowercase();
+        if self.open_chat_link(target, window, cx) {
+            // A chat or message link (`crate::chat::links`).
+        } else if lower.starts_with("http://") || lower.starts_with("https://") {
+            self.open_chat_web_link(target, options.background, pane, window, cx);
+        } else {
+            let target = crate::chat::links::agent_target(target, &self.vault.clone());
+            self.open_link("", &target, options, Some(pane), window, cx);
+        }
+    }
+
     pub(super) fn chat_event(&mut self, pane: &str, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ChatEvent::State(patch) => {
@@ -160,22 +172,26 @@ impl PaneWorkspace {
             // behind it with ⌘; with no page open, a page beside the chat.
             // Wiki links and vault paths resolve from the vault's root, as
             // the conversation note's do.
-            ChatEvent::OpenLink { target, options } => {
-                let lower = target.to_ascii_lowercase();
-                if self.open_chat_link(target, window, cx) {
-                    // A chat or message link (`crate::chat::links`).
-                } else if lower.starts_with("http://") || lower.starts_with("https://") {
-                    self.open_chat_web_link(target, options.background, pane, window, cx);
-                } else {
-                    self.open_link("", target, *options, Some(pane), window, cx);
-                }
-            }
+            ChatEvent::OpenLink { target, options } => self.open_chat_reference(target, *options, pane, window, cx),
             // A file's place in Files or Finder, as a note's link menu shows it.
             ChatEvent::Reveal { path, place } => {
                 let path = self.vault.join(path);
                 self.reveal_path(&path, *place, window, cx);
             }
-            ChatEvent::RevealLink { target, place } => self.reveal_link("", target, *place, window, cx),
+            // A link's menu row; an agent's absolute path or `path:line` reads as a vault link.
+            ChatEvent::LinkAction { target, action } => {
+                use crate::file_actions::LinkAction;
+                match action {
+                    LinkAction::Open => self.open_chat_reference(target, LinkOptions::default(), pane, window, cx),
+                    LinkAction::OpenBeside => self.open_chat_reference(target, LinkOptions { side: true, ..Default::default() }, pane, window, cx),
+                    LinkAction::OpenInNewTab => self.open_chat_reference(target, LinkOptions { keep: true, ..Default::default() }, pane, window, cx),
+                    LinkAction::CopyLink => crate::app_clipboard::write_text(target.clone(), cx),
+                    _ => {
+                        let target = crate::chat::links::agent_target(target, &self.vault.clone());
+                        self.link_action("", &target, *action, Some(pane), window, cx);
+                    }
+                }
+            }
             // Only embedded panes ask; the Chat applet's make their own.
             ChatEvent::NewChat => {}
         }

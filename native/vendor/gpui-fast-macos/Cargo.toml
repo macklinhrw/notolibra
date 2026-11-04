@@ -46,6 +46,11 @@ bench-support = [
 default = ["gpui/default"]
 font-kit = ["gpui_apple/font-kit"]
 runtime_shaders = ["gpui_apple/runtime_shaders"]
+# Notolibra patch: Window::render_to_image without test-support.
+scene-image = [
+    "gpui/scene-image",
+    "gpui_apple/scene-image",
+]
 screen-capture = [
     "gpui/screen-capture",
     "dep:objc2-core-graphics",

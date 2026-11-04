@@ -158,8 +158,31 @@ impl BoardCanvas {
         cx.notify();
     }
 
-    /// A key while the field edits; true when the field took it.
+    /// A key while the field edits; true when the field took it. In Vim
+    /// mode the engine has it first (`drawing::field::TextField::vim_key`).
     pub(super) fn field_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let on = crate::vim_mode::enabled(cx);
+        let Some(field) = self.field.as_mut() else { return false };
+        field.text.sync_vim(on);
+        let clipboard = || crate::vim_mode::read_clipboard(cx);
+        match field.text.vim_key(&event.keystroke, &clipboard) {
+            crate::drawing::field::VimField::Own => {}
+            crate::drawing::field::VimField::Finish => {
+                self.finish_field(cx);
+                return true;
+            }
+            crate::drawing::field::VimField::Taken { changed, clipboard } => {
+                if let Some(text) = clipboard {
+                    crate::vim_mode::write_clipboard(text, cx);
+                }
+                if changed {
+                    self.field_changed(cx);
+                } else {
+                    cx.notify();
+                }
+                return true;
+            }
+        }
         let Some(field) = self.field.as_mut() else { return false };
         let Some(action) = field_key(&event.keystroke, false) else { return false };
         match action {
@@ -295,8 +318,27 @@ pub(super) fn paint_field(board: &mut BoardCanvas, view: &View, dpr: f64, accent
         };
         let _ = window.paint_image_quad(quad, image.clone(), 0);
     }
+    // Vim's normal mode: a block over the grapheme (the accent at 45%).
+    if let Some((from, to)) = field.text.vim_block() {
+        let mut block = accent;
+        block.a = 0.45;
+        let rects = geometry.selection_rects(from, to);
+        if rects.is_empty() {
+            let (top, height) = geometry.caret(from);
+            let (a, b) = (to_window(top), to_window(Point { x: top.x, y: top.y + height }));
+            let width = (3. * item.scale * view.camera.2).clamp(2., 6.) as f32;
+            if let Some(path) = polygon(&[a, b], Some(width), None) {
+                window.paint_path(path, block);
+            }
+        }
+        for rect in rects {
+            let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(to_window);
+            if let Some(path) = polygon(&quad, None, None) {
+                window.paint_path(path, block);
+            }
+        }
+    } else if range.0 == range.1 && (field.text.moved.elapsed().as_millis() / 530) % 2 == 0 {
     // The caret blinks as the textarea's does.
-    if range.0 == range.1 && (field.text.moved.elapsed().as_millis() / 530) % 2 == 0 {
         let (top, height) = geometry.caret(field.text.selection().1);
         let (a, b) = (to_window(top), to_window(Point { x: top.x, y: top.y + height }));
         let width = (1.5 * item.scale * view.camera.2).clamp(1., 3.) as f32;
@@ -334,7 +376,7 @@ impl EntityInputHandler for BoardCanvas {
     }
 
     fn replace_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.field.as_mut().map(|f| &mut f.text) else { return };
+        let Some(field) = self.field.as_mut().map(|f| &mut f.text).filter(|f| f.takes_text()) else { return };
         let changed = match (field.marked.take(), range) {
             (Some(marked), _) => field.replace(marked, text),
             (None, Some(range)) => {
@@ -349,7 +391,7 @@ impl EntityInputHandler for BoardCanvas {
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, selected: Option<std::ops::Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.field.as_mut().map(|f| &mut f.text) else { return };
+        let Some(field) = self.field.as_mut().map(|f| &mut f.text).filter(|f| f.takes_text()) else { return };
         let range = match (field.marked.clone(), range) {
             (Some(marked), _) => marked,
             (None, Some(range)) => field.from_utf16(range.start)..field.from_utf16(range.end),

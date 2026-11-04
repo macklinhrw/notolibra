@@ -14,7 +14,7 @@
 use super::clock;
 use super::pane::{PaneEvent, patch};
 use super::service::Organize;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use organize::timer::{self as tm, Stopwatch, Timer, TimerStatus, WatchStatus};

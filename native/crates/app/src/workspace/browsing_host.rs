@@ -135,7 +135,7 @@ impl PaneWorkspace {
 
     /// The browser tab opened at `url` (for checks).
     pub fn pane_showing_for_test(&self, url: &str) -> Option<String> {
-        self.ordered_panes().into_iter().find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
+        self.all_panes().into_iter().find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
     }
 
     /// The number of browser tabs (for checks).

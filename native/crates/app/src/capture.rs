@@ -16,6 +16,9 @@ pub mod screen_guard;
 /// box (gpui-fast's `corner_guard`; docs/design-system.md, Corners and shadows).
 pub fn move_offscreen(window: &mut Window) {
     set_corner_guard(true);
+    // Surfaces drawn over the window without the floating material (`ui::floating`):
+    // `floating: FAIL` (gpui-fast's `floating_guard`).
+    gpui_kit::set_floating_guard(true);
     #[cfg(target_os = "macos")]
     if let Some(ns_window) = mac::ns_window(window) {
         mac::move_offscreen(ns_window);
@@ -1075,6 +1078,44 @@ pub async fn editor_test(
             let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-table-active.png"));
             return;
         }
+        if std::env::var_os("NOTOLIBRA_EDITOR_TABLE_SCROLL").is_some() {
+            // A table wider than the note scrolls sideways under a wheel
+            // with sideways motion, and the page still scrolls under one
+            // without (`editor::blocks::TableScroll`). Logs where row 1's
+            // first and last cells are drawn before and after each.
+            use gpui_kit::gpui::{PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase};
+            let cell_x = |cx: &mut AsyncApp, column: usize| cx.update(|cx| editor.read(cx).table_cell_points_for_test(1, column).map(|(start, _, _)| start));
+            let last = cx.update(|cx| editor.read(cx).table_columns_for_test()).unwrap_or(1).saturating_sub(1);
+            let before = (cell_x(cx, 0), cell_x(cx, last));
+            let Some(at) = before.0 else {
+                log::info!("editor: table scroll: FAIL no table");
+                return;
+            };
+            let wheel = |cx: &mut AsyncApp, delta: Point<Pixels>| {
+                let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(delta), modifiers: Default::default(), touch_phase: TouchPhase::Moved });
+                let _ = window.update(cx, |_, window, cx| {
+                    window.dispatch_event(event, cx);
+                });
+                mac::draw_frame(ns_window);
+            };
+            wheel(cx, point(px(-300.), px(0.)));
+            timer(100).await;
+            mac::draw_frame(ns_window);
+            let after = (cell_x(cx, 0), cell_x(cx, last));
+            let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-table-scrolled.png"));
+            let moved = before.0.zip(after.0).map(|(b, a)| f32::from(b.x - a.x));
+            log::info!("editor: table scroll: first cell {:?} -> {:?}, last cell {:?} -> {:?}; moved {moved:?} px left", before.0, after.0, before.1, after.1);
+            let ok = moved.is_some_and(|m| m > 50.) && before.0.map(|b| b.y) == after.0.map(|a| a.y);
+            log::info!("editor: table scroll sideways: {}", if ok { "PASS" } else { "FAIL" });
+            wheel(cx, point(px(0.), px(-200.)));
+            timer(100).await;
+            mac::draw_frame(ns_window);
+            let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-table-scrolled-down.png"));
+            let down = cell_x(cx, 0);
+            let page = after.0.zip(down).map(|(a, d)| f32::from(a.y - d.y));
+            log::info!("editor: table scroll vertical wheel over the table moves the page {page:?} px: {}", if page.is_some_and(|p| p > 50.) { "PASS" } else { "FAIL" });
+            return;
+        }
         if std::env::var_os("NOTOLIBRA_EDITOR_CELL").is_some() {
             // Edit table cells in place with real keys.
             let found = cx.update(|cx| editor.update(cx, |editor, cx| editor.activate_cell_for_test(1, 1, cx)));
@@ -2025,7 +2066,9 @@ async fn youtube_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
         document.title = 'yt adPlacements:' + (r ? (r.adPlacements || []).length : 'none') + \
         ' playerAds:' + (r ? (r.playerAds || []).length : 'none') + \
         ' adShowing:' + !!(p && p.classList.contains('ad-showing')) + \
-        ' time:' + (p && p.getCurrentTime ? p.getCurrentTime().toFixed(1) : '-'); })()";
+        ' time:' + (p && p.getCurrentTime ? p.getCurrentTime().toFixed(1) : '-') + \
+        ' status:' + (r && r.playabilityStatus ? r.playabilityStatus.status : '-') + \
+        ' wall:' + !!document.querySelector('yt-playability-error-supported-renderers:not([hidden])'); })()";
     for blocking in [false, true] {
         crate::ad_block::set_enabled_for(&url, blocking);
         cx.update(|cx| browser.read(cx).navigate(&url));

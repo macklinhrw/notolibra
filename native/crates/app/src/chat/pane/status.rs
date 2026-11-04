@@ -218,8 +218,11 @@ impl ChatPane {
         let mut list = div().id("chat-queue").flex().flex_col().items_end().gap(px(10.));
         for (index, item) in queued.into_iter().enumerate().take(shown) {
             let id = item.id.clone();
+            let report = self.hide_reports.then(|| super::agent_report(&item.id, &item.text)).flatten();
             let text = if item.compact {
                 "Compact context".to_owned()
+            } else if let Some((title, status)) = &report {
+                format!("Agent {status} · {title} (its report is for the tutor)")
             } else {
                 let plain = chat_model::context::plain_prompt(&item.text).trim().to_owned();
                 if plain.is_empty() && !item.images.is_empty() { format!("{} {}", item.images.len(), if item.images.len() == 1 { "image" } else { "images" }) } else { plain }

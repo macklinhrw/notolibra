@@ -41,6 +41,7 @@ mod badges;
 mod bell;
 pub mod builder;
 mod items;
+pub mod minimized;
 pub mod switcher;
 
 #[cfg(target_os = "macos")]
@@ -143,6 +144,8 @@ enum Popup {
     Bell(Entity<bell::BellPanel>, Bounds<Pixels>),
     /// The Audio button's panel: what is playing.
     Audio(Entity<audio::AudioPanel>, Bounds<Pixels>),
+    /// The Minimized tabs button's panel.
+    Minimized(Entity<minimized::MinimizedPanel>, Bounds<Pixels>),
     /// The workspace switcher beside its button; `sticky` once clicked open
     /// (it no longer closes when the pointer leaves).
     Switcher(Entity<switcher::SwitcherPanel>, Bounds<Pixels>, bool),
@@ -205,7 +208,7 @@ impl Ribbon {
                     if this.press.is_some() || this.drag.is_some() {
                         this.cancel(cx);
                         cx.stop_propagation();
-                    } else if matches!(this.popup, Some(Popup::Bell(..) | Popup::Audio(..))) {
+                    } else if matches!(this.popup, Some(Popup::Bell(..) | Popup::Audio(..) | Popup::Minimized(..))) {
                         this.close_popup(window, cx);
                         cx.stop_propagation();
                     } else if let Some(Popup::Switcher(panel, ..)) = &this.popup {
@@ -305,6 +308,7 @@ impl Ribbon {
         if self.popup.is_some()
             && !(id == "notifications" && matches!(self.popup, Some(Popup::Bell(..))))
             && !(id == "audio" && matches!(self.popup, Some(Popup::Audio(..))))
+            && !(id == "minimized" && matches!(self.popup, Some(Popup::Minimized(..))))
             && !(id == "workspaces" && matches!(self.popup, Some(Popup::Switcher(..))))
         {
             // The press closes the open menu; on that menu's own button it
@@ -444,7 +448,7 @@ impl Ribbon {
                 self.close_tip(None);
             }
             self.tip_timer = None;
-            cx.notify();
+            cx.notify_visual();
             return;
         }
         self.hovered = Some(id.to_owned());
@@ -463,12 +467,12 @@ impl Ribbon {
                 let _ = this.update(cx, |this, cx| {
                     if this.hovered.as_deref() == Some(owned.as_str()) && this.press.is_none() && this.drag.is_none() {
                         this.tip = Some(owned);
-                        cx.notify();
+                        cx.notify_visual();
                     }
                 });
             }));
         }
-        cx.notify();
+        cx.notify_visual();
     }
 
     /// The button whose menu or panel is open: it shows no tooltip meanwhile.
@@ -477,6 +481,7 @@ impl Ribbon {
             Popup::Menu(..) => Some(if self.menu_kind == "toggle" { "left-pane" } else { self.menu_kind }),
             Popup::Bell(..) => Some("notifications"),
             Popup::Audio(..) => Some("audio"),
+            Popup::Minimized(..) => Some("minimized"),
             Popup::Switcher(..) => Some("workspaces"),
         }
     }
@@ -577,9 +582,16 @@ impl Ribbon {
             }
             "minimized" => {
                 let Some(button) = button else { return };
-                let builder = menus::minimized(self.workspace.clone());
-                self.menu_kind = "minimized";
-                self.open_menu(point(button.right() + px(6.), button.top()), window, cx, move |menu, window, cx| builder(menu, window, cx));
+                if matches!(self.popup, Some(Popup::Minimized(..))) {
+                    self.close_popup(window, cx);
+                    return;
+                }
+                self.close_popup(window, cx);
+                let me = cx.entity().downgrade();
+                let workspace = self.workspace.clone();
+                let panel = cx.new(|cx| minimized::MinimizedPanel::new(workspace, me, cx));
+                window.focus(&panel.focus_handle(cx), cx);
+                self.popup = Some(Popup::Minimized(panel, button));
             }
             "workspaces" => {
                 let Some(button) = button else { return };
@@ -801,9 +813,26 @@ impl Ribbon {
         }
     }
 
+    /// The open Audio panel's master level and rows (key, pane, shown
+    /// muted), for verification runs.
+    pub fn audio_rows_for_test(&self, cx: &mut App) -> Option<(crate::audio::Level, Vec<(String, crate::audio::PaneKey, bool)>)> {
+        match &self.popup {
+            Some(Popup::Audio(panel, _)) => Some(panel.update(cx, |panel, cx| panel.rows_for_test(cx))),
+            _ => None,
+        }
+    }
+
     /// The Audio panel changed what plays: the badge counts again now.
     fn audio_changed(&mut self, cx: &mut Context<Self>) {
         self.audio.update(cx, |badge, cx| badge.recount(cx));
+    }
+
+    /// The Minimized tabs panel closed itself (a row restored, a press elsewhere).
+    fn minimized_closed(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.popup, Some(Popup::Minimized(..))) {
+            self.popup = None;
+            cx.notify();
+        }
     }
 
     /// The Audio panel closed itself (a source shown, a press elsewhere).
@@ -957,6 +986,11 @@ impl Ribbon {
     /// The open menu's kind (`ribbon`, `toggle`, `workspace`), if one is open.
     pub fn menu_open_for_test(&self) -> Option<&'static str> {
         matches!(self.popup, Some(Popup::Menu(..))).then_some(self.menu_kind)
+    }
+
+    /// Whether the Minimized tabs panel is open.
+    pub fn minimized_open_for_test(&self) -> bool {
+        matches!(self.popup, Some(Popup::Minimized(..)))
     }
 
     pub fn bell_for_test(&self) -> Option<Entity<bell::BellPanel>> {
@@ -1213,6 +1247,8 @@ impl Render for Ribbon {
                 .when(hovered && !slot && !pressed, |b| b.bg(pal.tool_hover))
                 .when(pressed && !slot, |b| b.bg(pal.accent_soft))
                 .when(!enabled, |b| b.opacity(0.5))
+                // A button: the pointing hand, as `ui::Button` shows.
+                .when(enabled && !slot && dragging.is_none(), |b| b.cursor_pointer())
                 .when(!slot && id == "workspaces", |b| match self.workspace.upgrade() {
                     // The workspace switcher's button shows the active workspace's mark.
                     Some(ws) => b.child(switcher::mark(ws.read(cx).active_workspace(), 22., cx)),
@@ -1327,9 +1363,12 @@ impl Render for Ribbon {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .relative()
                             .rounded(px(4.))
                             .bg(pal.tool_hover)
                             .cursor(CursorStyle::ClosedHand)
+                            // The button being dragged, not a floating surface.
+                            .child(ui::declared_floating())
                             .child(ui::Icon::new(item.icon).color(pal.tool_hover_foreground)),
                     ),
                 )
@@ -1344,7 +1383,7 @@ impl Render for Ribbon {
             && let Some(button) = self.button_bounds(&tip, cx)
         {
             let (title, shortcut, hint) = self.tip_text(&tip, cx);
-            root = root.child(deferred(anchored().position(point(button.right() + px(6.), button.top())).child(div().h(button.size.height).flex().items_center().child(tooltip(title, shortcut, hint, cx)))).with_priority(3));
+            root = root.child(deferred(anchored().position(point(button.right() + px(6.), button.top())).child(div().h(button.size.height).flex().items_center().child(ui::floating(tooltip(title, shortcut, hint, cx), ui::radius::MD)))).with_priority(3));
         }
 
         // A menu, or the bell's panel.
@@ -1363,6 +1402,10 @@ impl Render for Ribbon {
             Some(Popup::Audio(panel, button)) => {
                 // As the bell's: beside the button, its foot level with the button's.
                 root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+            }
+            Some(Popup::Minimized(panel, button)) => {
+                // Beside the button, its top level with the button's.
+                root = root.child(deferred(anchored().position(point(button.right() + px(4.), button.top())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
             }
             None => {}
         }
@@ -1391,7 +1434,7 @@ impl Render for Ribbon {
 /// A ribbon button's tooltip: its title, shortcut and hint, in `ui`'s
 /// tooltip bubble (placed beside the button by the ribbon itself).
 fn tooltip(title: String, shortcut: Option<&'static str>, hint: Option<String>, cx: &App) -> Div {
-    let tip = ::ui::Tip::new(title).when_some(shortcut, |tip, keys| tip.shortcut(keys)).when_some(hint, |tip, hint| tip.detail(hint));
+    let tip = ::ui::Tip::new(title).when_some(shortcut.and_then(|id| crate::keymap::hint(id, cx)), |tip, keys| tip.shortcut(keys)).when_some(hint, |tip, hint| tip.detail(hint));
     ui::tooltip::bubble(&tip, cx).whitespace_nowrap()
 }
 

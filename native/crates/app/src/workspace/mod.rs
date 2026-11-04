@@ -22,6 +22,7 @@
 
 // The Artboard and Library applets from the launcher.
 mod applet_host;
+pub mod audio_host;
 mod browsing_host;
 mod closed_tabs;
 mod code_host;
@@ -42,6 +43,7 @@ mod lifecycle;
 mod menus;
 pub mod motion;
 mod notes;
+mod pane_keys;
 mod organize_host;
 mod pdf_host;
 mod render;
@@ -55,12 +57,14 @@ mod toggles;
 mod tools_host;
 mod tutor_host;
 mod vault;
+mod vim_host;
 pub mod zen;
 
 pub use launcher_host::Done as CreationDone;
 #[cfg(target_os = "macos")]
 pub use launcher_host::check as launcher_check;
 pub use chat_context::{CurrentTab, WebPageSource};
+pub use lifecycle::AGENT_PAGE_EXPIRY;
 pub use notes::LinkOptions;
 pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
 pub use spaces::{SpacesImported, install_fallback as install_workspace_keys};
@@ -94,6 +98,7 @@ pub mod perf {
 pub mod check;
 #[cfg(target_os = "macos")]
 pub mod vault_check;
+pub mod audio_check;
 
 use crate::browser_pane::{BrowserPane, BrowserPaneEvent};
 use crate::explorer::{Explorer, ExplorerEvent};
@@ -114,35 +119,6 @@ actions!(
 );
 
 const CONTEXT: &str = "PaneWorkspace";
-
-/// The shortcuts table of docs/pane-system.md. ⌘K and ⇧⌘K (the search
-/// palette) are bound by `crate::tools::palette`.
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("cmd-\\", SplitRight, c),
-        // Shift with a symbol arrives as the shifted symbol: ⇧⌘\ is ⌘|.
-        KeyBinding::new("cmd-|", SplitDown, c),
-        KeyBinding::new("cmd-shift-m", ToggleMaximize, c),
-        // Float the active tab, or dock the active floating pane (`floats`):
-        // Hyprland's `togglefloating` is Super+V; nothing else binds ⌃⌘V.
-        KeyBinding::new("ctrl-cmd-v", ToggleFloat, c),
-        KeyBinding::new("f6", FocusNextGroup, c),
-        KeyBinding::new("shift-f6", FocusPreviousGroup, c),
-        KeyBinding::new("cmd-w", CloseTab, c),
-        // ⇧⌘T, the browsers' Reopen closed tab, inserts a template here.
-        KeyBinding::new("alt-cmd-t", ReopenClosedTab, c),
-        KeyBinding::new("cmd-shift-enter", KeepOpen, c),
-        KeyBinding::new("cmd-t", NewTab, c),
-        // Zen mode (`zen`): Z for Zen. ⌃⌘F is macOS's full screen, ⇧⌘F
-        // Chrome's toolbar toggle and many apps' search; no app or browser
-        // shortcut uses ⌃⌘Z. Bound everywhere, so View → Zen Mode shows it.
-        KeyBinding::new("ctrl-cmd-z", ToggleZenMode, None),
-    ]);
-    launcher_host::init(cx);
-    switching::init(cx);
-    spaces::init(cx);
-}
 
 /// A pane's mounted view.
 pub enum PaneContent {
@@ -292,6 +268,9 @@ pub struct PaneWorkspace {
     /// The most recently active group holding documents.
     last_note_group: Option<String>,
     focused_note: Option<String>,
+    /// The web tab the developer screen's browser tools opened last
+    /// (`open_web_for_chat` without a chat): their default tab.
+    tools_tab: Option<String>,
     default_url: String,
     focus_handle: FocusHandle,
     motion: render::Motion,
@@ -349,6 +328,8 @@ impl PaneWorkspace {
         });
         // The app tools find the window's workspace there (`chat::notify::workspace_for`).
         crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
+        // The audio model reads and saves pane volumes here (`audio_host`).
+        crate::audio::add_host(&cx.entity(), cx);
         // A chat set to resume when a usage limit resets starts its vault's chats now.
         crate::chat::limits::wake_scheduled(&vault, cx);
         // A lesson's agents cut off by the app closing resume now.
@@ -403,6 +384,7 @@ impl PaneWorkspace {
             split_origins: saved.split_origins,
             last_note_group: None,
             focused_note: saved.focused_note,
+            tools_tab: None,
             default_url: default_url.to_owned(),
             focus_handle: cx.focus_handle(),
             motion: render::Motion::default(),
@@ -519,6 +501,32 @@ impl PaneWorkspace {
             .or_else(|| groups.first().map(|g| g.id.clone()))
     }
 
+    /// Vim mode's focus follows mouse: the pointer went into the pane
+    /// showing `view` (a group's hover, or a page's, whose native surface
+    /// the group's hover never sees). Not while dragging or while the Vim
+    /// layer holds keys (which-key, a prompt).
+    pub(super) fn focus_on_hover(&mut self, view: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::vim_mode::enabled(cx) || self.drag.active() || crate::vim_layer::holds_keys(window, cx) || crate::vim_mode::modal_open(window, cx) {
+            return;
+        }
+        if self.active_pane().as_deref() != Some(view) {
+            self.activate(view, true, window, cx);
+        }
+    }
+
+    /// Keyboard focus back into the active pane (a key in Vim mode found
+    /// nothing focused: a closed dialog left focus on its own field).
+    pub fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.active_pane() {
+            self.focus_pane(&id, window, cx);
+        }
+    }
+
+    /// How many groups show, for checks.
+    pub fn visible_group_count(&self) -> usize {
+        self.layout.visible_groups().len()
+    }
+
     /// The active tab of the active group.
     pub fn active_pane(&self) -> Option<String> {
         self.layout.group(&self.active_group()?)?.active_view.clone()
@@ -551,6 +559,14 @@ impl PaneWorkspace {
     /// Every pane id in tree and tab order.
     pub fn ordered_panes(&self) -> Vec<String> {
         self.layout.groups().iter().flat_map(|g| g.views.iter().cloned()).collect()
+    }
+
+    /// [`Self::ordered_panes`], then the minimized tabs (oldest first): every
+    /// tab the app tools can name.
+    pub fn all_panes(&self) -> Vec<String> {
+        let mut panes = self.ordered_panes();
+        panes.extend(self.layout.minimized.iter().flat_map(|m| m.group.views.iter().cloned()));
+        panes
     }
 
     pub fn title(&self, id: &str) -> TabTitle {
@@ -628,7 +644,7 @@ impl PaneWorkspace {
                             this.follow_destination(destination.clone(), Some(&pane_id), *options, window, cx);
                         }
                         NotePaneEvent::Reveal(path) => this.reveal_in_files(path, window, cx),
-                        NotePaneEvent::RevealLink { from, target, place } => this.reveal_link(from, target, *place, window, cx),
+                        NotePaneEvent::LinkAction { from, target, action } => this.link_action(from, target, *action, Some(&pane_id), window, cx),
                         NotePaneEvent::Trashed(path) => {
                             let change = crate::explorer::FilesChange { moved: Vec::new(), removed: vec![path.clone()], external: false };
                             this.files_changed(&change, window, cx);
@@ -684,6 +700,7 @@ impl PaneWorkspace {
                             this.activate(&pane_id, false, window, cx);
                         }
                     }
+                    BrowserPaneEvent::PointerEntered => this.focus_on_hover(&pane_id, window, cx),
                     // A web PDF's Save to vault: a copy in the attachment folder.
                     BrowserPaneEvent::SaveToVault { file, name } => {
                         let message = match crate::browser_pane::save_to_vault(&this.vault, file, name) {
@@ -704,6 +721,8 @@ impl PaneWorkspace {
                     BrowserPaneEvent::Status(message) => this.show_status(message.clone(), cx),
                     BrowserPaneEvent::Explainer(request) => this.explainer_request(&pane_id, request, window, cx),
                     BrowserPaneEvent::MarkedArea(area) => this.add_marked_area_to_chat(&pane_id, area.clone(), window, cx),
+                    // The header's Vim badge follows the page's mode.
+                    BrowserPaneEvent::VimMode => cx.notify(),
                 }));
                 PaneContent::Browser(browser)
             }
@@ -719,6 +738,24 @@ impl PaneWorkspace {
                     ExplorerEvent::Open { path, keep, background } => {
                         let options = LinkOptions { keep: *keep, background: *background, ..LinkOptions::default() };
                         this.open_note(path, None, options, None, false, window, cx);
+                    }
+                    // `v` and `o`: a kept tab, opened behind, then moved to
+                    // a new split beside its group (or below it).
+                    // Already alone in its group (shown there before): a
+                    // second view of it in the split, as Vim's `:split`.
+                    ExplorerEvent::OpenSplit { path, down } => {
+                        let options = LinkOptions { keep: true, background: true, ..LinkOptions::default() };
+                        let groups = this.layout.visible_groups().len();
+                        if let Some(id) = this.open_note(path, None, options, None, false, window, cx) {
+                            let edge = if *down { Edge::Bottom } else { Edge::Right };
+                            if this.layout.visible_groups().len() > groups {
+                                // It opened in a new group beside the tools already.
+                                this.focus_pane(&id, window, cx);
+                            } else {
+                                let alone = this.layout.group_of(&id).is_none_or(|g| g.views.len() <= 1);
+                                this.split(&id, edge, alone, window, cx);
+                            }
+                        }
                     }
                     ExplorerEvent::FilesChanged(change) => this.files_changed(change, window, cx),
                     // Search in folder (`onViewChange('search', { scope, query: '' })`).
@@ -1089,6 +1126,20 @@ impl PaneWorkspace {
     /// replaced by their group's most recently viewed survivor before the
     /// new arrangement shows; the durable sizes take the edit; previews are
     /// normalized and the layout saved.
+    /// The layout as it is, for a check to put back after opening and
+    /// closing panes ([`Self::restore_layout_for_test`]).
+    pub fn layout_for_test(&self) -> Layout {
+        self.layout.clone()
+    }
+
+    /// Puts back a layout from [`Self::layout_for_test`] (the same panes):
+    /// closing a pane gives its room to a neighbour, not back to the group
+    /// it was split from.
+    pub fn restore_layout_for_test(&mut self, layout: Layout, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_geometry(layout, window, cx);
+        cx.notify();
+    }
+
     fn apply_geometry(&mut self, mut next: Layout, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.layout.clone();
         let selected = if self.restoring { Vec::new() } else { self.recency.select_departures(&before, &mut next) };
@@ -1267,8 +1318,12 @@ impl PaneWorkspace {
                 let handle = note.read(cx).content_focus(cx);
                 window.focus(&handle, cx);
             }
+            // The page itself, as a click on it does: its keys (Vim mode's
+            // page keys, Space to a player) are the page's only while it has
+            // focus; the pane's own handle sent Space to the leader on
+            // YouTube (Macklin, November 3, 2026).
             Some(PaneContent::Browser(browser)) => {
-                let handle = browser.read(cx).focus_handle(cx);
+                let handle = browser.read(cx).page_focus.clone();
                 window.focus(&handle, cx);
             }
             Some(PaneContent::Files(explorer)) => {
@@ -1414,6 +1469,50 @@ impl PaneWorkspace {
         id
     }
 
+    /// A chat's page (`open_web_for_chat`), opened out of sight: a
+    /// minimized tab of its own, listed (marked as an agent's) in the
+    /// ribbon's Minimized tabs, its page started off screen so it loads
+    /// and the browser tools work in it as in a shown tab. No tab strip,
+    /// active group, shown tab or keyboard focus changes. Restoring it puts
+    /// it where a new tab opens.
+    pub(super) fn open_page_behind(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> String {
+        let id = uuid();
+        let mut next = self.layout.clone();
+        let mut pane = PaneDescriptor::browser(url);
+        pane.keep();
+        // Closes on its own once its chat is done with it (`lifecycle`).
+        pane.state.insert(lifecycle::BEHIND_KEY.into(), serde_json::Value::Bool(true));
+        next.panels.insert(id.clone(), pane);
+        next.minimized.push(pane_layout::layout::MinimizedGroup { group: Group { id: uuid(), views: vec![id.clone()], active_view: Some(id.clone()) }, bounds: None, anchor: None });
+        self.apply_geometry(next, window, cx);
+        self.start_page_off_screen(&id, window, cx);
+        self.touch(&id);
+        self.persist();
+        id
+    }
+
+    /// Builds web tab `id`'s view if it isn't built and starts its page off
+    /// screen, sized as the browser pane viewed last (else the active
+    /// group) would show it.
+    pub(super) fn start_page_off_screen(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane(id).is_none_or(|p| p.kind != "browser") {
+            return;
+        }
+        if !self.contents.contains_key(id) {
+            self.mount(id, window, cx);
+        }
+        let bounds = geometry::group_bounds(&self.layout);
+        let space = self
+            .recent_browser_pane()
+            .and_then(|pane| self.layout.group_of(&pane).map(|g| g.id.clone()))
+            .or_else(|| self.active_group())
+            .and_then(|group| bounds.get(&group).copied())
+            .map_or(size(px(1024.), px(768.)), |b| size(px(b.width as f32), px(b.height as f32)));
+        if let Some(PaneContent::Browser(browser)) = self.contents.get(id) {
+            browser.update(cx, |browser, _| browser.start_hidden(space, window));
+        }
+    }
+
     /// A new tab in a group (the header's +, ⌘T, Workspace views): the
     /// Applets launcher (`launcher_host`), or the address bar (`address_bar`).
     pub fn new_tab(&mut self, group: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
@@ -1458,10 +1557,39 @@ impl PaneWorkspace {
         // Closing a duplicate keeps the draft in the other view; it still
         // saves, so no pending autosave is lost with this view.
         let kept_elsewhere = self.draft_kept_elsewhere(id);
+        // A code file doesn't save itself (saving is manual, as in VS Code):
+        // the last tab on unsaved edits asks Save, Don't Save or Cancel (and
+        // Escape) to keep it.
+        if let Some(PaneContent::Code(code)) = self.contents.get(id)
+            && !kept_elsewhere
+            && code.read(cx).dirty(cx)
+        {
+            let code = code.clone();
+            let workspace = cx.entity().downgrade();
+            let id = id.to_owned();
+            let title = self.title(&id).title;
+            let question = ui::Confirm::new("save-code", format!("Save changes to “{title}”?")).description("Your changes are lost if you don't save them.").confirm("Save").cancel("Don't Save").keep("Cancel");
+            let (discard_workspace, discard_id, discard_code) = (workspace.clone(), id.clone(), code.clone());
+            let question = question.on_cancel(move |window, cx| {
+                discard_code.update(cx, |code, cx| code.revert(cx));
+                let _ = discard_workspace.update(cx, |this, cx| {
+                    this.remember_closed(&discard_id);
+                    this.remove(&discard_id, window, cx)
+                });
+            });
+            ui::confirm(window, cx, question, move |window, cx| {
+                let _ = workspace.update(cx, |this, cx| match code.update(cx, |code, cx| code.flush(cx)) {
+                    Ok(()) => {
+                        this.remember_closed(&id);
+                        this.remove(&id, window, cx)
+                    }
+                    Err(message) => this.show_status(format!("“{}” could not be saved. {message}", this.title(&id).title), cx),
+                });
+            });
+            return;
+        }
         let flushed = match self.contents.get(id) {
             Some(PaneContent::Note(note)) => note.clone().update(cx, |note, cx| note.flush_for_explorer(cx)),
-            // A code file saves when its tab closes.
-            Some(PaneContent::Code(code)) => code.clone().update(cx, |code, cx| code.flush(cx)),
             _ => Ok(()),
         };
         if let Err(message) = flushed
@@ -1489,7 +1617,10 @@ impl PaneWorkspace {
     /// Removes a pane: an emptied group disappears and its space goes back
     /// where it came from (`remove`).
     pub fn remove(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(group) = self.layout.group_of(id).cloned() else { return };
+        let Some(group) = self.layout.group_of(id).cloned() else {
+            self.remove_minimized(id, window, cx);
+            return;
+        };
         let closing_group = group.views.len() == 1;
         let origin = if closing_group { self.split_origins.get(&group.id).cloned() } else { None };
         let layout = geometry::close_geometry(&self.layout, id, None, origin.as_deref());
@@ -1526,6 +1657,26 @@ impl PaneWorkspace {
         } else if let Some(active) = self.active_pane() {
             self.focus_pane(&active, window, cx);
         }
+    }
+
+    /// Removes a minimized tab (closed from Minimized tabs): its minimized
+    /// group goes with its last tab. Nothing on screen changes.
+    fn remove_minimized(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.layout.minimized.iter().position(|m| m.group.views.iter().any(|v| v == id)) else { return };
+        let mut next = self.layout.clone();
+        next.panels.remove(id);
+        let group = &mut next.minimized[index].group;
+        group.views.retain(|v| v != id);
+        if group.active_view.as_deref() == Some(id) {
+            group.active_view = group.views.first().cloned();
+        }
+        if group.views.is_empty() {
+            next.minimized.remove(index);
+        }
+        self.recency.remove(id);
+        self.forget_lifecycle(id);
+        self.apply_geometry(next, window, cx);
+        self.unmount(id, cx);
     }
 
     fn unmount(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1713,6 +1864,24 @@ impl PaneWorkspace {
         let mut next = project(&reconcile_sizing(&self.aligned_intent(layout), layout, &resized));
         next.panels = layout.panels.clone();
         Some(next)
+    }
+
+    /// Equalize (⌃⌘=, ⌃W =): every split of the workspace shares its room
+    /// equally (`geometry::equalize`), through the durable sizes as a
+    /// resize goes.
+    pub fn equalize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let layout = self.layout.clone();
+        self.sync_sizing(&layout);
+        let equal = geometry::equalize(&layout);
+        if equal == layout {
+            return;
+        }
+        let intent = reconcile_sizing(&self.aligned_intent(&layout), &layout, &equal);
+        let mut next = project(&intent);
+        next.panels = layout.panels.clone();
+        self.intent = Some(intent);
+        self.render_geometry(next);
+        self.after_change(window, cx);
     }
 
     /// Wider, Narrower, Taller, Shorter: the right or bottom edge, else the

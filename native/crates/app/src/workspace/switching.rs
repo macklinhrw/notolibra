@@ -3,27 +3,10 @@
 //! next and previous tab, wrapping. (The Electron app has no tab-switching
 //! shortcuts; these follow the usual macOS ones.)
 
-use super::{CONTEXT, PaneWorkspace};
+use super::PaneWorkspace;
 use gpui_kit::*;
 
-actions!(pane_workspace, [ShowTab1, ShowTab2, ShowTab3, ShowTab4, ShowTab5, ShowTab6, ShowTab7, ShowTab8, ShowLastTab, NextTab, PreviousTab]);
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("cmd-1", ShowTab1, c),
-        KeyBinding::new("cmd-2", ShowTab2, c),
-        KeyBinding::new("cmd-3", ShowTab3, c),
-        KeyBinding::new("cmd-4", ShowTab4, c),
-        KeyBinding::new("cmd-5", ShowTab5, c),
-        KeyBinding::new("cmd-6", ShowTab6, c),
-        KeyBinding::new("cmd-7", ShowTab7, c),
-        KeyBinding::new("cmd-8", ShowTab8, c),
-        KeyBinding::new("cmd-9", ShowLastTab, c),
-        KeyBinding::new("ctrl-tab", NextTab, c),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, c),
-    ]);
-}
+actions!(pane_workspace, [ShowTab1, ShowTab2, ShowTab3, ShowTab4, ShowTab5, ShowTab6, ShowTab7, ShowTab8, ShowLastTab, NextTab, PreviousTab, AlternateTab]);
 
 /// The workspace root's listeners for the actions above.
 pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) -> Stateful<Div> {
@@ -38,9 +21,18 @@ pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) ->
         .on_action(cx.listener(|this, _: &ShowLastTab, window, cx| this.show_tab_at(None, window, cx)))
         .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
         .on_action(cx.listener(|this, _: &PreviousTab, window, cx| this.cycle_tab(-1, window, cx)))
+        .on_action(cx.listener(|this, _: &AlternateTab, window, cx| this.alternate_tab(window, cx)))
 }
 
 impl PaneWorkspace {
+    /// The tab viewed before this one, in any pane (Vim's alternate buffer,
+    /// `⌃^`): pressed again, it comes back.
+    fn alternate_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.active_pane();
+        let Some(id) = self.ordered_panes().into_iter().filter(|id| Some(id) != current.as_ref() && self.recency.rank(id) > 0).max_by_key(|id| self.recency.rank(id)) else { return };
+        self.switch_to_tab(&id, true, window, cx);
+    }
+
     /// Shows the active group's tab at `index` (the last for `None`, or
     /// when there are fewer tabs).
     fn show_tab_at(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {

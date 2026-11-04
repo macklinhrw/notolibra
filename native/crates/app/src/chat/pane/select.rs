@@ -13,10 +13,6 @@ use std::time::Instant;
 
 actions!(chat_pane, [CopySelection]);
 
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-c", CopySelection, Some("ChatPane"))]);
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Unit {
     #[default]
@@ -299,7 +295,7 @@ impl ChatPane {
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, _| {
                 if event.button == MouseButton::Right {
                     let link = this.docs.get(&menu_id).and_then(|doc| doc.borrow().link_at(event.position));
-                    this.selecting.menu_link = link.filter(|target| !crate::file_actions::is_web_link(target));
+                    this.selecting.menu_link = link;
                 }
             }))
             .context_menu(move |menu, _, cx| {
@@ -311,8 +307,9 @@ impl ChatPane {
                 let mut menu = menu;
                 if let Some(link) = link {
                     let pane = this.downgrade();
-                    menu = crate::file_actions::reveal_rows(menu, move |place, _, cx| {
-                        let _ = pane.update(cx, |_, cx| cx.emit(ChatEvent::RevealLink { target: link.clone(), place }));
+                    let target = link.clone();
+                    menu = crate::file_actions::link_rows(menu, &link, move |action, _, cx| {
+                        let _ = pane.update(cx, |_, cx| cx.emit(ChatEvent::LinkAction { target: target.clone(), action }));
                     })
                     .separator();
                 }

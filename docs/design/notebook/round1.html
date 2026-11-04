@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Notebooks · Round 1</title>
+<style>
+/* Notebook redesign, round 1 (October 31, 2026). Three directions, each at a
+   wide pane (~860 px) and a narrow one (~400 px). Tokyo Night, the theme
+   Macklin uses. Hover cells to see their controls. */
+:root{
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --page:#1a1b26;--chrome:#16161e;--sunken:#1f2030;--cell:#1e1f2e;--raised:#24263a;
+  --line:rgba(169,177,214,.12);--line2:rgba(169,177,214,.2);
+  --text:#c0caf5;--text2:#9aa5ce;--text3:#565f89;
+  --accent:#7aa2f7;--green:#9ece6a;--red:#f7768e;--yellow:#e0af68;--purple:#bb9af7;--cyan:#7dcfff;--orange:#ff9e64;
+  --fill:rgba(169,177,214,.07);--fill2:rgba(169,177,214,.12);
+}
+*{box-sizing:border-box}
+body{margin:0;background:#101018;color:var(--text);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased;padding:28px 32px 60px}
+h1{font:650 20px var(--sans);margin:0 0 4px}
+.lede{color:var(--text2);margin:0 0 26px;max-width:900px}
+.dir{margin:0 0 54px}
+.dir h2{font:650 16px var(--sans);margin:0 0 4px}
+.dir h2 span{color:var(--accent);font-weight:600;margin-right:8px}
+.dir p{color:var(--text2);margin:0 0 14px;max-width:960px}
+.dir ul{color:var(--text2);margin:0 0 16px;padding-left:18px;max-width:960px}
+.dir li{margin:2px 0}
+.panes{display:flex;gap:28px;align-items:flex-start}
+.pane{background:var(--page);border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.pane.wide{width:860px}.pane.narrow{width:400px}
+.cap{font:11px var(--mono);color:var(--text3);margin:6px 2px 0}
+svg{display:block;flex:none}
+.mono{font-family:var(--mono)}
+/* code colours */
+.k{color:var(--purple)}.f{color:var(--accent)}.s{color:var(--green)}.n{color:var(--orange)}.c{color:var(--text3);font-style:italic}.b{color:var(--cyan)}
+
+/* --- shared toolbar --- */
+.bar{height:38px;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid var(--line);background:var(--page)}
+.btn{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:6px;color:var(--text2);font-size:12.5px;white-space:nowrap}
+.btn:hover{background:var(--fill);color:var(--text)}
+.btn.icon{width:26px;padding:0;justify-content:center}
+.btn.primary{color:var(--text);background:var(--fill)}
+.btn .caret{opacity:.6;margin-left:-2px}
+.sep{width:1px;height:16px;background:var(--line);margin:0 4px}
+.grow{flex:1}
+.kchip{height:26px;display:inline-flex;align-items:center;gap:7px;padding:0 9px;border-radius:13px;background:var(--fill);color:var(--text2);font-size:12px;white-space:nowrap;max-width:230px}
+.kchip .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
+.kchip .dot.busy{background:var(--accent);box-shadow:0 0 0 3px rgba(122,162,247,.18)}
+.kchip b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis}
+.progress{font-size:11.5px;color:var(--accent);white-space:nowrap}
+.stop{color:var(--red)}
+.body{padding:10px 0 18px;position:relative}
+
+/* insert between cells */
+.ins{height:14px;position:relative;margin:0 14px}
+.ins .line{position:absolute;left:0;right:0;top:6px;height:1px;background:transparent}
+.ins .add{position:absolute;left:50%;top:-4px;transform:translateX(-50%);display:none;gap:4px}
+.ins .add i{font-style:normal;font-size:11px;color:var(--text2);background:var(--raised);border:1px solid var(--line2);border-radius:10px;padding:1px 8px;white-space:nowrap}
+.ins:hover .line,.ins.show .line{background:var(--accent);opacity:.5}
+.ins:hover .add,.ins.show .add{display:flex}
+
+/* outputs */
+.out{font:12.5px/1.5 var(--mono);color:var(--text);white-space:pre-wrap;word-break:break-word}
+.out.err{color:var(--red)}
+.otools{position:absolute;right:6px;top:2px;display:none;gap:2px}
+.outwrap{position:relative}
+.outwrap:hover .otools{display:flex}
+.otools span{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;color:var(--text3);background:var(--raised)}
+.more{font:12px var(--sans);color:var(--accent);margin-top:4px}
+.fade{max-height:96px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)}
+.plot{background:#fff;border-radius:6px;height:150px;position:relative;overflow:hidden}
+.plot i{position:absolute;width:6px;height:6px;border-radius:50%}
+
+/* ===== A: Margin ===== */
+.A .cell{position:relative;display:flex;padding:0 14px 0 0;margin:0}
+.A .margin{width:40px;flex:none;display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:4px}
+.narrow.A .margin{width:26px}
+.A .run{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--text3);visibility:hidden}
+.A .cell:hover .run,.A .cell.active .run{visibility:visible}
+.A .cell.active .run{background:var(--accent);color:#1a1b26}
+.A .count{font:10.5px var(--mono);color:var(--text3)}
+.A .cell:hover .count,.A .cell.active .count{display:none}
+.A .main{flex:1;min-width:0}
+.A .code{background:var(--cell);border-radius:8px;padding:9px 12px;font:12.5px/1.55 var(--mono);white-space:pre;overflow:hidden;border:1px solid transparent}
+.A .cell.active .code{border-color:rgba(122,162,247,.45)}
+.A .meta{display:flex;gap:8px;align-items:center;font:11px var(--sans);color:var(--text3);padding:4px 2px 0;min-height:18px}
+.A .meta .ok{color:var(--green)}
+.A .outs{padding:6px 2px 4px}
+.A .md{padding:4px 2px}
+.A .md h3{margin:4px 0 6px;font:650 17px var(--sans)}
+.A .md p{margin:0;color:var(--text2)}
+.A .float{position:absolute;right:22px;top:-11px;display:none;gap:1px;padding:1px 2px;border-radius:7px;background:var(--raised);border:1px solid var(--line2)}
+.A .cell:hover .float,.A .cell.active .float{display:flex}
+.A .float span{width:24px;height:22px;display:grid;place-items:center;color:var(--text2);border-radius:5px}
+.A .float span:hover{background:var(--fill2)}
+
+/* ===== B: Header strip ===== */
+.B .cell{margin:0 14px;border:1px solid var(--line);border-radius:9px;background:var(--cell);overflow:hidden}
+.narrow.B .cell{margin:0 8px}
+.B .cell.active{border-color:rgba(122,162,247,.5)}
+.B .head{height:30px;display:flex;align-items:center;gap:6px;padding:0 6px 0 4px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text3)}
+.B .head .play{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text2)}
+.B .cell.active .head .play{color:var(--accent)}
+.B .head .cnt{font:11px var(--mono);color:var(--text3)}
+.B .head .ok{color:var(--green)}
+.B .head .lang{color:var(--text3)}
+.B .head .acts{margin-left:auto;display:flex;gap:1px;opacity:.0}
+.B .cell:hover .head .acts,.B .cell.active .head .acts{opacity:1}
+.B .head .acts span{width:24px;height:22px;display:grid;place-items:center;color:var(--text2);border-radius:5px}
+.narrow.B .head .acts .wide-only{display:none}
+.B .code{padding:9px 12px;font:12.5px/1.55 var(--mono);white-space:pre;overflow:hidden}
+.B .outs{border-top:1px solid var(--line);padding:8px 12px;background:var(--sunken)}
+.B .md{margin:0 14px;padding:4px 6px}
+.narrow.B .md{margin:0 8px}
+.B .md h3{margin:4px 0 6px;font:650 17px var(--sans)}
+.B .md p{margin:0;color:var(--text2)}
+
+/* ===== C: Rail ===== */
+.C .cell{display:flex;margin:0 10px 0 0;position:relative}
+.C .rail{width:18px;flex:none;display:flex;justify-content:center;padding:3px 0}
+.C .rail i{width:3px;border-radius:2px;background:transparent;height:100%}
+.C .cell:hover .rail i{background:var(--line2)}
+.C .cell.active .rail i{background:var(--accent)}
+.C .cell.running .rail i{background:linear-gradient(var(--accent),transparent);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.C .main{flex:1;min-width:0}
+.C .code{position:relative;background:var(--cell);border-radius:6px;padding:7px 10px 7px 34px;font:12.5px/1.5 var(--mono);white-space:pre;overflow:hidden}
+.C .code .gut{position:absolute;left:0;top:0;bottom:0;width:28px;display:flex;flex-direction:column;align-items:center;padding-top:7px;gap:2px}
+.C .code .gut .pl{width:20px;height:20px;border-radius:5px;display:grid;place-items:center;color:var(--text3)}
+.C .cell:hover .code .gut .pl,.C .cell.active .code .gut .pl{color:var(--accent);background:var(--fill)}
+.C .code .gut .ct{font:10px var(--mono);color:var(--text3)}
+.C .tag{position:absolute;right:8px;top:6px;font:11px var(--sans);color:var(--text3);display:flex;gap:8px;align-items:center}
+.C .tag .ok{color:var(--green)}
+.C .tag .acts{display:none;gap:1px}
+.C .cell:hover .tag .acts,.C .cell.active .tag .acts{display:flex}
+.C .cell:hover .tag .tm,.C .cell.active .tag .tm{display:none}
+.C .tag .acts span{width:22px;height:20px;display:grid;place-items:center;color:var(--text2);border-radius:4px;background:var(--raised)}
+.C .outs{padding:6px 2px 2px 34px}
+.C .md{padding:2px 0 2px 34px}
+.C .md h3{margin:4px 0 6px;font:650 17px var(--sans)}
+.C .md p{margin:0;color:var(--text2)}
+.C .gap{height:6px}
+</style></head><body>
+<h1>Notebooks · Round 1</h1>
+<p class="lede">Three directions for the notebook view, each at a wide pane (~860 px) and a narrow one (~400 px), on Macklin's micrograd notebook. Shared by all three: one compact toolbar (Run all with its menu, Stop only while running, a kernel chip with its menu, ⋯ for the rest), a line between cells to add one (hover between cells), each cell's state as ✓ and its time (or ✗, or a live timer), long outputs cut short with Show all, and copy / clear / collapse on an output's hover. Hover cells to see their controls; the second code cell is the active one.</p>
+
+<template id="toolbar">
+  <div class="bar">
+    <span class="btn primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l11-7z"/></svg><span class="lbl">Run all</span><svg class="caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></span>
+    <span class="btn icon stop" title="Stop"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></span>
+    <span class="progress">Running 3 of 7</span>
+    <span class="sep"></span>
+    <span class="btn icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="grow"></span>
+    <span class="kchip"><span class="dot busy"></span><b>karpathy</b><span class="ver">Python 3.12</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></span>
+    <span class="btn icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></span>
+  </div>
+</template>
+
+<script>
+const PLAY='<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l11-7z"/></svg>';
+const UP='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>';
+const DOWN='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>';
+const MD='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/></svg>';
+const DEL='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>';
+const DOTS='<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
+const COPY='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+const CLEAR='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const FOLD='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>';
+
+const code1 = `<span class="k">from</span> micrograd.engine <span class="k">import</span> Value
+<span class="k">from</span> micrograd.nn <span class="k">import</span> Neuron, Layer, MLP`;
+const code2 = `<span class="c"># initialize a model</span>
+model = <span class="f">MLP</span>(<span class="n">2</span>, [<span class="n">16</span>, <span class="n">16</span>, <span class="n">1</span>]) <span class="c"># 2-layer neural network</span>
+<span class="b">print</span>(model)
+<span class="b">print</span>(<span class="s">"number of parameters"</span>, <span class="b">len</span>(model.<span class="f">parameters</span>()))`;
+const out2 = `MLP of [Layer of [ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2), ReLUNeuron(2)], Layer of [ReLUNeuron(16), ReLUNeuron(16), ReLUNeuron(16), ReLUNeuron(16), ReLUNeuron(16), ReLUNeuron(16), ReLUNeuron(16)], Layer of [LinearNeuron(16)]]
+number of parameters 337`;
+const code3 = `<span class="k">for</span> k <span class="k">in</span> <span class="b">range</span>(<span class="n">100</span>):
+    total_loss, acc = <span class="f">loss</span>()
+    model.<span class="f">zero_grad</span>()
+    total_loss.<span class="f">backward</span>()`;
+
+function plot(){let s='';const pts=[[12,30,'#00008b'],[18,55,'#00008b'],[25,40,'#00008b'],[40,70,'#8b0000'],[48,62,'#8b0000'],[55,80,'#8b0000'],[62,58,'#8b0000'],[70,35,'#00008b'],[78,28,'#00008b'],[85,50,'#8b0000'],[30,20,'#00008b'],[66,75,'#8b0000']];for(const[x,y,c] of pts)s+=`<i style="left:${x}%;top:${y}%;background:${c}"></i>`;return `<div class="plot">${s}</div>`}
+function otools(){return `<span class="otools"><span title="Copy">${COPY}</span><span title="Collapse">${FOLD}</span><span title="Clear">${CLEAR}</span></span>`}
+function ins(show){return `<div class="ins${show?' show':''}"><div class="line"></div><div class="add"><i>+ Code</i><i>+ Markdown</i></div></div>`}
+
+function A(){return `
+<div class="body">
+ <div class="cell"><div class="margin"></div><div class="main"><div class="md"><h3>micrograd demo</h3><p>Train a 2-layer MLP on the moons dataset.</p></div></div></div>
+ ${ins()}
+ <div class="cell"><div class="margin"><span class="run">${PLAY}</span><span class="count">1</span></div><div class="main"><div class="code">${code1}</div><div class="meta"><span class="ok">✓</span>0.2 s</div></div></div>
+ ${ins()}
+ <div class="cell active"><div class="float"><span>${UP}</span><span>${DOWN}</span><span>${MD}</span><span>${DEL}</span><span>${DOTS}</span></div><div class="margin"><span class="run">${PLAY}</span><span class="count">5</span></div><div class="main"><div class="code">${code2}</div><div class="meta"><span class="ok">✓</span>0.1 s · 2 outputs</div><div class="outs"><div class="outwrap">${otools()}<div class="out fade">${out2}</div><div class="more">Show all 9 lines</div></div></div></div></div>
+ ${ins(true)}
+ <div class="cell"><div class="margin"><span class="run">${PLAY}</span><span class="count">3</span></div><div class="main"><div class="outs" style="padding-top:2px"><div class="outwrap">${otools()}${plot()}</div></div></div></div>
+ ${ins()}
+ <div class="cell"><div class="margin"><span class="run">${PLAY}</span><span class="count">*</span></div><div class="main"><div class="code">${code3}</div><div class="meta" style="color:var(--accent)">Running · 12.4 s</div></div></div>
+</div>`}
+
+function B(){return `
+<div class="body">
+ <div class="md"><h3>micrograd demo</h3><p>Train a 2-layer MLP on the moons dataset.</p></div>
+ ${ins()}
+ <div class="cell"><div class="head"><span class="play">${PLAY}</span><span class="cnt">[1]</span><span class="ok">✓ 0.2 s</span><span class="acts"><span class="wide-only">${UP}</span><span class="wide-only">${DOWN}</span><span class="wide-only">${MD}</span><span class="wide-only">${DEL}</span><span>${DOTS}</span></span></div><div class="code">${code1}</div></div>
+ ${ins()}
+ <div class="cell active"><div class="head"><span class="play">${PLAY}</span><span class="cnt">[5]</span><span class="ok">✓ 0.1 s</span><span class="lang">· Python</span><span class="acts"><span class="wide-only">${UP}</span><span class="wide-only">${DOWN}</span><span class="wide-only">${MD}</span><span class="wide-only">${DEL}</span><span>${DOTS}</span></span></div><div class="code">${code2}</div><div class="outs"><div class="outwrap">${otools()}<div class="out fade">${out2}</div><div class="more">Show all 9 lines</div></div></div></div>
+ ${ins(true)}
+ <div class="cell"><div class="head"><span class="play">${PLAY}</span><span class="cnt">[3]</span><span class="ok">✓ 1.4 s</span><span class="acts"><span>${DOTS}</span></span></div><div class="outs" style="border-top:0"><div class="outwrap">${otools()}${plot()}</div></div></div>
+ ${ins()}
+ <div class="cell"><div class="head"><span class="play" style="color:var(--red)"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span><span class="cnt">[*]</span><span style="color:var(--accent)">Running · 12.4 s</span><span class="acts"><span>${DOTS}</span></span></div><div class="code">${code3}</div></div>
+</div>`}
+
+function C(){return `
+<div class="body">
+ <div class="cell"><div class="rail"><i></i></div><div class="main"><div class="md"><h3>micrograd demo</h3><p>Train a 2-layer MLP on the moons dataset.</p></div></div></div>
+ ${ins()}
+ <div class="cell"><div class="rail"><i></i></div><div class="main"><div class="code"><span class="gut"><span class="pl">${PLAY}</span><span class="ct">1</span></span><span class="tag"><span class="tm"><span class="ok">✓</span> 0.2 s</span><span class="acts"><span>${UP}</span><span>${DOWN}</span><span>${DOTS}</span></span></span>${code1}</div></div></div>
+ ${ins()}
+ <div class="cell active"><div class="rail"><i></i></div><div class="main"><div class="code"><span class="gut"><span class="pl">${PLAY}</span><span class="ct">5</span></span><span class="tag"><span class="tm"><span class="ok">✓</span> 0.1 s</span><span class="acts"><span>${UP}</span><span>${DOWN}</span><span>${MD}</span><span>${DEL}</span><span>${DOTS}</span></span></span>${code2}</div><div class="outs"><div class="outwrap">${otools()}<div class="out fade">${out2}</div><div class="more">Show all 9 lines</div></div></div></div></div>
+ ${ins(true)}
+ <div class="cell"><div class="rail"><i></i></div><div class="main"><div class="outs"><div class="outwrap">${otools()}${plot()}</div></div></div></div>
+ <div class="gap"></div>
+ <div class="cell running"><div class="rail"><i></i></div><div class="main"><div class="code"><span class="gut"><span class="pl" style="color:var(--red)"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span><span class="ct">*</span></span><span class="tag"><span class="tm" style="color:var(--accent)">12.4 s</span></span>${code3}</div></div></div>
+</div>`}
+
+const dirs = [
+ ['A','Margin','A quiet document: no boxes around cells, code on a soft tinted block. The left margin holds the run button (on hover and for the active cell) and the count; under the code, a small line with ✓ and the time. The cell\'s tools float on its top-right edge. Narrow: the margin shrinks to 26 px.',['Most like reading a document; the least chrome.','Run is where your eye starts a line; ⇧↵ still runs.','Outputs sit under the code, aligned with it, no frame.'],A],
+ ['B','Header strip','Each code cell is a card with a slim header: ▶, the count, ✓ and the time, and the cell\'s tools at the right. No gutter at all, so a narrow pane gives the code its whole width; there the tools fold into ⋯. Outputs sit in the card\'s darker footer.',['Everything about a cell is in one line you can scan (VS Code and Colab work this way).','Clear edges between cells; a running cell\'s ▶ becomes ■.','Costs a 30 px header per cell.'],B],
+ ['C','Rail','Dense, for small panes: a thin rail at the left edge shows the active and running cells (it pulses while running; clicking it folds the cell, as JupyterLab\'s collapser does). Run and the count sit inside the code block\'s own left edge; the time and tools share its top-right corner.',['The most code per screen; nothing outside the cell but a 3 px rail.','Running cells are visible from across the notebook.','Tools appear on hover in place of the time.'],C],
+];
+for (const [key,name,desc,points,make] of dirs){
+  const d=document.createElement('section');d.className='dir';
+  d.innerHTML=`<h2><span>${key}</span>${name}</h2><p>${desc}</p><ul>${points.map(p=>`<li>${p}</li>`).join('')}</ul>
+  <div class="panes"><div><div class="pane wide ${key}">${document.getElementById('toolbar').innerHTML}${make()}</div><div class="cap">wide · 860 px</div></div>
+  <div><div class="pane narrow ${key}">${document.getElementById('toolbar').innerHTML.replace('<span class="lbl">Run all</span>','').replace('<span class="ver">Python 3.12</span>','').replace('<span class="progress">Running 3 of 7</span>','<span class="progress">3/7</span>')}${make()}</div><div class="cap">narrow · 400 px</div></div></div>`;
+  document.body.appendChild(d);
+}
+</script>
+</body></html>

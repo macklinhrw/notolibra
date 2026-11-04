@@ -31,6 +31,24 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
+/// The note theme's class for a Code applet colour (plain text and
+/// punctuation stay the text's colour).
+fn syntax_class(color: code_syntax::Color) -> Option<code_highlight::TokenClass> {
+    use code_highlight::TokenClass;
+    use code_syntax::Color;
+    Some(match color {
+        Color::Keyword => TokenClass::Keyword,
+        Color::Name => TokenClass::Name,
+        Color::Function => TokenClass::Function,
+        Color::Number => TokenClass::Number,
+        Color::Operator => TokenClass::Operator,
+        Color::Comment => TokenClass::Comment,
+        Color::String => TokenClass::String,
+        Color::Danger => TokenClass::Invalid,
+        Color::Text | Color::Punctuation => return None,
+    })
+}
+
 /// Source lines per list row of a reply.
 pub const CHUNK: usize = 12;
 
@@ -69,7 +87,7 @@ pub struct MessageDoc {
     width: Pixels,
     streaming: bool,
     /// Code colours by (language, code hash).
-    tokens: HashMap<(code_highlight::Language, u64), Rc<Vec<(Range<usize>, code_highlight::TokenClass)>>>,
+    tokens: HashMap<(Option<code_highlight::Language>, u64), Rc<Vec<(Range<usize>, code_highlight::TokenClass)>>>,
     /// Table cells and callout parts, parsed once.
     snippets: Snippets,
     /// The selection as source offsets: (anchor, head).
@@ -230,9 +248,30 @@ impl MessageDoc {
                 continue;
             }
             let Some(info) = node.child(markdown::NodeKind::CodeInfo) else { continue };
-            let Some(language) = code_highlight::language_for_info(&text[info.from() as usize..info.to() as usize]) else { continue };
-            if !language.is_loaded() {
-                // Loaded once, off this thread; the next update colours it.
+            let info = &text[info.from() as usize..info.to() as usize];
+            // The Code applet's colours (its tree-sitter grammars) for the
+            // languages it knows, so code looks the same in chat and in Code
+            // (October 31, 2026); the note highlighter for the rest.
+            let syntax = code_syntax::language_for_fence(info);
+            let language = match syntax {
+                Some(_) => None,
+                None => match code_highlight::language_for_info(info) {
+                    Some(language) => Some(language),
+                    None => continue,
+                },
+            };
+            if let Some(id) = syntax
+                && !code_syntax::grammar_ready(id)
+            {
+                // Compiled once, off this thread; the next update colours it.
+                std::thread::spawn(move || {
+                    code_syntax::grammar(id);
+                });
+                continue;
+            }
+            if let Some(language) = language
+                && !language.is_loaded()
+            {
                 std::thread::spawn(move || language.preload());
                 continue;
             }
@@ -245,8 +284,19 @@ impl MessageDoc {
             let code = &text[body_start..body_end];
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             code.hash(&mut hasher);
+            syntax.unwrap_or("").hash(&mut hasher);
             let key = (language, hasher.finish());
-            let tokens = self.tokens.entry(key).or_insert_with(|| Rc::new(code_highlight::highlight(&language, code))).clone();
+            let tokens = self
+                .tokens
+                .entry(key)
+                .or_insert_with(|| {
+                    Rc::new(match (syntax, language) {
+                        (Some(id), _) => code_syntax::highlight_snippet(id, code).into_iter().filter_map(|t| syntax_class(t.style.color).map(|class| (t.start..t.end, class))).collect(),
+                        (None, Some(language)) => code_highlight::highlight(&language, code),
+                        (None, None) => Vec::new(),
+                    })
+                })
+                .clone();
             for (range, class) in tokens.iter() {
                 let (start, end) = ((body_start + range.start) as u32, (body_start + range.end) as u32);
                 let mut index = lines.partition_point(|line| line.end < start);
@@ -417,6 +467,14 @@ impl MessageDoc {
         let (row, x) = layout.caret(offset - line.range.start);
         let row = &layout.rows[row];
         Some(point(origin.x + x - self.line_shift(line), origin.y + row.y + row.height / 2.))
+    }
+
+    /// [`Self::point_for`] from the top left of the text as last painted
+    /// (a toolbar laid inside the element, so it scrolls with it).
+    pub fn local_point_for(&self, offset: u32) -> Option<gpui::Point<Pixels>> {
+        let top = self.lines.first()?.origin.get()?;
+        let at = self.point_for(offset)?;
+        Some(point(at.x - top.x, at.y - top.y))
     }
 
     /// What draws in place of source: `table`, `callout`, `math` (a `$$`

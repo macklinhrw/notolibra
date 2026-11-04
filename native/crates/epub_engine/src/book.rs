@@ -548,6 +548,13 @@ impl Book {
                 let spreads = self.spreads(*section);
                 Some(Place { section: *section, spread: if *at_end { spreads - 1 } else { 0 } })
             }
+            Target::Spread(section, spread) => {
+                if *section >= self.section_count() {
+                    return None;
+                }
+                let spreads = self.spreads(*section);
+                Some(Place { section: *section, spread: (*spread).min(spreads.saturating_sub(1)) })
+            }
         }
     }
 
@@ -703,6 +710,9 @@ pub enum Target {
     Fraction(f64),
     /// A section's first (or last) spread.
     Section(usize, bool),
+    /// A spread of a section, from 0 (clamped to its last): Vim's *N*`G`
+    /// turns to the chapter's page N.
+    Spread(usize, usize),
 }
 
 impl Target {

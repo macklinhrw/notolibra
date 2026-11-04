@@ -1,40 +1,67 @@
 //! Finishing and scoring a test (docs/learn-questions.md, "Grading and
 //! results"), shared by the Learn pane (Finish test, Grade it myself) and
 //! the tutor's `grade_answers` tool, so a test is scored the same way
-//! whoever gives its last grade.
+//! whoever gives its last grade. Assignments are graded the same way
+//! (`crate::assignment::grade`), with the reviews below.
 //!
-//! - **Finishing** ([`finish`]): multiple choice is graded as it is
-//!   answered. If every question has a grade, the test is scored at once;
-//!   otherwise it waits, `status: grading`, its free-response and code
-//!   answers waiting for the tutor's grades (or the learner's).
+//! - **Finishing** ([`finish`]): multiple choice (and "I don't know") is
+//!   graded as it is answered. If every question has a grade, the test is
+//!   scored at once; otherwise it waits, `status: grading`, its
+//!   free-response and code answers waiting for the tutor's grades (or the
+//!   learner's).
 //! - **Scoring** ([`score`]): once every question has a grade, each skill
 //!   the test covers gets one FSRS review rated from its questions' grades
-//!   weighted by difficulty (`test_atom::grade`), the review log gets a line
-//!   per skill, and the test is closed (`status: taken`, its `score`).
-//!   A taken test is never scored again.
+//!   weighted by difficulty, lucky answers left out (`test_atom::grade`),
+//!   the review log gets a line per skill, and the test is closed
+//!   (`status: taken`, its `score`). A taken test is never scored again.
+//!   Its answers count as evidence from then on (`crate::history`).
+//! - **Diagnostics and placements** count like any test (November 2, 2026,
+//!   reversing November 1's rule that a diagnostic adds nothing: the
+//!   problem was two multiple-choice answers read as 100%, which the
+//!   measurement no longer does). They review their skills and add
+//!   evidence.
+//! - **A practice** (`kind: practice`) is scored and its answers count
+//!   (for little: `crate::history`), but it gives no FSRS review, no
+//!   credit and no log line: it comes minutes after the study it follows,
+//!   so it says nothing about what has been retained, and a review would
+//!   move the skill's schedule as if it had been retrieved after a gap.
+//! - **Credit** ([`credit`]): a skill rated Good or Easy also gives each
+//!   prerequisite it credits (`uses:`, else `requires` two levels down;
+//!   `history::credited`) a review at that rating, so its stability builds
+//!   with use; once per occasion at the best rating, never for a skill the
+//!   occasion covers itself, and for a skill never reviewed only when the
+//!   credit leaves it placed (else it stays new for the suggestions). Its
+//!   log line says `credited by`, and isn't counted in the day's limits.
 
 use crate::atom::{self, Atom};
 use crate::library::LessonData;
 use crate::log;
-use crate::props;
+use crate::props::{self, link};
 use crate::schedule::{Rating, Scheduler, short_interval};
-use crate::test_atom::{self, Grade, Status, TestKind};
+use crate::test_atom::{self, Grade, Status};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use note_model::frontmatter::PropertyValue;
 
-/// A result's "next" for a skill a diagnostic found unknown: it is taught
-/// first (explainer, then quiz) rather than reviewed.
-pub const UNKNOWN_NEXT: &str = "\u{0}unknown";
+/// What a result's "next" says to the learner or the tutor, after the
+/// skill's grade: "next quiz in 2d", or nothing.
+pub fn next_words(next: &str) -> Option<String> {
+    match next {
+        "" => None,
+        next if next.starts_with('\u{0}') => None,
+        next => Some(format!("next quiz in {next}")),
+    }
+}
 
 /// A scored test: what to write, and the lesson as it is after.
 #[derive(Clone, Debug)]
 pub struct Scored {
     /// Notes to write, in order: the skills' atoms, the review log, the test.
     pub files: Vec<(String, String)>,
-    /// Each skill's grade and when it is next tested (a short interval,
-    /// [`UNKNOWN_NEXT`], or empty when the skill isn't an atom).
+    /// Each skill's grade and when it is next tested (a short interval, or
+    /// empty when the skill isn't an atom).
     pub grades: Vec<(Grade, String)>,
-    /// The lesson after: its atoms, log, today's counts and the test.
+    /// The lesson after: its atoms, log, today's counts, the test and the
+    /// measures.
     pub data: LessonData,
 }
 
@@ -79,8 +106,9 @@ pub fn finish(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, a
 }
 
 /// Scores test `ti` of `data` once every answer has a grade, its note being
-/// `text` (with every grade written): one FSRS review per skill, the log,
-/// and the test closed. Refuses a test already scored.
+/// `text` (with every grade written): one FSRS review per skill, credit
+/// for what the successes build on, the log, and the test closed. Refuses
+/// a test already scored.
 pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: impl Fn(&str) -> Result<String, String>) -> Result<Scored, String> {
     let test = data.tests.get(ti).ok_or("No such test.")?.clone();
     if test.status == Status::Taken {
@@ -90,51 +118,85 @@ pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at
         return Err(format!("{} has answers still waiting for grades.", test.title));
     }
     let mut data = data.clone();
-    let diagnostic = test.kind == TestKind::Diagnostic;
     let log_path = format!("{}/{}", data.lesson.folder, log::FILE);
+    // Closed first, so its evidence is in the measures credit is decided by.
+    let score = test.score_now();
+    let taken = test.taken.unwrap_or(at);
+    let t = &mut data.tests[ti];
+    t.status = Status::Taken;
+    t.taken = Some(taken);
+    t.score = score;
+    data.refresh_measures();
+    let occasion = link(&test.title);
     let mut files = Vec::new();
     let mut shown = Vec::new();
+    let mut credited = Vec::new();
     for grade in test_atom::grade(&test) {
-        let next = match data.atom_named(&grade.skill) {
-            // Missed in a diagnostic before it was ever learned: taught first.
-            Some(ai) if diagnostic && grade.rating == Rating::Again && data.atoms[ai].memory.is_new() => {
-                files.push(unknown(&mut data, ai, &test.title, &grade, local, &read)?);
-                UNKNOWN_NEXT.to_owned()
-            }
+        // A practice reviews nothing (above).
+        if test.is_practice() {
+            shown.push((grade, String::new()));
+            continue;
+        }
+        let next = match data.atom_named(&grade.skill).filter(|&ai| data.atoms[ai].kind == atom::Kind::Skill) {
             Some(ai) => {
-                files.push(review(&mut data, ai, &test.title, &grade, scheduler, at, local, &read)?);
+                files.push(review(&mut data, ai, &occasion, &grade, scheduler, at, local, &read)?);
+                if grade.rating >= Rating::Good {
+                    let uses: Vec<String> = test.questions.iter().filter(|q| test.objective_of(q).is_some_and(|o| props::same_name(o, &grade.skill))).flat_map(|q| q.uses.iter().cloned()).collect();
+                    credited.push((ai, grade.rating, uses));
+                }
                 data.atoms[ai].memory.due.map(|due| short_interval(due - at)).unwrap_or_default()
             }
             None => String::new(),
         };
         shown.push((grade, next));
     }
+    let direct: Vec<usize> = shown.iter().filter_map(|(g, _)| data.atom_named(&g.skill)).collect();
+    files.extend(credit(&mut data, &credited, &direct, &occasion, scheduler, at, local, &read)?);
     if let Some(log_text) = &data.log
         && !shown.is_empty()
+        && !test.is_practice()
     {
         files.push((log_path, log_text.clone()));
     }
-    let score = test.score_now();
-    let taken = test.taken.unwrap_or(at);
-    files.push((test.path.clone(), closed_text(text, Status::Taken, taken, score)?));
-    let t = &mut data.tests[ti];
-    t.status = Status::Taken;
-    t.taken = Some(taken);
-    t.score = score;
+    let mut closed = closed_text(text, Status::Taken, taken, score)?;
+    // A practice with a miss, or a review of one: the practice's own
+    // schedule moves (`crate::practice`), never the skill's.
+    if test.is_practice() {
+        let practice = match &test.review_of {
+            Some(name) => data.test_named(name).filter(|&p| data.tests[p].is_practice() && !data.tests[p].is_review()),
+            None => Some(ti),
+        };
+        if let Some(pi) = practice
+            && let Some(memory) = crate::practice::schedule(&data.tests[pi], &test, scheduler, at)?
+        {
+            let props = atom::memory_properties(&memory);
+            if pi == ti {
+                closed = props::set(&closed, &props)?;
+            } else {
+                let path = data.tests[pi].path.clone();
+                files.push((path.clone(), props::set(&read(&path)?, &props)?));
+            }
+            data.tests[pi].memory = memory;
+        }
+    }
+    files.push((test.path.clone(), closed));
     Ok(Scored { files, grades: shown, data })
 }
 
-/// A skill's FSRS review from a test: its atom's note and the log line.
+/// A skill's FSRS review from an occasion (`occasion`, as the log shows
+/// it: `[[Quiz]]`, `[[Assignment]] attempt 2`): its atom's note and the
+/// log line, applied to `data`.
 #[allow(clippy::too_many_arguments)]
-fn review(data: &mut LessonData, ai: usize, title: &str, grade: &Grade, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<(String, String), String> {
+pub(crate) fn review(data: &mut LessonData, ai: usize, occasion: &str, grade: &Grade, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<(String, String), String> {
     let atom: &Atom = &data.atoms[ai];
     let first = atom.memory.is_new();
     let memory = scheduler.review(&atom.memory, grade.rating, at)?;
     let next = memory.due.map(|due| short_interval(due - at)).unwrap_or_default();
     let evidence = atom.evidence + grade.answered as u32;
-    let line = log::test_line(local, &atom.title, grade.rating, first, title, (grade.correct, grade.answered), &next);
+    let line = log::occasion_line(local, &atom.title, grade.rating, first, occasion, (grade.correct, grade.answered), &next);
     let path = atom.path.clone();
     let text = props::set(&read(&path)?, &atom::memory_properties(&memory))?;
+    // Kept for the cards' "last quiz"; the measure doesn't use them.
     let text = props::set(&text, &atom::result_properties(grade.score, evidence))?;
     data.log = Some(log::append(data.log.as_deref(), &data.lesson.title, &line));
     let atom = &mut data.atoms[ai];
@@ -149,19 +211,52 @@ fn review(data: &mut LessonData, ai: usize, title: &str, grade: &Grade, schedule
     Ok((path, text))
 }
 
-/// A new skill a diagnostic found unknown: it stays new, its result and
-/// evidence kept, and the log says so.
-fn unknown(data: &mut LessonData, ai: usize, title: &str, grade: &Grade, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<(String, String), String> {
-    let atom: &Atom = &data.atoms[ai];
-    let evidence = atom.evidence + grade.answered as u32;
-    let line = log::unknown_line(local, &atom.title, title, (grade.correct, grade.answered));
-    let path = atom.path.clone();
-    let text = props::set(&read(&path)?, &atom::result_properties(grade.score, evidence))?;
-    data.log = Some(log::append(data.log.as_deref(), &data.lesson.title, &line));
-    let atom = &mut data.atoms[ai];
-    atom.last_score = Some(grade.score);
-    atom.evidence = evidence;
-    Ok((path, text))
+/// The credit reviews an occasion's successes give: `credited`, each
+/// skill reviewed Good or Easy with its rating and the `uses:` its
+/// questions or criteria named; `direct`, the skills the occasion covered
+/// itself (never credited). Each credited skill gets one review at the best
+/// rating that reaches it; a skill never reviewed only when it is placed
+/// now. `data`'s measures must include the occasion.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn credit(data: &mut LessonData, credited: &[(usize, Rating, Vec<String>)], direct: &[usize], occasion: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<Vec<(String, String)>, String> {
+    let mut targets: Vec<(usize, Rating, usize)> = Vec::new();
+    for (from, rating, uses) in credited {
+        let title = data.atoms[*from].title.clone();
+        let uses: Vec<String> = uses.iter().fold(Vec::new(), |mut out, u| {
+            if !out.iter().any(|o: &String| props::same_name(o, u)) {
+                out.push(u.clone());
+            }
+            out
+        });
+        for (name, _) in crate::history::credited(data, &title, &uses) {
+            let Some(ti) = data.atom_named(&name).filter(|&i| data.atoms[i].kind == atom::Kind::Skill && !direct.contains(&i)) else { continue };
+            match targets.iter_mut().find(|(t, _, _)| *t == ti) {
+                Some((_, best, by)) if *rating > *best => {
+                    *best = *rating;
+                    *by = *from;
+                }
+                Some(_) => {}
+                None => targets.push((ti, *rating, *from)),
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for (ti, rating, from) in targets {
+        let atom = &data.atoms[ti];
+        if atom.memory.is_new() && !data.is_placed(ti) {
+            continue;
+        }
+        let first = atom.memory.is_new();
+        let memory = scheduler.review(&atom.memory, rating, at)?;
+        let next = memory.due.map(|due| short_interval(due - at)).unwrap_or_default();
+        let line = log::credit_line(local, &atom.title, rating, first, &data.atoms[from].title, occasion, &next);
+        let path = atom.path.clone();
+        let text = props::set(&read(&path)?, &atom::memory_properties(&memory))?;
+        data.log = Some(log::append(data.log.as_deref(), &data.lesson.title, &line));
+        data.atoms[ti].memory = memory;
+        files.push((path, text));
+    }
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -169,7 +264,7 @@ mod tests {
     use super::*;
     use crate::atom::Kind;
     use crate::question::{Grader, Response, with_grade, with_response};
-    use crate::test_atom::TestAtom;
+    use crate::test_atom::{TestAtom, TestKind};
     use std::collections::HashMap;
 
     const QUESTIONS: &str = "## Question 1\n\n- type: multiple-choice\n- difficulty: 2\n\nEasy?\n\n- [x] Yes\n- [ ] No\n- [ ] Maybe\n\n## Question 2\n\n- type: free-response\n- difficulty: 4\n- time: 5m\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says because (1).\n";
@@ -231,6 +326,66 @@ mod tests {
         assert_eq!(scored.files.len(), 3, "the atom, the log, the test");
         // Recorded once: a taken test isn't scored again.
         assert!(score(&scored.data, 0, closed, &scheduler, at, local, read).is_err());
+    }
+
+    #[test]
+    fn a_diagnostic_counts_as_evidence_and_reviews() {
+        let (mut data, notes, text) = lesson();
+        let read = |p: &str| notes.get(p).cloned().ok_or_else(|| format!("no {p}"));
+        data.tests[0].kind = TestKind::Diagnostic;
+        let text = answer(&mut data, &text, 0, &Response::choice(0, true, 10, String::new()));
+        let mut text = answer(&mut data, &text, 1, &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() });
+        data.tests[0].kind = TestKind::Diagnostic;
+        text = text.replace("kind: quiz", "kind: diagnostic");
+        let Finished::Scored(scored) = finish(&data, 0, &text, &Scheduler::default(), Utc::now(), chrono::Local::now().naive_local(), read).unwrap() else { panic!("should score") };
+        let atom = &scored.data.atoms[0];
+        assert_eq!(atom.memory.reps, 1, "{atom:?}");
+        assert!(!scored.grades[0].1.is_empty() && next_words(&scored.grades[0].1).is_some());
+        assert_eq!(scored.files.len(), 3, "the atom, the log, the test");
+        assert!(scored.data.log.as_deref().is_some_and(|l| l.contains("[[Chain rule]] · Good · first review · [[Quiz]] 2/2")));
+        assert_eq!(scored.data.done_today, (1, 0));
+        // Its two answers are evidence: one multiple choice of three, one written.
+        let m = scored.data.measure(0);
+        // Each weighs its larger weight: 4/3 at difficulty 2 (wrong) and at 4 (right).
+        assert!((m.items - 8. / 3.).abs() < 1e-5, "{m:?}");
+        assert_eq!(scored.data.record().occasions.len(), 1);
+    }
+
+    #[test]
+    fn a_success_credits_its_prerequisites_with_reviews() {
+        // Chain rule requires Limits (reviewed before) and Algebra (new); Limits requires Numbers (new).
+        let (mut data, mut notes, text) = lesson();
+        let folder = "Learning/Calculus/Atoms/Skills";
+        for (name, requires) in [("Limits", vec!["Numbers".to_owned()]), ("Algebra", vec![]), ("Numbers", vec![])] {
+            let path = format!("{folder}/{name}.md");
+            let note = atom::new_note(Kind::Skill, name, "Calculus", &requires, None);
+            data.atoms.push(Atom::parse(&path, &note).unwrap());
+            notes.insert(path, note);
+        }
+        let chain_path = data.atoms[0].path.clone();
+        let chain = atom::new_note(Kind::Skill, "Chain rule", "Calculus", &["Limits".into(), "Algebra".into()], None);
+        data.atoms[0] = Atom::parse(&chain_path, &chain).unwrap();
+        notes.insert(chain_path, chain);
+        let scheduler = Scheduler::default();
+        let at = Utc::now();
+        let limits = data.atom_named("Limits").unwrap();
+        data.atoms[limits].memory = scheduler.review(&data.atoms[limits].memory, Rating::Good, at - chrono::Duration::days(3)).unwrap();
+        let read = |p: &str| notes.get(p).cloned().ok_or_else(|| format!("no {p}"));
+        let text = answer(&mut data, &text, 0, &Response::choice(0, true, 10, String::new()));
+        let text = answer(&mut data, &text, 1, &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() });
+        let Finished::Scored(scored) = finish(&data, 0, &text, &scheduler, at, chrono::Local::now().naive_local(), read).unwrap() else { panic!("should score") };
+        let data = &scored.data;
+        let named = |n: &str| &data.atoms[data.atom_named(n).unwrap()];
+        // Limits was reviewed before: credited. Algebra and Numbers are new: reviewed
+        // only when the credit leaves them placed.
+        assert_eq!(named("Limits").memory.reps, 2);
+        for name in ["Algebra", "Numbers"] {
+            let i = data.atom_named(name).unwrap();
+            assert_eq!(named(name).memory.is_new(), !data.is_placed(i), "{name}: {:?}", data.measure(i));
+        }
+        let log = data.log.clone().unwrap();
+        assert!(log.contains("[[Limits]] · Good · credited by [[Chain rule]] in [[Quiz]]"), "{log}");
+        assert_eq!(data.done_today, (1, 0), "credit isn't the learner's review");
     }
 
     #[test]

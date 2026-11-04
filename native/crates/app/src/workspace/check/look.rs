@@ -412,7 +412,7 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let _ = picture(run, "look-popover", cx).await;
         let shown = std::cell::Cell::new(0);
         run.act(cx, |_, window, _| shown.set(::ui::dialog_frames(window).len()));
-        let blurred = run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("dialog-blur-0").is_some());
+        let blurred = run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("popup-blur-0").is_some());
         check.ok("a popover reports its panel and is blurred beneath", shown.get() == 1 && blurred, format!("{} panels, blur {blurred}", shown.get()));
         run.act(cx, |_, window, _| *during.borrow_mut() = super::super::pane_layers::order_for_check(window));
         let _ = cx.update(|cx| run.window.update(cx, |_, window, cx| ribbon.update(cx, |r, cx| r.close_switcher(window, cx))));
@@ -423,7 +423,7 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         let left = std::cell::Cell::new(0);
         run.act(cx, |_, window, _| left.set(::ui::dialog_frames(window).len()));
-        let gone = left.get() == 0 && run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("dialog-blur-0").is_none());
+        let gone = left.get() == 0 && run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("popup-blur-0").is_none());
         check.ok("closed, the popover's blur goes", gone, format!("{} panels left", left.get()));
         run.act(cx, |_, window, _| *after.borrow_mut() = super::super::pane_layers::order_for_check(window));
         let (before, during, after) = (before.into_inner(), during.into_inner(), after.into_inner());

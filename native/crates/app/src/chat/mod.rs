@@ -165,11 +165,6 @@ fn electron_data() -> Option<PathBuf> {
 
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
-    pane::init_select(cx);
-    pane::init_find(cx);
-    pane::init_keys(cx);
-    // ⌘L from notes, PDFs, books, code and terminals (`AddToChat`, handled by the workspace).
-    cx.bind_keys([KeyBinding::new("cmd-l", AddToChat, None)]);
     cx.on_app_quit(|cx| {
         let hubs: Vec<Entity<ChatHub>> = cx.global::<Hubs>().0.values().cloned().collect();
         for hub in hubs {

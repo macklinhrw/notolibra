@@ -17,6 +17,8 @@
 //!   Open PDF opens the PDF in the pane; `<embed>` and `<object>` of a PDF
 //!   are reported;
 //! - the PDF view's Download and Save to vault copy the PDF;
+//! - the toolbar's Mark an area over the PDF marks a box on a page; it
+//!   goes to the chat with its page, or to the clipboard linked to the page;
 //! - `chrome://kill` shows the crashed page over the page; Reload (a click
 //!   through gpui) brings the page back;
 //! - closing the page's renderer, as unloading a tab does, shows no
@@ -269,6 +271,71 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         } else {
             log::info!("webpdf: no NOTOLIBRA_VAULT; Save to vault not checked");
         }
+    }
+
+    // 3b. The toolbar's Mark an area over the PDF (Macklin, October 31,
+    // 2026: "the area select is not working on this page"): it starts the
+    // PDF view's own area tool; a box dragged on a page goes to the chat
+    // with its page, and Copy puts its picture on the clipboard.
+    crate::app_clipboard::use_test_clipboard();
+    let marks: std::rc::Rc<std::cell::RefCell<Vec<crate::browser_pane::MarkedArea>>> = Default::default();
+    let _marks = cx.update(|cx| {
+        let marks = marks.clone();
+        cx.subscribe(&browser, move |_, event: &crate::browser_pane::BrowserPaneEvent, _| {
+            if let crate::browser_pane::BrowserPaneEvent::MarkedArea(area) = event {
+                marks.borrow_mut().push(area.clone());
+            }
+        })
+    });
+    if let Some(view) = cx.update(|cx| browser.read(cx).web_pdf_for_test()) {
+        let _ = window.update(cx, |_, window, cx| browser.update(cx, |browser, cx| browser.toggle_annotation(window, cx)));
+        let marking = cx.update(|cx| view.read(cx).marking_area() && browser.read(cx).annotating());
+        check.expect("Mark an area over a PDF starts the PDF view's area tool", marking, marking);
+        let start = cx.update(|cx| view.read(cx).page_point_for_test(0, 60., 60.));
+        let mut drag = |start: Point<Pixels>| {
+            let (x, y) = (f32::from(start.x) as f64 - 10., f32::from(start.y) as f64 - 12.);
+            mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
+            mac::send_mouse(ns, mac::MouseKind::Down, x, y);
+            for step in 1..=6 {
+                mac::send_mouse(ns, mac::MouseKind::Dragged, x + 30. * step as f64, y + 8. * step as f64);
+            }
+            mac::send_mouse(ns, mac::MouseKind::Up, x + 180., y + 48.);
+        };
+        match start {
+            Some(start) => drag(start),
+            None => check.expect("the PDF's first page is laid out", false, "no layout"),
+        }
+        let marked = wait_for!(2000, cx.update(|cx| view.read(cx).marked_area().is_some()));
+        picture!("pdf-mark-bar");
+        let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::MarkedArea { chat: true }));
+        let sent = wait_for!(3000, !marks.borrow().is_empty());
+        let mark = marks.borrow().first().cloned();
+        let lit = cx.update(|cx| browser.read(cx).annotating());
+        check.expect(
+            "a box marked on the PDF goes to the chat as a picture with its page",
+            marked && sent && !lit && mark.as_ref().is_some_and(|m| m.png.starts_with(b"\x89PNG") && m.pdf.as_ref().is_some_and(|p| p.page == 1)),
+            format!("marked {marked} sent {sent} still marking {lit} {:?}", mark.map(|m| (m.png.len(), m.pdf))),
+        );
+        // Again, to the clipboard: pasted into a note it links to the page.
+        let _ = window.update(cx, |_, window, cx| browser.update(cx, |browser, cx| browser.toggle_annotation(window, cx)));
+        if let Some(start) = start {
+            drag(start);
+        }
+        let marked = wait_for!(2000, cx.update(|cx| view.read(cx).marked_area().is_some()));
+        let copies = crate::app_clipboard::test_copied().len();
+        let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::MarkedArea { chat: false }));
+        let copied = wait_for!(3000, crate::app_clipboard::test_copied().len() > copies);
+        let png = crate::app_clipboard::test_copied().last().and_then(|item| item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::Image(image) => Some(image.bytes().to_vec()),
+            _ => None,
+        }));
+        let origin = png.as_deref().and_then(crate::browser_pane::mark_source);
+        check.expect(
+            "Copy puts the PDF area's picture on the clipboard, linked to its page",
+            marked && copied && origin.as_ref().is_some_and(|o| o.url == format!("{doc_url}#page=1") && o.title.contains("page 1")),
+            format!("marked {marked} copied {copied} {origin:?}"),
+        );
+        let _ = view.update(cx, |pdf, cx| pdf.clear_marked_area(cx));
     }
 
     // 4. Content-Disposition: inline opens, attachment downloads, other files download.

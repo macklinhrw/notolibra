@@ -6,7 +6,8 @@
 //! written until a chip is clicked.
 
 use super::*;
-use crate::note_suggest::{SuggestState, Suggestions};
+use crate::note_suggest::{SuggestState, Suggested, Suggestions};
+use note_model::suggest::{Feedback, FeedbackKind};
 
 /// What a chip suggests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,7 @@ impl NoteProperties {
     /// A new request: what showed is replaced by "Suggesting…"; an answer
     /// to an earlier request is dropped. Its number, for [`Self::finish_suggesting`].
     pub fn start_suggesting(&mut self, cx: &mut Context<Self>) -> u64 {
+        self.leave_unanswered(cx);
         self.suggest_job += 1;
         self.suggest = SuggestState::Running;
         cx.notify();
@@ -42,18 +44,41 @@ impl NoteProperties {
             return;
         }
         self.suggest = match result {
-            Ok(suggestions) => SuggestState::Ready(suggestions),
+            Ok(suggestions) => {
+                suggestions.record(suggestions.remaining(), Feedback::Offered(0), cx);
+                SuggestState::Ready(suggestions)
+            }
             Err(error) => SuggestState::Failed(error),
         };
         cx.notify();
     }
 
-    /// Dismiss: the strip goes, and a request still running is forgotten.
+    /// The strip goes without an answer (Cancel, a failure's ×, another
+    /// note opened, a new request): what was left is recorded as ignored,
+    /// and a request still running is forgotten.
     pub fn clear_suggestions(&mut self, cx: &mut Context<Self>) {
+        self.leave_unanswered(cx);
         self.suggest_job += 1;
         if self.suggest != SuggestState::Idle {
             self.suggest = SuggestState::Idle;
             cx.notify();
+        }
+    }
+
+    /// Dismiss: the suggestions left are dismissed, and the strip goes.
+    pub fn dismiss_remaining_suggestions(&mut self, cx: &mut Context<Self>) {
+        if let SuggestState::Ready(suggestions) = &mut self.suggest {
+            suggestions.record(suggestions.remaining(), Feedback::Dismissed, cx);
+            suggestions.title = None;
+            suggestions.tags.clear();
+            suggestions.related.clear();
+        }
+        self.clear_suggestions(cx);
+    }
+
+    fn leave_unanswered(&mut self, cx: &mut Context<Self>) {
+        if let SuggestState::Ready(suggestions) = &self.suggest {
+            suggestions.record(suggestions.remaining(), Feedback::Ignored, cx);
         }
     }
 
@@ -84,6 +109,7 @@ impl NoteProperties {
         match kind {
             SuggestionKind::Title => {
                 let Some(title) = suggestions.title.take() else { return };
+                suggestions.record(vec![Suggested { kind: FeedbackKind::Title, value: title.clone(), new: None }], Feedback::Accepted, cx);
                 self.title_error.clear();
                 cx.emit(PropertiesEvent::Rename(title));
             }
@@ -92,6 +118,7 @@ impl NoteProperties {
                     return;
                 }
                 let tag = suggestions.tags.remove(i);
+                suggestions.record(vec![Suggested::tag(&tag)], Feedback::Accepted, cx);
                 let result = note_model::suggest::add_list_values(&self.content, "tags", &[tag.name]);
                 self.act(result, cx);
             }
@@ -100,6 +127,7 @@ impl NoteProperties {
                     return;
                 }
                 let related = suggestions.related.remove(i);
+                suggestions.record(vec![Suggested::related(&related)], Feedback::Accepted, cx);
                 let result = note_model::suggest::add_list_values(&self.content, "related", &[related.link]);
                 self.act(result, cx);
             }
@@ -112,6 +140,7 @@ impl NoteProperties {
     /// saves that write first).
     pub fn accept_all_suggestions(&mut self, cx: &mut Context<Self>) {
         let SuggestState::Ready(suggestions) = &mut self.suggest else { return };
+        suggestions.record(suggestions.remaining(), Feedback::Accepted, cx);
         let title = suggestions.title.take();
         let tags: Vec<String> = suggestions.tags.drain(..).map(|t| t.name).collect();
         let related: Vec<String> = suggestions.related.drain(..).map(|r| r.link).collect();
@@ -135,15 +164,14 @@ impl NoteProperties {
     /// Dismisses one suggestion; nothing is written.
     pub fn dismiss_suggestion(&mut self, kind: SuggestionKind, cx: &mut Context<Self>) {
         let SuggestState::Ready(suggestions) = &mut self.suggest else { return };
-        match kind {
-            SuggestionKind::Title => suggestions.title = None,
-            SuggestionKind::Tag(i) if i < suggestions.tags.len() => {
-                suggestions.tags.remove(i);
-            }
-            SuggestionKind::Related(i) if i < suggestions.related.len() => {
-                suggestions.related.remove(i);
-            }
-            _ => {}
+        let gone = match kind {
+            SuggestionKind::Title => suggestions.title.take().map(|title| Suggested { kind: FeedbackKind::Title, value: title, new: None }),
+            SuggestionKind::Tag(i) if i < suggestions.tags.len() => Some(Suggested::tag(&suggestions.tags.remove(i))),
+            SuggestionKind::Related(i) if i < suggestions.related.len() => Some(Suggested::related(&suggestions.related.remove(i))),
+            _ => None,
+        };
+        if let Some(gone) = gone {
+            suggestions.record(vec![gone], Feedback::Dismissed, cx);
         }
         self.prune(cx);
     }
@@ -200,7 +228,7 @@ impl NoteProperties {
                             .quiet()
                             .small()
                             .tooltip("Dismiss the remaining suggestions")
-                            .on_click(cx.listener(|this, _, _, cx| this.clear_suggestions(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_remaining_suggestions(cx))),
                     )
                     .into_any_element(),
             ),

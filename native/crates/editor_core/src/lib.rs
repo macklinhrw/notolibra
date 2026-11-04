@@ -38,6 +38,7 @@ pub mod state;
 pub mod table_boundary;
 pub mod text;
 pub mod view;
+pub mod vim;
 
 #[cfg(test)]
 mod tests;

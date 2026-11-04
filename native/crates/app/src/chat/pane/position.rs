@@ -101,6 +101,7 @@ fn row_key(row: &Row) -> String {
         Row::Fold { turn, .. } => format!("fold:{turn}"),
         Row::Compaction(id, _) => format!("compaction:{id}"),
         Row::Changes(turn, _) => format!("changes:{turn}"),
+        Row::Visual { visual, .. } => format!("visual:{visual}"),
         Row::Foot(_) => "foot".into(),
     }
 }

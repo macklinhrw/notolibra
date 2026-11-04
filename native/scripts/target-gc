@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Delete Cargo build output that no recent build has produced.
+
+Cargo never removes an old variant of a crate. A variant gets a new hash
+whenever its features or dependency graph change (adding a crate, building
+one package's tests alone, a feature flag), and the old one stays forever.
+Each variant of the app keeps a 3-4 GB incremental cache, so native/target
+grew to 166 GB by November 3, 2026, almost all of it variants nothing used
+any more.
+
+For every profile folder (target/debug, target/release, ...) this keeps:
+  - every unit (one crate variant: its deps/, build/, examples/ and
+    .fingerprint/ entries, which share one hash) rebuilt in the last --days;
+  - the newest unit of each crate and kind (lib, bin, test, build script),
+    however old, so third-party crates that compiled long ago and are still
+    current aren't rebuilt;
+  - incremental caches: per crate, the --caches-per-crate newest compiled
+    in the last --cache-hours (default 2 and 24). Each variant of the app
+    has its own 1-4 GB cache, and agents build many variants (the app, its
+    tests, one crate's tests alone): with 3 days kept, 290 caches took 49 GB
+    on November 3, 2026, against 15 GB for this rule. Deleting a cache only
+    makes that variant's next compile a full one.
+Everything else goes. Deleting never breaks a build: Cargo rebuilds a
+missing unit, at worst once.
+
+Worktrees (native/scripts/worktree-setup seeds each one's target folder as
+an APFS clone of the main checkout's, sharing its blocks) get two more steps,
+so that cumulative builds don't leave them copies of what another checkout
+already has:
+  - Shared again: a file under deps/ or build/ that a build wrote since the
+    last run, with the same path and bytes as in another checkout's target
+    folder (the same crate variant, built twice: after a merge the main
+    checkout builds what the worktree's branch already built, and
+    third-party crates come out byte for byte the same), is replaced by a
+    clone of the main checkout's copy (else the oldest), keeping its own
+    mtime so Cargo still sees it as fresh. Files with other hard links (the
+    uplifted target/debug/<bin>) are left alone. Files differing in a byte
+    (this repository's crates embed the checkout's path) stay as they are.
+  - Reset when idle: a worktree with no build for --idle-days (default 3)
+    has its target folder deleted and seeded again, at no cost, from the
+    main checkout; its next build compiles only this repository's crates.
+
+A profile folder whose Cargo locks are held (a build is running) is skipped,
+unless --wait is given, in which case it waits for the build to finish.
+
+Usage:
+  target-gc [--days N] [--cache-hours H] [--caches-per-crate N]
+            [--idle-days N] [--dry-run] [--wait] [TARGET_DIR ...]
+
+With no TARGET_DIR it cleans native/target in every worktree of this
+repository, the main checkout's first.
+"""
+
+import argparse
+import ctypes
+import fcntl
+import filecmp
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import defaultdict
+
+HASHED = re.compile(r"^(.+)-([0-9a-f]{16})(\..*)?$")
+# Cargo's own order (it holds the build lock, then .cargo-lock).
+LOCKS = (".cargo-build-lock", ".cargo-lock", ".cargo-artifact-lock")
+UNIT_DIRS = ("deps", "build", "examples", ".fingerprint")
+# Written into each profile folder: by worktree-setup when it seeds one, and
+# by the sharing step each time it has gone through the folder.
+SEEDED = ".notolibra-seeded"
+SHARED = ".notolibra-shared"
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+
+
+def clone(src, dst):
+    if libc.clonefile(os.fsencode(src), os.fsencode(dst), 1) != 0:  # CLONE_NOFOLLOW
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), src)
+
+
+SEEN = set()  # (device, inode): incremental sessions hard-link their files
+
+
+def disk_bytes(path):
+    """Allocated bytes under path, each file once (APFS clones count in full)."""
+    paths = [path]
+    if os.path.isdir(path) and not os.path.islink(path):
+        paths = [os.path.join(r, f) for r, _, fs in os.walk(path) for f in fs]
+    total = 0
+    for p in paths:
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:
+            continue
+        if (st.st_dev, st.st_ino) not in SEEN:
+            SEEN.add((st.st_dev, st.st_ino))
+            total += st.st_blocks * 512
+    return total
+
+
+def newest_mtime(path):
+    """mtime of path, or of its newest direct child for a folder.
+
+    Cargo rewrites the files inside a fingerprint or build-script folder in
+    place, which doesn't change the folder's own mtime."""
+    try:
+        t = os.lstat(path).st_mtime
+    except FileNotFoundError:  # a running build removed it (--dry-run takes no lock)
+        return 0
+    if os.path.isdir(path) and not os.path.islink(path):
+        for entry in os.scandir(path):
+            try:
+                t = max(t, entry.stat(follow_symlinks=False).st_mtime)
+            except FileNotFoundError:
+                pass
+    return t
+
+
+def remove(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+
+
+def take_locks(profile, wait):
+    """Hold every Cargo lock of the profile folder, or return None if busy.
+
+    Never blocks on a lock while holding another, so it can't hold up a
+    build: with wait, it lets go of everything and tries again later."""
+    while True:
+        handles = []
+        try:
+            for name in LOCKS:
+                path = os.path.join(profile, name)
+                if os.path.exists(path):
+                    fd = os.open(path, os.O_RDWR)
+                    handles.append(fd)
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handles
+        except BlockingIOError:
+            for fd in handles:
+                os.close(fd)
+            if not wait:
+                return None
+            time.sleep(5)
+
+
+def clean_profile(profile, cutoff, cache_cutoff, caches_per_crate, dry_run):
+    units = defaultdict(list)  # hash -> paths
+    for sub in UNIT_DIRS:
+        folder = os.path.join(profile, sub)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            m = HASHED.match(name)
+            if m:
+                units[m.group(2)].append(os.path.join(folder, name))
+
+    # Each unit's crate and kind come from its fingerprint folder, whose
+    # files are named after what was built (lib-x, test-lib-x, bin-x, ...).
+    info = {}
+    for h, paths in units.items():
+        when = max(newest_mtime(p) for p in paths)
+        fp = next((p for p in paths if os.sep + ".fingerprint" + os.sep in p), None)
+        listing = None
+        if fp:
+            try:
+                listing = os.listdir(fp)
+            except FileNotFoundError:
+                pass
+        if listing is not None:
+            kind = frozenset(
+                f.removesuffix(".json") for f in listing if f != "invoked.timestamp"
+            )
+            crate = HASHED.match(os.path.basename(fp)).group(1)
+        else:
+            kind = frozenset(["no-fingerprint"])
+            crate = HASHED.match(os.path.basename(paths[0])).group(1)
+        info[h] = (crate, kind, when)
+
+    newest = {}
+    for h, (crate, kind, when) in info.items():
+        key = (crate, kind)
+        if key not in newest or when > info[newest[key]][2]:
+            newest[key] = h
+
+    doomed = []
+    for h, (crate, kind, when) in info.items():
+        if when >= cutoff:
+            continue
+        if newest[(crate, kind)] == h and "no-fingerprint" not in kind:
+            continue
+        doomed.extend(units[h])
+
+    inc = os.path.join(profile, "incremental")
+    if os.path.isdir(inc):
+        caches = defaultdict(list)  # crate -> [(time, path)]
+        for name in os.listdir(inc):
+            path = os.path.join(inc, name)
+            caches[name.rsplit("-", 1)[0]].append((newest_mtime(path), path))
+        for entries in caches.values():
+            entries.sort(reverse=True)
+            for rank, (when, path) in enumerate(entries):
+                if when < cache_cutoff or rank >= caches_per_crate:
+                    doomed.append(path)
+
+    freed = 0
+    for path in doomed:
+        freed += disk_bytes(path)
+        if not dry_run:
+            remove(path)
+    return freed, len(doomed)
+
+
+def profiles(target):
+    """Profile folders: target/<profile> and target/<triple>/<profile>."""
+    found = []
+    for root, dirs, _ in os.walk(target):
+        if ".fingerprint" in dirs:
+            found.append(root)
+            dirs.clear()
+        elif os.path.relpath(root, target).count(os.sep) >= 1:
+            dirs.clear()
+    return found
+
+
+def size(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def mtime(path):
+    try:
+        return os.lstat(path).st_mtime
+    except FileNotFoundError:
+        return 0
+
+
+def last_build(target):
+    """When anything last built in target (or it was seeded).
+
+    Even a build with nothing to compile rewrites the top-level .d files."""
+    t = 0
+    for profile in profiles(target):
+        for entry in os.scandir(profile):
+            if entry.is_file(follow_symlinks=False) and entry.name != SHARED:
+                t = max(t, entry.stat(follow_symlinks=False).st_mtime)
+        inc = os.path.join(profile, "incremental")
+        if os.path.isdir(inc):
+            t = max([t] + [mtime(os.path.join(inc, n)) for n in os.listdir(inc)])
+    return t
+
+
+def reset_idle(target, worktree, dry_run):
+    """Delete an idle worktree's target folder and seed it again."""
+    held = []
+    try:
+        for profile in profiles(target):
+            locks = take_locks(profile, wait=False)
+            if locks is None:
+                return False
+            held += locks
+        if not dry_run:
+            shutil.rmtree(target)
+    finally:
+        for fd in held:
+            os.close(fd)
+    if not dry_run:
+        setup = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worktree-setup")
+        subprocess.run([sys.executable, setup, worktree], check=False)
+    return True
+
+
+def share(profiles_by_target, dry_run):
+    """Replace files a build duplicated across checkouts with clones.
+
+    profiles_by_target: [(target, [profile, ...])], main checkout first, every
+    profile's locks held by the caller."""
+    copies = defaultdict(list)  # (profile name, relative path) -> [(rank, path, stat, new)]
+    for rank, (target, profs) in enumerate(profiles_by_target):
+        for profile in profs:
+            since = mtime(os.path.join(profile, SHARED))
+            name = os.path.relpath(profile, target)
+            for sub in ("deps", "build"):
+                top = os.path.join(profile, sub)
+                for root, _, files in os.walk(top):
+                    for f in files:
+                        path = os.path.join(root, f)
+                        try:
+                            st = os.lstat(path)
+                        except FileNotFoundError:
+                            continue
+                        if st.st_nlink > 1 or st.st_size < 64 * 1024:
+                            continue
+                        rel = os.path.relpath(path, profile)
+                        copies[(name, rel)].append((rank, path, st, st.st_mtime > since))
+    shared = saved = 0
+    for group in copies.values():
+        if len(group) < 2 or not any(new for *_, new in group):
+            continue
+        group.sort(key=lambda c: (c[0] != 0, c[2].st_mtime))  # main's copy, else the oldest
+        _, keep, keep_st, _ = group[0]
+        for _, path, st, _ in group[1:]:
+            if st.st_size != keep_st.st_size or st.st_dev != keep_st.st_dev:
+                continue
+            try:
+                if not filecmp.cmp(keep, path, shallow=False):
+                    continue
+            except FileNotFoundError:
+                continue
+            shared += 1
+            saved += st.st_blocks * 512
+            if dry_run:
+                continue
+            tmp = path + ".share-tmp"
+            clone(keep, tmp)
+            os.chmod(tmp, st.st_mode & 0o7777)
+            os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            os.rename(tmp, path)
+    if not dry_run:
+        for _, profs in profiles_by_target:
+            for profile in profs:
+                with open(os.path.join(profile, SHARED), "w"):
+                    pass
+    return shared, saved
+
+
+def worktree_roots():
+    """Every worktree of this repository, the main checkout first."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = subprocess.run(
+        ["git", "-C", here, "worktree", "list", "--porcelain"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return [l.split(" ", 1)[1] for l in out.splitlines() if l.startswith("worktree ")]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("targets", nargs="*", help="Cargo target folders")
+    ap.add_argument("--days", type=float, default=3, help="keep what was built within this many days (default 3)")
+    ap.add_argument("--cache-hours", type=float, default=24, help="keep incremental caches compiled within this many hours (default 24)")
+    ap.add_argument("--caches-per-crate", type=int, default=2, help="keep at most this many incremental caches per crate (default 2)")
+    ap.add_argument("--idle-days", type=float, default=3, help="seed a worktree's target folder again after this many days without a build (default 3)")
+    ap.add_argument("--dry-run", action="store_true", help="report, delete nothing")
+    ap.add_argument("--wait", action="store_true", help="wait for running builds instead of skipping them")
+    args = ap.parse_args()
+
+    cutoff = time.time() - args.days * 86400
+    cache_cutoff = time.time() - args.cache_hours * 3600
+    verb = "would free" if args.dry_run else "freed"
+    if args.targets:
+        targets = [(os.path.abspath(t), None) for t in args.targets]
+    else:
+        roots = worktree_roots()
+        targets = [(os.path.join(r, "native", "target"), r if i else None) for i, r in enumerate(roots)]
+
+    total = 0
+    locked = []  # (target, [profile]) whose locks are held, for the sharing step
+    held = []
+    try:
+        for target, worktree in targets:
+            if not os.path.isdir(target):
+                continue
+            if not os.path.exists(os.path.join(target, "CACHEDIR.TAG")):
+                print(f"skip {target}: no CACHEDIR.TAG, not a Cargo target folder", file=sys.stderr)
+                continue
+            if worktree and time.time() - last_build(target) > args.idle_days * 86400:
+                if reset_idle(target, worktree, args.dry_run):
+                    print(f"{target}: no build for {args.idle_days:g} days; {'would seed' if args.dry_run else 'seeded'} it again")
+                    continue
+            mine = []
+            for profile in profiles(target):
+                locks = [] if args.dry_run else take_locks(profile, args.wait)
+                if locks is None:
+                    print(f"skip {profile}: a build is running")
+                    continue
+                held += locks
+                mine.append(profile)
+                freed, count = clean_profile(profile, cutoff, cache_cutoff, args.caches_per_crate, args.dry_run)
+                total += freed
+                print(f"{profile}: {verb} {size(freed)} ({count} entries)")
+            locked.append((target, mine))
+        if len([1 for _, profs in locked if profs]) > 1:
+            count, saved = share(locked, args.dry_run)
+            total += saved
+            print(f"shared again: {count} files a build duplicated across checkouts, {size(saved)}")
+    finally:
+        for fd in held:
+            os.close(fd)
+    print(f"total: {verb} {size(total)}")
+
+if __name__ == "__main__":
+    main()

@@ -196,13 +196,13 @@ impl Render for Minimap {
                         let index = this.index_at(f32::from(event.position.y - this.rail.get().top()));
                         if this.hovered != index {
                             this.hovered = index;
-                            cx.notify();
+                            cx.notify_visual();
                         }
                     }))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         if !*hovered && this.hovered.is_some() {
                             this.hovered = None;
-                            cx.notify();
+                            cx.notify_visual();
                         }
                     }))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

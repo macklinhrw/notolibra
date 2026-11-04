@@ -18,7 +18,7 @@ The aim, in the note's words: enable the LLM in teaching "through deterministic 
    - The lesson list, laid out like the chat's.
    - Lessons, the three kinds of atom, and the review log as Markdown in the vault's `Learning` folder.
    - The lesson graph, read again whenever its notes change.
-   - FSRS-7 scheduling, and prerequisites gating new atoms.
+   - FSRS-7 scheduling, with prerequisites ordering new atoms (nothing is locked).
    - Daily limits, and memory reviews.
    - Explainers opened in the app's browser.
    - Tests taken one multiple-choice question at a time, each with the learner's thoughts, then graded into the skills' FSRS reviews.
@@ -37,10 +37,20 @@ The aim, in the note's words: enable the LLM in teaching "through deterministic 
 
    **Explainers** are made one skill at a time, as the learner reaches it, the way the `html-explainer` skill makes them (`~/.claude/skills/html-explainer`): sources, content ranges, constant visual grounding, a terminology bank, and two reviewers before it is shown. One difference: no quiz is inline in the HTML. The explainer ends by pointing to its quiz, a test atom the applet gives. Each later quiz is a new test atom with new questions, informed by the learner's answers and thoughts so far.
 
-   **Explainers are written in the explainer format** (October 30, 2026): a strict subset of HTML plus figure programs and a library of components, which any browser draws through `explainer.js` and the app will draw itself in Learn, with app parts inside (wiki links and the quiz link open in the app). The micrograd lesson's eight explainers are written in it, and the explainer agent writes new ones in it, checked with `check_explainer`. See [Learn: the explainer format](learn-explainer-format.md).
+   **Explainers are written in the explainer format** (October 30, 2026): a strict subset of HTML plus figure programs and a library of components, which any browser draws through `explainer.js` and Learn draws itself, with app parts inside (wiki links and the quiz link open in the app). The micrograd lesson's eight explainers are written in it, and the explainer agent writes new ones in it, checked with `check_explainer`. See [Learn: the explainer format](learn-explainer-format.md).
 3. **More question types and mastery between skills.**
    - **Question types** (built October 30, 2026; [Learn: question types](learn-questions.md)): free response (a Markdown answer box), code (the Code applet's editor, plain, embedded on a real file in the lesson's folder, with an optional check command run on submit), and a soft time limit on any question. The tutor grades what the app can't (`grade_answers`), with grading yourself as the fallback, and a test waits for those grades before it is scored.
    - **Then:** how a combined skill's result flows to its parts, edge weights learned from results, and FSRS parameters optimised from the logs.
+4. **Lessons shaped like courses** (designed and built November 2, 2026; [Learn: lessons shaped like courses](learn-course-design.md)). After comparing Learn's lessons with the adaptive-teacher skill's courses, Macklin asked for assignments ("longer-form asynchronous work … that is more practical application by doing") and for content from lectures and textbooks, not only explainers. The design:
+   - a skill's content is readings, videos and code-alongs from the best sources first, with explainers as glue;
+   - **assignment atoms:** long-form work with parts, checks and a rubric, in a real workspace, graded per skill, with redos;
+   - a skill's mastery is an estimate with a confidence (guess and slip rates counted, lucky and helped answers discounted), passed and mastered on its cautious end, with newer evidence replacing older and the bar chosen from its error rates;
+   - reassessment with new questions until mastery;
+   - credit flowing down to prerequisites, placements that ask where an answer settles the most and never decide on one wrong answer, and course adjustment as standard operations;
+   - help set by the skill's measured level, a first contact that depends on whether the skill is a concept or a procedure, and re-checks that mix confusable skills;
+   - a weighted lesson grade, and a lesson finished when it reaches the bar with its required assignments passed.
+
+   It changed several rules below (mastery, `MIN_EVIDENCE`, diagnostics adding nothing, the 0.9 default threshold, when a lesson is done), each marked where it stands; its [What this replaces](learn-course-design.md#9-what-this-replaces) lists them. The screens are under [Lessons shaped like courses](#lessons-shaped-like-courses-november-2-2026).
 
 ## Storage
 
@@ -77,6 +87,7 @@ Learning/
   status: planning            # planning, active or done
   created: 2026-10-29
   minutes_per_day: 30
+  finish_by: 2026-12-10        # when the learner wants it done; absent: no end
   new_per_day: 10
   reviews_per_day: 100
   mastery_threshold: 0.9
@@ -157,6 +168,8 @@ Learning/
 
 ## Scheduling
 
+**Changed November 2, 2026:** a skill's mastery is now an estimate with a confidence from all its evidence (tests, assignments, conversation), with guess and slip rates, passed at a low end of 0.6 and mastered at the lesson's threshold (default 0.8) once held; newer evidence replaces older after a full measure of 15; diagnostics and placements count; a skill credited through harder work is *placed*. This replaces the score, `MIN_EVIDENCE`, `PASS_SCORE` and `PASS_EVIDENCE` rules and the November 1 diagnostic rule below, which are kept as history. See [Learn: lessons shaped like courses](learn-course-design.md#3-measuring-a-skill) (`learn::measure`, `learn::history`). FSRS, memories, the review session and nothing locked are unchanged. The queue gains assignments and study steps, with minutes ([the queue](learn-course-design.md#7-the-queue-and-the-dashboard)).
+
 - **FSRS-7**, from Open Spaced Repetition's [fsrs-rs](https://github.com/open-spaced-repetition/fsrs-rs) (BSD-3-Clause). FSRS-7 is only on its main branch: the crate on crates.io, 6.6.2, is FSRS-6, and main still says 6.6.2. It is pinned to commit `3be7d2af54fd186fc6a5cbb4e8c393bc9c19ca4e` (October 28, 2026). Macklin asked for fsrs-rs at "the latest version 7".
   - `FSRS::default()` uses FSRS-7's 34 default parameters.
   - The desired retention is 90%.
@@ -173,17 +186,21 @@ Learning/
 - **Mastery** of a skill atom is its last test's score (its questions on the skill, weighted by difficulty) times how well it has held: its FSRS stability against a week (`learn::library::HELD_STABILITY`), full at seven days. It is not FSRS's retrievability, which is near 100% just after any review, a failed one too (FSRS assumes the answer was just seen). A memory atom's **recall** is its retrievability, but none after a miss until it is next recalled. Both atoms keep the last result in `last_score`; a skill keeps `evidence`, every test question answered on it (October 30, 2026; Macklin, after a 50% diagnostic left most skills near 100%: "mastery shouldn't be tied to the FSRS retrievability, that is a memory item, it should at most be tied to a combination of stability as well as last quiz score").
   - A skill is **mastered** at or above its lesson's threshold (90%) once at least six questions on it have been answered across its tests (`MIN_EVIDENCE`; Macklin: "we need more than just 2 questions to get an accurate mastery number"). Its card says how many more it needs. "I already know this" counts as enough.
   - A memory is **mastered** at or above the threshold with a current interval of at least a day (the note's "minimum requirement … for stability"): one failed and relearned the same day isn't.
-  - **A diagnostic's misses:** a skill rated Again in a diagnostic before it was ever learned stays new, to be taught (explainer, then quiz) rather than reviewed a minute later; its score and evidence are kept, and the log says "not known yet" (not counted in the day's limits).
+  - **A diagnostic adds nothing to mastery** (November 1, 2026; Macklin: "for the diagnostic lets just make it so that their questions do not contribute to skill mastery at all"). Scoring one reviews no skill and leaves every atom as it was (no FSRS review, `evidence` or `last_score`); the log gets a line per skill, "not known yet" or "known in the diagnostic", with its tally (not counted in the day's limits). The results and the tutor's `lesson_status` still show what it found, and a skill's quizzes measure it. Before this, a skill the diagnostic found known got a review, and a miss stayed new but kept its score and evidence (October 30, 2026).
 - **The day's queue**, per lesson, in this order:
   1. memories due, most overdue first;
-  2. tests not yet taken whose skills are unlocked (diagnostics always);
+  2. tests not yet taken, except a new skill's first quiz: started ones, diagnostics, and re-checks of skills already reviewed;
   3. skills due with no test waiting, which need a new quiz;
-  4. new atoms in the lesson's order (`sequence`, then the graph's order, prerequisites first). A new skill with a test waiting is queued as that test.
+  4. new atoms in the lesson's order (`sequence`, then the graph's order, prerequisites first). A new skill with a quiz written is queued as that quiz.
+     A new memory waits for its skill (November 1, 2026; Macklin: memories "should not appear in my reviews until i've started reading their associated skills- or mastered them, or skipped that skill. Mastery rating from doing the diagnostic questions does not count"). Its skills are the skill atoms it `requires` in the lesson; it is queued once one of them is begun: its explainer opened (reading progress past *not started*), or the skill passed by a quiz or "I already know this" (`LessonData::memory_ready`). Every memory has a skill, with no fallback (November 1, 2026; Macklin: "memories should *always* have an associated skill, so there is never a fallback case"): `write_atoms` refuses a memory, new or with its `requires` replaced, that names no skill atom of the lesson; one written some other way with none is never queued, and `lesson_status` tells the tutor to give it one. The memories of the micrograd and Makemore lessons, written before this with no `requires`, were each linked to their skill that day. The learner can still recall one from its card at any time. Learn knows which explainers are started from its reading records (`explainer::reading::scan_library`, and at once as a page is read); the learn crate's scan alone treats none as started.
   - Each lesson keeps within its `new_per_day` and `reviews_per_day`; all lessons together keep within 30 new atoms and 300 reviews a day, as Anki's deck and global limits do.
   - A new lesson's limits come from its time a day: one new atom per three minutes, ten reviews per new atom. With no time given they are 10 and 100.
-- **Prerequisites gate new atoms:** a new atom waits until every atom it requires in its lesson is *passed*, so a lesson moves on one objective at a time. Passed is a lower bar than mastered (October 30, 2026; Macklin agreed, so a chain of prerequisites doesn't wait days at each step): a skill at 75% or more on its last test (a Good grade) with at least four questions answered on it (`PASS_SCORE`, `PASS_EVIDENCE`), a memory whose last recall wasn't a miss; a mastered atom is passed too. A card's "after …" names the atoms not yet passed. "I already know this" records an Easy first review, so a learner can start further along.
+- **A review picks each memory when it's reached** (November 1, 2026; Macklin: "cards can become due generally while you are reviewing"). Due times are to the second, so a memory can come due at any moment: one missed a minute ago, or one simply due at 10:04. After each rating the next memory comes from the queue at that moment (`Library::next_memory`), not from a list made when the review started. Nothing is shown before it's due (November 1, 2026; Macklin: "Let's not do learn ahead", after Anki's 20-minute learn-ahead was tried the same day: a miss with nothing else left came straight back, a review FSRS counts for almost nothing). With none due, the review waits for the next (`Library::next_due_memory`): within the hour it counts down ("Next card in 0:48") and shows the memory when it's due; later, it says Review done and when the next is due. The bar counts the memories left. Before this, a review kept the list it started with, and a memory that came due during it waited for the next review.
+- **Nothing is locked** (October 31, 2026; Macklin: "lets change it so nothing is locked anymore, the learner can start from wherever they like or skip"). Every explainer and quiz can be opened at any time, and the graph draws every node at full strength. `requires` only orders the graph, the queue and the suggestions. Before this, a new atom waited until every atom it required was passed, which hid a re-check quiz the tutor had pointed to. *Passed* still moves the suggestions on (*working on*, *next*), and is a lower bar than mastered (October 30, 2026; Macklin agreed, so a chain of prerequisites doesn't wait days at each step): a skill at 75% or more on its last test (a Good grade) with at least four questions answered on it (`PASS_SCORE`, `PASS_EVIDENCE`), a memory whose last recall wasn't a miss; a mastered atom is passed too. A new atom's card says "builds on …" for the atoms it requires that aren't passed yet. "I already know this" (the card's **I know this**) records an Easy review, so a learner can start further along. It is on any atom not yet mastered, new or started (October 31, 2026; Macklin: "even if a skill isn't new, i should be able to mark it as skipped/finished"). A quiz not yet started whose skills are all passed and not due stays on the map but isn't pushed in the queue.
 
 ## Engineering defaults (the note's open questions)
+
+Built November 2, 2026: a combined skill's success credits its parts (through a question's `uses:`, else `requires`, half per level, two levels) and a failure is attributed by the tutor's diagnosis (`gap:`), so the note's *C = mA + nB + kD* needs no weights ([Learn: lessons shaped like courses](learn-course-design.md#5-adapting-credit-placement-and-course-adjustment)). Atoms across lessons can name `same_as:`, parsed but not yet shared.
 
 These questions are still unresolved. Until they are decided, the applet uses the simplest default:
 
@@ -201,39 +218,44 @@ These questions are still unresolved. Until they are decided, the applet uses th
 `crates/learn` is the model, without gpui; `crates/app/src/learn` is the pane (native/README.md → Learn applet).
 
 - **The lesson list** (as the chat's: docked in panes 760 pt wide or wider, else a drawer behind a button) shows Today with its count, then each lesson with how many atoms it has mastered and what is due.
-- **A lesson's dashboard** (October 30, 2026; [Learn: the lesson dashboard and reading explainers](learn-dashboard.md)). A lesson in the list opens its dashboard beside the list, and Learn opens on the lesson used last (`learn-reading.json` in the support folder), else Today. In one column it shows:
-  - the title, the goal and a bar of the atoms (mastered, learning, ready, locked), with **Map** (the graph below), **Tutor** (a Tutor pane beside) and the note;
-  - **one next step** for the skill being worked on: Continue reading or Read the explainer, Take quiz, Waiting for grades, or Ask the tutor for a new quiz; else Review N, or a lesson still being made;
-  - **Skills:** working on (the first unlocked and not passed), last worked on (the latest test, review or reading of its explainer), and next;
-  - **Explainers:** the skills' explainers in the lesson's order, then the Content folder's others, each with its status (not started with its minutes, Reading with percent and minutes left, Skimmed, Read). Five a page (`ui::Pager`); it opens on the page holding the one worked on;
-  - **Memory:** Review N (the map's count), what's due today, how many come back this week, how many are mastered, and those missed last time (a chip recalls one).
+- **A lesson's course page** (November 2, 2026; Macklin: "maybe we should have a course page that is less like we have it on that list, but more something you would see for example in the Canvas interface … the little popup needs a redesign, and also a full screen page for the course with a polished UI"). It replaces the lesson dashboard of October 30 ([learn-dashboard.md](learn-dashboard.md), kept as history). A lesson in the list opens it beside the list, and Learn opens on the lesson used last (`learn-reading.json`), else Today. The mockup Macklin approved is [mockups/learn-course-page.html](../mockups/learn-course-page.html); the code is `course_page.rs`.
+  - **The header:** the title, the goal's first line, **Map** (the graph), **Tutor** (a Tutor pane beside) and the note; then the course's numbers: the grade against its bar, the unit it's on ("Unit 1 of 9" and its name), skills passed or placed, assignments passed, and the study left with the time a day.
+  - **Tabs** (`ui::Tabs`, with counts):
+    - **Home:** the one next step (`LessonData::next_step`, "Up next in Unit N", the step's own unit); **This unit**, the unit being worked on as a module (its header with how far and the time left; each skill with its mark, a line on what studying it means now and its standing; its memories under it, indented; its assignment last, with the skills it still waits for as chips); **Coming up**, the next three units' headers. Beside them (below, when the page is under 860 pt) a rail: **Today**, the lesson's queue in its order (the memories as one Review row, overdue in the warning colour, the planned time against the time a day, six rows then "and N more"), and the tutor's **latest change** with Undo.
+    - **Units:** every unit (`LessonData::units`), the current one open; a header opens or closes one.
+    - **Assignments:** grouped as in progress, ready to start, waiting on skills and done, with their unit, skills passed, time, standing and score; under 760 pt the unit, skills and time join the line under the title.
+    - **Practice** (November 2, 2026; [Practice inside study](learn-course-design.md#practice-inside-study); `practice_view.rs`): the lesson's practices, scoped **Due**, **Missed** (the default) or **All** (`ui::FilterTabs`, with counts), filtered by unit (`ui::Select`), ordered by when each review is due or by unit with unit headings (`ui::Segmented`). Each row: the skill and the item it follows, its unit, the last result, its reviews, when the next review is due (Due in the warning colour), and **Review** (primary when due; Continue for a review started) or Practice for one not taken; a click opens its results. The tab's count is the reviews due.
+    - **Grades:** the grade's parts, weights and what holds it back, beside every item that counts: assignments, then each measured skill with its likely range and mastery.
+    - **Skills:** each unit's skills against the pass and mastery bars (`ui::RangeMeter`), with their standing.
+    - **Changes:** the tutor's decisions, each with Undo (the popup's Decisions tab before).
+  - **One step vocabulary** everywhere, `ui::StepMark`: done (passed or mastered), credited (placed or skipped), now, partly (begun, due, or in a check), and to do. A ready assignment is to do, with an accent Ready badge, so only the skill being worked on reads Now.
+  - **Units are named after their assignments** ("Build a trigram language model"); a unit with none is "Unit N". **Memories sit under their skill** (Macklin approved both with the mockup).
+  - **A row opens what it names:** a skill its page, a memory a recall, an assignment its page, a row of Today its step.
+  - **Videos are named by their source note** (`LessonData::content_name`): a source note under the lesson (`type: source`) that links a YouTube video names it, so a step reads "Watch Makemore Part 1 video · 12:45–18:19", not the address. The study step and the next step use it too.
 - **Today** has three sections:
   - Tests to take;
   - Recall: memories, with Start review;
   - Skills: to learn (read the explainer, then a quiz), or needing a new quiz.
-- **New lesson** asks for the goal and the time a day.
+- **New lesson** asks for the goal, the time a day and how long it lasts (October 31, 2026; Macklin: "the time commitment should be able to fill in any number i want instead of fixed options, i should also say how long i want the course to last"). Time a day is any number in minutes or hours (up to 12 hours); How long is any number of days, weeks or months (up to ten years), saved as the date it ends (`finish_by`). Either can be left empty. A line under them says what they add up to: the total time, the end date and the new atoms a day. The tutor's first message carries both, and the total, so it sizes the lesson to fit. Before this the time a day was one of 10, 20 or 30 minutes, an hour or Unsure, and there was no length.
   - **Its title is generated** as a chat's is (October 30, 2026; Macklin: "lessons should get generated titles, like how the chat applet does").
     - **When:** Start lesson first asks Settings → Text generation's model (since October 30, 2026; before, the lesson's model) for a 2–6 word title naming the subject, through its local CLI login, with Settings → Chat's generated-titles switch and the title instructions. The button reads "Naming the lesson…" meanwhile.
     - **Then the lesson is made:** the title is also the lesson's folder, so the lesson is named before it is made, not renamed later the way a chat is.
     - **Fallback:** with titles off, or no usable title within 20 s, it is the goal's first words as before.
     - **Code:** `chat_model::instructions::lesson_title_prompt`, `chat_runtime::titles::generate_title`.
-- **A lesson's map** (reached from its dashboard's Map; its back arrow returns to the dashboard) takes the whole pane: its graph, with the lesson list put away and no header or side panel (October 29, 2026; Macklin: "remove the right sidebar and top bar … the UI should be a floating bar at the bottom … don't cram too much information, make it visually appealing").
+- **A lesson's map** (reached from its course page's Map; its back arrow returns to the course page) takes the whole pane: its graph, with the lesson list put away and no header or side panel (October 29, 2026; Macklin: "remove the right sidebar and top bar … the UI should be a floating bar at the bottom … don't cram too much information, make it visually appealing").
 - **A review or a test** takes the whole pane too: no lesson list, and a back arrow at the left of its header in place of End review / Leave test (Esc still leaves; a test keeps its answers). Their Markdown is 15.5 px on 28 px lines, a little larger than the chat's, so inline fractions clear the lines around them (October 30, 2026; Macklin: "make it like the lesson view, we get a back arrow, but the sidebar goes away"; "larger line spacing … increase text size by a bit").
   - **The floating bar** (bottom centre) has:
     - Back, to the lessons;
     - the lesson's name with a ring of its progress and "4/11";
     - Review (the memories due);
     - the lesson's note and Fit;
-    - Progress.
-  - **Progress** opens a panel above the bar, with four tabs:
-    - Progress: a ring, mastered, learning, ready, locked and tests taken, the goal, and the graph's key;
-    - Next: today's next steps;
-    - Upcoming: what comes back, soonest first;
-    - Overdue: what is past due, and tests left part-way.
+    - **Unit N** (Progress for a lesson with no units yet).
+  - **Unit N** opens the unit popup above the bar (November 2, 2026; it had six tabs: Progress, Course, Next, Upcoming, Overdue and Decisions, which became the course page's Home, Units, Today rail and Changes). It shows the unit being worked on: its name, "Unit 1 of 9 · 3 of 7 skills · ≈ 1 h 50 min left", a segment a skill in the step colours, each skill and the assignment with its mark and standing (a row opens it), the next step as its one button, and **Course page**. Its rows scroll past 320 pt.
+    - **It was slow** (Macklin: "the progress popup currently feels laggy"). The lesson's order (`LessonData::order`: its sequence, then a graph layout for the rest) was worked out afresh each time it was asked for, about a millisecond on Makemore, and the queue asks for it once per assignment and skill: 21.5 ms a queue in a release build, built three or four times a draw. The order is now kept until the sequence or an atom's title or `requires` changes (`OrderCache`), and a queue takes 0.6 ms (`cargo run --release -p learn --example lesson_tool time <vault> <lesson>` prints the timings).
 
-    A row selects its node, and Escape closes the panel.
-    - **Size:** the panel is the same height on every tab, and a longer tab scrolls (Macklin: "the height of this floating ui should be the same no matter the tab (scroll for overflow y)").
-    - **Tabs:** the tabs share the panel's full width equally (`ui::FilterTabs::fill`), with no blank stretch after the last one.
+    **The queue keeps the course's order after a placement** (November 2, 2026). A placement gives every skill it asks about evidence, misses too. Before, evidence alone made an assignment ready and dropped a skill from the new atoms, so Makemore's Next list offered its first two assignments with indexing at 0.47 and add-k smoothing at 0.25, and skipped the skills missed in the placement while offering later ones. Now an assignment is suggested once each skill it tests is passed, placed or skipped (`LessonData::assignment_ready`, `assignment_waits_on`), and a skill with evidence short of passing is still learned in its turn. Nothing is locked: the assignment still opens.
+
+    Escape closes the popup.
   - **A selected node** shows a card beside it, where it was clicked (Macklin: "clicking atoms should show the dialog around where you clicked").
     - **Where:** just beside the node's circle (12 px off it), to its right, or to its left near the right edge; when the page is too narrow for either side, above the node, else below. It covers the node's own label, which isn't drawn while the card shows the title (October 30, 2026; Macklin: "the dialog window appears too far away from where i clicked": it used to clear the whole label, as far as half a long title).
     - **Pinned edge:** the card is placed by the edge nearest the node, so it never covers it. Low on the page, it rests just above the bar.
@@ -246,14 +268,14 @@ These questions are still unresolved. Until they are decided, the applet uses th
     - its actions: Read explainer and Take quiz (when one is waiting) for a skill, Recall now for a memory, Take test for a test, and I know this when it's new, plus its note.
   - **The graph,** laid out by physics as the Vault graph is, but held in order (Macklin asked for "physics and circular nodes", like learnharness or the Vault graph, with memory nodes "grouped together and colored differently", then for it to stay as ordered as the column layout):
     - **nodes** are circles: skills in the accent colour, memories smaller and amber (the warning colour), tests smaller and neutral;
-    - **rings:** a ring shows each node's mastery or score, green once mastered, and locked atoms are faint;
+    - **rings:** a ring shows each node's mastery or score, green once mastered;
     - **order:** each node is pulled firmly toward its column (its depth, right of what it requires) and softly toward its row (its place in the sequence), with each column centred;
     - **memory clouds** (Macklin: memory atoms "should live in their own cloud region … colored, with the memory atoms being smaller", in "multiple memory cloud clusters … for their own level of learning objectives", shaped "more natural and organic", not square):
       - memories gather below the skills in one cloud per level; a memory's level is its column, the one after the skills it builds on;
       - a cloud's outline is a smooth curve through the hull of soft, gently wavy ellipses around each memory and its label;
-      - it has a flat amber fill, a dashed edge, and a "Level N · k memories" caption above it;
+      - it has a flat amber fill, a dashed edge, and a "k memories" caption above it (no "Level N" since October 31, 2026);
       - memories hold their places in their clouds: their edges are drawn but don't pull them;
-      - **zoom** (Macklin: a cloud shouldn't "grow/shrink with zoom … the shape should be the same", with "smoother lines/curves"): clouds, labels and captions are all sized in layout units and scale with the camera, so the whole graph zooms like a picture and a cloud keeps one shape. Text smaller than 7 pt is left out unless its node is hovered or selected. A label longer than 34 characters ends in an ellipsis; hovering its node shows the whole title, wrapped and centred under the circle (October 30, 2026; Macklin: "if I hover, the title, which is cut off by ellipses, can show multiple lines"). It takes its room first, so the labels it would cover give way, and it's drawn on top; when the pointer leaves, the cut label and the overlap rule come back. The hovered and selected nodes' circles are kept clear the same way: a label that would be drawn over them gives way (Macklin: "this node is blocked by a title even when hovered"). The outline is a smooth blob around the members (October 30, 2026; Macklin: "they should be smoothed, no 'edges'"): its distance from the cloud's middle all the way round, kept to its five slowest waves, then grown just enough to hold every member.
+      - **zoom** (Macklin: a cloud shouldn't "grow/shrink with zoom … the shape should be the same", with "smoother lines/curves"): clouds, labels and captions are all sized in layout units and scale with the camera, so the whole graph zooms like a picture and a cloud keeps one shape. Text smaller than 7 pt is left out unless its node is hovered or selected. A label longer than 34 characters is cut in the middle at word breaks, keeping its start and end (October 31, 2026: "Quiz Backpropagate by hand throu…" hid that it was the tanh neuron's quiz, since two titles share that start); hovering its node shows the whole title, wrapped and centred under the circle (October 30, 2026; Macklin: "if I hover, the title, which is cut off by ellipses, can show multiple lines"). It takes its room first, so the labels it would cover give way, and it's drawn on top; when the pointer leaves, the cut label and the overlap rule come back. The hovered and selected nodes' circles are kept clear the same way: a label that would be drawn over them gives way (Macklin: "this node is blocked by a title even when hovered"). The outline is a smooth blob around the members (October 30, 2026; Macklin: "they should be smoothed, no 'edges'"): its distance from the cloud's middle all the way round, kept to its five slowest waves, then grown just enough to hold every member.
       - **a cluster, not a column** (October 30, 2026; Macklin: "the column of memories doesn't have to be a column, it can be a cluster"): a cloud's memories sit in staggered rows, about as tall as wide, and clouds sit side by side under the graph, each near its column. Atoms are smaller too (skill 11, test 7, memory 5 in layout units; Macklin: "the atoms can also be even smaller").
     - **edges** are left-to-right curves with arrowheads, dashed into tests;
     - **gestures:** drag a node, pan the background, zoom with the wheel or a pinch, and Fit; the camera follows the layout until moved by hand.
@@ -268,9 +290,84 @@ These questions are still unresolved. Until they are decided, the applet uses th
   - **a soft clock** when the question has a `time`: it counts down, then counts the time over in the warning colour, and never moves on or locks the answer;
   - Your thinking, the note editor embedded for the learner's steps, guesses and doubts (each question keeps its own), with a visible caret and selection (Macklin, October 30, 2026, of the old text area: "the caret are not visible even right now, and the highlighting of text isn't visible in it");
   - **Previous and Next** (← and →, Return for Next); on the last question, Finish test (Return), disabled with a count while any question is unanswered;
-  - **once finished,** the results: each skill's result, rating and next quiz; or, while written and code answers wait for the tutor's grades, which ones wait, each with Grade it myself (the reference answer and rubric, then right, partly or wrong). Then Review answers: each question with the correct option or reference answer, the answer given, its grade and who gave it, the feedback, the check's output, the thoughts and the explanation, the strip marking right, partly right, wrong and waiting.
+  - **once finished,** the results: each skill's result, rating and next quiz; or, while written and code answers wait for the tutor's grades, which ones wait, each with Grade it myself (the reference answer and rubric, then right, partly or wrong). Then Review answers: each question with the answer given, the check's output, its grade and who gave it, then the reference answer and solution, the tutor's feedback and explanation, and the thoughts last under a divider, the strip marking right, partly right, wrong and waiting.
 
   Leaving (the back arrow or Esc) keeps the answers so far. A taken test's card offers Review answers.
+
+## Lessons shaped like courses (November 2, 2026)
+
+Built from [Learn: lessons shaped like courses](learn-course-design.md). What the learner sees:
+
+- **New notes in a lesson's folder:**
+  - `Atoms/Assignments/` holds assignment atoms (`type: assignment-atom`).
+  - `Assignments/<name>/` is an assignment's workspace, with handed-in attempts snapshotted in `.attempts/<n>/`.
+  - `Research/Assignments/<name>/` holds its starter files, reference, hidden checks and exemplar.
+  - `Research/Sources/<Source>.md` for a web reading is built from its pages' snapshots (`.web/`, pictures in `attachments/`) by `scripts/learn/readings.mjs`, and checked for what the app would draw badly or what was lost (November 3, 2026): [Learn: readings from web pages](learn-readings.md).
+  - `Evidence.md` holds evidence from conversation and help given outside assignments. `Decisions.md` now holds undoable decisions.
+- **The assignment page** (`assignment_view.rs`): a full-pane page with a back arrow; Esc keeps everything.
+  - **The state card at the top changes with the assignment's status:**
+    - not started: Start makes the workspace from the starter files;
+    - in progress: a bar per part, Open workspace, and Hand in, with a short confirmation inside the page that warns about failing parts, then a spinner while it snapshots and runs every check;
+    - waiting for grades: Grade it myself per criterion (right, partly, wrong);
+    - graded: the score, Revise, and Start redo (or Start redo early);
+    - done.
+  - **Each part** shows its status (not started, in progress, check passing, check failing, done, not in this redo), minutes, stopping point, skills, Run check (off the UI thread, output folded), Ask the tutor, and a stuck-points box.
+  - **Results** show each criterion with who graded it, its state and feedback, and Disagree on the tutor's grades. Then the self-critique against the exemplar, the reference (held back while a redo is due), stuck points, help, and the attempts.
+  - **Keys:** ←/→ parts, R run check, O open workspace, T ask the tutor, H hand in, Return confirm, Esc.
+  - **Its text and links** (November 2, 2026; Macklin: "on these links i want to be able to right click and open in new tab", "these should also be clickable, and able to open in new tab", and "i should be able to select text normally on this page"):
+    - **Selectable:** the parts' text, stopping points, stuck points, criteria, feedback and the assignment's sections are Learn's selectable text (`text_select`), as a quiz's are: drag, double and triple click, ⌘C, Add to Tutor.
+    - **Links:** a click follows a link, resolved from the assignment's note (⌥-click selects in it). The right-click menu leads with the link's rows (`file_actions::link_rows`: Open, Open beside, Open in new tab, Reveal, Copy link), then Copy and Add to Tutor.
+    - **Skills:** the skill chips under the title and the skill tags under each part open the skill's page. Right-click offers Open, Open in new tab, Open beside and Open its note.
+    - **Another Learn pane:** Learn is one pane, reused by every link to a lesson's note. A link menu's Open in new tab or Open beside on a lesson's note (from any note, a chat or Learn) opens another Learn pane on that note's page instead, and a skill's page for a skill (`PaneWorkspace::open_link_separately`, `open_learn_pane`, `LearnPane::open_learn_page`). A plain click or ⌘-click still stays in the one Learn pane.
+- **The study step** (`study_view.rs`):
+  - The skill's framing, then its content in order.
+  - The prediction box comes before its item for a concept and after it for a procedure, saved under `## Before` in the skill note.
+  - Each item shows its kind, source, range, minutes and how to engage, with Open (a video at its start time, a PDF at its page, an explainer in Learn), Mark done and Mark what blocks you. Then the skill's check and assignments.
+  - Mark done and the predictions name an item by its source and range (`Content::key`, "[[B&H.pdf]] · §5.5, pp. 218–222"), so two passages of one book are done separately (November 2, 2026: the rebuilt probability lesson had merged a skill's readings from one PDF because marking one ticked them all). A mark of the source alone, written before, still counts for the skill's only item from that source.
+  - **A practice** under the item it follows (November 2, 2026; [Practice inside study](learn-course-design.md#practice-inside-study)): a sunken card with its questions and minutes, then how it went ("2 of 3 right") and when its misses come back for review. Mark done on an item with a practice keeps the focus there, so **Practice** is the primary button; the next step and the queue offer it before the next item. After it: Results, and Review when it was missed.
+  - **Keys:** ↑/↓, Return, D, B, P (the focused item's practice), Q, Esc.
+- **A skill's page** (`skill_view.rs`; the map's card has the same range and an Evidence link):
+  - The estimate with its range drawn against the pass and mastery marks (`ui::RangeMeter`), and its standing with a sentence on what it means: mastered, passed, placed, skipped, needs more evidence, not yet, or no evidence.
+  - Actions: Study, Take the check, I know this (then Ask for a short placement), Ask the tutor.
+  - **Assignments, by unit** (November 2, 2026; Macklin: "it would be useful if i knew directly which assessment is actually in the current unit, separated from which ones aren't (in sections)"): the assignments that test the skill, under **In this unit · Unit n of m** (with "current" when it's the unit being worked on), then **In later units**, each the course page's row (unit, parts, time, the skills it waits on, its standing). The study page's Then shows the same list under its check (`LearnPane::skill_assignments`, `skill_assignment_groups`; picture `course-skill-assignments`).
+  - The evidence newest first, each occasion with its grade, its answers' worth, how much of it the measure counts, any credit and help, and the help before each unaided success.
+- **Tests:**
+  - **I don't know** on every question (D): it counts as answered.
+  - **Grouped questions** share one frame in the number strip, with their shared opening shown once.
+  - **Re-checks** are labelled with what they aim at.
+  - **Disagree** on graded written and code answers, kept under `#### Disputed`.
+  - **Placements** are asked one question at a time (`learn::placement`), each where an answer settles the most, with Finish now. Results say where the learner starts; unasked questions leave the note and stay unused in their pools. The next step offers one as "Take Placement … · 20 min": its minutes stop at the placement's budget, however many candidates it holds.
+  - **Finishing a placement writes its note once** (November 2, 2026). It used to save the trimmed note (the questions asked, in order) and then read the note back from disk to finish it. The first save hadn't landed, so the finish stamped the answers onto the old note's first questions, and the two writes merged into one spliced note: Macklin's first placement in the rebuilt probability lesson showed answers under the wrong questions and some twice, and its tutor counted 9 questions where he had answered 5. Now the finish works from the trimmed text, and the Learn pane's background saves land one after another in the order made (`LearnPane::save`). The hidden check now also asserts that the finished note holds the asked questions, in order, each once with its answer. His note was repaired from the correct half (the review log and the pools had recorded the right five questions).
+- **The dashboard** (the course page since November 2, 2026, above):
+  - The grade under the title: the total against the bar, each part's bar with its weight, and the part holding it back named.
+  - The next step from `LessonData::next_step`.
+  - Assignments and Content sections (Content replaces Explainers), and a Finished badge once the lesson's grade is finished; `status: done` is then written.
+- **Today, the map and the Progress panel:**
+  - Today lists assignments and study items with their minutes.
+  - The map draws assignments in the `info` colour with dashed edges to their skills, each with its own card.
+  - The Progress panel gains a **Decisions** tab with Undo, behind an inline confirmation.
+- **Events to the tutor:**
+  - a started assignment untouched for 3 days (once, `idle_told`);
+  - a lesson opened after 14 days or more (once);
+  - each hand-in and each dispute.
+
+### Lessons rebuilt by hand (November 2, 2026)
+
+Macklin asked to "completely revise the makemore and probability courses … based on the new methodology; don't be afraid of discarding anything", and to delete the micrograd course ("i've moved on from micrograd"). All three old lessons were moved out of the vault to `~/Documents/learn-archive/2026-11-02/`. Makemore and Probability were rebuilt from scratch, keeping only their `Research/Sources`, planned backwards from their exercises: Makemore has 13 skills, 6 memories, 91 pool questions and 6 assignments (the description exercises, `hints-only`, Part 2 E01 the capstone); Probability has 12 skills, 9 memories, 80 pool questions and 4 assignments (the capstone reimplements `torch.multinomial`). Each waits at the `diagnostic` stage with a placement, and has no tutor yet: **Start the tutor** in the Tutor popup (the bar's Tutor) starts one, whose first message says the lesson was planned before it had a tutor and to continue from its stage instead of clarifying the goal again (`agents::first_message`).
+
+The Learn tools run on the app's UI thread, so the rebuild wrote the notes directly and checked them with `cargo run -p learn --example lesson_tool`:
+- `check <vault> "<Lesson>" [--run-checks]` reads a lesson as the app's scan does and lists what the tools would refuse; with `--run-checks`, each assignment part's check must fail on its starter and pass on the starter with the reference laid over it;
+- `placement <vault> "<Lesson>" [--start top|middle] "Objective#Q3" …` writes a placement with `write_test`'s functions;
+- `explainer <file.html>` runs `check_explainer`'s format check;
+- `queue <vault> "<Lesson>"` prints the lesson's Next list as the app builds it, each skill's standing, each assignment's readiness, its grade and its outline unit by unit;
+- `time <vault> "<Lesson>"` times what a draw of the course page and the popup computes (build it with `--release`).
+
+**Practices added by hand** (November 3, 2026; Macklin: "re-do all my lessons adding practice appropriately; give each their proper attention individually and dont cut corners"). Each course's skills were taken a unit at a time: the content items read, the practices placed and their questions written from the sources' own exercises first (`for: practice` in the pools), each verified (every code check fails on its starter, passes on its answer and catches a planted wrong answer), then written. Every skill with 20 minutes of content or more has at least one practice: the interview course 40 (31 skills), Makemore 32 (29 skills), Probability 16 (14 skills); 88 of their questions are code with a check. Each course's `Research/Curriculum.md` lists them under its units. `lesson_tool` gained the commands for it:
+- `points <vault> "<Lesson>" ["<Skill>"]` lists each skill by unit with its items' minutes, its practices, where a practice may follow, and its pool's practice questions;
+- `add-questions <vault> "<Lesson>" "<Skill>" <file.md>` adds questions to a pool as `add_pool_questions` does;
+- `practice <vault> "<Lesson>" --after <n> "Skill#Q7" …` writes a practice, refused as `write_test` refuses one;
+- `run-check <vault> "<Lesson>" "Skill#Q7"` runs a code question's check on its starter (it must fail) and its answer (it must pass);
+- `check` now also checks each practice by `write_test`'s rules and each pool's `for:`.
 
 ## The tutor beside the lesson
 
@@ -279,14 +376,16 @@ Built October 30, 2026, from the design Macklin approved ("Go ahead and build al
 - **The popup grows.** The bar's Tutor still opens the popup above the bar. Its header has two buttons beside the stage:
   - **Enlarge** fills the whole Learn pane with it (over the graph and the bar); the same button shrinks it back (`LearnPane::toggle_tutor_size`).
   - **Open as a pane** moves the conversation into a Tutor pane beside Learn, on the same chat, and closes the popup (`LearnEvent::OpenTutor`).
+  - **Agents' reports are hidden** (November 1, 2026; Macklin: the reports "often contain spoilers or answers"). When a chat the tutor started (a quiz writer, an explainer agent) ends, its report wakes the tutor as usual, but Learn's chats show it as a one-line notice ("Agent completed · <title>") with no text or tooltip; queued reports read the same, Find in chat skips them, and the agents list shows no results. Other spaces' chats show reports in full (`ChatPane::hide_reports`, `chat::pane::agent_report`).
 - **The stage goes once the lesson is made** (October 30, 2026; Macklin: "this top banner from setting up the lesson should stop showing some amount time after the lesson is already finished setting up: right now it never stops showing"). The popup's stage strip (the stage, "step k of 10", the tutor's summary, the stage card on hover) shows while the lesson is being made and for a day after it reaches Teaching; then only the popup's buttons remain (`Lesson::made_a_while_ago`, `MADE_SHOWN_FOR`). `set_stage` writes `stage_since` when the stage changes; a lesson that reached Teaching before that field existed counts as made long ago.
 - **The Tutor applet** (launcher, Explore, beside Chat; the `tutor` pane kind, `learn/tutor_pane.rs`, `workspace/tutor_host.rs`):
   - **The same chat pane:** the Chat applet's own `ChatPane` on Learn's chat store, embedded, so rendering and the composer are the Chat applet's.
+  - **Nothing of the chat's own behaviour diverges** (November 2, 2026; Macklin, finding the tutor's `@` menu unsorted: "this kind of misalignment is very bad because it means our base behavior diverged from the underlying chat applet; we can have extensions and tweak some things, but fundamental things like this should never diverge"). Learn had made its chat panes (the popup's and the Tutor applet's) without the workspace, so their composer saw no open tabs: `@` listed only the vault's files, never the tab the learner was on first, and Share what's open and live captures were off. `ChatPane::new` and `new_in` now take the workspace, so every embedding passes it or says why not (None only in an agent's own window). Learn's additions stay on top (`set_scope`, `set_app_context`, `hide_reports`, the placeholder). The Learn check types `@` in the tutor with a note open and expects that note first (`tutor_mentions`, picture `tutor-mention-menu`).
   - **The lesson is its project,** as in T3 Code: a lesson picker at the top (with the lesson's stage, and a button that opens the lesson in Learn). The chat list holds only that lesson's chats: its tutor, forks and side chats (`set_scope`). Switching lessons switches the list and shows that lesson's chat used last.
   - **New chat** starts another chat with the lesson's tutor (`agents::start_side_chat`) and records it in the lesson's `chats` (`agents::record_chat`); a fork made in the pane joins the lesson too.
   - **Saved state:** `lesson` and `threadId`, so it comes back after a restart or after its tab is unloaded.
   - **Placement:** it opens beside the pane it came from (Learn, or an explainer's browser tab), docked as a chat is; one already open is reused.
-- **Add to Tutor.** Each puts a chip in a Tutor pane's composer (opened beside, or reused), focused so the learner can type their question. The chat is the lesson's chat used last (shown last in the popup or a Tutor pane, else the latest active, else the tutor); the learner can switch or start one from the pane.
+- **Add to Tutor.** Each puts a chip in a Tutor pane's composer (opened beside, or reused), focused so the learner can type their question. The chat: if a Tutor pane on the lesson is on screen, the one it shows; otherwise a new chat with the lesson's tutor, recorded in the lesson (Macklin, November 1, 2026: "when i click add to tutor it should show in a new chat not the last used one", then "only make the new chat when the tutor window is not visible already, if it is then add to current chat"; until then it was the lesson's chat used last). The learner can switch chats from the pane. `PaneWorkspace::open_tutor`, `TutorPane::add_in_new_chat`; a pane still reading the lessons starts the chat once they're read.
   - **A passage of an explainer drawn in Learn:** selecting text shows a small "Add to Tutor" toolbar under the selection's end. Its chip is a quote naming the explainer and where the passage is: the numbered section and its title, the figure, the kind of block (`explainer-selection`, labelled "Check skill · §1 The rule"). Adding clears the selection.
   - **In the app's browser** (Open in browser): the page shows the same toolbar (`browser.js`) and sends the passage, its section, figure and block through the explainer bridge (`\u0001notolibra-explainer {"tutor": …}`); formulas go as their TeX, as the native view copies them.
   - **A memory atom:** "Ask the tutor" on its card in the graph and on its review screen attaches it (`learn-atom`): its question and answer, where it was attached from, and whether the answer has been seen (the tutor won't give away an answer not yet seen).
@@ -302,8 +401,13 @@ Built October 30, 2026, from the design Macklin approved ("Go ahead and build al
 
   What the learner is looking at comes from an open Learn pane on the lesson: an explainer, the graph and its selected node, a memory being recalled (with or without its answer showing), or a test being taken (with "never give away its answers"). The tutor's tools give the rest (`lesson_status`, `read_results`, the curriculum and sources).
 - **The tutor's method** (`prompts/src/tutor.md`): a passage-discussion method that is Socratic: read the passage in place and its sources first, ask before telling, find the exact edge of the confusion one question at a time, give the smallest hint, never give away quiz answers (a parallel example instead), and close the loop with evidence or a fix.
+- **Visual grounding in the chat** (November 1, 2026; Macklin: the tutor should "use the constant visual grounding approach, and visuals/animations in the same way it is prompted for the learn/html explainer skill"): the skill's constant visual grounding, quoted, applied to the tutor's replies. It shows visuals inside its replies with `html_render` (checked with `html_preview` first): small pages in the explainer format, drawn by Learn as explainers are, animated where something unfolds, movable where a relation is the point, charted where there is data, about one every two or three messages of explanation, and never holding a quiz answer. How visuals work: [native-chat.md](native-chat.md) → Visuals in replies.
   - **Edits it makes itself:** small requested edits to memory atoms (wording, an example, a diagram in the note's Markdown) and skill descriptions, through `write_atoms`.
   - **Edits it hands off:** explainer rewrites, new sections and new explainers go to the explainer agent (`start_agent`), then both reviewers, so they keep their sources and reviews.
 - **Live updates.** Learn reads changed notes again, and an atom's card and review draw from the library, so a tutor's `write_atoms` shows at once. An explainer open in Learn whose file (or its lesson's `components.js`) changes on disk is read and drawn again where it was, keeping its scroll, ticks and drawing until the new one is ready (`LearnPane::explainer_changed`).
 
 Defaults chosen here, to confirm: the enlarged popup covers the bar too (shrink to get it back); "Ask the tutor" is on memory atoms only, as asked (skills could have it too); an Add to Tutor from a test page isn't offered (a test's questions aren't selectable text).
+
+## Keys (November 3, 2026)
+
+Back and forward go through the pages Learn showed (⌘[ ⌘]; ⌃O ⌃I in Vim mode; `learn/history.rs`); a study step, review or test isn't recorded, since each starts over. In Vim mode Space is the leader, so Enter reveals a card's answer (Space still does in regular mode). See [keymaps.md → One leader everywhere](keymaps.md#one-leader-everywhere).

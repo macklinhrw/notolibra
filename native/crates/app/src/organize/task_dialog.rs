@@ -10,7 +10,7 @@ use super::quick_add::{QuickAdd, QuickAddDefaults, QuickAddEvent};
 use super::service::Organize;
 use super::ui::{self, Schedule};
 use crate::workspace::LinkOptions;
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use ::ui::{InputEvent, InputState, TextareaState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

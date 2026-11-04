@@ -42,8 +42,8 @@ fn maps_diagnostics_to_offsets_with_the_rule_code_in_the_source() {
     ];
     let list = diagnostics(&view, "Fake", &items);
     assert_eq!(list.len(), 3);
-    assert_eq!(list[0], Diagnostic { start: 6, end: 11, severity: Severity::Warning, message: "bad word".into(), source: Some("Fake (E1)".into()) });
-    assert_eq!(list[1], Diagnostic { start: 12, end: 18, severity: Severity::Error, message: "no severity".into(), source: Some("lint".into()) });
+    assert_eq!(list[0], Diagnostic { start: 6, end: 11, severity: Severity::Warning, message: "bad word".into(), source: Some("Fake (E1)".into()), unnecessary: false, deprecated: false });
+    assert_eq!(list[1], Diagnostic { start: 12, end: 18, severity: Severity::Error, message: "no severity".into(), source: Some("lint".into()), unnecessary: false, deprecated: false });
     assert_eq!(list[2].source.as_deref(), Some("Fake (2304)"));
 }
 

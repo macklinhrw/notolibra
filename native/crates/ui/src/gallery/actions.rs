@@ -81,7 +81,8 @@ pub fn button(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(row("Leading icon", [Button::new("btn-lead").label("New note").icon("plus").primary().into_any_element(), Button::new("btn-lead2").label("Filter").icon("funnel").outline().into_any_element()], cx))
         .child(row("Trailing icon", [Button::new("btn-trail").label("Sort").trailing_icon("chevron-down").outline().into_any_element(), Button::new("btn-trail2").label("Open").trailing_icon("external-link").ghost().into_any_element()], cx))
         .child(row("Shortcut", [Button::new("btn-kbd").label("Search").icon("search").shortcut("⌘K").outline().into_any_element(), Button::new("btn-kbd2").label("Create").shortcut("⌘N").primary().into_any_element()], cx))
-        .child(row("Full width", [div().w(px(320.)).child(Button::new("btn-full").label("Continue").primary().w_full()).into_any_element()], cx));
+        .child(row("Full width", [div().w(px(320.)).child(Button::new("btn-full").label("Continue").primary().w_full()).into_any_element()], cx))
+        .child(row("Held narrow", [probe("btn-narrow", Button::new("btn-narrow").label("Continue Re-check Smooth n-gram counts with add-k").tooltip("Continue Re-check Smooth n-gram counts with add-k").icon("play").primary().max_w(px(240.))).into_any_element()], cx));
     page(cx)
         .child(page_header("Button", "An action. One primary per surface; secondary and outline beside it; ghost and quiet in toolbars and chrome; danger for what can't be undone. Click, Enter or Space activates; Tab focuses.", "ui::Button", cx))
         .child(section("Example", None, example, cx))

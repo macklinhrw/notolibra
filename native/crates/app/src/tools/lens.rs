@@ -195,6 +195,9 @@ pub struct LensSearch {
     kind: Kind,
     drafts: Option<Drafts>,
     response: Option<Response>,
+    /// Notes by meaning for a query, which come on their own, after the
+    /// other results: a busy model never holds those up.
+    meaning: Option<(String, Vec<SearchHit>)>,
     /// The index changed since the response: search again, keeping the rows.
     stale: bool,
     running: bool,
@@ -272,6 +275,7 @@ impl LensSearch {
             kind,
             drafts: None,
             response: None,
+            meaning: None,
             stale: false,
             running: false,
             queued: false,
@@ -424,6 +428,7 @@ impl LensSearch {
         // Chats: their titles and messages, on the chat index's thread.
         let chats = if matches!(self.kind, Kind::All | Kind::Chats) { crate::chat::search::index(&self.root, cx) } else { None };
         let used: Vec<String> = crate::launcher::recent::ids(cx).to_vec();
+        self.run_meaning(&request, cx);
         cx.spawn(async move |this, cx| {
             // After the current update: the drafts come from the workspace.
             let drafts = cx.update(|cx| source.map(|d| d(cx)).unwrap_or_default());
@@ -470,6 +475,33 @@ impl LensSearch {
                     this.run(cx);
                 }
                 this.arrange(reset, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Notes by meaning for `request`, when search by meaning runs and the
+    /// query isn't a literal one; they join the rows when they come.
+    fn run_meaning(&mut self, request: &Request, cx: &mut Context<Self>) {
+        let literal = request.filters.case_sensitive || request.filters.whole_word || request.filters.exact_phrase;
+        if literal || !matches!(self.kind, Kind::All | Kind::Meaning) || self.meaning.as_ref().is_some_and(|(q, _)| *q == request.query) {
+            return;
+        }
+        let Some(embeddings) = crate::embeddings::get(&self.root) else { return };
+        let index = self.service.read(cx).index.clone();
+        let (root, query) = (self.root.clone(), request.query.clone());
+        cx.spawn(async move |this, cx| {
+            let hits = cx.background_executor().spawn({
+                let query = query.clone();
+                async move { meaning_hits(&embeddings, &index, &root, &query, "", 30) }
+            });
+            let hits = hits.await;
+            let _ = this.update(cx, |this, cx| {
+                // Only for the query still shown.
+                if this.query.trim() == query.trim() {
+                    this.meaning = Some((query, hits));
+                    this.arrange(false, cx);
+                }
             });
         })
         .detach();
@@ -525,7 +557,14 @@ impl LensSearch {
             model::arrange_empty(self.recent.clone(), self.recent_applets.clone(), self.kind)
         } else {
             match self.current() {
-                Some(response) => model::arrange(&response.found, self.kind),
+                Some(response) => match &self.meaning {
+                    Some((query, hits)) if *query == response.request.query => {
+                        let mut found = response.found.clone();
+                        found.meaning = hits.clone();
+                        model::arrange(&found, self.kind)
+                    }
+                    _ => model::arrange(&response.found, self.kind),
+                },
                 // Until the answer comes the rows shown stay, unless the kind
                 // changed what they hold.
                 None => self.lines.iter().filter(|l| l.item().is_none_or(|i| self.kind == Kind::All || i.kind() == self.kind)).cloned().collect(),
@@ -616,7 +655,7 @@ impl LensSearch {
     fn open(&mut self, item: &Item, options: LinkOptions, cx: &mut Context<Self>) {
         match item {
             Item::Page(hit) | Item::Drawing(hit) => cx.emit(ToolEvent::OpenNote { path: hit.path.clone(), options }),
-            Item::Block(hit) => cx.emit(ToolEvent::OpenAt { path: hit.path.clone(), offset: hit.position, options }),
+            Item::Block(hit) | Item::Meaning(hit) => cx.emit(ToolEvent::OpenAt { path: hit.path.clone(), offset: hit.position, options }),
             Item::Web(web) => cx.emit(ToolEvent::OpenUrl(web.url.clone())),
             Item::Applet(id) => cx.emit(ToolEvent::Launch(id)),
             // A chat opens as its link does, at the message, the words marked.
@@ -655,7 +694,7 @@ impl LensSearch {
         match item {
             Item::Today => Key::Today,
             Item::Page(hit) => Key::Note { path: hit.path.clone(), position: None },
-            Item::Block(hit) => Key::Note { path: hit.path.clone(), position: Some(hit.position) },
+            Item::Block(hit) | Item::Meaning(hit) => Key::Note { path: hit.path.clone(), position: Some(hit.position) },
             Item::Drawing(hit) => Key::Drawing(hit.path.clone()),
             Item::Web(web) => Key::Web(web.url.clone()),
             Item::Applet(id) => Key::Applet(id),
@@ -684,7 +723,7 @@ impl LensSearch {
         let previews = &self.previews;
         self.pane.step(
             |(key, _)| matches!(key, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_)) || previews.contains_key(key),
-            |(key, item)| matches!(item, Item::Block(_)) && matches!(previews.get(key), Some(Preview::Note(note)) if note.hit.is_some()),
+            |(key, item)| matches!(item, Item::Block(_) | Item::Meaning(_)) && matches!(previews.get(key), Some(Preview::Note(note)) if note.hit.is_some()),
         );
     }
 
@@ -747,6 +786,7 @@ impl LensSearch {
                 Item::Page(h) => ("page", h.path.clone(), h.title.clone()),
                 Item::Drawing(h) => ("drawing", h.path.clone(), h.title.clone()),
                 Item::Block(h) => ("block", h.path.clone(), h.title.clone()),
+                Item::Meaning(h) => ("meaning", h.path.clone(), h.title.clone()),
                 Item::Web(w) => ("web", w.url.clone(), w.title.clone()),
                 Item::Applet(id) => ("applet", (*id).to_owned(), applet(id).map(|a| a.name.to_owned()).unwrap_or_default()),
                 Item::Chat(c) => ("chat", c.href.clone(), c.title.clone()),
@@ -776,6 +816,27 @@ fn applet(id: &str) -> Option<&'static Applet> {
 
 /// "edited 2 h ago", "yesterday", "Oct 18".
 /// The palette's chats: the index's best, waiting briefly while it reads the store.
+/// The first `limit` notes near `query` in meaning (`crate::embeddings`)
+/// in `folder` (empty: the vault), as rows: the note's title, its nearest
+/// passage on one line, and where it starts. The Search applet shows them
+/// too.
+pub(crate) fn meaning_hits(embeddings: &vault_embed::VaultEmbeddings, index: &crate::index::Index, root: &std::path::Path, query: &str, folder: &str, limit: usize) -> Vec<SearchHit> {
+    let hits = match embeddings.search(query, folder, limit) {
+        Ok(hits) => hits,
+        Err(error) => {
+            log::warn!("lens: search by meaning: {error}");
+            return Vec::new();
+        }
+    };
+    hits.into_iter()
+        .map(|hit| {
+            let title = index.note(&hit.path).map(|record| record.title.clone()).unwrap_or_else(|| vault_index::catalog::title_of(&hit.path));
+            let passage = std::fs::read_to_string(root.join(&hit.path)).ok().and_then(|text| text.get(hit.start..hit.end).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))).unwrap_or_default();
+            SearchHit { kind: HitKind::Block, path: hit.path, title, text: passage.chars().take(200).collect(), position: hit.start, score: 0 }
+        })
+        .collect()
+}
+
 fn chat_hits(index: &chat_store::search::SearchIndex, query: &str) -> Vec<model::ChatHit> {
     let started = Instant::now();
     let mut results = None;
@@ -971,6 +1032,12 @@ impl LensSearch {
                 spec.place_ranges.clear();
                 spec
             }
+            Item::Meaning(hit) => {
+                // The note, then its nearest passage: what made it near.
+                let mut spec = spec("file-text", Some(hue::PAGE), hit.title.clone(), quiet(hit.text.clone()));
+                spec.place_ranges.clear();
+                spec
+            }
             Item::Web(web) => {
                 let place = chrome::web_place(&web.url);
                 let mut spec = spec(if web.bookmarked { "bookmark" } else { "globe" }, Some(hue::WEB), web.title.clone(), place);
@@ -1060,10 +1127,13 @@ impl LensSearch {
         let text = if self.query.trim().is_empty() {
             match self.kind {
                 Kind::Blocks => "Type to search blocks.".to_owned(),
+                Kind::Meaning => "Type a few words or a question.".to_owned(),
                 _ => "Nothing recent yet.".to_owned(),
             }
         } else if self.current().is_none() {
             "Searching…".to_owned()
+        } else if self.kind == Kind::Meaning && crate::embeddings::get(&self.root).is_none() {
+            "Search by meaning is off. Turn it on in Settings → Search.".to_owned()
         } else if self.can_create() {
             format!("No matches. ↵ creates “{}” in your inbox.", self.query.trim())
         } else {
@@ -1076,7 +1146,7 @@ impl LensSearch {
         let data = self.previews.get(key);
         let body: AnyElement = match item {
             Item::Today => self.render_today(look, data, cx),
-            Item::Page(hit) | Item::Block(hit) => {
+            Item::Page(hit) | Item::Block(hit) | Item::Meaning(hit) => {
                 let note = match data {
                     Some(Preview::Note(note)) => Some(note),
                     _ => None,
@@ -1097,7 +1167,7 @@ impl LensSearch {
                     chips.insert(0, "block".into());
                 }
                 let position = match item {
-                    Item::Block(hit) => Some(hit.position),
+                    Item::Block(hit) | Item::Meaning(hit) => Some(hit.position),
                     _ => None,
                 };
                 let body = note.filter(|n| !n.missing).map(|note| {
@@ -1521,12 +1591,19 @@ impl Render for LensSearch {
             String::new()
         } else {
             match self.current() {
-                Some(r) => format!("{} results · {:.0} ms", ui_count(r.found.count(self.kind)), r.elapsed_ms.max(1.)),
+                Some(r) => {
+                    // Notes by meaning join the response later (`run_meaning`).
+                    let meaning = match (&self.meaning, self.kind) {
+                        (Some((query, hits)), Kind::All | Kind::Meaning) if *query == r.request.query => hits.len(),
+                        _ => 0,
+                    };
+                    format!("{} results · {:.0} ms", ui_count(r.found.count(self.kind) + meaning), r.elapsed_ms.max(1.))
+                }
                 None => "searching…".to_owned(),
             }
         };
         let open = match self.selected_item() {
-            Some(Item::Block(_)) => "jump",
+            Some(Item::Block(_) | Item::Meaning(_)) => "jump",
             Some(Item::Web(_)) => "open in a tab",
             Some(Item::Applet(_)) => "launch",
             Some(Item::Chat(_)) => "open chat",

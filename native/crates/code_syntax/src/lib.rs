@@ -216,6 +216,42 @@ pub fn grammar(id: &str) -> Option<&'static Grammar> {
         .as_ref()
 }
 
+/// Whether `id`'s grammar is compiled already (so [`grammar`] won't block).
+pub fn grammar_ready(id: &str) -> bool {
+    LANGUAGES.iter().position(|known| *known == id).is_some_and(|index| GRAMMARS[index].get().is_some())
+}
+
+/// The language id for a Markdown fence's info string (`py`, `ts`,
+/// `c++`, `shell`…), when it has a grammar here.
+pub fn language_for_fence(info: &str) -> Option<&'static str> {
+    let word = info.trim().split(|c: char| c.is_whitespace() || c == '{' || c == ',').next().unwrap_or("").to_ascii_lowercase();
+    let id = match word.as_str() {
+        "py" | "python" | "python3" | "py3" | "ipython" => "python",
+        "ts" | "typescript" | "mts" | "cts" => "typescript",
+        "tsx" | "jsx" => "tsx",
+        "js" | "javascript" | "mjs" | "cjs" | "node" => "javascript",
+        "java" => "java",
+        "c" | "h" => "c",
+        "cpp" | "c++" | "cc" | "cxx" | "hpp" | "hh" => "cpp",
+        "go" | "golang" => "go",
+        "rs" | "rust" => "rust",
+        "json" | "jsonc" | "json5" => "json",
+        "css" => "css",
+        "html" | "htm" | "xhtml" => "html",
+        "sh" | "bash" | "shell" | "zsh" => "bash",
+        _ => return None,
+    };
+    Some(id)
+}
+
+/// Colours a whole snippet (a code block): its tokens, plain text left out.
+pub fn highlight_snippet(language_id: &str, code: &str) -> Vec<Token> {
+    let Some(mut syntax) = Syntax::new(language_id) else { return Vec::new() };
+    let rope = Rope::from_str(code);
+    syntax.parse(&rope);
+    syntax.highlight(&rope, 0..rope.len_bytes())
+}
+
 /// A coloured run of text: byte offsets into the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {

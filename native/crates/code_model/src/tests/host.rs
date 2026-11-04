@@ -67,51 +67,69 @@ fn knows_which_files_are_code() {
 fn creates_a_file_from_the_language_template_in_the_code_folder_never_over_an_existing_one() {
     let vault = Vault::new();
     let root = vault.root();
-    let created = create_code_file(root, "Interview Prep/two_sum", "python", "Code").unwrap();
+    let created = create_code_file(root, "Interview Prep/two_sum", Some("python"), "Code").unwrap();
     assert_eq!(created, CreatedCodeFile { path: "Code/Interview Prep/two_sum.py".into(), line: 0, character: 0 });
     assert_eq!(vault.read(&created.path), "\n");
-    let error = create_code_file(root, "Interview Prep/two_sum.py", "python", "Code").unwrap_err();
+    let error = create_code_file(root, "Interview Prep/two_sum.py", Some("python"), "Code").unwrap_err();
     assert_eq!(error, CodeFileError { message: "Code/Interview Prep/two_sum.py already exists.".into(), code: "EXISTS" });
     assert_eq!(vault.read(&created.path), "\n");
-    let go = create_code_file(root, "hello", "go", "Code").unwrap();
+    let go = create_code_file(root, "hello", Some("go"), "Code").unwrap();
     assert_eq!(go, CreatedCodeFile { path: "Code/hello.go".into(), line: 3, character: 1 });
     assert_eq!(vault.read(&go.path), "package main\n\nfunc main() {\n\t\n}\n");
-    assert_eq!(create_code_file(root, "a", "rust", "Practice").unwrap().path, "Practice/a.rs");
-    assert!(create_code_file(root, "../escape", "python", "Code").is_err());
+    assert_eq!(create_code_file(root, "a", Some("rust"), "Practice").unwrap().path, "Practice/a.rs");
+    assert!(create_code_file(root, "../escape", Some("python"), "Code").is_err());
 }
 
 #[test]
 fn checks_names_languages_folders_and_links() {
     let vault = Vault::new();
     let root = vault.root();
-    let code = |name: &str, language: &str, folder: &str| create_code_file(root, name, language, folder).map_err(|e| e.code);
-    assert_eq!(code("a", "json", "Code"), Err("LANGUAGE"));
+    let code = |name: &str, language: &str, folder: &str| create_code_file(root, name, Some(language), folder).map_err(|e| e.code);
+    // Every language can be created; ones without a template start empty.
+    assert_eq!(create_code_file(root, "data", Some("json"), "Code").unwrap().path, "Code/data.json");
     assert_eq!(code("a", "nope", "Code"), Err("LANGUAGE"));
     assert_eq!(code("  /  ", "python", "Code"), Err("NAME"));
     assert_eq!(code("a:b", "python", "Code"), Err("NAME"));
     assert_eq!(code(&"x".repeat(201), "python", "Code"), Err("NAME"));
     assert_eq!(
-        create_code_file(root, "a?", "python", "Code").unwrap_err().message,
+        create_code_file(root, "a?", Some("python"), "Code").unwrap_err().message,
         "Use a file name without \\ : * ? \" < > or |."
     );
     assert_eq!(code("../escape", "python", "Code"), Err("PATH"));
     assert_eq!(code(".hidden", "python", "Code"), Err("PATH"));
     assert_eq!(code("a//b", "python", "Code"), Err("PATH"));
     // Slashes around the name and the folder go; an empty folder setting is the default, "/" the vault root.
-    assert_eq!(create_code_file(root, " /lead/ ", "bash", "/Scripts/").unwrap().path, "Scripts/lead.sh");
-    assert_eq!(create_code_file(root, "b", "javascript", "").unwrap().path, "Code/b.js");
-    let top = create_code_file(root, "top.ts", "typescript", "/").unwrap();
+    assert_eq!(create_code_file(root, " /lead/ ", Some("bash"), "/Scripts/").unwrap().path, "Scripts/lead.sh");
+    assert_eq!(create_code_file(root, "b", Some("javascript"), "").unwrap().path, "Code/b.js");
+    let top = create_code_file(root, "top.ts", Some("typescript"), "/").unwrap();
     assert_eq!(top.path, "top.ts");
-    // An extension of another language is kept as part of the name.
-    assert_eq!(create_code_file(root, "x.js", "typescript", "/").unwrap().path, "x.js.ts");
-    let cpp = create_code_file(root, "main", "cpp", "Code").unwrap();
+    // The name's own extension wins, known or not; no language means no extension.
+    assert_eq!(create_code_file(root, "x.js", Some("typescript"), "/").unwrap().path, "x.js");
+    let toml = create_code_file(root, "Cargo.toml", Some("rust"), "Code").unwrap();
+    assert_eq!((toml.path.as_str(), vault.read(&toml.path).as_str()), ("Code/Cargo.toml", "\n"));
+    assert_eq!(create_code_file(root, "Makefile", None, "Code").unwrap().path, "Code/Makefile");
+    assert_eq!(create_code_file(root, "Tools/run.sh", None, "Code").unwrap().path, "Code/Tools/run.sh");
+    assert_eq!(vault.read("Code/Tools/run.sh"), "#!/usr/bin/env bash\nset -euo pipefail\n\n\n");
+    assert_eq!(code("trailing.", "python", "Code"), Err("NAME"));
+    assert_eq!(new_file_name(" v1.2/notes ", Some("python")), "v1.2/notes.py");
+    assert_eq!(new_file_name("notes.md", Some("python")), "notes.md");
+    let cpp = create_code_file(root, "main", Some("cpp"), "Code").unwrap();
     assert_eq!((cpp.line, cpp.character), (3, 4));
 
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(root.join("Code"), root.join("Linked")).unwrap();
-        let error = create_code_file(root, "c", "python", "Linked").unwrap_err();
+        let error = create_code_file(root, "c", Some("python"), "Linked").unwrap_err();
         assert_eq!((error.message.as_str(), error.code), ("Linked files and folders are not supported in this version.", "PATH"));
         assert!(!root.join("Code/c.py").exists());
     }
+}
+
+#[test]
+fn notebooks_are_code_paths_and_wide_names_are_safe() {
+    assert!(crate::is_code_path("Classes/a1.ipynb"));
+    assert!(crate::is_notebook_path("A.IPYNB"));
+    // Ends in a character wider than one byte: no panic.
+    assert!(!crate::is_code_path("Notes/见面（会议）"));
+    assert!(!crate::is_notebook_path("（）"));
 }

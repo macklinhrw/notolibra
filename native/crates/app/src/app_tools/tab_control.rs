@@ -331,7 +331,7 @@ impl TabControl {
 }
 
 /// A tab's site, for the cards: its host, else its address.
-fn site(url: &str) -> String {
+pub fn site(url: &str) -> String {
     let host = browser_data::url::host(url);
     let host = host.trim_start_matches("www.");
     if host.is_empty() { url.to_owned() } else { host.to_owned() }

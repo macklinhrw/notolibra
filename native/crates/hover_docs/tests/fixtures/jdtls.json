@@ -1,0 +1,19 @@
+{
+ "_note": "NOT captured live (no jdtls on this Mac). Constructed from eclipse.jdt.ls's HoverInfoProvider / HtmlToMarkdownConverter as docs/research/hover-docs.md section 8 describes them: a {language: java} signature, the Javadoc as Markdown (flexmark html2md lists for the block tags), then a Source line. Replace with a real capture when jdtls is available.",
+ "server_info": {"name": "jdtls", "version": "constructed"},
+ "hovers": {
+  "substring": {
+   "contents": [
+    {"language": "java", "value": "String java.lang.String.substring(int beginIndex)"},
+    "Returns a string that is a substring of this string. The substring begins with the character at the specified index and extends to the end of this string.\n\nExamples:\n\n```\n\"unhappy\".substring(2) returns \"happy\"\n```\n\n * **Parameters:**\n    \n    * **beginIndex** the beginning index, inclusive.\n * **Returns:**\n    \n    * the specified substring.\n * **Throws:**\n    \n    * [IndexOutOfBoundsException](jdt://contents/java.base/java.lang/IndexOutOfBoundsException.class?=java.base/%5C/Library%5C/Java%5C/jdk-21%5C/lib%5C/jrt-fs.jar%60java.base=/javadoc_location=/https:%5C/%5C/docs.oracle.com%5C/en%5C/java%5C/javase%5C/21%5C/docs%5C/api%5C/=/%3Cjava.lang%28IndexOutOfBoundsException.class%29) - if `beginIndex` is negative or larger than the length of this `String` object.\n * **See Also:**\n    \n    * [String.substring(int, int)](file:///Users/me/project/src/main/java/String.java#1890)",
+    "Source: *Java 21 (module: java.base)*"
+   ]
+  },
+  "dl_form": {
+   "contents": [
+    {"language": "java", "value": "int com.example.Calc.add(int a, int b)"},
+    "Adds two numbers.\n\n**Parameters:**  \n    a the first number  \n    b the second number\n\n**Returns:**  \n    the sum\n\n**Throws:**  \n    ArithmeticException - on overflow\n\n**Since:**  \n    1.2"
+   ]
+  }
+ }
+}

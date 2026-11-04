@@ -6,7 +6,7 @@
 
 use super::editor::CodeEditor;
 use editor_core::search::SearchQuery;
-use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState};
+use ui::{InputEscape, InputEvent, InputState};
 use gpui_kit::*;
 use std::time::Duration;
 use ui::StyledExt as _;
@@ -17,23 +17,6 @@ const LIMIT: usize = 10_000;
 actions!(code_find, [FindPreviousMatch, ReplaceAllMatches, ToggleCase, ToggleWord, ToggleRegex]);
 
 const CONTEXT: &str = "CodeFindBar";
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("shift-enter", FindPreviousMatch, c),
-        KeyBinding::new("cmd-alt-enter", ReplaceAllMatches, c),
-        KeyBinding::new("cmd-alt-c", ToggleCase, c),
-        KeyBinding::new("cmd-alt-w", ToggleWord, c),
-        KeyBinding::new("cmd-alt-r", ToggleRegex, c),
-        KeyBinding::new("cmd-f", super::editor::Find, c),
-        KeyBinding::new("cmd-alt-f", super::editor::Replace, c),
-        KeyBinding::new("f3", super::editor::FindNext, c),
-        KeyBinding::new("cmd-g", super::editor::FindNext, c),
-        KeyBinding::new("shift-f3", super::editor::FindPrevious, c),
-        KeyBinding::new("cmd-shift-g", super::editor::FindPrevious, c),
-    ]);
-}
 
 #[derive(Default)]
 pub struct FindState {
@@ -225,6 +208,8 @@ impl Render for FindBar {
             .key_context(CONTEXT)
             .occlude()
             .on_action(cx.listener(|_, _: &InputEscape, _, cx| cx.emit(FindEvent::Close)))
+            // The field passes Enter on (it submits forms); it isn't the editor's newline.
+            .on_action(|_: &super::editor::Newline, _, _| {})
             .on_action(cx.listener(|_, _: &FindPreviousMatch, _, cx| cx.emit(FindEvent::Step(false))))
             .on_action(cx.listener(|_, _: &ReplaceAllMatches, _, cx| cx.emit(FindEvent::ReplaceAll)))
             .on_action(cx.listener(|this, _: &ToggleCase, window, cx| this.toggle(|q| &mut q.case_sensitive, window, cx)))

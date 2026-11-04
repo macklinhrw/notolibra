@@ -4,13 +4,13 @@ Status: version 3 (October 30, 2026). A browser draws it through `explainer.js`;
 
 ## Why
 
-Explainers are HTML pages that open in the app's browser. Macklin wants them drawn natively in Learn instead, with app parts inside them (a link that opens the quiz first), without losing what HTML gives: free layout (columns, cards) and figures of any kind. Markdown can't lay out a page, and MDX would need React. The figures matter most: every explainer's figures are small programs that draw shapes and redraw them when a control changes.
+Explainers were HTML pages that opened in the app's browser. Macklin wanted them drawn natively in Learn instead, with app parts inside them (a link that opens the quiz first), without losing what HTML gives: free layout (columns, cards) and figures of any kind. Markdown can't lay out a page, and MDX would need React. The figures matter most: every explainer's figures are small programs that draw shapes and redraw them when a control changes.
 
 So the format is **a strict subset of HTML, plus figure programs, plus a library of components**:
 
 - Agents write what they already know: HTML tags, SVG shapes and attribute names, plain JavaScript.
 - Every file is still a valid web page. `explainer.js` beside it (in the lesson's `Content` folder) draws it in any browser, in the house style.
-- The app will draw the same file natively (see [Drawing it natively](#drawing-it-natively)). Tags with a hyphen are the app's own components, such as `<quiz-link>`.
+- Learn draws the same file natively (see [Drawing it natively](#drawing-it-natively)). Tags with a hyphen are the app's own components, such as `<quiz-link>`.
 - **Components are built once and reused.** The format has the common ones (graphs of values and operations, callouts, code that steps line by line, checklists, a stopwatch), so every explainer looks and behaves the same and no page rebuilds them (version 1's pages each carried their own copy of the house CSS, an arrow drawer and a stepper).
 - **A page can make what it needs.** Figures are plain JavaScript drawing with SVG's shapes (in the app, the same scripts run in QuickJS), so any 2D figure can be drawn: when no component fits, the page writes its own from the shapes and controls. One that other pages would use goes in the lesson's `components.js`, where every explainer of the lesson can call it (see [Your own components](#your-own-components)).
 - The vocabulary is closed, so a file can be checked. In a browser, anything outside it is listed at the top of the page; the `check_explainer` tool reports the same before a file is shown.
@@ -50,6 +50,22 @@ The browser runtime is `native/crates/learn/explainer/explainer.js`. The microgr
 
 The four head lines are fixed; a page that uses its lesson's own components adds a fifth, `<script src="components.js"></script>`. Everything after them is the page's content; no `<html>`, `<head>`, `<body>` or `<main>` (the runtime adds them).
 
+## What each part mimics
+
+Every part copies an API agents already know (AGENTS.md → Tools for agents), so code written for that API works here as written. Where it differs, the section says so.
+
+| Part | Mimics | Write it as |
+|---|---|---|
+| Text and layout | **HTML** (a strict subset) | `p`, `ul`, `table`, `figure`, `details`, `pre > code`… with the format's few classes |
+| Math | **LaTeX** in `$…$` and `$$…$$`, as **KaTeX** renders it | `$\frac{a}{b}$` |
+| Figure shapes | **SVG**: the same element names, coordinates and attribute names | `f.rect(x, y, w, h, { fill, stroke, 'stroke-width' })` for `<rect>` |
+| Inline `<svg>` (chat visuals) | **SVG 1.1** static shapes, translated into a figure | `<svg viewBox="0 0 400 200">…</svg>` |
+| Charts | **Plotly.js** (`f.plot(data, layout)`, as `Plotly.newPlot(el, data, layout)`) and **Chart.js** (`f.chart(config)`, as `new Chart(ctx, config)`) | the library's own traces, layout and config |
+| Diagrams | **Mermaid**, embedded as Mermaid's own HTML pages do | `<pre class="mermaid">graph LR; A-->B</pre>` |
+| Graphs of values and operations (`f.graph`) | node and edge lists as **vis-network** and **d3** write them | edges `{ from, to }`, `{ source, target }` or `[from, to, style]` |
+| Controls | **HTML inputs** (`f.slider` takes a range input's `min`, `max`, `step`, `value`) | `f.slider('rate', { min: 0, max: 1, step: 0.1, value: 0.3 })` |
+| Figure programs | a **render function**: setup once, then draw again after every change (as React re-renders) | `figure(o, f => { const s = f.slider(…); return () => { … }; })` |
+
 ## Text and layout
 
 | Element | Use | Classes and attributes |
@@ -64,7 +80,7 @@ The four head lines are fixed; a page that uses its lesson's own components adds
 | `aside` | a definition, a remark (a trap, an aside) or a checkpoint, with an `h4` heading (a checkpoint has none) | `definition`, `remark` or `checkpoint` (required), `id` |
 | `figure` | a figure: a program, a table or a code listing, then an optional `figcaption` | `small` (text width), `id` |
 | `table` and its parts | a table (`thead`, `tbody`, `tr`, `th`, `td`), scrolling sideways if wide | `numbers` (right-aligned columns after the first); `tr.current` (highlighted); cells: `colspan`, `rowspan`, a colour class |
-| `pre > code` | a code listing, with a Copy button | `language-python` and so on; `pre.output` for a program's output (no Copy); `pre`: `id` |
+| `pre > code` | a code listing, with a Copy button | `language-python` and so on; `pre.output` for a program's output (no Copy); `pre.mermaid` for a diagram (below); `pre`: `id` |
 | `details > summary` | folded content, such as an answer | `open`, `id` |
 | `img` | a picture from the vault | `src`, `alt`, `width` |
 | `hr` | a break | |
@@ -141,6 +157,7 @@ Shapes mirror SVG: the same names, coordinates (y grows downwards, text `y` is i
 
 - **Style keys** (SVG's names; camelCase works too): `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `opacity`, `fill-opacity`, `stroke-opacity`, `rx`, `font-size`, `font-weight`, `font-style`, `font-family` (`mono`, `sans` or `serif`), `text-anchor`, `head` (arrows), `cursor`, and `drag`.
 - **Colours** are the palette's names only: `ink`, `muted`, `faint`, `edge`, `line`, `bg`, `card`, `raised`, the six hues `blue`, `green`, `red`, `cyan`, `pink`, `violet`, and each hue's `-soft` (a 16% tint), or `none`. Never hex values: the theme decides the colours.
+- **Drawing order:** shapes paint in the order they're drawn, as in SVG, and a stroke straddles its edge, so a filled shape drawn later covers the outer half of an earlier one's outline where they touch. Draw a highlight outline (a thicker or coloured border on one cell of a grid, one box of a row) after the shapes around it, in a second pass, or its covered sides look thinner. `html_preview` and the figure reports name any outline covered this way.
 - **Dragging:** `drag: (x, y) => { … }` on a shape makes it a handle. The function gets the pointer in the drawing's coordinates while the shape is dragged, and the figure redraws after each call.
 
 ### Components in the drawing
@@ -173,6 +190,56 @@ f.graph({
 | `f.chips(x, y, items, { current, height, gap, size, empty })` | a row of small labelled boxes: an array, a stack, an order. Items are strings or `{ text, color, stroke, fill, bold }`; `current` outlines one (an index) or several (a list). Gives the row's right end. |
 | `f.axes({ x: [x0, x1], y: [y0, y1], box: [left, top, right, bottom], lines, xTicks, yTicks, xLabel, yLabel })` | maps data to the drawing: `ax.x(v)`, `ax.y(v)`, and back with `ax.fromX(px)`, `ax.fromY(py)`. Draws axis lines (`lines: 'frame'`, the default, `'zero'` through the origin, or `false`) and any ticks and labels |
 | `f.curve(fn, ax, s, samples)` | `y = fn(x)` across the axes, broken where it leaves them; violet, width 2.5, by default |
+
+### Charts
+
+Charts take what you would write for Plotly or Chart.js, inside a figure's program, and draw it in the format's look (axes, round ticks, a grid, a legend for two or more named series). Both give back the axes (`ax.x(v)`, `ax.y(v)`, as `f.axes` does), so a figure can draw on top of its chart: a marker, a callout, a dragged point.
+
+```js
+figure({ width: 640, height: 280 }, f => {
+  // Plotly: f.plot(data, layout), as Plotly.newPlot(el, data, layout).
+  f.plot([
+    { x: [1, 2, 3, 4], y: [2.3, 1.1, 0.7, 0.5], type: 'scatter', mode: 'lines+markers', name: 'train' },
+    { x: [1, 2, 3, 4], y: [2.4, 1.4, 1.0, 0.9], name: 'validation', line: { dash: 'dash' } },
+  ], { xaxis: { title: { text: 'epoch' } }, yaxis: { title: 'loss' } });
+});
+figure({ width: 640, height: 280 }, f => {
+  // Chart.js: f.chart(config), as new Chart(ctx, config).
+  f.chart({ type: 'bar', data: { labels: ['Mon', 'Tue', 'Wed'], datasets: [{ label: 'Runs', data: [3, 5, 2] }] },
+            options: { scales: { y: { beginAtZero: true, title: { display: true, text: 'km' } } } } });
+});
+```
+
+- **Plotly (`f.plot`):** traces of `type` `scatter` (`mode` `lines`, `markers` or `lines+markers`; `fill: 'tozeroy'` for an area), `bar` and `pie` (`labels`, `values`, `hole`); `x` as numbers, or strings for categories; `name`, `showlegend`, `line.color`, `line.dash` (`dash`, `dot`, `dashdot`, …), `line.width`, `marker.color`, `marker.size`. Layout: `title`, `xaxis`/`yaxis` with `title`, `range` and `tickvals`, `yaxis.showgrid`, `barmode: 'stack'` (else bars are grouped) and `showlegend`.
+- **Chart.js (`f.chart`):** `type` `line`, `bar`, `scatter` (points as `{ x, y }`), `pie` and `doughnut`; `data.labels`; datasets with `label`, `data`, `type` (a line over bars), `borderColor`, `backgroundColor`, `borderDash`, `borderWidth`, `pointRadius` and `fill`. Options: `scales.x`/`scales.y` with `title`, `min`, `max`, `beginAtZero`, `stacked` and `grid.display`; `plugins.title` and `plugins.legend.display`; `cutout` for a doughnut.
+- **Colours** may be written as the libraries take them (palette names, `#hex`, `rgb()`, `hsl()` or CSS names): each is drawn as the palette's nearest hue, since the theme decides the colours. Series without one take blue, violet, green, red, cyan and pink in turn.
+- **Not drawn:** other trace and chart types (heat maps, 3D, radar, …) and horizontal bars stop the figure with an error naming what is; draw them from shapes instead (a heat map is rectangles). Hover tooltips aren't drawn: label what matters, or add a slider or stepper and a readout.
+
+### Diagrams
+
+`<pre class="mermaid">` holds a **Mermaid** definition (flowcharts, sequence, state, class and ER diagrams, Gantt charts, …), exactly as Mermaid's own pages embed one. It's drawn in the page's colours; on its own or as a figure's content, with a caption.
+
+```html
+<figure id="fig-flow">
+<pre class="mermaid">
+flowchart LR
+  x[input] --> h[hidden layer] --> y[output]
+</pre>
+<figcaption>Data flows left to right.</figcaption>
+</figure>
+```
+
+- Write the definition as for Mermaid; themes and `%%{init}%%` colours are the page's, not the definition's.
+- In the app it's drawn by Merman (a Rust port of Mermaid 12.1), in a browser by Mermaid from its CDN. A definition it can't draw shows its source and why.
+- For a diagram that moves or that the learner works with, draw a figure (`f.graph`) instead.
+
+### Inline SVG (chat visuals)
+
+In a chat visual (`html_render`), an `<svg>` is accepted as **SVG 1.1** writes it, and becomes a figure program drawing the same shapes; inside a `<figure>` it keeps its caption. Explainer files write the figure program themselves.
+
+- **Drawn:** `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text` (with its `tspan`s joined), `g` with `translate`, `scale`, `rotate` and `opacity`; presentation attributes and `style="…"`, inherited from `g` as in SVG; `viewBox` (scaled to `width`); `marker-end` on a `line` or `polyline` as an arrowhead.
+- **Colours** are written for a white page and land in the theme: black and dark text is ink, greys are the palette's greys, white and pale fills are raised boxes or a hue's soft tint, strong colours the nearest hue.
+- **Not drawn** (and named by `html_preview`): `defs`, gradients, filters, `image`, `use`, `foreignObject`, `<style>` inside the svg, and arrowheads on a `path`.
 
 ### Controls
 
@@ -244,21 +311,23 @@ The browser runtime checks the file as written: tags, classes and attributes out
 
 The `check_explainer` tool runs the file checks (not the figure ones) for the explainer agent, which fixes anything it reports before the page is shown. It also checks the lesson's `components.js` by the scripts' rules, and lists wiki links that match no note.
 
+The figure checks need the page to run: `view_explainer` shows the page as Learn draws it for the learner (a picture of the part in view, the outline, every figure program with its controls or the error it stopped with, and what is outside the format), and `explainer_figure` works one figure through Learn's engine (steps, clicks, choices, sliders, drags, waiting). See [Learn: drawing explainers natively → Agents' view](learn-explainer-native.md#agents-view).
+
 ## Keeping the runtime current
 
 The app writes `explainer.js` into each lesson's `Content` folder: when it makes a lesson, when Learn opens a lesson, and when an explainer opens. It writes only when the copy there differs from the app's, so a page always runs the runtime the app was built with.
 
 ## Drawing it natively
 
-The plan (phases 1–3 built; see [Learn: drawing explainers natively](learn-explainer-native.md) for what is and isn't):
+How it's built (phases 1–3; see [Learn: drawing explainers natively](learn-explainer-native.md) for what is and isn't):
 
 - **Parsing:** html5ever (already in the app) into the element tree, checked against the tables above.
 - **Layout and text:** each element maps to gpui's own flex and grid layout, in the house style's sizes and the app's theme. Paragraphs are rich text with inline math, drawn by the `math` crate (a port of KaTeX); code by the app's syntax highlighting. Selecting, copying and finding text across the page is the largest new piece.
 - **Figures:** each program runs in QuickJS (already in the app, for PDF scripts), with `f` provided by the app. A draw produces a list of shapes, which the app paints with gpui paths and its text (or through resvg, which already draws Mermaid diagrams), and hit-tests for dragging. Controls, code panels and the text components are the `ui` crate's components. The components in the drawing (`graph`, `callout`, `chips`, `axes`) are written once, in JavaScript on the shapes, so the browser and the app share them.
-- **App components:** `<quiz-link>` becomes a gpui component that starts the quiz (in the app's browser it already opens Learn on the skill's quiz, as a wiki link already opens its note), `<term-link>` shows the term's definition from `Terminology.md`, and checklists and stopwatches keep their state with the app's (its support folder, by the explainer's vault path; never in the vault).
+- **App components:** `<quiz-link>` is a gpui component that starts the quiz (in the app's browser it already opens Learn on the skill's quiz, as a wiki link already opens its note), `<term-link>` shows the term's definition from `Terminology.md`, and checklists and stopwatches keep their state with the app's (its support folder, by the explainer's vault path; never in the vault).
 
 ## Not in the format
 
 - **Quizzes inside an explainer.** A quiz is a test atom, taken once in Learn with the learner's thoughts recorded ([Learn applet](learn.md)); `<quiz-link>` opens it. Self-checks in an explainer are questions with their answers folded in `details`.
-- **A term's definition in a browser.** A page opened from disk can't read `Terminology.md`, so in a browser `<term-link>` links to the note; the app will show the definition.
-- **Math in a browser without the network.** The runtime loads KaTeX from its CDN, as the house template did. The native view won't need it.
+- **A term's definition in a browser.** A page opened from disk can't read `Terminology.md`, so in a browser `<term-link>` links to the note; Learn shows the definition.
+- **Math in a browser without the network.** The runtime loads KaTeX from its CDN, as the house template did. Learn's view doesn't need it.

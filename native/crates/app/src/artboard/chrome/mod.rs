@@ -25,11 +25,6 @@ use std::time::Duration;
 
 actions!(artboard, [PasteImages]);
 
-/// ⌘V on the board pastes images, items or text (the page's `paste` event).
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-v", PasteImages, Some("Artboard"))]);
-}
-
 /// Actions that only run from their keys (`section`'s exclusions).
 const KEY_ONLY: [&str; 5] = ["exit-draw", "finish-crop", "slideshow-pause", "slideshow-stop", "eraser"];
 

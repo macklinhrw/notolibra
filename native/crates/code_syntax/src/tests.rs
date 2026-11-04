@@ -155,3 +155,22 @@ fn large_files_parse_once_then_reparse_quickly() {
     assert!(again < first / 4, "reparse {again:?} against {first:?}");
     assert!(!tokens.is_empty());
 }
+
+#[test]
+fn fences_name_the_code_applet_languages() {
+    assert_eq!(language_for_fence("py"), Some("python"));
+    assert_eq!(language_for_fence("Python {.numberLines}"), Some("python"));
+    assert_eq!(language_for_fence("c++"), Some("cpp"));
+    assert_eq!(language_for_fence("shell"), Some("bash"));
+    assert_eq!(language_for_fence("sql"), None);
+    assert_eq!(language_for_fence(""), None);
+}
+
+#[test]
+fn snippets_colour_as_the_code_applet_does() {
+    let tokens = highlight_snippet("python", "def f(x):\n    return 1  # one\n");
+    let keyword = tokens.iter().find(|t| t.start == 0).map(|t| t.style.color);
+    assert_eq!(keyword, Some(Color::Keyword));
+    assert!(tokens.iter().any(|t| t.style.color == Color::Comment));
+    assert!(highlight_snippet("plaintext", "x").is_empty());
+}

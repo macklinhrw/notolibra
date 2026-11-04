@@ -124,8 +124,11 @@ pub use fast::layers::scene::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use fast::stats::LayoutStats;
+// Notolibra patch: the render log for verification runs (ui_hover_check).
+pub use fast::stats::{set_hover_log, set_render_log, take_ambient_traces, take_global_log, take_hover_log, take_notify_log, take_rebuild_reasons, take_render_log};
 // Notolibra patch: the corner guard (vendor/README.md).
 pub use fast::corner_guard::{corner_faults, set_corner_guard};
+pub use fast::floating_guard::{floating_faults, set_floating_guard};
 pub use geometry::*;
 pub use gestures::*;
 pub use global::*;
@@ -389,12 +392,15 @@ where
     where
         G: Global,
     {
+        let at = std::panic::Location::caller();
         let mut global = self.borrow_mut().lease_global::<G>();
         let result = f(&mut global, self);
+        crate::fast::stats::log_global(std::any::TypeId::of::<G>(), std::any::type_name::<G>(), at);
         self.borrow_mut().end_global_lease(global);
         result
     }
 
+    #[track_caller]
     fn update_default_global<G, R>(&mut self, f: impl FnOnce(&mut G, &mut Self) -> R) -> R
     where
         G: Global + Default,

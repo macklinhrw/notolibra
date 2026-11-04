@@ -571,6 +571,7 @@ impl Render for BlockPicker {
             .text_color(pal.foreground)
             .font_ui()
             .text_style(::ui::Type::Large)
+            .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
                 cx.stop_propagation();

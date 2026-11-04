@@ -880,3 +880,161 @@ pub async fn reading(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, fol
     with(d, view, cx, |p, _, cx| p.close_explainer(cx));
     d.frames(100, cx).await;
 }
+
+/// Agents' view (`agent.rs`): `view_explainer` and `explainer_figure` called
+/// as a chat would, on each of the example lesson's explainers. Each
+/// picture is the pane's size and not blank, the page's figures all run,
+/// scrolling reaches the end, a stepper and a drag change their figure, the
+/// view's window is never visible, and the learner's kept state is unchanged.
+pub async fn agent_view(d: &mut Driver, vault: &Path, lesson: &str, files: &[String], broken: Option<&str>, cx: &mut AsyncApp) {
+    async fn call(vault: &Path, name: &str, args: Value, cx: &mut AsyncApp) -> crate::app_tools::ToolResult {
+        let call = crate::app_tools::Call { name: name.into(), args: crate::app_tools::Args::from_value(&args), vault: vault.to_owned(), chat: None };
+        let task = cx.update(|cx| crate::app_tools::host::run(call, cx));
+        task.await
+    }
+    fn image(result: &crate::app_tools::ToolResult) -> Option<image::RgbaImage> {
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.decode(&result.images.first()?.data).ok()?;
+        image::load_from_memory(&data).ok().map(|i| i.to_rgba8())
+    }
+    /// Distinct colours among a sample of pixels: a blank picture has one or two.
+    fn colours(image: &image::RgbaImage) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        for (i, p) in image.pixels().enumerate() {
+            if i % 97 == 0 {
+                seen.insert(p.0);
+            }
+        }
+        seen.len()
+    }
+    let first = files.first().map(|f| format!("Learning/{lesson}/Content/{f}"));
+    let kept_before = first.as_deref().map(|p| super::store::load(vault, p));
+    let mut stepped = false;
+    let mut dragged = false;
+    for (i, file) in files.iter().enumerate() {
+        let started = std::time::Instant::now();
+        let top = call(vault, "view_explainer", json!({ "file": file, "lesson": lesson }), cx).await;
+        let ms = started.elapsed().as_millis();
+        let picture = image(&top);
+        if let Some(p) = &picture {
+            let _ = p.save(d.dir.join(format!("agent-view-{}-top.png", i + 1)));
+        }
+        log::info!("learn: agent view of {file} in {ms} ms:\n{}", top.text);
+        d.ok(
+            &format!("{file}: view_explainer pictures Learn's view, the pane's size and not blank"),
+            top.success && picture.as_ref().is_some_and(|p| (p.width() as f32 - super::agent::WIDTH).abs() < 2. && p.height() > 900 && colours(p) > 20),
+            format!("{} {:?} colours {:?}", top.text, picture.as_ref().map(|p| (p.width(), p.height())), picture.as_ref().map(colours)),
+        );
+        let stopped: Vec<&str> = top.text.lines().filter(|l| l.contains("stopped with an error") || l.contains("program failed")).collect();
+        let expected = match broken {
+            Some(id) => stopped.len() == 1 && stopped[0].contains(id) && stopped[0].contains("broken on purpose"),
+            None => stopped.is_empty(),
+        };
+        d.ok(&format!("{file}: view_explainer lists the outline, and only the figures that stopped"), top.text.contains("Outline") && top.text.contains("(in view)") && expected, &top.text);
+        let end = call(vault, "view_explainer", json!({ "file": file, "lesson": lesson, "at": "bottom" }), cx).await;
+        if let Some(p) = image(&end) {
+            let _ = p.save(d.dir.join(format!("agent-view-{}-end.png", i + 1)));
+        }
+        d.ok(&format!("{file}: view_explainer at the bottom is at the page's end"), end.success && (end.text.contains("(the end)") || end.text.contains("(the whole page)")), &end.text);
+        // A stepper stepped, and a handle dragged, on the first figures that have them.
+        let figure_of = |text: &str, what: &str| -> Option<String> {
+            text.lines().filter(|l| l.starts_with("- Figure") || l.starts_with("- #")).find(|l| l.contains(what)).and_then(|l| {
+                let name = l.trim_start_matches("- ").split(':').next()?.split(" (").next()?.to_owned();
+                Some(name)
+            })
+        };
+        if !stepped && let Some(figure) = figure_of(&top.text, "stepper `") {
+            let look = call(vault, "explainer_figure", json!({ "file": file, "lesson": lesson, "figure": figure, "fresh": true }), cx).await;
+            let next = call(vault, "explainer_figure", json!({ "file": file, "lesson": lesson, "figure": figure, "action": "next" }), cx).await;
+            if let Some(p) = image(&next) {
+                let _ = p.save(d.dir.join(format!("agent-figure-{}-next.png", i + 1)));
+            }
+            log::info!("learn: agent figure {figure} of {file}:\n{}\n---\n{}", look.text, next.text);
+            let step = |t: &str| t.lines().find(|l| l.contains("stepper `")).map(str::to_owned);
+            d.ok(&format!("{file}: explainer_figure steps {figure} forward, with a picture of it"), look.success && next.success && step(&look.text) != step(&next.text) && step(&next.text).is_some_and(|s| s.contains(" 2 of ")) && image(&next).is_some_and(|p| colours(&p) > 10), format!("{:?} → {:?}", step(&look.text), step(&next.text)));
+            stepped = true;
+        }
+        if !dragged && let Some(figure) = figure_of(&top.text, "drag handle") {
+            let look = call(vault, "explainer_figure", json!({ "file": file, "lesson": lesson, "figure": figure, "fresh": true }), cx).await;
+            let at = look.text.lines().find(|l| l.contains("drag handles")).and_then(|l| {
+                let s = l.split(" at (").nth(1)?;
+                let (x, rest) = s.split_once(", ")?;
+                let y = rest.split(')').next()?;
+                Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
+            });
+            let (x, y) = at.unwrap_or((100., 100.));
+            let moved = call(vault, "explainer_figure", json!({ "file": file, "lesson": lesson, "figure": figure, "action": "drag", "handle": 0, "to": [x - 40., y] }), cx).await;
+            if let Some(p) = image(&moved) {
+                let _ = p.save(d.dir.join(format!("agent-figure-{}-drag.png", i + 1)));
+            }
+            log::info!("learn: agent drag {figure} of {file}:\n{}\n---\n{}", look.text, moved.text);
+            let readout = |t: &str| t.lines().find(|l| l.starts_with("- readout") || l.contains("drag handles")).map(str::to_owned);
+            d.ok(&format!("{file}: explainer_figure drags {figure}'s handle, and the figure changes"), look.success && moved.success && (readout(&look.text) != readout(&moved.text) || look.images.first().map(|i| &i.data) != moved.images.first().map(|i| &i.data)), format!("{:?} → {:?}", readout(&look.text), readout(&moved.text)));
+            dragged = true;
+        }
+    }
+    d.ok("explainer_figure stepped a stepper and dragged a handle in the example's figures", stepped && dragged, format!("stepped {stepped}, dragged {dragged}"));
+    // Never on screen.
+    let window = cx.update(|cx| super::agent::window_for_test("", cx));
+    let visible = window.and_then(|w| crate::capture::mac::ns_window_of(w, cx)).map(|ns| {
+        // SAFETY: a live NSWindow, on the main thread.
+        let visible: bool = unsafe { objc2::msg_send![&*ns, isVisible] };
+        visible
+    });
+    d.ok("the agents' view window is never visible", visible == Some(false), format!("{visible:?}"));
+    // The learner's state untouched.
+    let kept_after = first.as_deref().map(|p| super::store::load(vault, p));
+    d.ok("the agents' view keeps nothing of the learner's (place, ticks, watches)", kept_before == kept_after, format!("{kept_before:?} → {kept_after:?}"));
+}
+
+/// A page for the agents' view in the base run: a stepper, a handle to
+/// drag, a figure that stops on purpose, and enough text to scroll.
+fn agent_page() -> String {
+    let filler: String = (0..6).map(|i| format!("<p>Paragraph {i} of the long section, so the page is taller than the view. The chain rule multiplies a local derivative by the upstream gradient, one node at a time, from the output back to every input.</p>\n")).collect();
+    format!(r##"<!doctype html>
+<meta charset="utf-8">
+<title>Agent view</title>
+<script src="explainer.js"></script>
+<header><p class="kicker">Check</p><h1>Agent view</h1><p class="byline">Steps, a drag and a stop.</p></header>
+<section id="stepping"><h2>Stepping</h2>
+<p>A figure stepped with Back and Next.</p>
+<figure id="fig-step"><script>
+figure({{ width: 300, height: 60 }}, f => {{
+  const s = f.stepper(4);
+  return () => {{
+    f.rect(10, 10, 60 * (s.value + 1), 30, {{ fill: 'blue-soft' }});
+    f.readout(`step ${{s.value + 1}}`);
+  }};
+}});
+</script><figcaption>A stepper.</figcaption></figure>
+</section>
+<section id="dragging"><h2>Dragging</h2>
+<p>A point dragged along a line.</p>
+<figure id="fig-drag"><script>
+figure({{ width: 300, height: 80 }}, f => {{
+  let x = 150;
+  return () => {{
+    f.line(10, 40, 290, 40, {{ stroke: 'muted' }});
+    f.circle(x, 40, 8, {{ fill: 'pink', drag: px => {{ x = Math.max(10, Math.min(290, px)); }} }});
+    f.readout(`x ${{Math.round(x)}}`);
+  }};
+}});
+</script><figcaption>A handle.</figcaption></figure>
+</section>
+<section id="broken"><h2>Broken</h2>
+<figure id="fig-broken"><script>
+figure({{ width: 200, height: 40 }}, f => () => {{ throw new Error('broken on purpose'); }});
+</script><figcaption>A figure that stops.</figcaption></figure>
+</section>
+<section id="long"><h2>A long section</h2>
+{filler}</section>
+"##)
+}
+
+/// The agents' view in the base run, on [`agent_page`].
+pub async fn agent_view_page(d: &mut Driver, vault: &Path, lesson: &str, cx: &mut AsyncApp) {
+    let content = vault.join("Learning").join(lesson).join("Content");
+    let _ = std::fs::create_dir_all(&content);
+    let _ = std::fs::write(content.join("Agent view.html"), agent_page());
+    agent_view(d, vault, lesson, &["Agent view.html".to_owned()], Some("fig-broken"), cx).await;
+}

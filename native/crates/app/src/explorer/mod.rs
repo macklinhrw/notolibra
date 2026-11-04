@@ -40,7 +40,7 @@ pub use view::trash_dialog;
 #[cfg(target_os = "macos")]
 pub mod test;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -73,39 +73,16 @@ actions!(
         RedoFiles,
         NewNote,
         ClearSelection,
+        // Vim mode's (docs/keymaps.md → Lists and trees).
+        FocusFilter,
+        NewFolder,
+        OpenOrExpand,
+        OpenSplitRight,
+        OpenSplitDown,
     ]
 );
 
 const CONTEXT: &str = "Explorer";
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("up", SelectPrevious, c),
-        KeyBinding::new("down", SelectNext, c),
-        KeyBinding::new("shift-up", ExtendPrevious, c),
-        KeyBinding::new("shift-down", ExtendNext, c),
-        KeyBinding::new("home", SelectFirst, c),
-        KeyBinding::new("end", SelectLast, c),
-        KeyBinding::new("left", CollapseOrParent, c),
-        KeyBinding::new("right", ExpandOrChild, c),
-        KeyBinding::new("enter", OpenSelected, c),
-        KeyBinding::new("space", OpenSelected, c),
-        KeyBinding::new("cmd-a", SelectAllVisible, c),
-        KeyBinding::new("f2", RenameSelected, c),
-        KeyBinding::new("delete", TrashSelected, c),
-        KeyBinding::new("backspace", TrashSelected, c),
-        KeyBinding::new("cmd-backspace", TrashSelected, c),
-        KeyBinding::new("cmd-x", CutFiles, c),
-        KeyBinding::new("cmd-c", CopyFiles, c),
-        KeyBinding::new("cmd-v", PasteFiles, c),
-        KeyBinding::new("cmd-z", UndoFiles, c),
-        KeyBinding::new("cmd-shift-z", RedoFiles, c),
-        KeyBinding::new("ctrl-y", RedoFiles, c),
-        KeyBinding::new("cmd-n", NewNote, c),
-        KeyBinding::new("escape", ClearSelection, c),
-    ]);
-}
 
 /// What the explorer asks its host to do.
 pub enum ExplorerEvent {
@@ -114,6 +91,9 @@ pub enum ExplorerEvent {
     /// rather than reusing the preview tab; `background` (Open selected
     /// files) leaves the current tab in front.
     Open { path: PathBuf, keep: bool, background: bool },
+    /// Open this file in a new split beside the document (netrw's `v`)
+    /// or below it (`down`, netrw's `o`).
+    OpenSplit { path: PathBuf, down: bool },
     /// Files moved or were removed, by an explorer operation or outside the
     /// app; open documents follow.
     FilesChanged(FilesChange),
@@ -611,8 +591,10 @@ impl Explorer {
         }
         let current = self.cursor.as_ref().and_then(|c| visible.iter().position(|p| p == c));
         let index = match current {
-            None => if delta > 0 { 0 } else { visible.len() - 1 },
-            Some(i) => (i as isize + delta).clamp(0, visible.len() as isize - 1) as usize,
+            // With no cursor yet, Home (`gg`) and Down start at the top, End
+            // and Up at the bottom (Home used to take the last row).
+            None => if delta > 0 || delta <= isize::MIN / 4 { 0 } else { visible.len() - 1 },
+            Some(i) => (i as isize).saturating_add(delta).clamp(0, visible.len() as isize - 1) as usize,
         };
         let path = visible[index].clone();
         if extend {
@@ -657,6 +639,14 @@ impl Explorer {
         cx.emit(ExplorerEvent::Open { path: self.root.join(path), keep, background: false });
     }
 
+    /// Open `path` in a new split to the right, or below (`down`).
+    pub(super) fn open_split(&mut self, path: &str, down: bool, cx: &mut Context<Self>) {
+        if self.tree.is_folder(path) {
+            return;
+        }
+        cx.emit(ExplorerEvent::OpenSplit { path: self.root.join(path), down });
+    }
+
     /// Open selected files: each selected file in a kept tab in the
     /// background (`choose(file, { keep: true, background: true })`).
     fn open_selected(&mut self, cx: &mut Context<Self>) {
@@ -682,6 +672,16 @@ impl Explorer {
         }
         self.revealed = Some(path);
         cx.notify();
+    }
+
+    /// The keyboard cursor's path, for verification runs.
+    pub fn cursor_for_test(&self) -> Option<String> {
+        self.cursor.clone()
+    }
+
+    /// The rows in view order, for verification runs.
+    pub fn visible_for_test(&self) -> Vec<String> {
+        self.visible_paths()
     }
 
     /// The selected paths, for verification runs.

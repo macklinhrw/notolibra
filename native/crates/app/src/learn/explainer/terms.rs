@@ -251,6 +251,6 @@ impl crate::learn::pane::LearnPane {
         });
         let c = draw.c;
         let card = ui::floating_surface(&c).w(px(380.)).px(px(14.)).py(px(10.)).child(content);
-        Some(deferred(anchored().position(point(bounds.left(), bounds.bottom() + px(6.))).snap_to_window_with_margin(px(8.)).child(card)).with_priority(1).into_any_element())
+        Some(deferred(anchored().position(point(bounds.left(), bounds.bottom() + px(6.))).snap_to_window_with_margin(px(8.)).child(ui::floating(ui::themed(c.floating_scope(), card), ui::radius::LG))).with_priority(1).into_any_element())
     }
 }

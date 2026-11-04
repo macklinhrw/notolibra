@@ -84,8 +84,15 @@ fn avatar(provider: ProviderId, status: SubagentStatus, pal: &::ui::Colors) -> D
 }
 
 /// What an agent's row says under its title: its progress while it works, its result after.
-fn detail(agent: &Subagent) -> Option<String> {
-    let text = if agent.status.active() { agent.progress.clone().or(agent.result.clone()) } else { agent.result.clone().or(agent.progress.clone()) };
+/// With `hide_result` (Learn's chats, where results can give answers away) only its progress while it works.
+fn detail(agent: &Subagent, hide_result: bool) -> Option<String> {
+    let text = if hide_result {
+        agent.progress.clone().filter(|_| agent.status.active())
+    } else if agent.status.active() {
+        agent.progress.clone().or(agent.result.clone())
+    } else {
+        agent.result.clone().or(agent.progress.clone())
+    };
     text.map(|t| chat_model::lifecycle::preview_text(&t)).filter(|t| !t.is_empty())
 }
 
@@ -209,7 +216,7 @@ impl ChatPane {
 
     /// One agent in the timeline (T3's `SubagentTimelineLink`).
     fn subagent_row(&self, agent: &Subagent, provider: ProviderId, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
-        let detail = detail(agent);
+        let detail = detail(agent, self.hide_reports);
         let failed = agent.status == SubagentStatus::Failed;
         let label = agent.status.label();
         let muted = if failed { pal.danger } else { pal.muted_foreground };
@@ -243,7 +250,7 @@ impl ChatPane {
                     .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Caption).text_color(muted).child(detail.clone().unwrap_or_else(|| label.to_owned()))),
             )
             .child(div().flex_none().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(time));
-        let tip = agent_tip(agent);
+        let tip = agent_tip(agent, self.hide_reports);
         let row = row.tooltip(move |window, cx| tip.clone().build(window, cx));
         match agent.child.clone() {
             Some(child) => row
@@ -441,7 +448,7 @@ impl ChatPane {
         let active = agent.status.active();
         let failed = agent.status == SubagentStatus::Failed;
         let trailing = if active || agent.status == SubagentStatus::Completed { compact_elapsed(agent.elapsed(now)) } else { agent.status.label().to_owned() };
-        let tip = agent_tip(agent);
+        let tip = agent_tip(agent, self.hide_reports);
         let child = agent.child.clone();
         let task = agent.id.clone();
         div()
@@ -531,8 +538,9 @@ impl ChatPane {
 }
 
 /// The hover card for an agent (T3's `SubagentTooltipContent`): what it
-/// is, its model, its status and time, and what it reported.
-fn agent_tip(agent: &Subagent) -> ::ui::Tip {
+/// is, its model, its status and time, and what it reported (not with
+/// `hide_result`: Learn's chats).
+fn agent_tip(agent: &Subagent, hide_result: bool) -> ::ui::Tip {
     let mut facts = vec![agent.status.label().to_owned(), elapsed(agent.elapsed(now_ms()))];
     if let Some(kind) = &agent.agent_type {
         facts.insert(0, kind.clone());
@@ -544,7 +552,7 @@ fn agent_tip(agent: &Subagent) -> ::ui::Tip {
         facts.push(format!("{tools} tool {}", if tools == 1 { "use" } else { "uses" }));
     }
     let mut detail = facts.join(" · ");
-    if let Some(text) = agent.result.clone().or(agent.progress.clone()) {
+    if let Some(text) = if hide_result { None } else { agent.result.clone().or(agent.progress.clone()) } {
         detail = format!("{detail}\n{}", text.chars().take(280).collect::<String>());
     }
     ::ui::Tip::new(agent.title.clone()).detail(detail)

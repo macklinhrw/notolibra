@@ -36,6 +36,13 @@ pub struct LauncherPopup {
 
 /// Opens the popup for a new tab in `group`.
 pub fn open(workspace: WeakEntity<PaneWorkspace>, group: Option<String>, window: &mut Window, cx: &mut App) {
+    // Never two: one already open takes focus again (Macklin, November 3,
+    // 2026, found two stacked in Vim mode).
+    if let Some(launcher) = current(cx) {
+        launcher.update(cx, |launcher, cx| launcher.focus_search(window, cx));
+        return;
+    }
+    OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let viewport = window.viewport_size();
     let width = (f32::from(viewport.width) - 80.).clamp(320., MAX_WIDTH);
     let height = (f32::from(viewport.height) - 110.).clamp(280., MAX_HEIGHT);
@@ -46,6 +53,13 @@ pub fn open(workspace: WeakEntity<PaneWorkspace>, group: Option<String>, window:
     ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("launcher-popup").unframed(px(crate::launcher::POPUP_CORNER)).width(px(width)).top(px(top)).child(view.clone()));
     let launcher = popup.read(cx).launcher.clone();
     launcher.update(cx, |launcher, cx| launcher.focus_search(window, cx));
+}
+
+/// How many popups have opened, for checks.
+static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn opened_for_test() -> usize {
+    OPENED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The open popup's launcher, for checks.

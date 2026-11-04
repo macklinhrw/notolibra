@@ -178,6 +178,12 @@ mod any_view {
             .view_type_names
             .insert(view.entity_id(), std::any::type_name::<V>());
         crate::fast::dependencies::render_next(&mut cx.entities, view.entity_id());
+        if crate::fast::stats::RENDER_LOG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            let started = std::time::Instant::now();
+            let element = view.update(cx, |view, cx| view.render(window, cx).into_any_element());
+            crate::fast::stats::log_render(std::any::type_name::<V>(), view.entity_id(), started.elapsed());
+            return element;
+        }
         view.update(cx, |view, cx| view.render(window, cx).into_any_element())
     }
 }

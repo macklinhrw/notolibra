@@ -58,6 +58,10 @@ struct Queue {
     paused: bool,
     /// Plays on in silence (the app's Audio panel); a new `play` unmutes.
     muted: bool,
+    /// The app's volume for it (master × pane, `set_output`), `None` for
+    /// full, and its mute: kept across `play`s.
+    gain: Option<f32>,
+    silenced: bool,
     /// The sentence sounding now.
     playing: Option<u64>,
     /// Every sentence is synthesized: an empty queue then means done.
@@ -67,6 +71,10 @@ struct Queue {
 }
 
 impl Queue {
+    fn level(&self) -> f32 {
+        if self.muted || self.silenced { 0. } else { self.gain.unwrap_or(1.) }
+    }
+
     fn seconds(&self) -> f64 {
         let samples: usize = self.pieces.iter().map(|(_, p)| p.len()).sum();
         (samples as f64 - self.cursor).max(0.) / SAMPLE_RATE as f64
@@ -164,6 +172,19 @@ impl Speaker {
         self.queue.lock().unwrap().muted
     }
 
+    /// The app's volume (0–1) and mute for the voice, composed with its
+    /// own mute: what the samples are scaled by.
+    pub fn set_output(&self, gain: f32, muted: bool) {
+        let mut queue = self.queue.lock().unwrap();
+        queue.gain = (gain < 1.).then_some(gain.clamp(0., 1.));
+        queue.silenced = muted;
+    }
+
+    /// What the voice plays at: 0 when muted, else the app's gain.
+    pub fn level(&self) -> f32 {
+        self.queue.lock().unwrap().level()
+    }
+
     /// Durations scaled by 1 / `speed` from the next sentence on.
     pub fn set_speed(&self, speed: f32) {
         let _ = self.controls.send(Control::Speed(speed.clamp(0.5, 3.)));
@@ -239,7 +260,7 @@ fn sampler(queue: Arc<Mutex<Queue>>, rate: f64) -> impl Fn() -> f32 + Send + 'st
             let a = piece[i];
             let b = piece.get(i + 1).copied().or_else(|| q.pieces.get(1).and_then(|(_, p)| p.first().copied())).unwrap_or(a);
             q.cursor += step;
-            return if q.muted { 0. } else { a + (b - a) * frac };
+            return (a + (b - a) * frac) * q.level();
         }
     }
 }

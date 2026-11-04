@@ -299,6 +299,11 @@ pub struct Player {
     player: Retained<AnyObject>,
     output: Option<Retained<AnyObject>>,
     last: RefCell<Option<VideoFrame>>,
+    /// Its own mute (the embed's button, the episode's).
+    muted: std::cell::Cell<bool>,
+    /// What the audio model asks (`crate::audio`): played at its gain,
+    /// silent when it or the own mute mutes.
+    audio: std::cell::Cell<crate::audio::Output>,
 }
 
 impl Player {
@@ -329,7 +334,7 @@ impl Player {
                 None
             };
             let player: Retained<AnyObject> = msg_send![class!(AVPlayer), playerWithPlayerItem: &*item];
-            Some(Player { player, output, last: RefCell::new(None) })
+            Some(Player { player, output, last: RefCell::new(None), muted: std::cell::Cell::new(false), audio: std::cell::Cell::new(crate::audio::Output::FULL) })
         }
     }
 
@@ -363,14 +368,35 @@ impl Player {
         }
     }
 
+    /// Its own mute.
     pub fn set_muted(&self, muted: bool) {
-        // SAFETY: a live AVPlayer.
-        unsafe { msg_send![&*self.player, setMuted: muted] }
+        self.muted.set(muted);
+        self.apply();
     }
 
     pub fn muted(&self) -> bool {
-        // SAFETY: a live AVPlayer.
-        unsafe { msg_send![&*self.player, isMuted] }
+        self.muted.get()
+    }
+
+    /// What the audio model asks of the player (`crate::audio`).
+    pub fn set_output(&self, output: crate::audio::Output) {
+        self.audio.set(output);
+        self.apply();
+    }
+
+    /// What AVPlayer plays at: the model's gain, muted by it or the own mute.
+    pub fn played_at(&self) -> (f32, bool) {
+        let audio = self.audio.get();
+        (audio.level().clamp(0., 1.), self.muted.get() || audio.muted)
+    }
+
+    fn apply(&self) {
+        let (volume, muted) = self.played_at();
+        // SAFETY: properties of a live AVPlayer.
+        unsafe {
+            let _: () = msg_send![&*self.player, setVolume: volume];
+            let _: () = msg_send![&*self.player, setMuted: muted];
+        }
     }
 
     /// The frame for now, or the last one shown when no newer one decoded.

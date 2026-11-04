@@ -39,7 +39,9 @@ impl PaneWorkspace {
             return (PaneContent::Missing, Vec::new());
         }
         let vault = self.vault.clone();
-        let code = cx.new(|cx| CodePane::new(vault, path, window, cx));
+        // A tab opened by Learn's Open in Code has language features off.
+        let language = descriptor.state.get("language").and_then(Value::as_bool).unwrap_or(true);
+        let code = cx.new(|cx| CodePane::new(vault, path, language, window, cx));
         if let Some((line, character)) = location_of(&descriptor.state) {
             code.update(cx, |code, cx| code.reveal(line, character, window, cx));
             if let Some(pane) = self.layout.panels.get_mut(id) {
@@ -50,7 +52,14 @@ impl PaneWorkspace {
         let mut subscriptions = vec![cx.subscribe_in(&code, window, move |this, _, event: &CodePaneEvent, window, cx| match event {
             CodePaneEvent::OpenFile { path, location } => {
                 let absolute = this.vault.join(path);
-                if let Some(opened) = this.open_note(&absolute, Some(&pane_id), LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+                let options = LinkOptions { keep: true, ..Default::default() };
+                // A file Code opens of a type it doesn't list (a new
+                // `Cargo.toml`) stays in Code as plain text; notes, PDFs and
+                // books still open as their type opens.
+                let lower = path.to_ascii_lowercase();
+                let other = !code_model::is_code_path(path) && !vault_ops::paths::is_markdown(path) && !lower.ends_with(".pdf") && !lower.ends_with(".epub");
+                let opened = if other { this.open_code(path, Some(&pane_id), options, false, window, cx) } else { this.open_note(&absolute, Some(&pane_id), options, None, false, window, cx) };
+                if let Some(opened) = opened
                     && let Some((line, character)) = location
                 {
                     this.reveal_code(&opened, *line, *character, window, cx);
@@ -59,6 +68,10 @@ impl PaneWorkspace {
             CodePaneEvent::Notice(text) => this.show_status(text.clone(), cx),
             CodePaneEvent::OpenSettings => crate::settings_dialog::open_at(crate::settings_dialog::Category::Code, cx),
             CodePaneEvent::Used => this.keep(&pane_id, cx),
+            CodePaneEvent::OpenTerminal(folder) => {
+                this.new_terminal_in(Some(&pane_id), Some(folder), window, cx);
+            }
+            CodePaneEvent::OpenWeb(url) => this.open_web(url, browser_data::Transition::Link, Some(&pane_id), window, cx),
         })];
         // The tab's unsaved dot follows the file.
         let pane_id = id.to_owned();
@@ -127,6 +140,15 @@ impl PaneWorkspace {
     /// file, else a new tab's launcher, the start page or the group's clean
     /// preview turns into it, else a new tab.
     pub fn open_code(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        self.open_code_as(relative, from, options, traversing, true, window, cx)
+    }
+
+    /// [`Self::open_code`], with `language` off for Learn's Open in Code: a
+    /// new tab (kept so across restarts) whose editor shows no completion,
+    /// problems or other language features. It never reuses a tab that has
+    /// them, and other Code tabs keep them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_code_as(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, language: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
         let keep = options.keep || options.side;
         let group = self.document_group(from);
         if !options.background
@@ -136,7 +158,8 @@ impl PaneWorkspace {
             self.maximized = None;
         }
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
-        let existing = (!options.side).then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "code" && p.resource.as_deref() == Some(relative))).cloned()).flatten();
+        let has_language = |p: &PaneDescriptor| p.state.get("language").and_then(Value::as_bool).unwrap_or(true);
+        let existing = (!options.side).then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "code" && p.resource.as_deref() == Some(relative) && has_language(p) == language)).cloned()).flatten();
         if let Some(existing) = existing {
             if keep {
                 self.keep(&existing, cx);
@@ -159,6 +182,9 @@ impl PaneWorkspace {
         let mut pane = PaneDescriptor::new("code");
         pane.resource = Some(relative.to_owned());
         pane.state.insert("kept".into(), Value::Bool(keep));
+        if !language {
+            pane.state.insert("language".into(), Value::Bool(false));
+        }
         // A new tab's launcher, or the start page, turns into the file (`replaceable`).
         let origin = from.map(str::to_owned).or_else(|| self.active_pane());
         let replaceable = origin.filter(|id| self.pane(id).is_some_and(|p| p.kind == "launcher" || (p.kind == "code" && p.resource.is_none())));
@@ -206,6 +232,55 @@ impl PaneWorkspace {
                 self.visit(&id);
             }
         }
+        self.persist();
+        self.sync_history(cx);
+        Some(id)
+    }
+
+    /// Learn's Open in Code: the file as a kept tab in the same group as
+    /// `beside` (the Learn tab), placed right after it, with language
+    /// features off (`language: false`; see [`Self::open_code_as`]). An open
+    /// tab like it in that group is shown instead. No split (November 1,
+    /// 2026: Macklin asked that it "open in the same pane as the quiz" and
+    /// "as a tab right next to the Learn tab"; it opened in a split before).
+    pub fn open_code_after(&mut self, relative: &str, beside: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let Some(group) = self.layout.group_of(beside).cloned() else {
+            return self.open_code_as(relative, Some(beside), LinkOptions { keep: true, ..Default::default() }, false, false, window, cx);
+        };
+        if self.hidden_by_maximize(&group.id) {
+            self.maximized = None;
+        }
+        let quiet = |p: &PaneDescriptor| p.kind == "code" && p.resource.as_deref() == Some(relative) && p.state.get("language").and_then(Value::as_bool) == Some(false);
+        let existing = group.views.iter().find(|id| self.layout.panels.get(*id).is_some_and(quiet)).cloned();
+        let id = match existing {
+            Some(existing) => {
+                self.show_group(&group.id, cx);
+                self.navigating = true;
+                self.activate(&existing, true, window, cx);
+                self.navigating = false;
+                existing
+            }
+            None => {
+                let mut pane = PaneDescriptor::new("code");
+                pane.resource = Some(relative.to_owned());
+                pane.state.insert("kept".into(), Value::Bool(true));
+                pane.state.insert("language".into(), Value::Bool(false));
+                self.show_group(&group.id, cx);
+                self.navigating = true;
+                let id = self.add(pane, Some(&group.id), None, false, window, cx);
+                self.navigating = false;
+                // New tabs go last: move it to just after the Learn tab.
+                let views = self.layout.group(&group.id).map(|g| g.views.clone()).unwrap_or_default();
+                if let (Some(at), Some(learn)) = (views.iter().position(|v| *v == id), views.iter().position(|v| v == beside))
+                    && at > learn + 1
+                {
+                    self.reorder(&id, (learn + 1) as isize - at as isize, window, cx);
+                }
+                self.focus_pane(&id, window, cx);
+                id
+            }
+        };
+        self.visit(&id);
         self.persist();
         self.sync_history(cx);
         Some(id)

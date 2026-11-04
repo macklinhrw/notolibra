@@ -60,6 +60,14 @@ pub fn read(cx: &mut App) -> Option<ClipboardItem> {
     cx.read_from_clipboard()
 }
 
+/// The clipboard's text, without taking `&mut App` (Vim mode's puts).
+pub fn read_text(cx: &App) -> Option<String> {
+    if let Some(test) = TEST.lock().unwrap().as_ref() {
+        return test.item.as_ref().and_then(|item| item.text());
+    }
+    cx.read_from_clipboard().and_then(|item| item.text())
+}
+
 /// A pasted item's parts: images (encoded bytes with a file name), files,
 /// and text.
 #[derive(Default, Debug)]

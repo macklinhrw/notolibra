@@ -72,7 +72,7 @@ impl LearnPane {
             *tick = !*tick;
             row.iter().enumerate().filter(|(_, t)| **t).map(|(i, _)| i).collect()
         };
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_ref().filter(|_| !self.agent_view) {
             store::save(vault, &state.path, &format!("checklist:{list}"), json!(indices));
         }
         let n = state.loaded.as_ref().map_or(0, |l| l.figures.len());
@@ -96,7 +96,7 @@ impl LearnPane {
             }
             watch.clone()
         };
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_ref().filter(|_| !self.agent_view) {
             store::save(vault, &state.path, key, serde_json::to_value(&saved).unwrap_or_default());
         }
         self.run_stopwatch_clock(cx);

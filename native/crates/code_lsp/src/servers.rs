@@ -241,6 +241,17 @@ fn typescript(toolchain: &Toolchain) -> Option<Launch> {
     Some(Launch { path: path.clone(), command: path, args: vec!["--stdio".into()], env: path_env, bundled: false })
 }
 
+/// ty (Astral's Rust type checker and language server, MIT): `ty` on the
+/// PATH, else through uv (`uvx ty server`, which fetches it once).
+fn ty(toolchain: &Toolchain) -> Option<Launch> {
+    let path_env = vec![("PATH".into(), toolchain.path_variable())];
+    if let Some(path) = toolchain.find("ty", None) {
+        return Some(Launch { path: path.clone(), command: path, args: vec!["server".into()], env: path_env, bundled: false });
+    }
+    let uvx = toolchain.find("uvx", None)?;
+    Some(Launch { path: uvx.clone(), command: uvx, args: vec!["ty".into(), "server".into()], env: path_env, bundled: false })
+}
+
 fn pyright(toolchain: &Toolchain) -> Option<Launch> {
     for bundle in toolchain.bundles() {
         let script = bundle.join("node_modules/pyright/langserver.index.js");
@@ -266,6 +277,18 @@ pub fn default_servers() -> Vec<ServerSpec> {
             install: Some("npm install -g typescript-language-server typescript"),
             markers: vec!["tsconfig.json", "jsconfig.json", "package.json"],
             resolve: Arc::new(typescript),
+        },
+        // Python: ty first (Automatic picks it when uv or ty is there), then
+        // Pyright. October 31, 2026: Macklin chose ty after Pyright flagged
+        // untyped libraries' results in a notebook cell that ran fine.
+        ServerSpec {
+            id: "ty",
+            name: "ty",
+            languages: &["python"],
+            source: Source::System,
+            install: Some("uv tool install ty  (or: brew install uv)"),
+            markers: vec!["pyproject.toml", "ty.toml", "setup.py", "setup.cfg", "requirements.txt"],
+            resolve: Arc::new(ty),
         },
         ServerSpec {
             id: "pyright",
@@ -315,9 +338,97 @@ pub fn default_servers() -> Vec<ServerSpec> {
     ]
 }
 
-/// The server for a Code applet language id.
+/// The first server for a Code applet language id.
 pub fn server_for<'a>(specs: &'a [ServerSpec], language: &str) -> Option<&'a ServerSpec> {
     specs.iter().find(|spec| spec.languages.contains(&language))
+}
+
+/// Where a document is edited, which can have its own server choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Surface {
+    /// A file in the Code applet (and anything else editing a file).
+    #[default]
+    File,
+    /// A Jupyter notebook's cells (their joined file).
+    Notebook,
+}
+
+impl Surface {
+    pub const ALL: [Surface; 2] = [Surface::File, Surface::Notebook];
+
+    /// The suffix of a choice's key for this surface (`python.notebook`).
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Surface::File => "",
+            Surface::Notebook => ".notebook",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Surface::File => "files",
+            Surface::Notebook => "notebooks",
+        }
+    }
+}
+
+/// Which server each language uses, per surface: the `codeServers` setting
+/// (`python=ty, python.notebook=pyright`). A language (or a surface of it)
+/// not named, or named `auto`, uses the first installed server listed for
+/// it; a notebook not named follows its language's files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerChoices(pub std::collections::BTreeMap<String, String>);
+
+impl ServerChoices {
+    pub fn parse(text: &str) -> ServerChoices {
+        ServerChoices(
+            text.split([',', ';', '\n'])
+                .filter_map(|pair| {
+                    let (key, value) = pair.split_once('=')?;
+                    let (key, value) = (key.trim(), value.trim());
+                    (!key.is_empty() && !value.is_empty() && value != "auto").then(|| (key.to_owned(), value.to_owned()))
+                })
+                .collect(),
+        )
+    }
+
+    /// As the setting's text.
+    pub fn text(&self) -> String {
+        self.0.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The server named for a language on a surface (`None`: automatic).
+    pub fn named(&self, language: &str, surface: Surface) -> Option<&str> {
+        let own = self.0.get(&format!("{language}{}", surface.suffix()));
+        let fallback = (surface != Surface::File).then(|| self.0.get(language)).flatten();
+        own.or(fallback).map(String::as_str)
+    }
+
+    /// Names a server (`None`: automatic) for a language on a surface.
+    pub fn set(&mut self, language: &str, surface: Surface, server: Option<&str>) {
+        let key = format!("{language}{}", surface.suffix());
+        match server {
+            Some(id) => {
+                self.0.insert(key, id.to_owned());
+            }
+            None => {
+                self.0.remove(&key);
+            }
+        }
+    }
+}
+
+/// The languages more than one server can serve (the ones with a choice), in order.
+pub fn languages_with_choice(specs: &[ServerSpec]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for spec in specs {
+        for language in spec.languages {
+            if !out.contains(language) && specs.iter().filter(|s| s.languages.contains(language)).count() > 1 {
+                out.push(language);
+            }
+        }
+    }
+    out
 }
 
 /// The project a file belongs to for a server (`projectRoot`): the nearest
@@ -346,6 +457,30 @@ pub fn project_root(markers: &[&str], absolute: &Path, vault: &Path) -> (PathBuf
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn server_choices_read_and_fall_back() {
+        let choices = ServerChoices::parse("python=ty, python.notebook = pyright ; rust=auto");
+        assert_eq!(choices.named("python", Surface::File), Some("ty"));
+        assert_eq!(choices.named("python", Surface::Notebook), Some("pyright"));
+        // Automatic, and a notebook following its language's files.
+        assert_eq!(choices.named("rust", Surface::File), None);
+        let files_only = ServerChoices::parse("python=pyright");
+        assert_eq!(files_only.named("python", Surface::Notebook), Some("pyright"));
+        let mut edited = ServerChoices::default();
+        edited.set("python", Surface::Notebook, Some("ty"));
+        edited.set("python", Surface::File, None);
+        assert_eq!(edited.text(), "python.notebook=ty");
+        assert_eq!(ServerChoices::parse(&edited.text()), edited);
+    }
+
+    #[test]
+    fn python_has_a_choice_of_servers_ty_first() {
+        let specs = default_servers();
+        assert_eq!(languages_with_choice(&specs), vec!["python"]);
+        assert_eq!(server_for(&specs, "python").map(|s| s.id), Some("ty"));
+    }
+
     use super::*;
 
     #[test]

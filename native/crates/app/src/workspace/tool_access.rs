@@ -90,7 +90,47 @@ impl PaneWorkspace {
                 out.push(info);
             }
         }
+        // Minimized tabs (an agent's pages open there): each its own group.
+        let shown = self.layout.groups().len();
+        for (index, minimized) in self.layout.minimized.iter().enumerate() {
+            for id in &minimized.group.views {
+                let Some(pane) = self.pane(id) else { continue };
+                let mut info = TabInfo {
+                    id: id.clone(),
+                    kind: pane.kind.clone(),
+                    title: self.title(id).title.to_string(),
+                    shows: pane.resource.clone(),
+                    group: shown + index + 1,
+                    ..TabInfo::default()
+                };
+                info.details.push("minimized (out of sight; the tools work in it as in a shown tab)".into());
+                self.describe_tab(id, &mut info, cx);
+                out.push(info);
+            }
+        }
         out
+    }
+
+    /// Readies web tab `tab` (as [`Self::web_tab`] names it; without it, the
+    /// browser tab `chat` owns that was viewed last) for the browser tools
+    /// while it is out of sight (minimized, or behind another tab): a view
+    /// never built or unloaded is built and its page started off screen,
+    /// and it counts as seen, so it isn't unloaded while an agent works.
+    pub fn wake_web_tab(&mut self, tab: Option<&str>, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let id = match tab {
+            Some(tab) => self.find_tab(tab.trim()),
+            None => chat.and_then(|chat| {
+                self.all_panes()
+                    .into_iter()
+                    .filter(|id| self.pane(id).is_some_and(|p| p.kind == "browser" && p.state.get(OWNER_KEY).and_then(Value::as_str) == Some(chat)))
+                    .max_by_key(|id| self.recency.rank(id))
+            }),
+        };
+        let Some(id) = id.filter(|id| self.pane(id).is_some_and(|p| p.kind == "browser")) else { return };
+        if !self.contents.contains_key(&id) {
+            self.start_page_off_screen(&id, window, cx);
+        }
+        self.touch(&id);
     }
 
     fn describe_tab(&self, id: &str, info: &mut TabInfo, cx: &App) {
@@ -155,7 +195,7 @@ impl PaneWorkspace {
 
     /// The pane `id` names: a tab id, else a tab showing that path or address.
     pub fn find_tab(&self, id: &str) -> Option<String> {
-        let ids = self.ordered_panes();
+        let ids = self.all_panes();
         if ids.iter().any(|t| t == id) {
             return Some(id.to_owned());
         }
@@ -207,7 +247,7 @@ impl PaneWorkspace {
                 let tab = tab.trim();
                 let id = self.find_tab(tab).or_else(|| {
                     let bare = tab.trim_end_matches('/');
-                    self.ordered_panes().into_iter().find(|id| browser(id).is_some_and(|b| b.read(cx).page.lock().unwrap().url.trim_end_matches('/') == bare))
+                    self.all_panes().into_iter().find(|id| browser(id).is_some_and(|b| b.read(cx).page.lock().unwrap().url.trim_end_matches('/') == bare))
                 });
                 let Some(id) = id else { return Err(format!("There is no tab {tab}; list_tabs lists them (web pages are “browser” tabs).")) };
                 if self.pane(&id).is_some_and(|p| p.kind != "browser") {
@@ -252,6 +292,21 @@ impl PaneWorkspace {
         }
     }
 
+    /// The tab a browser tool called without `tab` works in, when not
+    /// [`Self::web_tab`]'s default: unless the user is on a web tab, the
+    /// calling chat's own tab (its pages open minimized, never viewed, so
+    /// "viewed last" would pass them by), or for the developer screen the
+    /// tab its tools opened last.
+    pub fn default_tool_tab(&self, chat: Option<&str>, cx: &App) -> Option<String> {
+        if self.active_pane().is_some_and(|id| self.pane(&id).is_some_and(|p| p.kind == "browser")) {
+            return None;
+        }
+        match chat {
+            Some(chat) => self.chat_web_tab(chat, cx),
+            None => self.tools_tab.clone().filter(|id| self.pane(id).is_some()),
+        }
+    }
+
     /// The web tab `chat` controls that is focused, else the one of them
     /// viewed last.
     fn chat_web_tab(&self, chat: &str, cx: &App) -> Option<String> {
@@ -259,7 +314,7 @@ impl PaneWorkspace {
         if let Some(focused) = self.active_pane().filter(|id| controls(id)) {
             return Some(focused);
         }
-        self.ordered_panes().into_iter().filter(|id| controls(id)).max_by_key(|id| self.recency.rank(id))
+        self.all_panes().into_iter().filter(|id| controls(id)).max_by_key(|id| self.recency.rank(id))
     }
 
     /// Whether `tab` names a terminal: its id, or its title.
@@ -369,16 +424,16 @@ impl PaneWorkspace {
         id
     }
 
-    /// Opens `url` in a new web tab beside the chat, as `open_in_app` does
-    /// (without taking the keyboard from the chat); the new tab's id. Its
-    /// view is made with the next frame (`web_tab` finds it then). The tab
-    /// is `chat`'s (`tab_control`), kept in its state.
+    /// Opens `url` in a new web tab for `chat` without taking the user from
+    /// what they see (`open_page_behind`: a minimized tab, listed in the
+    /// ribbon's Minimized tabs); the new tab's id. Macklin, November 1,
+    /// 2026: an agent's new page shouldn't pull them away from their tab.
+    /// The tab is `chat`'s (`tab_control`), kept in its state.
     pub fn open_web_for_chat(&mut self, url: &str, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
-        let before = self.ordered_panes();
-        self.show_for_chat(url, chat, window, cx);
-        let id = self.ordered_panes().into_iter().find(|id| !before.contains(id) && self.pane(id).is_some_and(|p| p.kind == "browser"))?;
-        if let Some(chat) = chat {
-            self.give_web_tab(&id, chat, cx);
+        let id = self.open_page_behind(url, window, cx);
+        match chat {
+            Some(chat) => self.give_web_tab(&id, chat, cx),
+            None => self.tools_tab = Some(id.clone()),
         }
         Some(id)
     }
@@ -386,6 +441,11 @@ impl PaneWorkspace {
     /// Brings tab `id` on screen in its group (`hand_over_tab`), leaving the
     /// active group and the keyboard focus where the user has them.
     pub fn show_tab_quietly(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A minimized tab (an agent's page) comes back first, as Minimized
+        // tabs would bring it, without the keyboard.
+        if let Some(minimized) = self.minimized_group_of(id) {
+            self.restore_minimized_quietly(&minimized, window, cx);
+        }
         let Some(group) = self.layout.group_of(id).map(|g| g.id.clone()) else { return };
         if self.hidden_by_maximize(&group) {
             self.maximized = None;

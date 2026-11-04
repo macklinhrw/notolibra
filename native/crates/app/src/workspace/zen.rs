@@ -394,7 +394,7 @@ impl PaneWorkspace {
                 .icon("minimize-2")
                 .outline()
                 .with_size(ui::Size::Lg)
-                .tooltip_with(::ui::Tip::new("Exit Zen mode").shortcut("⌃⌘Z"))
+                .tooltip_with(crate::keymap::tip(::ui::Tip::new("Exit Zen mode"), "workspace::ToggleZenMode", cx))
                 .absolute()
                 .top(px(BUTTON_INSET))
                 .right(px(BUTTON_INSET))

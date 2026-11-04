@@ -56,6 +56,7 @@ pub(super) struct WebPdfView {
     pub id: u64,
     pub view: Entity<PdfPane>,
     _events: Subscription,
+    _marking: Subscription,
 }
 
 impl BrowserPane {
@@ -85,9 +86,19 @@ impl BrowserPane {
                     PdfPaneEvent::OpenUrl(url) => this.navigate(url),
                     PdfPaneEvent::Download => this.download_pdf(&path, &name, cx),
                     PdfPaneEvent::SaveToVault => cx.emit(BrowserPaneEvent::SaveToVault { file: path.clone(), name: name.clone() }),
+                    PdfPaneEvent::MarkedArea { chat } => this.finish_pdf_mark(if *chat { super::MarkTarget::Chat } else { super::MarkTarget::Copy }, cx),
                     _ => {}
                 });
-                self.web_pdf = Some(WebPdfView { id: file.id, view, _events: events });
+                // The Mark button lights while the PDF view waits for a box.
+                let marking = cx.observe(&view, |this, view, cx| {
+                    let marking = view.read(cx).marking_area();
+                    if marking != this.pdf_marking {
+                        this.pdf_marking = marking;
+                        cx.notify();
+                    }
+                });
+                self.pdf_marking = false;
+                self.web_pdf = Some(WebPdfView { id: file.id, view, _events: events, _marking: marking });
             }
             // Still downloading, or it failed: its status shows.
             Some(_) => self.web_pdf = None,

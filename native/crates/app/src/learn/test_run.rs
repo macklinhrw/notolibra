@@ -57,9 +57,23 @@ pub struct TestRun {
     pub from: Page,
     /// The question whose Grade it myself is open.
     pub self_grading: Option<usize>,
+    /// The question whose grade is being disputed, and the reason's box.
+    pub disputing: Option<(usize, Entity<NoteEditor>)>,
+    /// A placement asked adaptively (`learn::placement`): the questions
+    /// asked so far, in order, and the search's state.
+    pub placement: Option<PlacementRun>,
     /// Redraws while a timed question shows, for its clock.
     _clock: Task<()>,
     _observers: Vec<Subscription>,
+}
+
+/// A placement being taken: which questions it has asked, where it starts,
+/// and the search after the last answer.
+pub struct PlacementRun {
+    /// Question indices, in the order asked.
+    pub asked: Vec<usize>,
+    pub start: learn::placement::Start,
+    pub plan: learn::placement::Plan,
 }
 
 /// One question's answer in a test being taken.
@@ -76,6 +90,8 @@ pub struct Answer {
     pub seconds: u32,
     /// A code answer's check is running.
     pub checking: bool,
+    /// "I don't know": answered, graded 0, no guess rate.
+    pub dont_know: bool,
 }
 
 /// A code question's file, open in the plain code editor.
@@ -87,7 +103,7 @@ pub struct CodeAnswer {
 }
 
 /// The note editor as the test's boxes use it: compact, Markdown with its live preview.
-fn note_box(text: String, cx: &mut App) -> Entity<NoteEditor> {
+pub(super) fn note_box(text: String, cx: &mut App) -> Entity<NoteEditor> {
     cx.new(|cx| {
         let mut editor = NoteEditor::new(text, cx);
         editor.set_compact(Compact { top: 10., right: 12., bottom: 10., left: 12., font_size: 14.5, line_height: 14.5 * 1.6 }, cx);
@@ -98,6 +114,9 @@ fn note_box(text: String, cx: &mut App) -> Entity<NoteEditor> {
 impl Answer {
     /// Whether it counts as answered (Finish needs every question answered).
     pub fn is_answered(&self, question: &question::Question, cx: &App) -> bool {
+        if self.dont_know && question.is_supported() {
+            return true;
+        }
         match &question.kind {
             Kind::MultipleChoice { .. } => self.chosen.is_some(),
             Kind::FreeResponse => self.written.as_ref().is_some_and(|w| !w.read(cx).text().trim().is_empty()),
@@ -139,10 +158,24 @@ impl LearnPane {
                     observers.push(cx.observe(&written, |_, _, cx| cx.notify()));
                     written
                 });
-                Answer { chosen: r.and_then(|r| r.chosen), thoughts, written, code: None, seconds: r.map_or(0, |r| r.seconds), checking: false }
+                Answer { chosen: r.and_then(|r| r.chosen), thoughts, written, code: None, seconds: r.map_or(0, |r| r.seconds), checking: false, dont_know: r.is_some_and(|r| r.dont_know) }
             })
             .collect();
         let grades = finished.then(|| if test.status == test_atom::Status::Taken { self.grades_shown(li, ti) } else { Vec::new() });
+        // A placement still to take: the questions asked so far, then the next where an answer settles the most.
+        let placement = (test.kind == test_atom::TestKind::Placement && !finished).then(|| {
+            let start = learn::placement::Start::from_notes(&self.read_note(path).unwrap_or_default(), &self.read_note(&data.lesson.path).unwrap_or_default());
+            let mut asked = learn::placement::asked_order(&test.questions);
+            let plan = learn::placement::plan(data, ti, &asked, start, 0, chrono::Utc::now());
+            if let Some(next) = plan.next {
+                asked.push(next);
+            }
+            PlacementRun { asked, start, plan }
+        });
+        let index = match &placement {
+            Some(p) => p.asked.last().copied().unwrap_or(index),
+            None => index,
+        };
         if test.status == test_atom::Status::Pending {
             let at = chrono::Utc::now();
             let started = self.read_note(path).and_then(|text| props::set(&text, &[("status", PropertyValue::Text("started".into())), ("started", props::time_value(at))]));
@@ -169,7 +202,9 @@ impl LearnPane {
                 };
             }
         });
-        self.test_run = Some(TestRun { test: path.to_owned(), index, answers, shown: Instant::now(), results: finished, grades, from: self.page.clone(), self_grading: None, _clock: clock, _observers: observers });
+        self.keep_predictions(cx);
+        self.test_run = Some(TestRun { test: path.to_owned(), index, answers, shown: Instant::now(), results: finished, grades, from: self.page.clone(), self_grading: None, disputing: None, placement, _clock: clock, _observers: observers });
+        self.assignment_run = None;
         self.session = None;
         self.list_open = false;
         self.notice = None;
@@ -269,6 +304,7 @@ impl LearnPane {
             && let Some(answer) = run.answers.get_mut(run.index)
         {
             answer.chosen = Some(option);
+            answer.dont_know = false;
             self.keep_answer(cx);
             cx.notify();
         }
@@ -322,7 +358,13 @@ impl LearnPane {
         // No answer (yet, or any more): only the thoughts and time, once
         // there are thoughts or something was written before.
         let unanswered = || (old.is_some() || !thoughts.is_empty()).then(|| Response { seconds, over, thoughts: thoughts.clone(), ..Default::default() });
-        let response = match &question.kind {
+        // A written answer typed after "I don't know" replaces it.
+        let written_now = answer.written.as_ref().is_some_and(|w| !w.read(cx).text().trim().is_empty());
+        let dont_know = answer.dont_know && !(matches!(question.kind, Kind::FreeResponse) && written_now);
+        let response = if dont_know {
+            let answered = if old.as_ref().is_some_and(|r| r.dont_know) { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
+            Some(Response { answered, over, ..Response::dont_know(seconds, thoughts.clone()) })
+        } else { match &question.kind {
             Kind::MultipleChoice { .. } => match answer.chosen {
                 Some(chosen) => {
                     let same = old.as_ref().is_some_and(|r| r.chosen == Some(chosen));
@@ -343,16 +385,40 @@ impl LearnPane {
             }
             // The submitted code, check and grade stay as Submit wrote them.
             Kind::Code { .. } => match &old {
-                Some(r) if question.is_answered() => Some(Response { seconds, over, thoughts: thoughts.clone(), ..r.clone() }),
+                Some(r) if question.is_answered() && !r.dont_know => Some(Response { seconds, over, thoughts: thoughts.clone(), ..r.clone() }),
                 _ => unanswered(),
             },
             Kind::Unsupported(_) => None,
-        };
+        } };
         let Some(response) = response else { return };
+        if !dont_know
+            && let Some(run) = &mut self.test_run
+            && let Some(answer) = run.answers.get_mut(index)
+        {
+            answer.dont_know = false;
+        }
         if old.as_ref() == Some(&response) {
             return;
         }
         self.write_response(index, response, cx);
+    }
+
+    /// "I don't know" on the question shown: answered, graded 0, no guess
+    /// rate (it costs nothing a guess wouldn't). Again, it's taken back.
+    pub fn dont_know(&mut self, cx: &mut Context<Self>) {
+        let supported = self.test_now().and_then(|(_, _, t)| self.test_run.as_ref().and_then(|r| t.questions.get(r.index))).is_some_and(|q| q.is_supported());
+        if let Some(run) = &mut self.test_run
+            && run.grades.is_none()
+            && supported
+            && let Some(answer) = run.answers.get_mut(run.index)
+        {
+            answer.dont_know = !answer.dont_know;
+            if answer.dont_know {
+                answer.chosen = None;
+            }
+            self.keep_answer(cx);
+            cx.notify();
+        }
     }
 
     /// Submit on a code question: its file saved, its code snapshotted into
@@ -375,6 +441,8 @@ impl LearnPane {
         let check = check.clone();
         let time = question.time;
         let path = code.path.clone();
+        // A practice's code is graded by its check (`learn::practice`).
+        let practice = test.is_practice();
         if let Err(error) = code.document.update(cx, |document, cx| document.flush(cx)) {
             self.notice = Some((format!("Couldn't save {path}: {error}"), true));
         }
@@ -382,6 +450,9 @@ impl LearnPane {
         let thoughts = answer.thoughts.read(cx).text().trim().to_owned();
         let seconds = answer.seconds;
         let response = Response { answered: Some(chrono::Utc::now()), seconds, over: time.map_or(0, |t| seconds.saturating_sub(t)), answer: text, thoughts, ..Default::default() };
+        if let Some(run) = &mut self.test_run {
+            run.answers[index].dont_know = false;
+        }
         let Some(command) = check else {
             self.write_response(index, response, cx);
             cx.notify();
@@ -401,7 +472,8 @@ impl LearnPane {
                     if let Some(run) = &mut this.test_run {
                         run.answers[index].checking = false;
                     }
-                    this.write_response(index, Response { check: Some(run), ..response }, cx);
+                    let graded = practice.then(|| (if run.passed { 1. } else { 0. }, Grader::App));
+                    this.write_response(index, Response { grade: graded.map(|g| g.0), graded: graded.map(|g| g.1), check: Some(run), ..response }, cx);
                     cx.notify();
                 }
             });
@@ -440,6 +512,10 @@ impl LearnPane {
 
     /// The previous question (`-1`) or the next (`1`), if there is one.
     pub fn step_question(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.test_run.as_ref().is_some_and(|r| r.placement.is_some() && r.grades.is_none()) {
+            self.step_placement(by, window, cx);
+            return;
+        }
         let Some(run) = &self.test_run else { return };
         if run.results {
             // From the results, Previous goes to the last question.
@@ -453,10 +529,27 @@ impl LearnPane {
         self.go_to_question(index, window, cx);
     }
 
+    /// On the test's last question: a placement's once its search has
+    /// stopped (and the last asked is shown), else the last in the note.
+    pub(super) fn test_at_end(&self) -> bool {
+        let Some(run) = &self.test_run else { return false };
+        let Some((_, _, test)) = self.test_now() else { return false };
+        match &run.placement {
+            Some(p) if run.grades.is_none() => p.plan.stop.is_some() && p.asked.last() == Some(&run.index),
+            _ => run.index + 1 >= test.questions.len(),
+        }
+    }
+
     /// Questions the test can ask that have no answer yet.
     pub(super) fn unanswered(&self, cx: &App) -> usize {
         let Some((_, _, test)) = self.test_now() else { return 0 };
         let Some(run) = &self.test_run else { return 0 };
+        // A placement asks only some: none of the rest is needed, and one
+        // answer is enough to finish it.
+        if let Some(p) = &run.placement {
+            let answered = p.asked.iter().filter(|&&i| run.answers.get(i).is_some_and(|a| a.is_answered(&test.questions[i], cx))).count();
+            return usize::from(answered == 0);
+        }
         test.questions.iter().zip(&run.answers).filter(|(q, a)| q.is_supported() && !a.is_answered(q, cx)).count()
     }
 
@@ -481,18 +574,38 @@ impl LearnPane {
             return;
         }
         self.keep_answer(cx);
+        // A placement's note keeps only the questions asked. That text is
+        // finished here and saved once: read back from disk, the trimmed
+        // note might not have landed yet, and the old one's first questions
+        // would take the answers (November 2, 2026: two versions merged into
+        // one note).
+        let placement = self.test_run.as_ref().is_some_and(|r| r.placement.is_some());
+        let kept = if placement {
+            match self.close_placement(cx) {
+                Some(kept) => Some(kept),
+                None => return,
+            }
+        } else {
+            None
+        };
         let Some((li, ti, test)) = self.test_now() else { return };
+        let path = test.path.clone();
         if test.next_question().is_some() {
+            if let Some(kept) = kept {
+                self.save(vec![(path, kept)], cx);
+            }
             return;
         }
-        let path = test.path.clone();
-        let text = match self.read_note(&path) {
-            Ok(text) => text,
-            Err(error) => {
-                self.notice = Some((error, true));
-                cx.notify();
-                return;
-            }
+        let text = match kept.clone() {
+            Some(kept) => kept,
+            None => match self.read_note(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    self.notice = Some((error, true));
+                    cx.notify();
+                    return;
+                }
+            },
         };
         // The note on disk lags the library while saves are queued: the library's answers win.
         let text = self.with_library_answers(li, ti, text);
@@ -503,6 +616,7 @@ impl LearnPane {
             Ok(Finished::Scored(scored)) => {
                 self.save(scored.files, cx);
                 self.library.lessons[li] = scored.data;
+                self.finish_lesson_if_done(li, cx);
                 scored.grades
             }
             Ok(Finished::Waiting { files, data, .. }) => {
@@ -511,6 +625,9 @@ impl LearnPane {
                 Vec::new()
             }
             Err(error) => {
+                if let Some(kept) = kept {
+                    self.save(vec![(path, kept)], cx);
+                }
                 self.notice = Some((error, true));
                 cx.notify();
                 return;
@@ -518,8 +635,11 @@ impl LearnPane {
         };
         if let Some(vault) = &self.vault {
             let data = &self.library.lessons[li];
-            let message = super::agents::test_finished_message(&data.tests[ti], &shown);
-            super::agents::tell_tutor(vault, &data.lesson, message, cx);
+            // A practice: the tutor hears only when there is something to correct.
+            let message = if data.tests[ti].is_practice() { super::agents::practice_finished_message(data, ti) } else { Some(super::agents::test_finished_message_in(data, ti, &shown)) };
+            if let Some(message) = message {
+                super::agents::tell_tutor(vault, &data.lesson, message, cx);
+            }
         }
         if let Some(run) = &mut self.test_run {
             run.grades = Some(shown);
@@ -596,6 +716,7 @@ impl LearnPane {
                     if let Some(run) = &mut self.test_run {
                         run.grades = Some(scored.grades);
                     }
+                    self.finish_lesson_if_done(li, cx);
                 }
                 Err(error) => self.notice = Some((error, true)),
             }
@@ -652,11 +773,177 @@ impl LearnPane {
                 a.thoughts.read(cx).focus_handle(cx).is_focused(window)
                     || a.written.as_ref().is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window))
                     || a.code.as_ref().is_some_and(|c| c.editor.read(cx).focus_handle(cx).is_focused(window))
-            })
+            }) || run.disputing.as_ref().is_some_and(|(_, e)| e.read(cx).focus_handle(cx).is_focused(window))
         })
     }
 
+    // ---- placements, asked adaptively ----
+
+    /// A placement's Next and Previous: back through the questions asked,
+    /// or, from the last, the next question where an answer settles the
+    /// most (`learn::placement::plan`), or the search's end.
+    fn step_placement(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(run) = &self.test_run else { return };
+        let Some(p) = &run.placement else { return };
+        let at = p.asked.iter().position(|&i| i == run.index).unwrap_or(p.asked.len().saturating_sub(1));
+        if by < 0 {
+            if let Some(&previous) = at.checked_sub(1).and_then(|k| p.asked.get(k)) {
+                self.go_to_question(previous, window, cx);
+            }
+            return;
+        }
+        if let Some(&next) = p.asked.get(at + 1) {
+            self.go_to_question(next, window, cx);
+            return;
+        }
+        // The last asked: it needs an answer before the search goes on.
+        let answered = self.test_now().zip(self.test_run.as_ref()).is_some_and(|((_, _, t), r)| r.answers.get(r.index).is_some_and(|a| a.is_answered(&t.questions[r.index], cx)));
+        if !answered {
+            return;
+        }
+        self.keep_answer(cx);
+        self.replan(window, cx);
+    }
+
+    /// The search after the answers so far: the next question asked, or
+    /// the placement's end shown.
+    fn replan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((li, ti, _)) = self.test_now() else { return };
+        let Some(run) = &self.test_run else { return };
+        let Some(p) = &run.placement else { return };
+        let extra = run.shown.elapsed().as_secs() as u32;
+        let plan = learn::placement::plan(&self.library.lessons[li], ti, &p.asked, p.start, extra.min(5), chrono::Utc::now());
+        let next = plan.next.filter(|_| plan.stop.is_none());
+        if let Some(run) = &mut self.test_run
+            && let Some(p) = &mut run.placement
+        {
+            p.plan = plan;
+            if let Some(next) = next {
+                p.asked.push(next);
+            }
+        }
+        if let Some(next) = next {
+            self.go_to_question(next, window, cx);
+        } else {
+            self.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Before a placement is finished: only the questions asked and
+    /// answered stay in its note (renumbered, in the order asked), the
+    /// others left unused in their pools; those asked are marked used in
+    /// their pools. Returns the note's new text, for the finish to write
+    /// (it isn't saved here), or `None` when it can't go on.
+    fn close_placement(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        let (li, ti, test) = self.test_now()?;
+        let run = self.test_run.as_ref()?;
+        let p = run.placement.as_ref()?;
+        let asked: Vec<usize> = p.asked.iter().copied().filter(|&i| test.questions[i].is_answered()).collect();
+        if asked.is_empty() {
+            return None;
+        }
+        let path = test.path.clone();
+        let title = test.title.clone();
+        let refs: Vec<(String, String)> = asked.iter().filter_map(|&i| learn::placement::pool_ref(&test.questions[i])).collect();
+        let text = match self.read_note(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.notice = Some((error, true));
+                return None;
+            }
+        };
+        let text = self.with_library_answers(li, ti, text);
+        let kept = learn::placement::note_asked_only(&text, &asked);
+        let Some(parsed) = TestAtom::parse(&path, &kept) else {
+            self.notice = Some(("The placement couldn't be read back.".into(), true));
+            return None;
+        };
+        // The answers move with their questions: the run follows the new numbering.
+        if let Some(run) = &mut self.test_run {
+            let mut answers: Vec<Option<Answer>> = std::mem::take(&mut run.answers).into_iter().map(Some).collect();
+            run.answers = asked.iter().filter_map(|&i| answers.get_mut(i).and_then(Option::take)).collect();
+            run.index = run.answers.len().saturating_sub(1);
+            run.placement = None;
+        }
+        self.library.lessons[li].tests[ti] = parsed;
+        // Each pool's questions asked, marked used.
+        let mut by_pool: Vec<(String, Vec<String>)> = Vec::new();
+        for (pool, id) in refs {
+            match by_pool.iter_mut().find(|(p, _)| *p == pool) {
+                Some((_, ids)) => ids.push(id),
+                None => by_pool.push((pool, vec![id])),
+            }
+        }
+        let mut files = Vec::new();
+        for (pool, ids) in by_pool {
+            match self.read_note(&pool) {
+                Ok(content) => files.push((pool, learn::pool::mark_used(&content, &ids, &title))),
+                Err(error) => ::log::warn!("learn: couldn't mark the placement's questions used in {pool}: {error}"),
+            }
+        }
+        self.save(files, cx);
+        Some(kept)
+    }
+
+    // ---- disputes ----
+
+    /// Disagree on a graded written or code answer: the reason's box.
+    pub fn start_test_dispute(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(run) = &mut self.test_run else { return };
+        if run.disputing.as_ref().is_some_and(|(open, _)| *open == index) {
+            run.disputing = None;
+            cx.notify();
+            return;
+        }
+        let editor = note_box(String::new(), cx);
+        run._observers.push(cx.observe(&editor, |_, _, cx| cx.notify()));
+        let handle = editor.read(cx).focus_handle(cx);
+        run.disputing = Some((index, editor));
+        run.self_grading = None;
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    /// Sends the dispute: kept under the answer (`#### Disputed`), and the
+    /// tutor hears `grade_disputed` to grade it again.
+    pub fn send_test_dispute(&mut self, cx: &mut Context<Self>) {
+        let Some((index, editor)) = self.test_run.as_ref().and_then(|r| r.disputing.clone()) else { return };
+        let reason = editor.read(cx).text().trim().to_owned();
+        let Some((li, ti, test)) = self.test_now() else { return };
+        let (path, title) = (test.path.clone(), test.title.clone());
+        let written = self.read_note(&path).and_then(|text| {
+            let start = text.len() - props::body(&text).len();
+            let body = question::with_dispute(&text[start..], index, &reason)?;
+            Ok(format!("{}{body}", &text[..start]))
+        });
+        match written {
+            Ok(text) => {
+                if let Some(parsed) = TestAtom::parse(&path, &text) {
+                    self.library.lessons[li].tests[ti] = parsed;
+                }
+                self.save(vec![(path, text)], cx);
+                if let Some(vault) = &self.vault {
+                    let message = super::agents::grade_disputed_message(&title, &format!("question {}", index + 1), &reason);
+                    super::agents::tell_tutor(vault, &self.library.lessons[li].lesson, message, cx);
+                }
+                if let Some(run) = &mut self.test_run {
+                    run.disputing = None;
+                }
+                self.notice = Some(("Sent to your tutor, who will grade it again with your reason.".into(), false));
+            }
+            Err(error) => self.notice = Some((error, true)),
+        }
+        cx.notify();
+    }
+
     // ---- verification runs ----
+
+    /// A placement being taken: (questions asked, skills decided of all, stopped).
+    pub fn placement_for_test(&self) -> Option<(Vec<usize>, usize, usize, bool)> {
+        let p = self.test_run.as_ref()?.placement.as_ref()?;
+        Some((p.asked.clone(), p.plan.decided(), p.plan.skills.len(), p.plan.stop.is_some()))
+    }
 
     /// The test being taken: (its title, the question's index, the option
     /// chosen for it, finished, showing the results).
@@ -708,7 +995,7 @@ impl LearnPane {
         }
     }
 
-    /// The shown question's code document is plain (no language server, no colours).
+    /// The shown question's code editor is plain (no language features).
     pub fn code_is_plain_for_test(&self, cx: &App) -> Option<bool> {
         let run = self.test_run.as_ref()?;
         let code = run.answers.get(run.index)?.code.as_ref()?;

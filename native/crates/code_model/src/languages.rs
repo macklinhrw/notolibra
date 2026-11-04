@@ -28,7 +28,8 @@ pub struct CodeLanguage {
     pub indent_after: Option<&'static str>,
     /// The language server id from `electron/code/servers.ts`, if any.
     pub server: Option<&'static str>,
-    /// Offered on the start page's New file menu.
+    /// Has a starting template (the start page's New file offers every
+    /// language; these start from [`CodeLanguage::template`]).
     pub creatable: bool,
     /// What a new file starts with. `$0` marks where the cursor goes.
     pub template: Option<&'static str>,
@@ -163,7 +164,7 @@ pub static CODE_LANGUAGES: [CodeLanguage; 14] = [
 
 /// The lowercased extension of a path's file name, or `""` (a leading dot
 /// alone isn't one).
-fn extension_of(path: &str) -> String {
+pub fn extension_of(path: &str) -> String {
     let name = &path[path.rfind('/').map_or(0, |at| at + 1)..];
     match name.rfind('.') {
         Some(dot) if dot > 0 => name[dot + 1..].to_lowercase(),
@@ -192,5 +193,13 @@ pub fn language(id: &str) -> &'static CodeLanguage {
 /// Does this path open in the Code applet (when the setting allows it)?
 /// Plain text and web pages stay with the system.
 pub fn is_code_path(path: &str) -> bool {
-    language_of(path).is_some_and(|language| !language.system)
+    language_of(path).is_some_and(|language| !language.system) || is_notebook_path(path)
+}
+
+/// A Jupyter notebook (`.ipynb`), which the Code applet opens as cells.
+pub fn is_notebook_path(path: &str) -> bool {
+    // Bytes, not a `str` slice: a name ending in a wide character has no
+    // char boundary six bytes from its end.
+    let bytes = path.as_bytes();
+    bytes.len() > 6 && bytes[bytes.len() - 6..].eq_ignore_ascii_case(b".ipynb")
 }

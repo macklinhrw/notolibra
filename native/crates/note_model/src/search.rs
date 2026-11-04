@@ -219,20 +219,104 @@ pub fn index_fold(text: &str) -> String {
     text.to_lowercase().to_uppercase().to_lowercase()
 }
 
-/// Whether `term`'s characters occur in order in `text`.
-fn subsequence(text: &str, term: &str) -> bool {
-    let mut wanted = term.chars().peekable();
-    for letter in text.chars() {
-        if wanted.peek() == Some(&letter) {
-            wanted.next();
+/// Whether `term`'s characters occur in order in `text`, close together:
+/// within a window at most twice the term's length plus two. Letters
+/// scattered over a long title ("recurson" in a 300-character podcast
+/// title) used to match.
+pub(crate) fn subsequence(text: &[char], term: &[char]) -> bool {
+    let Some(&first) = term.first() else { return true };
+    let window = term.len() * 2 + 2;
+    for start in (0..text.len()).filter(|&i| text[i] == first) {
+        let mut wanted = 1;
+        for (offset, &letter) in text[start + 1..].iter().enumerate() {
+            if wanted == term.len() || offset + 2 > window {
+                break;
+            }
+            if letter == term[wanted] {
+                wanted += 1;
+            }
+        }
+        if wanted == term.len() {
+            return true;
         }
     }
-    wanted.peek().is_none()
+    false
+}
+
+/// Lower case without apostrophes, so "Bloom's" and "blooms" are one word.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| !matches!(c, '\'' | '\u{2019}')).flat_map(char::to_lowercase).collect()
+}
+
+/// The optimal string alignment distance (edits and adjacent swaps), or
+/// `limit + 1` once it exceeds `limit`. Three rows of at most 64 letters
+/// on the stack; longer words don't match.
+fn distance(a: &[char], b: &[char], limit: usize) -> usize {
+    const MAX: usize = 64;
+    if a.len().abs_diff(b.len()) > limit || b.len() >= MAX {
+        return limit + 1;
+    }
+    let (mut before, mut last, mut row) = ([0usize; MAX], [0usize; MAX], [0usize; MAX]);
+    for (j, cell) in last.iter_mut().enumerate().take(b.len() + 1) {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        row[0] = i;
+        let mut best = i;
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut d = (last[j] + 1).min(row[j - 1] + 1).min(last[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(before[j - 2] + 1);
+            }
+            row[j] = d;
+            best = best.min(d);
+        }
+        if best > limit {
+            return limit + 1;
+        }
+        before = last;
+        last = row;
+    }
+    last[b.len()]
+}
+
+/// Whether every term is a word of `name` give or take a typo: one edit
+/// for terms of 4 to 7 letters, two from 8 (adjacent letters swapped count
+/// as one), apostrophes ignored; terms under 4 letters must be in the name
+/// as typed. Terms come as ([`plain`], lower-case letters).
+pub(crate) fn typo_match(name: &Loose, terms: &[LooseTerm]) -> bool {
+    terms.iter().all(|term| {
+        if name.plain.contains(term.plain.as_str()) {
+            return true;
+        }
+        let limit = match term.letters.len() {
+            0..=3 => return false,
+            4..=7 => 1,
+            _ => 2,
+        };
+        name.words.iter().any(|word| distance(&term.letters, word, limit) <= limit)
+    })
+}
+
+/// A query term prepared once per search for the loose tiers.
+pub(crate) struct LooseTerm {
+    plain: String,
+    letters: Vec<char>,
+    pub(crate) lower: Vec<char>,
+}
+
+impl LooseTerm {
+    pub(crate) fn new(term: &str) -> LooseTerm {
+        let plain = plain(term);
+        LooseTerm { letters: plain.chars().collect(), plain, lower: term.to_lowercase().chars().collect() }
+    }
 }
 
 /// `pageScore`: 0 an exact name, 1 a name prefix, 2 a name match, 3 a path
-/// match, 4 a fuzzy subsequence of every term in a name; `None` otherwise.
-fn page_score(names: &[String], path: &str, query: &str, terms: &[String], matcher: &Matcher, filters: SearchFilters) -> Option<u8> {
+/// match, 4 every term a word of a name give or take a typo, 5 a close
+/// fuzzy subsequence of every term in a name; `None` otherwise.
+fn page_score(names: &[String], loose: &[Loose], path: &str, query: &str, terms: &[String], loose_terms: &[LooseTerm], matcher: &Matcher, filters: SearchFilters) -> Option<u8> {
     let valid: Vec<&String> = names.iter().filter(|name| matcher.first(name).is_some()).collect();
     let normalize = |value: &str| if filters.case_sensitive { value.to_owned() } else { value.to_lowercase() };
     let query = normalize(query);
@@ -248,12 +332,14 @@ fn page_score(names: &[String], path: &str, query: &str, terms: &[String], match
     if matcher.first(path).is_some() {
         return Some(3);
     }
-    if !filters.whole_word
-        && !filters.exact_phrase
-        && terms.iter().all(|t| t.encode_utf16().count() >= 2)
-        && names.iter().any(|name| terms.iter().all(|t| subsequence(&normalize(name), &normalize(t))))
-    {
+    if !(!filters.whole_word && !filters.exact_phrase && !filters.case_sensitive) {
+        return None;
+    }
+    if loose.iter().any(|name| typo_match(name, loose_terms)) {
         return Some(4);
+    }
+    if terms.iter().all(|t| t.encode_utf16().count() >= 2) && loose.iter().any(|name| loose_terms.iter().all(|t| subsequence(&name.lower, &t.lower))) {
+        return Some(5);
     }
     None
 }
@@ -350,7 +436,30 @@ struct Page {
     revision: u64,
     title: String,
     names: Vec<String>,
+    /// Each name prepared for loose matching ([`Loose`]).
+    loose: Vec<Loose>,
     blocks: Vec<Block>,
+}
+
+/// A name as the typo and fuzzy tiers read it, made once per note: lower
+/// case without apostrophes, its words, and its lower-case letters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Loose {
+    plain: String,
+    words: Vec<Vec<char>>,
+    pub(crate) lower: Vec<char>,
+}
+
+impl Loose {
+    pub(crate) fn new(name: &str) -> Loose {
+        let plain = plain(name);
+        let words = plain.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w.chars().collect()).collect();
+        Loose { plain, words, lower: name.to_lowercase().chars().collect() }
+    }
+}
+
+fn loose_names(names: &[String]) -> Vec<Loose> {
+    names.iter().map(|n| Loose::new(n)).collect()
 }
 
 #[derive(Clone, Debug)]
@@ -534,7 +643,7 @@ impl SearchIndex {
             .collect();
         let mut names = vec![title.to_owned()];
         names.extend(aliases.iter().cloned());
-        Page { revision, title: title.to_owned(), names, blocks }
+        Page { revision, title: title.to_owned(), loose: loose_names(&names), names, blocks }
     }
 
     pub fn remove(&mut self, path: &str) {
@@ -597,11 +706,12 @@ impl SearchIndex {
         let trimmed = js_trim(query);
         let limit = options.limit;
         // Pages.
+        let loose_terms: Vec<LooseTerm> = terms.iter().map(|t| LooseTerm::new(t)).collect();
         let mut pages: Vec<(u8, u64, &String, &Page)> = Vec::new();
         if filters.kind != ResultKind::Blocks {
             for (path, page) in &self.pages {
                 if allowed(path)
-                    && let Some(score) = page_score(&page.names, path, trimmed, &terms, &matcher, filters)
+                    && let Some(score) = page_score(&page.names, &page.loose, path, trimmed, &terms, &loose_terms, &matcher, filters)
                 {
                     pages.push((score, rank(path), path, page));
                 }
@@ -696,7 +806,7 @@ impl PreparedPage {
     /// A page read back from [`PreparedPage::parts`].
     pub fn from_parts(revision: u64, title: String, names: Vec<String>, blocks: Vec<(String, String, usize)>) -> PreparedPage {
         let blocks = blocks.into_iter().map(|(text, folded, position)| Block { grams: gram_set(&folded), text, folded, position }).collect();
-        PreparedPage(Page { revision, title, names, blocks })
+        PreparedPage(Page { revision, title, loose: loose_names(&names), names, blocks })
     }
 }
 
@@ -901,6 +1011,23 @@ mod tests {
         assert_eq!(filters.count(), 2);
         assert!(creatable_name("New idea"));
         assert!(!creatable_name("a/b") && !creatable_name(".hidden") && !creatable_name("end.") && !creatable_name("  "));
+    }
+
+    #[test]
+    fn finds_titles_through_typos_but_not_scattered_letters() {
+        let mut index = SearchIndex::new();
+        note(&mut index, "Books/Getting Things Done.md", "A book.", &[]);
+        note(&mut index, "Topics/Bloom's taxonomy.md", "Levels.", &[]);
+        note(&mut index, "Find shortest weighted paths with Dijkstra.md", "Graphs.", &[]);
+        note(&mut index, "Podcasts/Bill Gurley on Investing Rules, Finding Outliers, Insights From Jeff Bezos.md", "Talk.", &[]);
+        let pages = |q: &str| index.search(q, &Default::default()).pages.into_iter().map(|h| (h.title, h.score)).collect::<Vec<_>>();
+        assert_eq!(pages("getting thigns done"), [("Getting Things Done".to_owned(), 4)]);
+        assert_eq!(pages("blooms taxonomy"), [("Bloom's taxonomy".to_owned(), 4)]);
+        assert_eq!(pages("dijkstras"), [("Find shortest weighted paths with Dijkstra".to_owned(), 4)]);
+        // Letters spread over a long title no longer match.
+        assert!(pages("recurson").is_empty());
+        // Strict modes have no loose tiers.
+        assert!(index.search("getting thigns done", &with(filters(|f| f.whole_word = true))).pages.is_empty());
     }
 
     /// Ranks kept page by page order pages as ranking them afresh does.

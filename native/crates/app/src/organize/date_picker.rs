@@ -5,7 +5,7 @@
 
 use super::clock;
 use super::ui::Schedule;
-use gpui_kit::component::input::{InputEvent, InputState};
+use ::ui::{InputEvent, InputState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::*;
 use note_model::calendar::parse_day;

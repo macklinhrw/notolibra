@@ -163,3 +163,43 @@ pub fn open_call(text: &str, cursor: usize, language: &str) -> Option<usize> {
         named.then_some(offset)
     })
 }
+
+/// The innermost of `pairs` opened before the cursor and closed at or after
+/// it. Pairs nest, so the shortest such pair is the innermost.
+fn innermost(pairs: &[(usize, usize)], cursor: usize) -> Option<(usize, usize)> {
+    pairs
+        .iter()
+        .copied()
+        .filter(|&(open, close)| open < cursor && cursor <= close)
+        .min_by_key(|&(open, close)| close - open)
+}
+
+/// The innermost bracket pair the cursor is inside, as `(open, close)`
+/// offsets: the cursor is after the opener and at or before the closer.
+pub fn enclosing_pair(text: &str, cursor: usize, language: &str) -> Option<(usize, usize)> {
+    innermost(&lex_brackets(text, language).pairs, cursor)
+}
+
+/// Where Go to Bracket (VS Code's ⇧⌘\) puts the cursor: next to a bracket
+/// (before it, else after it, as [`match_bracket`] looks), just before its
+/// partner; elsewhere, just before the closer of the pair it's in. Pressed
+/// again, it goes back to the opener.
+pub fn jump_to_bracket(text: &str, cursor: usize, language: &str) -> Option<usize> {
+    let pairs = lex_brackets(text, language).pairs;
+    for at in [cursor.checked_sub(1), Some(cursor)].into_iter().flatten() {
+        for &(open, close) in &pairs {
+            let target = if at == open {
+                close
+            } else if at == close {
+                open
+            } else {
+                continue;
+            };
+            // `{|}`: the closer is already here, so go to the opener.
+            if target != cursor {
+                return Some(target);
+            }
+        }
+    }
+    innermost(&pairs, cursor).map(|(_, close)| close)
+}

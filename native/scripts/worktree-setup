@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Give a new worktree a build folder that costs no disk space up front.
+
+Copies the main checkout's native/target into this worktree's native/target
+as an APFS clone (clonefile(2)): the copy shares the original's blocks, and
+only what a build later rewrites takes new space. Incremental caches are left
+out (they're 3-4 GB per variant of the app, and the worktree's own sources
+are newer, so its crates recompile anyway).
+
+The worktree then has its own target folder with its own Cargo locks, so its
+builds never wait for builds in other checkouts. Third-party crates are
+already built; only this repository's crates (whose files the checkout just
+wrote) compile on the first build.
+
+The clone doesn't wait for builds running in the main checkout. Cargo deletes
+a crate's fingerprint before compiling it and writes the new one after its
+outputs, so the fingerprints are cloned first and the outputs after; a crate
+whose cloned outputs are newer than its cloned fingerprint was compiling
+meanwhile, and its fingerprint is dropped so the worktree rebuilds it. (On
+November 3, 2026 no finished crate among 13,712 had an output newer than its
+fingerprint.) Top-level files (target/debug/notolibra-native and the like)
+aren't cloned; Cargo links them again from deps/ on the next build.
+
+Run from inside the new worktree (T3 runs it on worktree creation), or pass
+the worktree's path. Does nothing in the main checkout, or if the worktree
+already has a target folder.
+"""
+
+import ctypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HASHED = re.compile(r"^(.+)-([0-9a-f]{16})(\..*)?$")
+# Cloned first (see above), then the other folders; nothing else is cloned.
+FINGERPRINTS = ".fingerprint"
+OUTPUTS = ("deps", "build", "examples")
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+CLONE_NOFOLLOW = 1
+
+
+def clone(src, dst):
+    if libc.clonefile(os.fsencode(src), os.fsencode(dst), CLONE_NOFOLLOW) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), src)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=True).stdout
+
+
+def file_mtimes(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        for root, _, files in os.walk(path):
+            for f in files:
+                yield os.lstat(os.path.join(root, f)).st_mtime
+    else:
+        yield os.lstat(path).st_mtime
+
+
+def drop_torn(profile):
+    """Drop fingerprints of crates that were compiling during the clone."""
+    fingerprints = os.path.join(profile, FINGERPRINTS)
+    stamp = {}
+    for name in os.listdir(fingerprints):
+        m = HASHED.match(name)
+        folder = os.path.join(fingerprints, name)
+        times = [
+            os.lstat(os.path.join(folder, f)).st_mtime
+            for f in os.listdir(folder)
+            if f != "invoked.timestamp"
+        ]
+        if m and times:
+            stamp[m.group(2)] = (max(times), folder)
+    torn = set()
+    for sub in OUTPUTS:
+        folder = os.path.join(profile, sub)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            m = HASHED.match(name)
+            if not m or m.group(2) not in stamp or m.group(2) in torn:
+                continue
+            if max(file_mtimes(os.path.join(folder, name)), default=0) > stamp[m.group(2)][0]:
+                torn.add(m.group(2))
+    for h in torn:
+        shutil.rmtree(stamp[h][1])
+    return len(torn)
+
+
+def main():
+    start = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
+    worktree = git(start, "rev-parse", "--show-toplevel").strip()
+    first = git(worktree, "worktree", "list", "--porcelain").splitlines()[0]
+    main_checkout = first.split(" ", 1)[1]
+    if os.path.realpath(main_checkout) == os.path.realpath(worktree):
+        print("worktree-setup: this is the main checkout; nothing to do")
+        return
+
+    src = os.path.join(main_checkout, "native", "target")
+    dst = os.path.join(worktree, "native", "target")
+    if os.path.exists(dst):
+        print(f"worktree-setup: {dst} already exists; left as is")
+        return
+    if not os.path.isdir(src):
+        print(f"worktree-setup: no build folder at {src}; the first build starts from nothing")
+        return
+
+    os.makedirs(dst)
+    for name in os.listdir(src):
+        path = os.path.join(src, name)
+        if not os.path.isdir(os.path.join(path, FINGERPRINTS)):
+            if name in ("CACHEDIR.TAG", ".rustc_info.json"):
+                clone(path, os.path.join(dst, name))
+            continue
+        # A profile folder (debug, release).
+        profile = os.path.join(dst, name)
+        os.makedirs(profile)
+        for sub in (FINGERPRINTS, *OUTPUTS):
+            if os.path.isdir(os.path.join(path, sub)):
+                clone(os.path.join(path, sub), os.path.join(profile, sub))
+        torn = drop_torn(profile)
+        # Stamps for target-gc: seeded now (not idle), and every file here is
+        # a clone, so nothing in either folder needs sharing again yet.
+        for stamp in (os.path.join(profile, ".notolibra-seeded"), os.path.join(profile, ".notolibra-shared")):
+            open(stamp, "w").close()
+        main_stamp = os.path.join(path, ".notolibra-shared")
+        if not os.path.exists(main_stamp):
+            open(main_stamp, "w").close()
+        print(f"worktree-setup: cloned {path} without incremental caches"
+              + (f"; {torn} crates were compiling and will rebuild" if torn else ""))
+
+
+if __name__ == "__main__":
+    main()

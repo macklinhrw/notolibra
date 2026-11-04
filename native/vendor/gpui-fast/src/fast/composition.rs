@@ -695,6 +695,8 @@ pub(crate) fn hit_test(
     'surfaces: for (surface, native) in input.order.iter().rev() {
         if let Some(bounds) = native {
             if bounds.contains(&point) {
+                // Notolibra patch: the cursor there is the content's.
+                result.native = Some(*surface);
                 break;
             }
             continue;
@@ -807,6 +809,12 @@ struct ManagedPlatformSurface {
     /// bottom) where the surface is drawn but GPUI content behind it keeps
     /// the pointer ([`WindowComposition::set_input_insets`]).
     input_insets: Cell<[f32; 4]>,
+    /// Notolibra patch: the cursor its content asks for (a web page's), shown
+    /// while the pointer is over it ([`WindowComposition::cursor_cell`]).
+    /// GPUI's hit test stops at native content, so the GPUI elements behind
+    /// it never decide the cursor there; without this, every frame gave the
+    /// arrow over pages' text and links.
+    cursor: std::sync::Arc<std::sync::Mutex<Option<crate::CursorStyle>>>,
     prepainting: Rc<Cell<Option<Host>>>,
     /// The surface its host was last prepainted on.
     host: Cell<Host>,
@@ -826,6 +834,7 @@ impl ManagedPlatformSurface {
             visible: Rc::new(Cell::new(true)),
             input_forwarding: Cell::new(false),
             input_insets: Cell::new([0.; 4]),
+            cursor: Default::default(),
             prepainting: state.prepainting.clone(),
             host: Cell::new(Host::Base),
             restack: Cell::new(false),
@@ -968,6 +977,19 @@ impl WindowComposition<'_> {
             .context("input insets require a native surface")?;
         native.input_insets.set(insets);
         Ok(())
+    }
+
+    /// Notolibra patch: the cell holding the cursor a native surface's
+    /// content asks for. Its owner sets it whenever the content reports a
+    /// cursor (a page's `cursor: pointer`, text), from any callback; while the pointer is over the surface, GPUI shows it, on
+    /// the next mouse move or frame and every one after. `None` is the arrow.
+    pub fn cursor_cell(&self, surface: CompositionSurfaceId) -> Result<std::sync::Arc<std::sync::Mutex<Option<crate::CursorStyle>>>> {
+        let state = self.state.borrow();
+        let native = state
+            .platform_surfaces
+            .get(&surface)
+            .context("a cursor requires a native surface")?;
+        Ok(native.cursor.clone())
     }
 
     /// Returns the GPUI surface initially rendered below native content.
@@ -1340,6 +1362,16 @@ fn restack_native_surfaces(state: &mut WindowCompositionState) -> Result<()> {
     Ok(())
 }
 
+/// Notolibra patch: whether what prepaints or paints now goes on the overlay
+/// surface (`Window::drawing_on_overlay`).
+pub(crate) fn drawing_on_overlay(window: &Window) -> bool {
+    if window.invalidator.inner.borrow().draw_phase == crate::window::DrawPhase::Prepaint {
+        let overlay = window.fast_composition.0.borrow().overlay_surface;
+        return window.next_frame.fast_composition_input.scope == Some(overlay);
+    }
+    painting_on_overlay(window)
+}
+
 /// Notolibra patch: whether painting is on the overlay surface now.
 pub(crate) fn painting_on_overlay(window: &Window) -> bool {
     let overlay = window.fast_composition.0.borrow().overlay_surface;
@@ -1361,13 +1393,23 @@ pub(crate) fn reuse_starts(window: &mut Window, range: &Range<PaintIndex>) {
     let starts = &window.rendered_frame.fast_composition_starts.0;
     let first = starts.partition_point(|(_, start)| *start < scenes.start);
     let last = starts.partition_point(|(_, start)| *start < scenes.end);
-    if first == last {
-        return;
-    }
+    // Notolibra patch: the surface last frame was on where the range
+    // starts. A spliced view's stretches start wherever its paint was then,
+    // which can be a surface the view switched to itself (a floating pane's,
+    // or the translucent `main`); copied onto the surface painting is on now
+    // they landed on the base, under everything (October 31, 2026).
+    let at_start = first.checked_sub(1).map(|index| starts[index].0);
     let Some(surface) = window.next_frame.fast_composition_starts.current() else {
         return;
     };
+    let switch_first = at_start.filter(|at| *at != surface && window.fast_layers.painting.is_none());
+    if first == last && switch_first.is_none() {
+        return;
+    }
     let offset = window.next_frame.scene.len();
+    if let Some(at) = switch_first {
+        window.next_frame.fast_composition_starts.switch_to(at, offset);
+    }
     for index in first..last {
         let (reused, start) = window.rendered_frame.fast_composition_starts.0[index];
         window
@@ -1380,6 +1422,64 @@ pub(crate) fn reuse_starts(window: &mut Window, range: &Range<PaintIndex>) {
         .next_frame
         .fast_composition_starts
         .switch_to(surface, end);
+}
+
+/// Notolibra patch: [`Window::surface_primitives_for_test`].
+pub(crate) fn surface_primitives(window: &Window) -> Vec<(String, usize)> {
+    let starts = &window.rendered_frame.fast_composition_starts.0;
+    let total = window.rendered_frame.scene.len();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for (index, (surface, start)) in starts.iter().enumerate() {
+        let end = starts.get(index + 1).map_or(total, |(_, next)| *next);
+        let name = format!("{surface:?}");
+        let count = end.saturating_sub(*start);
+        match counts.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, sum)) => *sum += count,
+            None => counts.push((name, count)),
+        }
+    }
+    counts
+}
+
+/// Notolibra patch: what [`enter_gap_surface`] changed, for
+/// [`leave_gap_surface`] to put back.
+pub(crate) enum GapSurface {
+    Unchanged,
+    /// Prepainting: the input scope before.
+    Scope(Option<CompositionSurfaceId>),
+    /// Painting: the surface painting was on before.
+    Paint(CompositionSurfaceId),
+}
+
+/// Notolibra patch: puts a view built again inside a spliced one
+/// (`fast::splice`) on the surface it was drawn on last frame, `surface`
+/// (its record's context). The view around it isn't prepainted or painted
+/// that frame, so no `with_composition_surface` of its puts it there.
+pub(crate) fn enter_gap_surface(window: &mut Window, surface: Option<CompositionSurfaceId>) -> GapSurface {
+    let Some(surface) = surface else {
+        return GapSurface::Unchanged;
+    };
+    if window.fast_layers.painting.is_some() {
+        return GapSurface::Unchanged;
+    }
+    if window.invalidator.inner.borrow().draw_phase == crate::window::DrawPhase::Prepaint {
+        return GapSurface::Scope(window.next_frame.fast_composition_input.scope.replace(surface));
+    }
+    match window.next_frame.fast_composition_starts.current() {
+        Some(previous) if previous != surface => {
+            switch_surface(window, surface);
+            GapSurface::Paint(previous)
+        }
+        _ => GapSurface::Unchanged,
+    }
+}
+
+pub(crate) fn leave_gap_surface(window: &mut Window, changed: GapSurface) {
+    match changed {
+        GapSurface::Unchanged => {}
+        GapSurface::Scope(previous) => window.next_frame.fast_composition_input.scope = previous,
+        GapSurface::Paint(previous) => switch_surface(window, previous),
+    }
 }
 
 // Host changes must reach input ownership before the frame's hit test.
@@ -1540,6 +1640,17 @@ fn native_mouse(window: &Window, event: &dyn Any) -> bool {
         return false;
     }
     native_target(window, false).is_some()
+}
+
+/// Notolibra patch: the cursor a native surface's content asked for, when the
+/// pointer is over it (`None` when it isn't over native content).
+pub(crate) fn native_cursor(window: &Window, surface: CompositionSurfaceId) -> crate::CursorStyle {
+    let state = window.fast_composition.0.borrow();
+    state
+        .platform_surfaces
+        .get(&surface)
+        .and_then(|native| *native.cursor.lock().unwrap_or_else(|e| e.into_inner()))
+        .unwrap_or(crate::CursorStyle::Arrow)
 }
 
 pub(crate) fn bubble_mouse(window: &Window, event: &dyn Any, cx: &crate::App) -> bool {

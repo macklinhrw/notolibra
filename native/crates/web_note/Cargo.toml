@@ -17,3 +17,11 @@ markup5ever_rcdom = "0.3"
 url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Readings (`reading`, docs/learn-readings.md): the editor's own parser and
+# link resolver, so the checks see a note as the app draws it.
+markdown = { path = "../markdown" }
+note_model = { path = "../note_model" }
+
+[[bin]]
+name = "reading"
+path = "src/bin/reading.rs"

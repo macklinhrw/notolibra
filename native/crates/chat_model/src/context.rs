@@ -9,7 +9,7 @@ use crate::types::ContextRecord;
 use regex::Regex;
 use std::sync::LazyLock;
 
-pub const CONTEXT_KINDS: [&str; 16] = [
+pub const CONTEXT_KINDS: [&str; 17] = [
     "note",
     "document",
     "note-selection",
@@ -25,9 +25,11 @@ pub const CONTEXT_KINDS: [&str; 16] = [
     // Another chat (`@`), and a passage quoted from a chat (Cite).
     "chat",
     "chat-quote",
-    // Learn's Add to Tutor: a passage of an explainer, and an atom.
+    // Learn's Add to Tutor: a passage of an explainer, an atom, and a
+    // passage of a test's question or its review.
     "explainer-selection",
     "learn-atom",
+    "learn-selection",
 ];
 
 static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
@@ -98,6 +100,10 @@ pub fn record_label(record: &ContextRecord) -> String {
             Some(place) => format!("{title} · {place}"),
             None => format!("{title} selection"),
         },
+        "learn-selection" => match record.text("where").filter(|w| !w.is_empty()) {
+            Some(place) => format!("{title} · {place}"),
+            None => format!("{title} selection"),
+        },
         "document" => match record.object("position").and_then(|p| p.get("chapter")).and_then(|c| c.as_str()).filter(|c| !c.is_empty()) {
             Some(chapter) => format!("{title} · {chapter}"),
             None => title,
@@ -138,7 +144,7 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
             "web"
         } else if kind == "chat" {
             "chat"
-        } else if kind == "chat-quote" || kind == "explainer-selection" {
+        } else if kind == "chat-quote" || kind == "explainer-selection" || kind == "learn-selection" {
             "quote"
         } else if kind == "learn-atom" {
             "atom"
@@ -201,6 +207,7 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
         }
         // Learn's Add to Tutor: a passage of an explainer, and an atom.
         "explainer-selection" => parts("quote", Some(learn_place(record).unwrap_or_else(|| "selection".into())), false, path, text),
+        "learn-selection" => parts("quote", Some(record.text("where").filter(|w| !w.is_empty()).unwrap_or("selection").to_owned()), false, path, text),
         "learn-atom" => {
             let excerpt = record.text("question").or(record.text("description")).map(|t| t.chars().take(280).collect());
             parts("atom", Some(record.text("atomKind").unwrap_or("atom").to_owned()), false, path, excerpt)
@@ -611,6 +618,18 @@ fn payload(record: &ContextRecord) -> String {
             out.push("the passage the learner selected and wants to discuss:".into());
             out.push(indent(&text("text")));
         }
+        "learn-selection" => {
+            let source = if text("source").is_empty() { "test".to_owned() } else { text("source") };
+            out.push(format!("{source}: [[{}|{}]]", text("path").trim_end_matches(".md"), text("title")));
+            if !text("lesson").is_empty() {
+                out.push(format!("lesson: [[{}|{}]]", text("lesson").trim_end_matches(".md"), text("lessonTitle")));
+            }
+            if !text("where").is_empty() {
+                out.push(format!("where: {}", text("where")));
+            }
+            out.push("the passage the learner selected and wants to discuss:".into());
+            out.push(indent(&text("text")));
+        }
         "learn-atom" => {
             let kind = text("atomKind");
             out.push(format!("{kind} atom: [[{}|{}]]", text("path").trim_end_matches(".md"), text("title")));
@@ -766,6 +785,13 @@ mod tests {
         assert_eq!((chip.badge.as_str(), chip.scope.as_deref()), ("quote", Some("§2 The rule")));
         let text = payload(&passage);
         assert!(text.contains("explainer: [[Learning/L/Content/Chain rule.html|Chain rule]]") && text.contains("where: section 2 “The rule” in Figure 3 (caption)") && text.contains("lesson: [[Learning/L/L|L]]") && text.contains("local derivative times upstream"), "{text}");
+        let quiz = record(json!({ "kind": "learn-selection", "id": "q1", "path": "Learning/L/Tests/Quiz 1.md", "title": "Quiz 1", "text": "counts.sum() is 3", "where": "question 5 · solution", "lesson": "Learning/L/L.md", "lessonTitle": "L" }));
+        assert_eq!(record_label(&quiz), "Quiz 1 · question 5 · solution");
+        let link = context_link("learn-selection", "q1", &record_label(&quiz));
+        assert_eq!(context_references(&format!("{link} why?")).first().map(|r| r.kind.as_str()), Some("learn-selection"));
+        let prompt = project_prompt(&format!("{link} why?"), std::slice::from_ref(&quiz), None);
+        assert!(prompt.contains("where: question 5 · solution") && prompt.contains("counts.sum() is 3"), "{prompt}");
+        assert_eq!(chip_parts(Some(&quiz), "learn-selection", "").badge, "quote");
         let atom = record(json!({ "kind": "learn-atom", "id": "a1", "path": "Learning/L/Atoms/Memory/Fact.md", "title": "Fact", "atomKind": "memory", "question": "What?", "answer": "This.", "revealed": false }));
         assert_eq!(record_label(&atom), "Fact");
         assert_eq!(chip_parts(Some(&atom), "learn-atom", "").badge, "atom");

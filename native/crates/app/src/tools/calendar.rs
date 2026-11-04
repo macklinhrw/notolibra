@@ -33,25 +33,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use ui::StyledExt as _;
 
-actions!(calendar, [CalendarLeft, CalendarRight, CalendarUp, CalendarDown, CalendarHome, CalendarEnd, CalendarPageUp, CalendarPageDown, CalendarOpen]);
+actions!(calendar, [CalendarLeft, CalendarRight, CalendarUp, CalendarDown, CalendarHome, CalendarEnd, CalendarPageUp, CalendarPageDown, CalendarOpen, CalendarToday]);
 
 const CONTEXT: &str = "CalendarGrid";
-
-pub fn init(cx: &mut App) {
-    let c = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("left", CalendarLeft, c),
-        KeyBinding::new("right", CalendarRight, c),
-        KeyBinding::new("up", CalendarUp, c),
-        KeyBinding::new("down", CalendarDown, c),
-        KeyBinding::new("home", CalendarHome, c),
-        KeyBinding::new("end", CalendarEnd, c),
-        KeyBinding::new("pageup", CalendarPageUp, c),
-        KeyBinding::new("pagedown", CalendarPageDown, c),
-        KeyBinding::new("enter", CalendarOpen, c),
-        KeyBinding::new("space", CalendarOpen, c),
-    ]);
-}
 
 /// Settings → Calendar (`calendarWeekStart`, `calendarConfirmCreate`,
 /// `calendarNoteDots`), read from the vault's settings file.
@@ -270,6 +254,14 @@ impl CalendarPane {
         cx.notify();
     }
 
+    /// Today button, and `t` in Vim mode.
+    fn go_today(&mut self, cx: &mut Context<Self>) {
+        let now = today();
+        self.today = now;
+        self.focused = now;
+        self.change_month(Month::of(now), cx);
+    }
+
     fn move_by(&mut self, key: &str, cx: &mut Context<Self>) {
         let day = self.tab_stop();
         if let Some(offset) = key_offset(key, day, self.settings.monday) {
@@ -368,12 +360,7 @@ impl Render for CalendarPane {
                             .label("Today")
                             .quiet()
                             .small()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let now = today();
-                                this.today = now;
-                                this.focused = now;
-                                this.change_month(Month::of(now), cx);
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.go_today(cx))),
                     )
                     .child(nav_button("calendar-next", "chevron-right", "Next month", 1, cx)),
             );
@@ -458,6 +445,7 @@ impl Render for CalendarPane {
             )
             .absolute()
             .size_full())
+            .on_action(cx.listener(|this, _: &CalendarToday, _, cx| this.go_today(cx)))
             .on_action(cx.listener(|this, _: &CalendarLeft, _, cx| this.move_by("left", cx)))
             .on_action(cx.listener(|this, _: &CalendarRight, _, cx| this.move_by("right", cx)))
             .on_action(cx.listener(|this, _: &CalendarUp, _, cx| this.move_by("up", cx)))

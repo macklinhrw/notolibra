@@ -25,6 +25,7 @@
 //! - adapted: "multiple choice from an open exercise"
 //! - verified: 2026-10-30
 //! - used: "[[Quiz Apply the chain rule]]"
+//! - for: practice             # set aside for practices (crate::practice)
 //!
 //! What is dy/dx for y = sin(3x²)?
 //!
@@ -50,7 +51,7 @@ pub const FOLDER: &str = "Research/Questions";
 pub const PROVENANCE: [&str; 5] = ["textbook", "exam", "course", "adapted", "original"];
 
 /// Fields that belong to the pool and not to a test's copy of a question.
-const POOL_ONLY: [&str; 6] = ["provenance", "adapted", "verified", "repaired", "rejected", "used"];
+const POOL_ONLY: [&str; 7] = ["provenance", "adapted", "verified", "repaired", "rejected", "used", "for"];
 
 /// An objective's pool: its note and its questions.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,9 +62,15 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// Verified questions never used.
+    /// Verified questions never used, for checks (not those set aside for
+    /// practices).
     pub fn ready(&self) -> usize {
-        self.questions.iter().filter(|q| q.is_ready()).count()
+        self.questions.iter().filter(|q| q.is_ready() && !q.practice).count()
+    }
+
+    /// Verified practice questions never used (`for: practice`).
+    pub fn ready_practice(&self) -> usize {
+        self.questions.iter().filter(|q| q.is_ready() && q.practice).count()
     }
 }
 
@@ -77,6 +84,10 @@ pub struct PoolQuestion {
     pub rejected: bool,
     /// The test it was used in, if any.
     pub used: Option<String>,
+    /// Set aside for practices (`for: practice`, `crate::practice`): the
+    /// source's own exercises, kept out of checks so measuring questions
+    /// aren't spent on practice.
+    pub practice: bool,
     /// Its section as written.
     pub text: String,
 }
@@ -116,6 +127,7 @@ pub fn questions(content: &str) -> Vec<PoolQuestion> {
                 verified: q.field("verified").is_some(),
                 rejected: q.field("rejected").is_some(),
                 used: q.field("used").map(link_name),
+                practice: q.field(crate::practice::POOL_FIELD) == Some("practice"),
                 text: text[s.range].to_owned(),
                 question: q,
             }
@@ -148,6 +160,9 @@ fn problem(q: &Question) -> Option<String> {
     }
     if q.field("verified").is_some() {
         return Some(format!("{}: leave `verified:` out; the verifier sets it.", q.heading));
+    }
+    if let Some(other) = q.field(crate::practice::POOL_FIELD).filter(|f| *f != "practice") {
+        return Some(format!("{}: `for:` is practice (a question set aside for practices), not {other}; leave it out for a check's question.", q.heading));
     }
     None
 }

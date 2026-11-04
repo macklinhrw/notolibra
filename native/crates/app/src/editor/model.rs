@@ -69,6 +69,10 @@ pub struct Model {
     /// them ([`Self::record_text_edits`]). `Lost` when too many piled up
     /// untaken: the pane then diffs instead.
     text_edits: TextEdits,
+    /// Vim mode's engine (docs/keymaps.md → Vim mode in editors), while it
+    /// is on. Every transaction is applied through it ([`Self::apply`]):
+    /// typing, IME, paste, the mouse, external and collaborators' edits.
+    vim: Option<Box<editor_core::vim::Vim>>,
 }
 
 /// The exact edits waiting for the note's text CRDT.
@@ -97,6 +101,7 @@ impl Model {
             focus_scope: None,
             edit: None,
             text_edits: TextEdits::Off,
+            vim: None,
         }
     }
 
@@ -123,11 +128,23 @@ impl Model {
     pub fn replacing(text: String, previous: &Model) -> Self {
         let mut model = Model::new(text);
         model.version = previous.version + 1;
+        // The whole text was replaced, outside any edit the shared text
+        // (`text_crdt`) could follow: the next push diffs the texts instead
+        // (`NotePane::push_typing`). Starting from no edits made the next
+        // key's edit land on the old text, and the CRDT panicked.
         if !matches!(previous.text_edits, TextEdits::Off) {
-            model.text_edits = TextEdits::On(Vec::new());
+            model.text_edits = TextEdits::Lost;
         }
         model.state.reconfigure(previous.state.config().clone());
         model.math = previous.math.clone();
+        model
+    }
+
+    /// A model over `text` driven by a Vim engine (tests).
+    #[cfg(test)]
+    pub fn with_vim(text: &str, insert: bool) -> Self {
+        let mut model = Model::new(text.to_owned());
+        model.set_vim(true, insert);
         model
     }
 
@@ -285,10 +302,15 @@ impl Model {
         Some(tr.with_selection(EditorSelection::create(ranges, main)))
     }
 
-    /// Applies a transaction; returns whether the document changed.
+    /// Applies a transaction; returns whether the document changed. With
+    /// Vim mode on, through the engine (`Vim::apply`), so it groups undo,
+    /// maps its marks and follows the mode (a mouse selection is visual).
     fn apply(&mut self, tr: Transaction) -> bool {
         let Some(tr) = self.bound_to_focus(tr) else { return false };
-        let applied = self.state.apply(tr);
+        let applied = match self.vim.as_deref_mut() {
+            Some(vim) => vim.apply(&mut self.state, tr),
+            None => self.state.apply(tr),
+        };
         if applied.doc_changed()
             && let Some((from, to)) = self.focus_scope
         {
@@ -550,6 +572,118 @@ impl Model {
         }
     }
 
+    // ----- Vim mode -------------------------------------------------------
+
+    pub fn vim(&self) -> Option<&editor_core::vim::Vim> {
+        self.vim.as_deref()
+    }
+
+    /// Turns the engine on (in insert mode with `insert`) or off.
+    pub fn set_vim(&mut self, on: bool, insert: bool) {
+        match (on, self.vim.is_some()) {
+            (true, false) => self.vim = Some(Box::new(crate::vim_mode::new_vim(&self.state, insert))),
+            (false, true) => self.vim = None,
+            _ => {}
+        }
+    }
+
+    /// Applies a whole transaction the view made (a line command); whether
+    /// the text changed.
+    pub fn apply_edit(&mut self, tr: Transaction) -> bool {
+        self.apply(tr)
+    }
+
+    /// Back to Vim's normal mode without a key (after a command on a visual
+    /// selection), the cursor on a grapheme.
+    pub fn vim_enter_normal(&mut self) {
+        let Some(vim) = self.vim.as_deref_mut() else { return };
+        if let Some(fix) = vim.enter_normal(&self.state) {
+            self.apply(fix);
+        }
+    }
+
+    /// Takes the engine (a model replacing this one keeps its registers).
+    pub fn take_vim(&mut self) -> Option<Box<editor_core::vim::Vim>> {
+        self.vim.take()
+    }
+
+    /// Gives this model the engine of the one it replaced, in the same
+    /// mode, with its session and pending keys started over on this text.
+    pub fn put_vim(&mut self, vim: Option<Box<editor_core::vim::Vim>>) {
+        self.vim = vim;
+        let Some(vim) = self.vim.as_deref_mut() else { return };
+        // Its marks are the old text's (a sent message's `^` and `.`).
+        vim.text_replaced(&self.state);
+        let insert = vim.mode().is_insert();
+        let fix = vim.enter_normal(&self.state);
+        if insert {
+            vim.enter_insert(&self.state);
+        } else if let Some(fix) = fix {
+            self.apply(fix);
+        }
+    }
+
+    /// Runs `run` on the engine with this model's typing pipeline (math
+    /// aids, pairing, list repair) as the host's, then applies its
+    /// transactions in order. `None` with Vim mode off; else the outcome
+    /// and whether the document changed.
+    pub fn vim_run(
+        &mut self,
+        clipboard: &dyn Fn() -> Option<String>,
+        visible: Option<(usize, usize)>,
+        run: impl FnOnce(&mut editor_core::vim::Vim, &EditorState, &dyn editor_core::vim::VimHost) -> editor_core::vim::Outcome,
+    ) -> Option<(editor_core::vim::Outcome, bool)> {
+        self.vim_run_in(clipboard, visible, None, run)
+    }
+
+    /// [`Self::vim_run`] with the view's side of the host: its key commands
+    /// (folds, bullet focus and wrapped rows, for a macro's replayed
+    /// insert-mode keys) and display-line moves (`gj` `gk`).
+    pub fn vim_run_in(
+        &mut self,
+        clipboard: &dyn Fn() -> Option<String>,
+        visible: Option<(usize, usize)>,
+        view: Option<VimView<'_>>,
+        run: impl FnOnce(&mut editor_core::vim::Vim, &EditorState, &dyn editor_core::vim::VimHost) -> editor_core::vim::Outcome,
+    ) -> Option<(editor_core::vim::Outcome, bool)> {
+        let math = &self.math;
+        let type_text = |state: &EditorState, text: &str| {
+            let main = state.selection().main();
+            input::type_text(state, main.from, main.to, text, math).map(|edit| edit.tr)
+        };
+        let editor_command = view.as_ref().map(|view| {
+            move |state: &EditorState, command: EditorCommand| {
+                let key = match command {
+                    EditorCommand::Tab => Some(MathKey::Tab),
+                    EditorCommand::Backspace => Some(MathKey::Backspace),
+                    EditorCommand::Enter => Some(MathKey::Enter),
+                    EditorCommand::ShiftEnter => Some(MathKey::Row),
+                    _ => None,
+                };
+                if let Some(edit) = key.and_then(|key| math::key(state, math, key)) {
+                    return Some(edit.tr);
+                }
+                let ctx = CommandContext { view: view.hooks, focus: view.focus, collapsed_folds: view.collapsed };
+                input::run_command(state, command, &ctx)
+            }
+        });
+        let mut host = crate::vim_mode::Host::new(clipboard, visible);
+        host.type_text = Some(&type_text);
+        if let Some(f) = &editor_command {
+            host.editor_command = Some(f);
+        }
+        host.display_line_move = view.as_ref().and_then(|view| view.display_line_move);
+        let vim = self.vim.as_deref_mut()?;
+        crate::vim_app::prepare(vim);
+        let mut outcome = run(vim, &self.state, &host);
+        crate::vim_app::settle(vim);
+        let mut changed = false;
+        for tr in std::mem::take(&mut outcome.transactions) {
+            changed |= self.apply(tr);
+        }
+        Some((outcome, changed))
+    }
+
     /// The word (or punctuation group) at `pos`, for double click.
     pub fn word_at(&self, pos: u32) -> Range<u32> {
         let range = group_at(&self.state, pos as usize, 1);
@@ -560,5 +694,111 @@ impl Model {
     pub fn line_at(&self, pos: u32) -> Range<u32> {
         let range = line_range_at(&self.state, pos as usize);
         range.from as u32..range.to as u32
+    }
+}
+
+/// The note view's side of the Vim engine's host ([`Model::vim_run_in`]).
+pub struct VimView<'a> {
+    pub hooks: &'a dyn ViewHooks,
+    pub collapsed: &'a [editor_core::view::FoldRegion],
+    pub focus: Option<editor_core::view::FocusTarget>,
+    pub display_line_move: Option<&'a dyn Fn(&EditorState, usize, bool, usize) -> Option<usize>>,
+}
+
+#[cfg(test)]
+mod vim_tests {
+    //! The note editor's Vim wiring: the host's own transactions (typing,
+    //! paste, the mouse, external edits) go through the engine.
+    use super::*;
+
+    #[test]
+    fn a_replaced_text_loses_its_edits_so_the_shared_text_diffs() {
+        let mut model = Model::new("old words".to_owned());
+        model.record_text_edits();
+        let mut model = Model::replacing("new".to_owned(), &model);
+        assert!(matches!(model.take_text_edits(), TextEdits::Lost));
+        assert!(matches!(model.take_text_edits(), TextEdits::On(ref g) if g.is_empty()));
+    }
+    use editor_core::vim::{Mode, parse_keys};
+
+    fn keys(model: &mut Model, notation: &str) -> bool {
+        let mut changed = false;
+        for key in parse_keys(notation).unwrap() {
+            let (outcome, c) = model.vim_run(&|| None, None, |vim, state, host| vim.handle_key(state, key, host)).unwrap();
+            changed |= c;
+            // A key passed to the editor in insert mode is typed, as the
+            // platform's text input would.
+            if let Some(pass) = outcome.pass
+                && let Some(ch) = pass.keys[0].plain_char()
+                && model.vim().unwrap().mode().is_insert()
+            {
+                changed |= model.insert(&ch.to_string());
+            }
+        }
+        changed
+    }
+
+    #[test]
+    fn typing_goes_through_the_engine() {
+        let mut model = Model::with_vim("world", false);
+        assert_eq!(model.vim().unwrap().mode(), Mode::Normal);
+        keys(&mut model, "ihello <Esc>");
+        assert_eq!(model.text(), "hello world");
+        assert_eq!(model.vim().unwrap().mode(), Mode::Normal);
+        // The insert session, typed through the model, is one undo step:
+        // only the engine's apply groups it.
+        keys(&mut model, "u");
+        assert_eq!(model.text(), "world");
+        keys(&mut model, "0dw");
+        assert_eq!(model.text(), "");
+    }
+
+    #[test]
+    fn paste_and_external_edits_map_marks() {
+        let mut model = Model::with_vim("one two", false);
+        keys(&mut model, "wma0");
+        // A paste at the start and an external edit move the mark with the text.
+        model.paste("zero ");
+        model.apply_external("zero one two three");
+        keys(&mut model, "`a");
+        assert_eq!(model.main_selection().head as usize, "zero one ".len());
+    }
+
+    #[test]
+    fn a_mouse_selection_is_visual() {
+        let mut model = Model::with_vim("alpha beta", false);
+        model.set_selection(Sel { anchor: 0, head: 5 });
+        assert_eq!(model.vim().unwrap().mode(), Mode::Visual);
+        keys(&mut model, "d");
+        assert_eq!(model.text(), " beta");
+        assert_eq!(model.vim().unwrap().mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn the_composer_starts_in_insert() {
+        let mut model = Model::with_vim("", true);
+        assert_eq!(model.vim().unwrap().mode(), Mode::Insert);
+        keys(&mut model, "hi<Esc>");
+        assert_eq!(model.text(), "hi");
+        assert_eq!(model.vim().unwrap().mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn a_replacing_model_keeps_the_mode() {
+        let mut model = Model::with_vim("", true);
+        let vim = model.take_vim();
+        let mut next = Model::replacing(String::new(), &model);
+        next.put_vim(vim);
+        assert_eq!(next.vim().unwrap().mode(), Mode::Insert);
+        keys(&mut next, "ok<Esc>u");
+        assert_eq!(next.text(), "");
+    }
+
+    #[test]
+    fn off_is_untouched() {
+        let mut model = Model::new("abc".into());
+        assert!(model.vim_run(&|| None, None, |vim, state, host| vim.handle_key(state, editor_core::vim::Key::char('x'), host)).is_none());
+        assert!(model.insert("d"));
+        assert_eq!(model.text(), "dabc");
     }
 }

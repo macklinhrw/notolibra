@@ -46,7 +46,7 @@ Legend: ✅ parity · 🟡 partial · ❌ missing · ⚪ deliberate deviation / 
 | **Code-block actions** Copy / Wrap / Run in terminal (`chat/MarkdownCodeBlock.tsx`) | ✓ | ❌ select + ⌘C only |
 | Tables | Copy as Markdown/CSV | 🟡 no copy menu |
 | Mermaid | ✓ with expand | ⚪ code until notes render Mermaid (native-chat.md:394) |
-| `<details>`, inline HTML render dialog, MCP App frames | ✓ | ❌ |
+| `<details>`, inline HTML render dialog, MCP App frames | ✓ | Inline visuals ✓ (November 1, 2026: drawn natively in the explainer format, [native-chat.md](../native-chat.md) → Visuals in replies); `<details>`, the full-screen dialog and MCP App frames ❌ |
 | Images in replies | gallery, zoom | 🟡 lightbox has no zoom |
 | Audio, viewer for any shared file, office/epub/sqlite previews [NEW] | ✓ | ⚪ open in app readers or system app |
 | File links | ✓ | ✅; 🟡 `:line` targets |

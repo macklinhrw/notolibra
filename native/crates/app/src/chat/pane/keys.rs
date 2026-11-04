@@ -22,41 +22,10 @@
 //! to the composer, as T3's chat view does.
 
 use super::*;
-use gpui_kit::{KeyBinding, actions};
+use gpui_kit::actions;
 
 actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer]);
 
-/// The keys as the tooltips show them.
-pub const NEW_CHAT: &str = "⌘N";
-pub const MODEL_PICKER: &str = "⌥⌘/";
-pub const EFFORT: &str = "⇧⌘E";
-pub const PERMISSIONS: &str = "⇧⌘A";
-
-pub fn init(cx: &mut App) {
-    let c = Some("ChatPane");
-    cx.bind_keys([
-        KeyBinding::new("cmd-n", NewChatKey, c),
-        // macOS reports ⇧⌘[ as `{`; both spellings are bound.
-        KeyBinding::new("cmd-shift-[", PreviousChat, c),
-        KeyBinding::new("cmd-{", PreviousChat, c),
-        KeyBinding::new("cmd-shift-]", NextChat, c),
-        KeyBinding::new("cmd-}", NextChat, c),
-        KeyBinding::new("alt-cmd-/", ToggleModelPicker, c),
-        KeyBinding::new("cmd-shift-e", OpenEffortMenu, c),
-        KeyBinding::new("cmd-shift-a", OpenPermissionsMenu, c),
-        KeyBinding::new("alt-cmd-1", JumpToChat1, c),
-        KeyBinding::new("alt-cmd-2", JumpToChat2, c),
-        KeyBinding::new("alt-cmd-3", JumpToChat3, c),
-        KeyBinding::new("alt-cmd-4", JumpToChat4, c),
-        KeyBinding::new("alt-cmd-5", JumpToChat5, c),
-        KeyBinding::new("alt-cmd-6", JumpToChat6, c),
-        KeyBinding::new("alt-cmd-7", JumpToChat7, c),
-        KeyBinding::new("alt-cmd-8", JumpToChat8, c),
-        KeyBinding::new("alt-cmd-9", JumpToChat9, c),
-        // Inputs inside the chat bind their own ⌘V, which wins there.
-        KeyBinding::new("cmd-v", PasteIntoComposer, c),
-    ]);
-}
 
 /// A row of the traits or permissions menu.
 pub(super) struct Choice {
@@ -310,7 +279,7 @@ impl ChatPane {
                 .hover(move |s| s.bg(pal.hover))
                 .child(::ui::Icon::new(icon).size_px(px(13.)).color(pal.document_foreground))
                 .child(mode.label())
-                .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).shortcut(PERMISSIONS).build(window, cx))
+                .tooltip(move |window, cx| crate::keymap::tip(::ui::Tip::new(tip.clone()), "chat::OpenPermissionsMenu", cx).build(window, cx))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
         )
     }

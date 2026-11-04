@@ -295,6 +295,11 @@ pub const ROW_DATA_CELLS: c_int = 3;
 pub const ROW_DATA_SELECTION: c_int = 4;
 /// `GHOSTTY_ROW_DATA_WRAP` (`ghostty_row_get`): the row soft-wraps into the next.
 pub const ROW_WRAP: c_int = 1;
+/// `GHOSTTY_ROW_DATA_SEMANTIC_PROMPT` (`ghostty_row_get`): the row's OSC 133
+/// prompt state, a `GhosttyRowSemanticPrompt`.
+pub const ROW_SEMANTIC_PROMPT: c_int = 6;
+/// `GHOSTTY_ROW_SEMANTIC_PROMPT`: a primary prompt line (OSC 133;A).
+pub const ROW_PROMPT: c_int = 1;
 
 pub const CELLS_DATA_RAW: c_int = 1;
 pub const CELLS_DATA_STYLE: c_int = 2;
@@ -549,6 +554,7 @@ unsafe extern "C" {
 
     pub fn ghostty_cell_get(cell: GhosttyCell, data: c_int, out: *mut c_void) -> GhosttyResult;
     pub fn ghostty_row_get(row: GhosttyRow, data: c_int, out: *mut c_void) -> GhosttyResult;
+    pub fn ghostty_grid_ref_row(grid_ref: *const GhosttyGridRef, out_row: *mut GhosttyRow) -> GhosttyResult;
 
     pub fn ghostty_render_state_new(allocator: *const c_void, state: *mut GhosttyRenderState) -> GhosttyResult;
     pub fn ghostty_render_state_free(state: GhosttyRenderState);

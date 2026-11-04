@@ -77,6 +77,7 @@ pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog, shown: &HashMap
                 rows.push(Row::Compaction(id, version));
             }
             Entry::Changes { turn, files } => rows.push(Row::Changes(turn, hash(files.iter().map(|f| (&f.path, f.added, f.removed)).collect::<Vec<_>>()))),
+            Entry::Visual { step, visual } => rows.push(Row::Visual { step, visual }),
         }
     }
     rows
@@ -182,14 +183,14 @@ impl ChatPane {
     }
 
     /// The right-click menu of a file a step or a changed-files card names:
-    /// Reveal in Files and Reveal in Finder (`file_actions`). `shown` is
+    /// a link's actions (`file_actions::link_rows`). `shown` is
     /// vault-relative, or absolute outside the vault.
     fn file_menu(&self, shown: &str, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
         let (pane, path) = (cx.entity().downgrade(), shown.to_owned());
         move |menu, _, _| {
-            let (pane, path) = (pane.clone(), path.clone());
-            crate::file_actions::reveal_rows(menu, move |place, _, cx| {
-                let _ = pane.update(cx, |_, cx| cx.emit(ChatEvent::Reveal { path: path.clone(), place }));
+            let (pane, target) = (pane.clone(), path.clone());
+            crate::file_actions::link_rows(menu, &path, move |action, _, cx| {
+                let _ = pane.update(cx, |_, cx| cx.emit(ChatEvent::LinkAction { target: target.clone(), action }));
             })
         }
     }
@@ -218,6 +219,7 @@ impl ChatPane {
                 Row::Fold { label, expanded, .. } => Some(format!("fold:{label}{}", if *expanded { " (open)" } else { "" })),
                 Row::Compaction(..) => Some("compaction".to_owned()),
                 Row::Changes(..) => Some("changes".to_owned()),
+                Row::Visual { visual, .. } => Some(format!("visual:{visual}")),
                 // The foot is the chat's state, not its content (`foot_shown`).
                 Row::Foot(_) => None,
             })

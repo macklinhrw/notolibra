@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Hover docs · Round 1</title>
+<style>
+/* Hover docs redesign, round 1 (October 31, 2026). Two directions, each on
+   the same real hovers (captured from ty, tsgo, gopls and clangd on Macklin's
+   Mac: docs/research/hover-samples). Tokyo Night. Links are clickable in
+   both: web pages open in the app's browser, file links open at the line,
+   symbols go to their definition. */
+:root{
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --page:#1a1b26;--float:#202233;--band:#1b1c2b;--sunken:#191a27;
+  --line:rgba(169,177,214,.13);--line2:rgba(169,177,214,.22);
+  --text:#c0caf5;--text2:#9aa5ce;--text3:#565f89;
+  --accent:#7aa2f7;--green:#9ece6a;--red:#f7768e;--yellow:#e0af68;--purple:#bb9af7;--cyan:#7dcfff;--orange:#ff9e64;--teal:#73daca;
+  --fill:rgba(169,177,214,.07);--fill2:rgba(169,177,214,.12);
+}
+*{box-sizing:border-box}
+body{margin:0;background:#101018;color:var(--text);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;padding:28px 32px 60px}
+h1{font:650 20px var(--sans);margin:0 0 4px}
+.lede{color:var(--text2);margin:0 0 22px;max-width:980px}
+.heads{display:grid;grid-template-columns:150px 540px 540px;gap:24px;margin-bottom:8px}
+.heads div{font:650 15px var(--sans)}
+.heads div span{color:var(--accent);margin-right:6px}
+.heads p{margin:2px 0 0;font:400 12.5px/1.45 var(--sans);color:var(--text2)}
+.row{display:grid;grid-template-columns:150px 540px 540px;gap:24px;align-items:start;margin:0 0 26px}
+.row .what{color:var(--text2);font-size:12px;padding-top:8px}
+.row .what b{display:block;color:var(--text);font-weight:600;font-size:13px;margin-bottom:2px}
+svg{display:block;flex:none}
+/* code colours */
+.k{color:var(--purple)}.f{color:var(--accent)}.s{color:var(--green)}.n{color:var(--orange)}.c{color:var(--text3);font-style:italic}.t{color:var(--cyan)}.p{color:var(--text2)}.v{color:var(--text)}
+
+/* the popover */
+.pop{background:var(--float);border:1px solid var(--line2);border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.5);overflow:hidden;width:540px;max-height:520px;display:flex;flex-direction:column}
+.scroll{overflow:hidden;flex:1}
+.sig{font:12.5px/1.6 var(--mono);white-space:pre-wrap;padding:10px 14px;background:var(--band);border-bottom:1px solid var(--line)}
+.doc{padding:10px 14px 12px}
+.doc p{margin:0 0 8px}
+.doc p:last-child{margin-bottom:0}
+code{font:12px var(--mono);background:var(--fill);border-radius:4px;padding:1px 4px;color:var(--text)}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(122,162,247,.35)}
+a:hover{border-bottom-color:var(--accent)}
+a.ext::after{content:"↗";font-size:10px;margin-left:2px;opacity:.7}
+a.sym{border-bottom-style:dotted}
+.foot{display:flex;gap:14px;align-items:center;padding:7px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--text3)}
+.foot a{border:0}
+.foot .grow{flex:1}
+.kbd{font:11px var(--sans);color:var(--text3);border:1px solid var(--line2);border-radius:4px;padding:0 4px}
+
+/* A: document */
+.A h4{font:650 11.5px var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text3);margin:12px 0 6px}
+.A dl{margin:0}
+.A dt{font:12.5px var(--mono);color:var(--text)}
+.A dt .ty{color:var(--text2)}
+.A dd{margin:0 0 6px 14px;color:var(--text2)}
+.A pre{margin:6px 0 0;font:12px/1.55 var(--mono);background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap}
+.A .tag{font-style:italic;color:var(--text3)}
+
+/* B: quick help */
+.B .summary{font-size:13.5px;color:var(--text);margin-bottom:10px}
+.B .more{color:var(--text2)}
+.B .banner{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:7px 10px;border-radius:7px;background:rgba(224,175,104,.1);border:1px solid rgba(224,175,104,.3);color:var(--text);font-size:12.5px}
+.B .banner b{color:var(--yellow);font-weight:600}
+.B .sec{display:grid;grid-template-columns:86px 1fr;gap:4px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.B .sec .lbl{font:600 11.5px var(--sans);color:var(--text3);padding-top:2px}
+.B .param{margin-bottom:6px}
+.B .param:last-child{margin-bottom:0}
+.B .pn{font:600 12.5px var(--mono);color:var(--teal)}
+.B .pt{font:11.5px var(--mono);color:var(--text2);background:var(--fill);border-radius:4px;padding:0 5px;margin-left:6px}
+.B .pd{color:var(--text2);font-size:12.5px;margin-top:1px}
+.B .ex{position:relative;font:12px/1.55 var(--mono);background:var(--sunken);border:1px solid var(--line);border-radius:7px;padding:8px 10px;white-space:pre-wrap}
+.B .copy{position:absolute;right:6px;top:6px;font:11px var(--sans);color:var(--text3);border:1px solid var(--line2);border-radius:5px;padding:0 6px;background:var(--float)}
+.B .note{color:var(--text2);font-size:12.5px}
+.B .chip{font:11px var(--sans);color:var(--text3);background:var(--fill);border-radius:10px;padding:1px 8px}
+
+/* completion + signature strip */
+.combo{display:flex;flex-direction:column;gap:10px;width:540px}
+.list{background:var(--float);border:1px solid var(--line2);border-radius:10px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.5)}
+.item{display:flex;align-items:center;gap:8px;padding:3px 8px;font:12.5px var(--mono)}
+.item.sel{background:rgba(122,162,247,.16)}
+.item .ki{width:18px;height:18px;border-radius:4px;display:grid;place-items:center;font:600 10px var(--sans);color:#1a1b26}
+.item .lab{flex:none}
+.item .det{margin-left:auto;font:11.5px var(--sans);color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.list .docs{border-top:1px solid var(--line)}
+.sighelp{background:var(--float);border:1px solid var(--line2);border-radius:9px;padding:7px 12px;font:12.5px var(--mono);box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.sighelp .act{color:var(--text);background:rgba(122,162,247,.18);border-radius:3px;padding:0 2px}
+.sighelp .pdoc{font:12px var(--sans);color:var(--text2);margin-top:4px}
+</style></head><body>
+<h1>Hover docs · Round 1</h1>
+<p class="lede">Two directions for hover docs, completion docs and signature help, on real hovers captured from your servers (docs/research/hover-samples). Both share the groundwork: a real Markdown parser, code blocks coloured in their language, plain text kept as sent, the popup as tall as its text up to a limit with scrolling, and clickable links. Web pages open in the app's browser (↗), file links open at their line, and symbols (dotted) go to their definition. The footer has Go to definition (F12) and, where the server gives one, the online docs.</p>
+
+<div class="heads"><div></div>
+<div><span>A</span>Document<p>The server's Markdown, drawn well: signature band, then the docs as a document, with small capital headings, parameters as a definition list, and examples in code cards. Close to VS Code and Zed, but cleaner.</p></div>
+<div><span>B</span>Quick Help<p>Docs lifted into one structure for every language, like Xcode's Quick Help: deprecation banner, a larger summary, then labelled sections (Parameters with name, type and description; Returns; Raises; Example with Copy; See also). Anything that doesn't fit is drawn as in A.</p></div></div>
+
+<!-- Python / NumPy docstring (ty) -->
+<div class="row"><div class="what"><b>Python · NumPy docstring</b>ty, scikit-learn's <code>make_moons</code></div>
+<div class="pop A"><div class="scroll">
+<div class="sig"><span class="k">def</span> <span class="f">make_moons</span>(
+    n_samples: <span class="t">int</span> = <span class="n">100</span>,
+    *, shuffle: <span class="t">bool</span> = <span class="k">True</span>,
+    noise: <span class="t">float</span> | <span class="k">None</span> = <span class="k">None</span>,
+    random_state: <span class="t">int</span> | <span class="k">None</span> = <span class="k">None</span>
+) -&gt; <span class="t">tuple</span>[<span class="t">ndarray</span>, <span class="t">ndarray</span>]</div>
+<div class="doc"><p>Make two interleaving half circles.</p>
+<p>A simple toy dataset to visualize clustering and classification algorithms. Read more in the <a class="ext" href="#">User Guide</a>.</p>
+<h4>Parameters</h4><dl>
+<dt>n_samples <span class="ty">int or tuple of shape (2,), default=100</span></dt><dd>If int, the total number of points generated. If two-element tuple, number of points in each of two moons.</dd>
+<dt>noise <span class="ty">float, default=None</span></dt><dd>Standard deviation of Gaussian noise added to the data.</dd></dl>
+<h4>Returns</h4><dl><dt>X <span class="ty">ndarray of shape (n_samples, 2)</span></dt><dd>The generated samples.</dd></dl>
+<h4>Examples</h4><pre><span class="p">&gt;&gt;&gt;</span> X, y = <span class="f">make_moons</span>(n_samples=<span class="n">200</span>, noise=<span class="n">0.2</span>)
+<span class="p">&gt;&gt;&gt;</span> X.shape
+(200, 2)</pre></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span><span class="grow"></span><a class="ext" href="#">scikit-learn docs</a></div></div>
+
+<div class="pop B"><div class="scroll">
+<div class="sig"><span class="k">def</span> <span class="f">make_moons</span>(n_samples: <span class="t">int</span> = <span class="n">100</span>, *, shuffle: <span class="t">bool</span> = <span class="k">True</span>, noise: <span class="t">float</span> | <span class="k">None</span> = <span class="k">None</span>, random_state: <span class="t">int</span> | <span class="k">None</span> = <span class="k">None</span>) -&gt; <span class="t">tuple</span>[<span class="t">ndarray</span>, <span class="t">ndarray</span>]</div>
+<div class="doc"><div class="summary">Make two interleaving half circles.</div>
+<p class="more">A simple toy dataset to visualize clustering and classification algorithms. Read more in the <a class="ext" href="#">User Guide</a>.</p>
+<div class="sec"><div class="lbl">Parameters</div><div>
+<div class="param"><span class="pn">n_samples</span><span class="pt">int | tuple(2,) = 100</span><div class="pd">If int, the total number of points. If a tuple, the points in each moon.</div></div>
+<div class="param"><span class="pn">noise</span><span class="pt">float = None</span><div class="pd">Standard deviation of Gaussian noise added to the data.</div></div>
+<div class="param"><span class="pn">random_state</span><span class="pt">int | None</span><div class="pd">Seeds shuffling and noise. See <a class="sym" href="#">Glossary</a>.</div></div></div></div>
+<div class="sec"><div class="lbl">Returns</div><div><div class="param"><span class="pn">X</span><span class="pt">ndarray (n_samples, 2)</span><div class="pd">The generated samples.</div></div><div class="param"><span class="pn">y</span><span class="pt">ndarray (n_samples,)</span><div class="pd">The labels, 0 or 1.</div></div></div></div>
+<div class="sec"><div class="lbl">Example</div><div class="ex"><span class="copy">Copy</span><span class="p">&gt;&gt;&gt;</span> X, y = <span class="f">make_moons</span>(n_samples=<span class="n">200</span>, noise=<span class="n">0.2</span>)
+<span class="p">&gt;&gt;&gt;</span> X.shape
+(200, 2)</div></div></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span><span class="grow"></span><a class="ext" href="#">scikit-learn docs</a></div></div></div>
+
+<!-- TypeScript JSDoc (tsgo) -->
+<div class="row"><div class="what"><b>TypeScript · JSDoc</b>tsgo; tags arrive as <code>*@param*</code> lines</div>
+<div class="pop A"><div class="scroll">
+<div class="sig"><span class="k">function</span> <span class="f">add</span>(a: <span class="t">number</span>, b: <span class="t">number</span>): <span class="t">number</span></div>
+<div class="doc"><p>Adds two numbers.</p><p>Works with <b>any</b> finite numbers. See <a class="sym" href="#">Math.max</a> for related helpers.</p>
+<p><span class="tag">@param</span> <code>a</code> — The first number.<br><span class="tag">@param</span> <code>b</code> — The second number.<br><span class="tag">@returns</span> — The sum of <code>a</code> and <code>b</code>.</p>
+<h4>Example</h4><pre><span class="f">add</span>(<span class="n">1</span>, <span class="n">2</span>) <span class="c">// 3</span></pre>
+<p style="margin-top:8px"><span class="tag">@deprecated</span> — Use <code>sum</code> instead.<br><span class="tag">@see</span> — <a class="ext" href="#">https://example.com/docs</a><br><span class="tag">@throws</span> — {RangeError} When a result overflows.</p></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span></div></div>
+
+<div class="pop B"><div class="scroll">
+<div class="sig"><span class="k">function</span> <span class="f">add</span>(a: <span class="t">number</span>, b: <span class="t">number</span>): <span class="t">number</span></div>
+<div class="doc"><div class="banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e0af68" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><div><b>Deprecated.</b> Use <code>sum</code> instead.</div></div>
+<div class="summary">Adds two numbers.</div><p class="more">Works with <b>any</b> finite numbers. See <a class="sym" href="#">Math.max</a> for related helpers.</p>
+<div class="sec"><div class="lbl">Parameters</div><div><div class="param"><span class="pn">a</span><span class="pt">number</span><div class="pd">The first number.</div></div><div class="param"><span class="pn">b</span><span class="pt">number</span><div class="pd">The second number.</div></div></div></div>
+<div class="sec"><div class="lbl">Returns</div><div class="note">The sum of <code>a</code> and <code>b</code>.</div></div>
+<div class="sec"><div class="lbl">Throws</div><div class="note"><code>RangeError</code> When a result overflows.</div></div>
+<div class="sec"><div class="lbl">Example</div><div class="ex"><span class="copy">Copy</span><span class="f">add</span>(<span class="n">1</span>, <span class="n">2</span>) <span class="c">// 3</span></div></div>
+<div class="sec"><div class="lbl">See also</div><div><a class="ext" href="#">example.com/docs</a></div></div></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span></div></div></div>
+
+<!-- Go (gopls) -->
+<div class="row"><div class="what"><b>Go · doc comment</b>gopls; tab-indented example, pkg.go.dev links</div>
+<div class="pop A"><div class="scroll">
+<div class="sig"><span class="k">func</span> <span class="f">Greet</span>(name <span class="t">string</span>) <span class="t">string</span></div>
+<div class="doc"><p>Greet returns a greeting for name.</p><p>It trims spaces first. For example:</p>
+<pre><span class="f">Greet</span>(<span class="s">" Ada "</span>) <span class="c">// "Hello, Ada"</span></pre>
+<p style="margin-top:8px">See <a class="ext" href="#">strings.TrimSpace</a> for what counts as space.</p></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span><span class="grow"></span><a class="ext" href="#">main.Greet on pkg.go.dev</a></div></div>
+
+<div class="pop B"><div class="scroll">
+<div class="sig"><span class="k">func</span> <span class="f">Greet</span>(name <span class="t">string</span>) <span class="t">string</span></div>
+<div class="doc"><div class="summary">Greet returns a greeting for name.</div><p class="more">It trims spaces first. See <a class="ext" href="#">strings.TrimSpace</a> for what counts as space.</p>
+<div class="sec"><div class="lbl">Example</div><div class="ex"><span class="copy">Copy</span><span class="f">Greet</span>(<span class="s">" Ada "</span>) <span class="c">// "Hello, Ada"</span></div></div></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span><span class="grow"></span><a class="ext" href="#">pkg.go.dev</a></div></div></div>
+
+<!-- C / Doxygen (clangd) -->
+<div class="row"><div class="what"><b>C · Doxygen</b>clangd; raw <code>@brief</code>/<code>@param</code>, signature last</div>
+<div class="pop A"><div class="scroll">
+<div class="sig"><span class="t">int</span> <span class="f">add</span>(<span class="t">int</span> a, <span class="t">int</span> b)</div>
+<div class="doc"><p>Adds two numbers.</p><p>Longer description with <code>code</code> and a list:</p><ul style="margin:0 0 8px;padding-left:18px;color:var(--text2)"><li>one</li><li>two</li></ul>
+<h4>Parameters</h4><dl><dt>a</dt><dd>The first number.</dd><dt>b <span class="ty">in</span></dt><dd>The second number.</dd></dl>
+<h4>Returns</h4><p>The sum.</p><p><b>Note</b> Overflow is undefined.<br><b>Deprecated</b> Use add64.</p></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span></div></div>
+
+<div class="pop B"><div class="scroll">
+<div class="sig"><span class="t">int</span> <span class="f">add</span>(<span class="t">int</span> a, <span class="t">int</span> b)</div>
+<div class="doc"><div class="banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e0af68" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><div><b>Deprecated.</b> Use add64.</div></div>
+<div class="summary">Adds two numbers.</div><p class="more">Longer description with <code>code</code> and a list:</p><ul style="margin:0 0 10px;padding-left:18px;color:var(--text2)"><li>one</li><li>two</li></ul>
+<div class="sec"><div class="lbl">Parameters</div><div><div class="param"><span class="pn">a</span><span class="pt">int</span><div class="pd">The first number.</div></div><div class="param"><span class="pn">b</span><span class="pt">int · in</span><div class="pd">The second number.</div></div></div></div>
+<div class="sec"><div class="lbl">Returns</div><div class="note"><span class="pt" style="margin:0 6px 0 0">int</span>The sum.</div></div>
+<div class="sec"><div class="lbl">Note</div><div class="note">Overflow is undefined.</div></div></div></div>
+<div class="foot"><a href="#">Go to definition</a><span class="kbd">F12</span><span class="grow"></span><span class="chip">&lt;stdio.h&gt;</span></div></div></div>
+
+<!-- completion + signature -->
+<div class="row"><div class="what"><b>Completion and signature help</b>The same rendering, in the list's docs pane and the parameter hint</div>
+<div class="combo"><div class="list">
+<div class="item sel"><span class="ki" style="background:var(--accent)">m</span><span class="lab">append</span><span class="det">(object, /) -&gt; None</span></div>
+<div class="item"><span class="ki" style="background:var(--accent)">m</span><span class="lab">index</span><span class="det">(value, start: SupportsIndex = 0, stop: SupportsIndex = …) -&gt; int</span></div>
+<div class="item"><span class="ki" style="background:var(--accent)">m</span><span class="lab">insert</span><span class="det">(index: SupportsIndex, object, /) -&gt; None</span></div>
+<div class="docs A"><div class="sig" style="border-bottom:1px solid var(--line)"><span class="k">def</span> <span class="f">append</span>(self, object: <span class="t">int</span>, /) -&gt; <span class="k">None</span></div><div class="doc"><p>Append object to the end of the list.</p></div></div></div>
+<div class="sighelp"><span class="f">permutation</span>(<span class="act">x: int | ArrayLike</span>) -&gt; <span class="t">ndarray</span><div class="pdoc"><b style="color:var(--teal);font-family:var(--mono);font-weight:600">x</b> — If x is an integer, permute np.arange(x). If x is an array, make a copy and shuffle the elements randomly.</div></div></div>
+<div class="combo"><div class="list">
+<div class="item sel"><span class="ki" style="background:var(--accent)">m</span><span class="lab">append</span><span class="det">(object, /) -&gt; None</span></div>
+<div class="item"><span class="ki" style="background:var(--accent)">m</span><span class="lab">index</span><span class="det">(value, start: SupportsIndex = 0, stop: SupportsIndex = …) -&gt; int</span></div>
+<div class="item"><span class="ki" style="background:var(--accent)">m</span><span class="lab">insert</span><span class="det">(index: SupportsIndex, object, /) -&gt; None</span></div>
+<div class="docs B"><div class="sig" style="border-bottom:1px solid var(--line)"><span class="k">def</span> <span class="f">append</span>(self, object: <span class="t">int</span>, /) -&gt; <span class="k">None</span></div><div class="doc"><div class="summary" style="margin:0">Append object to the end of the list.</div></div></div></div>
+<div class="sighelp"><span class="f">permutation</span>(<span class="act">x: int | ArrayLike</span>) -&gt; <span class="t">ndarray</span><div class="pdoc"><b style="color:var(--teal);font-family:var(--mono);font-weight:600">x</b> <span style="font:11px var(--mono);background:var(--fill);border-radius:4px;padding:0 5px">int | ArrayLike</span> If x is an integer, permute np.arange(x). If an array, shuffle a copy.</div></div></div></div>
+</body></html>

@@ -166,10 +166,26 @@ pub fn progress(cx: &App) -> Div {
     let tones = [Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger].map(|tone| div().w(px(160.)).child(Progress::new(0.7).tone(tone)).into_any_element());
     let spinners = IconSize::ALL.into_iter().enumerate().map(|(index, size)| Spinner::new(("spinner", index)).size(size).into_any_element());
     page(cx)
-        .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true).", "ui::Progress, ui::Spinner", cx))
+        .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true).", "ui::Progress, ui::RangeMeter, ui::StepMark, ui::Spinner", cx))
         .child(section("Progress", None, specimen(cx).children(bars).child(row("Tones", tones, cx)), cx))
+        .child(section(
+            "Range meter",
+            Some("A measurement and its uncertainty: the band runs from the low end to the high end, the dot is the estimate, and the marks are the bars it is judged against (Learn's skill estimates)."),
+            specimen(cx)
+                .child(div().w(px(320.)).child(RangeMeter::new(0.5, 0.2, 0.8).mark(0.6, "pass").mark(0.8, "mastery").labels(true)))
+                .child(div().w(px(320.)).child(RangeMeter::new(0.82, 0.72, 0.9).mark(0.6, "pass").mark(0.8, "mastery").labels(true)))
+                .child(div().w(px(320.)).child(RangeMeter::new(0.93, 0.87, 0.97).tone(Tone::Success).mark(0.6, "pass").mark(0.8, "mastery").labels(true)))
+                .child(row("Without labels", [div().w(px(160.)).child(RangeMeter::new(0.4, 0.25, 0.6).mark(0.6, "pass")).into_any_element()], cx)),
+            cx,
+        ))
+        .child(section(
+            "Step marks",
+            Some("Where one step of a sequence stands: to do, now, partly done or due, done, and credited without being done (a placement). Learn's course page and unit popup."),
+            specimen(cx).child(row("Steps", [Step::ToDo, Step::Now, Step::Partly, Step::Done, Step::Credited].map(|step| div().flex().items_center().gap(px(6.)).child(StepMark::new(step)).child(caption(format!("{step:?}"), cx)).into_any_element()), cx)),
+            cx,
+        ))
         .child(section("Spinner", None, specimen(cx).child(row("Sizes", spinners, cx)).child(row("In a button", [Button::new("spin-btn").label("Importing").outline().loading(true).into_any_element()], cx)), cx))
-        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nSpinner::new(\"loading\").size(IconSize::Sm)", cx), cx))
+        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nRangeMeter::new(estimate, low, high).mark(0.6, \"pass\").mark(0.8, \"mastery\").labels(true)\nSpinner::new(\"loading\").size(IconSize::Sm)\nStepMark::new(Step::Now)", cx), cx))
 }
 
 pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {

@@ -7,7 +7,10 @@
 //! TextField::new(&query).leading_icon("search").size(Size::Sm)
 //! ```
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::Input;
+/// The field's state and events, for features that own a [`TextField`]:
+/// its text, focus, Enter and Escape.
+pub use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState, SelectAll as InputSelectAll};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

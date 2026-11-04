@@ -300,9 +300,11 @@ impl History {
         time: u64,
         user_event: Option<&'static str>,
         config: &crate::HistoryConfig,
+        force_join: bool,
     ) -> History {
         let mut done = self.done;
         let joins = match (done.last(), &event.changes) {
+            (Some(last), Some(_)) if force_join => last.changes.as_ref().is_some_and(|c| !c.is_empty()),
             (Some(last), Some(changes)) => {
                 last.changes.as_ref().is_some_and(|c| !c.is_empty())
                     && user_event.is_none_or(joinable_user_event)
@@ -427,7 +429,7 @@ impl History {
             };
         }
         if let Some(event) = HistEvent::from_transaction(state, tr, None) {
-            history = history.add_changes(event, time, tr.user_event, config);
+            history = history.add_changes(event, time, tr.user_event, config, tr.join_history);
         } else if tr.selection.is_some() {
             history = history.add_selection_event(
                 state.selection(),
@@ -496,6 +498,13 @@ impl History {
     /// Undoable change events (`undoDepth`).
     pub fn undo_depth(&self) -> usize {
         self.done.len() - usize::from(self.done.first().is_some_and(|e| e.changes.is_none()))
+    }
+
+    /// The first change number of the newest undoable event: it changes
+    /// when an edit starts a new event (not when one joins the last), and
+    /// on undo and redo.
+    pub fn last_event(&self) -> Option<u64> {
+        self.done.iter().rev().find(|e| e.changes.is_some()).and_then(|e| e.steps.first().copied())
     }
 
     /// Redoable change events (`redoDepth`).

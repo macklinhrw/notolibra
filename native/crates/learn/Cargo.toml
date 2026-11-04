@@ -19,3 +19,5 @@ html5ever = "0.27"
 markup5ever_rcdom = "0.3"
 # Reading progress kept by the app (`explainer::reading::Progress`).
 serde = { version = "1", features = ["derive"] }
+# Decisions' Undo: snapshots kept by their content's hash (`decision`).
+sha2 = "0.10"

@@ -613,7 +613,7 @@ impl Render for ModelPicker {
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.highlight != index {
                             this.highlight = index;
-                            cx.notify();
+                            cx.notify_visual();
                         }
                     }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
