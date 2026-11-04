@@ -354,6 +354,7 @@ dependencies = [
  "browser_data",
  "canvas_core",
  "chat_model",
+ "chat_runtime",
  "chrono",
  "code_model",
  "drawing",

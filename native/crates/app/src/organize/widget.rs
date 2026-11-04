@@ -231,7 +231,7 @@ impl Render for PomodoroWidget {
         let Some(organize) = self.follow(cx) else { return div().into_any_element() };
         let o = organize.read(cx);
         // Edit layout hides it (`App.tsx`).
-        if !active(o) || crate::workspace::layout_editor::editing(cx) {
+        if !active(o) || cx.try_global::<crate::host::LayoutEditing>().is_some_and(|e| e.0) {
             self.ticking = None;
             self.press = None;
             return div().into_any_element();

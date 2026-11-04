@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+chat_runtime = { path = "../chat_runtime" }
 regex = "1"
 feeds = { path = "../feeds" }
 canvas_core = { path = "../canvas_core" }

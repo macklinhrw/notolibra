@@ -1369,7 +1369,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     // The spaces keep their tools apart.
     use crate::app_tools::Category;
     use crate::chat::Space;
-    d.ok("Learn's chats get the Learn tools and not the chat tools; the Chat applet's the reverse", Category::Learn.offered_in(Space::Learn) && !Category::Chats.offered_in(Space::Learn) && Category::Chats.offered_in(Space::Chat) && !Category::Learn.offered_in(Space::Chat), "");
+    d.ok("Learn's chats get the Learn tools and not the chat tools; the Chat applet's the reverse", Category::Learn.offered_in(true) && !Category::Chats.offered_in(true) && Category::Chats.offered_in(false) && !Category::Learn.offered_in(false), "");
     // Tutor and Progress take turns above the bar.
     with(d, view, cx, |p, _, cx| p.toggle_progress(cx));
     let (open, _) = look(view, cx, |p, _| p.tutor_for_test());

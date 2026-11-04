@@ -509,7 +509,7 @@ pub fn run_tool(tool: &str, args: &Value, cx: &mut App) -> ToolResult {
 
 /// `list_reminders`: the @reminder mentions falling in a range, with their
 /// state in the notification center.
-pub fn list_reminders(call: crate::app_tools::Call, cx: &mut App) -> Task<ToolResult> {
+pub fn list_reminders(call: crate::agent_tools::Call, cx: &mut App) -> Task<ToolResult> {
     Task::ready(match reminders(&call.args.0, cx) {
         Ok(text) => ToolResult::ok(text),
         Err(error) => ToolResult::failed(error),

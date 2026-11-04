@@ -72,8 +72,8 @@ pub fn init(cx: &mut App) {
 
 /// Settings → Notifications, Tasks and Pomodoro, in the Electron dialog's
 /// order and wording (`SettingsDialog.tsx`).
-pub fn settings_rows(rows: &mut Vec<crate::settings_dialog::Row>, settings: &note_model::settings::Settings) {
-    use crate::settings_dialog::{Category, Control, Row};
+pub fn settings_rows(rows: &mut Vec<crate::settings_rows::Row>, settings: &note_model::settings::Settings) {
+    use crate::settings_rows::{Category, Control, Row};
     let toggle = |id: &'static str, category, title: &'static str, description: &'static str| {
         let value = settings.boolean(id).unwrap_or_default();
         Row { id, category, title, description: description.into(), control: Control::Toggle { key: id, value } }
