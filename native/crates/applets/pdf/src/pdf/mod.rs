@@ -1329,7 +1329,7 @@ impl PdfPane {
     }
 
     /// Remembers the last highlight colour (`pdfColor`).
-    pub(super) fn remember_color(&mut self, color: &str, cx: &mut Context<Self>) {
+    pub fn remember_color(&mut self, color: &str, cx: &mut Context<Self>) {
         if self.prefs.color != color {
             self.prefs.color = color.to_owned();
             self.patch("pdfColor", Value::from(color), cx);

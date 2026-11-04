@@ -1,0 +1,29 @@
+[package]
+name = "applet_pdf"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+chrono = "0.4"
+editor_core = { path = "../../editor_core" }
+epub = { path = "../../epub" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+image_cache = { path = "../../image_cache" }
+libc = "0.2"
+log = { workspace = true }
+note_model = { path = "../../note_model" }
+rquickjs = { version = "0.14", features = ["loader"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ui = { path = "../../ui" }
+vault_index = { path = "../../vault_index" }
+vault_ops = { path = "../../vault_ops" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }

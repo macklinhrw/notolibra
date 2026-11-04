@@ -1,0 +1,15 @@
+[package]
+name = "applet_files"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+gpui-kit = { workspace = true }
+note_editor = { path = "../../note_editor" }
+note_model = { path = "../../note_model" }
+serde_json = "1"
+ui = { path = "../../ui" }
+vault_index = { path = "../../vault_index" }
+vault_ops = { path = "../../vault_ops" }

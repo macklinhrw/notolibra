@@ -628,7 +628,7 @@ impl Explorer {
     }
 
     /// Open `path` in a new split to the right, or below (`down`).
-    pub(super) fn open_split(&mut self, path: &str, down: bool, cx: &mut Context<Self>) {
+    pub fn open_split(&mut self, path: &str, down: bool, cx: &mut Context<Self>) {
         if self.tree.is_folder(path) {
             return;
         }

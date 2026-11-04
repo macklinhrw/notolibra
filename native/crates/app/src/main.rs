@@ -52,7 +52,7 @@ mod app_tools;
 // The clipboard behind a seam test runs replace (`app_clipboard::use_test_clipboard`).
 use app_core::app_clipboard;
 // The Artboard applet (docs/artboard.md), hosted by note panes.
-mod artboard;
+use applet_artboard::artboard;
 use app_core::appearance;
 use app_core::audio;
 // Panics and native crashes, with the last log lines (`panics.log`).
@@ -70,7 +70,7 @@ mod cursor_probe;
 // The Chat applet (`chat::ChatPane`; docs/native-chat.md).
 mod chat;
 // The Code applet (`code::CodePane`) and the Terminal applet.
-mod code;
+use applet_code::code;
 mod dark_mode;
 mod dark_mode_check;
 mod dark_mode_popover;
@@ -90,13 +90,13 @@ mod hover_check;
 #[cfg(target_os = "macos")]
 mod ui_hover_check;
 mod floating_check;
-mod epub;
-mod explorer;
-mod feeds;
+use applet_epub::epub;
+use applet_files::explorer;
+use applet_feeds::feeds;
 // Opening files in the system's app, Finder, and the Reveal rows (`file_actions`).
 use app_core::file_actions;
 // The Vault graph applet (`graph::GraphPane`).
-mod graph;
+use applet_graph::graph;
 use app_core::icons;
 // Pictures on the GPU for the Artboard and Library (decoded levels, atlas residency).
 use app_core::images;
@@ -110,7 +110,7 @@ mod launcher;
 // The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
 mod learn;
 // The Library applet (docs/library.md), hosted by note panes.
-mod library;
+use applet_artboard::library;
 use note_editor::mentions;
 use app_core::month_page;
 // Artboards and libraries shown in note panes in place of the editor.
@@ -120,7 +120,7 @@ use note_editor::note_suggest;
 mod organize;
 mod osr;
 mod web_view;
-mod pdf;
+use applet_pdf::pdf;
 use applet_piano::piano;
 mod design_check;
 mod design_debt;
@@ -130,7 +130,7 @@ use app_core::reference_index;
 mod save_page;
 mod save_page_runs;
 mod settings_dialog;
-mod terminal;
+use applet_terminal::terminal;
 use app_core::text_files;
 mod tools;
 mod ubo_resources;

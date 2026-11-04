@@ -17,6 +17,14 @@ path = "src/main.rs"
 scene-capture = ["gpui-kit/test-support"]
 
 [dependencies]
+applet_artboard = { path = "../applets/artboard" }
+applet_pdf = { path = "../applets/pdf" }
+applet_epub = { path = "../applets/epub" }
+applet_terminal = { path = "../applets/terminal" }
+applet_code = { path = "../applets/code" }
+applet_graph = { path = "../applets/graph" }
+applet_files = { path = "../applets/files" }
+applet_feeds = { path = "../applets/feeds" }
 applet_drawing = { path = "../applets/drawing" }
 applet_piano = { path = "../applets/piano" }
 note_editor = { path = "../note_editor" }

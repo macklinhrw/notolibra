@@ -1,0 +1,19 @@
+[package]
+name = "applet_terminal"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+applet_code = { path = "../code" }
+editor_core = { path = "../../editor_core" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+log = { workspace = true }
+note_model = { path = "../../note_model" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+terminal_core = { path = "../../terminal_core" }
+ui = { path = "../../ui" }
+url = "2"

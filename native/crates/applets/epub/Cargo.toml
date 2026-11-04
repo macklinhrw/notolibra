@@ -1,0 +1,21 @@
+[package]
+name = "applet_epub"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+chrono = "0.4"
+epub = { path = "../../epub" }
+epub_engine = { path = "../../epub_engine" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+log = { workspace = true }
+note_model = { path = "../../note_model" }
+serde_json = "1"
+tts = { path = "../../tts" }
+ui = { path = "../../ui" }
+vault_index = { path = "../../vault_index" }
+vault_ops = { path = "../../vault_ops" }

@@ -398,6 +398,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet_artboard"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "applet_drawing",
+ "artboard",
+ "block2 0.6.2",
+ "canvas_core",
+ "chrono",
+ "drawing",
+ "editor_core",
+ "futures",
+ "gpui-kit",
+ "image",
+ "image_cache",
+ "library",
+ "note_editor",
+ "note_model",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "serde_json",
+ "ui",
+]
+
+[[package]]
+name = "applet_code"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "base64 0.22.1",
+ "code_highlight",
+ "code_lsp",
+ "code_model",
+ "code_syntax",
+ "editor_core",
+ "epub_engine",
+ "futures",
+ "getrandom 0.3.4",
+ "gpui-kit",
+ "hover_docs",
+ "image",
+ "kernel",
+ "log",
+ "note_editor",
+ "note_model",
+ "notebook",
+ "ropey 1.6.1",
+ "serde_json",
+ "text_crdt",
+ "ui",
+ "vault_index",
+]
+
+[[package]]
 name = "applet_drawing"
 version = "0.1.0"
 dependencies = [
@@ -416,6 +472,100 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet_epub"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "chrono",
+ "epub",
+ "epub_engine",
+ "futures",
+ "gpui-kit",
+ "image",
+ "log",
+ "note_model",
+ "serde_json",
+ "tts",
+ "ui",
+ "vault_index",
+ "vault_ops",
+]
+
+[[package]]
+name = "applet_feeds"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "chrono",
+ "feeds",
+ "futures",
+ "gpui-kit",
+ "image",
+ "note_editor",
+ "organize",
+ "regex",
+ "serde_json",
+ "ui",
+ "ureq",
+ "url",
+ "vault_index",
+]
+
+[[package]]
+name = "applet_files"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "gpui-kit",
+ "note_editor",
+ "note_model",
+ "serde_json",
+ "ui",
+ "vault_index",
+ "vault_ops",
+]
+
+[[package]]
+name = "applet_graph"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "futures",
+ "gpui-kit",
+ "image",
+ "log",
+ "note_model",
+ "serde_json",
+ "ui",
+]
+
+[[package]]
+name = "applet_pdf"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "chrono",
+ "editor_core",
+ "epub",
+ "futures",
+ "gpui-kit",
+ "image",
+ "image_cache",
+ "libc",
+ "log",
+ "note_model",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ui",
+ "vault_index",
+ "vault_ops",
+]
+
+[[package]]
 name = "applet_piano"
 version = "0.1.0"
 dependencies = [
@@ -426,6 +576,24 @@ dependencies = [
  "log",
  "piano",
  "ui",
+]
+
+[[package]]
+name = "applet_terminal"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "applet_code",
+ "editor_core",
+ "futures",
+ "gpui-kit",
+ "log",
+ "note_model",
+ "serde",
+ "serde_json",
+ "terminal_core",
+ "ui",
+ "url",
 ]
 
 [[package]]
@@ -6178,8 +6346,16 @@ dependencies = [
  "adblock",
  "anyhow",
  "app_core",
+ "applet_artboard",
+ "applet_code",
  "applet_drawing",
+ "applet_epub",
+ "applet_feeds",
+ "applet_files",
+ "applet_graph",
+ "applet_pdf",
  "applet_piano",
+ "applet_terminal",
  "artboard",
  "base64 0.22.1",
  "block2 0.6.2",

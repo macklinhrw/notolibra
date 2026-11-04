@@ -115,20 +115,20 @@ pub const PAD_LEFT: f32 = 10.;
 pub const SCROLLBAR: f32 = 10.;
 
 pub struct TerminalPane {
-    pub(crate) terminal: Option<Arc<Terminal>>,
-    pub(crate) error: Option<String>,
-    pub(crate) focus_handle: FocusHandle,
-    pub(crate) cell: Option<Cell>,
-    pub(crate) bounds: Bounds<Pixels>,
+    pub terminal: Option<Arc<Terminal>>,
+    pub error: Option<String>,
+    pub focus_handle: FocusHandle,
+    pub cell: Option<Cell>,
+    pub bounds: Bounds<Pixels>,
     /// A frame is wanted for new output (cleared when one is drawn).
-    pub(crate) wanted: Arc<AtomicBool>,
-    pub(crate) cursor_visible: bool,
+    pub wanted: Arc<AtomicBool>,
+    pub cursor_visible: bool,
     blink_epoch: u64,
     _blink: Option<Task<()>>,
     /// The size last sent to the shell, and when.
-    pub(crate) fitted: (u16, u16, Instant),
+    pub fitted: (u16, u16, Instant),
     fit_task: Option<Task<()>>,
-    pub(crate) selecting: bool,
+    pub selecting: bool,
     /// A press went to a program that reads the mouse; its drag and release
     /// go there too.
     reporting: bool,
@@ -136,7 +136,7 @@ pub struct TerminalPane {
     /// (the Kitty protocol's release events).
     encoded: std::collections::HashSet<String>,
     /// The web link under the pointer: its cells on each row it covers.
-    pub(crate) hovered_link: Option<terminal_core::input::Link>,
+    pub hovered_link: Option<terminal_core::input::Link>,
     /// Frames drawn, and the time the last one's rows took to read and lay
     /// out, for verification runs.
     pub frames: usize,
@@ -386,7 +386,7 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn pause_blink(&mut self, cx: &mut Context<Self>) {
+    pub fn pause_blink(&mut self, cx: &mut Context<Self>) {
         self.cursor_visible = true;
         self.blink_epoch += 1;
         let epoch = self.blink_epoch;
@@ -413,7 +413,7 @@ impl TerminalPane {
 
     /// Fits the shell to the pane: at most every 100 ms while it is being
     /// resized, and once more at the final size (the Electron pane's refit).
-    pub(crate) fn fit(&mut self, columns: u16, lines: u16, cx: &mut Context<Self>) {
+    pub fn fit(&mut self, columns: u16, lines: u16, cx: &mut Context<Self>) {
         let (Some(terminal), Some(cell)) = (self.terminal.clone(), self.cell) else { return };
         if (columns, lines) == (self.fitted.0, self.fitted.1) {
             self.fit_task = None;
@@ -442,7 +442,7 @@ impl TerminalPane {
     /// Keys: ⌘ shortcuts are the app's except ⌘C (with a selection), ⌘V
     /// and ⌘K; text goes through the input handler; the rest is encoded by
     /// Ghostty in the terminal's modes.
-    pub(crate) fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         let keystroke = &event.keystroke;
         // Terminal-normal (Vim mode): no key reaches the shell (`vim`); Vim
@@ -497,7 +497,7 @@ impl TerminalPane {
 
     /// A key's release, for a program that asked for release events (the
     /// Kitty protocol); nothing otherwise.
-    pub(crate) fn key_up(&mut self, event: &KeyUpEvent, _cx: &mut Context<Self>) {
+    pub fn key_up(&mut self, event: &KeyUpEvent, _cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         let keystroke = &event.keystroke;
         if !self.encoded.remove(&keystroke.key) || terminal.exited().is_some() {
@@ -535,21 +535,21 @@ impl TerminalPane {
         cx.notify();
     }
 
-    pub(crate) fn copy(&mut self, cx: &mut Context<Self>) {
+    pub fn copy(&mut self, cx: &mut Context<Self>) {
         match self.terminal.as_ref().and_then(|t| t.selection_text()) {
             Some(text) => service::copy(text, cx),
             None => cx.propagate(),
         }
     }
 
-    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
+    pub fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         if let Some(text) = service::paste_text(cx).filter(|t| !t.is_empty()) {
             terminal.write(terminal.paste_bytes(&text));
         }
     }
 
-    pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
         log::debug!("terminal: clear");
         if let Some(terminal) = &self.terminal {
             terminal.clear();
@@ -559,7 +559,7 @@ impl TerminalPane {
 
     /// The cell under a window position: row, column, and whether it is the
     /// cell's right half.
-    pub(crate) fn cell_at(&self, position: Point<Pixels>) -> Option<(usize, usize, bool)> {
+    pub fn cell_at(&self, position: Point<Pixels>) -> Option<(usize, usize, bool)> {
         let cell = self.cell?;
         let x = f32::from(position.x - self.bounds.left() - px(PAD_LEFT)) / f32::from(cell.width);
         let y = f32::from(position.y - self.bounds.top() - px(PAD_TOP)) / f32::from(cell.height);
@@ -588,7 +588,7 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
         let Some(terminal) = self.terminal.clone() else { return };
         let Some((row, column, right)) = self.cell_at(event.position) else { return };
@@ -621,7 +621,7 @@ impl TerminalPane {
         cx.notify();
     }
 
-    pub(crate) fn mouse_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn mouse_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.reporting {
             // Drags for a program tracking buttons (Ghostty reports each
             // cell once).
@@ -644,7 +644,7 @@ impl TerminalPane {
         cx.notify();
     }
 
-    pub(crate) fn mouse_up(&mut self, event: &MouseUpEvent, _cx: &mut Context<Self>) {
+    pub fn mouse_up(&mut self, event: &MouseUpEvent, _cx: &mut Context<Self>) {
         if self.reporting {
             self.report_mouse(terminal_core::input::MouseAction::Release, Some(terminal_core::input::MouseButton::Left), event.position, event.modifiers);
         }
@@ -654,7 +654,7 @@ impl TerminalPane {
 
     /// The pointer over the output: a web link under it is underlined and
     /// opens on click (`WebLinksAddon`).
-    pub(crate) fn mouse_move(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn mouse_move(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.clone() else { return };
         // Motion for a program tracking every move (any-event mode).
         self.report_mouse(terminal_core::input::MouseAction::Motion, None, position, Modifiers::default());
@@ -668,7 +668,7 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn scroll_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    pub fn scroll_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
         let (Some(terminal), Some(cell)) = (self.terminal.clone(), self.cell) else { return };
         let delta = event.delta.pixel_delta(cell.height);
         let lines = (f32::from(delta.y) / f32::from(cell.height)).round() as i32;

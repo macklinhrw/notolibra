@@ -1,0 +1,30 @@
+[package]
+name = "applet_code"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+base64 = "0.22"
+code_highlight = { path = "../../code_highlight" }
+code_lsp = { path = "../../code_lsp" }
+code_model = { path = "../../code_model" }
+code_syntax = { path = "../../code_syntax" }
+editor_core = { path = "../../editor_core" }
+epub_engine = { path = "../../epub_engine" }
+futures = "0.3"
+getrandom = "0.3"
+gpui-kit = { workspace = true }
+hover_docs = { path = "../../hover_docs" }
+image = { version = "0.25", default-features = false }
+kernel = { path = "../../kernel" }
+log = { workspace = true }
+note_editor = { path = "../../note_editor" }
+note_model = { path = "../../note_model" }
+notebook = { path = "../../notebook" }
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+serde_json = "1"
+text_crdt = { path = "../../text_crdt" }
+ui = { path = "../../ui" }
+vault_index = { path = "../../vault_index" }

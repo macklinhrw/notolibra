@@ -34,7 +34,7 @@ fn highlight_opacity(dark: bool) -> f32 {
 }
 
 /// A CSS `#rrggbb` colour as gpui's.
-pub(crate) fn css_color(text: &str) -> Hsla {
+pub fn css_color(text: &str) -> Hsla {
     let hex = u32::from_str_radix(text.trim_start_matches('#'), 16).unwrap_or(0);
     rgb(hex).into()
 }
@@ -43,7 +43,7 @@ pub(crate) fn css_color(text: &str) -> Hsla {
 /// paginator's positions, mirrored when the section reads right to left
 /// (its first page on the right), and fixed-layout pages where their
 /// spread places them.
-pub(crate) fn column_frame(shown: &Shown, column: usize) -> FixedPage {
+pub fn column_frame(shown: &Shown, column: usize) -> FixedPage {
     if let Some(page) = shown.spread.fixed.get(column) {
         return *page;
     }
@@ -56,7 +56,7 @@ impl EpubPane {
     /// The column under a window position: its index and the position
     /// within it (CSS pixels from its top-left). `clamp` picks the nearest
     /// column for drags that leave the text.
-    pub(crate) fn column_at(&self, position: Point<Pixels>, clamp: bool) -> Option<(usize, f32, f32)> {
+    pub fn column_at(&self, position: Point<Pixels>, clamp: bool) -> Option<(usize, f32, f32)> {
         let shown = self.shown.as_ref()?;
         let book = self.book_bounds.get();
         let x = f32::from(position.x - book.left());
@@ -100,7 +100,7 @@ impl EpubPane {
     }
 
     /// The first line of a range, in window coordinates (`rangeRect`).
-    pub(crate) fn anchor_of(&self, rects: &[(usize, epub_engine::chapter::Rect)]) -> Option<Bounds<Pixels>> {
+    pub fn anchor_of(&self, rects: &[(usize, epub_engine::chapter::Rect)]) -> Option<Bounds<Pixels>> {
         let shown = self.shown.as_ref()?;
         let book = self.book_bounds.get();
         let (column, rect) = rects.iter().find(|(_, r)| r.width > 0. || r.height > 0.)?;
@@ -832,6 +832,6 @@ fn face_font(face: &epub_engine::text::Face, window: &Window) -> Option<FontId> 
     found
 }
 
-pub(crate) fn swatch_color(color: HighlightColor) -> Hsla {
+pub fn swatch_color(color: HighlightColor) -> Hsla {
     css_color(color.fill())
 }

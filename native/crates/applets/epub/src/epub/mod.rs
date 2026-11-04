@@ -76,7 +76,7 @@ enum Status {
 
 /// A spread with its pictures as gpui images.
 #[derive(Clone)]
-pub(crate) struct Shown {
+pub struct Shown {
     pub spread: Spread,
     pub images: Vec<Option<Arc<RenderImage>>>,
     /// Each column's glyph runs (shared: frames clone `Shown`).
@@ -100,7 +100,7 @@ pub fn saved_position(root: &std::path::Path, path: &str) -> Option<epub::positi
 
 /// The open highlight editor.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Editing {
+pub struct Editing {
     pub cfi: String,
     pub anchor: Bounds<Pixels>,
     pub focus: bool,
@@ -117,7 +117,7 @@ struct Press {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SidebarTab {
+pub enum SidebarTab {
     Contents,
     Bookmarks,
     Notes,
@@ -199,9 +199,9 @@ pub struct EpubPane {
     scrub_sent: Option<Instant>,
     save_task: Option<Task<()>>,
     /// Bounds of the book area and the reading row, from the last paint.
-    pub(crate) book_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
-    pub(crate) reading_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
-    pub(crate) scrub_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pub book_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pub reading_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pub scrub_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     // Measurements for the checks.
     pub opened_at: Instant,
     pub first_page_ms: Option<f64>,
@@ -371,7 +371,7 @@ impl EpubPane {
         self.shown.as_ref().map(|shown| &shown.spread)
     }
 
-    pub(crate) fn shown(&self) -> Option<&Shown> {
+    pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()
     }
 
@@ -384,7 +384,7 @@ impl EpubPane {
     }
 
     /// The page's reading area changed size (from the canvas, each paint).
-    pub(crate) fn measured(&mut self, size: Size<Pixels>, scale: f32, cx: &mut Context<Self>) {
+    pub fn measured(&mut self, size: Size<Pixels>, scale: f32, cx: &mut Context<Self>) {
         // A hidden (zero-size) pane keeps its layout.
         if size.width <= px(1.) || size.height <= px(1.) || self.measured == Some((size, scale)) {
             return;
@@ -601,7 +601,7 @@ impl EpubPane {
     }
 
     /// Takes retired pictures out of the atlas (from `render`).
-    pub(crate) fn drop_retired(&mut self, window: &mut Window) {
+    pub fn drop_retired(&mut self, window: &mut Window) {
         for image in self.retired.drain(..) {
             let _ = window.drop_image(image);
         }
@@ -709,7 +709,7 @@ impl EpubPane {
         self.hover || self.pinned || self.settings_open || self.sidebar().is_some() || self.status != Status::Ready
     }
 
-    pub(crate) fn sidebar(&self) -> Option<SidebarTab> {
+    pub fn sidebar(&self) -> Option<SidebarTab> {
         if self.state.get("epubContents") != Some(&Value::Bool(true)) {
             return None;
         }
@@ -720,7 +720,7 @@ impl EpubPane {
         })
     }
 
-    pub(crate) fn set_sidebar(&mut self, tab: Option<SidebarTab>, cx: &mut Context<Self>) {
+    pub fn set_sidebar(&mut self, tab: Option<SidebarTab>, cx: &mut Context<Self>) {
         let mut patch = Map::new();
         patch.insert("epubContents".into(), Value::Bool(tab.is_some()));
         if let Some(tab) = tab {
@@ -743,7 +743,7 @@ impl EpubPane {
 
     /// Pointer movement over the pane (`point`): near an edge reveals the
     /// chrome; elsewhere it hides 900 ms later.
-    pub(crate) fn pointer_moved(&mut self, position: Point<Pixels>, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
+    pub fn pointer_moved(&mut self, position: Point<Pixels>, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
         let (x, y) = (f32::from(position.x - bounds.left()), f32::from(position.y - bounds.top()));
         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         let near = y < REVEAL_VERTICAL || h - y < REVEAL_VERTICAL || x < REVEAL_HORIZONTAL || w - x < REVEAL_HORIZONTAL;
@@ -758,7 +758,7 @@ impl EpubPane {
         }
     }
 
-    pub(crate) fn hide_later(&mut self, after: Duration, cx: &mut Context<Self>) {
+    pub fn hide_later(&mut self, after: Duration, cx: &mut Context<Self>) {
         self.hide_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(after).await;
             let _ = this.update(cx, |this, cx| {
@@ -770,7 +770,7 @@ impl EpubPane {
     }
 
     /// The chrome's opacity now (240 ms fades), and whether it's still fading.
-    pub(crate) fn chrome_opacity(&mut self) -> (f32, bool) {
+    pub fn chrome_opacity(&mut self) -> (f32, bool) {
         let visible = self.chrome_visible();
         if visible != self.chrome_shown {
             self.chrome_shown = visible;
@@ -784,11 +784,11 @@ impl EpubPane {
         (opacity, t < 1.)
     }
 
-    pub(crate) fn notify_notice(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn notify_notice(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notify_notice_for(text, Duration::from_millis(3200), cx);
     }
 
-    pub(crate) fn notify_notice_for(&mut self, text: impl Into<SharedString>, duration: Duration, cx: &mut Context<Self>) {
+    pub fn notify_notice_for(&mut self, text: impl Into<SharedString>, duration: Duration, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(duration).await;
             let _ = this.update(cx, |this, cx| {
@@ -802,13 +802,13 @@ impl EpubPane {
 
     // Preferences.
 
-    pub(crate) fn change_preferences(&mut self, change: impl FnOnce(&mut ReaderPreferences), cx: &mut Context<Self>) {
+    pub fn change_preferences(&mut self, change: impl FnOnce(&mut ReaderPreferences), cx: &mut Context<Self>) {
         let mut next = self.prefs;
         change(&mut next);
         store::set_preferences(&self.vault, Some(next), cx);
     }
 
-    pub(crate) fn reset_preferences(&mut self, cx: &mut Context<Self>) {
+    pub fn reset_preferences(&mut self, cx: &mut Context<Self>) {
         store::set_preferences(&self.vault, None, cx);
     }
 
@@ -816,7 +816,7 @@ impl EpubPane {
 
     /// The highlights drawn: the book note's colour wins where several notes
     /// cite a passage; pending changes show until the note reflects them.
-    pub(crate) fn drawn_colors(&self) -> HashMap<String, HighlightColor> {
+    pub fn drawn_colors(&self) -> HashMap<String, HighlightColor> {
         let mut colors: HashMap<String, (HighlightColor, bool)> = HashMap::new();
         for item in &self.notes.highlights {
             let from_book = Some(&item.note_path) == self.notes.book_note.as_ref();
@@ -854,7 +854,7 @@ impl EpubPane {
 
     /// This reader's bookmarks: the bookmarks note's, with pending changes,
     /// in book order.
-    pub(crate) fn bookmarks(&self) -> Vec<ReaderBookmark> {
+    pub fn bookmarks(&self) -> Vec<ReaderBookmark> {
         let note = self.notes.bookmark_note.clone().or_else(|| self.created.1.clone());
         let mut list: Vec<ReaderBookmark> = self
             .notes
@@ -875,7 +875,7 @@ impl EpubPane {
     }
 
     /// The bookmarks on the visible page.
-    pub(crate) fn marked(&self) -> Vec<ReaderBookmark> {
+    pub fn marked(&self) -> Vec<ReaderBookmark> {
         let Some(spread) = self.current() else { return Vec::new() };
         let (start, end) = (&spread.info.start, &spread.info.end);
         if start.is_empty() {
@@ -885,7 +885,7 @@ impl EpubPane {
     }
 
     /// The Notes tab: highlights in book order, the book note's copy first.
-    pub(crate) fn listed_highlights(&self) -> Vec<ReaderHighlight> {
+    pub fn listed_highlights(&self) -> Vec<ReaderHighlight> {
         let book = self.notes.book_note.clone().or_else(|| self.created.0.clone());
         let mut by_cfi: HashMap<String, ReaderHighlight> = HashMap::new();
         for item in &self.notes.highlights {
@@ -902,7 +902,7 @@ impl EpubPane {
     }
 
     /// Comments from the book note, by CFI.
-    pub(crate) fn comments(&self) -> HashMap<String, String> {
+    pub fn comments(&self) -> HashMap<String, String> {
         let Some((_, text)) = &self.book_note_text else { return HashMap::new() };
         epub::book_note::note_entries(text, &self.path).into_iter().filter(|entry| !entry.comment.is_empty()).map(|entry| (entry.cfi, entry.comment)).collect()
     }
@@ -1029,7 +1029,7 @@ impl EpubPane {
 
     /// Highlights the selection in `color` (`highlightSelection`); with
     /// `comment`, opens its editor with the note field focused.
-    pub(crate) fn highlight_selection(&mut self, color: HighlightColor, comment: bool, anchor: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+    pub fn highlight_selection(&mut self, color: HighlightColor, comment: bool, anchor: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.take() else { return };
         self.last_color = color;
         if let Some(worker) = &self.worker {
@@ -1052,7 +1052,7 @@ impl EpubPane {
         cx.notify();
     }
 
-    pub(crate) fn open_editor(&mut self, cfi: String, anchor: Bounds<Pixels>, focus: bool, cx: &mut Context<Self>) {
+    pub fn open_editor(&mut self, cfi: String, anchor: Bounds<Pixels>, focus: bool, cx: &mut Context<Self>) {
         self.selection = None;
         self.load_book_note();
         self.comment = None;
@@ -1060,7 +1060,7 @@ impl EpubPane {
         cx.notify();
     }
 
-    pub(crate) fn close_editor(&mut self, cx: &mut Context<Self>) {
+    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.flush_comment(cx);
         self.editing = None;
         self.comment = None;
@@ -1068,7 +1068,7 @@ impl EpubPane {
     }
 
     /// The edited highlight's recorded colour and comment.
-    pub(crate) fn edited(&self) -> Option<(HighlightColor, Option<String>, Option<ReaderHighlight>)> {
+    pub fn edited(&self) -> Option<(HighlightColor, Option<String>, Option<ReaderHighlight>)> {
         let editing = self.editing.as_ref()?;
         let book = self.notes.book_note.clone().or_else(|| self.created.0.clone());
         let recorded = self.notes.highlights.iter().find(|item| item.cfi == editing.cfi && Some(&item.note_path) == book.as_ref()).or_else(|| self.notes.highlights.iter().find(|item| item.cfi == editing.cfi)).cloned();
@@ -1079,7 +1079,7 @@ impl EpubPane {
         Some((color, comment, recorded))
     }
 
-    pub(crate) fn recolor(&mut self, color: HighlightColor, cx: &mut Context<Self>) {
+    pub fn recolor(&mut self, color: HighlightColor, cx: &mut Context<Self>) {
         let Some(editing) = &self.editing else { return };
         let cfi = editing.cfi.clone();
         self.last_color = color;
@@ -1090,7 +1090,7 @@ impl EpubPane {
         cx.notify();
     }
 
-    pub(crate) fn remove_highlight(&mut self, cx: &mut Context<Self>) {
+    pub fn remove_highlight(&mut self, cx: &mut Context<Self>) {
         let Some(editing) = self.editing.take() else { return };
         self.comment = None;
         self.pending_highlights.insert(editing.cfi.clone(), None);
@@ -1102,7 +1102,7 @@ impl EpubPane {
     }
 
     /// Saves the comment field (400 ms after typing stops, and on close).
-    pub(crate) fn flush_comment(&mut self, cx: &mut Context<Self>) {
+    pub fn flush_comment(&mut self, cx: &mut Context<Self>) {
         self.comment_task = None;
         let (Some(editing), Some(field)) = (&self.editing, &self.comment) else { return };
         let text = field.read(cx).value().to_string();
@@ -1118,7 +1118,7 @@ impl EpubPane {
         self.edit_note(Which::Highlights, move |markdown| epub::book_note::set_highlight_comment(markdown, &book, &cfi, &text), cx);
     }
 
-    pub(crate) fn comment_changed(&mut self, cx: &mut Context<Self>) {
+    pub fn comment_changed(&mut self, cx: &mut Context<Self>) {
         self.comment_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let _ = this.update(cx, |this, cx| this.flush_comment(cx));
@@ -1153,7 +1153,7 @@ impl EpubPane {
         cx.notify();
     }
 
-    pub(crate) fn remove_bookmark(&mut self, item: &ReaderBookmark, cx: &mut Context<Self>) {
+    pub fn remove_bookmark(&mut self, item: &ReaderBookmark, cx: &mut Context<Self>) {
         self.pending_bookmarks.insert(item.cfi.clone(), None);
         let (book, cfi) = (self.path.clone(), item.cfi.clone());
         self.edit_note(Which::Bookmarks, move |markdown| epub::book_note::remove_bookmark(markdown, &book, &cfi), cx);
@@ -1161,20 +1161,20 @@ impl EpubPane {
     }
 
     /// The book note, if there is one yet.
-    pub(crate) fn book_note(&self) -> Option<String> {
+    pub fn book_note(&self) -> Option<String> {
         self.notes.book_note.clone().or_else(|| self.created.0.clone())
     }
 
-    pub(crate) fn bookmark_note(&self) -> Option<String> {
+    pub fn bookmark_note(&self) -> Option<String> {
         self.notes.bookmark_note.clone().or_else(|| self.created.1.clone())
     }
 
-    pub(crate) fn show_in_note(&mut self, path: String, offset: Option<usize>, cx: &mut Context<Self>) {
+    pub fn show_in_note(&mut self, path: String, offset: Option<usize>, cx: &mut Context<Self>) {
         cx.emit(EpubPaneEvent::OpenNote { path, offset });
     }
 
     /// Copies the selection as a quote with its link (`quoteWithLink`).
-    pub(crate) fn copy_quote(&mut self, cx: &mut Context<Self>) {
+    pub fn copy_quote(&mut self, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.take() else { return };
         if let Some(worker) = &self.worker {
             worker.send(Command::ClearSelection);
@@ -1191,7 +1191,7 @@ impl EpubPane {
 }
 
 /// CFIs in book order (`compare`, unparseable ones equal).
-pub(crate) fn in_order(a: &str, b: &str) -> Ordering {
+pub fn in_order(a: &str, b: &str) -> Ordering {
     epub::cfi::compare_str(a, b)
 }
 

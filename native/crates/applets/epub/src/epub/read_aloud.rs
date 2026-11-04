@@ -17,17 +17,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use tts::{Sentence, Speaker, SpeakerEvent};
 
 /// Speeds the player steps through.
-pub(crate) const SPEEDS: [f32; 6] = [0.8, 1.0, 1.2, 1.4, 1.7, 2.0];
+pub const SPEEDS: [f32; 6] = [0.8, 1.0, 1.2, 1.4, 1.7, 2.0];
 /// The speed, for every reader this session (f32 bits).
 static SPEED: AtomicU32 = AtomicU32::new(0x3f80_0000);
 /// Ask for the next section when this few sentences remain.
 const PREFETCH: usize = 6;
 
-pub(crate) fn speed() -> f32 {
+pub fn speed() -> f32 {
     f32::from_bits(SPEED.load(Ordering::Relaxed))
 }
 
-pub(crate) struct Reading {
+pub struct Reading {
     request: u64,
     /// Each sentence's id and CFI, in reading order.
     sentences: Vec<(u64, String)>,
@@ -50,13 +50,13 @@ pub(crate) struct Reading {
 }
 
 impl EpubPane {
-    pub(crate) fn reading(&self) -> Option<&Reading> {
+    pub fn reading(&self) -> Option<&Reading> {
         self.reading.as_ref()
     }
 
     /// Reads aloud from `from` (a CFI: the selection's or a highlight's),
     /// else from the page shown.
-    pub(crate) fn read_aloud(&mut self, from: Option<String>, cx: &mut Context<Self>) {
+    pub fn read_aloud(&mut self, from: Option<String>, cx: &mut Context<Self>) {
         let Some(worker) = &self.worker else { return };
         crate::audio::register(cx, Self::audio_sources, Self::control_audio, Self::apply_audio);
         // At its pane's and the master's volume.
@@ -206,7 +206,7 @@ impl EpubPane {
         }
     }
 
-    pub(crate) fn toggle_reading_pause(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_reading_pause(&mut self, cx: &mut Context<Self>) {
         let Some(reading) = self.reading.as_mut() else { return };
         reading.paused = !reading.paused;
         Speaker::shared().set_paused(reading.paused);
@@ -214,7 +214,7 @@ impl EpubPane {
     }
 
     /// The next speed (wrapping), from the next sentence on.
-    pub(crate) fn step_reading_speed(&mut self, cx: &mut Context<Self>) {
+    pub fn step_reading_speed(&mut self, cx: &mut Context<Self>) {
         let now = speed();
         let index = SPEEDS.iter().position(|s| (s - now).abs() < 0.01).unwrap_or(1);
         let next = SPEEDS[(index + 1) % SPEEDS.len()];
@@ -225,7 +225,7 @@ impl EpubPane {
         cx.notify();
     }
 
-    pub(crate) fn stop_reading(&mut self, cx: &mut Context<Self>) {
+    pub fn stop_reading(&mut self, cx: &mut Context<Self>) {
         if self.reading.is_some() {
             Speaker::shared().stop();
         }

@@ -21,7 +21,7 @@ mod find;
 mod goto;
 mod history;
 pub mod notebook;
-pub(crate) mod popups;
+pub mod popups;
 pub mod docs_view;
 pub mod service;
 pub mod settings;

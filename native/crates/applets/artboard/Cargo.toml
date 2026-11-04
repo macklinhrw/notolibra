@@ -1,0 +1,30 @@
+[package]
+name = "applet_artboard"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+applet_drawing = { path = "../drawing" }
+artboard = { path = "../../artboard" }
+canvas_core = { path = "../../canvas_core" }
+chrono = "0.4"
+drawing = { path = "../../drawing" }
+editor_core = { path = "../../editor_core" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+image_cache = { path = "../../image_cache" }
+library = { path = "../../library" }
+note_editor = { path = "../../note_editor" }
+note_model = { path = "../../note_model" }
+serde_json = "1"
+ui = { path = "../../ui" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = { workspace = true }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }
