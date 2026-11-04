@@ -806,3 +806,37 @@ mod tests {
         assert_eq!(Level::from_value(Some(&serde_json::json!({ "volume": 42.6 }))), Level::new(43, false));
     }
 }
+
+#[derive(Clone, Copy)]
+pub enum Key {
+    Step(bool),
+    Mute,
+}
+
+/// Runs a volume key on `target` once the update in progress ends (the
+/// model reads the workspace and applies to the views), and says the result.
+pub fn volume_key(target: Target, key: Key, window: &mut Window, cx: &mut App) {
+    window.defer(cx, move |window, cx| {
+        let level = match key {
+            Key::Step(up) => step(&target, up, cx),
+            Key::Mute => toggle_mute(&target, cx),
+        };
+        crate::vim_layer::say(&said(&target, key, level), window, cx);
+    });
+}
+
+/// What a volume key says: "Volume 70%", "Muted", "Master volume 40%",
+/// "All audio muted".
+pub fn said(target: &Target, key: Key, level: Level) -> String {
+    let master = *target == Target::Master;
+    match key {
+        Key::Step(_) => format!("{} {}%", if master { "Master volume" } else { "Volume" }, level.volume),
+        Key::Mute => match (master, level.muted) {
+            (true, true) => "All audio muted".to_owned(),
+            (true, false) => "All audio unmuted".to_owned(),
+            (false, true) => "Muted".to_owned(),
+            (false, false) => "Unmuted".to_owned(),
+        },
+    }
+}
+

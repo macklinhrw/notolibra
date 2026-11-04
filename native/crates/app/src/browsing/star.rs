@@ -180,11 +180,11 @@ impl BookmarkEditor {
         self.save(cx);
         let Some((bookmark, root)) = self.bookmark.clone() else { return };
         cx.emit(EditorEvent::Closed);
-        let (workspace, path, handle) = (crate::workspace::current(), root.join(&bookmark.path), window.window_handle());
+        let (host, path, handle) = (crate::host::current(), root.join(&bookmark.path), window.window_handle());
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
-                if let Some(workspace) = workspace {
-                    workspace.update(cx, |workspace, cx| workspace.open_file(&path, true, window, cx));
+                if let Some(host) = host {
+                    host.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, window, cx);
                 }
             });
         });

@@ -523,7 +523,7 @@ impl BrowserPane {
             match create_native_page(window, self.page.clone(), self.sink.clone()) {
                 Ok(page) => {
                     self.sink.lock().unwrap().surface_view = page.surface_view;
-                    crate::workspace::pane_layers::page_created(window, this, page.surface.id());
+                    crate::page_layers::page_created(window, this, page.surface.id());
                     self.stacked = Some(this);
                     self.surface = Some(page);
                     self.created = Some(std::time::Instant::now());
@@ -1371,7 +1371,7 @@ impl Render for BrowserPane {
                                                 let pane = pane.clone();
                                                 move |_, window, cx| pane.update(cx, |pane, cx| pane.toggle_annotation(window, cx))
                                             }))
-                                            .menu_with_icon("Zen mode", ::ui::menu::icon("fullscreen"), Box::new(crate::workspace::ToggleZenMode))
+                                            .menu_with_icon("Zen mode", ::ui::menu::icon("fullscreen"), Box::new(crate::host::ToggleZenMode))
                                             .separator()
                                             .menu_with_icon("History", ::ui::menu::icon("clock-fading"), Box::new(crate::browsing::ShowHistory))
                                             .menu_with_icon("Web bookmarks", ::ui::menu::icon("bookmark"), Box::new(crate::browsing::ShowBookmarks))
@@ -1806,7 +1806,7 @@ impl Element for PageElement {
         let this = self.pane.entity_id();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             // Not through a floating pane over the page (`workspace::pane_layers`).
-            if phase == DispatchPhase::Capture && bounds.contains(&event.position) && !crate::workspace::pane_layers::covers(this, event.position) {
+            if phase == DispatchPhase::Capture && bounds.contains(&event.position) && !crate::page_layers::covers(this, event.position) {
                 window.focus(&focus_on_click, cx);
                 let _ = pressed.update(cx, |pane, cx| {
                     pane.vim_pressed(cx);
@@ -1822,7 +1822,7 @@ impl Element for PageElement {
             if phase != DispatchPhase::Capture {
                 return;
             }
-            let over = bounds.contains(&event.position) && !crate::workspace::pane_layers::covers(this, event.position);
+            let over = bounds.contains(&event.position) && !crate::page_layers::covers(this, event.position);
             let _ = entered.update(cx, |pane, cx| {
                 if pane.pointer_over != over {
                     pane.pointer_over = over;
@@ -2403,7 +2403,7 @@ impl BrowserPane {
     pub fn close_page(&mut self) {
         self.hide_page();
         if let Some(this) = self.stacked.take() {
-            crate::workspace::pane_layers::page_closed(this);
+            crate::page_layers::page_closed(this);
         }
         self.web_pdf = None;
         if let Some(page) = self.page() {

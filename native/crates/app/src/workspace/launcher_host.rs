@@ -132,7 +132,7 @@ impl PaneWorkspace {
             Action::NewNote => self.new_note(None, window, cx),
             Action::DailyNote => self.daily_note(None, window, cx),
             Action::Settings => crate::settings_dialog::open(cx),
-            Action::ImportBrowserData => crate::browsing::import_dialog::open(cx.entity().downgrade(), window, cx),
+            Action::ImportBrowserData => crate::browser_import::open(cx.entity().downgrade(), window, cx),
             Action::OpenVault => self.choose_vault(window, cx),
             Action::Drawing => self.new_drawing(None, window, cx),
             Action::Artboard => self.new_artboard(None, window, cx),
@@ -160,7 +160,7 @@ impl PaneWorkspace {
             Action::WebPage => super::address_bar::open_in_place(cx.entity().downgrade(), from.to_owned(), window, cx),
             // Deferred inside: the click is still updating this window.
             Action::Settings => crate::settings_dialog::open(cx),
-            Action::ImportBrowserData => crate::browsing::import_dialog::open(cx.entity().downgrade(), window, cx),
+            Action::ImportBrowserData => crate::browser_import::open(cx.entity().downgrade(), window, cx),
             Action::OpenVault => self.choose_vault(window, cx),
             Action::Books => self.replace_pane(from, PaneDescriptor::new("ebooks"), window, cx),
             // A board or a library, opened as a note (`applet_host`).

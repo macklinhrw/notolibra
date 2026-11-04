@@ -73,65 +73,8 @@ pub struct Plan {
     pub floats: Vec<(String, Bounds<Pixels>)>,
 }
 
-#[derive(Default)]
-struct Stack {
-    /// Each page's surface, by its `BrowserPane` entity.
-    pages: HashMap<EntityId, CompositionSurfaceId>,
-    /// The surface each hosted page is inside, and whether it floats.
-    hosts: HashMap<EntityId, (CompositionSurfaceId, bool)>,
-    /// The lowest layer: pages at the root stay under it.
-    lowest: Option<CompositionSurfaceId>,
-    /// The floating panes' surfaces and rectangles, bottom to top.
-    rects: Vec<(CompositionSurfaceId, Bounds<Pixels>)>,
-}
-
-thread_local! {
-    static STACK: RefCell<Stack> = RefCell::new(Stack::default());
-}
-
-/// A floating page leaves the pointer to its pane's resize bands along its
-/// sides and foot (`floats::GRAB`); a tiled one to the divider at its left
-/// (`browser_pane`).
-const FLOATING_INSETS: [f32; 4] = [super::floats::GRAB, 0., super::floats::GRAB, super::floats::GRAB];
-
-fn tiled_insets() -> [f32; 4] {
-    [f32::from(crate::browser_pane::DIVIDER_CLEARANCE), 0., 0., 0.]
-}
-
-/// A page's surface was made (`BrowserPane`'s first layout): it goes inside
-/// its pane's surface, or under every layer.
-pub fn page_created(window: &Window, page: EntityId, surface: CompositionSurfaceId) {
-    let (host, lowest) = STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        stack.pages.insert(page, surface);
-        (stack.hosts.get(&page).copied(), stack.lowest)
-    });
-    let Ok(composition) = window.enable_window_composition() else { return };
-    let placed = match (host, lowest) {
-        (Some((host, floating)), _) => composition
-            .reparent(surface, Some(host))
-            .and_then(|()| composition.set_input_insets(surface, if floating { FLOATING_INSETS } else { tiled_insets() })),
-        (None, Some(lowest)) => composition.place_below(surface, lowest),
-        (None, None) => Ok(()),
-    };
-    if let Err(error) = placed {
-        log::warn!("pane layers: placing a new page: {error:#}");
-    }
-}
-
-/// Whether a floating pane above `page` covers `point` (window
-/// coordinates). A page's element hears presses by its bounds, so it asks
-/// before taking one (`browser_pane`).
-pub fn covers(page: EntityId, point: Point<Pixels>) -> bool {
-    STACK.with(|stack| {
-        let stack = stack.borrow();
-        let above = match stack.hosts.get(&page) {
-            Some((host, true)) => stack.rects.iter().position(|(s, _)| s == host).map_or(0, |at| at + 1),
-            _ => 0,
-        };
-        stack.rects[above.min(stack.rects.len())..].iter().any(|(_, rect)| rect.contains(&point))
-    })
-}
+use crate::page_layers::{FLOATING_INSETS, STACK, tiled_insets};
+pub use crate::page_layers::{covers, page_closed, page_created};
 
 /// Whether the floating pane on `surface` is the topmost one at `point`
 /// (window coordinates); without a surface, whether none is.
@@ -139,14 +82,6 @@ pub fn topmost_at(surface: Option<CompositionSurfaceId>, point: Point<Pixels>) -
     STACK.with(|stack| stack.borrow().rects.iter().rev().find(|(_, rect)| rect.contains(&point)).map(|(s, _)| *s) == surface)
 }
 
-/// A page's surface is gone (its tab closed).
-pub fn page_closed(page: EntityId) {
-    STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        stack.pages.remove(&page);
-        stack.hosts.remove(&page);
-    });
-}
 
 struct Blur {
     surface: WindowCompositionSurface,

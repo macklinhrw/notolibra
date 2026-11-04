@@ -321,9 +321,9 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// Imports cookies and site data through the import dialog.
 async fn import_through_dialog(workspace: &Entity<PaneWorkspace>, window: AnyWindowHandle, check: &mut Check, first: bool, picture: Option<&Path>, cx: &mut AsyncApp) -> Option<ImportReport> {
     // What Import from Another Browser… (the `ImportBrowserData` action) does.
-    let _ = window.update(cx, |_, window, cx| crate::browsing::import_dialog::open(workspace.downgrade(), window, cx));
-    until(3_000, cx, |_| crate::browsing::import_dialog::current().is_some()).await;
-    let Some(dialog) = crate::browsing::import_dialog::current() else {
+    let _ = window.update(cx, |_, window, cx| crate::browser_import::open(workspace.downgrade(), window, cx));
+    until(3_000, cx, |_| crate::browser_import::current().is_some()).await;
+    let Some(dialog) = crate::browser_import::current() else {
         check.ok("the import dialog opens", false, "no dialog");
         return None;
     };
@@ -342,7 +342,7 @@ async fn import_through_dialog(workspace: &Entity<PaneWorkspace>, window: AnyWin
         dialog.choose_kinds_for_test(&[DataKind::Cookies, DataKind::SiteStorage]);
         dialog.start(cx);
     }));
-    until(60_000, cx, |cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browsing::import_dialog::Stage::Done(_)))).await;
+    until(60_000, cx, |cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browser_import::Stage::Done(_)))).await;
     if let Some(picture) = picture {
         until(200, cx, |_| false).await;
         let ns = NS_WINDOW.load(std::sync::atomic::Ordering::Relaxed);
@@ -352,7 +352,7 @@ async fn import_through_dialog(workspace: &Entity<PaneWorkspace>, window: AnyWin
         }
     }
     let report = cx.update(|cx| match &dialog.read(cx).stage {
-        crate::browsing::import_dialog::Stage::Done(report) => Some(report.clone()),
+        crate::browser_import::Stage::Done(report) => Some(report.clone()),
         _ => None,
     });
     let _ = window.update(cx, |_, window, cx| dialog.update(cx, |dialog, cx| dialog.close(window, cx)));

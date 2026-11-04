@@ -86,8 +86,8 @@ pub struct ImportDialog {
 
 impl ImportDialog {
     fn new(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowHandle, cx: &mut Context<Self>) -> Self {
-        let registry = super::import::registry();
-        let profiles: Vec<SourceProfile> = browser_data::import::discover(&super::import_home()).into_iter().filter(|p| registry.supports(p.browser.family)).collect();
+        let registry = crate::browsing::import::registry();
+        let profiles: Vec<SourceProfile> = browser_data::import::discover(&crate::browsing::import_home()).into_iter().filter(|p| registry.supports(p.browser.family)).collect();
         let mut this = ImportDialog {
             workspace,
             window,
@@ -268,7 +268,7 @@ impl ImportDialog {
         let key = report.profile.key();
         self.stage = Stage::Done(report);
         if tabs {
-            let store = super::store();
+            let store = crate::browsing::store();
             let task = cx.background_executor().spawn(async move { store.session(&key).ok().flatten() });
             cx.spawn(async move |this, cx| {
                 let session = task.await;
@@ -420,12 +420,12 @@ impl ImportDialog {
         if let Some(report) = self.finished.iter().find(|r| r.kind == kind) {
             return match &report.result {
                 Ok(outcome) => {
-                    let mut text = format!("{} added", crate::tools::count(outcome.added as usize));
+                    let mut text = format!("{} added", crate::tool_panes::count(outcome.added as usize));
                     if outcome.updated > 0 {
-                        text.push_str(&format!(", {} updated", crate::tools::count(outcome.updated as usize)));
+                        text.push_str(&format!(", {} updated", crate::tool_panes::count(outcome.updated as usize)));
                     }
                     if outcome.skipped > 0 {
-                        text.push_str(&format!(", {} already here or skipped", crate::tools::count(outcome.skipped as usize)));
+                        text.push_str(&format!(", {} already here or skipped", crate::tool_panes::count(outcome.skipped as usize)));
                     }
                     text
                 }
@@ -433,7 +433,7 @@ impl ImportDialog {
             };
         }
         match (self.running == Some(kind), self.progress.get(&kind)) {
-            (true, Some((done, Some(total)))) => format!("{} of {}", crate::tools::count(*done as usize), crate::tools::count(*total as usize)),
+            (true, Some((done, Some(total)))) => format!("{} of {}", crate::tool_panes::count(*done as usize), crate::tool_panes::count(*total as usize)),
             (true, _) => "Reading…".into(),
             _ => "Waiting".into(),
         }
@@ -537,5 +537,5 @@ impl Render for ImportDialog {
 
 /// "1 tab", "12 tabs".
 fn count_label(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{} {many}", crate::tools::count(n)) }
+    if n == 1 { format!("1 {one}") } else { format!("{} {many}", crate::tool_panes::count(n)) }
 }

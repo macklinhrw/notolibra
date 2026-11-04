@@ -13,7 +13,7 @@
 //!   import).
 
 use super::{BrowsingEvent, day_label, time_of_day};
-use crate::tools::{ToolEvent, count, patch};
+use crate::tool_panes::{ToolEvent, count, patch};
 use browser_data::{HistoryEntry, HistoryQuery, Transition};
 use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::*;

@@ -18,7 +18,7 @@
 //!   bookmarks does; file times and icons are read off the UI thread.
 
 use super::BrowsingEvent;
-use crate::tools::{ToolEvent, count, patch};
+use crate::tool_panes::{ToolEvent, count, patch};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
 use chrono::{Datelike as _, NaiveDate};

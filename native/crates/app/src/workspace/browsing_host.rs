@@ -173,7 +173,7 @@ impl PaneWorkspace {
     }
 
     fn on_import(&mut self, _: &browsing::ImportBrowserData, window: &mut Window, cx: &mut Context<Self>) {
-        browsing::import_dialog::open(cx.entity().downgrade(), window, cx);
+        crate::browser_import::open(cx.entity().downgrade(), window, cx);
     }
 
     fn on_clear_history(&mut self, _: &browsing::ClearHistory, window: &mut Window, cx: &mut Context<Self>) {

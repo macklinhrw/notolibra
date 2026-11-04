@@ -698,17 +698,17 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-async fn import_once(run: &Run, cx: &mut AsyncApp) -> Option<(Entity<crate::browsing::import_dialog::ImportDialog>, browser_data::import::ImportReport)> {
+async fn import_once(run: &Run, cx: &mut AsyncApp) -> Option<(Entity<crate::browser_import::ImportDialog>, browser_data::import::ImportReport)> {
     run.act(cx, |_, window, cx| window.dispatch_action(Box::new(crate::browsing::ImportBrowserData), cx));
-    run.until(3_000, cx, |_, _| crate::browsing::import_dialog::current().is_some()).await;
-    let dialog = crate::browsing::import_dialog::current()?;
+    run.until(3_000, cx, |_, _| crate::browser_import::current().is_some()).await;
+    let dialog = crate::browser_import::current()?;
     run.until(10_000, cx, |_, cx| cx.update(|cx| dialog.read(cx).probes().is_some() && !dialog.read(cx).spaces_for_test().is_empty())).await;
     // The spaces imported the first time.
     cx.update(|cx| dialog.update(cx, |dialog, _| dialog.choose_spaces_for_test(&["Work", "Personal"])));
     cx.update(|cx| dialog.update(cx, |dialog, cx| dialog.start(cx)));
-    run.until(30_000, cx, |_, cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browsing::import_dialog::Stage::Done(_)))).await;
+    run.until(30_000, cx, |_, cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browser_import::Stage::Done(_)))).await;
     let report = cx.update(|cx| match &dialog.read(cx).stage {
-        crate::browsing::import_dialog::Stage::Done(report) => Some(report.clone()),
+        crate::browser_import::Stage::Done(report) => Some(report.clone()),
         _ => None,
     })?;
     Some((dialog, report))
@@ -724,8 +724,8 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let source = std::env::var_os("NOTOLIBRA_IMPORT_HOME").map(PathBuf::from).unwrap_or_default();
     let before = snapshot(&source);
     run.act(cx, |_, window, cx| window.dispatch_action(Box::new(crate::browsing::ImportBrowserData), cx));
-    run.until(3_000, cx, |_, _| crate::browsing::import_dialog::current().is_some()).await;
-    let Some(dialog) = crate::browsing::import_dialog::current() else {
+    run.until(3_000, cx, |_, _| crate::browser_import::current().is_some()).await;
+    let Some(dialog) = crate::browser_import::current() else {
         check.ok("the import dialog opens", false, "no dialog");
         return;
     };
@@ -764,9 +764,9 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.shot("import-choose");
     let workspaces_before = run.read(cx, |ws, _| ws.workspaces().list.len());
     cx.update(|cx| dialog.update(cx, |dialog, cx| dialog.start(cx)));
-    run.until(30_000, cx, |_, cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browsing::import_dialog::Stage::Done(_)))).await;
+    run.until(30_000, cx, |_, cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browser_import::Stage::Done(_)))).await;
     let report = cx.update(|cx| match &dialog.read(cx).stage {
-        crate::browsing::import_dialog::Stage::Done(report) => Some(report.clone()),
+        crate::browser_import::Stage::Done(report) => Some(report.clone()),
         _ => None,
     });
     let Some(report) = report else {
@@ -830,7 +830,7 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             format!("{made:?}, {count} workspaces, Work has {work_tabs} panes"),
         );
     }
-    if crate::browsing::import_dialog::current().is_some() {
+    if crate::browser_import::current().is_some() {
         let _ = run.window.update(cx, |_, window, cx| window.close_dialog(cx));
     }
     // A bookmark note deleted here stays deleted.
@@ -839,7 +839,7 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let third = import_once(run, cx).await;
     let stayed = !root.join("Web bookmarks/Rust.md").exists() && third.as_ref().is_some_and(|(_, report)| added(report, DataKind::Bookmarks) == Some(0));
     check.ok("a deleted bookmark note isn't brought back by a re-import", stayed, third.map(|(_, r)| r.summary().join("; ")).unwrap_or_default());
-    if crate::browsing::import_dialog::current().is_some() {
+    if crate::browser_import::current().is_some() {
         let _ = run.window.update(cx, |_, window, cx| window.close_dialog(cx));
     }
     run.frames(200, cx).await;

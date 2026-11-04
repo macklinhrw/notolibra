@@ -41,7 +41,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-actions!(pane_workspace, [ToggleZenMode]);
+pub use crate::host::ToggleZenMode;
 
 /// Progress from the workspace (0) to Zen mode (`FULL`), on a layout
 /// spring, in units fine enough for its rest distance.

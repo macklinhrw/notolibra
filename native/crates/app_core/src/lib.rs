@@ -33,6 +33,7 @@ pub mod library_drag;
 pub mod board_commands;
 pub mod hints;
 pub mod tool_panes;
+pub mod page_layers;
 pub mod pasted_marks;
 pub mod settings_rows;
 pub mod shelf;

@@ -73,6 +73,9 @@ actions!(chat, [AddToChat]);
 // key first, such as a chat composer, capture it.
 actions!(pane_workspace, [KeepOpen]);
 
+// Zen mode: the workspace hides everything but the active pane.
+actions!(pane_workspace, [ToggleZenMode]);
+
 /// What applets ask of the workspace hosting them. Calls update the
 /// workspace, so none may be made from inside one of its own updates.
 pub trait WorkspaceHost {

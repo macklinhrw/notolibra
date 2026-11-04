@@ -532,7 +532,7 @@ impl BrowserPane {
     /// saved with the pane; the Audio panel shows it at once.
     fn media_mute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity_id();
-        crate::workspace::audio_host::volume_key(crate::audio::Target::View(view), crate::workspace::audio_host::Key::Mute, window, cx);
+        crate::audio::volume_key(crate::audio::Target::View(view), crate::audio::Key::Mute, window, cx);
         cx.notify();
     }
 

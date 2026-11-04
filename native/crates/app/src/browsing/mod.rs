@@ -26,7 +26,6 @@ pub mod bookmarks_browser;
 pub mod bookmarks_view;
 pub mod history_view;
 pub mod import;
-pub mod import_dialog;
 pub mod notes;
 pub mod recorder;
 pub mod settings;

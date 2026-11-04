@@ -18,7 +18,7 @@
 
 use super::BrowsingEvent;
 use super::star::{BookmarkEditor, EditorEvent};
-use crate::tools::{ToolEvent, count, patch};
+use crate::tool_panes::{ToolEvent, count, patch};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
 use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};

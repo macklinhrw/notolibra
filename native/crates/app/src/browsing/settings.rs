@@ -10,7 +10,7 @@
 //! change to duckduckgo", and the tab strip's + "right click … dropdown
 //! swap to directly opening a new webpage instead".
 
-use crate::settings_dialog::{Category, Control, Row};
+use crate::settings_rows::{Category, Control, Row};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::settings::SettingValue;
 
@@ -379,9 +379,8 @@ pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window
             .small()
             .on_click(move |_, window, cx| {
                 close(window, cx);
-                if let Some(workspace) = crate::workspace::current().map(|w| w.downgrade()) {
-                    super::import_dialog::open(workspace, window, cx);
-                }
+                // The workspace opens the import dialog (`browsing_host`).
+                window.dispatch_action(Box::new(super::ImportBrowserData), cx);
             })
             .into_any_element(),
         _ => div().into_any_element(),

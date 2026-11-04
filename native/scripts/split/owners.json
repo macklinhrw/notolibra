@@ -65,6 +65,7 @@
  "note_pane": "note_editor",
  "note_suggest": "note_editor",
  "organize": "applet_organize",
+ "page_layers": "app_core",
  "pasted_marks": "app_core",
  "pdf": "applet_pdf",
  "piano": "applet_piano",
