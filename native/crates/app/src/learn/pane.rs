@@ -129,17 +129,17 @@ pub struct LearnPane {
     /// saves land in the order they were made ([`Self::save`]).
     saving: std::cell::RefCell<Option<futures::future::Shared<Task<Result<(), String>>>>>,
     pub focus_handle: FocusHandle,
-    pub(super) library: Library,
+    pub library: Library,
     pub(super) loaded: bool,
-    pub(super) scheduler: Rc<Scheduler>,
-    pub(super) page: Page,
+    pub scheduler: Rc<Scheduler>,
+    pub page: Page,
     /// The pages shown before and after this one (`history`).
     pub(super) nav: super::history::LearnHistory,
     /// The atom shown beside a lesson's graph, by path.
-    pub(super) selected: Option<String>,
-    pub(super) draft: Option<Draft>,
-    pub(super) session: Option<Session>,
-    pub(super) test_run: Option<TestRun>,
+    pub selected: Option<String>,
+    pub draft: Option<Draft>,
+    pub session: Option<Session>,
+    pub test_run: Option<TestRun>,
     /// An assignment open on its page (`assignment_view`).
     pub(super) assignment_run: Option<super::assignment_view::AssignmentRun>,
     /// The study step shown (`study_view`), on `Page::Study`.
@@ -155,11 +155,11 @@ pub struct LearnPane {
     /// none is told twice before its note records it.
     pub(super) told: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The decision whose Undo is being confirmed (the Decisions tab).
-    pub(super) undo_confirm: Option<String>,
+    pub undo_confirm: Option<String>,
     /// The lesson shown's graph (`graph_view`), kept across renders for its physics.
-    pub(super) graph: Entity<super::graph_view::LessonGraph>,
+    pub graph: Entity<super::graph_view::LessonGraph>,
     /// Questions and explanations as Markdown (`chat::markdown`), by key.
-    pub(super) docs: std::cell::RefCell<std::collections::HashMap<String, Rc<std::cell::RefCell<crate::chat::markdown::MessageDoc>>>>,
+    pub docs: std::cell::RefCell<std::collections::HashMap<String, Rc<std::cell::RefCell<crate::chat::markdown::MessageDoc>>>>,
     pub(super) theme: std::cell::RefCell<Option<Rc<crate::editor::theme::Theme>>>,
     /// The text selected in those docs (`text_select`).
     pub(super) selecting: super::text_select::Selecting,
@@ -168,11 +168,11 @@ pub struct LearnPane {
     /// Scans finished (verification runs wait on it).
     pub scans: u64,
     /// The pane's width as last drawn: the list docks at [`DOCK_WIDTH`].
-    pub(super) width: Rc<std::cell::Cell<f32>>,
+    pub width: Rc<std::cell::Cell<f32>>,
     /// Narrow: the lesson list's drawer is open.
     pub(super) list_open: bool,
     /// A lesson's unit popup is open (the bar's Unit N).
-    pub(super) progress_open: bool,
+    pub progress_open: bool,
     /// The course page's tab (`course_page::TABS`).
     pub(super) course_tab: usize,
     /// The Practice tab's scope (`practice_view::SCOPES`), unit (from 0;
@@ -185,21 +185,21 @@ pub struct LearnPane {
     pub(super) unit_toggles: std::collections::HashSet<(String, usize)>,
     /// Where the selected node's card was last placed (its top left, the
     /// top estimated when the card hangs from its bottom edge).
-    pub(super) card_at: std::cell::Cell<Option<(f32, f32)>>,
+    pub card_at: std::cell::Cell<Option<(f32, f32)>>,
     /// The selected node's card's text, scrolled.
-    pub(super) card_scroll: ScrollHandle,
+    pub card_scroll: ScrollHandle,
     /// The tutor popup is open, and the chat pane it shows (the lesson's
     /// tutor chat, in the Learn space), made when first opened.
-    pub(super) tutor_open: bool,
+    pub tutor_open: bool,
     /// The popup is enlarged to the whole pane.
-    pub(super) tutor_large: bool,
+    pub tutor_large: bool,
     /// The popup's chat pane, for the lesson (its note's path) it was made for.
-    pub(super) tutor_view: Option<(String, Entity<crate::chat::ChatPane>)>,
+    pub tutor_view: Option<(String, Entity<crate::chat::ChatPane>)>,
     /// The chat the popup shows: the tutor, another of the lesson's chats, or
     /// an agent's chat opened from one.
     pub(super) popup_chat: Option<String>,
     /// The explainer shown on [`Page::Explainer`].
-    pub(super) explainer: Option<super::explainer::ExplainerPage>,
+    pub explainer: Option<super::explainer::ExplainerPage>,
     /// Folded sections opened or closed in each explainer (by vault path, then place).
     pub(super) explainer_details: std::collections::HashMap<String, std::collections::HashMap<usize, bool>>,
     /// How explainers are set (the app's, per vault), and the reader's chrome:
@@ -423,12 +423,12 @@ impl LearnPane {
     }
 
     /// (lesson index, atom index) of the atom note at `path`.
-    pub(super) fn find_atom(&self, path: &str) -> Option<(usize, usize)> {
+    pub fn find_atom(&self, path: &str) -> Option<(usize, usize)> {
         self.library.lessons.iter().enumerate().find_map(|(li, l)| l.atoms.iter().position(|a| a.path == path).map(|ai| (li, ai)))
     }
 
     /// (lesson index, test index) of the test note at `path`.
-    pub(super) fn find_test(&self, path: &str) -> Option<(usize, usize)> {
+    pub fn find_test(&self, path: &str) -> Option<(usize, usize)> {
         self.library.lessons.iter().enumerate().find_map(|(li, l)| l.tests.iter().position(|t| t.path == path).map(|ti| (li, ti)))
     }
 
@@ -650,7 +650,7 @@ impl LearnPane {
     }
 
     /// Shows one of the lesson's chats in the popup.
-    pub(super) fn show_popup_chat(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show_popup_chat(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, view)) = &self.tutor_view else { return };
         let view = view.clone();
         view.update(cx, |pane, cx| {

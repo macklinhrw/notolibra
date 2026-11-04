@@ -12,7 +12,6 @@
 //! - [`model_picker`]: the model dropup (provider rail, search,
 //!   favourites), the traits trigger and the provider marks.
 
-pub mod check;
 pub mod chips;
 pub mod find;
 pub mod idle_compact;
@@ -134,7 +133,7 @@ pub struct ChatHub {
     _pump: Task<()>,
     _sweep: Task<()>,
     /// Usage-limit recovery's clock (`limits`).
-    _limits: Task<()>,
+    pub _limits: Task<()>,
 }
 
 impl EventEmitter<HubUpdate> for ChatHub {}
@@ -145,7 +144,7 @@ struct Hubs(HashMap<(PathBuf, Space), Entity<ChatHub>>);
 impl Global for Hubs {}
 
 /// Where chats are stored: `NOTOLIBRA_CHAT_STORE`, else the app's support folder.
-fn store_root() -> PathBuf {
+pub fn store_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("NOTOLIBRA_CHAT_STORE") {
         return PathBuf::from(dir);
     }

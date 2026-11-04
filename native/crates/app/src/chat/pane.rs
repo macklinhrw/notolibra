@@ -796,7 +796,7 @@ impl ChatPane {
     }
 
     /// The chat's own width, beside a docked list.
-    pub(super) fn content_width(&self) -> f32 {
+    pub fn content_width(&self) -> f32 {
         let width = self.width.get();
         if self.chats.docked_open && width >= chat_list::DOCK_WIDTH { width - chat_list::LIST_WIDTH } else { width }
     }

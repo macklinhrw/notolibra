@@ -24,7 +24,7 @@
 use super::PaneWorkspace;
 use crate::audio::{self, Level, PaneKey, Target};
 use crate::browser_pane::BrowserPane;
-use crate::code::check::{CTRL, Driver};
+use crate::checks::code::check::{CTRL, Driver};
 use gpui_kit::*;
 use std::path::Path;
 

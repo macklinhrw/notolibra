@@ -20,7 +20,7 @@
 //! ephemeral, and typing in a long unique note asks nothing by itself.
 //! Pictures: `native-suggest-<suggestions|running|failed|plain>.png`.
 
-use crate::code::check::Driver;
+use crate::checks::code::check::Driver;
 use crate::note_pane::NotePane;
 use crate::note_suggest::SuggestState;
 use crate::properties::SuggestionKind;
@@ -155,7 +155,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         log::error!("suggest: no window");
         return;
     };
-    let (Some(claude), Some(codex)) = (crate::chat::check::fake_claude(), crate::chat::check::fake_codex()) else {
+    let (Some(claude), Some(codex)) = (crate::checks::chat::check::fake_claude(), crate::checks::chat::check::fake_codex()) else {
         log::error!("suggest: FAIL no fake-claude or fake-codex (build them with `cargo build -p chat_runtime --bins`)");
         return;
     };

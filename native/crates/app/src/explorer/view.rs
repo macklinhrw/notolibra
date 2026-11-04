@@ -37,7 +37,7 @@ fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
 impl Explorer {
     /// The name a row shows: a note's basename without `.md`
     /// (case-insensitively) unless `showMarkdownExtensions`.
-    pub(super) fn row_label(&self, entry: &vault_ops::Entry) -> String {
+    pub fn row_label(&self, entry: &vault_ops::Entry) -> String {
         if !entry.folder && is_markdown(&entry.path) && !self.settings.show_markdown_extensions {
             let name = entry.file_name();
             name[..name.len() - 3].to_owned()

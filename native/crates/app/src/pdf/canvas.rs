@@ -1116,7 +1116,7 @@ impl PdfPane {
         }
     }
 
-    pub(super) fn scroll_by(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
+    pub fn scroll_by(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
         let before = self.scroll;
         self.scroll.0 += dx;
         self.scroll.1 += dy;

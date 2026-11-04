@@ -18,14 +18,13 @@
 //!   Books library pane.
 
 pub mod books;
-#[cfg(target_os = "macos")]
-pub mod check;
+pub mod clipboard_seam;
 mod colors;
 mod notes;
 mod panels;
-mod read_aloud;
-mod store;
-mod view;
+pub mod read_aloud;
+pub mod store;
+pub mod view;
 mod vim;
 
 pub use books::{BooksPane, BooksPaneEvent};
@@ -144,7 +143,7 @@ pub struct EpubPane {
     /// A text face gpui couldn't match: ask for pictures only.
     face_failed: std::rc::Rc<std::cell::Cell<bool>>,
     pictures_only: bool,
-    generation: u64,
+    pub generation: u64,
     /// Each layout generation's geometry (spreads carry their generation).
     geometries: HashMap<u64, Geometry>,
     /// The settled layout, and the size and scale it was made for.
@@ -156,16 +155,16 @@ pub struct EpubPane {
     colors: ReaderColors,
     // Chrome.
     hover: bool,
-    pinned: bool,
-    settings_open: bool,
-    more_open: bool,
+    pub pinned: bool,
+    pub settings_open: bool,
+    pub more_open: bool,
     hide_task: Option<Task<()>>,
     chrome_since: Instant,
     chrome_shown: bool,
     // Highlights and bookmarks.
     selection: Option<Selection>,
     editing: Option<Editing>,
-    comment: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    pub comment: Option<Entity<gpui_kit::component::input::TextareaState>>,
     comment_task: Option<Task<()>>,
     last_color: HighlightColor,
     notes: BookNotes,
@@ -1182,10 +1181,10 @@ impl EpubPane {
         }
         let location = epub::highlights::HighlightLocation { cfi: selection.cfi.clone(), color: self.last_color };
         let text = epub::highlights::quote_with_link(&self.path, &location, &selection.text, &selection.chapter);
-        if check::clipboard_allowed() {
+        if clipboard_seam::clipboard_allowed() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         } else {
-            check::record_clipboard(text);
+            clipboard_seam::record_clipboard(text);
         }
         self.notify_notice("Quote and link copied", cx);
     }

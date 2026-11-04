@@ -514,7 +514,7 @@ impl Render for PdfSidebar {
 impl PdfPane {
     /// `PdfSidebarResize`'s maximum: 600 px, 65% of the pane, or the pane
     /// less 24 px when narrow.
-    pub(super) fn sidebar_max(&self) -> f64 {
+    pub fn sidebar_max(&self) -> f64 {
         let width = self.pane_width();
         (if width <= 560. { width - 24. } else { width * 0.65 }).clamp(220., 600.)
     }

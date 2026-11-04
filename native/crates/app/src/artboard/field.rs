@@ -227,7 +227,7 @@ impl BoardCanvas {
     }
 
     /// The caret at `offset` in window points: its top and bottom, turned with the note.
-    pub(super) fn caret_line(&self, offset: usize) -> Option<(gpui_kit::Point<Pixels>, gpui_kit::Point<Pixels>)> {
+    pub fn caret_line(&self, offset: usize) -> Option<(gpui_kit::Point<Pixels>, gpui_kit::Point<Pixels>)> {
         let (item, shape, geometry) = self.field_geometry()?;
         let (top, height) = geometry.caret(offset);
         let m = item_matrix(&item);

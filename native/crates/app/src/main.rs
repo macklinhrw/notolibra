@@ -242,7 +242,7 @@ fn main() -> anyhow::Result<()> {
                 dir
             } else if std::env::var_os("NOTOLIBRA_EXPLORER_TEST").is_some() {
                 // The explorer check works on a scratch copy of its fixture.
-                explorer::test::scratch_vault()
+                checks::explorer::test::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_PANES_TEST").is_some() {
                 // So does the pane workspace's.
                 workspace::check::scratch_vault()
@@ -254,40 +254,40 @@ fn main() -> anyhow::Result<()> {
                 workspace::launcher_check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_TOOLS_TEST").is_some() {
                 // And the navigation tools' (a generated vault; `tools::check`).
-                tools::check::scratch_vault()
+                checks::tools::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_INDEX_TEST").is_some() {
                 // The vault index's (links and live updates; `index_check`).
                 index_check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_EPUB_TEST").is_some() {
                 // And the reader's (a generated book, a books folder).
-                epub::check::scratch_vault()
+                checks::epub::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_PDF_TEST").is_some() {
                 // And the PDF pane's (the Electron fixture, a linked copy).
-                pdf::check::scratch_vault()
+                checks::pdf::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_CODE_TEST").is_some() {
                 // The Code applet's (code files in several languages).
-                code::check::scratch_vault()
+                checks::code::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_CHAT_TEST").is_some() {
                 // The Chat applet's (a scratch vault, a scratch chat store, the fake Codex).
-                chat::check::scratch_vault()
+                checks::chat::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_TERMINAL_TEST").is_some() {
                 // The Terminal applet's: shells start in this folder.
-                terminal::check::scratch_vault()
+                checks::terminal::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_GRAPH_TEST").is_some() {
                 // The Vault graph's (its fixture, or a generated vault; `graph::check`).
-                graph::check::scratch_vault()
+                checks::graph::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_DRAWING_TEST").is_some() {
                 // The Drawing applet's (its fixture and generated drawings; `drawing::check`).
-                drawing::check::scratch_vault()
+                checks::drawing::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_FEEDS_TEST").is_some() {
                 // The Feeds applet's (an empty vault; feeds from a local server).
-                feeds::check::scratch_vault()
+                checks::feeds::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_LEARN_TEST").is_some() {
                 // The Learn applet's (an empty vault).
-                learn::check::scratch_vault()
+                checks::learn::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some() {
                 // The Piano applet's (an empty vault; a virtual MIDI keyboard).
-                piano::check::scratch_vault()
+                checks::piano::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_DESIGN_TEST").is_some() {
                 // The Design system gallery's (an empty vault).
                 design_check::scratch_vault()
@@ -296,19 +296,19 @@ fn main() -> anyhow::Result<()> {
                 app_tools::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_ORGANIZE_TEST").is_some() {
                 // The Organize applets' (task notes dated around today).
-                organize::check::scratch_vault()
+                checks::organize::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_BROWSING_TEST").is_some() {
                 // History, bookmarks and importing (local pages, a synthetic Zen profile).
-                browsing::check::scratch_vault()
+                checks::browsing::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_COOKIE_IMPORT_TEST").is_some() {
                 // Importing sign-in state (a local site, a synthetic Zen profile).
-                browsing::cookie_check::scratch_vault()
+                checks::browsing::cookie_check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_ARTBOARD_TEST").is_some() {
                 // The Artboard's (procedural images; `artboard::check`).
-                artboard::check::scratch_vault()
+                checks::artboard::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_LIBRARY_TEST").is_some() {
                 // The Library's (procedural images, a synthetic Eagle library; `library::check`).
-                library::check::scratch_vault()
+                checks::library::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_RIBBON_TEST").is_some() {
                 // The ribbon's (a flow-map settings file, a due task).
                 workspace::ribbon::check::scratch_vault()
@@ -535,8 +535,8 @@ fn main() -> anyhow::Result<()> {
             let (notes, files) = (workspace.read(cx).first_note().expect("a note pane"), workspace.read(cx).first_files().expect("a Files pane"));
             let panes = workspace.clone();
             cx.spawn(async move |cx| {
-                explorer::test::run(notes, files, panes, window.into(), &path, cx).await;
-                let _ = std::fs::remove_dir_all(explorer::test::scratch_dir());
+                checks::explorer::test::run(notes, files, panes, window.into(), &path, cx).await;
+                let _ = std::fs::remove_dir_all(checks::explorer::test::scratch_dir());
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -586,7 +586,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The PDF pane: see pdf::check.
             cx.spawn(async move |cx| {
-                pdf::check::run(workspace, window.into(), &path, cx).await;
+                checks::pdf::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -609,7 +609,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Code applet: see code::check.
             cx.spawn(async move |cx| {
-                code::check::run(workspace, window.into(), &path, cx).await;
+                checks::code::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -618,7 +618,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Chat applet: see chat::check.
             cx.spawn(async move |cx| {
-                chat::check::run(workspace, window.into(), &path, cx).await;
+                checks::chat::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -627,7 +627,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Terminal applet: see terminal::check.
             cx.spawn(async move |cx| {
-                terminal::check::run(workspace, window.into(), &path, cx).await;
+                checks::terminal::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -636,7 +636,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Drawing applet: see drawing::check.
             cx.spawn(async move |cx| {
-                drawing::check::run(workspace, window.into(), &path, cx).await;
+                checks::drawing::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -645,7 +645,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Vault graph: see graph::check.
             cx.spawn(async move |cx| {
-                graph::check::run(workspace, window.into(), &path, cx).await;
+                checks::graph::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -654,7 +654,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Feeds applet: see feeds::check.
             cx.spawn(async move |cx| {
-                feeds::check::run(workspace, window.into(), &path, cx).await;
+                checks::feeds::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -681,7 +681,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Learn applet: see learn::check.
             cx.spawn(async move |cx| {
-                learn::check::run(workspace, window.into(), &path, cx).await;
+                checks::learn::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -690,7 +690,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Piano applet: see piano::check.
             cx.spawn(async move |cx| {
-                piano::check::run(workspace, window.into(), &path, cx).await;
+                checks::piano::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -708,7 +708,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The Organize applets: see organize::check.
             cx.spawn(async move |cx| {
-                organize::check::run(workspace, window.into(), &path, cx).await;
+                checks::organize::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -717,7 +717,7 @@ fn main() -> anyhow::Result<()> {
         {
             // History, bookmarks and importing: see browsing::check.
             cx.spawn(async move |cx| {
-                browsing::check::run(workspace, window.into(), &path, cx).await;
+                checks::browsing::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -726,7 +726,7 @@ fn main() -> anyhow::Result<()> {
         {
             // Cookies and local storage from Zen: see browsing::cookie_check.
             cx.spawn(async move |cx| {
-                browsing::cookie_check::run(workspace, window.into(), &path, cx).await;
+                checks::browsing::cookie_check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -771,7 +771,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The navigation tools: see tools::check.
             cx.spawn(async move |cx| {
-                tools::check::run(workspace, window.into(), &path, cx).await;
+                checks::tools::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -780,7 +780,7 @@ fn main() -> anyhow::Result<()> {
         {
             // The EPUB reader: see epub::check.
             cx.spawn(async move |cx| {
-                epub::check::run(workspace, window.into(), &path, cx).await;
+                checks::epub::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -813,7 +813,7 @@ fn main() -> anyhow::Result<()> {
             // The Artboard: see artboard::check.
             #[cfg(target_os = "macos")]
             cx.spawn(async move |cx| {
-                artboard::check::run(workspace, window.into(), &path, cx).await;
+                checks::artboard::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();
@@ -826,7 +826,7 @@ fn main() -> anyhow::Result<()> {
             // The Library: see library::check.
             #[cfg(target_os = "macos")]
             cx.spawn(async move |cx| {
-                library::check::run(workspace, window.into(), &path, cx).await;
+                checks::library::check::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

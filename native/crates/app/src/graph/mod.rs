@@ -26,8 +26,6 @@ pub mod layout;
 pub mod raster;
 pub mod stage;
 
-#[cfg(target_os = "macos")]
-pub mod check;
 
 use crate::icons;
 use crate::tools::index::IndexService;
@@ -106,10 +104,10 @@ pub struct GraphPane {
     list: bool,
     page: usize,
     selected: usize,
-    keyboard: bool,
+    pub keyboard: bool,
     pub stage: Entity<GraphStage>,
     field: Entity<ui::TextInput>,
-    focus: [FocusHandle; 3],
+    pub focus: [FocusHandle; 3],
     width: Rc<Cell<f32>>,
     pub timings: Timings,
     _tasks: Vec<Task<()>>,
@@ -373,7 +371,7 @@ impl GraphPane {
         self.set_query(text.to_owned(), cx);
     }
 
-    fn set_flag(&mut self, key: &str, value: bool, cx: &mut Context<Self>) {
+    pub fn set_flag(&mut self, key: &str, value: bool, cx: &mut Context<Self>) {
         match key {
             "tags" => self.filter.tags = value,
             _ => self.filter.orphans = value,

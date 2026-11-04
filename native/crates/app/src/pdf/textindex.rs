@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn records_round_trip() {
-        let pages = super::super::model::extract_all(&super::super::check::fixture(false)).unwrap();
+        let pages = super::super::model::extract_all(&crate::pdf::fixture::fixture(false)).unwrap();
         for page in &pages {
             let back = decode(&encode(page)).unwrap();
             assert_eq!(back.view, page.view);
@@ -616,7 +616,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.pdf");
-        std::fs::write(&file, super::super::check::fixture(false)).unwrap();
+        std::fs::write(&file, crate::pdf::fixture::fixture(false)).unwrap();
         let bytes = PdfBytes::load(&file).unwrap();
         assert!(bytes.identity.is_some());
         let digest = file_digest(&bytes, &dir);
@@ -660,7 +660,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("notolibra-pdf-index-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         crate::vaults::set_support_dir(dir.clone());
-        let bytes = Arc::new(PdfBytes::from_vec(super::super::check::fixture(false)));
+        let bytes = Arc::new(PdfBytes::from_vec(crate::pdf::fixture::fixture(false)));
         for cached in [false, true] {
             let (tx, mut rx) = futures::channel::mpsc::unbounded();
             let index = TextIndex::start(bytes.clone(), 3, 1, tx);

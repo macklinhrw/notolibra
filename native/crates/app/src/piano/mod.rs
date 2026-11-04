@@ -13,7 +13,6 @@
 //!   a CoreMIDI virtual keyboard standing in for a real one. Nothing ever
 //!   makes a sound: the applet sends no MIDI and plays nothing.
 
-pub mod check;
 pub mod pane;
 
 pub use pane::PianoPane;

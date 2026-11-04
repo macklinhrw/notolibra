@@ -18,8 +18,6 @@ pub(crate) mod field;
 pub use app_core::drawing_previews as previews;
 mod tiles;
 
-#[cfg(target_os = "macos")]
-pub mod check;
 
 
 use crate::note_applet::{NoteApplet, NoteAppletEvent, NoteLocation};

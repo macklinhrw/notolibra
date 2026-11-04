@@ -38,18 +38,15 @@
 
 pub mod agents;
 mod assignment_view;
-pub mod check;
-mod check_course;
-mod check_course_ui;
 mod course;
-mod course_store;
+pub mod course_store;
 pub mod course_page;
 pub mod explainer;
 pub mod graph_view;
 mod history;
 mod lesson_view;
 pub mod pane;
-mod practice_view;
+pub mod practice_view;
 mod render;
 mod skill_view;
 mod study_view;

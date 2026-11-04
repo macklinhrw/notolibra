@@ -108,7 +108,7 @@ pub const CONTENT_LEFT: f32 = 6.;
 pub struct CodeEditor {
     pub(super) document: Entity<CodeDocument>,
     pub(super) state: EditorState,
-    pub(super) focus_handle: FocusHandle,
+    pub focus_handle: FocusHandle,
     pub(super) scroll: Point<Pixels>,
     pub(super) metrics: Option<Metrics>,
     /// The element's bounds at the last paint.
@@ -122,7 +122,7 @@ pub struct CodeEditor {
     pub(super) marked: Option<Range<usize>>,
     pub(super) autoscroll: bool,
     pub(super) hover: super::popups::Hover,
-    pub(super) completion: super::popups::Completion,
+    pub completion: super::popups::Completion,
     pub(super) signature: super::popups::Signature,
     pub(super) snippet: Option<super::popups::SnippetSession>,
     pub(super) find: super::find::FindState,

@@ -20,7 +20,6 @@
 
 pub mod agent;
 pub mod calendar;
-pub mod check;
 pub mod chime;
 pub use app_core::clock as clock;
 pub mod date_picker;

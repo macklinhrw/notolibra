@@ -297,7 +297,7 @@ impl LearnPane {
     }
 
     /// A press elsewhere in the pane clears the selection.
-    pub(super) fn press_elsewhere(&mut self, cx: &mut Context<Self>) {
+    pub fn press_elsewhere(&mut self, cx: &mut Context<Self>) {
         if self.selecting.key.is_some() {
             self.clear_selection();
             cx.notify();

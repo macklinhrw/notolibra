@@ -6,7 +6,7 @@
 
 use super::{Category, SettingsDialog, TextPart};
 use crate::chat::model_picker::TextFeature;
-use crate::code::check::Driver;
+use crate::checks::code::check::Driver;
 use gpui_kit::*;
 
 const RETURN: u16 = 36;

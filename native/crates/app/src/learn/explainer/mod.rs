@@ -23,7 +23,6 @@
 //! - [`agent`]: agents' view of a page (`view_explainer`, `explainer_figure`): drawn by Learn in a window never shown, and pictured.
 
 pub mod agent;
-pub mod checks;
 pub mod components;
 pub mod diagram;
 pub mod engine;

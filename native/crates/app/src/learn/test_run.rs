@@ -541,7 +541,7 @@ impl LearnPane {
     }
 
     /// Questions the test can ask that have no answer yet.
-    pub(super) fn unanswered(&self, cx: &App) -> usize {
+    pub fn unanswered(&self, cx: &App) -> usize {
         let Some((_, _, test)) = self.test_now() else { return 0 };
         let Some(run) = &self.test_run else { return 0 };
         // A placement asks only some: none of the rest is needed, and one

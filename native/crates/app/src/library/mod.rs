@@ -17,13 +17,11 @@
 //!   edits are written to the shared draft 400 ms after they settle, at most
 //!   every 2.5 s (`commitDelay`, `commitMaxWait`).
 
-#[cfg(target_os = "macos")]
-pub mod check;
-mod dialogs;
+pub mod dialogs;
 pub mod grid;
 mod inspector;
 pub mod player;
-mod media_fixtures;
+pub mod media_fixtures;
 mod sidebar;
 mod toolbar;
 pub mod viewer;

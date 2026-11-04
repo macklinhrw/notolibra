@@ -18,7 +18,6 @@
 //! app); they never go through note links, so they work before the Feeds
 //! folder exists (docs/feeds.md, "Links before the first feed").
 
-pub mod check;
 pub mod discover;
 pub mod images;
 pub mod pane;

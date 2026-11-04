@@ -13,8 +13,6 @@
 //! - [`settings`]: Settings → Code's controls.
 //! - `check`: the off-screen check (`NOTOLIBRA_CODE_TEST`).
 
-#[cfg(target_os = "macos")]
-pub mod check;
 pub mod document;
 mod editor;
 mod element;

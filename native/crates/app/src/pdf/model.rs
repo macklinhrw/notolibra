@@ -327,7 +327,7 @@ mod tests {
     /// end-of-line item before the 16 pt lines).
     #[test]
     fn items_match_pdfjs_for_the_fixture() {
-        let pages = extract_all(&super::super::check::fixture(false)).unwrap();
+        let pages = extract_all(&crate::pdf::fixture::fixture(false)).unwrap();
         assert_eq!(pages.len(), 3);
         let texts: Vec<(&str, bool)> = pages[1].items.iter().map(|i| (i.text.as_str(), i.has_eol)).collect();
         assert_eq!(texts, [("Reading and remembering - 2", false), ("", true), ("A useful passage on page 2.", true), ("Knowledge grows through connections.", true), ("Copy a quote and return to its source.", false)]);

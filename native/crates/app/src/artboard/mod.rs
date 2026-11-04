@@ -20,8 +20,6 @@
 //!   attachments; vault images linked where they are.
 
 pub mod canvas;
-#[cfg(target_os = "macos")]
-pub mod check;
 pub mod chrome;
 mod field;
 pub use app_core::attachments as io;

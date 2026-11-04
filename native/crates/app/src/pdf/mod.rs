@@ -21,6 +21,7 @@
 //! so a layout saved by either app restores in the other.
 
 pub mod annotations;
+pub mod fixture;
 mod assets;
 pub mod bytes;
 mod canvas;
@@ -41,8 +42,6 @@ mod sidebar;
 pub mod text;
 pub mod textindex;
 mod toolbar;
-#[cfg(target_os = "macos")]
-pub mod check;
 
 use engine::PageBox;
 use futures::StreamExt as _;
@@ -351,11 +350,11 @@ pub struct PdfPane {
     /// Thumbnails the sidebar shows without a preview yet.
     thumbnail_wanted: std::collections::BTreeSet<usize>,
     /// The sidebar's width while its edge is dragged.
-    sidebar_live: Option<f64>,
+    pub sidebar_live: Option<f64>,
     /// Whether the vertical scrollbar takes its 11 px.
     gutter: bool,
     /// Whether the sidebar overlays the reader (a pane under 560 px).
-    sidebar_overlaid: bool,
+    pub sidebar_overlaid: bool,
     /// Record frame times (the off-screen check).
     pub timing_enabled: bool,
     /// The pane's window bounds, as last laid out.

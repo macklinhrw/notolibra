@@ -20,8 +20,6 @@
 //! ([`browser`]).
 
 mod browser;
-#[cfg(target_os = "macos")]
-pub mod check;
 mod element;
 mod vim;
 pub use vim::{Word, word_motion};
@@ -318,7 +316,7 @@ impl TerminalPane {
     /// What saving the terminal now takes, run anywhere; `None` with nothing
     /// new to save. `ending`: the terminal is about to end (a full-screen
     /// program's screen is put away for the shell's).
-    fn saver(&self, ending: bool) -> Option<impl FnOnce() + Send + use<>> {
+    pub fn saver(&self, ending: bool) -> Option<impl FnOnce() + Send + use<>> {
         let (id, terminal) = (self.id.clone()?, self.terminal.clone()?);
         if !ending && !self.unsaved.load(Ordering::Acquire) {
             return None;

@@ -18,7 +18,7 @@
 //! (`check/ownership.rs`), and the terminal tools (`check/terminal.rs`).
 
 use super::{Args, Call, ToolResult};
-use crate::code::check::Driver;
+use crate::checks::code::check::Driver;
 use crate::workspace::{LinkOptions, PaneWorkspace};
 use chat_model::*;
 use chat_model::Role;
@@ -61,7 +61,7 @@ pub fn scratch_vault() -> PathBuf {
     for (name, page) in [("wait.html", WAIT_PAGE), ("keys.html", KEYS_PAGE), ("dialog.html", DIALOG_PAGE), ("frame.html", FRAME_PAGE), ("inner.html", INNER_PAGE)] {
         let _ = std::fs::write(pages.join(name), page);
     }
-    match crate::browsing::check::serve(pages.clone()) {
+    match crate::checks::browsing::check::serve(pages.clone()) {
         Ok(port) => {
             let _ = PORT.set(port);
             // A second frame from another origin (localhost, not 127.0.0.1).

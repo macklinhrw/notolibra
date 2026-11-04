@@ -18,7 +18,7 @@
 //! compare with `scripts/native-editor/capture-electron-ribbon.mjs`'s.
 
 use super::{Ribbon, shown_ids};
-use crate::code::check::{ALT, CMD, Driver};
+use crate::checks::code::check::{ALT, CMD, Driver};
 use crate::clock;
 use crate::organize::service::Organize;
 use crate::workspace::PaneWorkspace;

@@ -15,7 +15,7 @@
 //! - **Themes:** a preview changes the theme without saving it, and closing the gallery
 //!   restores the saved one.
 
-use crate::code::check::Driver;
+use crate::checks::code::check::Driver;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};

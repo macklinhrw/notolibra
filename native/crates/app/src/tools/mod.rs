@@ -37,8 +37,6 @@ pub mod prefs;
 pub mod saved;
 pub mod search;
 
-#[cfg(target_os = "macos")]
-pub mod check;
 
 use crate::host::LinkOptions;
 use gpui_kit::*;

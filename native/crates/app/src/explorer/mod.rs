@@ -33,20 +33,18 @@
 //! [`Explorer::set_flush`], to save pending edits before an operation. The
 //! host tells it the active file with [`Explorer::set_active`].
 
-mod view;
+pub mod view;
 
 pub use view::trash_dialog;
 
-#[cfg(target_os = "macos")]
-pub mod test;
 
 use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+pub use std::path::{Path, PathBuf};
+pub use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+pub use std::time::Duration;
 use vault_ops::listing::{scan, signature};
 use vault_ops::paths::{ancestors, base_name, is_markdown, parent_of, remap_path, selection_roots, within};
 use vault_ops::{FileOperations, Kind, Outcome, Request, SortOrder, Tree};
@@ -140,9 +138,9 @@ const EDGE_STEP: f32 = 9.;
 const SPRING_DELAY: Duration = Duration::from_millis(650);
 
 #[derive(Default)]
-struct DragState {
+pub struct DragState {
     /// The destination folder (`""` is the vault root), when the drop is valid.
-    target: Option<String>,
+    pub target: Option<String>,
     copy: bool,
     count: usize,
     /// The folder the spring timer will open.
@@ -155,16 +153,16 @@ struct DragState {
 
 pub struct Explorer {
     root: PathBuf,
-    focus: FocusHandle,
-    tree: Tree,
+    pub focus: FocusHandle,
+    pub tree: Tree,
     signature: u64,
     /// Bumped by each own listing, so a background one started earlier is dropped.
     generation: u64,
     /// Visible rows: indices into `tree.entries`.
-    rows: Vec<usize>,
-    expanded: HashSet<String>,
+    pub rows: Vec<usize>,
+    pub expanded: HashSet<String>,
     sort: SortOrder,
-    selection: Vec<String>,
+    pub selection: Vec<String>,
     anchor: Option<String>,
     /// The keyboard cursor (the focused row).
     cursor: Option<String>,
@@ -176,26 +174,26 @@ pub struct Explorer {
     clipboard: Option<(Vec<String>, bool)>,
     filter_field: Entity<view::FilterField>,
     filter_text: String,
-    form: Option<(Form, Entity<InputState>)>,
+    pub form: Option<(Form, Entity<InputState>)>,
     form_error: Option<SharedString>,
     notice: Option<(SharedString, Task<()>)>,
     ops: Arc<Mutex<FileOperations>>,
-    history: (Option<String>, Option<String>),
-    busy: bool,
-    scroll: UniformListScrollHandle,
-    drag: DragState,
+    pub history: (Option<String>, Option<String>),
+    pub busy: bool,
+    pub scroll: UniformListScrollHandle,
+    pub drag: DragState,
     tree_hovered: bool,
     flush: Option<Rc<dyn Fn(&mut Window, &mut App) -> Result<(), String>>>,
     effects: Effects,
-    state_file: Option<PathBuf>,
+    pub state_file: Option<PathBuf>,
     /// The last reveal request, for tests.
     revealed: Option<String>,
     /// The row a right-click named (`None`: empty space, the vault root).
     menu_target: Option<String>,
     /// The row whose context menu is open.
-    menu_open: Option<String>,
+    pub menu_open: Option<String>,
     /// The tree's bounds as last drawn, for tests.
-    tree_bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pub tree_bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
     form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
     _watch: Task<()>,
@@ -413,7 +411,7 @@ impl Explorer {
         self.tree.get(path)
     }
 
-    fn visible_paths(&self) -> Vec<String> {
+    pub fn visible_paths(&self) -> Vec<String> {
         self.rows.iter().map(|&i| self.tree.entries[i].path.clone()).collect()
     }
 
@@ -639,7 +637,7 @@ impl Explorer {
 
     /// Open selected files: each selected file in a kept tab in the
     /// background (`choose(file, { keep: true, background: true })`).
-    fn open_selected(&mut self, cx: &mut Context<Self>) {
+    pub fn open_selected(&mut self, cx: &mut Context<Self>) {
         let files: Vec<String> = self.visible_paths().into_iter().filter(|p| self.selection.contains(p) && !self.tree.is_folder(p)).collect();
         for file in files {
             cx.emit(ExplorerEvent::Open { path: self.root.join(&file), keep: true, background: true });
@@ -679,14 +677,14 @@ impl Explorer {
         self.selection.clone()
     }
 
-    fn reveal_active(&mut self, cx: &mut Context<Self>) {
+    pub fn reveal_active(&mut self, cx: &mut Context<Self>) {
         if let Some(active) = self.active.clone() {
             self.reveal(&active, cx);
         }
     }
 
     /// Collapse all; ⌥-click expands every folder.
-    fn collapse_all(&mut self, expand: bool, cx: &mut Context<Self>) {
+    pub fn collapse_all(&mut self, expand: bool, cx: &mut Context<Self>) {
         self.expanded = if expand { self.tree.folders().map(|f| f.path.clone()).collect() } else { HashSet::new() };
         self.expansion_changed(cx);
     }
@@ -703,7 +701,7 @@ impl Explorer {
     }
 
     /// The context-menu toggle and Settings share `autoRevealFiles`.
-    fn toggle_auto_reveal(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_auto_reveal(&mut self, cx: &mut Context<Self>) {
         let value = !self.settings.auto_reveal_files;
         // Saved and applied through the app's settings; the global's
         // observer reveals the active file when it turns on.
@@ -1123,7 +1121,7 @@ impl Explorer {
     // ---------------------------------------------------------------
     // Clipboard and Finder.
 
-    fn copy_paths(&mut self, path: &str, absolute: bool, cx: &mut Context<Self>) {
+    pub fn copy_paths(&mut self, path: &str, absolute: bool, cx: &mut Context<Self>) {
         let targets = if self.targets(path).is_empty() { vec![path.to_owned()] } else { self.targets(path) };
         let text = targets
             .iter()
