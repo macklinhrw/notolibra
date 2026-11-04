@@ -446,13 +446,17 @@ impl Gallery {
     /// Scrolls the sidebar so `page`'s row shows.
     pub fn reveal(&mut self, page: Page, cx: &mut Context<Gallery>) {
         cx.notify();
-        // The sidebar's children: its title, then each group's header and rows.
-        let mut index = 1;
+        // The sidebar list's children: each group's header and rows (the
+        // title is pinned above the list).
+        // The page's group header goes to the top, so the group shows whole
+        // under the pinned title rather than cut off at its first rows.
+        let mut index = 0;
         for group in Page::GROUPS {
+            let header = index;
             index += 1;
             for each in Page::ALL.into_iter().filter(|p| p.group() == group) {
                 if each == page {
-                    self.nav_scroll.scroll_to_item(index);
+                    self.nav_scroll.scroll_to_top_of_item(header);
                     return;
                 }
                 index += 1;
@@ -523,28 +527,31 @@ impl Gallery {
                 )).into_any_element());
             }
         }
+        // The title is pinned at the top, level with the page's top bar, and
+        // the groups scroll under it.
         div()
-            .id("gallery-sidebar")
             .flex_none()
             .w(px(220.))
             .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.nav_scroll)
-            .pb(px(8.))
+            .flex()
+            .flex_col()
             .bg(c.surface_sunken)
             .border_r_1()
             .border_color(c.border)
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(8.))
+                    .h(px(44.))
                     .px(px(16.))
-                    .pt(px(16.))
+                    .border_b_1()
+                    .border_color(c.border)
                     .child(Icon::new("swatch-book").color(c.accent))
                     .child(div().text_style(Type::BodyStrong).text_color(c.foreground).child("Design system")),
             )
-            .children(list)
+            .child(div().id("gallery-sidebar").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).pt(px(4.)).pb(px(8.)).children(list))
     }
 
     fn toolbar(&self, cx: &mut Context<Gallery>) -> impl IntoElement {

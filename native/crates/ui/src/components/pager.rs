@@ -77,15 +77,24 @@ impl RenderOnce for Pager {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
         let label = self.label.unwrap_or_else(|| format!("Page {} of {}", self.page + 1, self.pages).into());
-        let mut previous = Button::new(crate::components::focus::child_id(&self.id, "previous")).label(self.previous).icon("chevron-left").outline().small().disabled(self.page == 0);
+        let mut previous = Button::new(crate::components::focus::child_id(&self.id, "previous")).label(self.previous).icon("chevron-left").outline().disabled(self.page == 0);
         if let Some(handler) = self.on_previous {
             previous = previous.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next")).label(self.next).trailing_icon("chevron-right").outline().small().disabled(self.page + 1 >= self.pages);
+        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next")).label(self.next).trailing_icon("chevron-right").outline().disabled(self.page + 1 >= self.pages);
         if let Some(handler) = self.on_next {
             next = next.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        let pager = div().flex().items_center().justify_between().gap(px(12.)).child(previous).child(div().text_style(Type::Small).text_color(c.muted_foreground).child(label)).child(next);
+        // One cluster, centred: the range sits between the buttons that
+        // change it rather than floating across a wide pane.
+        let pager = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .child(previous)
+            .child(div().min_w(px(120.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
+            .child(next);
         gpui_kit::base::StyledExt::refine_style(pager, &self.style)
     }
 }

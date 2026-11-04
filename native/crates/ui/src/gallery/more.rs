@@ -245,7 +245,15 @@ pub fn disclosure(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     page(cx)
         .child(page_header("Disclosure", "A chevron and a label that show or hide what follows. `heading()` makes it a section's title (a page's Properties, Linked mentions).", "ui::Disclosure", cx))
         .child(section("Example", None, specimen(cx).child(probe("disclosure-live", live)).child(readout(gallery, cx)), cx))
-        .child(section("Heading", None, specimen(cx).child(Disclosure::new("disclosure-heading", "Linked mentions").heading().detail("12").open(true)), cx))
+        .child(section("States", None, specimen(cx)
+            .child(row("Rest", [Disclosure::new("disc-rest", "Advanced options").detail("3").into_any_element()], cx))
+            .child(row("Hover", [Disclosure::new("disc-hover", "Advanced options").detail("3").force_state(Some(Interaction::Hover)).into_any_element()], cx))
+            .child(row("Focus", [Disclosure::new("disc-focus", "Advanced options").detail("3").force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+            .child(row("Disabled", [Disclosure::new("disc-dis", "Advanced options").detail("3").disabled(true).into_any_element()], cx)), cx))
+        .child(section("Heading", None, specimen(cx).child(div().w(px(480.)).flex().flex_col().gap(px(4.))
+            .child(Disclosure::new("disclosure-heading", "Linked mentions").heading().detail("12").open(true))
+            .child(div().pl(px(24.)).flex().flex_col().gap(px(2.)).children([("Weekly review", "…the reading list from Monday…"), ("Reading list", "…carried over to the next review…")].map(|(title, quote)| div().flex().flex_col().py(px(4.)).child(div().text_style(Type::Body).child(title)).child(div().text_style(Type::Small).text_color(c.muted_foreground).child(quote)))))
+            .child(Disclosure::new("disclosure-heading-2", "Unlinked mentions").heading().detail("4").mt(px(4.)))), cx))
         .child(section("Usage", None, code("Disclosure::new(\"more\", \"More options\").open(self.more)\n    .on_toggle(cx.listener(|this, open: &bool, _, cx| this.more = *open))", cx), cx))
 }
 
@@ -267,6 +275,10 @@ pub fn pager(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     page(cx)
         .child(page_header("Pager", "Previous and next pages of a long list, and where the reader is between them.", "ui::Pager", cx))
         .child(section("Example", None, specimen(cx).child(probe("pager-live", live)).child(readout(gallery, cx)), cx))
+        .child(section("Ends", Some("On the first page the newer button is disabled; on the last, the older one."), specimen(cx)
+            .child(row("First page", [Pager::new("pager-first").previous("Newer").next("Older").page(0, 7).label("1–50 of 342").on_next(|_, _, _| {}).into_any_element()], cx))
+            .child(row("Last page", [Pager::new("pager-last").previous("Newer").next("Older").page(6, 7).label("301–342 of 342").on_previous(|_, _, _| {}).into_any_element()], cx))
+            .child(row("Page count", [Pager::new("pager-count").page(1, 7).on_previous(|_, _, _| {}).on_next(|_, _, _| {}).into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Pager::new(\"bookmarks\").previous(\"Newer\").next(\"Older\").page(2, 7)\n    .label(\"51–100 of 342\").on_previous(..).on_next(..)", cx), cx))
 }
 
@@ -274,6 +286,7 @@ pub fn callout(cx: &App) -> Div {
     let examples = specimen(cx)
         .w(px(520.))
         .child(Callout::new("Notes that link here will appear here."))
+        .child(Callout::new("This note is in another vault.").tone(Tone::Neutral).action(Button::new("callout-open").label("Open vault").outline().small()))
         .child(Callout::new("Your Mac didn't show the last notification.").title("Notifications are off").tone(Tone::Warning).action(Button::new("callout-settings").label("Open System Settings").outline().small()))
         .child(Callout::new("The folder couldn't be created: a file has that name.").tone(Tone::Danger))
         .child(Callout::new("Imported 214 bookmarks.").tone(Tone::Success).icon("check"));
@@ -292,8 +305,8 @@ pub fn banner(cx: &App) -> Div {
     let c = *crate::colors(cx);
     let queue_row = |id: &'static str, text: &'static str| {
         banner_row(id)
-            .child(banner_icon(Some(Icon::new("grip-vertical").size_px(px(13.)).color(c.muted_foreground).into_any_element())))
-            .child(banner_content().text_color(c.foreground.opacity(0.8)).child(text))
+            .child(banner_icon(Some(Icon::new("grip-vertical").size_px(px(14.)).color(c.muted_foreground).into_any_element())))
+            .child(banner_content().text_color(c.foreground).child(text))
             .child(banner_actions().child(Button::new(SharedString::from(format!("{id}-edit"))).icon("pencil").ghost().xsmall()).child(Button::new(SharedString::from(format!("{id}-steer"))).icon("corner-up-right").label("Steer").ghost().xsmall()).child(Button::new(SharedString::from(format!("{id}-x"))).icon("x").ghost().xsmall()))
     };
     let stacked = div()
@@ -302,7 +315,7 @@ pub fn banner(cx: &App) -> Div {
         .flex_col()
         .child(
             Banner::new("gallery-queue")
-                .icon(Icon::new("list-ordered").size_px(px(12.)).color(c.muted_foreground))
+                .icon(Icon::new("list-ordered").size_px(px(14.)).color(c.muted_foreground))
                 .content(div().text_color(c.muted_foreground).child("Queued"))
                 .action(div().text_color(c.muted_foreground).child("2"))
                 .collapsible(true, |_, _, _| {})
@@ -314,17 +327,21 @@ pub fn banner(cx: &App) -> Div {
                 .stacked(true)
                 .tone(Tone::Warning)
                 .spacious()
-                .icon(Icon::new("shield").size_px(px(16.)).color(c.warning))
+                .icon(Icon::new("shield").size_px(px(14.)).color(c.warning))
                 .content(div().flex().flex_col().gap(px(4.)).child(div().text_style(Type::Caption).text_color(c.warning).child("Command approval")).child(div().font_family(crate::tokens::MONO).child("ls Ideas")))
                 .action(Button::new("gallery-deny").label("Deny").outline().xsmall())
                 .action(Button::new("gallery-allow").label("Allow once").primary().xsmall()),
         )
         .child(composer_stand_in(&c));
-    let error = div().w(px(560.)).flex().flex_col().child(Banner::new("gallery-error").tone(Tone::Danger).icon(Icon::new("circle-alert").size_px(px(12.)).color(c.danger)).content("Codex stopped: the connection closed.").on_dismiss("Dismiss", |_, _, _| {})).child(composer_stand_in(&c));
+    let error = div().w(px(560.)).flex().flex_col().child(Banner::new("gallery-error").tone(Tone::Danger).icon(Icon::new("circle-alert").size_px(px(14.)).color(c.danger)).content("Codex stopped: the connection closed.").on_dismiss("Dismiss", |_, _, _| {})).child(composer_stand_in(&c));
     page(cx)
         .child(page_header("Banner", "A strip attached to the top of the surface below it: a composer's approvals, questions, queue and notices (T3 Code's ComposerBanner). Its foot tucks under the surface; one that follows another squares off beneath it.", "ui::Banner", cx))
         .child(section("A queue over an approval", Some("Rows in a banner use banner_row with banner_icon, banner_content and banner_actions, so they line up with the header."), stacked, cx))
         .child(section("Danger, dismissible", None, error, cx))
+        .child(section("States", Some("The row's actions are ghost buttons: hover fills them; keyboard focus rings them."), specimen(cx).w(px(560.))
+            .child(row("Hover", [Button::new("banner-st-hover").icon("pencil").ghost().xsmall().force_state(Some(Interaction::Hover)).into_any_element(), Button::new("banner-st-steer").icon("corner-up-right").label("Steer").ghost().xsmall().force_state(Some(Interaction::Hover)).into_any_element()], cx))
+            .child(row("Focus", [Button::new("banner-st-focus").label("Allow once").primary().xsmall().force_state(Some(Interaction::FocusVisible)).into_any_element(), Button::new("banner-st-deny").label("Deny").outline().xsmall().force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+            .child(row("Disabled", [Button::new("banner-st-dis").label("Allow once").primary().xsmall().disabled(true).into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Banner::new(\"approval\").tone(Tone::Warning).spacious()\n    .icon(Icon::new(\"shield\"))\n    .content(details)\n    .action(Button::new(\"allow\").label(\"Allow once\").primary().xsmall())\n// then the composer, drawn after it", cx), cx))
 }
 
@@ -363,19 +380,19 @@ pub fn toast(cx: &App) -> Div {
 
 pub fn icon_tile(cx: &App) -> Div {
     let tones = specimen(cx).child(div().flex().gap(px(12.)).children(Tone::ALL.into_iter().map(|tone| IconTile::new("bell").tone(tone).box_size(px(32.)).into_any_element())));
-    let shapes = specimen(cx).child(div().flex().items_center().gap(px(12.)).child(IconTile::new("calendar-days").tone(Tone::Success).box_size(px(40.)).icon_size(IconSize::Lg)).child(IconTile::new("message-square").tone(Tone::Accent).round().box_size(px(22.))).child(IconTile::new("star").tone(Tone::Warning).solid().box_size(px(28.))));
+    let shapes = specimen(cx).child(div().flex().items_center().gap(px(12.)).child(IconTile::new("calendar-days").tone(Tone::Success).box_size(px(40.)).icon_size(IconSize::Lg)).child(IconTile::new("message-square").tone(Tone::Accent).round().box_size(px(24.))).child(IconTile::new("star").tone(Tone::Warning).solid().box_size(px(28.))));
     // The palette's kinds take the theme's colours, edged.
     let c = *crate::colors(cx);
-    let kinds = [("Pages", "file-text", c.accent), ("Blocks", "text-align-start", c.muted_foreground), ("Drawings", "pen-line", c.warning), ("Web", "globe", c.info), ("Applets", "layout-grid", c.success), ("Today", "sun", c.success)];
-    let hues = specimen(cx).child(div().flex().gap(px(16.)).children(kinds.iter().map(|(name, icon, color)| {
-        div().flex().flex_col().items_center().gap(px(6.)).child(IconTile::new(icon).color(*color).edged().box_size(px(34.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(*name)).into_any_element()
+    let kinds = [("Pages", "file-text", c.accent), ("Blocks", "text-align-start", c.muted_foreground), ("Drawings", "pen-line", c.warning), ("Web", "globe", c.info), ("Applets", "layout-grid", c.success)];
+    let hues = specimen(cx).child(div().flex().gap(px(4.)).children(kinds.iter().map(|(name, icon, color)| {
+        div().w(px(64.)).flex().flex_col().items_center().gap(px(6.)).child(IconTile::new(icon).color(*color).edged().box_size(px(32.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(*name)).into_any_element()
     })));
     page(cx)
         .child(page_header("Icon tile", "An icon on a tinted tile or circle: a notification's kind, an applet in the launcher, an empty state's picture.", "ui::IconTile", cx))
         .child(section("Tones", None, tones, cx))
         .child(section("Shapes and sizes", None, shapes, cx))
         .child(section("Kind colours", Some("The ⌘K palette's kinds of rows in the theme's own colours (accent, muted, warning, info, success), with a hairline edge (edged)."), hues, cx))
-        .child(section("Usage", None, code("IconTile::new(\"bell\").tone(Tone::Accent).round().box_size(px(22.))\nIconTile::new(\"file-text\").color(c.accent).edged().box_size(px(34.))", cx), cx))
+        .child(section("Usage", None, code("IconTile::new(\"bell\").tone(Tone::Accent).round().box_size(px(24.))\nIconTile::new(\"file-text\").color(c.accent).edged().box_size(px(32.))", cx), cx))
 }
 
 pub fn filter_tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {

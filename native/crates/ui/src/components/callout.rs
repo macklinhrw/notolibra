@@ -69,10 +69,15 @@ impl RenderOnce for Callout {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
         let color = if self.tone == Tone::Neutral { c.muted_foreground } else { self.tone.solid(&c).0 };
+        // The tone mixed into the surface (not a translucent wash), so the
+        // tint stays clean over any fill; the edge is the tone at a third.
         let (fill, edge) = match self.tone {
             Tone::Warning => (c.warning_surface, c.warning_border),
-            Tone::Neutral => (c.foreground.opacity(0.05), c.border),
-            _ => (color.opacity(0.08), color.opacity(0.3)),
+            Tone::Neutral => (crate::mix(c.surface, c.foreground, 0.04), c.foreground.opacity(0.16)),
+            // Severity orders the strength: info and success quiet, danger loudest.
+            Tone::Danger => (crate::mix(c.surface, color, 0.18), color.opacity(0.52)),
+            Tone::Success => (crate::mix(c.surface, color, 0.11), color.opacity(0.32)),
+            _ => (crate::mix(c.surface, color, 0.09), color.opacity(0.3)),
         };
         let icon = self.icon.unwrap_or(match self.tone {
             Tone::Neutral | Tone::Accent => "info",
@@ -80,9 +85,17 @@ impl RenderOnce for Callout {
             Tone::Warning => "triangle-alert",
             Tone::Danger => "circle-alert",
         });
+        let titled = self.title.is_some();
+        // A one-line notice keeps its actions at its end; a titled one
+        // stacks them under the text.
+        let trailing = !titled && !self.actions.is_empty();
+        let line = Type::Body.line_height();
+        let actions = (!self.actions.is_empty()).then(|| div().flex().flex_none().flex_wrap().items_center().gap(px(6.)).children(self.actions));
+        let (stacked, trailing_actions) = if trailing { (None, actions) } else { (actions, None) };
         let callout = div()
             .flex()
-            .items_start()
+            .when(!trailing, |d| d.items_start())
+            .when(trailing, |d| d.items_center())
             .gap(px(10.))
             .px(px(12.))
             .py(px(10.))
@@ -90,19 +103,27 @@ impl RenderOnce for Callout {
             .when(!self.flush, |d| d.rounded(radius::LG).border_1().border_color(edge))
             .when(self.flush, |d| d.border_b_1().border_color(edge))
             .font_family(FONT)
-            .text_style(Type::Small)
+            .text_style(Type::Body)
             .text_color(c.foreground)
-            .child(div().flex_none().h(px(18.)).flex().items_center().child(Icon::new(icon).size(IconSize::Sm).color(color)))
+            .child(div().flex_none().h(line).flex().items_center().child(Icon::new(icon).size(IconSize::Md).color(color)))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(8.))
                     .flex_1()
                     .min_w_0()
-                    .child(div().flex().flex_col().when_some(self.title, |d, title| d.child(div().font_weight(FontWeight::SEMIBOLD).child(title))).child(self.message))
-                    .when(!self.actions.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.)).children(self.actions))),
-            );
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .when_some(self.title, |d, title| d.child(div().font_weight(FontWeight::SEMIBOLD).when(self.tone != Tone::Neutral, |d| d.text_color(crate::mix(color, c.foreground, 0.35))).child(title)))
+                            .child(div().when(titled, |d| d.text_color(c.muted_foreground)).child(self.message)),
+                    )
+                    .children(stacked),
+            )
+            .when_some(trailing_actions, |d, actions| d.child(actions));
         gpui_kit::base::StyledExt::refine_style(callout, &self.style)
     }
 }
