@@ -8,10 +8,19 @@
 
 use std::time::Duration;
 
-use gpui_kit::{BoxShadow, FontWeight, Pixels, hsla, point, px};
+use gpui_kit::{BoxShadow, FontWeight, Hsla, Pixels, hsla, point, px};
 
 /// The interface font: the system's.
 pub const FONT: &str = ".SystemUIFont";
+
+/// The weight of a control's label (buttons, segments, tabs, menu
+/// triggers): medium, so a control reads as one next to body text (T3
+/// Code's controls are 500; November 4, 2026).
+pub const CONTROL_WEIGHT: FontWeight = FontWeight::MEDIUM;
+
+/// A disabled control's opacity: dimmed but still readable (T3 Code's .64;
+/// half opacity put quiet and link labels near 2.5:1).
+pub const DISABLED_OPACITY: f32 = 0.64;
 
 /// Code, paths and raw text.
 pub const MONO: &str = "Menlo";
@@ -19,15 +28,15 @@ pub const MONO: &str = "Menlo";
 /// A text style: size, line height and weight together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
-    /// 11 / 15: counts, timestamps, keyboard hints.
+    /// 11 / 16: counts, timestamps, keyboard hints.
     Caption,
-    /// 12 / 18: secondary text, descriptions, small controls.
+    /// 12 / 16: secondary text, descriptions, small controls.
     Small,
-    /// 13 / 19.5: the interface's text, and controls at the default size.
+    /// 13 / 20: the interface's text, and controls at the default size.
     Body,
     /// `Body`, semibold.
     BodyStrong,
-    /// 14 / 21: large controls, prominent rows.
+    /// 14 / 20: large controls, prominent rows.
     Large,
     /// 16 / 24, semibold: section and pane titles.
     Title,
@@ -54,10 +63,12 @@ impl Type {
 
     pub fn line_height(self) -> Pixels {
         px(match self {
-            Type::Caption => 15.,
-            Type::Small => 18.,
-            Type::Body | Type::BodyStrong => 19.5,
-            Type::Large => 21.,
+            // On the 4 px grid (November 4, 2026; T3 Code's 12/16 and
+            // 14/20). 15, 18 and 19.5 left rows a half pixel off.
+            Type::Caption => 16.,
+            Type::Small => 16.,
+            Type::Body | Type::BodyStrong => 20.,
+            Type::Large => 20.,
             Type::Title => 24.,
             Type::Heading => 28.,
             Type::Display => 32.,
@@ -308,13 +319,29 @@ pub enum Elevation {
 impl Elevation {
     pub const ALL: [Elevation; 3] = [Elevation::Sm, Elevation::Md, Elevation::Lg];
 
+    /// The drop shadows. GPUI's blur radius is the gaussian's deviation,
+    /// half of CSS's blur, so the CSS values each comment names are halved
+    /// here. Dark only, below the surface, pulled in at the sides by a
+    /// negative spread so they read as depth, not a halo (no glows;
+    /// docs/design-system.md, Corners and shadows).
     pub fn shadows(self) -> Vec<BoxShadow> {
-        let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false };
+        let shadow = |y: f32, blur: f32, spread: f32, alpha: f32| BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
         match self {
-            Elevation::Sm => vec![shadow(1., 2., 0.25)],
-            Elevation::Md => vec![shadow(2., 6., 0.22), shadow(8., 24., 0.28)],
-            Elevation::Lg => vec![shadow(4., 12., 0.25), shadow(24., 64., 0.45)],
+            // CSS 0 1px 2px / 24%: a key cap, the current segment.
+            Elevation::Sm => vec![shadow(1., 1., 0., 0.24)],
+            // CSS 0 1px 2px / 16% + 0 18px 44px -18px / 80% (T3 Code's
+            // menus): a contact line, then a deep drop that falls below.
+            Elevation::Md => vec![shadow(1., 1., 0., 0.16), shadow(18., 22., -18., 0.8)],
+            // CSS 0 2px 4px / 20% + 0 24px 72px -20px / 90% (dialogs).
+            Elevation::Lg => vec![shadow(2., 2., 0., 0.2), shadow(24., 36., -20., 0.9)],
         }
+    }
+
+    /// A 1 px inner highlight along the top edge (a lit rim): raised
+    /// surfaces and filled controls, drawn as an inset shadow so it takes
+    /// no room. `ink` is the theme's text colour; `strength` its alpha.
+    pub fn rim(ink: Hsla, strength: f32) -> BoxShadow {
+        BoxShadow { color: ink.opacity(strength), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
     }
 
     pub fn name(self) -> &'static str {
