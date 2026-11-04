@@ -23,7 +23,9 @@ compares the paths a build script watches) and the dependency lists of crates
 that embed files from outside their own folder (fixtures), which would
 otherwise go on watching the main checkout's copy. A crate that read its own
 folder's path at compile time (env!("CARGO_MANIFEST_DIR")) recorded the main
-checkout's path as its value, and Cargo rebuilds it, as it should.
+checkout's path as its value, and Cargo doesn't see its own variables
+change. Binaries that do (the bundler, the app) lose their fingerprints and
+rebuild; a library that does goes on reading the main checkout's files.
 
 The clone doesn't wait for builds running in the main checkout. Cargo deletes
 a crate's fingerprint before compiling it and writes the new one after its
@@ -206,6 +208,45 @@ def rewrite_dep_info(data, old, new):
     return bytes(out) if pos == len(data) else None
 
 
+def binaries_with_compiled_paths(worktree):
+    """Package names of this repository's binaries whose source reads
+    env!("CARGO_MANIFEST_DIR"). Cargo records no change in its own variables,
+    so a cloned build of one keeps the main checkout's path (until November
+    4, 2026 a worktree's `cargo run -p bundle` packaged into the main
+    checkout's bundle/)."""
+    names = []
+    for manifest in glob.glob(os.path.join(worktree, "native", "crates", "*", "Cargo.toml")):
+        crate = os.path.dirname(manifest)
+        src = os.path.join(crate, "src")
+        if not os.path.exists(os.path.join(src, "main.rs")) and not os.path.isdir(os.path.join(src, "bin")):
+            continue
+        reads = False
+        for root, _, files in os.walk(src):
+            for name in files:
+                if name.endswith(".rs"):
+                    with open(os.path.join(root, name), encoding="utf-8", errors="replace") as f:
+                        if "CARGO_MANIFEST_DIR" in f.read():
+                            reads = True
+        if reads:
+            with open(manifest, encoding="utf-8") as f:
+                for line in f:
+                    if line.strip().startswith("name") and "=" in line:
+                        names.append(line.split("=", 1)[1].strip().strip('"'))
+                        break
+    return names
+
+
+def drop_fingerprints(profile, packages):
+    """Drops the fingerprints of `packages` so Cargo builds them again."""
+    dropped = 0
+    for package in packages:
+        for path in glob.glob(os.path.join(profile, FINGERPRINTS, package + "-*")):
+            if os.path.basename(path).rsplit("-", 1)[0] == package:
+                shutil.rmtree(path, ignore_errors=True)
+                dropped += 1
+    return dropped
+
+
 def move_recorded_paths(profile, main_checkout, worktree):
     """Point build-script output and dependency lists at the worktree's files."""
     old, new = os.fsencode(main_checkout) + b"/", os.fsencode(worktree) + b"/"
@@ -266,6 +307,8 @@ def main():
                 clone(os.path.join(path, sub), os.path.join(profile, sub))
         torn = drop_torn(profile)
         moved, dropped = move_recorded_paths(profile, main_checkout, worktree)
+        rebuilt = binaries_with_compiled_paths(worktree)
+        drop_fingerprints(profile, rebuilt)
         seeded = True
         # Stamps for target-gc: seeded now (not idle), and every file here is
         # a clone, so nothing in either folder needs sharing again yet.
@@ -277,7 +320,8 @@ def main():
         print(f"worktree-setup: cloned {path} without incremental caches"
               + f"; {moved} records moved to this worktree's paths"
               + (f", {dropped} in an unknown format (those crates rebuild)" if dropped else "")
-              + (f"; {torn} crates were compiling and will rebuild" if torn else ""))
+              + (f"; {torn} crates were compiling and will rebuild" if torn else "")
+              + (f"; rebuilds {', '.join(rebuilt)} (compiled-in paths)" if rebuilt else ""))
     if seeded:
         same = sync_source_times(worktree, main_checkout)
         print(f"worktree-setup: {same} files match the main checkout's and took its modification times")

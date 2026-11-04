@@ -92,6 +92,63 @@ impl Run {
     }
 }
 
+/// `NOTOLIBRA_DESIGN_SHOTS=1` (or `only`, which skips the behaviour checks):
+/// each page whole, scrolled in parts and joined, in each theme of
+/// `NOTOLIBRA_DESIGN_THEMES` (indices into the theme list, default `0,1`),
+/// for the pages of `NOTOLIBRA_DESIGN_PAGES` (page ids, default every page).
+/// Saved as `full-<theme>-<page>.png` beside the capture.
+async fn full_pages(run: &mut Run, cx: &mut AsyncApp) {
+    let themes: Vec<usize> = std::env::var("NOTOLIBRA_DESIGN_THEMES").unwrap_or_else(|_| "0,1".into()).split(',').filter_map(|s| s.trim().parse().ok()).collect();
+    let wanted: Option<Vec<String>> = std::env::var("NOTOLIBRA_DESIGN_PAGES").ok().map(|s| s.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect());
+    let pages: Vec<Page> = Page::ALL.into_iter().filter(|p| wanted.as_ref().is_none_or(|w| w.iter().any(|id| id == p.id()))).collect();
+    let view = run.view.clone();
+    for theme in themes {
+        run.d.with_window(cx, |_, cx| view.update(cx, |g, cx| g.preview_theme(Some(theme), cx)));
+        run.d.frames(150, cx).await;
+        let name = cx.update(|cx| ui::theme(cx).name.to_lowercase().replace(' ', "-"));
+        for &page in &pages {
+            run.page(page, cx).await;
+            let (max, shown) = run.look(cx, |g, _| g.page_extent());
+            let bounds = run.look(cx, |g, _| g.page_bounds());
+            let step = (shown - px(40.)).max(px(100.));
+            let mut parts = Vec::new();
+            let mut y = px(0.);
+            loop {
+                let at = y.min(max);
+                run.d.with_window(cx, |_, cx| view.update(cx, |g, cx| g.scroll_page_to(at, cx)));
+                run.d.frames(60, cx).await;
+                let part = format!("part-{name}-{}-{}", page.id(), parts.len());
+                run.d.shot(&part, Some(bounds), cx).await;
+                parts.push((at, run.d.dir.join(format!("native-{}-{part}.png", run.d.tag)), run.d.dir.join(format!("native-{}-window-{part}.png", run.d.tag))));
+                if at >= max {
+                    break;
+                }
+                y += step;
+            }
+            let images: Vec<(Pixels, image::RgbaImage)> = parts.iter().filter_map(|(at, file, _)| image::open(file).ok().map(|i| (*at, i.to_rgba8()))).collect();
+            if let Some((_, first)) = images.first() {
+                let scale = first.height() as f32 / f32::from(shown).max(1.);
+                let total = (f32::from(max) * scale) as u32 + first.height();
+                let mut sheet = image::RgbaImage::new(first.width(), total);
+                for (at, part) in &images {
+                    image::imageops::overlay(&mut sheet, part, 0, (f32::from(*at) * scale) as i64);
+                }
+                let file = run.d.dir.join(format!("full-{name}-{}.png", page.id()));
+                match sheet.save(&file) {
+                    Ok(()) => log::info!("design: saved {}", file.display()),
+                    Err(e) => log::error!("design: {}: {e}", file.display()),
+                }
+            }
+            for (_, part, window) in parts {
+                let _ = std::fs::remove_file(part);
+                let _ = std::fs::remove_file(window);
+            }
+        }
+    }
+    run.d.with_window(cx, |_, cx| view.update(cx, |g, cx| g.preview_theme(None, cx)));
+    run.page(Page::Button, cx).await;
+}
+
 pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
     let Some(d) = Driver::new("design", workspace, window, path, cx) else {
         log::error!("design: no window");
@@ -120,6 +177,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
     let mut run = Run { d, view };
     run.d.frames(300, cx).await;
+
+    // Whole pages in several themes, for design reviews (`NOTOLIBRA_DESIGN_SHOTS`).
+    if let Ok(mode) = std::env::var("NOTOLIBRA_DESIGN_SHOTS") {
+        full_pages(&mut run, cx).await;
+        if mode == "only" {
+            let Run { mut d, view } = run;
+            drop(view);
+            d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+            d.summary();
+            return;
+        }
+    }
 
     // Every page, from the sidebar.
     let mut reached = Vec::new();

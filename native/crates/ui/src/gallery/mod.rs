@@ -453,6 +453,23 @@ impl Gallery {
         }
     }
 
+    /// Scrolls the page's content to `y` below its top (checks picture long
+    /// pages in parts).
+    pub fn scroll_page_to(&mut self, y: Pixels, cx: &mut Context<Gallery>) {
+        self.scroll.set_offset(point(px(0.), -y));
+        cx.notify();
+    }
+
+    /// How far the page's content scrolls, and the height it shows at once.
+    pub fn page_extent(&self) -> (Pixels, Pixels) {
+        (self.scroll.max_offset().y, self.scroll.bounds().size.height)
+    }
+
+    /// The page content's bounds in the window.
+    pub fn page_bounds(&self) -> Bounds<Pixels> {
+        self.scroll.bounds()
+    }
+
     /// The theme being previewed, if any.
     pub fn previewing(&self) -> Option<usize> {
         self.previewing
