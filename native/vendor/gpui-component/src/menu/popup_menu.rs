@@ -455,6 +455,15 @@ impl PopupMenu {
     }
 
     /// Set the side to show check icon, default is `Side::Left`.
+    /// Notolibra patch (November 4, 2026): shows row `ix` highlighted, as
+    /// the pointer or the arrow keys leave it, for a static specimen of an
+    /// open menu (the design-system gallery). Hover and keys move it on as
+    /// usual.
+    pub fn highlighted(mut self, ix: usize) -> Self {
+        self.selected_index = Some(ix);
+        self
+    }
+
     pub fn check_side(mut self, side: Side) -> Self {
         self.check_side = side;
         self
@@ -1241,18 +1250,20 @@ impl PopupMenu {
 
         let is_submenu = matches!(item, PopupMenuItem::Submenu { .. });
 
-        // Notolibra patch: the Electron menus' rows (`.explorer-menu button`
-        // in src/styles.css): 26 px high, 5 px corners, 12.5 px text, an
-        // 8 px gap between icon and label.
+        // Notolibra patch: the app's menu rows (`ui::MenuRow`; November 4,
+        // 2026, after T3 Code's): 28 px high, 4 px corners (concentric
+        // inside the 8 px menu's 4 px padding), 13 px text, an 8 px gap
+        // between icon and label. Until then the Electron menus' 26 / 5 /
+        // 12.5, which no longer matched the app's own popovers.
         let (item_height, radius) = match self.size {
             Size::Small => (px(20.), options.radius.half()),
-            _ => (px(26.), px(5.)),
+            _ => (px(28.), px(4.)),
         };
         let _ = options.radius;
 
         let this = MenuItemElement::new(ix)
             .relative()
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)
@@ -1288,11 +1299,13 @@ impl PopupMenu {
             PopupMenuItem::Separator => this
                 .h_auto()
                 .p_0()
-                // Notolibra patch: `.explorer-menu hr`, 1 px with 3 px / 4 px margins.
-                .my(px(3.))
-                .mx(px(4.))
+                // Notolibra patch: 1 px, 4 px above and below, inset 8 px to
+                // the labels' edge, in the floating edge colour
+                // (`ui::menu_separator`; November 4, 2026).
+                .my(px(4.))
+                .mx(px(8.))
                 .border_b(px(1.))
-                .border_color(cx.theme().border)
+                .border_color(crate::styled::popover_ring(cx))
                 .disabled(true),
             PopupMenuItem::Label(label) => this.disabled(true).cursor_default().child(
                 // Notolibra patch: a long label ellipsizes on one line
@@ -1449,7 +1462,11 @@ impl PopupMenu {
                                         .test_support()
                                         .occlude()
                                         .when(is_bottom_pos, |this| this.bottom_0())
-                                        .when(!is_bottom_pos, |this| this.top_neg_1())
+                                        // Notolibra patch: the submenu's first row
+                                        // level with its parent row (its 4 px
+                                        // padding and 1 px ring above it; T3
+                                        // Code's alignOffset -5).
+                                        .when(!is_bottom_pos, |this| this.top(px(-5.)))
                                         .left(left)
                                         .child(menu.clone()),
                                 )

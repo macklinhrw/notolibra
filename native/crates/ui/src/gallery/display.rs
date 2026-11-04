@@ -122,13 +122,22 @@ pub fn chip(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
 }
 
 pub fn kbd(cx: &App) -> Div {
-    let shortcuts = [("Search everything", "⌘K"), ("New note", "⌘N"), ("Command palette", "⇧⌘P"), ("Close tab", "⌘W"), ("Toggle sidebar", "⌘\\"), ("Cancel", "Esc"), ("Confirm", "⌘ Enter")];
+    let shortcuts = [("Search everything", "⌘K"), ("New note", "⌘N"), ("Command palette", "⇧⌘P"), ("Close tab", "⌘W"), ("Toggle sidebar", "⌘\\"), ("Cancel", "Esc"), ("Confirm", "⌘↩")];
     let c = *crate::colors(cx);
-    let list = div().w(px(360.)).flex().flex_col().children(shortcuts.into_iter().map(|(what, keys)| div().flex().items_center().justify_between().py(px(6.)).border_b_1().border_color(c.border).child(div().text_color(c.foreground).child(what)).child(Kbd::new(keys))));
+    let list = div().w(px(360.)).flex().flex_col().children(shortcuts.into_iter().enumerate().map(|(i, (what, keys))| div().flex().items_center().justify_between().h(px(32.)).border_t(px(if i > 0 { 1. } else { 0. })).border_color(c.border).child(div().text_color(c.foreground).child(what)).child(Kbd::new(keys))));
+    let inline = div().flex().items_center().flex_wrap().gap(px(6.)).text_color(c.muted_foreground).child("Press").child(Kbd::new("⌘K")).child("to search, or").child(Kbd::new("Esc")).child("to close.");
+    let contexts = div()
+        .flex()
+        .items_start()
+        .gap(px(24.))
+        .child(Button::new("kbd-btn").label("Search").icon("search").shortcut("⌘K").outline())
+        .child(tooltip::bubble(&Tip::new("Bold").shortcut("⌘B"), cx))
+        .child(Panel::popover().w(px(220.)).child(MenuRow::new("kbd-row", "Copy link").icon("link").hint(Kbd::new("⇧⌘C"))).child(MenuRow::new("kbd-row-2", "Duplicate").icon("copy").hint(Kbd::new("⌘D")).active(true)));
     page(cx)
-        .child(page_header("Keyboard shortcut", "Keys as keycaps: modifiers one cap each, the rest by word. In tooltips, menus, buttons and help.", "ui::Kbd", cx))
-        .child(section("Example", None, specimen(cx).child(list), cx))
-        .child(section("Usage", None, code("Kbd::new(\"⇧⌘P\")   // ⇧ ⌘ P\nKbd::new(\"⌘ Enter\") // ⌘ Enter", cx), cx))
+        .child(page_header("Keyboard shortcut", "Keys as keycaps: one cap per key combination, modifiers joined to their key as macOS menus write them. In tooltips, menus, buttons and help.", "ui::Kbd", cx))
+        .child(section("Shortcut list", None, specimen(cx).child(list), cx))
+        .child(section("In context", Some("Inline in text, in a button, a tooltip and menu rows (on the keyboard's row too)."), specimen(cx).child(inline).child(contexts), cx))
+        .child(section("Usage", None, code("Kbd::new(\"⇧⌘P\")   // one cap: ⇧⌘P\nKbd::new(\"⌘ Enter\") // two caps: ⌘  Enter", cx), cx))
 }
 
 pub fn tooltip(cx: &App) -> Div {
@@ -137,11 +146,24 @@ pub fn tooltip(cx: &App) -> Div {
         Button::new("tt-link").icon("link").outline().tooltip_with(Tip::new("Insert link").shortcut("⌘K")).into_any_element(),
         probe("tt-plain", Button::new("tt-plain").label("Hover me").outline().tooltip("A tooltip names an action in a few words")).into_any_element(),
     ];
-    let shown = div().flex().gap(px(24.)).child(tooltip::bubble(&Tip::new("Bold").shortcut("⌘B"), cx)).child(tooltip::bubble(&Tip::new("Split right"), cx)).child(tooltip::bubble(&Tip::new("Copy the link to this block").shortcut("⌥⌘C"), cx));
+    let c = *crate::colors(cx);
+    // A tooltip as it shows: under its trigger, 4 px away, over the window.
+    let anchored = |id: &'static str, icon: &'static str, tip: Tip| div().flex().flex_col().items_start().gap(px(4.)).child(Button::new(id).icon(icon).quiet().force_state(Some(crate::Interaction::Hover))).child(tooltip::bubble(&tip, cx));
+    let shown = div()
+        .flex()
+        .items_start()
+        .gap(px(32.))
+        .p(px(24.))
+        .rounded(crate::tokens::radius::LG)
+        .bg(c.background)
+        .child(anchored("tt-a1", "bold", Tip::new("Bold").shortcut("⌘B")))
+        .child(anchored("tt-a2", "columns-2", Tip::new("Split right")))
+        .child(anchored("tt-a3", "link", Tip::new("Copy the link to this block").shortcut("⌥⌘C")))
+        .child(anchored("tt-a4", "refresh-cw", Tip::new("Sync now").detail("Last synced 2 minutes ago")));
     page(cx)
         .child(page_header("Tooltip", "Names an action, with its shortcut. Every icon-only control has one; it is also the control's accessible name.", "ui::Tip, ui::tip(..)", cx))
+        .child(section("Shown", Some("Under the hovered control, on the window's colour: a name, a shortcut, a muted detail line."), specimen(cx).child(shown), cx))
         .child(section("On hover", Some("Hover the buttons: tooltips appear after a short delay and follow gpui's hide rules."), specimen(cx).child(row("Buttons", hover, cx)), cx))
-        .child(section("Appearance", None, specimen(cx).child(shown), cx))
         .child(section("Usage", None, code("Button::new(\"bold\").icon(\"bold\").tooltip_with(Tip::new(\"Bold\").shortcut(\"⌘B\"))\ndiv().id(\"x\").tooltip(ui::tip(\"Copy link\"))", cx), cx))
 }
 

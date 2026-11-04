@@ -116,7 +116,7 @@ pub fn icon_button(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             (variant.name().to_owned(), cells)
         })
         .collect();
-    let sizes = Size::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(6.)).child(Button::new(SharedString::from(format!("ib-size-{}", size.name()))).icon("ellipsis").outline().with_size(size).tooltip("More")).child(caption(format!("{} · {}px", size.name(), f32::from(size.height())), cx)).into_any_element());
+    let sizes = Size::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(6.)).child(div().h(px(40.)).flex().items_center().child(Button::new(SharedString::from(format!("ib-size-{}", size.name()))).icon("ellipsis").outline().with_size(size).tooltip("More"))).child(caption(format!("{} · {}px", size.name(), f32::from(size.height())), cx)).into_any_element());
     page(cx)
         .child(page_header("Icon button", "A button that's only an icon: square, named by its tooltip (also its accessible name). Quiet in pane chrome, so headers stay calm until hovered.", "ui::Button::new(..).icon(..)", cx))
         .child(section("Example", None, specimen(cx).child(row("Pane header", live, cx)).child(readout(gallery, cx)), cx))
@@ -142,6 +142,7 @@ pub fn segmented(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     let labelled = Segmented::new("seg-labelled").segment(Segment::new("Day").icon("calendar-days")).segment(Segment::new("Week").icon("calendar-range")).segment(Segment::new("Month").icon("calendar")).selected(1);
     let states = specimen(cx)
         .child(row("Hover", [Segmented::new("seg-hover").segments(["One", "Two", "Three"]).force_state(Some((2, Interaction::Hover))).into_any_element()], cx))
+        .child(row("Pressed", [Segmented::new("seg-pressed").segments(["One", "Two", "Three"]).force_state(Some((1, Interaction::Pressed))).into_any_element()], cx))
         .child(row("Focus", [Segmented::new("seg-focus").segments(["One", "Two", "Three"]).force_state(Some((0, Interaction::FocusVisible))).into_any_element()], cx))
         .child(row("Disabled", [Segmented::new("seg-disabled").segment("One").segment(Segment::new("Two").disabled(true)).segment("Three").into_any_element()], cx))
         .child(row("Full width", [div().w(px(360.)).child(Segmented::new("seg-full").segments(["Notes", "Files", "Tags"]).full_width()).into_any_element()], cx));

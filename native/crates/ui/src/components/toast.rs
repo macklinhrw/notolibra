@@ -17,6 +17,9 @@ use crate::tokens::{Elevation, FONT, IconSize, Type, radius};
 #[derive(IntoElement)]
 pub struct Toast {
     message: SharedString,
+    description: Option<SharedString>,
+    on_dismiss: Option<std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    id: Option<ElementId>,
     tone: Tone,
     icon: Option<&'static str>,
     actions: Vec<AnyElement>,
@@ -25,7 +28,21 @@ pub struct Toast {
 
 impl Toast {
     pub fn new(message: impl Into<SharedString>) -> Toast {
-        Toast { message: message.into(), tone: Tone::Neutral, icon: None, actions: Vec::new(), style: StyleRefinement::default() }
+        Toast { message: message.into(), description: None, on_dismiss: None, id: None, tone: Tone::Neutral, icon: None, actions: Vec::new(), style: StyleRefinement::default() }
+    }
+
+    /// A second, muted line under the message, which then reads as a
+    /// title.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Toast {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// A × at the end that dismisses it; `id` names the button.
+    pub fn on_dismiss(mut self, id: impl Into<ElementId>, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Toast {
+        self.id = Some(id.into());
+        self.on_dismiss = Some(std::rc::Rc::new(handler));
+        self
     }
 
     /// The notice's kind: its icon's colour (and a default icon).
@@ -62,27 +79,46 @@ impl RenderOnce for Toast {
             Tone::Danger => Some("circle-alert"),
         });
         let icon_color = if self.tone == Tone::Neutral { c.muted_foreground } else { self.tone.solid(&c).0 };
+        let titled = self.description.is_some();
+        let dismiss = self.on_dismiss.zip(self.id).map(|(handler, id)| {
+            crate::components::button::Button::new(id).icon("x").quiet().small().tooltip("Dismiss").on_click(move |event, window, cx| handler(event, window, cx))
+        });
+        // One frame for every kind: a 16 px icon column, the message (a
+        // medium title over a muted line when it has a description), then
+        // actions and the ×, all on the first line's centre.
         let toast = div()
             .flex()
-            .items_center()
-            .gap(px(8.))
-            .max_w(px(480.))
-            .min_h(px(32.))
+            .items_start()
+            .gap(px(10.))
+            .min_w(px(240.))
+            .max_w(px(420.))
+            .min_h(px(40.))
             .pl(px(12.))
-            .pr(px(if self.actions.is_empty() { 12. } else { 6. }))
-            .py(px(6.))
+            .pr(px(if self.actions.is_empty() && dismiss.is_none() { 12. } else { 8. }))
+            .py(px(8.))
             .rounded(radius::LG)
             .border_1()
             .border_color(c.floating_edge())
             .bg(c.floating())
-            .elevation(Elevation::Md)
+            .shadow(crate::components::surface::lifted(Elevation::Md, &c))
             .font_family(FONT)
-            .text_style(Type::Small)
+            .text_style(Type::Body)
             .text_color(c.foreground)
             .occlude()
-            .when_some(icon, |d, icon| d.child(Icon::new(icon).size(IconSize::Sm).color(icon_color)))
-            .child(div().flex_1().min_w_0().child(self.message))
-            .when(!self.actions.is_empty(), |d| d.child(div().flex().flex_none().gap(px(4.)).children(self.actions)));
+            .when_some(icon, |d, icon| d.child(div().h(px(22.)).flex().items_center().flex_none().child(Icon::new(icon).size(IconSize::Md).color(icon_color))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .py(px(1.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().when(titled, |d| d.font_weight(FontWeight::SEMIBOLD)).child(self.message))
+                    .when_some(self.description, |d, text| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(text))),
+            )
+            .when(!self.actions.is_empty(), |d| d.child(div().flex().flex_none().items_center().h(px(22.)).gap(px(4.)).children(self.actions)))
+            .when_some(dismiss, |d, button| d.child(div().flex().flex_none().items_center().h(px(22.)).mr(px(-4.)).child(button)));
         crate::components::surface::floating(gpui_kit::base::StyledExt::refine_style(toast, &self.style), radius::LG)
     }
 }

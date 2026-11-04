@@ -87,7 +87,8 @@ impl Render for TooltipView {
 /// The tooltip's bubble, also drawn statically by the gallery.
 pub fn bubble(tip: &Tip, cx: &App) -> Div {
     let c = crate::colors(cx);
-    let head = div().flex().items_center().gap(px(8.)).child(div().min_w_0().child(tip.text.clone())).children(tip.shortcut.clone().map(Kbd::new));
+    // One height whether or not a shortcut's cap is in it.
+    let head = div().flex().items_center().min_h(px(20.)).gap(px(8.)).child(div().min_w_0().child(tip.text.clone())).children(tip.shortcut.clone().map(Kbd::new));
     div()
         .flex()
         .flex_col()
@@ -99,7 +100,8 @@ pub fn bubble(tip: &Tip, cx: &App) -> Div {
         .border_1()
         .border_color(c.floating_edge())
         .bg(c.floating())
-        .elevation(Elevation::Md)
+        // Solid and close to its trigger: a contact shadow and the lit rim.
+        .shadow(crate::components::surface::lifted(Elevation::Sm, c))
         .font_family(FONT)
         .text_style(Type::Small)
         .text_color(c.foreground)

@@ -131,9 +131,9 @@ impl RenderOnce for MenuItemElement {
                     .on_click(on_click)
                 })
             })
-            // Notolibra patch: disabled rows fade to half opacity, as the
-            // Electron app's disabled buttons do.
-            .when(self.disabled, |this| this.opacity(0.5))
+            // Notolibra patch: disabled rows fade to the app's disabled
+            // opacity (`ui::tokens::DISABLED_OPACITY`, 0.64).
+            .when(self.disabled, |this| this.opacity(0.64))
             .children(self.children)
     }
 }

@@ -110,6 +110,16 @@ impl Depth {
 }
 
 pub(crate) fn look(variant: Variant, selected: bool, c: &Colors) -> Look {
+    let look = base_look(variant, selected, c);
+    // A filled button shown on (an open menu's primary trigger) stays
+    // pushed in: its pressed fill, no lift.
+    if selected && matches!(variant, Variant::Primary | Variant::Danger) {
+        return Look { bg: look.pressed_bg, hover_bg: look.pressed_bg, depth: Depth::Soft, ..look };
+    }
+    look
+}
+
+fn base_look(variant: Variant, selected: bool, c: &Colors) -> Look {
     let clear = gpui_kit::transparent_black();
     if selected && variant == Variant::DangerOutline {
         // Selected keeps the danger hue: a danger tint, not the accent's.
@@ -457,9 +467,15 @@ impl RenderOnce for Button {
                     .active(move |s| s.bg(look.pressed_bg).shadow(pressed_shadows))
                     .when(link, |b| b.hover(move |s| s.text_color(look.hover_fg).underline()))
             })
+            .when(!link && (self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window))), |b| b.border_color(colors.ring))
             .when(self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window)), |b| {
                 // Links have no box to hold an inner ring: theirs sits outside.
-                let ring = if link { crate::components::focus::ring(size.radius(), colors.ring) } else { crate::components::focus::inset_ring(size.radius(), colors.ring, colors.background) };
+                let ring = if link {
+                    // A little room each side so the ring clears the glyphs.
+                    crate::components::focus::ring(size.radius(), colors.ring).left(px(-6.)).right(px(-6.))
+                } else {
+                    crate::components::focus::ring_within_border(size.radius(), colors.ring, colors.background)
+                };
                 b.relative().child(ring)
             })
             .when(link && self.force == Some(Interaction::Hover), |b| b.underline());

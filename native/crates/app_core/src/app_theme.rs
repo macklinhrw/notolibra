@@ -129,7 +129,9 @@ fn legible(mut c: ui::Colors) -> ui::Colors {
     if contrast(c.primary_foreground, c.primary) < 4.5 {
         c.primary_foreground = best_ink(ui::mix(c.surface, c.primary.opacity(1.), c.primary.a), &inks);
     }
-    let danger = lift_to_contrast(c.danger, c.surface, 4.5);
+    // 4.8, not 4.5: a theme whose panes are its window colour reads its
+    // danger fill's ink (the window colour) at the same ratio.
+    let danger = lift_to_contrast(c.danger, c.surface, 4.8);
     if danger != c.danger {
         c.danger = danger;
     }

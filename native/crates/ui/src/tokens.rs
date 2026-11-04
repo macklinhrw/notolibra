@@ -327,12 +327,15 @@ impl Elevation {
     pub fn shadows(self) -> Vec<BoxShadow> {
         let shadow = |y: f32, blur: f32, spread: f32, alpha: f32| BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
         match self {
-            // CSS 0 1px 2px / 24%: a key cap, the current segment.
-            Elevation::Sm => vec![shadow(1., 1., 0., 0.24)],
+            // CSS 0 1px 2px / 24% + 0 4px 8px -2px / 24%: a tooltip, the
+            // current segment.
+            Elevation::Sm => vec![shadow(1., 1., 0., 0.24), shadow(4., 4., -2., 0.24)],
             // CSS 0 1px 2px / 16% + 0 18px 44px -18px / 80% (T3 Code's
             // menus): a contact line, then a deep drop that falls below.
             Elevation::Md => vec![shadow(1., 1., 0., 0.16), shadow(18., 22., -18., 0.8)],
-            // CSS 0 2px 4px / 20% + 0 24px 72px -20px / 90% (dialogs).
+            // CSS 0 2px 4px / 20% + 0 24px 72px -20px / 90% (T3 Code's
+            // dialogs). A longer drop (32 / 80) ran past what GPUI draws
+            // for a shadow and ended in a hard line (November 4, 2026).
             Elevation::Lg => vec![shadow(2., 2., 0., 0.2), shadow(24., 36., -20., 0.9)],
         }
     }
