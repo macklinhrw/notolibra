@@ -176,7 +176,7 @@ pub enum Control {
     ChatMode,
     /// Text generation's model for a feature (`crate::chat::model_picker::text_model`):
     /// the chat's model dropup and effort menu, and a reset.
-    TextModel(crate::chat::model_picker::TextFeature),
+    TextModel(crate::text_models::TextFeature),
     /// A settings file text, edited in a text area below its row's copy.
     Instructions(&'static str),
     /// Search by meaning's model and progress (`crate::embeddings`).
@@ -317,14 +317,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: TextGeneration,
         title: "Text generation model",
         description: "Writes chat titles, Learn’s lesson titles and other generated text, through your own Claude Code or Codex login. By default the small model of the provider new chats start on; if the chosen provider isn’t installed or signed in, another one’s small model is used.".into(),
-        control: Control::TextModel(crate::chat::model_picker::TextFeature::Text),
+        control: Control::TextModel(crate::text_models::TextFeature::Text),
     });
     rows.push(Row {
         id: "noteSuggestModel",
         category: TextGeneration,
         title: "Note suggestions model",
         description: "Suggests a note’s title, tags and related notes. The text generation model unless you choose another here.".into(),
-        control: Control::TextModel(crate::chat::model_picker::TextFeature::Suggestions),
+        control: Control::TextModel(crate::text_models::TextFeature::Suggestions),
     });
     rows.push(Row {
         id: "chatTitleInstructions",
@@ -426,7 +426,7 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: Files,
         title: "Share bookmarks and recent files with the Electron app",
         description: "Writes this app’s bookmarks and recent files into the Electron app’s local storage while it is closed, after copying it aside. Off, they are only read from it, and the Electron app’s data is never changed.".into(),
-        control: Control::Toggle { key: "shareElectronStorage", value: crate::tools::prefs::write_back_enabled() },
+        control: Control::Toggle { key: "shareElectronStorage", value: crate::shared_prefs::write_back_enabled() },
     });
     rows.push(Row {
         id: "creation",
@@ -770,9 +770,9 @@ pub struct SettingsDialog {
     /// Text generation's model dropup (the chat's), made on first use.
     text_picker: Option<(Entity<crate::chat::model_picker::ModelPicker>, Subscription)>,
     /// Text generation's open popup: whose, which, and where.
-    text_popup: Option<(crate::chat::model_picker::TextFeature, TextPart, Point<Pixels>)>,
+    text_popup: Option<(crate::text_models::TextFeature, TextPart, Point<Pixels>)>,
     /// Text generation's triggers' bounds at the last paint.
-    text_bounds: Rc<RefCell<HashMap<(crate::chat::model_picker::TextFeature, TextPart), Bounds<Pixels>>>>,
+    text_bounds: Rc<RefCell<HashMap<(crate::text_models::TextFeature, TextPart), Bounds<Pixels>>>>,
     /// The effort menu's choices' bounds, by id.
     trait_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The instructions' text areas, by key, and the keys edited since the last save.
@@ -941,7 +941,7 @@ impl SettingsDialog {
         if key == "shareElectronStorage" {
             // App-wide, in the support folder; never in the vault's settings.
             if let SettingValue::Bool(on) = value {
-                crate::tools::prefs::set_write_back(on, cx);
+                crate::shared_prefs::set_write_back(on, cx);
             }
             self.error = None;
             self.saved = true;
@@ -1106,7 +1106,7 @@ impl SettingsDialog {
     }
 
     /// Opens `part`'s popup for `feature` under its trigger, or closes it.
-    pub fn toggle_text_popup(&mut self, feature: crate::chat::model_picker::TextFeature, part: TextPart, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_text_popup(&mut self, feature: crate::text_models::TextFeature, part: TextPart, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.text_popup.map(|(f, p, _)| (f, p));
         self.close_text_picker(cx);
         self.text_popup = None;
@@ -1133,7 +1133,7 @@ impl SettingsDialog {
     }
 
     /// Saves `feature`'s choice (`None`: its default) and closes the popup.
-    pub fn set_text_model(&mut self, feature: crate::chat::model_picker::TextFeature, choice: Option<chat_model::text_generation::TextModel>, cx: &mut Context<Self>) {
+    pub fn set_text_model(&mut self, feature: crate::text_models::TextFeature, choice: Option<chat_model::text_generation::TextModel>, cx: &mut Context<Self>) {
         crate::chat::model_picker::set_text_model_setting(feature, choice);
         self.text_popup = None;
         self.close_text_picker(cx);
@@ -1143,7 +1143,7 @@ impl SettingsDialog {
     }
 
     /// The trigger's bounds at the last paint (window coordinates), for verification runs.
-    pub fn text_bounds_for_test(&self, feature: crate::chat::model_picker::TextFeature, part: TextPart) -> Option<Bounds<Pixels>> {
+    pub fn text_bounds_for_test(&self, feature: crate::text_models::TextFeature, part: TextPart) -> Option<Bounds<Pixels>> {
         self.text_bounds.borrow().get(&(feature, part)).copied()
     }
 
@@ -1153,7 +1153,7 @@ impl SettingsDialog {
     }
 
     /// The open popup, for verification runs.
-    pub fn text_popup_for_test(&self) -> Option<(crate::chat::model_picker::TextFeature, TextPart)> {
+    pub fn text_popup_for_test(&self) -> Option<(crate::text_models::TextFeature, TextPart)> {
         self.text_popup.map(|(feature, part, _)| (feature, part))
     }
 
@@ -1170,7 +1170,7 @@ impl SettingsDialog {
     /// A model row's control: the model trigger (the provider's mark and
     /// the model, or "Same as text generation"), the effort trigger when
     /// the model has efforts, and a reset when something is chosen.
-    fn text_model_control(&mut self, feature: crate::chat::model_picker::TextFeature, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn text_model_control(&mut self, feature: crate::text_models::TextFeature, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         use crate::chat::model_picker::{self, TextFeature};
         let Some(hub) = Self::text_hub(cx) else {
             return div().text_style(ui::Type::Small).child("Open a vault to choose a model.").into_any_element();

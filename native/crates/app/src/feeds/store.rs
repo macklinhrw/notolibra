@@ -161,7 +161,7 @@ impl Feeds {
             // Typing in the open note: only its own draft matters.
             cx.observe(&drafts, |this: &mut Feeds, _, cx| {
                 let folder = this.path.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned();
-                if crate::organize::notes::drafts(cx, &folder).iter().any(|(path, _)| *path == this.path) {
+                if crate::task_notes::drafts(cx, &folder).iter().any(|(path, _)| *path == this.path) {
                     this.reload(cx);
                 }
             }),
@@ -178,7 +178,7 @@ impl Feeds {
 
     /// The note's text: an open pane's draft, else the file.
     fn read_note(&self, cx: &mut App) -> Option<String> {
-        crate::organize::notes::AppNotes::new(cx, &self.vault).read(&self.path).ok().flatten()
+        crate::task_notes::AppNotes::new(cx, &self.vault).read(&self.path).ok().flatten()
     }
 
     /// Reads the note again; the service follows a changed list.
@@ -228,7 +228,7 @@ impl Feeds {
             Some(text) => {
                 let next = edit(&text);
                 if next != text {
-                    let mut notes = crate::organize::notes::AppNotes::new(cx, &self.vault);
+                    let mut notes = crate::task_notes::AppNotes::new(cx, &self.vault);
                     notes.write(&self.path, &next)?;
                     let written: Vec<String> = notes.written.iter().map(|(p, _)| p.clone()).collect();
                     crate::index::of(&self.vault).touched(written);

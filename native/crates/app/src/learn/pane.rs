@@ -159,7 +159,7 @@ pub struct LearnPane {
     /// The lesson shown's graph (`graph_view`), kept across renders for its physics.
     pub graph: Entity<super::graph_view::LessonGraph>,
     /// Questions and explanations as Markdown (`chat::markdown`), by key.
-    pub docs: std::cell::RefCell<std::collections::HashMap<String, Rc<std::cell::RefCell<crate::chat::markdown::MessageDoc>>>>,
+    pub docs: std::cell::RefCell<std::collections::HashMap<String, Rc<std::cell::RefCell<crate::message_markdown::MessageDoc>>>>,
     pub(super) theme: std::cell::RefCell<Option<Rc<crate::editor::theme::Theme>>>,
     /// The text selected in those docs (`text_select`).
     pub(super) selecting: super::text_select::Selecting,
@@ -938,7 +938,7 @@ impl LearnPane {
         draft.error = None;
         cx.notify();
         // Settings → Text generation's model, as chat titles use.
-        let model = crate::chat::model_picker::text_model(crate::chat::model_picker::TextFeature::Text, cx);
+        let model = crate::chat::model_picker::text_model(crate::text_models::TextFeature::Text, cx);
         let prompt = chat_model::instructions::lesson_title_prompt(&goal, settings.title_instructions.as_deref());
         let task = cx.background_executor().spawn(async move { chat_runtime::titles::generate_title(&model, prompt, LESSON_TITLE_TIMEOUT_MS) });
         cx.spawn(async move |this, cx| {

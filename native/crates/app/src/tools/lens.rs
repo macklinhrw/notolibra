@@ -33,7 +33,7 @@ use super::index::IndexService;
 use super::lens_chrome::{self as chrome, Look, RowSpec};
 use super::lens_model::{self as model, Found, Item, Kind, Line, Tint, WebHit, hue};
 use super::search::Drafts;
-use crate::chat::markdown::{MarkdownElement, MessageDoc, live_metrics};
+use crate::message_markdown::{MarkdownElement, MessageDoc, live_metrics};
 use crate::launcher::applets::{self, Applet};
 use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;

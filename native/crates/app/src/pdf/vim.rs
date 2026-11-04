@@ -240,7 +240,7 @@ impl PdfPane {
             self.show_feedback("No links on the pages in view", cx);
             return;
         }
-        let labels = crate::browser_pane::hint_labels(found.len());
+        let labels = crate::hints::hint_labels(found.len());
         log::info!("pdf vim: {} hints", found.len());
         self.vim.hints = Some(Hints { items: labels.into_iter().zip(found).map(|(label, (bounds, link))| (label, bounds, link)).collect(), typed: String::new() });
         cx.notify();

@@ -631,7 +631,7 @@ impl PdfPane {
                 let _ = pane.update(cx, |_, cx| cx.notify());
             });
         }
-        if crate::workspace::perf::ENABLED.load(std::sync::atomic::Ordering::Relaxed) || self.timing_enabled {
+        if crate::host::perf::ENABLED.load(std::sync::atomic::Ordering::Relaxed) || self.timing_enabled {
             self.timing.frames.push((started, started.elapsed().as_secs_f64() * 1000.));
         }
         {

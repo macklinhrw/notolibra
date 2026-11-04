@@ -23,7 +23,7 @@
 use super::document::{CodeDocument, DocumentEvent};
 use super::features::EditorFeatures;
 use super::{CodeEditor, CodePaneEvent, EditorEvent};
-use crate::chat::markdown::{MarkdownElement, MessageDoc};
+use crate::message_markdown::{MarkdownElement, MessageDoc};
 use ::ui::prelude::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use kernel::{Kernel, KernelEvent, KernelSpec, KernelStatus};
@@ -1611,7 +1611,7 @@ impl NotebookView {
             docs.clear();
         }
         let doc = docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(text, false)))).clone();
-        MarkdownElement::new(doc, self.theme(cx), crate::chat::markdown::live_metrics(), width)
+        MarkdownElement::new(doc, self.theme(cx), crate::message_markdown::live_metrics(), width)
     }
 
     /// A live page for an output that runs JavaScript, sized to its content.

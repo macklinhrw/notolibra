@@ -19,8 +19,11 @@
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
 use app_core::app_theme;
+use app_core::motion;
 use note_editor::chips;
+use app_core::board_commands;
 use app_core::hints;
+use app_core::tool_panes;
 use app_core::shelf;
 use app_core::web_views;
 use app_core::leveldb;

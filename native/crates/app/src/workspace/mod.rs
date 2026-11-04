@@ -41,7 +41,7 @@ mod launcher_host;
 pub mod layout_editor;
 mod lifecycle;
 mod menus;
-pub mod motion;
+pub use app_core::motion as motion;
 mod notes;
 mod pane_keys;
 mod organize_host;

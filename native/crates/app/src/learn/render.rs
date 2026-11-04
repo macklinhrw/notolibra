@@ -2,7 +2,7 @@
 //! left (Today, then each lesson with how far it is), the page beside it.
 
 use super::pane::{DOCK_WIDTH, LearnPane, Page};
-use crate::chat::markdown::{MarkdownElement, MessageDoc, chat_metrics};
+use crate::message_markdown::{MarkdownElement, MessageDoc, chat_metrics};
 
 /// Learn's reading size: 15.5 px text on 28 px lines (chat's is 14 on 22.4),
 /// so a fraction in a line doesn't touch the lines around it.

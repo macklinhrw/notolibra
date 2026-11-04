@@ -292,7 +292,7 @@ impl PaneWorkspace {
     }
 
     /// ⌘L: the active pane's selection or document to the current chat.
-    pub(super) fn on_add_to_chat(&mut self, _: &crate::chat::AddToChat, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_add_to_chat(&mut self, _: &crate::host::AddToChat, window: &mut Window, cx: &mut Context<Self>) {
         let Some(active) = self.active_pane() else { return };
         let records = self.chat_records_from(&active, cx);
         if records.is_empty() {

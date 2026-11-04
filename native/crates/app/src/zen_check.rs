@@ -422,7 +422,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // The pointer moving over the page outside the corner builds nothing
     // of the workspace (its listener only watches).
     {
-        use crate::workspace::perf::{ENABLED, RENDERS};
+        use crate::host::perf::{ENABLED, RENDERS};
         RENDERS.lock().unwrap().clear();
         ENABLED.store(true, Ordering::Relaxed);
         for step in 0..20 {

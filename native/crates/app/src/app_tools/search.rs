@@ -12,7 +12,7 @@ fn line_of(text: &str, offset: usize) -> usize {
 }
 
 fn search_vault(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let drafts = crate::organize::notes::drafts(cx, "");
+    let drafts = crate::task_notes::drafts(cx, "");
     let (vault, args) = (call.vault, call.args);
     background(cx, move || {
         let query = args.required("query")?;

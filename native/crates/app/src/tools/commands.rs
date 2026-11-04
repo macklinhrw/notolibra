@@ -73,17 +73,7 @@ pub struct ClosedRow {
     pub kind: String,
 }
 
-thread_local! {
-    /// The Artboard action a row chose, for the board's `RunBoardCommand`.
-    static BOARD_COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
-}
-
-actions!(palette_commands, [RunBoardCommand]);
-
-/// The Artboard action the palette chose (`RunBoardCommand`), once.
-pub fn take_board_command() -> Option<&'static str> {
-    BOARD_COMMAND.with(|c| c.take())
-}
+pub use crate::board_commands::{RunBoardCommand, take_board_command};
 
 pub struct CommandsView {
     field: Entity<ui::TextInput>,
@@ -253,7 +243,7 @@ impl CommandsView {
         let name = match command.run {
             Run::Action(name) => name,
             Run::Board(id) => {
-                BOARD_COMMAND.with(|c| c.set(Some(id)));
+                crate::board_commands::choose(id);
                 "palette_commands::RunBoardCommand"
             }
             Run::Reopen(n) => {

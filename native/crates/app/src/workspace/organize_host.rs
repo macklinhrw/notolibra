@@ -7,13 +7,13 @@
 //!   of notes, else in a new split (`destination` in src/tasks/navigation.ts);
 //!   links written in tasks resolve from the task's note.
 //! - **Open notes:** the applets edit an open note's draft rather than its
-//!   file ([`crate::organize::notes::NoteHost`]); the Pomodoro panes on
+//!   file ([`crate::task_notes::NoteHost`]); the Pomodoro panes on
 //!   screen are told as the workspace draws (the floating timer steps aside).
 //! - **App-level:** a notification's click shows its note or applet, with
 //!   or without an Organize pane open.
 
 use super::{LinkOptions, PaneContent, PaneWorkspace};
-use crate::organize::notes::{NoteHost, set_host};
+use crate::task_notes::{NoteHost, set_host};
 use crate::organize::pane::PaneEvent;
 use crate::organize::{Organize, OrganizeEvent, OrganizeView, pomodoro::PomodoroPane, tasks::TasksPane, timer::TimerPane};
 use gpui_kit::*;

@@ -33,7 +33,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::pane::LearnPane;
-use crate::chat::markdown::{ActionBlock, ActionKind, BlockActions, MarkdownElement, MessageDoc, ToolbarState};
+use crate::message_markdown::{ActionBlock, ActionKind, BlockActions, MarkdownElement, MessageDoc, ToolbarState};
 
 actions!(learn, [CopyLearnSelection, LeaveLearnBox]);
 

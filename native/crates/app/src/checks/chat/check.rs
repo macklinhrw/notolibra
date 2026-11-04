@@ -1307,7 +1307,7 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     // ⌘L in the browser tab adds its page.
     r.d.act(cx, |ws, window, cx| ws.activate(&web.tab, true, window, cx));
     r.d.frames(200, cx).await;
-    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::AddToChat), cx));
+    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::host::AddToChat), cx));
     let added = r.d.until(10000, cx, |cx| read(cx).is_some_and(|w| w.object("capture").is_some())).await.is_some();
     let record = read(cx);
     r.d.ok("⌘L in a browser tab adds its page to the chat", added && record.as_ref().and_then(|w| w.text("url")) == Some(url.as_str()), format!("{record:?}"));
@@ -1325,7 +1325,7 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     });
     r.d.act(cx, |ws, window, cx| ws.activate(&web.tab, true, window, cx));
     r.d.frames(100, cx).await;
-    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::AddToChat), cx));
+    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::host::AddToChat), cx));
     let chip = r.d.until(10000, cx, |cx| r.composer_text(pane, cx).contains("brain-context://v1/web-page/")).await.is_some();
     let after = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
     let shown = chat_tab.as_ref().is_some_and(|id| r.d.read(cx, |ws, _| ws.visible_for_test(id)));

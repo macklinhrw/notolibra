@@ -144,7 +144,7 @@ impl PdfPane {
                     .child(::ui::Button::new("pdf-selection-copy").icon("copy").quiet().tooltip("Copy (⌘C)").on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
                     .child(::ui::Button::new("pdf-selection-chat").icon("message-square-plus").quiet().tooltip("Add to chat (⌘L)").on_click(cx.listener(|this, _, window, cx| {
                         window.focus(&this.focus_handle.clone(), cx);
-                        window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
+                        window.dispatch_action(Box::new(crate::host::AddToChat), cx);
                     })))
                     .into_any_element(),
             ));

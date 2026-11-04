@@ -14,7 +14,7 @@ use crate::checks::chat::check::*;
 use gpui_kit::*;
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::chat::markdown::{ActionKind, MessageDoc};
+use crate::message_markdown::{ActionKind, MessageDoc};
 use std::cell::RefCell;
 use std::rc::Rc;
 

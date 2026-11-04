@@ -591,7 +591,7 @@ pub(super) async fn chat_placement_steps(r: &mut Run, cx: &mut AsyncApp) {
         r.d.frames(300, cx).await;
         let hidden = r.d.read(cx, |ws, _| ws.active_pane()) != Some(chat.clone());
         let groups_before = r.d.read(cx, |ws, _| ws.visible_group_count());
-        r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::AddToChat), cx));
+        r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::host::AddToChat), cx));
         r.d.frames(400, cx).await;
         let groups_after = r.d.read(cx, |ws, _| ws.visible_group_count());
         let chats = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "chat")).count());
@@ -615,7 +615,7 @@ pub(super) async fn chat_placement_steps(r: &mut Run, cx: &mut AsyncApp) {
     let right = r.d.read(cx, |ws, _| note_group.as_deref().and_then(|g| pane_layout::geometry::neighbor_group(&ws.layout_for_test(), g, pane_layout::geometry::Edge::Right)));
     let groups_before = r.d.read(cx, |ws, _| ws.visible_group_count());
     let _ = editor;
-    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::AddToChat), cx));
+    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::host::AddToChat), cx));
     r.d.frames(400, cx).await;
     let chat = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.pane(id).is_some_and(|p| p.kind == "chat")));
     let chat_group = chat.as_deref().and_then(|id| r.d.read(cx, |ws, _| ws.layout_for_test().group_of(id).map(|g| g.id.clone())));

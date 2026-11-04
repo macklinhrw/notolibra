@@ -20,7 +20,7 @@ const READ_LIMIT: usize = 40_000;
 
 /// The open notes' unsaved texts, by path.
 fn drafts(cx: &App) -> HashMap<String, String> {
-    crate::organize::notes::drafts(cx, "").into_iter().collect()
+    crate::task_notes::drafts(cx, "").into_iter().collect()
 }
 
 /// `[[Note|alias]]`, `[[Note#Heading]]`, a path or a title, as a link target.
@@ -373,8 +373,8 @@ fn apply_edit(call: &Call, path: &str, cx: &mut App) -> Result<String, String> {
     let find = call.args.get("find").and_then(|v| v.as_str()).unwrap_or("").to_owned();
     let replace = call.args.get("replace").and_then(|v| v.as_str()).map(str::to_owned);
     let append = call.args.get("append").and_then(|v| v.as_str()).map(str::to_owned);
-    let open = drafts(cx).contains_key(path) || crate::organize::notes::is_open(cx, path);
-    let mut notes = crate::organize::notes::AppNotes::new(cx, &call.vault);
+    let open = drafts(cx).contains_key(path) || crate::task_notes::is_open(cx, path);
+    let mut notes = crate::task_notes::AppNotes::new(cx, &call.vault);
     let text = notes.read(path)?.ok_or_else(|| format!("{path} doesn't exist; create it with create_note."))?;
     let (next, said) = match (find.is_empty(), replace, append) {
         (false, Some(replace), None) => {

@@ -28,9 +28,9 @@ pub mod stage;
 
 
 use crate::icons;
-use crate::tools::index::IndexService;
-use crate::tools::search::Drafts;
-use crate::tools::{ ToolEvent, count, patch, ring};
+use crate::index::IndexService;
+use crate::tool_panes::Drafts;
+use crate::tool_panes::{ToolEvent, count, patch, ring};
 use crate::host::LinkOptions;
 use futures::StreamExt as _;
 use gpui_kit::component::input::{IndentInline, OutdentInline};

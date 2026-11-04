@@ -280,7 +280,7 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     let drawn = r.ribbon(cx, |r, cx| super::shown_ids(&r.displayed(cx)));
     let moving = r.ribbon(cx, |r, _| r.animating());
     r.d.ok("dragging shows the action ahead of New note before it is dropped", preview.as_ref().is_some_and(|(_, before, valid)| before.as_deref() == Some("new-note") && *valid) && drawn.first().map(String::as_str) == Some("activity"), format!("{preview:?} {drawn:?}"));
-    r.d.ok("the neighbours glide aside (springs, not a jump)", moving || crate::workspace::motion::reduce_motion(), moving);
+    r.d.ok("the neighbours glide aside (springs, not a jump)", moving || crate::motion::reduce_motion(), moving);
     r.shot("drag", Some(Bounds::new(point(px(0.), px(30.)), size(px(120.), px(260.)))), cx).await;
     // A still pointer in the slot keeps the arrangement.
     let slot = r.button("activity", cx).unwrap();
@@ -662,13 +662,13 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     for widget in [false, true] {
         let _ = measure(widget, cx);
         r.d.frames(300, cx).await;
-        crate::workspace::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-        crate::workspace::perf::RENDERS.lock().unwrap().clear();
+        crate::host::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::host::perf::RENDERS.lock().unwrap().clear();
         let (badge0, ribbon0) = draws(cx);
         r.d.frames(3000, cx).await;
         let (badge1, ribbon1) = draws(cx);
-        let workspace_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
-        crate::workspace::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+        let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
+        crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
         log::info!("ribbon: 3 s of a running session, floating timer {}: badge {} draws, ribbon {}, workspace {}", if widget { "on" } else { "off" }, badge1 - badge0, ribbon1 - ribbon0, workspace_renders);
         counts.push((badge1 - badge0, ribbon1 - ribbon0, workspace_renders));
     }
@@ -691,14 +691,14 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     let badge = cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().clone());
     cx.update(|cx| badge.update(cx, |_, cx| cx.notify()));
     r.d.frames(100, cx).await;
-    crate::workspace::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::host::perf::RENDERS.lock().unwrap().clear();
     let (badge0, _) = draws(cx);
     let ticked = r.d.until(3000, cx, |cx| cx.update(|cx| badge.read(cx).minutes_for_test()) == Some(23)).await;
     r.d.frames(200, cx).await;
     let (badge1, _) = draws(cx);
-    let workspace_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
-    crate::workspace::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+    let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
+    crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
     r.d.ok("at the minute the badge redraws by itself, once, and the panes don't", ticked.is_some_and(|t| t.as_millis() >= 900) && badge1 - badge0 <= 2 && workspace_renders <= 1, format!("{ticked:?} badge {} workspace {workspace_renders}", badge1 - badge0));
     let hint = cx.update(|cx| super::badges::pomodoro_hint(cx));
     r.d.ok("its tooltip says the phase and the minutes", hint == "Focus · 23 min left", &hint);

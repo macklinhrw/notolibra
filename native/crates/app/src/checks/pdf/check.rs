@@ -909,7 +909,7 @@ async fn add_to_chat(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let marked = run.until(800, cx, |pdf| pdf.marked_area().is_some()).await;
     run.on_pdf(cx, |pdf, window, cx| {
         pdf.focus(window, cx);
-        window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
+        window.dispatch_action(Box::new(crate::host::AddToChat), cx);
     });
     run.until(1500, cx, |_| false).await;
     let (records, images) = run

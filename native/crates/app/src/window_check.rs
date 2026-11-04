@@ -486,10 +486,10 @@ async fn zoom(window: AnyWindowHandle, check: &mut Check, cx: &mut AsyncApp) {
         (Some((x, y)), action) if action != Some("Minimize") => {
             // The first press would start a window-server move; the pane
             // check's counter takes it instead (`workspace::perf::DRIVEN`).
-            crate::workspace::perf::DRIVEN.store(true, std::sync::atomic::Ordering::Relaxed);
+            crate::host::perf::DRIVEN.store(true, std::sync::atomic::Ordering::Relaxed);
             mac::send_mouse_clicks(ns, mac::MouseKind::Down, x as f64, y as f64, 0, 1);
             mac::send_mouse_clicks(ns, mac::MouseKind::Up, x as f64, y as f64, 0, 1);
-            crate::workspace::perf::DRIVEN.store(false, std::sync::atomic::Ordering::Relaxed);
+            crate::host::perf::DRIVEN.store(false, std::sync::atomic::Ordering::Relaxed);
             mac::send_mouse_clicks(ns, mac::MouseKind::Down, x as f64, y as f64, 0, 2);
             mac::send_mouse_clicks(ns, mac::MouseKind::Up, x as f64, y as f64, 0, 2);
             cx.background_executor().timer(Duration::from_millis(800)).await;

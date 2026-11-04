@@ -182,7 +182,7 @@ impl ArtboardView {
         cx.defer(move |cx| {
             let opened = window
                 .update(cx, |_, window, cx| {
-                    let action = crate::tools::palette::OpenBoardCommands;
+                    let action = crate::board_commands::OpenBoardCommands;
                     let available = window.is_action_available(&action, cx);
                     if available {
                         window.dispatch_action(Box::new(action), cx);
@@ -510,8 +510,8 @@ impl Render for ArtboardView {
             .overflow_hidden()
             .on_action(cx.listener(|this, _: &chrome::PasteImages, _, cx| this.paste(cx)))
             // A row of the app palette's Artboard scope.
-            .on_action(cx.listener(|this, _: &crate::tools::commands::RunBoardCommand, _, cx| {
-                if let Some(id) = crate::tools::commands::take_board_command() {
+            .on_action(cx.listener(|this, _: &crate::board_commands::RunBoardCommand, _, cx| {
+                if let Some(id) = crate::board_commands::take_board_command() {
                     this.board.update(cx, |board, cx| {
                         board.editor.run_by_id(id);
                         board.changed(cx);

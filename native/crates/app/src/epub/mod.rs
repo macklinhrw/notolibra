@@ -340,7 +340,7 @@ impl EpubPane {
     /// puts the selection in the current chat).
     pub fn add_selection_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
+        window.dispatch_action(Box::new(crate::host::AddToChat), cx);
     }
 
     /// The tab title: the book's, else its filename.
@@ -776,7 +776,7 @@ impl EpubPane {
             self.chrome_shown = visible;
             self.chrome_since = Instant::now();
         }
-        let reduce = crate::workspace::motion::reduce_motion();
+        let reduce = crate::motion::reduce_motion();
         let t = if reduce { 1. } else { (self.chrome_since.elapsed().as_secs_f32() / 0.24).min(1.) };
         // `cubic-bezier(.25, 1, .5, 1)`, close enough: an ease-out.
         let eased = 1. - (1. - t).powi(3);

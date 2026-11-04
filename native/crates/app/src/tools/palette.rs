@@ -28,7 +28,8 @@ pub use super::open_tabs::{OpenTab, OpenTabsView, Scope, TabList, TabSource, Wor
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::*;
 
-actions!(tools, [SearchNotes, SearchTabs, OpenCommands, RecentlyClosed, OpenBoardCommands, QuickOpen, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
+pub use crate::board_commands::OpenBoardCommands;
+actions!(tools, [SearchNotes, SearchTabs, OpenCommands, RecentlyClosed, QuickOpen, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -191,7 +192,7 @@ impl Render for SearchPalette {
         let width = px((chrome::PANEL_WIDTH + refine).min(f32::from(viewport.width) - 48.));
         let height = px(chrome::PANEL_HEIGHT).min(viewport.height - px(48.));
         // The settle: 0 → 1 over 180 ms.
-        let t = if crate::workspace::motion::reduce_motion() { 1. } else { self.opened.seconds() / chrome::SETTLE.as_secs_f32() };
+        let t = if crate::motion::reduce_motion() { 1. } else { self.opened.seconds() / chrome::SETTLE.as_secs_f32() };
         let settle = chrome::ease_out(t);
         if t < 1. {
             window.request_animation_frame();

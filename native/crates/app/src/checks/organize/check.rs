@@ -593,8 +593,8 @@ async fn widget_drag(d: &mut Driver, cx: &mut AsyncApp) {
     d.ok("a click without movement restores it, without moving it or starting a drag", !after.minimized && !pressed && (after.right - place.right).abs() < 0.5 && (after.bottom - place.bottom).abs() < 0.5 && !crate::organize::widget::saved_place().minimized, format!("{after:?} pressed {pressed}"));
 
     // For comparison: the pointer moving over the note without a press.
-    crate::workspace::perf::ENABLED.store(true, Ordering::Relaxed);
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::ENABLED.store(true, Ordering::Relaxed);
+    crate::host::perf::RENDERS.lock().unwrap().clear();
     let mut plain = Vec::new();
     for step in 1..=30 {
         let started = std::time::Instant::now();
@@ -602,11 +602,11 @@ async fn widget_drag(d: &mut Driver, cx: &mut AsyncApp) {
         d.draw();
         plain.push(started.elapsed().as_secs_f64() * 1000.);
     }
-    let plain_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
+    let plain_renders = crate::host::perf::RENDERS.lock().unwrap().len();
     log::info!("organize: plain pointer moves over the workspace: move + frame {}; workspace renders {plain_renders}", stats(&plain));
 
     // For comparison: another root layer (the palette's) asking to be drawn again.
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::RENDERS.lock().unwrap().clear();
     for _ in 0..10 {
         d.with_window(cx, |window, cx| {
             if let Some(layer) = crate::tools::palette::layer(window, cx) {
@@ -615,23 +615,23 @@ async fn widget_drag(d: &mut Driver, cx: &mut AsyncApp) {
         });
         d.draw();
     }
-    let layer_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
+    let layer_renders = crate::host::perf::RENDERS.lock().unwrap().len();
+    crate::host::perf::RENDERS.lock().unwrap().clear();
     for _ in 0..10 {
         cx.update(|cx| widget.update(cx, |_, cx| cx.notify()));
         d.draw();
     }
-    let widget_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
+    let widget_renders = crate::host::perf::RENDERS.lock().unwrap().len();
     log::info!("organize: workspace renders for 10 redraws of the palette layer {layer_renders}, of the floating timer {widget_renders}");
 
     // A drag: 60 moves, the pill's corner kept at the grab offset.
     let from = center(restored);
     let grab = from - restored.origin;
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
-    crate::workspace::perf::ENABLED.store(true, Ordering::Relaxed);
+    crate::host::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::ENABLED.store(true, Ordering::Relaxed);
     press(d, cx, from);
     d.draw();
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::RENDERS.lock().unwrap().clear();
     let (mut costs, mut errors) = (Vec::new(), Vec::new());
     for step in 1..=60 {
         let at = point(from.x - px(step as f32 * 8.), from.y - px(step as f32 * 5.));
@@ -643,8 +643,8 @@ async fn widget_drag(d: &mut Driver, cx: &mut AsyncApp) {
         let want = at - grab;
         errors.push(f32::from(b.origin.x - want.x).abs().max(f32::from(b.origin.y - want.y).abs()) as f64);
     }
-    crate::workspace::perf::ENABLED.store(false, Ordering::Relaxed);
-    let workspace_renders = crate::workspace::perf::RENDERS.lock().unwrap().len();
+    crate::host::perf::ENABLED.store(false, Ordering::Relaxed);
+    let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
     let worst = errors.iter().cloned().fold(0., f64::max);
     log::info!("organize: widget drag: move + frame {}; offset error max {worst:.2} px; workspace renders {workspace_renders}", stats(&costs));
     d.ok("dragging follows the pointer at the grab offset", worst <= 1.0, format!("max error {worst:.2} px"));

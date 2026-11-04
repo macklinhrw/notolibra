@@ -215,13 +215,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     send(&[0x90, 65, 90]);
     d.frames(150, cx).await;
     send(&[0x80, 65, 0]);
-    crate::workspace::perf::RENDERS.lock().unwrap().clear();
-    crate::workspace::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::host::perf::RENDERS.lock().unwrap().clear();
+    crate::host::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
     let before = look(&view, cx, |p, _| p.renders);
     d.frames(1000, cx).await;
-    crate::workspace::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+    crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
     let pane_renders = look(&view, cx, |p, _| p.renders) - before;
-    let workspace: Vec<f64> = crate::workspace::perf::RENDERS.lock().unwrap().iter().map(|(_, d)| d.as_secs_f64() * 1000.).collect();
+    let workspace: Vec<f64> = crate::host::perf::RENDERS.lock().unwrap().iter().map(|(_, d)| d.as_secs_f64() * 1000.).collect();
     log::info!("piano: while the trail rises, a second: {pane_renders} pane renders; the workspace's (gpui redraws a view's ancestors) {}", stats(&workspace));
     let worst = workspace.iter().cloned().fold(0., f64::max);
     d.ok("the rising trail animates every frame, cheaply", pane_renders > 10 && worst < 2., format!("{pane_renders} pane renders, workspace {}", stats(&workspace)));

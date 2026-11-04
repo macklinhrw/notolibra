@@ -5,7 +5,7 @@
 //! clicks on the effort menu's choices and on the reset.
 
 use super::{Category, SettingsDialog, TextPart};
-use crate::chat::model_picker::TextFeature;
+use crate::text_models::TextFeature;
 use crate::checks::code::check::Driver;
 use gpui_kit::*;
 

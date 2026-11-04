@@ -77,7 +77,7 @@ impl Tween {
         self.from = self.value();
         self.to = target;
         self.duration = duration;
-        self.started = (!crate::workspace::motion::reduce_motion()).then(ui::motion::Clock::start);
+        self.started = (!crate::motion::reduce_motion()).then(ui::motion::Clock::start);
     }
 
     pub fn jump(&mut self, value: f32) {

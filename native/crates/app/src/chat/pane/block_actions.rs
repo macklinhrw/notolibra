@@ -13,7 +13,7 @@
 //! and target-terminal design.
 
 use super::*;
-use crate::chat::markdown::{ActionBlock, ActionKind, BlockActions, ToolbarState};
+use crate::message_markdown::{ActionBlock, ActionKind, BlockActions, ToolbarState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use std::rc::Weak;
 

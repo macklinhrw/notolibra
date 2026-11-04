@@ -318,7 +318,7 @@ impl LibraryViewer {
         let (w, h) = self.shown_size();
         let (sw, sh) = self.stage_size();
         self.target = session().lock().unwrap().go(&self.preferences, &item.id, next, w, h, sw, sh);
-        if instant || crate::workspace::motion::reduce_motion() {
+        if instant || crate::motion::reduce_motion() {
             self.current = self.target;
         }
         cx.notify();

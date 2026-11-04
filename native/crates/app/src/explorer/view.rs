@@ -696,10 +696,10 @@ impl MenuState {
             }));
         }
         // Bookmarks are shared with the Electron app (`crate::tools::prefs`).
-        let bookmarked = crate::tools::prefs::is_bookmarked(&root, &path, cx);
+        let bookmarked = crate::shared_prefs::is_bookmarked(&root, &path, cx);
         menu = menu.item(item(if bookmarked { "Remove bookmark" } else { "Bookmark" }.into(), Some("bookmark"), true, {
             let (root, path) = (root.clone(), path.clone());
-            Rc::new(move |_, _, cx| crate::tools::prefs::toggle_bookmark(&root, &path, cx))
+            Rc::new(move |_, _, cx| crate::shared_prefs::toggle_bookmark(&root, &path, cx))
         }));
         let (relative, absolute) = (entity.clone(), entity.clone());
         let (relative_path, absolute_path) = (path.clone(), path.clone());

@@ -24,7 +24,7 @@
 //! (`code-recent.json`, fifty at most).
 
 use super::CodePaneEvent;
-use crate::epub::books::shelf::{Shelf, natural};
+use crate::shelf::{Shelf, natural};
 use ::ui::prelude::*;
 use ::ui::{InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
@@ -47,7 +47,7 @@ const BUILD_FOLDERS: &[&str] = &["node_modules", "target", "build", "_build", "d
 pub enum View {
     Home,
     Recent,
-    /// A folder, by its path ([`crate::epub::books::shelf::Folder::path`]).
+    /// A folder, by its path ([`crate::shelf::Folder::path`]).
     Folder(String),
 }
 

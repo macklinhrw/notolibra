@@ -926,8 +926,8 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let files_group = run.read(cx, |ws, _| ws.first_of_kind("files").and_then(|id| ws.group_tabs(&id)));
     check.ok("Bookmarks joins the Files group", group.as_ref().map(|g| &g.0) == files_group.as_ref().map(|g| &g.0), format!("{group:?} {files_group:?}"));
     cx.update(|cx| {
-        crate::tools::prefs::toggle_bookmark(&vault, "Course", cx);
-        crate::tools::prefs::toggle_bookmark(&vault, "Welcome.md", cx);
+        crate::shared_prefs::toggle_bookmark(&vault, "Course", cx);
+        crate::shared_prefs::toggle_bookmark(&vault, "Welcome.md", cx);
     });
     run.frames(400, cx).await;
     check.ok("bookmarking adds rows in order", rows(cx) == ["Topic.md", "Course", "Welcome.md"], format!("{:?}", rows(cx)));
@@ -941,10 +941,10 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .any(|text| text.contains("Welcome.md") && text.contains("\"bookmark\""));
-    check.ok("by default the Electron storage is only read", value["bookmarks"] == serde_json::json!(["Topic.md"]) && !cx.update(|_| crate::tools::prefs::write_back_enabled()), stored.clone());
+    check.ok("by default the Electron storage is only read", value["bookmarks"] == serde_json::json!(["Topic.md"]) && !cx.update(|_| crate::shared_prefs::write_back_enabled()), stored.clone());
     check.ok("this app's changes are kept in its own file", mirror, "no operations in explorer-prefs");
     run.shot_pane("bookmarks", Some("bookmarks"), cx);
-    cx.update(|cx| crate::tools::prefs::toggle_bookmark(&vault, "Topic.md", cx));
+    cx.update(|cx| crate::shared_prefs::toggle_bookmark(&vault, "Topic.md", cx));
     run.frames(200, cx).await;
     check.ok("removing a bookmark drops its row", rows(cx) == ["Course", "Welcome.md"], format!("{:?}", rows(cx)));
     // A change in the Electron app (its scratch storage written, as it
@@ -956,13 +956,13 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("a bookmark added in the Electron app appears over this app's", followed.is_some() && rows(cx) == ["Japanese history.md", "Course", "Welcome.md"], format!("{:?}", rows(cx)));
     // Opt in: the merged lists are written to the (scratch) Electron storage,
     // its other keys kept, after a backup.
-    cx.update(|cx| crate::tools::prefs::set_write_back(true, cx));
+    cx.update(|cx| crate::shared_prefs::set_write_back(true, cx));
     run.frames(1000, cx).await;
     let stored = crate::tools::leveldb::read(&electron, &key).and_then(|(_, v)| v).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&stored).unwrap_or_default();
     let backup = crate::vaults::support_dir().is_some_and(|d| d.join("electron-local-storage-backup/CURRENT").is_file());
     check.ok("with sharing on, changes reach the Electron storage", value["bookmarks"] == serde_json::json!(["Japanese history.md", "Course", "Welcome.md"]) && value["sort"] == "modified-desc" && value["expanded"] == serde_json::json!(["Course"]) && backup, format!("{stored} backup {backup}"));
-    cx.update(|cx| crate::tools::prefs::set_write_back(false, cx));
+    cx.update(|cx| crate::shared_prefs::set_write_back(false, cx));
     // A click opens the note.
     cx.update(|cx| bookmarks.update(cx, |b, cx| b.open_for_test("Japanese history.md", cx)));
     run.frames(200, cx).await;
@@ -1279,14 +1279,14 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 /// reads the bookmarks its explorer menu made, then adds one.
 async fn interop(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let vault = run.vault.clone();
-    cx.update(|cx| crate::tools::prefs::sync(&vault, cx));
+    cx.update(|cx| crate::shared_prefs::sync(&vault, cx));
     run.frames(1500, cx).await;
-    let saved = cx.update(|cx| crate::tools::prefs::saved(&vault, cx));
+    let saved = cx.update(|cx| crate::shared_prefs::saved(&vault, cx));
     log::info!("tools: interop read bookmarks {:?}, recent {:?}", saved.bookmarks, saved.recent);
     check.ok("the Electron app's bookmarks are read", saved.bookmarks.iter().any(|b| b == "Course") && saved.bookmarks.iter().any(|b| b == "Welcome.md"), format!("{:?}", saved.bookmarks));
     // Writing back is opt-in; the script's profile is a scratch copy under /tmp.
-    cx.update(|cx| crate::tools::prefs::set_write_back(true, cx));
-    cx.update(|cx| crate::tools::prefs::toggle_bookmark(&vault, "Japanese history.md", cx));
+    cx.update(|cx| crate::shared_prefs::set_write_back(true, cx));
+    cx.update(|cx| crate::shared_prefs::toggle_bookmark(&vault, "Japanese history.md", cx));
     run.frames(1500, cx).await;
     let electron = PathBuf::from(std::env::var_os("NOTOLIBRA_ELECTRON_STORAGE").unwrap_or_default());
     let key = format!("explorer:{}", vault.canonicalize().unwrap_or_else(|_| vault.clone()).to_string_lossy());

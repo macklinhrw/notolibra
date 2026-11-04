@@ -61,7 +61,7 @@ struct Response {
 }
 
 /// Unsaved drafts to search instead of their files: (path, text).
-pub type Drafts = Rc<dyn Fn(&App) -> Vec<(String, String)>>;
+pub use crate::tool_panes::Drafts;
 
 pub struct SearchView {
     root: PathBuf,

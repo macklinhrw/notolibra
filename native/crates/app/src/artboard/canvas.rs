@@ -75,7 +75,7 @@ pub struct BoardCanvas {
 impl BoardCanvas {
     pub fn new(location: NoteLocation, cx: &mut Context<Self>) -> Self {
         let mut editor = ArtboardEditor::new(Box::new(super::DrawingMeasure));
-        editor.reduce_motion = crate::workspace::motion::reduce_motion();
+        editor.reduce_motion = crate::motion::reduce_motion();
         editor.set_preferences(super::load_preferences());
         let vault = location.vault.clone();
         editor.set_sampler(Box::new(move |path, x, y| mips().sample(&vault.join(path), x, y)));

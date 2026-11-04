@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::capture::mac;
-use crate::chat::model_picker::TextFeature;
+use crate::text_models::TextFeature;
 use crate::settings_dialog::{self, Category, TextPart};
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
