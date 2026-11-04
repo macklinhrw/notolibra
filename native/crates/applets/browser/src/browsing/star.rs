@@ -247,7 +247,7 @@ impl Render for BookmarkEditor {
 impl BrowserPane {
     /// The star, or ⌘D: makes the page's note if it has none, then opens
     /// the editor.
-    pub(crate) fn star(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn star(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (url, title) = {
             let state = self.page.lock().unwrap();
             (state.url.clone(), state.title.clone())
@@ -288,7 +288,7 @@ impl BrowserPane {
     }
 
     /// The star's popover opened or closed; closing saves the editor.
-    pub(crate) fn star_open_changed(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn star_open_changed(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if open {
             self.star(window, cx);
             return;
@@ -302,7 +302,7 @@ impl BrowserPane {
 
     /// Re-reads whether the page is bookmarked when its address or the
     /// vault's bookmarks changed (an in-memory lookup).
-    pub(crate) fn refresh_bookmarked(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh_bookmarked(&mut self, cx: &mut Context<Self>) {
         let Some(index) = notes::index() else { return };
         let url = self.page.lock().unwrap().url.clone();
         let revision = index.revision();

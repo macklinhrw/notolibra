@@ -73,8 +73,8 @@ impl EventEmitter<BrowserPaneEvent> for BrowserPane {}
 
 pub struct BrowserPane {
     focus_handle: FocusHandle,
-    pub(crate) address: Entity<InputState>,
-    pub(crate) page: SharedPage,
+    pub address: Entity<InputState>,
+    pub page: SharedPage,
     initial_url: String,
     surface: Option<NativePage>,
     /// The entity naming the page's surface in the floating panes' stack,
@@ -83,7 +83,7 @@ pub struct BrowserPane {
     /// Where Chromium's frames are shown, and the page geometry the engine asks for.
     sink: SharedSink,
     /// GPUI focus for the page itself: keyboard input goes to Chromium while focused.
-    pub(crate) page_focus: FocusHandle,
+    pub page_focus: FocusHandle,
     /// Keys whose press went to the page, so their release goes too (and
     /// only theirs).
     pressed_keys: std::rc::Rc<std::cell::RefCell<std::collections::HashSet<String>>>,
@@ -137,16 +137,16 @@ pub struct BrowserPane {
     /// The input method's marked text in the page (UTF-16 range), while composing.
     ime_marked: Option<std::ops::Range<usize>>,
     /// History: the page's visits (`browsing::recorder`).
-    pub(crate) recorder: crate::browsing::recorder::PageRecorder,
+    pub recorder: crate::browsing::recorder::PageRecorder,
     /// The address bar's suggestions (`browsing::address`).
-    pub(crate) suggestions: crate::browsing::address::AddressSuggestions,
+    pub suggestions: crate::browsing::address::AddressSuggestions,
     /// The star's editor and whether its popover is open, and whether the
     /// page (by address) is bookmarked as of the store's revision
     /// (`browsing::star`).
-    pub(crate) star_editor: Entity<crate::browsing::star::BookmarkEditor>,
-    pub(crate) star_open: bool,
-    pub(crate) bookmarked: Option<(String, bool)>,
-    pub(crate) bookmark_revision: u64,
+    pub star_editor: Entity<crate::browsing::star::BookmarkEditor>,
+    pub star_open: bool,
+    pub bookmarked: Option<(String, bool)>,
+    pub bookmark_revision: u64,
     /// Zen mode (`workspace::zen`): the page fills the window, with no
     /// toolbar or scrollbar column. `chrome` is how much of the toolbar
     /// shows (1 all, 0 none) while the workspace moves into or out of it,
@@ -175,7 +175,7 @@ pub struct BrowserPane {
     downloads_open: bool,
     downloads_revision: u64,
     /// Save page (`save_page`): saving, or the note the address became.
-    pub(crate) save_state: crate::save_page::SaveState,
+    pub save_state: crate::save_page::SaveState,
     /// Vim mode in the page (`vim`): passthrough, hints, a field Esc left.
     vim: vim::VimPage,
 }
@@ -782,7 +782,8 @@ pub struct DialogInfo {
 }
 
 impl DialogInfo {
-    #[cfg(test)]
+    /// For the app crate's tests (`app_tools::browser::dialogs`).
+    #[doc(hidden)]
     pub fn for_test(kind: DialogKind, message: &str, default_text: &str, origin: &str) -> DialogInfo {
         DialogInfo { kind, message: message.into(), default_text: default_text.into(), origin: origin.into(), request: None }
     }
@@ -1015,9 +1016,9 @@ const SCROLLBAR_HIDE_AFTER: std::time::Duration = std::time::Duration::from_mill
 
 /// Half the pane divider's grab area (the workspace's 4 pt sash, centred on
 /// the pane's edge): the page's input inset at its left edge.
-pub(crate) const DIVIDER_CLEARANCE: Pixels = px(2.);
+pub const DIVIDER_CLEARANCE: Pixels = px(2.);
 
-pub(crate) fn normalize_url(text: &str) -> String {
+pub fn normalize_url(text: &str) -> String {
     let text = text.trim();
     if text.contains("://") || text.starts_with("about:") || text.starts_with("data:") {
         text.to_string()
@@ -2186,7 +2187,7 @@ mod platform {
 
     /// The same, built from GPUI's keystroke when AppKit's current event isn't
     /// the key (events sent straight to the window, as background tests do).
-    pub(super) fn keystroke_input(
+    pub fn keystroke_input(
         phase: super::KeyPhase,
         keystroke: &gpui_kit::Keystroke,
     ) -> Option<KeyInput> {

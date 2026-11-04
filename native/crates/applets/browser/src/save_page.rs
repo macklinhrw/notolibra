@@ -196,7 +196,7 @@ impl BrowserPane {
     }
 
     /// The toolbar button's look for the address shown.
-    pub(crate) fn save_button_state(&self, url: &str) -> (&'static str, &'static str) {
+    pub fn save_button_state(&self, url: &str) -> (&'static str, &'static str) {
         match &self.save_state {
             SaveState::Saving => ("loader", "Saving this page as a note…"),
             SaveState::Saved { url: saved, .. } if saved == url => ("file-check", "Saved as a note. Click to open it"),

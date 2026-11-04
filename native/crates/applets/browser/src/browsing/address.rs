@@ -133,7 +133,7 @@ pub fn find(query: Query, limit: usize, cx: &App) -> Task<Found> {
 impl BrowserPane {
     /// The address field's text changed: ask for suggestions, unless the
     /// arrows put it there.
-    pub(crate) fn address_changed(&mut self, text: String, focused: bool, cx: &mut Context<Self>) {
+    pub fn address_changed(&mut self, text: String, focused: bool, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.suggestions.setting) {
             return;
         }
@@ -171,7 +171,7 @@ impl BrowserPane {
 
     /// ↓ (1) and ↑ (-1): moves the chosen row, showing its address in the
     /// field. Returns whether the list took the key.
-    pub(crate) fn move_suggestion(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn move_suggestion(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.suggestions.open || self.suggestions.items.is_empty() {
             return false;
         }
@@ -199,7 +199,7 @@ impl BrowserPane {
     /// address back if it was edited (as Chrome does), else returns to the
     /// page, so Escape always gets out of the field (Macklin, November 3,
     /// 2026: stuck in it, in passthrough).
-    pub(crate) fn leave_address_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn leave_address_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let url = self.page.lock().unwrap().url.clone();
         if self.address.read(cx).value().as_ref() != url {
             self.suggestions.setting = true;
@@ -213,7 +213,7 @@ impl BrowserPane {
 
     /// Escape: closes the list and puts back what was typed. Returns
     /// whether the list took the key.
-    pub(crate) fn dismiss_suggestions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn dismiss_suggestions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.suggestions.open {
             return false;
         }
@@ -228,7 +228,7 @@ impl BrowserPane {
     }
 
     /// Opens a suggestion (typed, as Firefox counts address-bar choices).
-    pub(crate) fn open_suggestion(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_suggestion(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         self.suggestions.close();
         self.suggestions.setting = true;
         self.address.update(cx, |input, cx| input.set_value(url.clone(), window, cx));
@@ -238,7 +238,7 @@ impl BrowserPane {
     }
 
     /// The list under the address field, over the page, while open.
-    pub(crate) fn render_suggestions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn render_suggestions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bounds = self.suggestions.field_bounds.get()?;
         if !self.suggestions.open || self.suggestions.items.is_empty() {
             return None;
