@@ -1,7 +1,8 @@
 //! The Vim layer's state and what it draws over the window: which-key,
-//! resize mode's hint, the `:` prompt and short messages. All on the
-//! floating material (`ui::Panel`), with no glow; which-key and resize mode
-//! are modal (a press outside cancels them, and every key is theirs).
+//! the sticky modes' hints (resize, media), the `:` prompt and short
+//! messages. All on the floating material (`ui::Panel`), with no glow;
+//! which-key and the sticky modes are modal (a press outside cancels them,
+//! and every key is theirs).
 
 use super::table::{self, Entry, Focus, LEADER, LOCAL_LEADER, Lookup, Table, Token};
 use crate::vim_mode::{Answer, PromptKind, VimUi};
@@ -18,6 +19,32 @@ const SHOW_AFTER: Duration = Duration::from_millis(200);
 /// Keys that are a command and also begin a longer one run the command
 /// after this long (Vim's `timeoutlen`, gpui's pending timeout).
 const AMBIGUOUS_AFTER: Duration = Duration::from_millis(1000);
+/// What a key does in media mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MediaKey {
+    /// Run the registry action; `true` leaves the mode first (mute).
+    Run(&'static str, bool),
+    Leave,
+}
+
+/// Media mode's keys (`Space v`): j k (↓ ↑) the pane's volume, h l (← →,
+/// `<` `>`) its playback speed, `=` or `0` normal speed, `m` mute and
+/// leave, Escape ↵ `q` leave. Anything else: `None`.
+pub(super) fn media_key_action(token: &str) -> Option<MediaKey> {
+    Some(match token {
+        "k" | "up" => MediaKey::Run("audio::PaneVolumeUp", false),
+        "j" | "down" => MediaKey::Run("audio::PaneVolumeDown", false),
+        "l" | "right" | ">" => MediaKey::Run("audio::FasterPlayback", false),
+        "h" | "left" | "<" => MediaKey::Run("audio::SlowerPlayback", false),
+        "=" | "0" => MediaKey::Run("audio::NormalPlayback", false),
+        "m" => MediaKey::Run("audio::TogglePaneMute", true),
+        "escape" | "enter" | "q" => MediaKey::Leave,
+        _ => return None,
+    })
+}
+
+/// What an unbound key in media mode says.
+const MEDIA_HELP: &str = "Media mode: j k volume, h l speed, = normal speed, m mute; Esc or ↵ leaves";
 /// How long a message stays.
 const MESSAGE_FOR: Duration = Duration::from_millis(2500);
 
@@ -37,8 +64,8 @@ pub struct VimLayer {
     shown: bool,
     show_task: Option<Task<()>>,
     exact_task: Option<Task<()>>,
-    /// Resize mode (`Space w r`).
-    resize: bool,
+    /// A sticky mode: its keys repeat until Escape (`Space w r`, `Space v`).
+    sticky: Option<Sticky>,
     /// The `:` prompt (stage 2's, `vim_mode::VimUi`) and where focus was.
     ui: VimUi,
     origin: Option<FocusHandle>,
@@ -50,6 +77,16 @@ pub struct VimLayer {
     last_message: Option<String>,
     /// `q:`'s history window or a shell command's output (`vim_layer::open_list`).
     list: Option<List>,
+}
+
+/// A mode whose keys repeat until Escape, ↵ or `q`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sticky {
+    /// `Space w r`: h j k l resize the pane.
+    Resize,
+    /// `Space v`: j k the pane's volume, h l its playback speed; `m` mutes
+    /// and leaves.
+    Media,
 }
 
 /// A list over the window's foot: a picker (`q:`, `q/`: choosing a line
@@ -94,7 +131,7 @@ pub(super) fn register(cx: &mut App) {
         shown: false,
         show_task: None,
         exact_task: None,
-        resize: false,
+        sticky: None,
         ui: VimUi::default(),
         origin: None,
         asker: None,
@@ -111,7 +148,14 @@ pub(super) fn layer(window: &Window, cx: &App) -> Option<Entity<VimLayer>> {
 
 impl VimLayer {
     pub(super) fn holds_keys(&self) -> bool {
-        !self.pending.is_empty() || self.resize || self.list.is_some()
+        !self.pending.is_empty() || self.sticky.is_some() || self.list.is_some()
+    }
+
+    pub(super) fn sticky_for_test(&self) -> Option<&'static str> {
+        self.sticky.map(|mode| match mode {
+            Sticky::Resize => "resize",
+            Sticky::Media => "media",
+        })
     }
 
     pub(super) fn own_keys_for_test(&self, cx: &App) -> usize {
@@ -195,12 +239,12 @@ impl VimLayer {
 
     /// Drops the sequence and which-key.
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.pending.is_empty() && !self.shown && !self.resize {
+        if self.pending.is_empty() && !self.shown && self.sticky.is_none() {
             return;
         }
         self.pending.clear();
         self.shown = false;
-        self.resize = false;
+        self.sticky = None;
         self.show_task = None;
         self.exact_task = None;
         cx.notify();
@@ -293,8 +337,10 @@ impl VimLayer {
         if self.list.is_some() {
             return self.list_key(keystroke, window, cx);
         }
-        if self.resize {
-            return self.resize_key(keystroke, window, cx);
+        match self.sticky {
+            Some(Sticky::Resize) => return self.resize_key(keystroke, window, cx),
+            Some(Sticky::Media) => return self.media_key(keystroke, window, cx),
+            None => {}
         }
         if self.pending.is_empty() {
             return false;
@@ -392,12 +438,17 @@ impl VimLayer {
         cx.notify();
     }
 
-    // ---- resize mode ----
+    // ---- sticky modes ----
 
-    pub(super) fn start_resize(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_sticky(&mut self, mode: Sticky, cx: &mut Context<Self>) {
         self.pending.clear();
         self.shown = false;
-        self.resize = true;
+        self.sticky = Some(mode);
+        cx.notify();
+    }
+
+    fn leave_sticky(&mut self, cx: &mut Context<Self>) {
+        self.sticky = None;
         cx.notify();
     }
 
@@ -412,8 +463,7 @@ impl VimLayer {
             "j" | "down" | "+" => "pane::Taller",
             "k" | "up" | "-" => "pane::Shorter",
             "escape" | "enter" | "q" => {
-                self.resize = false;
-                cx.notify();
+                self.leave_sticky(cx);
                 return true;
             }
             _ => {
@@ -423,6 +473,34 @@ impl VimLayer {
         };
         if !super::run_first(&[id], window, cx) {
             self.say("This pane can’t be resized".into(), true, window, cx);
+        }
+        true
+    }
+
+    /// Media mode (`Space v`): the focused pane's volume and playback
+    /// speed, each key repeatable; `m` mutes and leaves.
+    fn media_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if keystroke.modifiers.platform {
+            return false;
+        }
+        let token = table::token_of_keystroke(keystroke).unwrap_or_default();
+        let (id, leaves) = match media_key_action(&token) {
+            Some(MediaKey::Run(id, leaves)) => (id, leaves),
+            Some(MediaKey::Leave) => {
+                self.leave_sticky(cx);
+                return true;
+            }
+            None => {
+                self.say(MEDIA_HELP.into(), false, window, cx);
+                return true;
+            }
+        };
+        if leaves {
+            self.leave_sticky(cx);
+        }
+        if !super::run_first(&[id], window, cx) {
+            let unsupported = if id.contains("Playback") { "Nothing here plays at another speed" } else { "This pane has no volume" };
+            self.say(unsupported.into(), true, window, cx);
         }
         true
     }
@@ -576,18 +654,23 @@ impl VimLayer {
             .collect()
     }
 
-    fn resize_hint(&self, viewport: Size<Pixels>, cx: &App) -> AnyElement {
+    fn sticky_hint(&self, mode: Sticky, viewport: Size<Pixels>, cx: &App) -> AnyElement {
         let c = ::ui::colors(cx);
+        let (badge, keys) = match mode {
+            Sticky::Resize => ("RESIZE", "h narrower · l wider · j taller · k shorter"),
+            Sticky::Media => ("MEDIA", "j k volume · h l speed · = normal speed · m mute"),
+        };
         let panel = ::ui::Panel::popover()
             .p(px(10.))
             .flex_row()
             .items_center()
             .gap(px(12.))
             .text_style(::ui::Type::Small)
-            .child(::ui::Badge::new("RESIZE").tone(::ui::Tone::Warning))
-            .child(div().text_color(c.foreground).child("h narrower · l wider · j taller · k shorter"))
+            .child(::ui::Badge::new(badge).tone(::ui::Tone::Warning))
+            .child(div().text_color(c.foreground).child(keys))
             .child(div().text_color(c.muted_foreground).child("Esc or ↵ leaves"));
-        self.bottom(panel.into_any_element(), viewport)
+        // Above the messages the keys say ("Volume 70%"), which sit 40 px up.
+        self.bottom_at(panel.into_any_element(), viewport, px(84.))
     }
 
     fn prompt(&self, viewport: Size<Pixels>, cx: &App) -> Option<AnyElement> {
@@ -656,7 +739,12 @@ impl VimLayer {
     /// `panel` at the window's foot, centred (the scrim under it takes
     /// presses elsewhere).
     fn bottom(&self, panel: AnyElement, viewport: Size<Pixels>) -> AnyElement {
-        let layer = div().w(viewport.width).h(viewport.height).flex().flex_col().justify_end().items_center().pb(px(40.)).child(div().id("vim-layer-panel").occlude().child(panel));
+        self.bottom_at(panel, viewport, px(40.))
+    }
+
+    /// `panel` centred `above` the window's foot.
+    fn bottom_at(&self, panel: AnyElement, viewport: Size<Pixels>, above: Pixels) -> AnyElement {
+        let layer = div().w(viewport.width).h(viewport.height).flex().flex_col().justify_end().items_center().pb(above).child(div().id("vim-layer-panel").occlude().child(panel));
         deferred(anchored().position(point(px(0.), px(0.))).child(layer)).with_priority(4).into_any_element()
     }
 }
@@ -665,11 +753,11 @@ impl Render for VimLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let which_key = (self.shown && !self.pending.is_empty()).then(|| self.which_key(viewport, cx));
-        let resize = self.resize.then(|| self.resize_hint(viewport, cx));
+        let sticky = self.sticky.map(|mode| self.sticky_hint(mode, viewport, cx));
         let prompt = self.prompt(viewport, cx);
         let message = self.message_panel(viewport, cx);
         let list = self.list_panel(viewport, cx);
-        let modal = which_key.is_some() || resize.is_some() || prompt.is_some() || list.is_some();
+        let modal = which_key.is_some() || sticky.is_some() || prompt.is_some() || list.is_some();
         div()
             .id("vim-layer")
             .when(modal, |d| {
@@ -697,7 +785,7 @@ impl Render for VimLayer {
                 )
             })
             .children(which_key)
-            .children(resize)
+            .children(sticky)
             .children(prompt)
             .children(list)
             .children(message)

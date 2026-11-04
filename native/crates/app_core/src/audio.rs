@@ -28,6 +28,19 @@
 //! the master volume ([`master_now`]).
 
 use gpui_kit::*;
+
+// Playback speed, for the panes whose players have one (a page's media, the
+// Library viewer). Each such pane handles these on its own root; ⌃. ⌃, and
+// media mode's h l (`Space v`) dispatch them to the focused pane.
+actions!(audio, [FasterPlayback, SlowerPlayback, NormalPlayback]);
+
+/// The speeds the speed keys step through (the Library viewer's, Eagle's).
+pub const SPEEDS: [f64; 11] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2., 3., 4., 8.];
+
+/// What a speed key says: "Speed 1.5×", "Normal speed".
+pub fn speed_said(rate: f64) -> String {
+    if (rate - 1.).abs() < 1e-9 { "Normal speed".to_owned() } else { format!("Speed {}×", (rate * 100.).round() / 100.) }
+}
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

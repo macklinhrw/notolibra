@@ -313,6 +313,10 @@ fn readers_lists_and_panes_have_their_keys() {
         (pdf, "g g", "pdf::Top"),
         (pdf, "/", "pdf::Find"),
         (pdf, "z i", "pdf::ZoomIn"),
+        (pdf, "+", "pdf::ZoomIn"),
+        (pdf, "-", "pdf::ZoomOut"),
+        (pdf, "=", "pdf::ActualSize"),
+        (pdf, "z 0", "pdf::ActualSize"),
         (pdf, "space e c", "pdf::ToggleDark"),
         (pdf, "space e h", "pdf::HighlightSelection"),
         (pdf, "shift-h", "pane::GoBack"),
@@ -321,6 +325,7 @@ fn readers_lists_and_panes_have_their_keys() {
         (epub, "] ]", "epub::NextChapter"),
         (epub, "shift-g", "epub::End"),
         (epub, "space e t", "epub::ShowContents"),
+        (&["Root", "PaneWorkspace"], "space g v", "workspace::OpenCode"),
         (FILES, "l", "files::OpenOrExpand"),
         (FILES, "/", "files::FocusFilter"),
         (FILES, "d", "files::NewFolder"),
@@ -328,6 +333,9 @@ fn readers_lists_and_panes_have_their_keys() {
         (FILES, "ctrl-w =", "pane::Equalize"),
         (FILES, "space w =", "pane::Equalize"),
         (&["Root", "PaneWorkspace", "GraphPane", "GraphStage"], "h", "graph::PanLeft"),
+        (&["Root", "PaneWorkspace", "GraphPane", "GraphStage"], "z i", "graph::ZoomIn"),
+        (&["Root", "PaneWorkspace", "GraphPane", "GraphStage"], "z o", "graph::ZoomOut"),
+        (&["Root", "PaneWorkspace", "GraphPane", "GraphStage"], "z 0", "graph::Fit"),
         (&["Root", "PaneWorkspace", "TasksPane"], "o", "tasks::NewTask"),
         (&["Root", "PaneWorkspace", "CalendarGrid"], "t", "calendar::Today"),
         (&["Root", "PaneWorkspace", "Launcher"], "/", "launcher::FocusSearch"),
@@ -570,4 +578,87 @@ fn a_notebooks_command_mode_has_jupyters_keys_and_its_cells_keep_their_own() {
     }
     // Insert mode: nothing.
     assert_eq!(runs(&table, &["Root", "PaneWorkspace", "Notebook", "CodeEditor NotebookCell vim_mode=insert"], "space e r"), None);
+}
+
+#[test]
+fn learn_is_usable_by_keyboard_and_keeps_its_own_letters() {
+    let table = table();
+    let page: &[&str] = &["Root", "PaneWorkspace", "LearnPane"];
+    let map: &[&str] = &["Root", "PaneWorkspace", "LearnPane LearnMap"];
+    let hinting: &[&str] = &["Root", "PaneWorkspace", "LearnPane LearnHints"];
+    let answer: &[&str] = &["Root", "PaneWorkspace", "LearnPane", "NotolibraEditor vim_mode=normal"];
+    let code: &[&str] = &["Root", "PaneWorkspace", "LearnPane", "CodeEditor vim_mode=normal"];
+    let tutor: &[&str] = &["Root", "PaneWorkspace", "LearnPane", "ChatPane"];
+    for (keys, id) in [
+        ("f", "learn::Hints"),
+        ("g i", "learn::FocusText"),
+        ("j", "learn::ScrollDown"),
+        ("k", "learn::ScrollUp"),
+        ("ctrl-e", "learn::ScrollDown"),
+        ("ctrl-d", "learn::HalfPageDown"),
+        ("ctrl-u", "learn::HalfPageUp"),
+        ("g g", "learn::ScrollToTop"),
+        ("shift-g", "learn::ScrollToBottom"),
+        ("] ]", "learn::NextPart"),
+        ("[ [", "learn::PreviousPart"),
+        ("shift-h", "learn::Back"),
+        ("shift-l", "learn::Forward"),
+    ] {
+        assert_eq!(runs(&table, page, keys), Some(id), "{keys}");
+        assert_eq!(runs(&table, map, keys), Some(id), "{keys} on the map");
+    }
+    // `h` `l` pan the map only: elsewhere `h` is an assignment's Hand in.
+    assert_eq!(runs(&table, map, "h"), Some("learn::PanLeft"));
+    assert_eq!(runs(&table, map, "l"), Some("learn::PanRight"));
+    assert_eq!(runs(&table, page, "h"), None);
+    // The map zooms as the Vault graph does, and as the readers' `zi` `zo` `z0`.
+    for (keys, id) in [("+", "learn::ZoomIn"), ("=", "learn::ZoomIn"), ("z i", "learn::ZoomIn"), ("-", "learn::ZoomOut"), ("z o", "learn::ZoomOut"), ("0", "learn::FitMap"), ("z 0", "learn::FitMap")] {
+        assert_eq!(runs(&table, map, keys), Some(id), "{keys} on the map");
+        assert_eq!(runs(&table, page, keys), None, "{keys} off the map");
+    }
+    // Learn's own letters stay its own: a test's `d`, a study step's `b` `p` `q`,
+    // a skill page's `s` `t`, an assignment's `r` `o`, a review's digits.
+    for key in ["d", "b", "p", "q", "s", "t", "r", "o", "1", "4"] {
+        assert!(table.lookup(&t(key), &stack(page), classify(&stack(page))).is_empty(), "{key} is Learn's own");
+    }
+    // While hints show, every letter is theirs (the leader still works).
+    for key in ["f", "j", "k", "g", "s", "a", "d", "l", "h"] {
+        assert!(table.lookup(&t(key), &stack(hinting), classify(&stack(hinting))).is_empty(), "{key} while hinting");
+    }
+    assert_eq!(runs(&table, hinting, "space w v"), Some("pane::SplitRight"));
+    // An answer box's or a code question's normal mode, and the tutor, keep their own `j` `f` `gg`.
+    for stack_ in [answer, code] {
+        for keys in ["f", "j", "g g", "] ]"] {
+            assert_ne!(runs(&table, stack_, keys).map(|id| id.starts_with("learn::")), Some(true), "{keys} in {stack_:?}");
+        }
+    }
+    assert_eq!(runs(&table, tutor, "j"), Some("chat::ScrollDown"));
+    assert_eq!(runs(&table, tutor, "f"), None);
+}
+
+#[test]
+fn space_v_is_media_mode_everywhere_and_its_keys_reach_the_registry() {
+    let table = table();
+    for contexts in [FILES, NOTE_NORMAL, CODE_NORMAL, DRAWING, &["Root", "PaneWorkspace", "BrowserPane"][..]] {
+        assert_eq!(runs(&table, contexts, "space v"), Some("vim::MediaMode"), "{contexts:?}");
+    }
+    use super::view::{MediaKey, media_key_action};
+    for (key, id) in [("k", "audio::PaneVolumeUp"), ("j", "audio::PaneVolumeDown"), ("l", "audio::FasterPlayback"), ("h", "audio::SlowerPlayback"), ("=", "audio::NormalPlayback")] {
+        assert_eq!(media_key_action(key), Some(MediaKey::Run(id, false)), "{key}");
+        // Each is an action the registry knows, so `run_first` can find it.
+        assert!(crate::keymap::defaults::actions().iter().any(|a| a.id == id), "{id}");
+    }
+    assert_eq!(media_key_action("m"), Some(MediaKey::Run("audio::TogglePaneMute", true)));
+    for key in ["escape", "enter", "q"] {
+        assert_eq!(media_key_action(key), Some(MediaKey::Leave));
+    }
+    assert_eq!(media_key_action("x"), None);
+}
+
+#[test]
+fn speed_messages() {
+    assert_eq!(crate::audio::speed_said(1.), "Normal speed");
+    assert_eq!(crate::audio::speed_said(1.5), "Speed 1.5×");
+    assert_eq!(crate::audio::speed_said(0.25), "Speed 0.25×");
+    assert_eq!(crate::audio::speed_said(2.), "Speed 2×");
 }

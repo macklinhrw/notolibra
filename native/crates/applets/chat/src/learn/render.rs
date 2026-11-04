@@ -513,6 +513,15 @@ impl LearnPane {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Vim mode's hints take every key while they show (`vim_keys`).
+        if self.hints.is_some() {
+            let plain = !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt;
+            let key = if plain { event.keystroke.key.clone() } else { "cancel".to_owned() };
+            if self.hints_key(&key, window, cx) {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if event.keystroke.modifiers.modified() {
             return;
         }
@@ -617,6 +626,7 @@ impl LearnPane {
 impl Render for LearnPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
+        self.drawn_docs.borrow_mut().clear();
         // A visual in a chat's reply: only the page.
         if self.inline.is_some() {
             return self.render_inline(c, window, cx);
@@ -671,9 +681,11 @@ impl Render for LearnPane {
         let docked = self.width.get() >= DOCK_WIDTH && !lesson;
         let measure = {
             let cell = self.width.clone();
+            let whole = self.bounds.clone();
             let entity = cx.entity().downgrade();
             canvas(
                 move |bounds, _, cx| {
+                    whole.set(bounds);
                     let width = f32::from(bounds.size.width);
                     if (cell.get() - width).abs() > 0.5 {
                         cell.set(width);
@@ -721,7 +733,8 @@ impl Render for LearnPane {
         let root = div()
             .id("learn")
             .track_focus(&self.focus_handle)
-            .key_context("LearnPane");
+            .key_context(self.vim_context());
+        let root = self.vim_listeners(root, cx);
         self.history_listeners(root, cx)
             // Escape in an embedded editor (`text_select::LeaveLearnBox`): focus back to the page.
             .on_action(cx.listener(|this, _: &super::text_select::LeaveLearnBox, window, cx| {
@@ -731,7 +744,12 @@ impl Render for LearnPane {
             .on_key_down(cx.listener(Self::key_down))
             // Selecting text (`text_select`): a press outside it clears it.
             .on_action(cx.listener(Self::copy_selection))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.press_elsewhere(cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if this.hints.take().is_some() {
+                    cx.notify();
+                }
+                this.press_elsewhere(cx)
+            }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.select_up(cx)))
             .relative()
@@ -741,15 +759,19 @@ impl Render for LearnPane {
             .text_color(c.foreground)
             .font_ui()
             .child(measure)
+            .children(self.render_hints(cx))
             .when(docked, |d| d.child(self.render_sidebar(c, cx)))
             .child(div().flex_1().min_w_0().h_full().flex().flex_col().children(bar).child(div().flex_1().min_h_0().child(main)))
             .when(!docked && !lesson && self.list_open, |d| {
                 d.child(
+                    // It takes every press over it: a row's click mustn't
+                    // also reach the page's row beneath (overlays take all input).
                     div()
                         .absolute()
                         .top(px(40.))
                         .left_0()
                         .bottom_0()
+                        .occlude()
                         .shadow_lg()
                         .child(self.render_sidebar(c, cx))
                         .close_on_press_outside("learn-list", cx.listener(|this, _, _, cx| {

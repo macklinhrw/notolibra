@@ -834,7 +834,7 @@ impl Lines {
 
 // Vim mode's `h` `j` `k` `l` pan and `f` hints a node (docs/keymaps.md →
 // Lists and trees); `+` `=` `-` `0` stay the canvas's own keys in both modes.
-actions!(graph_stage, [PanLeft, PanRight, PanUp, PanDown, NodeHints]);
+actions!(graph_stage, [PanLeft, PanRight, PanUp, PanDown, NodeHints, ZoomIn, ZoomOut, Fit]);
 
 /// At most this many nodes get hints: the most connected in view.
 const MAX_NODE_HINTS: usize = 80;
@@ -935,6 +935,9 @@ impl Render for GraphStage {
             .on_action(cx.listener(|this, _: &PanUp, _, cx| this.pan(0., 40., cx)))
             .on_action(cx.listener(|this, _: &PanDown, _, cx| this.pan(0., -40., cx)))
             .on_action(cx.listener(|this, _: &NodeHints, _, cx| this.start_hints(cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1.25, None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(0.8, None, cx)))
+            .on_action(cx.listener(|this, _: &Fit, _, cx| this.fit(true, cx)))
             .on_key_down(cx.listener(GraphStage::key))
             .relative()
             .child(StageElement { stage: cx.entity().downgrade() })

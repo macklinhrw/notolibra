@@ -385,6 +385,18 @@ impl LibraryViewer {
         cx.notify();
     }
 
+    /// Back to 1× (`audio::NormalPlayback`).
+    fn normal_speed(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(player) = self.player.as_mut() {
+            player.set_speed(1.);
+            self.model.update(cx, |m, cx| m.toast(crate::audio::speed_said(1.), cx));
+            cx.notify();
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
+    }
+
     pub fn run(&mut self, command: ViewerCommand, cx: &mut Context<Self>) {
         match command {
             ViewerCommand::Close => self.close(cx),
@@ -661,6 +673,11 @@ impl Render for LibraryViewer {
                     cx.stop_propagation();
                 }
             }))
+            // The app's speed keys (⌃. ⌃, ⌃/, media mode's h l =), beside
+            // the viewer's own `<` `>`.
+            .on_action(cx.listener(|v, _: &crate::audio::FasterPlayback, _, cx| v.run(ViewerCommand::Speed { up: true }, cx)))
+            .on_action(cx.listener(|v, _: &crate::audio::SlowerPlayback, _, cx| v.run(ViewerCommand::Speed { up: false }, cx)))
+            .on_action(cx.listener(|v, _: &crate::audio::NormalPlayback, _, cx| v.normal_speed(cx)))
             .child(bar)
             .child(div().flex_1().min_h_0().relative().child(stage));
         // Its controls are drawn for the dark stage, in every theme.

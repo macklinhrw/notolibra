@@ -112,6 +112,7 @@ pub struct Button {
     trailing_icon: Option<Icon>,
     shortcut: Option<SharedString>,
     loading: bool,
+    busy: bool,
     disabled: bool,
     selected: bool,
     /// Its menu or popover is open: drawn as selected, and no tooltip.
@@ -140,6 +141,7 @@ impl Button {
             trailing_icon: None,
             shortcut: None,
             loading: false,
+            busy: false,
             disabled: false,
             selected: false,
             open: false,
@@ -235,6 +237,13 @@ impl Button {
         self
     }
 
+    /// A spinner in place of the icon while work runs, and the button stays
+    /// clickable (a browser's reload button stops the load).
+    pub fn busy(mut self, busy: bool) -> Button {
+        self.busy = busy;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Button {
         self.disabled = disabled;
         self
@@ -297,7 +306,7 @@ impl Button {
     }
 
     fn icon_only(&self) -> bool {
-        self.label.is_none() && self.children.is_empty() && self.shortcut.is_none() && (self.icon.is_some() || self.loading)
+        self.label.is_none() && self.children.is_empty() && self.shortcut.is_none() && (self.icon.is_some() || self.loading || self.busy)
     }
 }
 
@@ -404,7 +413,7 @@ impl RenderOnce for Button {
             .when(self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window)), |b| b.relative().child(crate::components::focus::ring(size.radius(), colors.ring)))
             .when(link && self.force == Some(Interaction::Hover), |b| b.underline());
 
-        if self.loading {
+        if self.loading || self.busy {
             button = button.child(Spinner::new(crate::components::focus::child_id(&self.id, "spinner")).size(icon_size).color(fg));
         } else if let Some(icon) = self.icon {
             button = button.child(paint_icon(icon));

@@ -1379,9 +1379,10 @@ impl PaneWorkspace {
             // The page itself, as a click on it does: its keys (Vim mode's
             // page keys, Space to a player) are the page's only while it has
             // focus; the pane's own handle sent Space to the leader on
-            // YouTube (Macklin, November 3, 2026).
+            // YouTube (Macklin, November 3, 2026). A PDF it shows takes them
+            // instead.
             Some(PaneContent::Browser(browser)) => {
-                let handle = browser.read(cx).page_focus.clone();
+                let handle = browser.read(cx).content_focus(cx);
                 window.focus(&handle, cx);
             }
             Some(PaneContent::Files(explorer)) => {

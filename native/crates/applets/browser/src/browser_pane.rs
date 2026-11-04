@@ -491,9 +491,12 @@ impl BrowserPane {
         cx.notify();
     }
 
+    /// The toolbar's reload button: reloads, or stops a load in progress
+    /// (it shows a spinner then).
     fn reload(&mut self, _: &ClickEvent, _: &mut Window, _: &mut Context<Self>) {
+        let loading = self.page.lock().unwrap().loading;
         if let Some(page) = self.page() {
-            page.reload();
+            if loading { page.stop() } else { page.reload() }
         }
     }
 
@@ -918,7 +921,11 @@ fn forward_pointer(input: &PlatformInput, page: &SharedPage, sink: &SharedSink) 
     };
     match input {
         PlatformInput::MouseMove(move_event) => {
-            page.lock().unwrap().pointer_inside = true;
+            {
+                let mut page = page.lock().unwrap();
+                page.pointer_inside = true;
+                page.pointer_at = Some((f32::from(move_event.position.x) - origin.0, f32::from(move_event.position.y) - origin.1));
+            }
             handle.send_mouse(&mouse(
                 MouseKind::Move,
                 move_event.position,
@@ -1137,6 +1144,7 @@ impl Render for BrowserPane {
         let field_bounds = self.suggestions.field_bounds.clone();
         let starred = self.bookmarked.as_ref().is_some_and(|(shown, bookmarked)| *shown == url && *bookmarked);
         let accent = ::ui::colors(cx).accent;
+        let muted = ::ui::colors(cx).muted_foreground;
         // Zen mode slides the toolbar up out of the pane, clipped (`chrome`),
         // and leaves it out once it has gone.
         let (chrome, toolbar_height) = (self.chrome, self.toolbar_height.clone());
@@ -1172,6 +1180,26 @@ impl Render for BrowserPane {
                     )
                     .content(move |_, _, _| panel.clone())
             })
+        };
+        // Bookmark the page (⌘D), or edit its bookmark (`browsing::star`),
+        // at the end of the address field, as browsers place it.
+        let star = {
+            let editor = self.star_editor.clone();
+            let pane = entity.clone();
+            Popover::new("bookmark-star")
+                .anchor(Anchor::TopRight)
+                .open(self.star_open)
+                .on_open_change(move |open, window, cx| {
+                    pane.update(cx, |pane, cx| pane.star_open_changed(*open, window, cx));
+                })
+                .trigger(
+                    ::ui::Button::new("bookmark-star-button")
+                        .leading(if starred { ::ui::Icon::filled("star").color(accent) } else { ::ui::Icon::new("star") })
+                        .quiet()
+                        .xsmall()
+                        .tooltip_with(crate::keymap::tip(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }), "browser::Bookmark", cx)),
+                )
+                .content(move |_, _, _| editor.clone())
         };
         // Vim mode: a page field or passthrough takes typed keys (`vim`).
         // `PageField` in both modes while a field in the page has focus
@@ -1217,8 +1245,10 @@ impl Render for BrowserPane {
                     .gap_1()
                     .p_1()
                     .items_center()
+                    .relative()
                     .border_b_1()
                     .border_color(::ui::colors(cx).border)
+                    .when(loading, |toolbar| toolbar.child(loading_strip(accent)))
                     .when(chrome >= 1., |toolbar| {
                         toolbar.child(canvas(move |bounds, _, _| toolbar_height.set(f32::from(bounds.size.height)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                     })
@@ -1237,13 +1267,19 @@ impl Render for BrowserPane {
                             .on_click(cx.listener(Self::go_forward)),
                     )
                     .child(
-                        ::ui::Button::new("reload").icon(if loading { "loader" } else { "redo" }).quiet().small()
-                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Reload"), "browser::Reload", cx))
+                        // A spinner while the page loads; a click then stops it.
+                        ::ui::Button::new("reload").icon("rotate-cw").busy(loading).quiet().small()
+                            .tooltip_with(if loading {
+                                crate::keymap::tip(::ui::Tip::new("Stop loading"), "browser::Stop", cx)
+                            } else {
+                                crate::keymap::tip(::ui::Tip::new("Reload"), "browser::Reload", cx)
+                            })
                             .on_click(cx.listener(Self::reload)),
                     )
                     .child(
                         div()
                             .flex_1()
+                            .mx_1()
                             .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveDown, window, cx| {
                                 if this.move_suggestion(1, window, cx) {
                                     cx.stop_propagation();
@@ -1260,7 +1296,13 @@ impl Render for BrowserPane {
                                 }
                                 cx.stop_propagation();
                             }))
-                            .child(::ui::TextField::new(&self.address).small().leading(::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" }).size(::ui::IconSize::Xs)))
+                            .child(
+                                ::ui::TextField::new(&self.address)
+                                    .small()
+                                    .filled()
+                                    .leading(::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" }).size(::ui::IconSize::Xs).color(muted))
+                                    .trailing(star),
+                            )
                             .child(canvas(move |bounds, _, _| field_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
                     )
                     .child({
@@ -1283,25 +1325,6 @@ impl Render for BrowserPane {
                             .small()
                             .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "browser::SavePage", cx))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_page(cx)))
-                    })
-                    .child({
-                        // Bookmark the page (⌘D), or edit its bookmark (`browsing::star`).
-                        let editor = self.star_editor.clone();
-                        let pane = entity.clone();
-                        Popover::new("bookmark-star")
-                            .anchor(Anchor::TopRight)
-                            .open(self.star_open)
-                            .on_open_change(move |open, window, cx| {
-                                pane.update(cx, |pane, cx| pane.star_open_changed(*open, window, cx));
-                            })
-                            .trigger(
-                                ::ui::Button::new("bookmark-star-button")
-                                    .leading(if starred { ::ui::Icon::filled("star").color(accent) } else { ::ui::Icon::new("star") })
-                                    .quiet()
-                                    .small()
-                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }), "browser::Bookmark", cx)),
-                            )
-                            .content(move |_, _, _| editor.clone())
                     })
                     .child(
                         ::ui::Button::new("ad-block")
@@ -1409,6 +1432,25 @@ impl Render for BrowserPane {
                 )
             })
     }
+}
+
+/// A load in progress, along the toolbar's bottom edge: a short accent
+/// segment sweeping across (the engine reports no progress fraction).
+fn loading_strip(accent: Hsla) -> impl IntoElement {
+    div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).overflow_hidden().child(
+        div()
+            .absolute()
+            .top_0()
+            .h_full()
+            .w(relative(0.3))
+            .rounded_full()
+            .bg(accent)
+            .with_animation(
+                "page-loading",
+                Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(ease_in_out),
+                |bar, t| bar.left(relative(-0.3 + 1.3 * t)),
+            ),
+    )
 }
 
 impl BrowserPane {

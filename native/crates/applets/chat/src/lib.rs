@@ -43,5 +43,6 @@ use app_core::text_models;
 use app_core::vaults;
 #[allow(unused_imports)]
 use app_core::vim_layer;
+use app_core::hints;
 #[allow(unused_imports)]
 use app_core::web_views;

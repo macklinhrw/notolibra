@@ -468,6 +468,31 @@ impl LessonGraph {
         cx.notify();
     }
 
+    /// Each node's centre in the window, those inside the stage: where a
+    /// hint presses to select it, as a click does (Vim mode's `f`).
+    pub fn node_points(&self) -> Vec<(Point<Pixels>, f32)> {
+        (0..self.nodes.len())
+            .filter(|&i| self.positions.len() >= (i + 1) * 2)
+            .map(|i| (self.view(i), self.radius(i)))
+            .filter(|&((x, y), _)| x >= 0. && y >= 0. && x <= self.size.0 && y <= self.size.1)
+            .map(|((x, y), r)| (point(self.origin.x + px(x), self.origin.y + px(y)), r))
+            .collect()
+    }
+
+    /// Where the stage was last drawn, in the window.
+    pub fn stage_bounds(&self) -> Bounds<Pixels> {
+        Bounds::new(self.origin, size(px(self.size.0), px(self.size.1)))
+    }
+
+    /// Moves the camera by `dx`, `dy` view points (Vim mode's `h` `j` `k` `l`).
+    pub fn pan_by(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        self.camera.x += dx / self.camera.scale;
+        self.camera.y += dy / self.camera.scale;
+        self.camera.automatic = false;
+        cx.emit(GraphEvent::Moved);
+        cx.notify();
+    }
+
     fn view(&self, i: usize) -> (f32, f32) {
         let (x, y) = (self.positions.get(i * 2).copied().unwrap_or(0.), self.positions.get(i * 2 + 1).copied().unwrap_or(0.));
         self.camera.to_view(x, y, self.size.0, self.size.1)
@@ -589,7 +614,6 @@ impl LessonGraph {
         (self.drawn_clouds.clone(), self.camera.scale)
     }
 
-    /// Verification runs: zooms about the view's centre.
     /// Verification runs: the stage's top left in the window, and hovering a node by path.
     pub fn origin_for_test(&self) -> Point<Pixels> {
         self.origin
@@ -612,7 +636,8 @@ impl LessonGraph {
         cx.notify();
     }
 
-    pub fn zoom_for_test(&mut self, factor: f32, cx: &mut Context<Self>) {
+    /// Zooms about the view's centre (the keys' zoom, which has no pointer).
+    pub fn zoom_centre(&mut self, factor: f32, cx: &mut Context<Self>) {
         let centre = (self.size.0 / 2., self.size.1 / 2.);
         self.zoom(factor, centre, cx);
     }

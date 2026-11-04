@@ -410,4 +410,6 @@ Defaults chosen here, to confirm: the enlarged popup covers the bar too (shrink 
 
 ## Keys (November 3, 2026)
 
-Back and forward go through the pages Learn showed (⌘[ ⌘]; ⌃O ⌃I in Vim mode; `learn/history.rs`); a study step, review or test isn't recorded, since each starts over. In Vim mode Space is the leader, so Enter reveals a card's answer (Space still does in regular mode). See [keymaps.md → One leader everywhere](keymaps.md#one-leader-everywhere).
+**In Vim mode all of Learn works from the keyboard** (November 4, 2026; [keymaps.md → Learn](keymaps.md#learn)). `f` puts hints on every control, link, node and text box in view, and typing a hint clicks it. `j` `k`, ⌃D ⌃U, `gg` `G` scroll. `]]` `[[` step through a test's questions, a study step's items or an assignment's parts. `gi` focuses the first text box. On the map, `h` `l` pan, `+` `zi` and `-` `zo` zoom, and `0` `z0` fit it. Learn's own letters are unchanged.
+
+Back and forward go through the pages Learn showed (⌘[ ⌘]; `H` `L` and ⌃O ⌃I in Vim mode; `learn/history.rs`); a study step, review or test isn't recorded, since each starts over. In Vim mode Space is the leader, so Enter reveals a card's answer (Space still does in regular mode). See [keymaps.md → One leader everywhere](keymaps.md#one-leader-everywhere).

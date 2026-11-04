@@ -67,9 +67,17 @@ const NOTE_EDIT_VISUAL: &str = "NotolibraEditor && !ChatPane && vim_mode == visu
 /// Reading view in Vim mode: no engine, so the layer's keys scroll it.
 const READING: Option<&str> = Some("NotolibraEditor && vim_mode == read");
 const TASKS: Option<&str> = Some("TasksPane");
+/// Learn's page, off its text boxes and its tutor's chat, while no hints
+/// show (`LearnHints`: then every letter is the hints').
+const LEARN_PAGE: Option<&str> = Some("LearnPane && !LearnHints && !NotolibraEditor && !CodeEditor && !ChatPane");
+/// The lesson's map filling Learn (its `h` `l` pan; elsewhere `h` is an
+/// assignment's Hand in).
+const LEARN_MAP: Option<&str> = Some("LearnPane && LearnMap && !NotolibraEditor && !ChatPane");
 const GRAPH_STAGE: Option<&str> = Some("GraphStage");
 /// A page with no field focused: ⌘← ⌘→ are history there, and a field's
 /// own otherwise (Chromium's text input state sets `PageField`).
+/// Panes whose player has a playback speed (`audio::FasterPlayback`).
+const MEDIA_SPEED: Option<&str> = Some("BrowserPane || LibraryViewer");
 const PAGE_NOT_IN_FIELD: Option<&str> = Some("BrowserPane && !PageField");
 
 /// The names which-key shows for Vim prefixes (`space w` → panes), after
@@ -94,7 +102,6 @@ pub fn vim_groups() -> Vec<(&'static str, &'static str)> {
         ("space t", "workspaces"),
         ("space t m", "move tab to workspace"),
         ("space u", "toggles and all audio"),
-        ("space v", "this pane's volume"),
         ("space w", "panes"),
         ("ctrl-w", "panes"),
         ("g", "go to"),
@@ -172,7 +179,8 @@ pub fn actions() -> Vec<Action> {
         a("pdf::Cancel", "pdf_pane::Cancel", "Cancel", Pdf, PDF).keys(&["escape"]).quiet(),
         a("pdf::ZoomIn", "pdf_pane::ZoomIn", "Zoom in", Pdf, PDF).keys(&["cmd-=", "cmd-+"]).vim(&["+", "z i"]),
         a("pdf::ZoomOut", "pdf_pane::ZoomOut", "Zoom out", Pdf, PDF).keys(&["cmd--"]).vim(&["-", "z o"]),
-        a("pdf::ZoomReset", "pdf_pane::ZoomReset", "Actual size", Pdf, PDF).keys(&["cmd-0"]).vim(&["=", "z 0"]),
+        a("pdf::ZoomReset", "pdf_pane::ZoomReset", "Reset zoom (fit width)", Pdf, PDF).keys(&["cmd-0"]),
+        a("pdf::ActualSize", "pdf_pane::ActualSize", "Actual size", Pdf, PDF).vim(&["=", "z 0"]),
         a("pdf::SaveTrace", "pdf_pane::SaveTrace", "Save a rendering trace", Pdf, PDF).keys(&["cmd-alt-shift-z"]),
         a("pdf::NextPage", "pdf_pane::NextPage", "Next page", Pdf, PDF).keys(&["pagedown"]).vim(&["shift-j"]),
         a("pdf::PreviousPage", "pdf_pane::PreviousPage", "Previous page", Pdf, PDF).keys(&["pageup"]).vim(&["shift-k"]),
@@ -246,9 +254,19 @@ pub fn actions() -> Vec<Action> {
         // k up as in Vim. No ⌘ chords: the free ones clash with text,
         // macOS's or window managers' keys, so regular mode has the Audio
         // panel, ⋯ → Volume, the palette, and ⌃M on a page.
-        a("audio::PaneVolumeUp", "pane_workspace::PaneVolumeUp", "Pane volume up", Audio, WORKSPACE).vim(&["space v k"]).vim_in("BrowserPane", &[")"]),
-        a("audio::PaneVolumeDown", "pane_workspace::PaneVolumeDown", "Pane volume down", Audio, WORKSPACE).vim(&["space v j"]).vim_in("BrowserPane", &["("]),
-        a("audio::TogglePaneMute", "pane_workspace::TogglePaneMute", "Mute or unmute this pane", Audio, WORKSPACE).vim(&["space v m"]),
+        // `Space v` is media mode (`vim_layer`, as `Space w r` is resize
+        // mode): j k step the volume, h l the speed, = normal speed, until
+        // Escape; m mutes and leaves.
+        a("vim::MediaMode", "vim_layer::MediaMode", "Volume and speed mode (j k, h l)", Audio, WORKSPACE).vim(&["space v"]),
+        a("audio::PaneVolumeUp", "pane_workspace::PaneVolumeUp", "Pane volume up", Audio, WORKSPACE).vim_in("BrowserPane", &[")"]),
+        a("audio::PaneVolumeDown", "pane_workspace::PaneVolumeDown", "Pane volume down", Audio, WORKSPACE).vim_in("BrowserPane", &["("]),
+        a("audio::TogglePaneMute", "pane_workspace::TogglePaneMute", "Mute or unmute this pane", Audio, WORKSPACE),
+        // Playback speed where the player has one (a page's media, the
+        // Library viewer): ⌃. ⌃, in both modes (`<` `>` are the page's
+        // seek and the viewer's own speed keys); media mode's h l in Vim mode.
+        a("audio::FasterPlayback", "audio::FasterPlayback", "Faster playback", Audio, MEDIA_SPEED).keys(&["ctrl-."]),
+        a("audio::SlowerPlayback", "audio::SlowerPlayback", "Slower playback", Audio, MEDIA_SPEED).keys(&["ctrl-,"]),
+        a("audio::NormalPlayback", "audio::NormalPlayback", "Normal playback speed", Audio, MEDIA_SPEED).keys(&["ctrl-/"]),
         a("audio::MasterVolumeUp", "pane_workspace::MasterVolumeUp", "Master volume up", Audio, WORKSPACE).vim(&["space u k"]),
         a("audio::MasterVolumeDown", "pane_workspace::MasterVolumeDown", "Master volume down", Audio, WORKSPACE).vim(&["space u j"]),
         a("audio::ToggleMasterMute", "pane_workspace::ToggleMasterMute", "Mute or unmute all audio", Audio, WORKSPACE).vim(&["space u m"]),
@@ -339,6 +357,7 @@ pub fn actions() -> Vec<Action> {
         a("workspace::OpenWebPage", "pane_workspace::OpenWebPage", "Open a web page", Workspace, WORKSPACE).vim(&["space g b"]).vim_in("BrowserPane", &["shift-o"]),
         a("workspace::OpenCalendar", "pane_workspace::OpenCalendar", "Open Calendar", Workspace, WORKSPACE).vim(&["space g c"]),
         a("workspace::OpenTerminal", "pane_workspace::OpenTerminal", "Open a terminal", Workspace, WORKSPACE).vim(&["space g t"]),
+        a("workspace::OpenCode", "pane_workspace::OpenCode", "Open Code", Workspace, WORKSPACE).vim(&["space g v"]),
         a("workspace::OpenGraph", "pane_workspace::OpenGraph", "Open the vault graph", Workspace, WORKSPACE).vim(&["space g g"]),
         a("workspace::OpenTasks", "pane_workspace::OpenTasks", "Open Tasks", Workspace, WORKSPACE).vim(&["space g shift-t"]),
         a("workspace::OpenFeeds", "pane_workspace::OpenFeeds", "Open Feeds", Workspace, WORKSPACE).vim(&["space g f"]),
@@ -419,6 +438,10 @@ pub fn actions() -> Vec<Action> {
         a("graph::PanUp", "graph_stage::PanUp", "Pan up", Graph, GRAPH_STAGE).vim(&["k"]).quiet(),
         a("graph::PanDown", "graph_stage::PanDown", "Pan down", Graph, GRAPH_STAGE).vim(&["j"]).quiet(),
         a("graph::NodeHints", "graph_stage::NodeHints", "Open a note by its node’s hint", Graph, GRAPH_STAGE).vim(&["f"]),
+        // Vim's zoom prefix too (as the readers' `zi` `zo` `z0`).
+        a("graph::ZoomIn", "graph_stage::ZoomIn", "Zoom in", Graph, GRAPH_STAGE).vim(&["z i"]),
+        a("graph::ZoomOut", "graph_stage::ZoomOut", "Zoom out", Graph, GRAPH_STAGE).vim(&["z o"]),
+        a("graph::Fit", "graph_stage::Fit", "Fit the graph to the pane", Graph, GRAPH_STAGE).vim(&["z 0"]),
         // Tasks: `o` adds a task, as `q` does (§5.11).
         a("tasks::NewTask", "tasks_pane::NewTask", "Add a task", Tasks, TASKS).vim(&["o"]),
         // A task cursor (§5.11): `j` `k`, `x` done, Enter opens.
@@ -792,11 +815,29 @@ pub fn actions() -> Vec<Action> {
         a("learn::Copy", "learn::CopyLearnSelection", "Copy", Learn, Some("LearnPane")).keys(&["cmd-c"]).quiet(),
         // Back and forward through the chats a pane showed and Learn's pages
         // (§5.3): ⌘[ ⌘] off the text, Vim's `H` `L` and ⌃O ⌃I. Learn reads
-        // its own letters, so it has ⌃O ⌃I only.
+        // its own unshifted letters only, so `H` `L` are free there too.
         a("chat::Back", "chat_pane::ChatBack", "Previous chat viewed", Chat, Some(CHAT_TIMELINE)).keys(&["cmd-["]).vim(&["shift-h", "ctrl-o"]),
         a("chat::Forward", "chat_pane::ChatForward", "Next chat viewed", Chat, Some(CHAT_TIMELINE)).keys(&["cmd-]"]).vim(&["shift-l", "ctrl-i"]),
-        a("learn::Back", "learn_pane::LearnBack", "Back", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-["]).vim(&["ctrl-o"]),
-        a("learn::Forward", "learn_pane::LearnForward", "Forward", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-]"]).vim(&["ctrl-i"]),
+        a("learn::Back", "learn_pane::LearnBack", "Back", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-["]).vim(&["shift-h", "ctrl-o"]),
+        a("learn::Forward", "learn_pane::LearnForward", "Forward", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-]"]).vim(&["shift-l", "ctrl-i"]),
+        // Learn by keyboard (docs/keymaps.md → Learn; `learn/vim_keys.rs`):
+        // hints over every control, the page's scroll and its parts. They
+        // keep clear of Learn's own letters, and stand aside while hints show.
+        a("learn::Hints", "learn_vim::Hints", "Click a control by its hint", Learn, LEARN_PAGE).vim(&["f"]),
+        a("learn::FocusText", "learn_vim::FocusText", "Focus the first text box", Learn, LEARN_PAGE).vim(&["g i"]),
+        a("learn::ScrollDown", "learn_vim::ScrollDown", "Scroll down", Learn, LEARN_PAGE).vim(&["j", "ctrl-e"]).quiet(),
+        a("learn::ScrollUp", "learn_vim::ScrollUp", "Scroll up", Learn, LEARN_PAGE).vim(&["k", "ctrl-y"]).quiet(),
+        a("learn::HalfPageDown", "learn_vim::HalfPageDown", "Half a page down", Learn, LEARN_PAGE).vim(&["ctrl-d"]).quiet(),
+        a("learn::HalfPageUp", "learn_vim::HalfPageUp", "Half a page up", Learn, LEARN_PAGE).vim(&["ctrl-u"]).quiet(),
+        a("learn::ScrollToTop", "learn_vim::ScrollToTop", "Scroll to the top (the map: fit)", Learn, LEARN_PAGE).vim(&["g g"]).quiet(),
+        a("learn::ScrollToBottom", "learn_vim::ScrollToBottom", "Scroll to the bottom", Learn, LEARN_PAGE).vim(&["shift-g"]).quiet(),
+        a("learn::NextPart", "learn_vim::NextPart", "Next question, item or part", Learn, LEARN_PAGE).vim(&["] ]"]),
+        a("learn::PreviousPart", "learn_vim::PreviousPart", "Previous question, item or part", Learn, LEARN_PAGE).vim(&["[ ["]),
+        a("learn::PanLeft", "learn_vim::PanLeft", "Pan the map left", Learn, LEARN_MAP).vim(&["h"]).quiet(),
+        a("learn::PanRight", "learn_vim::PanRight", "Pan the map right", Learn, LEARN_MAP).vim(&["l"]).quiet(),
+        a("learn::ZoomIn", "learn_vim::ZoomIn", "Zoom the map in", Learn, LEARN_MAP).vim(&["+", "=", "z i"]),
+        a("learn::ZoomOut", "learn_vim::ZoomOut", "Zoom the map out", Learn, LEARN_MAP).vim(&["-", "z o"]),
+        a("learn::FitMap", "learn_vim::FitMap", "Fit the map to the pane", Learn, LEARN_MAP).vim(&["0", "z 0"]),
         // §5.10: the Artboard's palette is the app palette's Artboard scope
         // (its ⇧⌘P, released above, opens it too), and `:` in a board.
         a("palette::BoardCommands", "tools::OpenBoardCommands", "Artboard commands", Artboard, Some("Artboard")).vim(&[":"]),

@@ -9,6 +9,7 @@
 //! - a link to a PDF opens it in the pane's PDF view (both pages, the
 //!   address in the toolbar, the file in the app's PDF cache, not in the
 //!   downloads folder); back shows the page again, forward the PDF;
+//! - in Vim mode, `+` and `-` zoom the PDF view right after the link's click;
 //! - `Content-Disposition: inline` opens in the view under its own name;
 //!   `attachment` downloads into the downloads folder and the page stays;
 //! - another file (a zip) downloads into the downloads folder and the
@@ -243,6 +244,19 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     timer(400).await;
     let _ = wait_for!(3000, cx.update(|cx| browser.read(cx).web_pdf_for_test().is_some_and(|pdf| pdf.read(cx).render_idle())));
     picture!("pdf-view");
+
+    // 1b. Vim mode: zathura's `+` and `-` zoom the PDF view straight after
+    // the link's click, as in a PDF opened from the vault.
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Vim, cx));
+    let scale = |cx: &mut AsyncApp| cx.update(|cx| browser.read(cx).web_pdf_for_test().map(|pdf| pdf.read(cx).scale())).unwrap_or_default();
+    let before = scale(cx);
+    mac::post_key_with(ns as *mut _, 24, "+", 1 << 17);
+    let zoomed_in = wait_for!(2000, scale(cx) > before + 1e-6);
+    let after_in = scale(cx);
+    mac::post_key_with(ns as *mut _, 27, "-", 0);
+    let zoomed_out = wait_for!(2000, scale(cx) < after_in - 1e-6);
+    check.expect("in Vim mode `+` and `-` zoom the PDF view", zoomed_in && zoomed_out, format!("{before} → {after_in} → {}", scale(cx)));
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
 
     // 2. Back shows the page; forward the PDF again.
     let can_back = state.lock().unwrap().can_go_back;

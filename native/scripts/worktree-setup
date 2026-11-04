@@ -4,13 +4,26 @@
 Copies the main checkout's native/target into this worktree's native/target
 as an APFS clone (clonefile(2)): the copy shares the original's blocks, and
 only what a build later rewrites takes new space. Incremental caches are left
-out (they're 3-4 GB per variant of the app, and the worktree's own sources
-are newer, so its crates recompile anyway).
+out: rustc discards a cache made in another folder (measured November 4,
+2026: the app crate took 112 s with the main checkout's cache, the same as
+with none), and they're 1-4 GB each.
 
 The worktree then has its own target folder with its own Cargo locks, so its
 builds never wait for builds in other checkouts. Third-party crates are
-already built; only this repository's crates (whose files the checkout just
-wrote) compile on the first build.
+already built.
+
+So that this repository's crates don't all recompile too, every tracked file
+whose bytes match the main checkout's copy gets that copy's modification time
+(and so does every folder whose entries match): Git wrote the worktree's files
+just now, and Cargo rebuilds a crate whose sources are newer than its last
+build. Cargo then treats a crate as up to date exactly when the main checkout
+would. Two kinds of record in the cloned folder name the main checkout's
+paths, and are rewritten to name the worktree's: build scripts' output (Cargo
+compares the paths a build script watches) and the dependency lists of crates
+that embed files from outside their own folder (fixtures), which would
+otherwise go on watching the main checkout's copy. A crate that read its own
+folder's path at compile time (env!("CARGO_MANIFEST_DIR")) recorded the main
+checkout's path as its value, and Cargo rebuilds it, as it should.
 
 The clone doesn't wait for builds running in the main checkout. Cargo deletes
 a crate's fingerprint before compiling it and writes the new one after its
@@ -27,6 +40,9 @@ already has a target folder.
 """
 
 import ctypes
+import filecmp
+import glob
+import struct
 import os
 import re
 import shutil
@@ -92,6 +108,130 @@ def drop_torn(profile):
     return len(torn)
 
 
+def sync_source_times(worktree, main_checkout):
+    """Give files and folders identical to the main checkout's its times."""
+    out = subprocess.run(["git", "-C", worktree, "ls-files", "-z"], capture_output=True, check=True).stdout
+    same = 0
+    folders = set()
+    for name in (os.fsdecode(n) for n in out.split(b"\0") if n):
+        folder = os.path.dirname(name)
+        while folder:
+            folders.add(folder)
+            folder = os.path.dirname(folder)
+        mine, theirs = os.path.join(worktree, name), os.path.join(main_checkout, name)
+        try:
+            a, b = os.lstat(mine), os.lstat(theirs)
+        except FileNotFoundError:
+            continue
+        if os.path.islink(mine) or os.path.islink(theirs) or a.st_size != b.st_size:
+            continue
+        if filecmp.cmp(mine, theirs, shallow=False):
+            os.utime(mine, ns=(b.st_atime_ns, b.st_mtime_ns), follow_symlinks=False)
+            same += 1
+    for folder in folders:
+        mine, theirs = os.path.join(worktree, folder), os.path.join(main_checkout, folder)
+        try:
+            if sorted(os.listdir(mine)) != sorted(os.listdir(theirs)):
+                continue
+            b = os.stat(theirs)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        os.utime(mine, ns=(b.st_atime_ns, b.st_mtime_ns))
+    return same
+
+
+def replace_keeping_time(path, data):
+    st = os.stat(path)
+    tmp = path + ".notolibra-tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.replace(tmp, path)
+
+
+# Cargo's encoded dependency list (.fingerprint/<unit>/dep-*): a marker and a
+# version byte, then a u32 count of (kind byte, u32-length path, checksum flag)
+# entries and a u32 count of (u32-length name, flag, u32-length value)
+# environment variables.
+DEP_INFO_MARKER = b"\x01\x00\x00\x00\xff\x01"
+
+
+def rewrite_dep_info(data, old, new):
+    """The list with paths under `old` moved to `new`; None if not understood."""
+    if not data.startswith(DEP_INFO_MARKER):
+        return None
+    pos = len(DEP_INFO_MARKER)
+    out = bytearray(DEP_INFO_MARKER)
+
+    def take(n):
+        nonlocal pos
+        if pos + n > len(data):
+            raise ValueError("truncated")
+        pos += n
+        return data[pos - n:pos]
+
+    def u32():
+        return struct.unpack("<I", take(4))[0]
+
+    def blob():
+        return take(u32())
+
+    def put(b):
+        out.extend(struct.pack("<I", len(b)) + b)
+
+    try:
+        files = u32()
+        out.extend(struct.pack("<I", files))
+        for _ in range(files):
+            kind, path, checksum = take(1), blob(), take(1)
+            if checksum != b"\0":
+                return None
+            if path.startswith(old):
+                path = new + path[len(old):]
+            out.extend(kind)
+            put(path)
+            out.extend(checksum)
+        envs = u32()
+        out.extend(struct.pack("<I", envs))
+        for _ in range(envs):
+            put(blob())
+            has = take(1)
+            out.extend(has)
+            if has == b"\1":
+                put(blob())  # values are kept: a changed one must rebuild
+            elif has != b"\0":
+                return None
+    except ValueError:
+        return None
+    return bytes(out) if pos == len(data) else None
+
+
+def move_recorded_paths(profile, main_checkout, worktree):
+    """Point build-script output and dependency lists at the worktree's files."""
+    old, new = os.fsencode(main_checkout) + b"/", os.fsencode(worktree) + b"/"
+    moved = dropped = 0
+    for path in glob.glob(os.path.join(profile, "build", "*", "output")):
+        with open(path, "rb") as f:
+            data = f.read()
+        if old in data:
+            replace_keeping_time(path, data.replace(old, new))
+            moved += 1
+    for path in glob.glob(os.path.join(profile, FINGERPRINTS, "*", "dep-*")):
+        with open(path, "rb") as f:
+            data = f.read()
+        if old not in data:
+            continue
+        rewritten = rewrite_dep_info(data, old, new)
+        if rewritten is None:
+            # A format this script doesn't know: the crate rebuilds instead.
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+            dropped += 1
+        else:
+            replace_keeping_time(path, rewritten)
+            moved += 1
+    return moved, dropped
+
+
 def main():
     start = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     worktree = git(start, "rev-parse", "--show-toplevel").strip()
@@ -111,6 +251,7 @@ def main():
         return
 
     os.makedirs(dst)
+    seeded = False
     for name in os.listdir(src):
         path = os.path.join(src, name)
         if not os.path.isdir(os.path.join(path, FINGERPRINTS)):
@@ -124,6 +265,8 @@ def main():
             if os.path.isdir(os.path.join(path, sub)):
                 clone(os.path.join(path, sub), os.path.join(profile, sub))
         torn = drop_torn(profile)
+        moved, dropped = move_recorded_paths(profile, main_checkout, worktree)
+        seeded = True
         # Stamps for target-gc: seeded now (not idle), and every file here is
         # a clone, so nothing in either folder needs sharing again yet.
         for stamp in (os.path.join(profile, ".notolibra-seeded"), os.path.join(profile, ".notolibra-shared")):
@@ -132,7 +275,12 @@ def main():
         if not os.path.exists(main_stamp):
             open(main_stamp, "w").close()
         print(f"worktree-setup: cloned {path} without incremental caches"
+              + f"; {moved} records moved to this worktree's paths"
+              + (f", {dropped} in an unknown format (those crates rebuild)" if dropped else "")
               + (f"; {torn} crates were compiling and will rebuild" if torn else ""))
+    if seeded:
+        same = sync_source_times(worktree, main_checkout)
+        print(f"worktree-setup: {same} files match the main checkout's and took its modification times")
 
 
 if __name__ == "__main__":

@@ -14,10 +14,12 @@
 //! - mutes the master: the tab is muted (the engine's tab mute), the Audio
 //!   panel, opened from the ribbon, shows the master and every row muted;
 //! - saves the layout and reads it back: the pane keeps 50%;
-//! - and with real keys: ⌃M mutes the pane in regular mode; in Vim mode
-//!   `)` and `(` step the pane's volume, `M` mutes it, `Space u j`,
-//!   `Space u k` and `Space u m` the master, `Space v k` the pane, each
-//!   saying what it did.
+//! - and with real keys: ⌃M mutes the pane in regular mode, ⌃. ⌃, step
+//!   the page's playback speed and ⌃/ resets it; in Vim mode `)` and `(`
+//!   step the pane's volume, `M` mutes it, `Space u j`, `Space u k` and
+//!   `Space u m` the master; `Space v` is media mode: `k` `k` `j` step the
+//!   pane's volume, `l` `l` `h` `=` the speed, staying in the mode, Escape
+//!   leaves, and `m` mutes and leaves; each key says what it did.
 //!
 //! Each check logs `audio: PASS` or `audio: FAIL`, then a summary.
 
@@ -50,6 +52,16 @@ async fn levels(d: &Driver, browser: &Entity<BrowserPane>, cx: &mut AsyncApp) ->
         media: value["media"].as_array().map(|m| m.iter().map(|e| (number(&e[0]), number(&e[1]))).collect()).unwrap_or_default(),
         graphs: value["graphs"].as_array().map(|g| g.iter().map(number).collect()).unwrap_or_default(),
     }
+}
+
+/// The test page's player's speed, as the page reads it ("1.25").
+async fn rate(d: &Driver, browser: &Entity<BrowserPane>, cx: &mut AsyncApp) -> Option<String> {
+    static NONCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let prefix = format!("rate:{}:", NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let title = |cx: &mut AsyncApp| cx.update(|cx| browser.read(cx).page_state().lock().unwrap().title.clone());
+    cx.update(|cx| browser.read(cx).run_script(&format!("document.title = '{prefix}' + window.__page.a.playbackRate")));
+    d.until(2000, cx, |cx| title(cx).starts_with(&prefix)).await;
+    title(cx).strip_prefix(&prefix).map(str::to_owned)
 }
 
 fn near(a: f64, b: f64) -> bool {
@@ -257,11 +269,74 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         master_down.0.volume == 90 && master_down.1.as_deref() == Some("Master volume 90%") && master_up.volume == 100 && master_muted.0.muted && master_muted.1.as_deref() == Some("All audio muted") && master_muted.2 && !level_of(&Target::Master, cx).muted,
         format!("{master_down:?} {master_up:?} {master_muted:?}"),
     );
-    typed(&d, " vk");
+
+    // ---- media mode (`Space v`) ----
+    let sticky = |d: &Driver, cx: &mut AsyncApp| d.with_window(cx, |window, cx| crate::vim_layer::sticky_for_test(window, cx)).flatten();
+    typed(&d, " v");
     settle(&d, cx).await;
-    let space_v = (level_of(&pane, cx), message(&d, cx));
-    d.ok("`Space v k` steps the pane's volume", space_v.0.volume == 50 && space_v.1.as_deref() == Some("Volume 50%"), format!("{space_v:?}"));
+    let entered = sticky(&d, cx);
+    typed(&d, "k");
+    typed(&d, "k");
+    typed(&d, "j");
+    settle(&d, cx).await;
+    let stepped = (level_of(&pane, cx), message(&d, cx), sticky(&d, cx));
+    d.shot("media-mode", None, cx).await;
+    d.ok(
+        "`Space v` opens media mode; `k` `k` `j` step the pane's volume (40 → 50) and the mode stays",
+        entered == Some("media") && stepped.0.volume == 50 && stepped.1.as_deref() == Some("Volume 50%") && stepped.2 == Some("media"),
+        format!("{entered:?} {stepped:?}"),
+    );
+    typed(&d, "l");
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.25×")).await;
+    typed(&d, "l");
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.5×")).await;
+    typed(&d, "h");
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.25×")).await;
+    let slower = (rate(&d, &browser, cx).await, message(&d, cx), sticky(&d, cx));
+    typed(&d, "=");
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Normal speed")).await;
+    let normal = (rate(&d, &browser, cx).await, message(&d, cx));
+    d.ok(
+        "media mode: `l` `l` `h` step the page's speed to 1.25×, `=` back to 1×, each said, the mode staying",
+        slower.0.as_deref() == Some("1.25") && slower.1.as_deref() == Some("Speed 1.25×") && slower.2 == Some("media") && normal.0.as_deref() == Some("1") && normal.1.as_deref() == Some("Normal speed"),
+        format!("{slower:?} {normal:?}"),
+    );
+    d.key(53, "\u{1b}", 0);
+    settle(&d, cx).await;
+    let left = sticky(&d, cx);
+    typed(&d, "k");
+    settle(&d, cx).await;
+    d.ok("Escape leaves media mode (a `k` after it is the page's again)", left.is_none() && level_of(&pane, cx).volume == 50, format!("{left:?} {:?}", level_of(&pane, cx)));
+    typed(&d, " v");
+    settle(&d, cx).await;
+    typed(&d, "m");
+    settle(&d, cx).await;
+    let muted_out = (level_of(&pane, cx), message(&d, cx), sticky(&d, cx));
+    d.ok("`m` in media mode mutes the pane and leaves the mode", muted_out.0.muted && muted_out.1.as_deref() == Some("Muted") && muted_out.2.is_none(), format!("{muted_out:?}"));
+    typed(&d, "M");
+    settle(&d, cx).await;
     cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
+    d.frames(300, cx).await;
+
+    // ---- playback speed in regular mode: ⌃. ⌃, ⌃/ ----
+    d.with_window(cx, |window, cx| window.focus(&page_focus, cx));
+    d.frames(200, cx).await;
+    d.key(47, ".", CTRL);
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.25×")).await;
+    d.key(47, ".", CTRL);
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.5×")).await;
+    let faster = (rate(&d, &browser, cx).await, message(&d, cx));
+    d.key(43, ",", CTRL);
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Speed 1.25×")).await;
+    let slower = (rate(&d, &browser, cx).await, message(&d, cx));
+    d.key(44, "/", CTRL);
+    d.until(3000, cx, |cx| message(&d, cx).as_deref() == Some("Normal speed")).await;
+    let reset = (rate(&d, &browser, cx).await, message(&d, cx));
+    d.ok(
+        "regular mode: ⌃. ⌃. make the page's player 1.5×, ⌃, 1.25×, ⌃/ 1×, each said",
+        faster.0.as_deref() == Some("1.5") && slower.0.as_deref() == Some("1.25") && reset.0.as_deref() == Some("1") && reset.1.as_deref() == Some("Normal speed"),
+        format!("{faster:?} {slower:?} {reset:?}"),
+    );
     cx.update(|cx| audio::set_volume(&pane, 100, true, cx));
     d.frames(200, cx).await;
 

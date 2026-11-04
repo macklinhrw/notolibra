@@ -87,6 +87,11 @@ Remove this vendored copy when upstream fixes it (not yet reported upstream).
   - **Effect here:** a panic ("range end index 22 out of range for slice of length 20") when a page loaded new fonts while the window was partly redrawn: the Learn check crashed every run in its sampler explainer, beside a browser pane (seen from November 1, 2026, 03:06).
   - **Patch:** `shifted` across generations gives a stale index (`STALE`), which `reuse_layouts` skips, and those lines are laid out again when asked for. `reuse_layouts` also skips, and logs `line layouts: a reused range doesn't fit`, any range that doesn't fit last frame's lists, instead of panicking. The length assertion holds only within one generation.
   - **Check:** `NOTOLIBRA_LEARN_TEST=1` runs to the end (181 pass), with no `a reused range doesn't fit` in its log.
+- **Twenty-third patch** (`src/window.rs`: `Hitbox::hint`, `HitboxHint`, `Window::insert_hinted_hitbox`, `hint_targets`, `hitboxes_reached`, `dispatch_events_in_place` and `focus_id`; the hitbox's hint in `Interactivity`'s prepaint in `src/elements/div.rs`; `src/fast/layers/input.rs`, `hitboxes_at`; marked "Notolibra patch"; November 4, 2026): keyboard hints over native views (docs/keymaps.md → Learn).
+  - **Marking:** an element's hitbox records whether a hint should click it (it has click listeners) or focus it (it tracks a focus handle). The mark lives on the hitbox, so hitboxes copied from a cached view or moved by a scroll layer keep it.
+  - **Listing:** `hint_targets` lists the last frame's marked hitboxes that a press in their middle would reach, and whether their top-left corner is reachable too. `hitboxes_reached` lists what a press at a point reaches.
+  - **Dispatching:** `dispatch_events_in_place` dispatches app-made mouse events (a hint's press and release, a key's scroll), then restores the pointer's position, the modifiers and the input modality, with no move dispatched. Hover, the cursor and focus-follows-mouse are unchanged. The press and release go in one batch: a release dispatched after the modality went back to keyboard finds nothing hovered, so no click fires.
+  - **Check:** `NOTOLIBRA_LEARN_TEST=1 NOTOLIBRA_LEARN_ONLY=vim`.
 
 ## gpui-fast-apple 0.1.9
 

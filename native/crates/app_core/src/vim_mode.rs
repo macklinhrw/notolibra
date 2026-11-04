@@ -197,6 +197,12 @@ fn register_target(focus: &FocusHandle, handler: KeyHandler, own_pane_keys: bool
     });
 }
 
+/// ⌃Space, the leader from every focus (`vim_layer::leader_from_anywhere`).
+pub fn is_leader_chord(keystroke: &Keystroke) -> bool {
+    let m = &keystroke.modifiers;
+    keystroke.key == "space" && m.control && !m.alt && !m.shift && !m.platform && !m.function
+}
+
 /// ⌃H ⌃J ⌃K ⌃L, the pane keys: from every mode of every view, insert
 /// included, so switching to a tab whose editor starts in insert (the chat
 /// composer) never strands them (Macklin, November 3, 2026). Insert gives
@@ -244,6 +250,15 @@ pub fn init(cx: &mut App) {
             if crate::vim_layer::modal_key(keystroke, window, cx) {
                 cx.stop_propagation();
             }
+            return;
+        }
+        // ⌃Space opens the leader from text too; Code keeps it for its
+        // suggestions.
+        if is_leader_chord(keystroke)
+            && !window.context_stack().iter().any(|c| c.contains("CodeEditor"))
+            && crate::vim_layer::leader_from_anywhere(window, cx)
+        {
+            cx.stop_propagation();
             return;
         }
         let target = TARGETS.with_borrow(|targets| {

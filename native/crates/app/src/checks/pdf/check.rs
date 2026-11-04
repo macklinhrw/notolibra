@@ -24,6 +24,8 @@
 //!   removes it; reopening restores the rest.
 //! - `balloons`: the page balloon's field goes to a typed page; a zoom
 //!   shows the zoom balloon.
+//! - `vimzoom`: in Vim mode, zathura's zoom keys as typed: `+` `-` (by
+//!   10%), `zi` `zo`, `=` `z0` (actual size), `s` (fit width), `a` (fit page).
 //! - `sidebar`: thumbnails, outline and linked annotations; the resize edge.
 //! - `tools`: the chat's reader tools (`crate::app_tools::readers`) on the
 //!   open Reading.pdf and the closed Links.pdf: what's open, page text,
@@ -278,7 +280,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     };
     let mut check = Check { passed: 0, failed: Vec::new() };
     let steps = std::env::var("NOTOLIBRA_PDF_TEST").unwrap_or_default();
-    let steps: Vec<&str> = if steps == "1" || steps == "all" { vec!["open", "zoom", "zoomjump", "pinchjump", "search", "select", "columns", "links", "notelink", "highlight", "noteprop", "balloons", "sidebar", "area", "modes", "shots", "tools", "chat"] } else { steps.split(',').collect() };
+    let steps: Vec<&str> = if steps == "1" || steps == "all" { vec!["open", "zoom", "zoomjump", "pinchjump", "search", "select", "columns", "links", "notelink", "highlight", "noteprop", "balloons", "sidebar", "area", "modes", "vimzoom", "shots", "tools", "chat"] } else { steps.split(',').collect() };
     for _ in 0..10 {
         run.draw();
         run.wait(50, cx).await;
@@ -299,6 +301,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             "sidebar" => sidebar(&run, &mut check, cx).await,
             "area" => area(&run, &mut check, cx).await,
             "modes" => modes(&run, &mut check, cx).await,
+            "vimzoom" => vim_zoom(&run, &mut check, cx).await,
             "shots" => shots(&run, &mut check, cx).await,
             "tools" => tools(&run, &mut check, cx).await,
             "chat" => add_to_chat(&run, &mut check, cx).await,
@@ -1153,6 +1156,65 @@ async fn area(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.on_pdf(cx, |pdf, _, cx| pdf.copy_link(false, cx));
     let page = run.copies().last().cloned().unwrap_or_default();
     check.ok("Escape clears the area", page == "[[/Reading.pdf#page=2|Reading, page 2]]", &page);
+}
+
+const SHIFT: usize = 1 << 17;
+
+/// Zathura's zoom keys in Vim mode, typed as real key events.
+async fn vim_zoom(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
+    open_file(run, "Reading.pdf", cx).await;
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Vim, cx));
+    run.on_pdf(cx, |pdf, _, cx| pdf.set_zoom("0.5", cx));
+    run.until(2000, cx, |pdf| pdf.timing.zoom_started.is_none()).await;
+    run.on_pdf(cx, |pdf, window, cx| pdf.focus(window, cx));
+    run.wait(100, cx).await;
+    let scale = |run: &Run, cx: &mut AsyncApp| run.read_pdf(cx, |pdf| pdf.scale()).unwrap_or_default();
+    // (key code, text, modifiers) per key; what the zoom should then be.
+    let steps: [(&str, &[(u16, &str, usize)], f64); 6] = [
+        ("`+` zooms in by 10%", &[(24, "+", SHIFT)], 0.55),
+        ("`-` zooms out", &[(27, "-", 0)], 0.5),
+        ("`zi` zooms in", &[(6, "z", 0), (34, "i", 0)], 0.55),
+        ("`zo` zooms out", &[(6, "z", 0), (31, "o", 0)], 0.5),
+        ("`=` shows the actual size", &[(24, "=", 0)], 1.0),
+        ("`+` with the keypad's plus zooms in", &[(69, "+", 0)], 1.1),
+    ];
+    for (name, keys, want) in steps {
+        for (code, text, mods) in keys {
+            run.key(*code, text, *mods);
+        }
+        let done = run.until(2000, cx, |pdf| (pdf.scale() - want).abs() < 1e-9).await;
+        check.ok(&format!("vim: {name}"), done, scale(run, cx));
+    }
+    run.on_pdf(cx, |pdf, _, cx| pdf.set_zoom("0.5", cx));
+    run.key(6, "z", 0);
+    run.key(29, "0", 0);
+    let actual = run.until(2000, cx, |pdf| pdf.zoom_value() == "1").await;
+    check.ok("vim: `z0` shows the actual size", actual, run.read_pdf(cx, |pdf| pdf.zoom_value().to_owned()).unwrap_or_default());
+    run.key(1, "s", 0);
+    let width = run.until(2000, cx, |pdf| pdf.zoom_value() == "page-width").await;
+    check.ok("vim: `s` fits the width", width, run.read_pdf(cx, |pdf| pdf.zoom_value().to_owned()).unwrap_or_default());
+    run.key(0, "a", 0);
+    let page = run.until(2000, cx, |pdf| pdf.zoom_value() == "page-fit").await;
+    check.ok("vim: `a` fits the page", page, run.read_pdf(cx, |pdf| pdf.zoom_value().to_owned()).unwrap_or_default());
+    // As a person does it: focus elsewhere, a click on the page, then the keys.
+    run.on_pdf(cx, |pdf, _, cx| pdf.set_zoom("0.5", cx));
+    run.until(2000, cx, |pdf| pdf.timing.zoom_started.is_none()).await;
+    run.act(cx, |_, window, cx| window.blur(cx));
+    let center = run.read_pdf(cx, |pdf| pdf.reading_center()).unwrap_or(point(px(700.), px(500.)));
+    run.mouse(mac::MouseKind::Moved, f32::from(center.x), f32::from(center.y));
+    run.mouse(mac::MouseKind::Down, f32::from(center.x), f32::from(center.y));
+    run.mouse(mac::MouseKind::Up, f32::from(center.x), f32::from(center.y));
+    run.wait(100, cx).await;
+    let contexts = run.window.update(cx, |_, window, _| window.context_stack().iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(" > ")).unwrap_or_default();
+    log::info!("pdf: after a click on the page, focus contexts: {contexts}");
+    run.key(24, "+", SHIFT);
+    let clicked_in = run.until(2000, cx, |pdf| (pdf.scale() - 0.55).abs() < 1e-9).await;
+    check.ok("vim: after a click on the page, `+` zooms in", clicked_in, scale(run, cx));
+    run.key(27, "-", 0);
+    let clicked_out = run.until(2000, cx, |pdf| (pdf.scale() - 0.5).abs() < 1e-9).await;
+    check.ok("vim: after a click on the page, `-` zooms out", clicked_out, scale(run, cx));
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
+    run.on_pdf(cx, |pdf, _, cx| pdf.set_zoom("page-width", cx));
 }
 
 async fn modes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {

@@ -631,6 +631,21 @@ impl MessageDoc {
         self.link_rects(None)
     }
 
+    /// Where every link was last painted (window points): Learn's hints
+    /// press there, as a click does.
+    pub fn painted_links(&self) -> Vec<Bounds<Pixels>> {
+        self.link_rects(None)
+    }
+
+    /// The box the text was last painted in (window points), from its first
+    /// painted line to its last.
+    pub fn painted_bounds(&self) -> Option<Bounds<Pixels>> {
+        let mut painted = self.lines.iter().filter_map(|l| Some((l.origin.get()?, l.layout.as_ref()?.height)));
+        let (top, first) = painted.next()?;
+        let bottom = painted.last().map_or(top.y + first, |(o, h)| o.y + h);
+        Some(Bounds::new(top, size(self.width, bottom - top.y)))
+    }
+
     /// Where each link of `lines` was last painted (window points), for the
     /// pointing hand over them.
     fn link_rects(&self, lines: Option<Range<usize>>) -> Vec<Bounds<Pixels>> {

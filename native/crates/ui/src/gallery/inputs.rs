@@ -91,15 +91,18 @@ pub fn text_field(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     let example = specimen(cx)
         .child(row("Search", [probe("query", TextField::new(&d.query).leading_icon("search").trailing(Kbd::new("⌘K")).cleanable().w(px(320.))).into_any_element()], cx))
         .child(row("Plain", [TextField::new(&d.filled).w(px(320.)).into_any_element()], cx))
-        .child(row("Placeholder", [TextField::new(&d.empty).w(px(320.)).into_any_element()], cx));
+        .child(row("Placeholder", [TextField::new(&d.empty).w(px(320.)).into_any_element()], cx))
+        .child(row("Filled", [TextField::new(&d.filled).filled().leading_icon("globe").w(px(320.)).into_any_element()], cx));
     let states = specimen(cx)
         .child(row("Hover", [TextField::new(&d.filled).force_state(Some(Interaction::Hover)).w(px(240.)).into_any_element()], cx))
         .child(row("Focus", [TextField::new(&d.email).force_state(Some(Interaction::FocusVisible)).w(px(240.)).into_any_element()], cx))
         .child(row("Invalid", [TextField::new(&d.invalid).invalid(true).w(px(240.)).into_any_element()], cx))
-        .child(row("Disabled", [TextField::new(&d.filled).disabled(true).w(px(240.)).into_any_element()], cx));
+        .child(row("Disabled", [TextField::new(&d.filled).disabled(true).w(px(240.)).into_any_element()], cx))
+        .child(row("Filled, hover", [TextField::new(&d.filled).filled().force_state(Some(Interaction::Hover)).w(px(240.)).into_any_element()], cx))
+        .child(row("Filled, focus", [TextField::new(&d.email).filled().force_state(Some(Interaction::FocusVisible)).w(px(240.)).into_any_element()], cx));
     let sizes = specimen(cx).children(Size::ALL.into_iter().map(|size| row(size.name(), [TextField::new(&d.filled).with_size(size).leading_icon("file-text").w(px(280.)).into_any_element()], cx)));
     page(cx)
-        .child(page_header("Text field", "One line of text. The caller owns the InputState (value, selection, undo); the field draws the frame, icons, focus and invalid state.", "ui::TextField", cx))
+        .child(page_header("Text field", "One line of text. The caller owns the InputState (value, selection, undo); the field draws the frame, icons, focus and invalid state. .filled() trades the outline for a soft fill until focus (the browser's address bar).", "ui::TextField", cx))
         .child(section("Example", None, example, cx))
         .child(section("States", None, states, cx))
         .child(section("Sizes", Some("Fields line up with buttons and selects of the same size."), sizes, cx))

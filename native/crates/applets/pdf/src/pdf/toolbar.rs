@@ -582,6 +582,7 @@ impl Render for PdfPane {
             .on_action(cx.listener(Self::on_save_trace))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_reset))
+            .on_action(cx.listener(|this, _: &super::ActualSize, _, cx| this.set_zoom("1", cx)))
             .on_action(cx.listener(Self::on_next_page))
             .on_action(cx.listener(Self::on_previous_page))
             .on_action(cx.listener(Self::on_copy))

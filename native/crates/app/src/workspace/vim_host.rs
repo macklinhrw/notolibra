@@ -12,7 +12,7 @@ use pane_layout::layout::Group;
 
 actions!(
     pane_workspace,
-    [SwapNext, OpenFiles, OpenWebPage, OpenCalendar, OpenTerminal, OpenGraph, OpenTasks, OpenFeeds, OpenLearn, OpenChat, OpenSearch, OpenOutline, OpenRecent, OpenBookmarks]
+    [SwapNext, OpenFiles, OpenWebPage, OpenCalendar, OpenTerminal, OpenCode, OpenGraph, OpenTasks, OpenFeeds, OpenLearn, OpenChat, OpenSearch, OpenOutline, OpenRecent, OpenBookmarks]
 );
 
 /// The workspace root's listeners for the actions above and the Vim
@@ -21,10 +21,12 @@ pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) ->
     let tool = |kind: &'static str| move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.launch_into(None, Launch::Tool { kind, mode: None }, window, cx);
     root.on_action(cx.listener(|_, _: &crate::vim_layer::CommandLine, window, cx| crate::vim_layer::open_command_line(window, cx)))
         .on_action(cx.listener(|_, _: &crate::vim_layer::ResizeMode, window, cx| crate::vim_layer::start_resize(window, cx)))
+        .on_action(cx.listener(|_, _: &crate::vim_layer::MediaMode, window, cx| crate::vim_layer::start_media(window, cx)))
         .on_action(cx.listener(|this, _: &SwapNext, window, cx| this.swap_next(window, cx)))
         .on_action(cx.listener(|this, _: &OpenFiles, window, cx| this.open_files(window, cx)))
         .on_action(cx.listener(|this, _: &OpenWebPage, window, cx| this.launch_into(None, Launch::WebPage, window, cx)))
         .on_action(cx.listener(|this, _: &OpenTerminal, window, cx| this.launch_into(None, Launch::Terminal, window, cx)))
+        .on_action(cx.listener(|this, _: &OpenCode, window, cx| this.launch_into(None, Launch::Code, window, cx)))
         .on_action(cx.listener({
             let open = tool("calendar");
             move |this, _: &OpenCalendar, window, cx| open(this, window, cx)

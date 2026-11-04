@@ -109,6 +109,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("an empty vault opens on Today, with no lessons", loaded && page == Page::Today && titles.is_empty(), format!("{page:?} {titles:?}"));
     d.shot("empty", None, cx).await;
     // Lessons shaped like courses (`check_course_ui`); alone with NOTOLIBRA_LEARN_ONLY=course.
+    // Learn by keyboard in Vim mode (`check_vim`); alone with NOTOLIBRA_LEARN_ONLY=vim.
+    if crate::checks::learn::check_vim::only() {
+        crate::checks::learn::check_vim::run(&mut d, &view, &vault, cx).await;
+        d.summary();
+        return;
+    }
     if crate::checks::learn::check_course_ui::only() {
         crate::checks::learn::check_course_ui::run(&mut d, &view, &vault, cx).await;
         d.summary();
@@ -576,7 +582,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         // Clouds keep their proportions as the camera zooms.
         let (before, scale_before) = cx.update(|cx| graph.read(cx).cloud_sizes_for_test());
         let graph_for_zoom = graph.clone();
-        d.with_window(cx, |_, cx| graph_for_zoom.update(cx, |g, cx| g.zoom_for_test(1.6, cx)));
+        d.with_window(cx, |_, cx| graph_for_zoom.update(cx, |g, cx| g.zoom_centre(1.6, cx)));
         d.frames(150, cx).await;
         let (after, scale_after) = cx.update(|cx| graph.read(cx).cloud_sizes_for_test());
         let ratio = scale_after / scale_before;
@@ -1183,15 +1189,17 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.shot("tutor-popup", None, cx).await;
     tutor_mentions(d, view, vault, &lesson_path, cx).await;
     // Hovered, the stage header lists every stage of the making.
-    let hover = |at: Point<Pixels>| move |_: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-    d.act(cx, hover(point(px(720.), px(262.))));
+    // Through the window, not inside a workspace update: the workspace's own
+    // hover listeners (tabs, dividers, focus following the pointer) update it.
+    let hover = |at: Point<Pixels>| move |window: &mut Window, cx: &mut App| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+    d.with_window(cx, hover(point(px(720.), px(262.))));
     d.frames(5, cx).await;
-    d.act(cx, hover(point(px(722.), px(263.))));
+    d.with_window(cx, hover(point(px(722.), px(263.))));
     // A tooltip waits half a second of real time.
     d.until(1200, cx, |_| false).await;
     d.frames(10, cx).await;
     d.shot("tutor-stages", None, cx).await;
-    d.act(cx, hover(point(px(200.), px(800.))));
+    d.with_window(cx, hover(point(px(200.), px(800.))));
     d.frames(20, cx).await;
     let launches = logged(log, "launch");
     let launched = launches.iter().any(|l| l["args"].to_string().contains("# Role: the tutor") && l["args"].to_string().contains("Learn: a lesson"));

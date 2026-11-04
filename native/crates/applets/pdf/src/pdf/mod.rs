@@ -65,7 +65,7 @@ pub use sidebar::PdfSidebar;
 actions!(
     pdf_pane,
     [
-        Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace,
+        Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, ActualSize, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace,
         // Vim mode's (docs/keymaps.md → Readers).
         ScrollLeft, ScrollRight, ToggleDark, ToggleDualPage, ToggleSidebar, FitWidth, FitPage, HighlightSelection, Rotate
     ]

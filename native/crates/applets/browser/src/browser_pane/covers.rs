@@ -74,6 +74,12 @@ impl BrowserPane {
         if crashed.is_none() {
             self.crash_reloading = false;
         }
+        // Keys follow what shows: the pane's focus moves into a new PDF view
+        // (zathura's `+` `-` went to the hidden page beneath, Macklin,
+        // November 4, 2026), and back to the page when the view goes.
+        // Not from the address bar or find: typing there stays there.
+        let had_focus = self.focus_handle.is_focused(window) || self.page_focus.is_focused(window) || self.web_pdf.as_ref().is_some_and(|shown| shown.view.read(cx).focus_handle().contains_focused(window, cx));
+        let old_view = self.web_pdf.as_ref().map(|shown| shown.view.entity_id());
         match &pdf {
             Some(file) if self.web_pdf.as_ref().is_some_and(|shown| shown.id == file.id) => {}
             Some(file) if file.state == DownloadState::Complete => {
@@ -104,6 +110,10 @@ impl BrowserPane {
             Some(_) => self.web_pdf = None,
             None => self.web_pdf = None,
         }
+        if had_focus && self.web_pdf.as_ref().map(|shown| shown.view.entity_id()) != old_view {
+            let target = self.content_focus(cx);
+            window.focus(&target, cx);
+        }
         let cover = pdf.is_some() || crashed.is_some();
         if cover != self.covered {
             self.covered = cover;
@@ -119,6 +129,15 @@ impl BrowserPane {
                 log::info!("page uncovered");
             }
             cx.notify();
+        }
+    }
+
+    /// Where the pane's keys go: the PDF view while it covers the page,
+    /// otherwise the page.
+    pub fn content_focus(&self, cx: &App) -> FocusHandle {
+        match &self.web_pdf {
+            Some(shown) => shown.view.read(cx).focus_handle().clone(),
+            None => self.page_focus.clone(),
         }
     }
 

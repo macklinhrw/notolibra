@@ -495,6 +495,9 @@ pub struct PageState {
     /// The pointer is over the page (its last pointer event was a move, not
     /// a leave): the engine's cursor changes then apply at once.
     pub pointer_inside: bool,
+    /// Where the real pointer last moved over the page, in page coordinates
+    /// (a hint's click puts the page's pointer back there after).
+    pub pointer_at: Option<(f32, f32)>,
     /// A trackpad pinch the page has been told began and not yet ended.
     pub pinching: bool,
     /// Interface the page asked for, oldest first (`PageRequestKind`).

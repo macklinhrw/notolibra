@@ -76,8 +76,11 @@ The keys are registry actions (`keymap/defaults.rs`, group **Audio**), so the pa
 
 | Action | Vim mode | Regular mode |
 |---|---|---|
-| Pane volume up / down (10%) | `Space v k` / `Space v j` everywhere; `)` / `(` on a page in normal mode | palette, ⋯ → Volume, panel |
-| Mute this pane | `Space v m`; `M` on a page | ⌃M on a page; palette, ⋯, panel |
+| Media mode | `Space v`, then the keys below until Escape, ↵ or `q` | none |
+| Pane volume up / down (10%) | media mode's `k` / `j` everywhere; `)` / `(` on a page in normal mode | palette, ⋯ → Volume, panel |
+| Mute this pane | media mode's `m` (it also leaves the mode); `M` on a page | ⌃M on a page; palette, ⋯, panel |
+| Playback speed faster / slower | ⌃. / ⌃,; media mode's `l` / `h` | ⌃. / ⌃, |
+| Normal playback speed | ⌃/; media mode's `=` or `0` | ⌃/ |
 | Master volume up / down | `Space u k` / `Space u j` | palette, panel |
 | Mute all audio | `Space u m` | palette, panel |
 
@@ -85,10 +88,12 @@ Why these keys:
 
 - **`(` `)` on a page.** These are mpv's volume keys `9` and `0` with Shift held. Bare digits are Vim counts there, so they can't be used. `-`, `=` and `+` are zoom in the PDF reader and the graph, and ⌘− ⌘= zoom pages, so they stay zoom's. Arrows scroll the page, and `[` `]` start `[[` `]]`.
 - **`M` stays the pane's mute.** Since a page is its pane's only source, it is the same as the old tab mute, now saved with the pane.
-- **`Space v`** ("this pane's volume") reaches every pane, the Library, Feeds and the readers included, which keep their own letters. `v` sits beside the thumb on the bottom row. Rarer groups are placed further away ([keymaps.md → Leader by reach](keymaps.md#leader-by-reach)).
+- **`Space v`** reaches every pane, the Library, Feeds and the readers included, which keep their own letters. `v` sits beside the thumb on the bottom row. Rarer groups are placed further away ([keymaps.md → Leader by reach](keymaps.md#leader-by-reach)). It opens **media mode** (November 4, 2026; Macklin: "a mode where i can repeatedly press j or k to change volume, or the playback speed change, mute mutes then escapes the mode, otherwise i can press escape to leave the mode"). Like `Space w r`'s resize mode, it is sticky. `j` `k` (or ↓ ↑) step the focused pane's volume, `h` `l` (or ← →, `<` `>`) its playback speed, and `=` or `0` set normal speed. `m` mutes and leaves the mode, and Escape, ↵ or `q` just leave. A hint at the window's foot lists the keys, above the message each key gives. Until then, `Space v k`, `Space v j` and `Space v m` were three separate commands; typing them still does the same thing, but now leaves the mode open.
+- **Playback speed** steps through 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4 and 8× (the Library viewer's list, which is Eagle's). From a speed between two steps, such as a page's own 1.1×, a key moves to the next step past it. Each key says what it did: "Speed 1.5×" or "Normal speed". The panes that handle speed are web pages and the Library viewer. A page's player is the one playing, else the largest visible video, else the first element with a source. The main frame is tried first, then each child frame, so an ad in a frame keeps its speed while the page itself has a player. A page with no player says "No video or audio on this page". In other panes, media mode says "Nothing here plays at another speed". Notes' audio and video embeds have no speed control yet.
+- **⌃. and ⌃,** step the speed in both modes, and ⌃/ resets it. They are bound on pages and in the Library viewer only. The bare keys were already taken: `<` `>` are seek on a page and the Library viewer's own speed keys, `[` `]` start `[[` `]]`, and `-` `=` `+` are zoom. No app or macOS key uses ⌃. ⌃, or ⌃/, and only pages that bind them themselves lose them.
 - **The master under `Space u`** ("toggles and all audio"), as asked. `j` and `k` are home-row keys and Vim's down and up, and `m` is for mute.
 - **⌃M** is Firefox's Mute Tab. It is bound only on pages, since in the terminal ⌃M is Return, and Code keeps it for Jump to bracket.
-- **No regular-mode chords for volume steps or the master.** macOS's media apps use ⌘↑ ⌘↓, but those move to the start and end of text and pages. ⌃⌘ arrows resize panes, ⌥⌘ arrows focus them, ⌥⌘−/= is macOS Zoom, ⌥⌘M minimizes all windows, and the Hyper chord and ⌥+letter belong to window managers. So the master stays with the palette and the panel, and a pane's volume with ⋯ → Volume and the panel. `keymap.json` can bind any of these actions (`audio::PaneVolumeUp`, `audio::PaneVolumeDown`, `audio::TogglePaneMute`, `audio::MasterVolumeUp`, `audio::MasterVolumeDown`, `audio::ToggleMasterMute`).
+- **No regular-mode chords for volume steps or the master.** macOS's media apps use ⌘↑ ⌘↓, but those move to the start and end of text and pages. ⌃⌘ arrows resize panes, ⌥⌘ arrows focus them, ⌥⌘−/= is macOS Zoom, ⌥⌘M minimizes all windows, and the Hyper chord and ⌥+letter belong to window managers. So the master stays with the palette and the panel, and a pane's volume with ⋯ → Volume and the panel. `keymap.json` can bind any of these actions (`audio::PaneVolumeUp`, `audio::PaneVolumeDown`, `audio::TogglePaneMute`, `audio::MasterVolumeUp`, `audio::MasterVolumeDown`, `audio::ToggleMasterMute`, `audio::FasterPlayback`, `audio::SlowerPlayback`, `audio::NormalPlayback`, `vim::MediaMode`).
 
 The pane the keys change is the active tab of the group keyboard focus is in (`keyboard_group`), as for the other pane keys.
 
@@ -115,9 +120,11 @@ The pane the keys change is the active tab of the group keyboard focus is in (`k
   - master mute mutes the tab and shows in the Audio panel opened from the ribbon (master and row muted, in its pane), and unmuting shows at once;
   - the pane's 50% is in the layout read back from disk, a closed tab reopened keeps it, and the reopened page starts at it;
   - in regular mode, ⌃M mutes and unmutes the pane (real keys);
-  - in Vim mode, `)` `(` step the pane by 10% and the page follows, `M` mutes the tab, `Space u j` `Space u k` `Space u m` change the master, and `Space v k` the pane, each with its message.
+  - in Vim mode, `)` `(` step the pane by 10% and the page follows, `M` mutes the tab, and `Space u j` `Space u k` `Space u m` change the master, each with its message;
+  - `Space v` opens media mode: `k` `k` `j` step the pane's volume with the mode still open, `l` `l` `h` set the page's player to 1.25× (read back from the page) and `=` to 1×, Escape leaves (a later `k` changes nothing), and `m` mutes and leaves (a picture, `-media-mode`);
+  - in regular mode, ⌃. ⌃. make the player 1.5×, ⌃, 1.25× and ⌃/ 1×, each with its message.
 
-  19 passed on November 3, 2026.
+  19 passed on November 3, 2026; 23 of 23 on November 4, with media mode and speed.
 - `NOTOLIBRA_ENGINE_UI_TEST=audio` (the panel's Pause, Play, Mute, Unmute) still passes 9 of 9, and `NOTOLIBRA_CHAT_TEST=vim` passes 125 of 125.
 - **Checked by unit tests and code only, not by a hidden run:**
   - the Library viewer's, embeds', the podcast's and read-aloud's gains, since hidden runs keep players silent;

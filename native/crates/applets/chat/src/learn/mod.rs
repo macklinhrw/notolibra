@@ -55,6 +55,7 @@ mod study_view;
 mod test_run;
 mod test_view;
 mod text_select;
+mod vim_keys;
 pub mod tutor_pane;
 
 pub use pane::{LearnEvent, LearnPane};

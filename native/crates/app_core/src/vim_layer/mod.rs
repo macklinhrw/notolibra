@@ -23,6 +23,8 @@
 //!   cancels it (the latter with a message).
 //! - **Resize mode** (`Space w r`): h j k l and the arrows resize until
 //!   Escape or Enter (i3's and Zellij's resize modes).
+//! - **Media mode** (`Space v`): j k the focused pane's volume and h l its
+//!   playback speed until Escape or Enter; `m` mutes and leaves.
 //! - **`:`** ([`command`]) in panes: a one-line prompt running app commands.
 
 pub mod command;
@@ -34,7 +36,7 @@ pub use table::{Focus, Table, Token, keys_label};
 use editor_core::vim::Key;
 use gpui_kit::*;
 
-actions!(vim_layer, [CommandLine, ResizeMode, EnterText]);
+actions!(vim_layer, [CommandLine, ResizeMode, MediaMode, EnterText]);
 
 /// Mounts the layer's view (which-key, the prompt, messages) over every
 /// window.
@@ -100,6 +102,18 @@ pub fn leader(window: &mut Window, cx: &mut App) -> bool {
     }
     let Some(layer) = view::layer(window, cx) else { return false };
     layer.update(cx, |layer, cx| layer.start(vec![table::LEADER.to_owned()], contexts, focus, window, cx))
+}
+
+/// ⌃Space: the leader from any focus, text included (the terminal, a
+/// field, insert mode), where Space types a space (Macklin, November 4,
+/// 2026: a terminal was "a dead end"). True when which-key opened.
+pub fn leader_from_anywhere(window: &mut Window, cx: &mut App) -> bool {
+    if !crate::vim_mode::enabled(cx) {
+        return false;
+    }
+    let contexts = window.context_stack();
+    let Some(layer) = view::layer(window, cx) else { return false };
+    layer.update(cx, |layer, cx| layer.start(vec![table::LEADER.to_owned()], contexts, Focus::Normal, window, cx))
 }
 
 /// How long a press of Space on a canvas may last and still be a tap
@@ -174,8 +188,20 @@ pub fn list_for_test(window: &Window, cx: &App) -> Option<(String, Vec<String>, 
 /// Starts resize mode (`Space w r`).
 pub fn start_resize(window: &mut Window, cx: &mut App) {
     if let Some(layer) = view::layer(window, cx) {
-        layer.update(cx, |layer, cx| layer.start_resize(cx));
+        layer.update(cx, |layer, cx| layer.start_sticky(view::Sticky::Resize, cx));
     }
+}
+
+/// Starts media mode (`Space v`): the focused pane's volume and speed.
+pub fn start_media(window: &mut Window, cx: &mut App) {
+    if let Some(layer) = view::layer(window, cx) {
+        layer.update(cx, |layer, cx| layer.start_sticky(view::Sticky::Media, cx));
+    }
+}
+
+/// The sticky mode on (`"resize"`, `"media"`), for verification runs.
+pub fn sticky_for_test(window: &Window, cx: &App) -> Option<&'static str> {
+    view::layer(window, cx).and_then(|layer| layer.read(cx).sticky_for_test())
 }
 
 /// Runs the app command an editor's `:` line names (`:split` from a

@@ -2417,7 +2417,13 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                // Notolibra patch: what a keyboard hint over it does.
+                                let hint = if !self.click_listeners.is_empty() {
+                                    Some(crate::HitboxHint::Click)
+                                } else {
+                                    self.tracked_focus_handle.as_ref().map(|h| crate::HitboxHint::Focus(h.id))
+                                };
+                                Some(window.insert_hinted_hitbox(bounds, self.hitbox_behavior, hint))
                             } else {
                                 None
                             };

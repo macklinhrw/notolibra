@@ -169,6 +169,12 @@ pub struct LearnPane {
     pub scans: u64,
     /// The pane's width as last drawn: the list docks at [`DOCK_WIDTH`].
     pub width: Rc<std::cell::Cell<f32>>,
+    /// The pane's bounds in the window as last drawn (Vim mode's hints and scroll).
+    pub bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    /// Vim mode's hints showing (`vim_keys`).
+    pub(super) hints: Option<crate::hints::NativeHints>,
+    /// The `docs` keys the last render drew: the hints' links come from these only.
+    pub(super) drawn_docs: std::cell::RefCell<std::collections::HashSet<String>>,
     /// Narrow: the lesson list's drawer is open.
     pub(super) list_open: bool,
     /// A lesson's unit popup is open (the bar's Unit N).
@@ -302,6 +308,9 @@ impl LearnPane {
             undo_confirm: None,
             graph,
             docs: Default::default(),
+            bounds: Default::default(),
+            hints: None,
+            drawn_docs: Default::default(),
             theme: Default::default(),
             selecting: Default::default(),
             notice: None,

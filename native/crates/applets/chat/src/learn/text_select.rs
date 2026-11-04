@@ -82,6 +82,7 @@ impl LearnPane {
     fn text_with(&self, key: String, text: &str, width: f32, metrics: crate::editor::layout::Metrics, cx: &mut Context<Self>) -> AnyElement {
         use ui::menu::ContextMenuExt as _;
         let (key, doc) = self.doc_for(key, text);
+        self.drawn_docs.borrow_mut().insert(key.clone());
         let element = MarkdownElement::new(doc.clone(), self.note_theme(cx), metrics, px(width.max(120.))).actions(self.block_actions(&doc, cx));
         let id = {
             use std::hash::{Hash as _, Hasher as _};

@@ -546,6 +546,31 @@ impl BrowserPane {
         crate::vim_layer::say(if seconds < 0. { "Back 10 s" } else { "Forward 10 s" }, window, cx);
     }
 
+    /// Playback speed (`audio::FasterPlayback` and the rest: ⌃. ⌃, ⌃/,
+    /// media mode's h l =): `step` 1 faster, -1 slower, 0 normal. The main
+    /// frame's player first, else the first frame that has one, so an
+    /// ad's frame is left alone when the page itself plays.
+    pub(super) fn media_speed(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.page() else { return };
+        // The engine lists the main frame first.
+        let frames = page.frames();
+        let script = SPEED_SCRIPT.replace("__STEP__", &step.to_string());
+        let timeout = std::time::Duration::from_secs(2);
+        let tasks: Vec<_> = frames.iter().map(|frame| (frame.main, frame.id.clone())).collect();
+        cx.spawn_in(window, async move |this, cx| {
+            for (main, id) in tasks {
+                let Ok(task) = this.update(cx, |this, cx| this.evaluate_in_frame((!main).then_some(id.as_str()), &script, timeout, cx)) else { return };
+                let rate = task.await.ok().and_then(|json| serde_json::from_str::<Option<f64>>(&json).ok()).flatten();
+                if let Some(rate) = rate {
+                    let _ = this.update_in(cx, |_, window, cx| crate::vim_layer::say(&crate::audio::speed_said(rate), window, cx));
+                    return;
+                }
+            }
+            let _ = this.update_in(cx, |_, window, cx| crate::vim_layer::say("No video or audio on this page", window, cx));
+        })
+        .detach();
+    }
+
     // ---- hints ----
 
     fn start_hints(&mut self, action: HintAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -640,6 +665,17 @@ impl BrowserPane {
         page.send_mouse(&mouse(MouseKind::Move));
         page.send_mouse(&mouse(MouseKind::Down));
         page.send_mouse(&mouse(MouseKind::Up));
+        // The page's pointer goes back to the real one, so the hinted
+        // element keeps no hover (Macklin, November 4, 2026): to where the
+        // pointer is over the page, or out of the page.
+        let (inside, at) = {
+            let state = self.page.lock().unwrap();
+            (state.pointer_inside, state.pointer_at)
+        };
+        match at.filter(|_| inside) {
+            Some((px_, py_)) => page.send_mouse(&MouseInput { kind: MouseKind::Move, x: px_, y: py_, button: MouseButton::Left, pressed: None, click_count: 0, modifiers: Modifiers::default() }),
+            None => page.send_mouse(&MouseInput { kind: MouseKind::Leave, x: -1., y: -1., button: MouseButton::Left, pressed: None, click_count: 0, modifiers: Modifiers::default() }),
+        }
     }
 
     /// `]]` `[[`: the page's next or previous page link, followed.
@@ -701,6 +737,9 @@ impl BrowserPane {
             .on_action(cx.listener(|this, _: &MediaMute, window, cx| this.media_mute(window, cx)))
             .on_action(cx.listener(|this, _: &SeekBack, window, cx| this.media_seek(-10., window, cx)))
             .on_action(cx.listener(|this, _: &SeekForward, window, cx| this.media_seek(10., window, cx)))
+            .on_action(cx.listener(|this, _: &crate::audio::FasterPlayback, window, cx| this.media_speed(1, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::audio::SlowerPlayback, window, cx| this.media_speed(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::audio::NormalPlayback, window, cx| this.media_speed(0, window, cx)))
             .on_action(cx.listener(|this, _: &LinkHints, window, cx| this.start_hints(HintAction::Follow, window, cx)))
             .on_action(cx.listener(|this, _: &LinkHintsNewTab, window, cx| this.start_hints(HintAction::NewTab, window, cx)))
             .on_action(cx.listener(|this, _: &CopyLinkHint, window, cx| this.start_hints(HintAction::CopyLink, window, cx)))
@@ -830,3 +869,31 @@ mod tests {
         assert!(!passes_through("https://example.com/", &[]));
     }
 }
+
+/// Steps the frame's player's speed (`media_speed`), run in the app's
+/// isolated world: the media elements are the page's, shared with it, open
+/// shadow roots included. The player is the one playing, else the largest
+/// visible video, else the first with a source. Its value is the new rate,
+/// or `null` with no player. The speeds are `audio::SPEEDS`; from
+/// a rate between them (a page's 1.1×) a step goes to the next one past it.
+const SPEED_SCRIPT: &str = r#"(() => {
+  const step = __STEP__;
+  const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4, 8];
+  const all = [];
+  const walk = root => {
+    for (const m of root.querySelectorAll('video, audio')) all.push(m);
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+  };
+  walk(document);
+  const area = m => m instanceof HTMLVideoElement ? m.offsetWidth * m.offsetHeight : 0;
+  const target = all.find(m => !m.paused && !m.ended)
+    || all.filter(m => area(m) > 0).sort((a, b) => area(b) - area(a))[0]
+    || all.find(m => m.currentSrc);
+  if (!target) return null;
+  const now = target.playbackRate;
+  let rate = 1;
+  if (step > 0) rate = speeds.find(s => s > now + 1e-6) ?? speeds[speeds.length - 1];
+  if (step < 0) rate = [...speeds].reverse().find(s => s < now - 1e-6) ?? speeds[0];
+  target.playbackRate = rate;
+  return rate;
+})()"#;

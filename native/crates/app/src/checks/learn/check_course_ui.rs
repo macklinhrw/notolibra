@@ -41,11 +41,11 @@ pub fn only() -> bool {
     std::env::var("NOTOLIBRA_LEARN_ONLY").is_ok_and(|v| v == "course")
 }
 
-fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPane, &App) -> R) -> R {
+pub(super) fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPane, &App) -> R) -> R {
     cx.update(|cx| f(view.read(cx), cx))
 }
 
-fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
+pub(super) fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
     let view = view.clone();
     d.with_window(cx, |window, cx| view.update(cx, |pane, cx| f(pane, window, cx)))
 }
@@ -90,24 +90,24 @@ fn escape(d: &Driver) {
 }
 
 /// Writes `paths` (already on disk) into the index and waits for a scan.
-async fn rescan(d: &Driver, view: &Entity<LearnPane>, vault: &Path, paths: Vec<String>, cx: &mut AsyncApp) {
+pub(super) async fn rescan(d: &Driver, view: &Entity<LearnPane>, vault: &Path, paths: Vec<String>, cx: &mut AsyncApp) {
     let scans = look(view, cx, |p, _| p.scans);
     crate::index::of(vault).touched(paths);
     d.until(6000, cx, |cx| look(view, cx, |p, _| p.scans > scans)).await;
     d.frames(120, cx).await;
 }
 
-const LESSON: &str = "Course pages";
+pub(super) const LESSON: &str = "Course pages";
 const SKILLS: [&str; 5] = ["Read shapes", "Index tensors", "Build the table", "Train the model", "Sample names"];
 
-fn folder() -> String {
+pub(super) fn folder() -> String {
     format!("Learning/{LESSON}")
 }
 
 /// The scratch lesson: five skills in a chain (the first with content to
 /// study), a placement on all five drawn from their pools, an assignment
 /// with starter files and checks, and an idle one.
-fn write_fixture(vault: &Path) -> Vec<String> {
+pub(super) fn write_fixture(vault: &Path) -> Vec<String> {
     let f = folder();
     let mut written = Vec::new();
     let sequence = SKILLS.iter().map(|s| format!("\"[[{s}]]\"")).collect::<Vec<_>>().join(", ");

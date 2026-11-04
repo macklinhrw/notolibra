@@ -880,6 +880,20 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    /// Notolibra patch: what a keyboard hint over this hitbox does
+    /// ([`Window::hint_targets`]), if anything.
+    pub hint: Option<HitboxHint>,
+}
+
+/// Notolibra patch: what a keyboard hint over a hitbox does, as Vimium's
+/// link hints do on a page: click it (an element with click listeners), or
+/// focus it (an element tracking a focus handle: a field, an editor).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitboxHint {
+    /// Press and release in its middle.
+    Click,
+    /// Focus this handle.
+    Focus(FocusId),
 }
 
 impl Hitbox {
@@ -5714,6 +5728,17 @@ impl Window {
     ///
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
+        self.insert_hinted_hitbox(bounds, behavior, None)
+    }
+
+    /// Notolibra patch: [`Self::insert_hitbox`] with what a keyboard hint
+    /// over it does ([`Self::hint_targets`]).
+    pub fn insert_hinted_hitbox(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        behavior: HitboxBehavior,
+        hint: Option<HitboxHint>,
+    ) -> Hitbox {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = crate::fast::layers::input::hitbox_mask(self);
@@ -5724,6 +5749,7 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            hint,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         crate::fast::composition::record_input(self, id);
@@ -5990,6 +6016,82 @@ impl Window {
     /// The cursor the last frame shows at the mouse's position (verification runs).
     pub fn cursor_style_for_test(&self, cx: &App) -> CursorStyle {
         self.rendered_frame.cursor_style(self, cx).unwrap_or(CursorStyle::Arrow)
+    }
+
+    /// Notolibra patch: the hinted hitboxes of the last frame inside
+    /// `within` that a press in their middle would reach (nothing that
+    /// blocks the mouse is drawn over them there), top to bottom: the part
+    /// of each that shows, what a hint does to it, and whether a press at
+    /// its top left corner reaches it too (where its label can go).
+    /// Keyboard hints over native views use it, as Vimium labels a page's
+    /// links and controls.
+    pub fn hint_targets(&self, within: Bounds<Pixels>) -> Vec<(Bounds<Pixels>, HitboxHint, bool)> {
+        let reaches = |at: Point<Pixels>, id: HitboxId| {
+            let hit = self.rendered_frame.hit_test(at);
+            hit.native.is_none() && hit.ids[..hit.hover_hitbox_count].contains(&id)
+        };
+        let mut targets = Vec::new();
+        for hitbox in &self.rendered_frame.hitboxes {
+            let Some(hint) = hitbox.hint else { continue };
+            let shown = hitbox.bounds.intersect(&hitbox.content_mask.bounds).intersect(&within);
+            if shown.size.width < px(4.) || shown.size.height < px(4.) {
+                continue;
+            }
+            if reaches(shown.center(), hitbox.id) {
+                targets.push((shown, hint, reaches(shown.origin + point(px(2.), px(2.)), hitbox.id)));
+            }
+        }
+        targets.sort_by(|a, b| {
+            (a.0.origin.y, a.0.origin.x).partial_cmp(&(b.0.origin.y, b.0.origin.x)).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        targets
+    }
+
+    /// Notolibra patch: the parts that show of the hitboxes a press at
+    /// `point` would reach in the last frame (those not behind one that
+    /// blocks the mouse), topmost first.
+    pub fn hitboxes_reached(&self, point: Point<Pixels>) -> Vec<Bounds<Pixels>> {
+        let hit = self.rendered_frame.hit_test(point);
+        if hit.native.is_some() {
+            return Vec::new();
+        }
+        hit.ids[..hit.hover_hitbox_count]
+            .iter()
+            .filter_map(|id| self.rendered_frame.hitboxes.iter().find(|h| h.id == *id))
+            .map(|h| h.bounds.intersect(&h.content_mask.bounds))
+            .collect()
+    }
+
+    /// Notolibra patch: dispatches mouse events made by the app (a hint's
+    /// press and release, a key's scroll), then puts the pointer back where
+    /// it was, so the real pointer's hover, cursor and focus-follows-mouse
+    /// are untouched: no move is dispatched, and the input modality is
+    /// restored after the last event (a release in keyboard modality would
+    /// find nothing hovered, so no click).
+    pub fn dispatch_events_in_place(&mut self, events: Vec<PlatformInput>, cx: &mut App) {
+        let (position, modifiers, modality) = (self.mouse_position, self.modifiers, self.last_input_modality);
+        for event in events {
+            self.dispatch_event(event, cx);
+        }
+        self.mouse_position = position;
+        self.modifiers = modifiers;
+        if self.last_input_modality != modality {
+            self.last_input_modality = modality;
+            self.refresh();
+        }
+        let hit_test = self.rendered_frame.hit_test(position);
+        if hit_test != self.mouse_hit_test {
+            self.mouse_hit_test = hit_test;
+            self.reset_cursor_style(cx);
+        }
+    }
+
+    /// Notolibra patch: focuses the element whose focus handle has `id`, if
+    /// the handle is still alive (a hint's [`HitboxHint::Focus`]).
+    pub fn focus_id(&mut self, id: FocusId, cx: &mut App) {
+        if let Some(handle) = FocusHandle::for_id(id, &cx.focus_handles) {
+            self.focus(&handle, cx);
+        }
     }
 
     fn reset_cursor_style(&self, cx: &mut App) {

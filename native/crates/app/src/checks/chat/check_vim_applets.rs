@@ -9,7 +9,8 @@
 //! - a PDF: `J` and `K` turn pages;
 //! - the terminal: typed keys are the shell's, ⌃\ ⌃N enters
 //!   terminal-normal (`k` moves its cursor, the badge says NORMAL), `i`
-//!   goes back and typing reaches the shell again;
+//!   goes back and typing reaches the shell again; ⌃Space opens the
+//!   leader from the shell;
 //! - a web page (local files): `f` shows hints and typing one follows the
 //!   link, `H` goes back, `gi` focuses the field so typed keys go into it,
 //!   Esc returns to normal (and `j` then scrolls rather than types), `i`
@@ -708,6 +709,40 @@ async fn terminal_steps(r: &mut Run, cx: &mut AsyncApp) {
     typed(r, "echo vimtest-two\n", cx).await;
     r.d.until(3000, cx, |cx| text(cx).matches("vimtest-two").count() >= 2).await;
     r.d.ok("terminal: `i` goes back to the shell, which takes typing again", insert && text(cx).matches("vimtest-two").count() >= 2, format!("insert {insert}"));
+    // ⌃Space opens the leader straight from the shell; Esc closes it, and typing reaches the shell again.
+    r.d.key(49, " ", CTRL);
+    r.d.frames(100, cx).await;
+    let leader = r.d.with_window(cx, |window, cx| crate::vim_layer::which_key_for_test(window, cx)).flatten();
+    let still_insert = !cx.update(|cx| terminal.read(cx).in_normal());
+    r.d.key(53, "\u{1b}", 0);
+    r.d.frames(100, cx).await;
+    let closed = r.d.with_window(cx, |window, cx| crate::vim_layer::which_key_for_test(window, cx)).flatten().is_none();
+    typed(r, "echo vimtest-three\n", cx).await;
+    r.d.until(3000, cx, |cx| text(cx).matches("vimtest-three").count() >= 2).await;
+    let typing = text(cx).matches("vimtest-three").count() >= 2;
+    r.d.ok(
+        "terminal: ⌃Space opens the leader from the shell; Esc closes it and the shell takes typing again",
+        leader.is_some() && still_insert && closed && typing,
+        format!("leader {leader:?}; insert {still_insert}; closed {closed}; typing {typing}"),
+    );
+    // ⌃Space g v from the shell opens Code.
+    let code_panes = |r: &Run, cx: &mut AsyncApp| r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "code")).count());
+    let before_code = code_panes(r, cx);
+    r.d.key(49, " ", CTRL);
+    r.d.frames(100, cx).await;
+    typed(r, "gv", cx).await;
+    r.d.frames(300, cx).await;
+    let after_code = code_panes(r, cx);
+    r.d.ok("terminal: ⌃Space g v opens Code", after_code > before_code || (before_code > 0 && r.d.active(cx).1 == "code"), format!("{before_code} → {after_code} code panes; active {:?}", r.d.active(cx)));
+    // Put things back for the next steps: the Code pane closed, the terminal focused.
+    if after_code > before_code {
+        let (id, kind, _) = r.d.active(cx);
+        if kind == "code" {
+            r.d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
+        }
+    }
+    focus(r, &term_focus, cx);
+    r.d.frames(200, cx).await;
 
     // Leaving the terminal: F6 and ⌥⌘← are the app's, from the shell.
     let groups = r.d.read(cx, |ws, _| ws.visible_group_count());
@@ -893,7 +928,7 @@ async fn hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 fn write_pages(dir: &std::path::Path) -> (String, String) {
     let _ = std::fs::create_dir_all(dir);
     let recorder = "<script>let n={};const k=(p,e)=>{n[p+e.key]=(n[p+e.key]||0)+1;document.body.dataset.keys=JSON.stringify(n)};addEventListener('keydown',e=>k('',e),true);addEventListener('keyup',e=>k('up:',e),true)</script>";
-    let first = format!("<!doctype html><title>One</title><body style='height:3000px;margin:0'><a id=next href='two.html' style='display:block;margin:40px;font-size:24px'>To page two</a><input id=field style='margin:40px;font-size:20px'>{recorder}</body>");
+    let first = format!("<!doctype html><title>One</title><body style='height:3000px;margin:0'><a id=next href='two.html' style='display:block;margin:40px;font-size:24px'>To page two</a><input id=field style='margin:40px;font-size:20px'><button id=stay onclick='this.dataset.clicked=1' style='display:block;margin:40px;font-size:20px'>Stays here</button>{recorder}</body>");
     let second = format!("<!doctype html><title>Two</title><body><p>Page two</p>{recorder}</body>");
     let _ = std::fs::write(dir.join("one.html"), first);
     let _ = std::fs::write(dir.join("two.html"), second);
@@ -933,6 +968,19 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.until(3000, cx, |cx| cx.update(|cx| browser.read(cx).has_loaded_page())).await;
     r.d.frames(400, cx).await;
     r.d.ok("page: `H` goes back", page_url(&browser, cx) == one, page_url(&browser, cx));
+
+    // A hint's click leaves no hover behind: the page's pointer goes back to
+    // the real one (here, outside the page).
+    focus(r, &page_focus, cx);
+    typed(r, "f", cx).await;
+    r.d.until(2000, cx, |cx| cx.update(|cx| browser.read(cx).hints_for_test().is_some())).await;
+    let labels = cx.update(|cx| browser.read(cx).hints_for_test()).unwrap_or_default();
+    if let Some(label) = labels.last() {
+        typed(r, label, cx).await;
+    }
+    r.d.frames(300, cx).await;
+    let state = page_eval(&browser, "(document.getElementById('stay').dataset.clicked || '0') + ' ' + document.getElementById('stay').matches(':hover')", cx).await;
+    r.d.ok("page: a hint's click on a button clicks it and leaves no hover behind", state.contains("1 false"), format!("{labels:?}: {state}"));
 
     // `f` from the pane rather than the page (its header, or after ⌃W):
     // the hints still take the next keys, so Esc clears them; and they go

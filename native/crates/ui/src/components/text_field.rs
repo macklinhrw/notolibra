@@ -36,6 +36,7 @@ pub struct TextField {
     disabled: bool,
     cleanable: bool,
     bare: bool,
+    filled: bool,
     text_px: Option<Pixels>,
     force: Option<Interaction>,
     style: StyleRefinement,
@@ -52,7 +53,7 @@ impl TextField {
     }
 
     fn from_source(source: Source) -> TextField {
-        TextField { source, size: Size::Md, leading: None, trailing: None, invalid: false, disabled: false, cleanable: false, bare: false, text_px: None, force: None, style: StyleRefinement::default() }
+        TextField { source, size: Size::Md, leading: None, trailing: None, invalid: false, disabled: false, cleanable: false, bare: false, filled: false, text_px: None, force: None, style: StyleRefinement::default() }
     }
 
 
@@ -98,6 +99,13 @@ impl TextField {
         self
     }
 
+    /// A soft fill and no outline until focused (a browser's address bar,
+    /// a field that sits in a toolbar among quiet buttons).
+    pub fn filled(mut self) -> TextField {
+        self.filled = true;
+        self
+    }
+
     /// The text's size, when it isn't the size's (a palette's large query).
     pub fn input_text_size(mut self, size: Pixels) -> TextField {
         self.text_px = Some(size);
@@ -134,6 +142,14 @@ impl RenderOnce for TextField {
             (false, false) => (if hovered { c.muted_foreground.opacity(0.6) } else { c.input }, None),
         };
         let hover_border = c.muted_foreground.opacity(0.6);
+        // Filled: the fill carries the field at rest; the frame appears on focus.
+        let fill_rest = c.foreground.opacity(0.07);
+        let fill_hover = c.foreground.opacity(0.1);
+        let filled = self.filled && !self.bare;
+        let (border, fill, hover_border, hover_fill) = match (filled, focused || self.invalid) {
+            (true, false) => (gpui_kit::transparent_black(), if hovered { fill_hover } else { fill_rest }, gpui_kit::transparent_black(), fill_hover),
+            _ => (border, c.background, hover_border, c.background),
+        };
         let frame = div()
             .flex()
             .items_center()
@@ -141,11 +157,11 @@ impl RenderOnce for TextField {
             .h(size.height())
             .px(size.padding_x() - px(2.))
             .rounded(size.radius())
-            .when(!self.bare, |d| d.border_1().border_color(border).bg(c.background))
+            .when(!self.bare, |d| d.border_1().border_color(border).bg(fill))
             .font_family(FONT)
             .text_style(size.text())
             .text_color(c.foreground)
-            .when(!focused && !self.invalid && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border)))
+            .when(!focused && !self.invalid && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
             .when_some(glow.filter(|_| !self.bare), |d, glow| d.shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.), inset: false }]))
             .when(self.disabled, |d| d.opacity(0.5))
             .children(self.leading)
