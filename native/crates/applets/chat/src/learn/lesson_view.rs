@@ -606,7 +606,7 @@ impl LearnPane {
                 if !atom.content.is_empty() || data.explainer_of(ai).is_some() {
                     let study = atom.path.clone();
                     let has_content = !atom.content.is_empty();
-                    let button = ui::Button::new("learn-explainer").label(if has_content { "Study" } else { "Read explainer" }).leading(ui::Icon::new("book-open")).tooltip(if has_content { "Its readings, videos and explainers" } else { "Its explainer" }).on_click(cx.listener(move |this, _, window, cx| if has_content { this.open_study(&study, window, cx) } else { this.open_explainer(&study, cx) }));
+                    let button = ui::Button::new("learn-explainer").label(if has_content { "Study" } else { "Read explainer" }).leading(ui::Icon::new("book-open")).tooltip(if has_content { "Its readings, videos and explainers" } else { "Its explainer" }).on_click(cx.listener(move |this, _, window, cx| if has_content { this.open_skill(&study, window, cx) } else { this.open_explainer(&study, cx) }));
                     actions = actions.child(if study_next { button.primary() } else { button.outline() });
                 }
                 let ready = data.open_test_of(ai).map(|t| (data.tests[t].path.clone(), data.tests[t].status == test_atom::Status::Started, data.tests[t].recheck));
@@ -619,8 +619,11 @@ impl LearnPane {
                     let label = if data.assignments[a].in_progress() { "Continue assignment" } else { "Start assignment" };
                     actions = actions.child(ui::Button::new("learn-card-assignment").label(label).leading(ui::Icon::new("hammer")).outline().tooltip(data.assignments[a].heading.clone()).on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&open, window, cx))));
                 }
-                let details = atom.path.clone();
-                actions = actions.child(ui::Button::new("learn-card-details").label("Evidence").leading(ui::Icon::new("chart-no-axes-column")).ghost().tooltip("Its estimate, range and evidence").on_click(cx.listener(move |this, _, window, cx| this.open_skill(&details, window, cx))));
+                // Study opens the skill's page; without content, it has its own button.
+                if atom.content.is_empty() {
+                    let details = atom.path.clone();
+                    actions = actions.child(ui::Button::new("learn-card-details").label("Skill page").leading(ui::Icon::new("target")).ghost().tooltip("Its estimate, range, check and evidence").on_click(cx.listener(move |this, _, window, cx| this.open_skill(&details, window, cx))));
+                }
                 let ask = atom.path.clone();
                 actions = actions.child(ui::Button::new("learn-ask-tutor").icon("message-circle-question-mark").ghost().tooltip("Ask the tutor about it").on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&ask, "its card in the lesson's graph", false, cx))));
                 if data.is_skipped(ai) {

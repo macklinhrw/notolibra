@@ -203,7 +203,7 @@ async fn practice(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesson
     })
     .unzip();
     d.ok("course: once its item is done, the practice is offered before the next item", look(view, cx, |p, _| skill(p).and_then(|(li, ai, t)| (p.library_for_test().lessons[li].practice_now(ai) == Some(t)).then_some(()))).is_some(), format!("{step:?}"));
-    with(d, view, cx, |p, window, cx| p.open_study(shapes, window, cx));
+    with(d, view, cx, |p, window, cx| p.open_skill(shapes, window, cx));
     d.frames(150, cx).await;
     scroll_down(d, 700., cx);
     d.frames(80, cx).await;
@@ -243,7 +243,7 @@ async fn practice(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesson
     scroll_down(d, 700., cx);
     d.frames(80, cx).await;
     d.shot("course-study-practice-missed", None, cx).await;
-    with(d, view, cx, |p, _, cx| p.close_study(cx));
+    with(d, view, cx, |p, _, cx| p.close_skill(cx));
     d.frames(60, cx).await;
 
     // The Practice tab: missed, by unit.
@@ -482,7 +482,7 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
 
     // ---------- a study step ----------
     let shapes = format!("{f}/Atoms/Skills/Read shapes.md");
-    with(d, view, cx, |p, window, cx| p.open_study(&shapes, window, cx));
+    with(d, view, cx, |p, window, cx| p.open_skill(&shapes, window, cx));
     d.frames(200, cx).await;
     d.shot("course-study", None, cx).await;
     let editor = look(view, cx, |p, _| p.before_box_for_test(0));
@@ -697,10 +697,10 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let narrow = look(view, cx, |p, _| p.width.get());
     d.ok("course: the pages are pictured with the Learn pane 520 pt wide", (narrow - 520.).abs() < 24., narrow);
     d.shot("course-assignment-narrow", None, cx).await;
-    with(d, view, cx, |p, window, cx| p.open_study(&shapes, window, cx));
+    with(d, view, cx, |p, window, cx| p.open_skill(&shapes, window, cx));
     d.frames(200, cx).await;
     d.shot("course-study-narrow", None, cx).await;
-    with(d, view, cx, |p, _, cx| p.close_study(cx));
+    with(d, view, cx, |p, _, cx| p.close_skill(cx));
     with(d, view, cx, |p, _, cx| p.show_course(&lesson_path, cx));
     d.frames(200, cx).await;
     d.shot("course-dashboard-narrow", None, cx).await;

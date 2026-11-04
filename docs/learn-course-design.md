@@ -119,7 +119,7 @@ content:
 
 ### The study step
 
-Opening a skill's content shows a study step, the shape of the RL course's lessons:
+A skill's content is studied on the skill's page, in its Study section (until November 4, 2026 a page of its own, the study step), the shape of the RL course's lessons:
 
 1. a short framing (two or three sentences: why this matters now, what to look for), written by the curriculum agent;
 2. the prediction (`before`), answered in a note editor, kept in the skill's note;
@@ -693,7 +693,7 @@ Built November 2, 2026, in three passes: the model, then the tutor's layer and t
   - `cargo test -p learn` reproduces every table in section 3 from `scripts/learn/mastery_model.py`.
 - **The tutor's layer** (`app/src/app_tools/learn.rs`, `app/src/learn/agents.rs`, `crates/learn/prompts`): the tools `write_assignment`, `grade_assignment`, `record_help`, `record_evidence` and `record_decision`, plus the changes to `lesson_status`, `write_atoms` (with `framing`), `write_test` (placement and `start`, re-checks, groups, uses), `grade_answers` and `read_results`. The events, the new `assignment-builder` role, and the rewritten prompts. Details: [the pipeline](learn-pipeline.md).
 - **The screens** (`app/src/learn/`):
-  - `assignment_view` is the assignment page; `study_view` the study step; `skill_view` a skill's measure and evidence.
+  - `assignment_view` is the assignment page; `skill_view` a skill's page (its measure, study items, check, assignments and evidence), with `study_view` drawing its Study section.
   - Tests gain "I don't know", grouped questions, adaptive placements, re-check labels and Disagree.
   - The dashboard gains the grade and Assignments and Content sections. Today and the map show assignments; the Progress panel has a Decisions tab with Undo.
   - Details: [learn.md](learn.md#lessons-shaped-like-courses-november-2-2026).

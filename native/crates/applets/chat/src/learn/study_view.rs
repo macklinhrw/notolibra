@@ -1,10 +1,9 @@
-//! A skill's study step (docs/learn-course-design.md, section 1, "The
-//! study step" and "The first contact with a skill"): a full-pane page per
-//! skill, with a back arrow.
+//! A skill's study items, the middle of its page (`skill_view`; docs/
+//! learn-course-design.md, section 1, "The study step" and "The first
+//! contact with a skill"). Until November 4, 2026 this was a page of its
+//! own; it is now a section of the skill's page, so the estimate, the
+//! study items, the check and the evidence are one place.
 //!
-//! - **The framing:** the skill note's `framing:` (two or three sentences
-//!   from the curriculum agent: why it matters now, what to look for), else
-//!   what mastering it looks like.
 //! - **The content, in the note's order:** each item's kind, source, range,
 //!   minutes and how to engage, with **Open** (a video in the app's browser
 //!   at its start time, a PDF at its page, an explainer in Learn's view,
@@ -15,28 +14,25 @@
 //!   skill's note under `## Before`. For a concept it comes before its item
 //!   (an attempt first, Sinha & Kapur 2021); for a procedure, after it (a
 //!   worked example first).
-//! - **The way on:** the skill's quiz or check, its assignments.
+//! - **The practice** after the item it follows (`practice_view`).
 //!
-//! Keys: ↑ and ↓ move between items, Return opens one, D marks it done, B
-//! marks what blocks you, Esc leaves (a prediction typed is kept).
+//! Keys (the skill page's): ↑ and ↓ move between items, Return opens one,
+//! D marks it done, B marks what blocks you, P opens its practice.
 
-use super::pane::{LearnEvent, LearnPane, Page};
+use super::pane::{LearnEvent, LearnPane};
 use super::render::count;
 use crate::editor::NoteEditor;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::atom::{self, Content, ContentKind, Knowledge};
-use ui::ScrollableElement as _;
 use ui::StyledExt as _;
 
-const COLUMN: f32 = 720.;
 const BEFORE_HEIGHT: (f32, f32) = (88., 300.);
 
-/// A skill's study step being shown.
+/// The study items of the skill page shown.
 pub struct StudyRun {
     /// The skill atom's note.
     pub skill: String,
-    pub from: Page,
     /// The item the keys act on.
     pub item: usize,
     /// Each prediction's box, by content index, with the text last saved.
@@ -81,7 +77,7 @@ pub fn at_time(url: &str, seconds: u32) -> String {
     }
 }
 
-fn kind_icon(kind: ContentKind) -> &'static str {
+pub(super) fn kind_icon(kind: ContentKind) -> &'static str {
     match kind {
         ContentKind::Video => "circle-play",
         ContentKind::Reading => "book-open",
@@ -117,21 +113,26 @@ pub fn source_name(source: &str) -> String {
 }
 
 /// An item's title: "Read Bengio 2003", "Watch on youtube.com".
-fn item_title(item: &Content) -> String {
+pub(super) fn item_title(item: &Content) -> String {
     let name = source_name(&item.source);
     if item.source.trim().starts_with("[[") { format!("{} {name}", item.kind.verb()) } else { format!("{} on {name}", item.kind.verb()) }
 }
 
 /// Where a prediction goes: before its item (a concept, or unknown), or
 /// after it (a procedure: the worked example first).
-fn before_first(knowledge: Option<Knowledge>) -> bool {
+pub(super) fn before_first(knowledge: Option<Knowledge>) -> bool {
     knowledge != Some(Knowledge::Procedure)
 }
 
 impl LearnPane {
-    /// Opens a skill's study step (from its card, the dashboard, Today).
-    pub fn open_study(&mut self, skill: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((li, ai)) = self.find_atom(skill) else { return };
+    /// The study state of the skill page about to show `skill`: each
+    /// prediction's box, the framing, and the item the keys act on (the one
+    /// whose practice is due, else the next not studied).
+    pub(super) fn start_study(&mut self, skill: &str, cx: &mut Context<Self>) {
+        let Some((li, ai)) = self.find_atom(skill) else {
+            self.study = None;
+            return;
+        };
         let data = &self.library.lessons[li];
         let atom = data.atoms[ai].clone();
         let mut observers = Vec::new();
@@ -148,32 +149,27 @@ impl LearnPane {
             })
             .collect();
         let framing = self.read_note(skill).ok().and_then(|text| learn::props::Props::read(&text).text("framing").map(str::to_owned)).filter(|f| !f.trim().is_empty());
-        // The item whose practice is due, else the next not studied.
         let practiced = data.practice_now(ai).and_then(|t| atom.content_named(data.tests[t].after.as_deref()?));
         let item = practiced.or_else(|| data.next_content(ai)).unwrap_or(0);
-        let from = match &self.page {
-            Page::Study(_) => self.study.as_ref().map_or(Page::Today, |s| s.from.clone()),
-            other => other.clone(),
-        };
-        self.study = Some(StudyRun { skill: skill.to_owned(), from, item, before, framing, _observers: observers });
-        self.page = Page::Study(skill.to_owned());
-        self.test_run = None;
-        self.session = None;
-        self.assignment_run = None;
-        self.list_open = false;
-        self.notice = None;
-        self.focus(window, cx);
-        cx.notify();
+        self.study = Some(StudyRun { skill: skill.to_owned(), item, before, framing, _observers: observers });
     }
 
-    /// Leaves the study step (predictions typed are kept).
-    pub fn close_study(&mut self, cx: &mut Context<Self>) {
-        self.keep_predictions(cx);
-        let from = self.study.take().map_or(Page::Today, |s| s.from);
-        self.page = match from {
-            Page::Study(_) => Page::Today,
-            other => other,
-        };
+    /// Puts the keys on content item `i` of the skill shown.
+    pub fn focus_item(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(run) = &mut self.study {
+            run.item = i;
+            cx.notify();
+        }
+    }
+
+    /// Focuses the prediction box of content item `i`.
+    pub(super) fn focus_prediction(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.study.as_ref().and_then(|r| r.before.iter().find(|(k, _, _)| *k == i).map(|(_, e, _)| e.clone())) else { return };
+        if let Some(run) = &mut self.study {
+            run.item = i;
+        }
+        let handle = editor.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
         cx.notify();
     }
 
@@ -316,11 +312,14 @@ impl LearnPane {
         self.study.as_ref().is_some_and(|run| run.before.iter().any(|(_, e, _)| e.read(cx).focus_handle(cx).is_focused(window)))
     }
 
-    /// The study step's keys; whether one was used.
+    /// The study items' keys on the skill page; whether one was used.
     pub(super) fn study_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(item) = self.study.as_ref().map(|r| r.item) else { return false };
+        let has_items = self.study_now().is_some_and(|(li, ai)| !self.library.lessons[li].atoms[ai].content.is_empty());
+        if !has_items {
+            return false;
+        }
         match key {
-            "escape" => self.close_study(cx),
             "up" | "left" => self.step_item(-1, cx),
             "down" | "right" => self.step_item(1, cx),
             "enter" => self.open_content(item, cx),
@@ -335,15 +334,6 @@ impl LearnPane {
                     self.start_test(&test, window, cx);
                 }
             }
-            "q" => {
-                if let Some((li, ai)) = self.study_now()
-                    && let Some(t) = self.library.lessons[li].open_test_of(ai)
-                {
-                    let test = self.library.lessons[li].tests[t].path.clone();
-                    self.keep_predictions(cx);
-                    self.start_test(&test, window, cx);
-                }
-            }
             _ => return false,
         }
         true
@@ -351,80 +341,25 @@ impl LearnPane {
 
     // ---------- the page ----------
 
-    pub(super) fn render_study(&self, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(run) = &self.study else { return div().into_any_element() };
-        let Some((li, ai)) = self.study_now() else {
-            return div().size_full().flex().items_center().justify_center().child(ui::EmptyState::new("This skill isn't in the lesson any more").icon("file-x").action(ui::Button::new("learn-study-gone").label("Back").on_click(cx.listener(|this, _, _, cx| this.close_study(cx))))).into_any_element();
-        };
+    /// The Study section of a skill's page: its content in the note's
+    /// order, each prediction where it goes and each practice after its
+    /// item. None when the skill has no content.
+    pub(super) fn study_section(&self, li: usize, ai: usize, width: f32, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let run = self.study.as_ref().filter(|r| self.find_atom(&r.skill) == Some((li, ai)))?;
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
-        let width = (self.content_width() - 48.).min(COLUMN);
-        let bar = div()
-            .flex_none()
-            .h(px(40.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(c.border)
-            .child(ui::Button::new("learn-study-back").icon("arrow-left").ghost().tooltip_with(ui::Tip::new("Back").detail("Your predictions are kept").shortcut("Esc")).on_click(cx.listener(|this, _, _, cx| this.close_study(cx))))
-            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{} · Study", data.lesson.title)))
-            .child({
-                let path = atom.path.clone();
-                ui::Button::new("learn-study-skill").label("Skill").leading(ui::Icon::new("target")).ghost().tooltip("Its estimate and evidence").on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx)))
-            })
-            .child({
-                let path = atom.path.clone();
-                ui::Button::new("learn-study-note").icon("file-text").ghost().tooltip("The skill's note").on_click(cx.listener(move |this, _, _, cx| this.open_note(&path, cx)))
-            });
+        if atom.content.is_empty() {
+            return None;
+        }
         let minutes: u32 = atom.content.iter().map(|c| c.minutes.unwrap_or(learn::library::DEFAULT_STUDY_MINUTES)).sum();
         let studied = (0..atom.content.len()).filter(|&i| data.is_studied(ai, i)).count();
-        let eyebrow = ["STUDY".to_owned()].into_iter().chain(atom.bloom.map(|b| b.label().to_uppercase())).chain(atom.knowledge.map(|k| k.id().to_uppercase())).collect::<Vec<_>>().join(" · ");
+        let line = if studied == atom.content.len() { format!("All {} done", count(atom.content.len(), "item", "items")) } else { format!("{studied} of {} done · about {}", count(atom.content.len(), "item", "items"), learn::lesson::minutes_label(minutes)) };
         let first_contact = match atom.knowledge {
             Some(Knowledge::Concept) => Some("A concept: try it first, then the source builds on what you tried."),
             Some(Knowledge::Procedure) => Some("A procedure: a worked example first, then your own attempt."),
             None => None,
         };
-        let mut column = div()
-            .w_full()
-            .max_w(px(COLUMN))
-            .flex()
-            .flex_col()
-            .gap(px(28.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(eyebrow))
-                    .child(div().text_style(ui::Type::Display).child(atom.title.clone()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x_3()
-                            .gap_y_1()
-                            .text_style(ui::Type::Small)
-                            .text_color(c.muted_foreground)
-                            .child(format!("{studied} of {} done", count(atom.content.len(), "item", "items")))
-                            .child(format!("about {}", learn::lesson::minutes_label(minutes)))
-                            .when_some(first_contact, |d, t| d.child(t)),
-                    )
-                    .when(!atom.content.is_empty(), |d| d.child(ui::Progress::new(studied as f32 / atom.content.len().max(1) as f32).height(px(3.)).tone(if studied == atom.content.len() { ui::Tone::Success } else { ui::Tone::Accent }))),
-            );
-        // The framing, else what mastering it looks like.
-        let framing = run.framing.clone().map(|f| ("Why this, and what to look for", f)).or_else(|| (!atom.description.trim().is_empty()).then(|| ("What you'll be able to do", atom.description.clone())));
-        if let Some((label, text)) = framing {
-            column = column.child(div().flex().flex_col().gap_1().px_4().py_3().rounded(ui::radius::LG).bg(c.surface_sunken).child(Self::caption(c, label)).child(self.markdown(format!("{}#framing", atom.path), &text, width - 34., cx)));
-        }
-        column = column.children(self.render_notice(c));
-        // The content, in the note's order, with each prediction where it goes.
-        let mut list = div().flex().flex_col().gap_3();
-        if atom.content.is_empty() {
-            list = list.child(ui::EmptyState::new("No content yet").icon("book-dashed").description("The lesson's curriculum agent lists what this skill is learned from: readings, videos, code-alongs and explainers. Ask the tutor if it's missing."));
-        }
+        let mut list = div().flex().flex_col().gap_3().when_some(first_contact, |d, t| d.child(Self::caption(c, t)));
         let first = before_first(atom.knowledge);
         for (i, item) in atom.content.iter().enumerate() {
             let prediction = run.before.iter().find(|(k, _, _)| *k == i).map(|(_, e, saved)| (e.clone(), saved.clone()));
@@ -437,7 +372,7 @@ impl LearnPane {
             if first {
                 list = block(list, window, cx);
             }
-            list = list.child(self.content_block(li, ai, i, item, run.item == i, width, c, cx));
+            list = list.child(self.content_block(li, ai, i, item, run.item == i, c, cx));
             if !first {
                 list = block(list, window, cx);
             }
@@ -446,15 +381,7 @@ impl LearnPane {
                 list = list.child(self.practice_block(li, ai, i, t, run.item == i, c, cx));
             }
         }
-        column = column.child(super::assignment_view::section("Study", if atom.content.is_empty() { String::new() } else { "Done marks an item studied; reading it isn't evidence, the check after is. A practice after an item puts it to use".to_owned() }, list.into_any_element(), c));
-        column = column.child(self.study_way_on(li, ai, c, cx));
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(bar)
-            .child(div().id("learn-study").flex_1().min_h_0().overflow_y_scrollbar().child(div().w_full().flex().justify_center().px_6().pt_6().pb_12().child(column)))
-            .into_any_element()
+        Some(super::assignment_view::section("Study", line, list.into_any_element(), c).into_any_element())
     }
 
     /// A prediction or attempt: its prompt and the note editor.
@@ -489,7 +416,7 @@ impl LearnPane {
 
     /// One content item: its kind, source, range, minutes, and its actions.
     #[allow(clippy::too_many_arguments)]
-    fn content_block(&self, li: usize, ai: usize, i: usize, item: &Content, focused: bool, width: f32, c: ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn content_block(&self, li: usize, ai: usize, i: usize, item: &Content, focused: bool, c: ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         let data = &self.library.lessons[li];
         let studied = data.is_studied(ai, i);
         let reading = (item.kind == ContentKind::Explainer).then(|| data.content_path(ai, i)).flatten().map(|page| self.reading_records.get(&page).cloned().unwrap_or_default());
@@ -529,12 +456,7 @@ impl LearnPane {
             .rounded(ui::radius::LG)
             .border_1()
             .border_color(if focused { c.accent.opacity(0.6) } else { c.border })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(run) = &mut this.study {
-                    run.item = i;
-                    cx.notify();
-                }
-            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.focus_item(i, cx)))
             .child(
                 div()
                     .flex()
@@ -553,9 +475,6 @@ impl LearnPane {
                     )
                     .when_some(status, |d, (text, tone)| d.child(div().flex_none().child(ui::Badge::new(text).tone(tone)))),
             )
-            .when(!item.source.trim().starts_with("[[") || item.kind != ContentKind::Explainer, |d| {
-                d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).truncate().max_w(px(width - 34.)).child(item.source.trim().trim_start_matches("[[").trim_end_matches("]]").to_owned()))
-            })
             .child(
                 div()
                     .flex()
@@ -563,45 +482,56 @@ impl LearnPane {
                     .items_center()
                     .gap_2()
                     .child({
+                        let source = item.source.trim().trim_start_matches("[[").trim_end_matches("]]").to_owned();
                         let button = ui::Button::new(("learn-study-open", i)).label(open_label).leading(ui::Icon::new("external-link")).tooltip_with(ui::Tip::new(match item.kind {
                             ContentKind::Video => "Opens in the app's browser at its start time",
                             ContentKind::Explainer => "Opens in Learn's reader",
                             _ => "Opens at its place where the reader can",
-                        }).shortcut("Return")).on_click(cx.listener(move |this, _, _, cx| this.open_content(i, cx)));
+                        }).detail(source).shortcut("Return")).on_click(cx.listener(move |this, _, _, cx| this.open_content(i, cx)));
                         if focused && !studied { button.primary() } else { button.outline() }
                     })
-                    .child(ui::Button::new(("learn-study-done", i)).label(if studied { "Done" } else { "Mark done" }).leading(ui::Icon::new("check")).ghost().disabled(studied).tooltip_with(ui::Tip::new("Mark it studied").shortcut("D")).on_click(cx.listener(move |this, _, _, cx| this.mark_content_done(i, cx))))
+                    .child(ui::Button::new(("learn-study-done", i)).label(if studied { "Done" } else { "Mark done" }).leading(ui::Icon::new("check")).ghost().disabled(studied).tooltip_with(ui::Tip::new("Mark it studied").detail("Studying isn't evidence: the check measures the skill").shortcut("D")).on_click(cx.listener(move |this, _, _, cx| this.mark_content_done(i, cx))))
                     .child(div().flex_1())
                     .child(ui::Button::new(("learn-study-blocks", i)).label("Mark what blocks you").leading(ui::Icon::new("message-circle-question-mark")).ghost().tooltip_with(ui::Tip::new("Send this item to the tutor, and say what didn't make sense").shortcut("B")).on_click(cx.listener(move |this, _, _, cx| this.mark_blocking(i, cx)))),
             )
     }
 
-    /// The way on: the skill's quiz or check, then its assignments by unit.
-    fn study_way_on(&self, li: usize, ai: usize, c: ui::Colors, cx: &mut Context<Self>) -> Div {
+    /// The Check section of a skill's page: its check (or the one
+    /// waiting for grades, or asking the tutor for one).
+    pub(super) fn check_section(&self, li: usize, ai: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let data = &self.library.lessons[li];
-        let all_done = data.next_content(ai).is_none();
-        let mut actions = div().flex().flex_wrap().items_center().gap_2();
-        let line;
-        if let Some(t) = data.open_test_of(ai) {
-            let test = data.tests[t].path.clone();
-            let started = data.tests[t].status == learn::test_atom::Status::Started;
-            let label = if started { "Continue the check" } else if data.tests[t].recheck { "Take the re-check" } else { "Take the check" };
-            let button = ui::Button::new("learn-study-quiz").label(label).leading(ui::Icon::new("clipboard-check")).tooltip_with(ui::Tip::new(format!("{} · about {} min", data.tests[t].title, data.tests[t].minutes())).shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| {
+        let all_done = data.next_content(ai).is_none() && data.practice_now(ai).is_none();
+        let (icon, title, meta, button): (&str, String, String, Option<ui::Button>) = if let Some(t) = data.open_test_of(ai) {
+            let test = &data.tests[t];
+            let path = test.path.clone();
+            let started = test.status == learn::test_atom::Status::Started;
+            let label = if started { "Continue" } else if test.recheck { "Take the re-check" } else if test.kind == learn::test_atom::TestKind::Placement { "Take the placement" } else { "Take the check" };
+            let button = ui::Button::new("learn-skill-test").label(label).leading(ui::Icon::new("clipboard-check")).tooltip_with(ui::Tip::new(format!("{} · about {} min", test.title, test.minutes())).shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| {
                 this.keep_predictions(cx);
-                this.start_test(&test, window, cx);
+                this.start_test(&path, window, cx);
             }));
-            actions = actions.child(if all_done { button.primary() } else { button.outline() });
-            line = if all_done { "Reading isn't evidence; the check measures the skill.".to_owned() } else { "When you've studied it: the check measures it.".to_owned() };
-        } else if data.grading_test_of(ai).is_some() {
-            line = "Its last check is waiting for grades.".to_owned();
+            let meta = format!("{} · about {} min · {}", count(test.questions.len(), "question", "questions"), test.minutes(), if started { "started" } else if all_done { "it measures the skill; studying doesn't" } else { "take it once you've studied, or now to test out" });
+            ("clipboard-check", test.title.clone(), meta, Some(if all_done || started { button.primary() } else { button.outline() }))
+        } else if let Some(t) = data.grading_test_of(ai) {
+            ("hourglass", data.tests[t].title.clone(), "Waiting for grades: yours from its results, or the tutor's.".to_owned(), None)
         } else {
             let path = data.atoms[ai].path.clone();
-            actions = actions.child(ui::Button::new("learn-study-ask-check").label("Ask the tutor for a check").leading(ui::Icon::new("messages-square")).outline().on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, "its study step, asking for a check", false, cx))));
-            line = "No check is written yet: the tutor writes one from the question pool.".to_owned();
-        }
-        // Then the assignments that use it, by unit (`skill_assignments`).
-        let body = div().flex().flex_col().gap_3().child(actions).children(self.skill_assignments(li, ai, c, cx));
-        div().flex().flex_col().gap_2().child(super::assignment_view::section("Then", line, body.into_any_element(), c))
+            let button = ui::Button::new("learn-study-ask-check").label("Ask for a check").leading(ui::Icon::new("messages-square")).outline().on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, "its page, asking for a check", false, cx)));
+            ("clipboard", "No check yet".to_owned(), "The tutor writes one from the question pool.".to_owned(), Some(button))
+        };
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .rounded(ui::radius::LG)
+            .border_1()
+            .border_color(c.border)
+            .child(div().flex_none().size(px(32.)).rounded(ui::radius::MD).flex().items_center().justify_center().bg(c.accent.opacity(0.12)).child(ui::Icon::new(icon).size(ui::IconSize::Md).color(c.accent)))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_style(ui::Type::BodyStrong).child(title)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta)))
+            .children(button);
+        super::assignment_view::section("Check", String::new(), row.into_any_element(), c).into_any_element()
     }
 
     // ---------- verification runs ----------
