@@ -157,8 +157,21 @@ impl RenderOnce for ListItem {
         let ringed = self.force == Some(Interaction::FocusVisible) || (!self.disabled && crate::components::focus::visible(&focus, window));
         let group: SharedString = "ui-list-item".into();
         let hovered = self.force == Some(Interaction::Hover);
-        let (bg, fg) = if self.selected { (c.accent_soft, c.foreground) } else if hovered { (c.list_hover, c.list_hover_foreground) } else { (gpui_kit::transparent_black(), c.foreground) };
-        let icon_color = if self.selected { c.accent } else { c.muted_foreground };
+        // Rows show state by fill alone (Macklin: Obsidian-style, no row
+        // outlines; docs/product-design.md, File-tree highlighting): hover a
+        // neutral wash, keyboard focus a stronger neutral wash, selected the
+        // accent tint with an accent icon and a medium-weight label.
+        let focus_fill = crate::mix(c.list_hover, c.foreground, 0.06);
+        let (bg, fg) = if self.selected {
+            (c.accent_soft, c.foreground)
+        } else if ringed {
+            (focus_fill, c.foreground)
+        } else if hovered {
+            (c.list_hover, c.list_hover_foreground)
+        } else {
+            (gpui_kit::transparent_black(), c.foreground)
+        };
+        let icon_color = if self.selected { c.accent } else if hovered || ringed { c.foreground.opacity(0.8) } else { c.muted_foreground };
         let two_lines = self.description.is_some();
         let actions_shown = self.selected || hovered;
         let row = self
@@ -173,23 +186,26 @@ impl RenderOnce for ListItem {
             .gap(px(8.))
             .when(!two_lines, |d| d.h(self.size.height()))
             .when(two_lines, |d| d.py(px(6.)).items_start())
-            .pl(self.size.padding_x() - px(2.) + px(16. * self.indent as f32))
-            .pr(self.size.padding_x() - px(4.))
+            // One inset for every size from Md up, so a two-line row's icon
+            // and label sit in the same column as the one-line rows around it.
+            .pl(inset(self.size) + px(16. * self.indent as f32))
+            .pr(inset(self.size) - px(2.))
             .rounded(self.size.radius())
             .bg(bg)
             .font_family(FONT)
             .text_style(self.size.text())
             .text_color(fg)
             .when(self.disabled, |d| d.opacity(0.5))
-            .when(!self.disabled && !self.selected, |d| d.cursor_pointer().hover(move |s| s.bg(c.list_hover).text_color(c.list_hover_foreground)))
-            .when(ringed, |d| d.relative().child(crate::components::focus::ring(self.size.radius(), c.ring)))
+            .when(self.selected, |d| d.font_weight(FontWeight::MEDIUM))
+            .when(!self.disabled && !self.selected && !ringed, |d| d.cursor_pointer().hover(move |s| s.bg(c.list_hover).text_color(c.list_hover_foreground)))
             .when_some(self.tree, |d, open| {
                 d.child(match open {
                     Some(open) => Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(crate::IconSize::Sm).color(c.muted_foreground).into_any_element(),
                     None => div().size(crate::IconSize::Sm.px()).flex_none().into_any_element(),
                 })
             })
-            .when_some(self.icon, |d, icon| d.child(icon.size(self.size.icon()).color(icon_color)))
+            // In a two-line row the icon centres on the first line.
+            .when_some(self.icon, |d, icon| d.child(div().flex_none().flex().items_center().when(two_lines, |d| d.h(self.size.text().line_height())).child(icon.size(self.size.icon()).color(icon_color).when(!self.selected && !self.disabled, |i| i.group_hover(group.clone(), c.foreground.opacity(0.8))))))
             .children(self.prefix)
             .child(
                 div()
@@ -208,6 +224,16 @@ impl RenderOnce for ListItem {
             .when(!self.trailing.is_empty(), |d| d.child(div().flex().flex_none().items_center().gap(px(6.)).text_style(Type::Small).text_color(c.muted_foreground).children(self.trailing)))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
         gpui_kit::base::StyledExt::refine_style(row, &self.style)
+    }
+}
+
+/// The row's left inset: the same from `Md` up, so rows of mixed sizes
+/// line up.
+fn inset(size: Size) -> Pixels {
+    match size {
+        Size::Xs => px(4.),
+        Size::Sm => px(6.),
+        Size::Md | Size::Lg | Size::Xl => px(8.),
     }
 }
 

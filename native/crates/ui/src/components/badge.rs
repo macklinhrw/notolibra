@@ -49,8 +49,11 @@ impl Tone {
     /// (fill, text) for a solid badge.
     pub fn solid(self, c: &Colors) -> (Hsla, Hsla) {
         match self {
-            Tone::Neutral => (c.muted_foreground, c.background),
-            Tone::Accent => (c.accent, c.accent_foreground),
+            Tone::Neutral => (crate::mix(c.foreground, c.background, 0.12), c.background),
+            // The background as ink on every solid tone: the themes' light
+            // tone colours read dark-on-light in all of them (Tokyo Night's
+            // accent_foreground is white on a light blue, ≈2.5:1).
+            Tone::Accent => (c.accent, c.background),
             Tone::Success => (c.success, c.background),
             Tone::Warning => (c.warning, c.background),
             Tone::Danger => (c.danger, c.background),
@@ -126,8 +129,12 @@ impl RenderOnce for Badge {
             .font_family(FONT)
             .whitespace_nowrap()
             .text_color(text)
+            // Every style has the 1 px edge (transparent unless outlined), so
+            // soft, solid and outline badges with one label are one size.
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
             .when(!self.outline, |d| d.bg(fill))
-            .when(self.outline, |d| d.border_1().border_color(text.opacity(0.5)))
+            .when(self.outline, |d| d.border_color(text.opacity(0.5)))
             .when(self.dot, |d| d.child(div().size(px(6.)).rounded_full().bg(dot_color)))
             .child(self.text);
         gpui_kit::base::StyledExt::refine_style(badge, &self.style)
@@ -147,6 +154,7 @@ pub struct Chip {
     on_click: Option<Handler>,
     on_remove: Option<Handler>,
     force_hover: bool,
+    force_focus: bool,
     colors: Option<(Hsla, Hsla)>,
     size: Size,
     style: StyleRefinement,
@@ -154,7 +162,7 @@ pub struct Chip {
 
 impl Chip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Chip {
-        Chip { id: id.into(), text: text.into(), icon: None, tone: Tone::Neutral, selected: false, on_click: None, on_remove: None, force_hover: false, colors: None, size: Size::Sm, style: StyleRefinement::default() }
+        Chip { id: id.into(), text: text.into(), icon: None, tone: Tone::Neutral, selected: false, on_click: None, on_remove: None, force_hover: false, force_focus: false, colors: None, size: Size::Sm, style: StyleRefinement::default() }
     }
 
     pub fn icon(mut self, name: &str) -> Chip {
@@ -195,6 +203,12 @@ impl Chip {
         self.force_hover = hover;
         self
     }
+
+    /// Shows the keyboard-focus ring, for the gallery.
+    pub fn force_focus(mut self, focus: bool) -> Chip {
+        self.force_focus = focus;
+        self
+    }
 }
 
 impl Styled for Chip {
@@ -206,8 +220,11 @@ impl Styled for Chip {
 impl RenderOnce for Chip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
-        let (fill, text) = if self.selected { (c.accent_soft, c.accent) } else { self.tone.soft(&c) };
-        let text = if self.tone == Tone::Neutral && !self.selected { c.foreground } else { text };
+        let neutral = self.tone == Tone::Neutral && self.colors.is_none();
+        // Selected (an active filter) is a stronger accent step than the
+        // Accent tone's tint, with an accent edge, so "on" never reads as a colour.
+        let (fill, text) = if self.selected { (c.accent.opacity(0.26), crate::mix(c.accent, c.foreground, 0.35)) } else { self.tone.soft(&c) };
+        let text = if neutral && !self.selected { c.foreground } else { text };
         let (fill, text) = self.colors.filter(|_| !self.selected).unwrap_or((fill, text));
         let (height, type_) = match self.size {
             Size::Xs => (px(18.), Type::Caption),
@@ -216,7 +233,10 @@ impl RenderOnce for Chip {
             Size::Lg => (px(26.), Type::Large),
             Size::Xl => (px(28.), Type::Title),
         };
-        let hover_fill = if self.selected { c.accent_soft } else { c.foreground.opacity(0.13) };
+        // Neutral chips are a control's surface: a faint fill with a hairline
+        // edge (T3 Code's outline toggles), both a step stronger on hover.
+        let (fill, edge) = if self.selected { (fill, c.accent.opacity(0.55)) } else if neutral { (c.foreground.opacity(0.06), c.foreground.opacity(0.1)) } else { (fill, gpui_kit::transparent_black()) };
+        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.32), edge) } else if neutral { (c.foreground.opacity(0.12), c.foreground.opacity(0.16)) } else { (Hsla { a: (fill.a + 0.08).min(1.), ..fill }, edge) };
         let clickable = self.on_click.is_some();
         let remove_id = crate::components::focus::child_id(&self.id, "remove");
         let focus = crate::components::focus::keyed(&self.id, window, cx);
@@ -228,18 +248,18 @@ impl RenderOnce for Chip {
             .gap(px(4.))
             .h(height)
             .pl(px(8.))
-            .pr(px(if self.on_remove.is_some() { 3. } else { 8. }))
+            .pr(px(if self.on_remove.is_some() { 4. } else { 8. }))
             .rounded(radius::FULL)
             .bg(if self.force_hover { hover_fill } else { fill })
             .border_1()
-            .border_color(if self.selected { c.accent.opacity(0.5) } else { gpui_kit::transparent_black() })
+            .border_color(if self.force_hover { hover_edge } else { edge })
             .font_family(FONT)
             .text_style(type_)
             .text_color(text)
             .whitespace_nowrap()
-            .when(clickable, |d| d.cursor_pointer().hover(move |s| s.bg(hover_fill)))
-            .when(ringed, |d| d.relative().child(crate::components::focus::ring(radius::FULL, c.ring)))
-            .when_some(self.icon, |d, icon| d.child(icon.size(IconSize::Xs).color(text)))
+            .when(clickable, |d| d.cursor_pointer().hover(move |s| s.bg(hover_fill).border_color(hover_edge)))
+            .when(ringed || self.force_focus, |d| d.relative().child(crate::components::focus::ring(radius::FULL, c.ring)))
+            .when_some(self.icon, |d, icon| d.child(icon.size(IconSize::Sm).color(text.opacity(0.85))))
             // A label longer than the room the chip is given ends in an
             // ellipsis inside it rather than spilling past its edges.
             .child(div().min_w_0().truncate().child(self.text))
@@ -255,7 +275,7 @@ impl RenderOnce for Chip {
                         .rounded_full()
                         .cursor_pointer()
                         .hover(move |s| s.bg(c.foreground.opacity(0.15)))
-                        .child(Icon::new("x").size(IconSize::Xs).color(text))
+                        .child(Icon::new("x").size(IconSize::Xs).color(text.opacity(0.75)))
                         .on_click(move |event, window, cx| {
                             cx.stop_propagation();
                             remove(event, window, cx)

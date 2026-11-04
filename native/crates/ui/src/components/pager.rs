@@ -85,7 +85,16 @@ impl RenderOnce for Pager {
         if let Some(handler) = self.on_next {
             next = next.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        let pager = div().flex().items_center().justify_between().gap(px(12.)).child(previous).child(div().text_style(Type::Small).text_color(c.muted_foreground).child(label)).child(next);
+        // One cluster, centred: the range sits between the buttons that
+        // change it rather than floating across a wide pane.
+        let pager = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .child(previous)
+            .child(div().min_w(px(96.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
+            .child(next);
         gpui_kit::base::StyledExt::refine_style(pager, &self.style)
     }
 }

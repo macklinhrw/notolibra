@@ -187,7 +187,9 @@ pub fn banner_colors(tone: Tone, c: &crate::theme::Colors) -> (Hsla, Hsla) {
     match tone {
         Tone::Warning => (crate::mix(c.surface, c.warning, 0.08), c.warning.opacity(0.28)),
         Tone::Danger => (crate::mix(c.surface, c.danger, 0.08), c.danger.opacity(0.32)),
-        _ => (c.surface, c.foreground.opacity(0.08)),
+        // A step off the surface below, so the strip reads in themes whose
+        // surface and background are one colour.
+        _ => (crate::mix(c.surface, c.foreground, 0.03), c.foreground.opacity(0.1)),
     }
 }
 
@@ -196,7 +198,11 @@ impl RenderOnce for Banner {
         let c = *crate::colors(cx);
         let (fill, edge) = banner_colors(self.tone, &c);
         let open = self.toggle.as_ref().is_none_or(|(open, _)| *open);
-        let (pad_x, pad_y) = if self.spacious { (px(12.), px(12.)) } else { (px(4.), px(4.)) };
+        // Spacious banners keep the compact ones' icon column (4 px in, 28
+        // wide), so icons and text line up down a stack; only the vertical
+        // padding and the room after the actions grow.
+        let (pad_x, pad_y) = (px(4.), if self.spacious { px(10.) } else { px(4.) });
+        let pad_right = if self.spacious { px(10.) } else { pad_x };
         let icon_color = if self.tone == Tone::Warning { c.warning } else { c.muted_foreground };
         let mut actions = self.actions;
         if let Some((open, _)) = &self.toggle {
@@ -211,8 +217,8 @@ impl RenderOnce for Banner {
         let no_icon = self.icon.is_none();
         let mut header = banner_row(header_id)
             .rounded(px(6.))
-            .when(self.spacious, |d| d.items_start().gap(px(8.)))
-            .child(banner_icon(self.icon).when(self.spacious, |d| d.w(px(18.)).pt(px(1.)).items_start()).text_color(icon_color))
+            .when(self.spacious, |d| d.items_start())
+            .child(banner_icon(self.icon).when(self.spacious, |d| d.h(px(18.)).items_center()).text_color(icon_color))
             .child(banner_content().when(no_icon, |d| d.pl(px(6.))).children(self.content))
             .when(!actions.is_empty(), |d| d.child(banner_actions().self_center().when(self.spacious, |d| d.gap(px(6.))).children(actions)));
         if let Some((open, handler)) = self.toggle {
@@ -227,12 +233,14 @@ impl RenderOnce for Banner {
             .flex_col()
             .min_w_0()
             .mx(self.inset)
-            .px(pad_x)
+            .pl(pad_x)
+            .pr(pad_right)
             .pt(pad_y)
             .when(!self.floating, |d| d.mb(-OVERLAP).pb(pad_y + OVERLAP).rounded_t(if self.stacked { px(0.) } else { radius }))
             .when(self.floating, |d| d.pb(pad_y).rounded(radius))
+            // A stacked banner keeps a top edge: the seam where it squares
+            // off beneath the one before.
             .border_1()
-            .when(self.stacked, |d| d.border_t_0())
             .border_color(edge)
             .bg(fill)
             .shadow_sm()

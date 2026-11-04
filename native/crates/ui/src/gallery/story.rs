@@ -79,7 +79,8 @@ pub fn mono(text: &str, cx: &App) -> Div {
     div().font_family("Menlo").text_size(px(12.)).line_height(px(18.)).text_color(c.foreground).child(text.to_owned())
 }
 
-/// A code sample, as the builder chain a caller writes.
+/// A code sample, as the builder chain a caller writes: strings, types
+/// and comments in the theme's colours.
 pub fn code(text: &str, cx: &App) -> Div {
     let c = crate::colors(cx);
     div()
@@ -90,7 +91,37 @@ pub fn code(text: &str, cx: &App) -> Div {
         .bg(c.surface_sunken)
         .border_1()
         .border_color(c.border)
-        .children(text.lines().map(|line| mono(if line.is_empty() { " " } else { line }, cx).whitespace_nowrap()))
+        .children(text.lines().map(|line| {
+            let line = if line.is_empty() { " " } else { line };
+            div().font_family("Menlo").text_size(px(12.)).line_height(px(18.)).text_color(c.foreground).whitespace_nowrap().child(StyledText::new(line.to_owned()).with_highlights(highlights(line, c)))
+        }))
+}
+
+/// Ranges of `line` to colour: "strings", `// comments`, and Capitalised
+/// names (types, variants).
+fn highlights(line: &str, c: &crate::theme::Colors) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let style = |color: Hsla| HighlightStyle { color: Some(color), ..Default::default() };
+    let mut out = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            out.push((i..bytes.len(), style(c.muted_foreground)));
+            break;
+        } else if b == b'"' {
+            let end = line[i + 1..].find('"').map_or(bytes.len(), |e| i + 2 + e);
+            out.push((i..end, style(c.success)));
+            i = end;
+        } else if b.is_ascii_uppercase() && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_')) {
+            let end = line[i..].find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')).map_or(bytes.len(), |e| i + e);
+            out.push((i..end, style(c.info)));
+            i = end;
+        } else {
+            i += line[i..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    out
 }
 
 /// A short caption under a specimen.

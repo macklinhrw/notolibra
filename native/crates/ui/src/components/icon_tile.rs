@@ -97,7 +97,20 @@ impl RenderOnce for IconTile {
         let icon_px = self.icon_size.unwrap_or(px((side * 0.55).round().clamp(12., 24.)));
         let corner = if self.round { radius::FULL } else if side >= 36. { radius::LG } else { radius::MD };
         let edge = self.edged.then(|| base.opacity(if crate::tint::is_light(c) { 0.22 } else { 0.28 }));
-        let tile = div().flex_none().size(self.size).flex().items_center().justify_center().rounded(corner).bg(fill).when_some(edge, |d, edge| d.border_1().border_color(edge)).child(self.icon.size_px(icon_px).color(ink));
+        // Edged and solid tiles catch light on their top rim (a 1 px inset
+        // line, T3 Code's icon tile); tints stay flat.
+        let rim = (self.edged || self.solid).then(|| BoxShadow { color: if self.solid { hsla(0., 0., 1., 0.22) } else { base.opacity(0.18) }, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true });
+        let tile = div()
+            .flex_none()
+            .size(self.size)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(corner)
+            .bg(fill)
+            .when_some(edge, |d, edge| d.border_1().border_color(edge))
+            .when_some(rim, |d, rim| d.shadow(vec![rim]))
+            .child(self.icon.size_px(icon_px).color(ink));
         gpui_kit::base::StyledExt::refine_style(tile, &self.style)
     }
 }
