@@ -119,7 +119,7 @@ impl RenderOnce for Segmented {
         let inner = size.height() - px(4.);
         let count = self.segments.len();
         let thumb = if crate::tint::is_light(&c) { crate::tint::raised(&c) } else { c.foreground.opacity(0.16) };
-        let thumb_shadows = vec![Elevation::rim(c.foreground, crate::tint::alpha(&c, 0., 0.06)), Elevation::Sm.shadows()[0].clone()];
+        let thumb_shadows = vec![Elevation::rim_flush(c.foreground, crate::tint::alpha(&c, 0., 0.06)), Elevation::Sm.shadows()[0].clone()];
         let hover_bg = c.foreground.opacity(0.04);
         let pressed_bg = c.foreground.opacity(0.08);
         let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("segment-{i}").into())).collect();

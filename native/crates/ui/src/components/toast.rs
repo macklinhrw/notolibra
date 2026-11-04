@@ -78,7 +78,13 @@ impl RenderOnce for Toast {
             Tone::Warning => Some("triangle-alert"),
             Tone::Danger => Some("circle-alert"),
         });
-        let icon_color = if self.tone == Tone::Neutral { c.muted_foreground } else { self.tone.solid(&c).0 };
+        // An informational toast takes the info colour, not the accent (in
+        // Gruvbox the accent is the warning's yellow).
+        let icon_color = match self.tone {
+            Tone::Neutral => c.muted_foreground,
+            Tone::Accent => c.info,
+            tone => tone.solid(&c).0,
+        };
         let titled = self.description.is_some();
         let dismiss = self.on_dismiss.zip(self.id).map(|(handler, id)| {
             crate::components::button::Button::new(id).icon("x").quiet().small().tooltip("Dismiss").on_click(move |event, window, cx| handler(event, window, cx))
@@ -93,6 +99,7 @@ impl RenderOnce for Toast {
             .min_w(px(240.))
             .max_w(px(420.))
             .min_h(px(40.))
+            .items_start()
             .pl(px(12.))
             .pr(px(if self.actions.is_empty() && dismiss.is_none() { 12. } else { 8. }))
             .py(px(8.))

@@ -75,13 +75,14 @@ fn hex(color: Hsla) -> String {
 pub fn typography(cx: &App) -> Div {
     let c = crate::colors(cx);
     let weight = |w: FontWeight| if w == FontWeight::NORMAL { "regular" } else if w == FontWeight::MEDIUM { "medium" } else { "semibold" };
-    let rows = Type::ALL.into_iter().map(|style| {
+    let last = Type::ALL.len() - 1;
+    let rows = Type::ALL.into_iter().enumerate().map(|(i, style)| {
         div()
             .flex()
             .items_center()
             .gap(px(24.))
             .py(px(12.))
-            .border_b_1()
+            .border_b(px(if i < last { 1. } else { 0. }))
             .border_color(c.border)
             .child(div().w(px(170.)).flex_none().flex().flex_col().gap(px(2.)).child(story::mono(&format!("Type::{style:?}"), cx)).child(caption(format!("{} / {} · {}", f32::from(style.size()), f32::from(style.line_height()), weight(style.weight())), cx)))
             .child(div().text_style(style).text_color(c.foreground).child("Notes that link themselves together"))

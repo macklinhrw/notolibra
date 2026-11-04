@@ -474,7 +474,10 @@ impl RenderOnce for Button {
                     // A little room each side so the ring clears the glyphs.
                     crate::components::focus::ring(size.radius(), colors.ring).left(px(-6.)).right(px(-6.))
                 } else {
-                    crate::components::focus::ring_within_border(size.radius(), colors.ring, colors.background)
+                    let ring = crate::components::focus::ring_within_border(size.radius(), colors.ring, colors.background);
+                    // At 20 px the second pixel of ring crowds the label: the
+                    // border alone is the ring (group C).
+                    if size == Size::Xs { ring.border_color(colors.background) } else { ring }
                 };
                 b.relative().child(ring)
             })

@@ -44,7 +44,9 @@ impl RenderOnce for Kbd {
                 .font_family(FONT)
                 .text_style(Type::Small)
                 .font_weight(crate::tokens::CONTROL_WEIGHT)
-                .text_color(c.muted_foreground)
+                // A step above muted, so the key reads on its fill in low
+                // contrast themes (Gruvbox's muted on the cap was 3.7:1).
+                .text_color(crate::mix(c.muted_foreground, c.foreground, 0.35))
                 .child(cap)
         }))
     }

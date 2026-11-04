@@ -294,7 +294,7 @@ fn slot() -> Div {
 pub fn lifted(elevation: Elevation, c: &crate::theme::Colors) -> Vec<BoxShadow> {
     let mut shadows = elevation.shadows();
     if !crate::tint::is_light(c) {
-        shadows.push(Elevation::rim(c.foreground, 0.1));
+        shadows.push(Elevation::rim(c.foreground, 0.06));
     }
     shadows
 }

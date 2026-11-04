@@ -343,8 +343,16 @@ impl Elevation {
     /// A 1 px inner highlight along the top edge (a lit rim): raised
     /// surfaces and filled controls, drawn as an inset shadow so it takes
     /// no room. `ink` is the theme's text colour; `strength` its alpha.
+    /// It reaches 2 px down because GPUI paints a border over inset
+    /// shadows: under a 1 px border (every surface and button here) the
+    /// lower pixel is the one that shows (group C, November 4, 2026).
     pub fn rim(ink: Hsla, strength: f32) -> BoxShadow {
-        BoxShadow { color: ink.opacity(strength), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
+        BoxShadow { color: ink.opacity(strength), offset: point(px(0.), px(2.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
+    }
+
+    /// [`rim`](Self::rim) for a surface with no border: 1 px.
+    pub fn rim_flush(ink: Hsla, strength: f32) -> BoxShadow {
+        BoxShadow { offset: point(px(0.), px(1.)), ..Self::rim(ink, strength) }
     }
 
     pub fn name(self) -> &'static str {

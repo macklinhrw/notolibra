@@ -131,7 +131,15 @@ fn legible(mut c: ui::Colors) -> ui::Colors {
     }
     // 4.8, not 4.5: a theme whose panes are its window colour reads its
     // danger fill's ink (the window colour) at the same ratio.
+    // The primary button's hover keeps its hue: a step of the primary
+    // itself toward the text colour. Gruvbox's and Solarized's own hover
+    // colours (a cream, a grey) read as another button (round-4 judges).
+    let primary = c.primary;
+    c.primary_hover = ui::mix(ui::mix(c.surface, primary.opacity(1.), primary.a), c.foreground, 0.14);
     let danger = lift_to_contrast(c.danger, c.surface, 4.8);
+    // ...and on its own soft tint (badges, callouts, chips draw danger
+    // text over `danger_soft`; Tokyo Night's was 3.7:1, group C).
+    let danger = lift_to_contrast(danger, ui::mix(c.surface, danger, 0.16), 4.5);
     if danger != c.danger {
         c.danger = danger;
     }

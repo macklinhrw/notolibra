@@ -324,20 +324,20 @@ pub fn toast(cx: &App) -> Div {
         .flex_col()
         .gap(px(12.))
         .child(Toast::new("Page saved to Saved pages").tone(Tone::Success).on_dismiss("toast-x-1", |_, _, _| {}))
-        .child(Toast::new("3 notes link here").tone(Tone::Accent).description("Open Linked mentions to see them."))
+        .child(Toast::new("3 notes link here").tone(Tone::Accent).description("Open Linked mentions to see them.").on_dismiss("toast-x-7", |_, _, _| {}))
         .child(Toast::new("Calendar is read-only").tone(Tone::Warning).on_dismiss("toast-x-2", |_, _, _| {}))
-        .child(Toast::new("Couldn't reach the server").tone(Tone::Danger).description("Changes are kept here and sent when you're back online.").action(Button::new("toast-retry").label("Retry").outline().xsmall()).on_dismiss("toast-x-3", |_, _, _| {}));
+        .child(Toast::new("Couldn't reach the server").tone(Tone::Danger).description("Changes are kept here and sent when you're back online.").action(Button::new("toast-retry").label("Retry").outline().small()).on_dismiss("toast-x-3", |_, _, _| {}));
     let plain = div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(Toast::new("Moved “Plan.md” to Trash").icon("trash").action(Button::new("toast-undo").label("Undo").outline().xsmall()))
-        .child(Toast::new("Copied link").icon("link"))
-        .child(Toast::new("Export finished").tone(Tone::Success).description("Weekly review.pdf · 2.4 MB in Downloads").action(Button::new("toast-show").label("Show").outline().xsmall()).on_dismiss("toast-x-4", |_, _, _| {}));
+        .child(Toast::new("Moved “Plan.md” to Trash").icon("trash").action(Button::new("toast-undo").label("Undo").outline().small()).on_dismiss("toast-x-5", |_, _, _| {}))
+        .child(Toast::new("Copied link").icon("link").on_dismiss("toast-x-6", |_, _, _| {}))
+        .child(Toast::new("Export finished").tone(Tone::Success).description("Weekly review.pdf · 2.4 MB in Downloads").action(Button::new("toast-show").label("Show").outline().small()).on_dismiss("toast-x-4", |_, _, _| {}));
     page(cx)
         .child(page_header("Toast", "A short notice about something that just happened, floating over the content with an optional action. The caller places it and decides how long it stays.", "ui::Toast", cx))
         .child(section("Kinds", Some("Success, info, warning and error: the icon carries the kind, the frame stays the same. A description turns the message into a title."), specimen(cx).child(stage(kinds)), cx))
-        .child(section("With actions", Some("Actions are extra-small buttons on the first line; × dismisses."), specimen(cx).child(stage(plain)), cx))
+        .child(section("With actions", Some("Actions are small outline buttons on the first line; × dismisses."), specimen(cx).child(stage(plain)), cx))
         .child(section("Usage", None, code("Toast::new(\"Moved to Trash\").icon(\"trash\")\n    .action(Button::new(\"undo\").label(\"Undo\").outline().xsmall().on_click(..))\nToast::new(\"Couldn't reach the server\").tone(Tone::Danger)\n    .description(\"Changes are kept here.\").on_dismiss(\"dismiss\", |_, _, cx| ..)", cx), cx))
 }
 
