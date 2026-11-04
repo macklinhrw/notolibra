@@ -68,7 +68,10 @@ pub fn button(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     let rows = Variant::ALL
         .into_iter()
         .map(|variant| {
-            let mut cells = states_of(|state| Button::new(SharedString::from(format!("btn-{}-{state}", variant.name()))).label(variant.name()).variant(variant));
+            // One label for every variant (the row names it), so columns
+            // hold the widest state, loading's spinner included.
+            let label = if variant == Variant::Link { "Learn more" } else { "Continue" };
+            let mut cells = states_of(|state| Button::new(SharedString::from(format!("btn-{}-{state}", variant.name()))).label(label).variant(variant));
             if variant == Variant::Primary {
                 let disabled = cells.remove(4);
                 cells.insert(4, probe("btn-disabled", disabled).into_any_element());
@@ -86,7 +89,7 @@ pub fn button(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     page(cx)
         .child(page_header("Button", "An action. One primary per surface; secondary and outline beside it; ghost and quiet in toolbars and chrome; danger for what can't be undone. Click, Enter or Space activates; Tab focuses.", "ui::Button", cx))
         .child(section("Example", None, example, cx))
-        .child(section("Variants and states", Some("Hover, pressed and focus are shown statically here. Loading shows a spinner and ignores clicks; disabled dims and ignores clicks, Enter and Space."), specimen(cx).child(matrix(&STATES, rows, px(104.), cx)), cx))
+        .child(section("Variants and states", Some("Hover, pressed and focus are shown statically here. Loading shows a spinner and ignores clicks; disabled dims and ignores clicks, Enter and Space."), specimen(cx).child(matrix(&STATES, rows, px(110.), cx)), cx))
         .child(section("Sizes", None, specimen(cx).child(div().flex().items_center().gap(px(10.)).children(sizes)), cx))
         .child(section("Content", None, content, cx))
         .child(section(
@@ -118,7 +121,7 @@ pub fn icon_button(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(page_header("Icon button", "A button that's only an icon: square, named by its tooltip (also its accessible name). Quiet in pane chrome, so headers stay calm until hovered.", "ui::Button::new(..).icon(..)", cx))
         .child(section("Example", None, specimen(cx).child(row("Pane header", live, cx)).child(readout(gallery, cx)), cx))
         .child(section("Variants and states", None, specimen(cx).child(matrix(&STATES, rows, px(64.), cx)), cx))
-        .child(section("Sizes", None, specimen(cx).child(div().flex().items_end().gap(px(16.)).children(sizes)), cx))
+        .child(section("Sizes", None, specimen(cx).child(div().flex().items_center().gap(px(16.)).children(sizes)), cx))
         .child(section("Usage", None, code("Button::new(\"close\").icon(\"x\").quiet().with_size(Size::Sm).tooltip(\"Close\")\nButton::new(\"bold\").icon(\"bold\").tooltip_with(Tip::new(\"Bold\").shortcut(\"⌘B\")).selected(bold)", cx), cx))
 }
 

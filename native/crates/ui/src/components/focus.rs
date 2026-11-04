@@ -15,13 +15,33 @@ pub fn visible(handle: &FocusHandle, window: &Window) -> bool {
     handle.is_focused(window) && window.last_input_was_keyboard()
 }
 
-/// A focus ring for an element with corner `radius`: a 2 px outline in
-/// `color`, 1 px outside the element, so it shows on any fill (a ghost
-/// button's, a checked box's) and takes no layout room. Add it as a child;
-/// the element is its containing block.
+/// A focus ring around a small part (a checkbox's box, a radio's dot, a
+/// switch, a swatch) with corner `radius`: a 2 px outline in `color`, 2 px
+/// outside the part, so the gap keeps it apart from a fill of the same
+/// colour (a checked box) and it takes no layout room. Add it as a child;
+/// the part is its containing block. Controls and rows use [`inset_ring`].
 pub fn ring(radius: Pixels, color: Hsla) -> Div {
-    let gap = px(3.);
-    div().absolute().top(-gap).left(-gap).right(-gap).bottom(-gap).rounded(radius + gap).border_2().border_color(color)
+    let reach = px(4.);
+    div().absolute().top(-reach).left(-reach).right(-reach).bottom(-reach).rounded(radius + reach).border_2().border_color(color)
+}
+
+/// The focus ring of a control or a row with corner `radius` (T3 Code's
+/// `ring-2 ring-offset-1`, drawn inside; November 4, 2026): a 2 px ring in
+/// `color` on the element's own edge, then a 1 px line of `gap` (the
+/// window's background) inside it, so it reads on any fill, its own colour
+/// included, and never reaches past the element or over its neighbours.
+/// Add it as a child; the element is its containing block.
+pub fn inset_ring(radius: Pixels, color: Hsla, gap: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .rounded(radius)
+        .border_2()
+        .border_color(color)
+        .child(div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap))
 }
 
 /// The id of `id`'s part `name`.
