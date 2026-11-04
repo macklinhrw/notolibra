@@ -426,6 +426,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet_chat"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "applet_code",
+ "applet_organize",
+ "applet_pdf",
+ "base64 0.22.1",
+ "browser_data",
+ "chat_model",
+ "chat_runtime",
+ "chat_store",
+ "chrono",
+ "code_model",
+ "diagrams",
+ "epub_engine",
+ "futures",
+ "gpui-kit",
+ "image",
+ "learn",
+ "live_preview",
+ "log",
+ "markdown 0.1.0",
+ "note_editor",
+ "note_model",
+ "regex",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ui",
+ "uuid",
+ "vault_index",
+]
+
+[[package]]
 name = "applet_code"
 version = "0.1.0"
 dependencies = [
@@ -6367,6 +6403,7 @@ dependencies = [
  "anyhow",
  "app_core",
  "applet_artboard",
+ "applet_chat",
  "applet_code",
  "applet_drawing",
  "applet_epub",

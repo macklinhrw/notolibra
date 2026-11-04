@@ -56,7 +56,7 @@ fn now_ms() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as Millis).unwrap_or(0)
 }
 
-pub(crate) fn hub(call: &Call, cx: &mut App) -> Result<Entity<ChatHub>, String> {
+pub fn hub(call: &Call, cx: &mut App) -> Result<Entity<ChatHub>, String> {
     // The caller's own hub (a Learn agent's is Learn's), else the Chat applet's.
     match &call.chat {
         Some(chat) => crate::chat::hub_of(&call.vault, chat, cx),
@@ -91,7 +91,7 @@ fn mode_id(mode: RuntimeMode) -> &'static str {
 }
 
 /// The caller's permissions (the developer screen's calls are the user's: Full access).
-pub(crate) fn caller_mode(call: &Call, cx: &App) -> RuntimeMode {
+pub fn caller_mode(call: &Call, cx: &App) -> RuntimeMode {
     call.chat.as_deref().and_then(|chat| crate::chat::chat_mode(&call.vault, chat, cx)).unwrap_or(RuntimeMode::FullAccess)
 }
 
@@ -287,7 +287,7 @@ fn start_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
 /// the caller's) and, for Learn's agents, a role: `start_chat`'s rules for
 /// depth, the running cap, the parent's record, waking and waiting
 /// (`background`, `timeout_ms` and `title` from the call's arguments).
-pub(crate) fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSettings, role: Option<String>, cx: &mut App) -> Task<ToolResult> {
+pub fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSettings, role: Option<String>, cx: &mut App) -> Task<ToolResult> {
     let caller = call.chat.clone();
     let caller_record = caller.as_ref().and_then(|c| hub.read(cx).service.engine().thread(c)).map(|t| t.record.clone());
     let depth = caller_record.as_ref().map_or(0, |r| r.meta.depth()) + 1;

@@ -71,7 +71,7 @@ mod browsing;
 mod capture;
 mod cursor_probe;
 // The Chat applet (`chat::ChatPane`; docs/native-chat.md).
-mod chat;
+use applet_chat::chat;
 // The Code applet (`code::CodePane`) and the Terminal applet.
 use applet_code::code;
 mod dark_mode;
@@ -111,7 +111,7 @@ use app_core::keymap;
 use app_core::kind_notes;
 mod launcher;
 // The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
-mod learn;
+use applet_chat::learn;
 // The Library applet (docs/library.md), hosted by note panes.
 use applet_artboard::library;
 use note_editor::mentions;

@@ -73,7 +73,7 @@ pub enum Space {
 impl Space {
     /// The support folder its store lives under (`<support>/chats/…` for
     /// Chat, `<support>/learn/chats/…` for Learn).
-    pub(crate) fn store_root(self) -> PathBuf {
+    pub fn store_root(self) -> PathBuf {
         match self {
             Space::Chat => store_root(),
             Space::Learn => store_root().join("learn"),

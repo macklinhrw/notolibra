@@ -1,6 +1,7 @@
 {
  "@dir:app_core": "crates/app_core",
  "@dir:applet_artboard": "crates/applets/artboard",
+ "@dir:applet_chat": "crates/applets/chat",
  "@dir:applet_code": "crates/applets/code",
  "@dir:applet_drawing": "crates/applets/drawing",
  "@dir:applet_epub": "crates/applets/epub",
@@ -28,6 +29,7 @@
  "block_index": "app_core",
  "block_picker": "note_editor",
  "board_commands": "app_core",
+ "chat": "applet_chat",
  "chips": "note_editor",
  "clock": "app_core",
  "code": "applet_code",
@@ -48,6 +50,7 @@
  "index": "app_core",
  "keymap": "app_core",
  "kind_notes": "app_core",
+ "learn": "applet_chat",
  "leveldb": "app_core",
  "library": "applet_artboard",
  "library_drag": "app_core",

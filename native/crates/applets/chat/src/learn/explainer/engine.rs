@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The figure engine, as the browser runtime has it.
-const CORE: &str = include_str!("../../../../learn/explainer/core.js");
+const CORE: &str = include_str!("../../../../../learn/explainer/core.js");
 
 /// The host the engine is made with: `measure`, `now` and `checked` call
 /// into Rust (`checked` reads the page's checklists as ticked now), `label`

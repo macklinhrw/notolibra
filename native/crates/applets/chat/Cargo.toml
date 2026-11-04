@@ -1,0 +1,37 @@
+[package]
+name = "applet_chat"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+app_core = { path = "../../app_core" }
+applet_code = { path = "../code" }
+applet_organize = { path = "../organize" }
+applet_pdf = { path = "../pdf" }
+base64 = "0.22"
+browser_data = { path = "../../browser_data" }
+chat_model = { path = "../../chat_model" }
+chat_runtime = { path = "../../chat_runtime" }
+chat_store = { path = "../../chat_store" }
+chrono = "0.4"
+code_model = { path = "../../code_model" }
+diagrams = { path = "../../diagrams" }
+epub_engine = { path = "../../epub_engine" }
+futures = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+learn = { path = "../../learn" }
+live_preview = { path = "../../live_preview" }
+log = { workspace = true }
+markdown = { path = "../../markdown" }
+note_editor = { path = "../../note_editor" }
+note_model = { path = "../../note_model" }
+regex = "1"
+rquickjs = { version = "0.14", features = ["loader"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ui = { path = "../../ui" }
+uuid = { version = "1", features = ["v4"] }
+vault_index = { path = "../../vault_index" }

@@ -215,10 +215,10 @@ pub struct LearnPane {
     /// An agent's view of an explainer (`agent_view`): drawn as the learner
     /// sees it, but nothing the learner keeps is read back or saved (where
     /// they left the page, its ticks, the last lesson).
-    pub(crate) agent_view: bool,
+    pub agent_view: bool,
     /// A visual drawn inside a chat's reply (`explainer::inline`): only
     /// the page, at its own height, with the height it was last drawn at.
-    pub(crate) inline: Option<Rc<std::cell::Cell<f32>>>,
+    pub inline: Option<Rc<std::cell::Cell<f32>>>,
     scanning: bool,
     rescan: bool,
     _subscriptions: Vec<Subscription>,

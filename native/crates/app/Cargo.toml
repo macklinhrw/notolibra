@@ -17,6 +17,7 @@ path = "src/main.rs"
 scene-capture = ["gpui-kit/test-support"]
 
 [dependencies]
+applet_chat = { path = "../applets/chat" }
 applet_organize = { path = "../applets/organize" }
 applet_artboard = { path = "../applets/artboard" }
 applet_pdf = { path = "../applets/pdf" }

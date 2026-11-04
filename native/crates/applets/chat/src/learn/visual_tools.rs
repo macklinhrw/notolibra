@@ -22,7 +22,7 @@ pub const WIDTH: f32 = 676.;
 /// The prose's size in a chat visual (the explainer's 17 is too large beside a reply's 14).
 pub const TEXT_SIZE: f32 = 15.;
 
-const FORMAT_DOC: &str = include_str!("../../../../../docs/learn-explainer-format.md");
+const FORMAT_DOC: &str = include_str!("../../../../../../docs/learn-explainer-format.md");
 
 /// The format's reference for chat visuals: the format doc from its text
 /// and layout through its components and charts, up to its checks.
