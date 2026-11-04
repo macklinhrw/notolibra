@@ -859,7 +859,7 @@ impl GraphStage {
         if shown.is_empty() {
             return;
         }
-        let labels = crate::browser_pane::hint_labels(shown.len());
+        let labels = crate::hints::hint_labels(shown.len());
         log::info!("graph vim: {} node hints", shown.len());
         self.hints = Some((labels.into_iter().zip(shown).collect(), String::new()));
         cx.notify();

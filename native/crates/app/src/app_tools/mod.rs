@@ -12,6 +12,7 @@
 //! - **Domains** (`workspace`, `notes`, `search`, `readers`, `web`,
 //!   `browser`, `terminal`, `tasks`, `app`) each list their tools; [`host`] serves them to the chats.
 
+pub mod agent_control;
 pub mod app;
 pub mod args;
 pub mod browser;

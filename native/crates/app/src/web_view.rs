@@ -299,3 +299,23 @@ impl Element for WebViewElement {
         });
     }
 }
+
+/// The live pages other views embed (`crate::web_views`): registered at startup.
+pub struct Page(pub Entity<WebView>);
+
+impl crate::web_views::WebPage for Page {
+    fn content_height(&self, cx: &App) -> Option<f32> {
+        self.0.read(cx).content_height()
+    }
+    fn has_frame(&self, cx: &App) -> bool {
+        self.0.read(cx).has_frame()
+    }
+    fn view(&self) -> AnyView {
+        self.0.clone().into()
+    }
+}
+
+/// The factory `crate::web_views` calls.
+pub fn open_page(url: String, cx: &mut App) -> std::rc::Rc<dyn crate::web_views::WebPage> {
+    std::rc::Rc::new(Page(cx.new(|cx| WebView::new(url, cx))))
+}

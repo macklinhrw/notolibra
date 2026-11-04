@@ -23,7 +23,7 @@ pub mod calendar;
 pub mod chime;
 pub use app_core::clock as clock;
 pub mod date_picker;
-pub mod notes;
+pub use note_editor::task_notes as notes;
 pub mod pane;
 pub mod pomodoro;
 pub mod quick_add;

@@ -80,7 +80,7 @@ impl Element for TerminalElement {
 impl TerminalElement {
     fn layout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Prepainted {
         let c = crate::appearance::colors(cx).clone();
-        let family = SharedString::from(crate::code::MONO);
+        let family = SharedString::from(crate::app_theme::MONO);
         let focused = self.pane.read(cx).focus_handle.is_focused(window);
         let cell = match self.pane.read(cx).cell {
             Some(cell) => cell,

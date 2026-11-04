@@ -25,7 +25,7 @@
 //!   only `NOTOLIBRA_ELECTRON_STORAGE` when it is set, and write only a
 //!   scratch database under `/tmp`.
 
-use super::leveldb;
+use crate::leveldb;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;

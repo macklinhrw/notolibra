@@ -38,7 +38,7 @@ use std::path::PathBuf;
 /// The code and terminal font. Both Electron applets ask for `'SF Mono',
 /// Menlo`, but Chromium can't see SF Mono (it lives inside Terminal.app), so
 /// what they draw is Menlo; the native applets draw the same.
-pub const MONO: &str = "Menlo";
+pub use crate::app_theme::MONO;
 
 /// What a Code pane asks of the workspace.
 #[derive(Clone)]

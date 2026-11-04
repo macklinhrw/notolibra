@@ -24,7 +24,6 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::sync::{Arc, Mutex};
 
 mod annotate;
-pub(crate) mod agent_control;
 mod covers;
 mod downloads;
 mod vim;
@@ -1383,7 +1382,7 @@ impl Render for BrowserPane {
                     ),
             )))
             // Which chat may act in the tab, if any (`agent_control`).
-            .children(agent_control::strip(None, false, cx))
+            .children(crate::host::agent_strip(cx.entity_id(), None, false, cx))
             .children(self.render_find(cx))
             .child(match self.render_cover(cx) {
                 // A PDF the page opened, or the crashed page, over the page.

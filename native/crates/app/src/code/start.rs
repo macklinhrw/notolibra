@@ -882,7 +882,7 @@ impl CodeStart {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .child([languages, if latest > 0 { crate::feeds::ago(latest, now_ms()) } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")),
+                            .child([languages, if latest > 0 { crate::clock::ago(latest, now_ms()) } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")),
                     ),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
@@ -899,7 +899,7 @@ impl CodeStart {
         let notebook = code_model::is_notebook_path(&path);
         let language: SharedString = if notebook { "Notebook".into() } else { code_model::language_of(&path).map_or_else(|| code_model::extension_of(&path).to_uppercase().into(), |l| l.name.into()) };
         let touched = self.touched(file);
-        let when = if touched > 0 { crate::feeds::ago(touched, now_ms()) } else { String::new() };
+        let when = if touched > 0 { crate::clock::ago(touched, now_ms()) } else { String::new() };
         let mono = SharedString::from(crate::code::MONO);
         ListItem::new(SharedString::from(format!("code-file-{path}")), name)
             .icon(if notebook {

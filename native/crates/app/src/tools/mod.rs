@@ -28,12 +28,12 @@ pub mod index;
 pub mod lens;
 pub mod lens_chrome;
 pub mod lens_model;
-pub mod leveldb;
+pub use app_core::leveldb as leveldb;
 pub mod commands;
 pub mod open_tabs;
 pub mod outline;
 pub mod palette;
-pub mod prefs;
+pub use app_core::shared_prefs as prefs;
 pub mod saved;
 pub mod search;
 

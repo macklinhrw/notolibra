@@ -21,7 +21,7 @@ use crate::editor::layout::{self, LineDecorations, LineLayout, Metrics};
 use crate::editor::theme::Theme;
 use gpui_kit::gpui;
 use gpui::{App, Bounds, CursorStyle, Element, ElementId, GlobalElementId, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, size};
-use super::markdown_blocks::{Formula, Snippets};
+use crate::markdown_blocks::{Formula, Snippets};
 #[path = "markdown_actions.rs"]
 mod actions;
 pub use actions::{ActionBlock, ActionKind, BlockActions, ToolbarState};
@@ -93,7 +93,7 @@ pub struct MessageDoc {
     /// The selection as source offsets: (anchor, head).
     selection: Option<(u32, u32)>,
     /// Context chips over the message's chip links (a sent message's).
-    chips: Option<super::chips::Chips>,
+    chips: Option<crate::chips::Chips>,
     /// Lines shaped by the last layout (for the performance checks).
     pub shaped: usize,
     /// Live preview, unfocused, rather than Reading view: the ⌘K palette's
@@ -135,7 +135,7 @@ impl MessageDoc {
     }
 
     /// A message whose chip links draw as context chips.
-    pub fn with_chips(text: &str, chips: super::chips::Chips) -> MessageDoc {
+    pub fn with_chips(text: &str, chips: crate::chips::Chips) -> MessageDoc {
         let mut doc = MessageDoc::new("", false);
         doc.chips = Some(chips);
         doc.text = text.to_owned();
@@ -189,8 +189,8 @@ impl MessageDoc {
             line.gap_outside = rhythm.outside;
         }
         self.colour_code(chunk, &tree, &ranges, &mut split);
-        let owners = super::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
-        let formulas = super::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
+        let owners = crate::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
+        let formulas = crate::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
         self.collect_action_blocks(chunk, &tree, start, &split);
         if let Some(chips) = &self.chips {
             for (range, widget) in chips(chunk) {
@@ -337,7 +337,7 @@ impl MessageDoc {
                 let layout = if line.formulas.is_empty() {
                     layout::layout_line(text, &line.decorations, width, theme, metrics, window)
                 } else {
-                    let decorations = super::markdown_blocks::with_formulas(&line.decorations, &line.formulas, width, theme, metrics, window);
+                    let decorations = crate::markdown_blocks::with_formulas(&line.decorations, &line.formulas, width, theme, metrics, window);
                     layout::layout_line(text, &decorations, width, theme, metrics, window)
                 };
                 line.layout = Some(Rc::new(layout));
@@ -346,7 +346,7 @@ impl MessageDoc {
             total += line.layout.as_ref().map(|l| l.height).unwrap_or_default();
         }
         self.shaped = shaped;
-        super::perf::shaped(shaped);
+        crate::message_perf::shaped(shaped);
         total
     }
 
@@ -834,8 +834,8 @@ impl Element for MarkdownElement {
         }
         let (doc, theme, metrics, hug, width, lines) = (self.doc.clone(), self.theme.clone(), self.metrics, self.hug, self.width, self.lines.clone());
         let id = window.request_measured_layout(style, move |_, _, window, _| {
-            super::perf::time(|| {
-                super::perf::timed("layout", || {
+            crate::message_perf::time(|| {
+                crate::message_perf::timed("layout", || {
                     let mut doc = doc.borrow_mut();
                     let height = match &lines {
                         Some(lines) => doc.layout_lines(width, lines.clone(), &theme, metrics, window),
@@ -854,7 +854,7 @@ impl Element for MarkdownElement {
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut actions::ActionsPrepaint, window: &mut Window, cx: &mut App) {
         let visible = window.content_mask().bounds.intersect(&bounds);
-        super::perf::time(|| super::perf::timed("paint", || self.doc.borrow().paint(bounds.origin, self.lines.clone(), visible, &self.theme, window, cx)));
+        crate::message_perf::time(|| crate::message_perf::timed("paint", || self.doc.borrow().paint(bounds.origin, self.lines.clone(), visible, &self.theme, window, cx)));
         // Links show the pointing hand, as everywhere else in the app.
         for rect in self.doc.borrow().link_rects(self.lines.clone()) {
             if rect.intersects(&visible) {

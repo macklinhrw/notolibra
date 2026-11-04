@@ -175,6 +175,26 @@ pub fn install_menus(cx: &mut App) {
     }
 }
 
+/// The strip under a web tab's toolbar, or over a terminal, saying which
+/// chat may act in it (the app's `app_tools::agent_control`).
+type AgentStrip = fn(EntityId, Option<String>, bool, &mut App) -> Option<AnyElement>;
+
+#[derive(Default)]
+struct AgentStrips(Option<AgentStrip>);
+
+impl Global for AgentStrips {}
+
+pub fn set_agent_strip(strip: AgentStrip, cx: &mut App) {
+    cx.set_global(AgentStrips(Some(strip)));
+}
+
+/// The agent strip for the pane `pane` (a browser tab or a terminal); `because`
+/// is why a chat opened it.
+pub fn agent_strip(pane: EntityId, because: Option<String>, terminal: bool, cx: &mut App) -> Option<AnyElement> {
+    let strip = cx.try_global::<AgentStrips>().and_then(|s| s.0)?;
+    strip(pane, because, terminal, cx)
+}
+
 #[derive(Default)]
 struct ModalChecks(Vec<fn(&mut Window, &mut App) -> bool>);
 

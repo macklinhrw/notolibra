@@ -105,31 +105,12 @@ struct Hint {
     href: Option<String>,
 }
 
-/// Vimium's hint characters (home row first).
-const HINT_CHARS: &str = "sadfjklewcmpgh";
+pub use crate::hints::{HINT_CHARS, hint_labels};
 /// At most this many hints, the nearest the top first.
 const MAX_HINTS: usize = 300;
 /// `j` and `k`: Vimium's `scrollStepSize`.
 const LINE: f32 = 60.;
 
-/// `n` labels of one length from [`HINT_CHARS`], so none begins another.
-pub fn hint_labels(n: usize) -> Vec<String> {
-    let chars: Vec<char> = HINT_CHARS.chars().collect();
-    let mut length = 1;
-    while chars.len().pow(length as u32) < n {
-        length += 1;
-    }
-    (0..n)
-        .map(|mut i| {
-            let mut label = vec![chars[0]; length];
-            for slot in label.iter_mut().rev() {
-                *slot = chars[i % chars.len()];
-                i /= chars.len();
-            }
-            label.into_iter().collect()
-        })
-        .collect()
-}
 
 /// Whether `url` is on the passthrough list: an entry is a host (its
 /// subdomains too) or an address prefix without the scheme

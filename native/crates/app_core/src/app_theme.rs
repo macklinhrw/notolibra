@@ -163,3 +163,6 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     theme.tokens.popover = ui_colors.floating().into();
 }
 
+
+/// The monospace face of code, terminals and source (`code.css`'s `--mono`).
+pub const MONO: &str = "Menlo";

@@ -11,8 +11,8 @@ use gpui_kit::*;
 
 /// The strip, when a chat is asking for the tab or acting in it; `because`
 /// is why the chat opened it, when it says; `terminal` names it a terminal.
-pub(crate) fn strip<T: 'static>(because: Option<String>, terminal: bool, cx: &mut Context<T>) -> Option<AnyElement> {
-    let pane = cx.entity_id();
+/// Registered as the host's agent strip (`crate::host::agent_strip`) at startup.
+pub fn strip(pane: EntityId, because: Option<String>, terminal: bool, cx: &mut App) -> Option<AnyElement> {
     let control = TabControl::of(pane, cx);
     let request = TabControl::request_on(pane, cx);
     if request.is_none() && control.agent().is_none() {

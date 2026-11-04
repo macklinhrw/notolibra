@@ -19,6 +19,15 @@
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
 use app_core::app_theme;
+use note_editor::chips;
+use app_core::hints;
+use app_core::shelf;
+use app_core::web_views;
+use app_core::leveldb;
+use app_core::shared_prefs;
+use note_editor::task_notes;
+use note_editor::markdown_blocks;
+use note_editor::message_markdown;
 use app_core::artboard_preview;
 use app_core::artboard_rasters;
 use app_core::attachments;
@@ -393,6 +402,9 @@ fn main() -> anyhow::Result<()> {
         app_menus::register_actions(cx);
         host::set_menu_installer(app_menus::install_menus, cx);
         appearance::init(&vault, cx);
+        // What the applets ask of the app: agent strips, live web pages.
+        host::set_agent_strip(app_tools::agent_control::strip, cx);
+        web_views::set_factory(web_view::open_page, cx);
         // The applets that show notes in place of the editor (`note_applet`).
         note_applet::register("artboard", artboard::ArtboardView::new, cx);
         note_applet::register("library", library::LibraryView::new, cx);

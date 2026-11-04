@@ -751,7 +751,7 @@ impl Render for TerminalPane {
             .flex()
             .flex_col()
             // Which chat may act in the terminal, if any (`app_tools::tab_control`).
-            .children(crate::browser_pane::agent_control::strip(self.because.clone(), true, cx))
+            .children(crate::host::agent_strip(cx.entity_id(), self.because.clone(), true, cx))
             .child(div().relative().flex_1().min_h_0().child(div().absolute().inset_0().child(element::TerminalElement { pane: cx.entity() })))
             .children(self.error.clone().map(|error| {
                 div()

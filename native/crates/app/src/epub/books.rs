@@ -46,8 +46,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use ui::StyledExt as _;
 
-#[path = "shelf.rs"]
-pub mod shelf;
+pub use app_core::shelf;
 
 const PAGE_SIZE: usize = 50;
 const HOME_READING: usize = 3;

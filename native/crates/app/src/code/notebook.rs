@@ -259,7 +259,7 @@ pub struct NotebookView {
     /// Outputs that run JavaScript, as live pages (`crate::web_view`), by
     /// output and content; `web_seen` marks those drawn this frame (the
     /// others close).
-    web_outputs: RefCell<HashMap<String, Entity<crate::web_view::WebView>>>,
+    web_outputs: RefCell<HashMap<String, Rc<dyn crate::web_views::WebPage>>>,
     web_seen: RefCell<HashSet<String>>,
     /// Pyright across the cells (`lsp`): the joined file, while language
     /// servers are on and the notebook is Python.
@@ -592,7 +592,7 @@ impl NotebookView {
 
     /// Live pages for scripted outputs: (drawn a frame, content height).
     pub fn web_outputs_for_test(&self, cx: &App) -> Vec<(bool, Option<f32>)> {
-        self.web_outputs.borrow().values().map(|v| (v.read(cx).has_frame(), v.read(cx).content_height())).collect()
+        self.web_outputs.borrow().values().map(|v| (v.has_frame(cx), v.content_height(cx))).collect()
     }
 
     pub fn drawn_snippets_for_test(&self) -> usize {
@@ -1645,15 +1645,14 @@ impl NotebookView {
                     return Some(div().text_size(px(12.)).text_color(c.muted_foreground).child(format!("This output couldn’t be shown ({error}).")).into_any_element());
                 }
                 let url = format!("file://{}", file.display());
-                let view = cx.new(|cx| crate::web_view::WebView::new(url, cx));
+                let Some(view) = crate::web_views::open(url, cx) else {
+                    return Some(div().text_size(px(12.)).text_color(c.muted_foreground).child("Interactive outputs need the browser, which this build doesn’t have.").into_any_element());
+                };
                 self.web_outputs.borrow_mut().insert(key, view.clone());
                 view
             }
         };
-        let (height, ready) = {
-            let view = view.read(cx);
-            (view.content_height().unwrap_or(420.).clamp(40., 3000.), view.has_frame())
-        };
+        let (height, ready) = (view.content_height(cx).unwrap_or(420.).clamp(40., 3000.), view.has_frame(cx));
         Some(
             div()
                 .relative()
@@ -1661,7 +1660,7 @@ impl NotebookView {
                 .h(px(height))
                 .rounded(px(4.))
                 .overflow_hidden()
-                .child(view)
+                .child(view.view())
                 .when(!ready, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).text_size(px(12.)).text_color(c.muted_foreground).child("Loading the interactive output…")))
                 .into_any_element(),
         )
