@@ -255,12 +255,12 @@ pub(super) async fn tab_switch(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
     let slow: Vec<String> = later.iter().filter(|(_, s)| !s.ready_at_swap || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms{}", t.name, s.swap, if s.ready_at_swap { "" } else { " (contents later)" })).collect();
     check.ok("a tab hidden a while shows its contents in the swap frame", slow.is_empty(), slow.join(", "));
 
-    // ⌘1 (the first tab), ⌃Tab (the next), ⌃⇧Tab (back, wrapping) and ⌘9
-    // (the last). ⌘-numbers go through the application, as a real key press
+    // ⌃1 (the first tab), ⌃Tab (the next), ⌃⇧Tab (back, wrapping) and ⌃9
+    // (the last). ⌃-numbers go through the application, as a real key press
     // arrives; AppKit keeps a synthetic ⌃Tab for an off-screen window's key
     // view loop, so it goes through gpui's dispatch.
     let views = run.read(cx, |ws, _| ws.layout.group(&group).map(|g| g.views.clone()).unwrap_or_default());
-    let cmd = mac::CMD;
+    let ctrl = mac::CTRL;
     let mut keys = |label: &str, code: u16, text: &str, modifiers: usize, want: Option<&String>, cx: &mut AsyncApp| {
         if text == "\t" {
             let stroke = if modifiers & mac::SHIFT != 0 { "ctrl-shift-tab" } else { "ctrl-tab" };
@@ -273,11 +273,11 @@ pub(super) async fn tab_switch(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
         let title = run.read(cx, |ws, _| now.as_ref().map(|id| ws.title(id).title.to_string()));
         check.ok(label, now.is_some() && now.as_ref() == want, format!("{title:?}"));
     };
-    keys("⌘1 shows the first tab", 18, "1", cmd, views.first(), cx);
+    keys("⌃1 shows the first tab", 18, "1", ctrl, views.first(), cx);
     keys("⌃Tab shows the next tab", 48, "\t", 0, views.get(1), cx);
     keys("⌃⇧Tab shows the previous tab", 48, "\t", mac::SHIFT, views.first(), cx);
     keys("⌃⇧Tab wraps to the last tab", 48, "\t", mac::SHIFT, views.last(), cx);
-    keys("⌘9 shows the last tab", 25, "9", cmd, views.last(), cx);
+    keys("⌃9 shows the last tab", 25, "9", ctrl, views.last(), cx);
     keys("⌃Tab wraps to the first tab", 48, "\t", 0, views.first(), cx);
     run.act(cx, |ws, window, cx| {
         if ws.maximized.is_some() {

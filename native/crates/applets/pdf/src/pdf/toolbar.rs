@@ -484,30 +484,36 @@ impl PdfPane {
         }
     }
 
-    fn on_line_up(&mut self, _: &super::LineUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_by(0., -40., cx);
+    // The scroll keys move smoothly (`app_core::key_scroll`).
+
+    fn key_scroll_by(&mut self, dx: f64, dy: f64, window: &mut Window, cx: &mut Context<Self>) {
+        app_core::key_scroll::scroll(self, point(px(dx as f32), px(dy as f32)), window, cx);
     }
 
-    fn on_line_down(&mut self, _: &super::LineDown, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_by(0., 40., cx);
+    fn on_line_up(&mut self, _: &super::LineUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_scroll_by(0., -40., window, cx);
     }
 
-    fn on_screen_up(&mut self, _: &super::ScreenUp, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_line_down(&mut self, _: &super::LineDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_scroll_by(0., 40., window, cx);
+    }
+
+    fn on_screen_up(&mut self, _: &super::ScreenUp, window: &mut Window, cx: &mut Context<Self>) {
         let step = (self.viewport.1 - 40.).max(40.);
-        self.scroll_by(0., -step, cx);
+        self.key_scroll_by(0., -step, window, cx);
     }
 
-    fn on_screen_down(&mut self, _: &super::ScreenDown, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_screen_down(&mut self, _: &super::ScreenDown, window: &mut Window, cx: &mut Context<Self>) {
         let step = (self.viewport.1 - 40.).max(40.);
-        self.scroll_by(0., step, cx);
+        self.key_scroll_by(0., step, window, cx);
     }
 
-    fn on_left(&mut self, _: &super::ScrollLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_by(-40., 0., cx);
+    fn on_left(&mut self, _: &super::ScrollLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_scroll_by(-40., 0., window, cx);
     }
 
-    fn on_right(&mut self, _: &super::ScrollRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_by(40., 0., cx);
+    fn on_right(&mut self, _: &super::ScrollRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_scroll_by(40., 0., window, cx);
     }
 
     /// The reader's commands for Vim mode's `Space m` (docs/keymaps.md →
@@ -537,6 +543,7 @@ impl PdfPane {
             self.jump_to_page(page, cx);
             return;
         }
+        self.key_scroll.stop();
         self.scroll_by(0., -self.scroll.1, cx);
     }
 
@@ -547,6 +554,7 @@ impl PdfPane {
             return;
         }
         let max = self.max_scroll().1;
+        self.key_scroll.stop();
         self.scroll_by(0., max - self.scroll.1, cx);
     }
 }
@@ -645,5 +653,17 @@ impl Render for PdfPane {
 impl Focusable for PdfPane {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+impl app_core::key_scroll::KeyScrolled for PdfPane {
+    fn key_scroll(&mut self) -> &mut app_core::key_scroll::KeyScroll {
+        &mut self.key_scroll
+    }
+
+    fn scroll_view(&mut self, delta: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        let before = self.scroll;
+        self.scroll_by(f32::from(delta.x) as f64, f32::from(delta.y) as f64, cx);
+        point(px((self.scroll.0 - before.0) as f32), px((self.scroll.1 - before.1) as f32))
     }
 }

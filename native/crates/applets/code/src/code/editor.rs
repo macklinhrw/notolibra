@@ -121,6 +121,8 @@ pub struct CodeEditor {
     pub(super) drag: Option<Drag>,
     pub(super) marked: Option<Range<usize>>,
     pub(super) autoscroll: bool,
+    /// The scroll keys' motion (`app_core::key_scroll`): ⌃E ⌃Y ⌃D ⌃U, `zz`.
+    pub(super) key_scroll: app_core::key_scroll::KeyScroll,
     pub(super) hover: super::popups::Hover,
     pub completion: super::popups::Completion,
     pub(super) signature: super::popups::Signature,
@@ -235,6 +237,7 @@ impl CodeEditor {
             drag: None,
             marked: None,
             autoscroll: false,
+            key_scroll: Default::default(),
             hover: Default::default(),
             completion: Default::default(),
             signature: Default::default(),
@@ -1231,7 +1234,15 @@ impl CodeEditor {
         let (lh, cw) = (metrics.line_height, metrics.char_width);
         let height = self.bounds.size.height;
         let width = self.bounds.size.width - px(self.gutter());
-        if y < self.scroll.y {
+        // A scroll key's motion in flight: what counts is where it lands.
+        let headed = self.scroll.y + self.key_scroll.remaining().y;
+        let lands_in_view = y >= headed && y + lh <= headed + height;
+        if self.key_scroll.active() && !lands_in_view {
+            self.key_scroll.stop();
+        }
+        if self.key_scroll.active() {
+            // Where the motion lands shows it.
+        } else if y < self.scroll.y {
             self.scroll.y = y;
         } else if y + lh > self.scroll.y + height {
             self.scroll.y = y + lh - height;

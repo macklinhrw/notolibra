@@ -1,8 +1,8 @@
 //! Back and forward in Learn (⌘[ ⌘] in regular mode, ⌃O ⌃I in Vim mode;
 //! docs/keymaps.md → What shipped): the pages Learn showed (Today, a
 //! lesson's map or course page, an explainer, a skill), as a browser's
-//! history. A study step, a review or a test isn't a place to come back to
-//! (each runs from its start), so it isn't recorded; the page under it is.
+//! history. A review or a test isn't a place to come back to (each runs
+//! from its start), so it isn't recorded; the page under it is.
 
 use super::pane::{LearnPane, Page};
 use gpui_kit::*;
@@ -19,7 +19,7 @@ pub struct LearnHistory {
 
 /// Whether a page can be shown again from its name alone.
 fn revisitable(page: &Page) -> bool {
-    !matches!(page, Page::Study(_) | Page::NewLesson)
+    !matches!(page, Page::NewLesson)
 }
 
 impl LearnHistory {
@@ -82,7 +82,7 @@ impl LearnPane {
                 self.page = Page::Explainer(path);
             }
             Page::Skill(path) => self.open_skill(&path, window, cx),
-            Page::Study(_) | Page::NewLesson => {}
+            Page::NewLesson => {}
         }
         cx.notify();
     }
@@ -107,7 +107,7 @@ mod tests {
         let mut nav = LearnHistory::default();
         nav.shown(&Page::Today);
         nav.shown(&Page::Course("a.md".into()));
-        nav.shown(&Page::Study("s.md".into()));
+        nav.shown(&Page::NewLesson);
         nav.shown(&Page::Skill("k.md".into()));
         assert_eq!(nav.back, vec![Page::Today, Page::Course("a.md".into())]);
         assert_eq!(nav.step(true), Some(Page::Course("a.md".into())));

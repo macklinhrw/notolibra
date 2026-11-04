@@ -53,9 +53,8 @@ pub enum Page {
     Course(String),
     /// An explainer drawn in Learn, by its HTML's vault path (`explainer`).
     Explainer(String),
-    /// A skill's study step, by its atom's note (`study_view`): full-pane.
-    Study(String),
-    /// A skill's page: its estimate, range and evidence (`skill_view`): full-pane.
+    /// A skill's page, by its atom's note (`skill_view`): its estimate,
+    /// study items, check, assignments and evidence. Full-pane.
     Skill(String),
 }
 
@@ -142,7 +141,7 @@ pub struct LearnPane {
     pub test_run: Option<TestRun>,
     /// An assignment open on its page (`assignment_view`).
     pub(super) assignment_run: Option<super::assignment_view::AssignmentRun>,
-    /// The study step shown (`study_view`), on `Page::Study`.
+    /// The study items of the skill page shown (`study_view`), on `Page::Skill`.
     pub(super) study: Option<super::study_view::StudyRun>,
     /// Where a skill's page goes back to.
     pub(super) skill_from: Option<Page>,
@@ -194,6 +193,8 @@ pub struct LearnPane {
     pub card_at: std::cell::Cell<Option<(f32, f32)>>,
     /// The selected node's card's text, scrolled.
     pub card_scroll: ScrollHandle,
+    /// The scroll keys' motion (`vim_keys`).
+    pub key_scroll: app_core::key_scroll::KeyScroll,
     /// The tutor popup is open, and the chat pane it shows (the lesson's
     /// tutor chat, in the Learn space), made when first opened.
     pub tutor_open: bool,
@@ -327,6 +328,7 @@ impl LearnPane {
             unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),
+            key_scroll: Default::default(),
             tutor_open: false,
             tutor_large: false,
             tutor_view: None,
@@ -413,7 +415,7 @@ impl LearnPane {
                 {
                     this.page = Page::Today;
                 }
-                if let Page::Study(path) | Page::Skill(path) = &this.page
+                if let Page::Skill(path) = &this.page
                     && this.find_atom(path).is_none()
                 {
                     this.study = None;
@@ -723,7 +725,7 @@ impl LearnPane {
         match &self.page {
             Page::Lesson(path) | Page::Course(path) => Some(path.clone()),
             Page::Explainer(path) => self.lesson_holding(path).or_else(|| self.explainer.as_ref().and_then(|e| of_page(&e.from))),
-            Page::Study(path) | Page::Skill(path) => self.lesson_holding(path),
+            Page::Skill(path) => self.lesson_holding(path),
             _ => None,
         }
     }
@@ -774,15 +776,11 @@ impl LearnPane {
                 }
             }
             Page::Course(_) => Some(format!("the lesson's course page, {} tab (its units, assignments, grades, skills and your changes)", super::course_page::TABS[self.course_tab.min(super::course_page::TABS.len() - 1)].to_lowercase())),
-            Page::Study(path) => {
-                let (li, ai) = self.find_atom(path)?;
-                let atom = &self.library.lessons[li].atoms[ai];
-                let item = self.study.as_ref().and_then(|s| atom.content.get(s.item)).map(|c| format!(", at {}", c.label())).unwrap_or_default();
-                Some(format!("the study step of {}{item}", link(path, &atom.title)))
-            }
             Page::Skill(path) => {
                 let (li, ai) = self.find_atom(path)?;
-                Some(format!("the skill {}'s page (its estimate and evidence)", link(path, &self.library.lessons[li].atoms[ai].title)))
+                let atom = &self.library.lessons[li].atoms[ai];
+                let item = self.study.as_ref().and_then(|s| atom.content.get(s.item)).map(|c| format!(", at its study item {}", c.label())).unwrap_or_default();
+                Some(format!("the skill {}'s page (its estimate, study items, check and evidence){item}", link(path, &atom.title)))
             }
             _ => None,
         }
@@ -861,7 +859,7 @@ impl LearnPane {
 
     /// Whether the lesson list shows: never while a lesson is open.
     pub(super) fn list_shown(&self) -> bool {
-        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Study(_) | Page::Skill(_)) && self.assignment_run.is_none() && (self.width.get() >= DOCK_WIDTH || self.list_open)
+        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_)) && self.assignment_run.is_none() && (self.width.get() >= DOCK_WIDTH || self.list_open)
     }
 
     pub fn open_note(&mut self, path: &str, cx: &mut Context<Self>) {

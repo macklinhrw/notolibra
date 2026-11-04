@@ -155,6 +155,8 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     // ---- scrolling the page ----
     let top = targets(d, view, cx);
     keys(d, "j", cx).await;
+    // The scroll glides (app_core::key_scroll) and lands within 250 ms.
+    d.frames(200, cx).await;
     let after_j = targets(d, view, cx);
     let line = moved(&top, &after_j);
     keys(d, "G", cx).await;
@@ -192,6 +194,7 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     focus_learn(d, view, cx);
     let before = look(view, cx, |p, cx| p.graph.read(cx).node_points());
     keys(d, "h", cx).await;
+    d.frames(200, cx).await;
     let after = look(view, cx, |p, cx| p.graph.read(cx).node_points());
     let shift = before.first().zip(after.first()).map(|(a, b)| f32::from(b.0.x - a.0.x));
     d.ok("learn vim: `h` on the map pans it", shift.is_some_and(|s| (s - 40.).abs() < 1.), format!("{shift:?}"));

@@ -278,6 +278,9 @@ pub struct NoteEditor {
     bounds: Bounds<Pixels>,
     text_origin: Point<Pixels>,
     scroll_y: Pixels,
+    /// The scroll keys' motion (`app_core::key_scroll`): ⌃E ⌃Y ⌃D ⌃U, `zz`,
+    /// and Reading view's `j` `k` `d` `u`.
+    key_scroll: app_core::key_scroll::KeyScroll,
     autoscroll: bool,
 
     /// The note's title (its file name), drawn above the text like the
@@ -428,6 +431,7 @@ impl NoteEditor {
             bounds: Bounds::default(),
             text_origin: Point::default(),
             scroll_y: px(0.),
+            key_scroll: Default::default(),
             autoscroll: false,
             title: None,
             header: None,
@@ -3036,6 +3040,14 @@ impl NoteEditor {
         let margin = self.metrics.line_height;
         let top = caret.y + px(self.pad().0) + self.header_height();
         let viewport = self.bounds.size.height;
+        // A scroll key's motion in flight: what counts is where it lands.
+        let headed = self.scroll_y + self.key_scroll.remaining().y;
+        if self.key_scroll.active() {
+            if top - margin >= headed && top + height + margin <= headed + viewport {
+                return;
+            }
+            self.key_scroll.stop();
+        }
         if top - margin < self.scroll_y {
             self.scroll_y = (top - margin).max(px(0.));
         } else if top + height + margin > self.scroll_y + viewport {

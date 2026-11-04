@@ -554,7 +554,8 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let minus = run.camera(cx);
     check.ok("− zooms out a focused canvas", (minus.scale / clicked.scale - 0.8).abs() < 0.01, format!("{clicked:?} → {minus:?}"));
     run.key(123, "\u{F702}", 0);
-    run.frames(40, cx).await;
+    // The pan glides (app_core::key_scroll) and lands within 250 ms.
+    run.frames(300, cx).await;
     let left = run.camera(cx);
     check.ok("arrow keys pan a focused canvas", ((left.x - minus.x) * left.scale - 40.).abs() < 0.5 && !left.automatic, format!("{minus:?} → {left:?}"));
     run.key(29, "0", 0);

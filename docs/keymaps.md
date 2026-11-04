@@ -214,6 +214,17 @@ Stage 3b used exactly this: [Applets in Vim mode](#applets-in-vim-mode).
 - `cargo test -p notolibra-native --bin notolibra-native vim_layer` (10 tests): no Vim key fires in any insert or text context (every prefix of every key, against 12 stacks), no ⌘ key in the layer, focus classification, panes and tabs from Files, a note's and Code's normal mode, canvases' own letters, which-key groups generated, named and non-empty, no command that is also a prefix in one context, `keymap.json` Vim sections joining the layer, tokens and labels, and `:` commands. The keymap tests still check that no key means two things in one context and mode.
 - `NOTOLIBRA_CHAT_TEST=vim` (the command under [Vim mode in editors](#vim-mode-in-editors)) adds the layer's steps after stage 2's: Space opens which-key at once and `z` cancels it with a message, Escape closes it, `Space w v` splits, ⌃W h and ⌃W l move focus, ⌃L from a note's normal mode moves focus without touching the text, `gt` from a note shows the next tab, a second Escape in Code focuses the Code pane and `i` goes back, `:split` from the pane splits and `:frobnicate` says what is supported, `?` lists the pane's keys, and Space in insert mode types a space. After Vim mode goes off, Space, ⌃W v and `x` on a pane do nothing new. November 3, 2026: 36 pass. Pictures: `native-chat-window-vim-<which-key|code-pane|command-line|keys-here>.png`.
 
+## Smooth scrolling
+
+November 4, 2026 (Macklin: holding `j` or `k` in Learn "is very obvious how the movement is not smooth"; make it nicer without making it unresponsive, the same on every surface). Every scroll key moves through one motion, `app_core::key_scroll`: Learn's page and map, the Chat timeline, a note's Reading view and its ⌃E ⌃Y ⌃D ⌃U ⌃F ⌃B `zt` `zz` `zb`, the same in Code, the PDF reader's arrows and `j` `k` ⌃D, the Vault graph's pans, and web pages (the same motion run in the page, `key_scroll::web_script`).
+
+- Each press adds its distance to a target, and the view follows on a critically damped spring (`OMEGA` 25 rad/s, no overshoot). A press from rest moves on the very next frame, as an ease-out that lands in about 200 ms; a held key's repeats (less than 150 ms apart) keep the spring's speed, so it glides at a steady speed rather than stepping per repeat (`cargo test -p app_core key_scroll`: under 10% variation at macOS's fast repeat).
+- The other direction turns at once; an edge stops the motion, so nothing piles up past the end.
+- `gg` `G`, page jumps, links, search and zoom jump, and stop a motion in flight. A caret reveal measures from where the motion lands, so it doesn't fight it.
+- With Reduce motion on, every press jumps its whole distance.
+
+A new surface implements `key_scroll::KeyScrolled` (where its `KeyScroll` lives and how its view moves, returning how far it moved) and calls `key_scroll::scroll` from its keys. Moving the cursor (`j` `k` in an editor's normal mode, list selection) is not scrolling and stays instant.
+
 ## Applets in Vim mode
 
 Stage 3b, November 3, 2026: navigation normal in every applet, per [research/keymaps.md](research/keymaps.md) §5 with §4.2, §4.3 and §6's decisions. Every key below is a registry entry (`keymap/defaults.rs`), so which-key, `?`, the palette's hints and Hotkeys show it, and `keymap.json` can change it. None fires in insert mode, a field, a focused page field, passthrough, the terminal's insert mode or a canvas's text edit (`vim_layer::tests`). Regular mode gains only the keys §5 gives it: Equalize's ⌃⌘=, and with the second pass ⇧⌘R and ⌘. on a page and ⌘← ⌘→ while no page field has focus, ⌥⌘G in the readers, ⌘F ⌘G ⇧⌘G and ⌘+ ⌘− ⌘0 in a book, ⌘. in a chat, and Files' Open to the right and Open below in the context menu; the page's, the readers' and the terminal's Vim handlers never run.
@@ -331,7 +342,7 @@ The Artboard and the Drawing keep their own letters (§5.10) in their own handle
 
 ### Learn
 
-November 4, 2026 (Macklin: "I want to be able to navigate and use the learn applet completely with keyboard+vim mode"). The code is in `learn/vim_keys.rs`, and the shared hints are in `app_core::hints`. Learn stays in `OWN_KEY_VIEWS`, so its own letters are unchanged: a test's digits and `d`, a study step's `d` `b` `p` `q`, a skill page's `s` `q` `t`, an assignment's `r` `o` `t` `h`, and a review's digits and Enter. The keys below avoid all of them. They are registry entries in `LearnPane && !LearnHints`, off its text boxes, its code questions and its tutor's chat.
+November 4, 2026 (Macklin: "I want to be able to navigate and use the learn applet completely with keyboard+vim mode"). The code is in `learn/vim_keys.rs`, and the shared hints are in `app_core::hints`. Learn stays in `OWN_KEY_VIEWS`, so its own letters are unchanged: a test's digits and `d`, a skill page's `d` `b` `p` `q` `t` and arrows, an assignment's `r` `o` `t` `h`, and a review's digits and Enter. The keys below avoid all of them. They are registry entries in `LearnPane && !LearnHints`, off its text boxes, its code questions and its tutor's chat.
 
 | Keys | Action | Precedent |
 |---|---|---|
@@ -340,7 +351,7 @@ November 4, 2026 (Macklin: "I want to be able to navigate and use the learn appl
 | `j` `k`, ⌃E ⌃Y | Scroll the page 60 pt (on the map: pan) | Vimium, Vim |
 | ⌃D ⌃U | Half a page | Vim |
 | `gg` `G` | The page's top and end (`gg` on the map: Fit) | Vim |
-| `]]` `[[` | The next and previous part: a test's question, a study step's item, an assignment's part | Vim's sections, the EPUB's chapters |
+| `]]` `[[` | The next and previous part: a test's question, a skill page's study item, an assignment's part | Vim's sections, the EPUB's chapters |
 | `h` `l` | Pan the map (only there: elsewhere `h` is Hand in) | the Vault graph |
 | `+` `=` `zi`, `-` `zo`, `0` `z0` | Zoom the map in and out about its middle (by 1.25), fit it (only on the map) | the Vault graph, the readers |
 | `H` `L`, ⌃O ⌃I | Back and forward through Learn's pages | as in chat |
@@ -424,7 +435,7 @@ To change it, use **Open keymap.json** in Settings → Hotkeys or **Open keymap 
 
 - The registry: 383 actions. It holds all 390 bindings the inventory counted; the 13 that the decisions changed or retired (⌥⌘T, ⇧⌘T for templates, ⌘K in the terminal, chat's ⇧⌘[ ⇧⌘], Code's ⇧⌘\ ⇧⌘K, notes' ⌃↑ ⌃↓, and the global ⌘L, now bound in the workspace) carry their new keys. ⌘P and ⇧⌘P open Commands, ⌘O Quick open, and ⌘K stays search-everything. ⇧⌘T reopens a closed tab, and Insert template moved to ⌥⇧⌘T and `/template`. In pages, ⌘L focuses the address bar, ⇧⌘L adds the page to chat, ⌘[ ⌘] go back and forward, ⌘R reloads, ⌘F ⌘G ⇧⌘G find in the page, and ⌘+ ⌘− ⌘0 zoom. ⌘K in the terminal opens the palette, and Clear is ⌥⌘K. ⇧⌘[ ⇧⌘] switch tabs everywhere, and chats moved to ⌥⌘[ ⌥⌘].
 - Panes use Ghostty's keys: ⌥⌘ arrows focus, ⌃⌘ arrows resize, ⌥⇧⌘ arrows swap, ⌘\ and ⇧⌘\ split, and ⇧⌘W closes the pane. F6 stays, and Code keeps ⌥⌘↑↓ for Add cursor.
-- Tab moves: ⌥⌘\ and ⌥⇧⌘\ move the tab to a new split, ⌃⇧⌘[ ⌃⇧⌘] move it along the strip, and ⌃⇧1–9 send it to workspace N (⌃1–9 stay).
+- Tab moves: ⌥⌘\ and ⌥⇧⌘\ move the tab to a new split, ⌃⇧⌘[ ⌃⇧⌘] move it along the strip, and ⌃⇧1–9 send it to workspace N (⌃1–9 stayed workspaces until November 4; see [Workspaces on ⌘1–9](#workspaces-on-19)).
 - Pane commands in the palette: Float pane (⌥⌘V), Edit layout (⌃⌘L), Reset pane arrangement, Close other tabs, Close tabs to the right, and Minimize tab.
 - Dead keys fixed:
   - Code's Jump to bracket moved to ⌃M and Delete lines to ⌃⇧K, so Split down and Open tabs work in Code.
@@ -505,7 +516,7 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 | `j` `k` (⌃E ⌃Y), `d` `u` (⌃D ⌃U), `gg` `G`, `/` | Scroll Reading view, find in it | `NotolibraEditor && vim_mode == read` |
 | ⌃− ⌃⇧− (and ⌃_); ⌃O ⌃I | Back and forward in Code: where the cursor was before each move of ten lines or more | Code; the engine's ⌃O ⌃I go on to it past its jump list |
 | ⌘[ ⌘]; `H` `L`, ⌃O ⌃I | Back and forward through the chats a pane showed | the chat's timeline, the Learn tutor's included |
-| ⌘[ ⌘]; ⌃O ⌃I | Back and forward through Learn's pages (Today, a lesson, a course, an explainer, a skill; not a study step, review or test, which start over) | Learn, off its text and its tutor |
+| ⌘[ ⌘]; ⌃O ⌃I | Back and forward through Learn's pages (Today, a lesson, a course, an explainer, a skill; not a review or test, which start over) | Learn, off its text and its tutor |
 | —; `Space d U` | Recently closed: the palette's scope of this session's closed tabs, newest first; ↵ reopens | the workspace |
 | ⇧⌘P; `:` | The Artboard's commands in the app palette | a board |
 | —; `h` `j` `k` `l` | Move in the Library's grid | the Library |
@@ -524,4 +535,13 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 - **Where Add to chat goes** (⌘L, ⇧⌘L on a page, `Space a a`, and every Add to chat button: `PaneWorkspace::add_to_chat_view`): the chat on screen; else any chat tab, brought up even from behind another tab (`open_tool`'s `first_of_kind`); else, with no chat open at all, a new chat as a tab in the pane already on the documents' right, and a split only when there is none (Macklin: "only if one doesn't exist split the pane, and also be intelligent about splitting like add to an existing right split pane instead"). Opening Chat from the ribbon or the launcher still docks it beside the documents.
 - **`@` menu:** ↑↓ keep the highlighted row in view (the list's `ScrollHandle`).
 - **Escape in a page's address bar** closes its suggestions; with none open it puts the page's address back if it was edited, else returns to the page, so it never traps you (Macklin was stuck there in passthrough; `leave_address_bar`).
+
+## Workspaces on ⌘1–9
+
+November 4, 2026 (Macklin: "workspaces's hotkeys i think aren't as prioritized as they ought to be, they should be a two-button super easy combo, similar to how on linux usually you have your workspace swap on <Super>+1 through 9 … tabs switching for example can be secondary (though still important)"). ⌘ is the Mac's Super, so:
+
+- ⌘1–⌘8 show workspace N and ⌘9 the last, for the whole window (`workspace::Show1`…`ShowLast`). As ⌘ keys they reach the app from a page and the terminal too.
+- ⌃1–⌃8 show tab N in the focused group and ⌃9 its last (`pane::ShowTab1`…`ShowLastTab`), as Zed and VS Code bind ⌃N. macOS's "Switch to Desktop N" (off by default, Keyboard Shortcuts → Mission Control) takes ⌃1–⌃9 first when turned on.
+- ⌃⇧1–9 still send the tab to workspace N: ⇧⌘3, ⇧⌘4 and ⇧⌘5 are macOS's screenshot keys, so the i3 grammar's ⇧+Super+N can't be used.
+- Unchanged: the palette's ⌘1–9 open result N (its context is deeper), ⌥⌘1–9 show chat N, ⌃⌥E ⌃⌥Q cycle workspaces, `Space t 1`–`9` in Vim mode.
 

@@ -45,6 +45,7 @@ pub mod drawing_previews;
 pub mod shared_prefs;
 pub mod leveldb;
 pub mod motion;
+pub mod key_scroll;
 pub mod agent_args;
 pub mod agent_tools;
 pub mod note_applet;

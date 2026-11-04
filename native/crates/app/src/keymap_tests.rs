@@ -135,8 +135,12 @@ fn the_decided_regular_keys() {
     assert_eq!(notes.get("cmd-i"), Some(&"editor::Italic"));
     assert_eq!(notes.get(&keys::normalize("cmd-alt-k")), Some(&"editor::InsertLink"));
     assert!(!notes.contains_key("ctrl-up") && !notes.contains_key("ctrl-down"));
-    // Workspaces: ⌃1–9 kept, ⌃⇧1–9 send the tab there.
-    has("workspace::Show1", None, "ctrl-1");
+    // Workspaces on ⌘1–9 (a WM's Super+N), tabs on ⌃1–9, ⌃⇧1–9 send the
+    // tab to a workspace.
+    has("workspace::Show1", None, "cmd-1");
+    has("workspace::ShowLast", None, "cmd-9");
+    has("pane::ShowTab1", Some("PaneWorkspace"), "ctrl-1");
+    has("pane::ShowLastTab", Some("PaneWorkspace"), "ctrl-9");
     has("workspace::MoveTabTo1", None, "ctrl-shift-1");
 }
 

@@ -337,12 +337,15 @@ pub(super) async fn workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
     run.settle(10, cx).await;
     let previous = active(run, cx).0;
     check.ok("⌃⌥E and ⌃⌥Q go to the next and previous, wrapping", next == "default" && previous == research, format!("{next} {previous}"));
-    press(run, KEY_1, "1", CTRL);
+    // ⌘-numbers go through the application, as a real key press arrives.
+    mac::post_app_key(run.ns(), KEY_1, "1", mac::CMD);
+    run.draw();
     run.settle(10, cx).await;
     let first = active(run, cx).0;
-    press(run, KEY_9, "9", CTRL);
+    mac::post_app_key(run.ns(), KEY_9, "9", mac::CMD);
+    run.draw();
     run.settle(10, cx).await;
-    check.ok("⌃1 shows the first and ⌃9 the last", first == "default" && active(run, cx).0 == research, format!("{first} {:?}", active(run, cx)));
+    check.ok("⌘1 shows the first and ⌘9 the last", first == "default" && active(run, cx).0 == research, format!("{first} {:?}", active(run, cx)));
     // With a page focused (Default has one).
     press(run, KEY_Q, "q", CTRL | ALT);
     run.settle(10, cx).await;
