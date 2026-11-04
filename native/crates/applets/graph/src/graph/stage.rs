@@ -103,6 +103,8 @@ pub struct StageStats {
 pub struct GraphStage {
     /// Vim mode's node hints (`f`): label and node, and the letters typed.
     hints: Option<(Vec<(String, usize)>, String)>,
+    /// The pan keys' motion (`app_core::key_scroll`).
+    key_scroll: app_core::key_scroll::KeyScroll,
     pub graph: Arc<GraphData>,
     neighbors: Vec<Vec<u32>>,
     /// Node indices by degree, most connected first (label candidates).
@@ -185,6 +187,7 @@ impl GraphStage {
         crate::vim_mode::register(&focus_handle, move |keystroke, _, cx| stage.update(cx, |stage, cx| stage.hint_key(keystroke, cx)).unwrap_or(crate::vim_mode::EditorKey::Off));
         GraphStage {
             hints: None,
+            key_scroll: Default::default(),
             graph: Arc::new(GraphData::default()),
             neighbors: Vec::new(),
             by_degree: Vec::new(),
@@ -271,6 +274,7 @@ impl GraphStage {
     /// `fit()`.
     pub fn fit(&mut self, save: bool, cx: &mut Context<Self>) {
         self.needs_fit = false;
+        self.key_scroll.stop();
         let (w, h) = self.view_size();
         if let Some(camera) = Camera::fit(&self.positions, w, h) {
             if camera != self.camera {
@@ -930,10 +934,11 @@ impl Render for GraphStage {
             .key_context("GraphStage")
             .track_focus(&self.focus_handle)
             .size_full()
-            .on_action(cx.listener(|this, _: &PanLeft, _, cx| this.pan(40., 0., cx)))
-            .on_action(cx.listener(|this, _: &PanRight, _, cx| this.pan(-40., 0., cx)))
-            .on_action(cx.listener(|this, _: &PanUp, _, cx| this.pan(0., 40., cx)))
-            .on_action(cx.listener(|this, _: &PanDown, _, cx| this.pan(0., -40., cx)))
+            // The view's way (+x right, +y down), smoothly: the content goes the other.
+            .on_action(cx.listener(|this, _: &PanLeft, window, cx| app_core::key_scroll::scroll(this, point(px(-40.), px(0.)), window, cx)))
+            .on_action(cx.listener(|this, _: &PanRight, window, cx| app_core::key_scroll::scroll(this, point(px(40.), px(0.)), window, cx)))
+            .on_action(cx.listener(|this, _: &PanUp, window, cx| app_core::key_scroll::scroll(this, point(px(0.), px(-40.)), window, cx)))
+            .on_action(cx.listener(|this, _: &PanDown, window, cx| app_core::key_scroll::scroll(this, point(px(0.), px(40.)), window, cx)))
             .on_action(cx.listener(|this, _: &NodeHints, _, cx| this.start_hints(cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1.25, None, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(0.8, None, cx)))
@@ -1041,5 +1046,16 @@ impl Element for StageElement {
                 }
             }
         });
+    }
+}
+
+impl app_core::key_scroll::KeyScrolled for GraphStage {
+    fn key_scroll(&mut self) -> &mut app_core::key_scroll::KeyScroll {
+        &mut self.key_scroll
+    }
+
+    fn scroll_view(&mut self, delta: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        self.pan(-f32::from(delta.x), -f32::from(delta.y), cx);
+        delta
     }
 }

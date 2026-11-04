@@ -273,7 +273,7 @@ impl NoteEditor {
             HostRequest::SetClipboard(text) => vim_mode::write_clipboard(text, cx),
             HostRequest::SearchPrompt { forward } => self.open_vim_prompt(PromptKind::Search { forward }, "", window, cx),
             HostRequest::CommandLine { initial } => self.open_vim_prompt(PromptKind::Command, &initial, window, cx),
-            HostRequest::Scroll(scroll) => self.vim_scroll(scroll),
+            HostRequest::Scroll(scroll) => self.vim_scroll(scroll, window, cx),
             // The note pane's ⌘S; a composer or answer box has nothing to save.
             HostRequest::Save => {
                 if !vim_mode::dispatch("notes::Save", window, cx) {
@@ -362,11 +362,13 @@ impl NoteEditor {
         Some((doc.line_at(self.lines[first].start as usize).number, doc.line_at(self.lines[last].start as usize).number))
     }
 
-    fn vim_scroll(&mut self, scroll: Scroll) {
+    /// ⌃E ⌃Y ⌃D ⌃U ⌃F ⌃B and `zt` `zz` `zb`, smoothly
+    /// (`app_core::key_scroll`); the cursor has already moved.
+    fn vim_scroll(&mut self, scroll: Scroll, window: &mut Window, cx: &mut Context<Self>) {
         let viewport = self.bounds.size.height - self.vim_line_height();
         let max = (self.content_height() - self.bounds.size.height).max(px(0.));
-        match scroll {
-            Scroll::Lines(n) => self.scroll_y = (self.scroll_y + self.metrics.line_height * n as f32).clamp(px(0.), max),
+        let by = match scroll {
+            Scroll::Lines(n) => self.metrics.line_height * n as f32,
             Scroll::Cursor(at) => {
                 let Some((caret, height)) = self.caret_rect(self.model.main_selection().head) else { return };
                 let top = caret.y + px(self.pad().0) + self.header_height();
@@ -375,10 +377,12 @@ impl NoteEditor {
                     ScreenPos::Center => top - (viewport - height) / 2.,
                     ScreenPos::Bottom => top + height - viewport,
                 };
-                self.scroll_y = y.clamp(px(0.), max);
+                self.key_scroll.stop();
                 self.autoscroll = false;
+                y.clamp(px(0.), max) - self.scroll_y
             }
-        }
+        };
+        app_core::key_scroll::scroll(self, point(px(0.), by), window, cx);
     }
 
     /// The Vim line's height when it shows (room the text keeps below).
@@ -555,20 +559,24 @@ impl NoteEditor {
     }
 
     /// Reading view's scroll keys (`j` `k` `d` `u` `gg` `G`): it has no
-    /// cursor, so they scroll, as a reader's do.
-    fn reading_scroll(&mut self, by: ReadingStep, cx: &mut Context<Self>) {
+    /// cursor, so they scroll, as a reader's do; smoothly
+    /// (`app_core::key_scroll`), but `gg` `G` jump.
+    fn reading_scroll(&mut self, by: ReadingStep, window: &mut Window, cx: &mut Context<Self>) {
         let line = self.metrics.line_height;
         let page = (self.bounds.size.height - line).max(line);
         let max = (self.content_height() - self.bounds.size.height).max(px(0.));
-        self.scroll_y = match by {
-            ReadingStep::Lines(n) => self.scroll_y + line * n as f32,
-            ReadingStep::HalfPage(down) => self.scroll_y + if down { page / 2. } else { -page / 2. },
-            ReadingStep::Top => px(0.),
-            ReadingStep::Bottom => max,
-        }
-        .clamp(px(0.), max);
         self.autoscroll = false;
-        cx.notify();
+        let by = match by {
+            ReadingStep::Lines(n) => line * n as f32,
+            ReadingStep::HalfPage(down) => if down { page / 2. } else { -page / 2. },
+            ReadingStep::Top | ReadingStep::Bottom => {
+                self.key_scroll.stop();
+                self.scroll_y = if matches!(by, ReadingStep::Top) { px(0.) } else { max };
+                cx.notify();
+                return;
+            }
+        };
+        app_core::key_scroll::scroll(self, point(px(0.), by), window, cx);
     }
 
     /// The listeners for the commands above, on the editor's element.
@@ -583,18 +591,18 @@ impl NoteEditor {
             .on_action(cx.listener(|this, _: &ToggleFoldHere, _, cx| this.fold_at_cursor(None, cx)))
             .on_action(cx.listener(|this, _: &FoldAll, _, cx| this.fold_all(true, cx)))
             .on_action(cx.listener(|this, _: &UnfoldAll, _, cx| this.fold_all(false, cx)))
-            .on_action(cx.listener(move |this, _: &ReadingDown, _, cx| {
+            .on_action(cx.listener(move |this, _: &ReadingDown, window, cx| {
                 let n = count(cx);
-                this.reading_scroll(ReadingStep::Lines(n), cx)
+                this.reading_scroll(ReadingStep::Lines(n), window, cx)
             }))
-            .on_action(cx.listener(move |this, _: &ReadingUp, _, cx| {
+            .on_action(cx.listener(move |this, _: &ReadingUp, window, cx| {
                 let n = count(cx);
-                this.reading_scroll(ReadingStep::Lines(-n), cx)
+                this.reading_scroll(ReadingStep::Lines(-n), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ReadingHalfDown, _, cx| this.reading_scroll(ReadingStep::HalfPage(true), cx)))
-            .on_action(cx.listener(|this, _: &ReadingHalfUp, _, cx| this.reading_scroll(ReadingStep::HalfPage(false), cx)))
-            .on_action(cx.listener(|this, _: &ReadingTop, _, cx| this.reading_scroll(ReadingStep::Top, cx)))
-            .on_action(cx.listener(|this, _: &ReadingBottom, _, cx| this.reading_scroll(ReadingStep::Bottom, cx)))
+            .on_action(cx.listener(|this, _: &ReadingHalfDown, window, cx| this.reading_scroll(ReadingStep::HalfPage(true), window, cx)))
+            .on_action(cx.listener(|this, _: &ReadingHalfUp, window, cx| this.reading_scroll(ReadingStep::HalfPage(false), window, cx)))
+            .on_action(cx.listener(|this, _: &ReadingTop, window, cx| this.reading_scroll(ReadingStep::Top, window, cx)))
+            .on_action(cx.listener(|this, _: &ReadingBottom, window, cx| this.reading_scroll(ReadingStep::Bottom, window, cx)))
     }
 
     /// The insert-mode completion's candidates while its menu shows, for
@@ -636,4 +644,18 @@ enum ReadingStep {
     HalfPage(bool),
     Top,
     Bottom,
+}
+
+impl app_core::key_scroll::KeyScrolled for NoteEditor {
+    fn key_scroll(&mut self) -> &mut app_core::key_scroll::KeyScroll {
+        &mut self.key_scroll
+    }
+
+    fn scroll_view(&mut self, delta: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        let max = (self.content_height() - self.bounds.size.height).max(px(0.));
+        let before = self.scroll_y;
+        self.scroll_y = (self.scroll_y + delta.y).clamp(px(0.), max);
+        cx.notify();
+        point(px(0.), self.scroll_y - before)
+    }
 }

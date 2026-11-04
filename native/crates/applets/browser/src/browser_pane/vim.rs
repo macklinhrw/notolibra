@@ -128,7 +128,9 @@ pub fn passes_through(url: &str, sites: &[String]) -> bool {
 /// The scroller a key moves (the focused element's nearest scrolling
 /// ancestor, else the page, else what is under the middle of the view, as
 /// Vimium finds it) and the move: `kind` is `x` or `y` (by `amount` CSS
-/// pixels), `page` (by `amount` of its height), `top` or `bottom`.
+/// pixels), `page` (by `amount` of its height), `top` or `bottom`. Steps
+/// move smoothly, as every scroll key does (`app_core::key_scroll`); `top`
+/// and `bottom` jump.
 fn scroll_script(kind: &str, amount: f32) -> String {
     format!(
         r#"(() => {{
@@ -145,12 +147,17 @@ fn scroll_script(kind: &str, amount: f32) -> String {
   const focused = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   const target = up(focused) || (scrolls(root) ? root : up(document.elementFromPoint(innerWidth / 2, innerHeight / 2))) || root;
   const height = target === root ? innerHeight : target.clientHeight;
-  if (kind === 'top') target.scrollTo({{ top: 0 }});
-  else if (kind === 'bottom') target.scrollTo({{ top: target.scrollHeight }});
-  else if (kind === 'page') target.scrollBy({{ top: amount * height }});
-  else if (horizontal) target.scrollBy({{ left: amount }});
-  else target.scrollBy({{ top: amount }});
-}})()"#
+  const dx = horizontal ? amount : 0, dy = kind === 'page' ? amount * height : kind === 'y' ? amount : 0;
+  if (kind === 'top' || kind === 'bottom') {{
+    {stop}
+    target.scrollTo({{ top: kind === 'top' ? 0 : target.scrollHeight, behavior: 'instant' }});
+  }} else if ({smooth}) {{
+    {smooth_by}
+  }} else target.scrollBy({{ left: dx, top: dy, behavior: 'instant' }});
+}})()"#,
+        smooth = !app_core::motion::reduce_motion(),
+        stop = app_core::key_scroll::web_script("target", "0", "0"),
+        smooth_by = app_core::key_scroll::web_script("target", "dx", "dy"),
     )
 }
 

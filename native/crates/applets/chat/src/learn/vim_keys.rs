@@ -7,9 +7,10 @@
 //!   their caret where it was). Typing a label clicks it
 //!   (`app_core::hints::NativeHints`, from gpui-fast's hinted hitboxes).
 //! - `gi` focuses the first text box in view (Vimium's).
-//! - `j` `k` (⌃E ⌃Y) scroll the page, ⌃D ⌃U half of it, `gg` `G` to its
-//!   ends: the wheel's scroll, sent to the page's middle without moving the
-//!   pointer. On the map they pan, with `h` `l`; `+` `=` `zi` zoom in,
+//! - `j` `k` (⌃E ⌃Y) scroll the page, ⌃D ⌃U half of it, smoothly
+//!   (`app_core::key_scroll`), `gg` `G` to its ends: the wheel's scroll,
+//!   sent to the page's middle without moving the pointer, frame by frame.
+//!   On the map they pan, with `h` `l`, as smoothly; `+` `=` `zi` zoom in,
 //!   `-` `zo` out, `0` `z0` (and `gg`) fit it, as the Vault graph's keys.
 //! - `]]` `[[` step through what the page has parts of: a test's
 //!   questions, a study step's items, an assignment's parts.
@@ -22,6 +23,7 @@
 
 use super::pane::{LearnPane, Page};
 use crate::hints::{HintAction, HintKey, NativeHints};
+use app_core::key_scroll::{self, KeyScroll, KeyScrolled};
 use gpui_kit::*;
 
 actions!(learn_vim, [Hints, FocusText, ScrollDown, ScrollUp, HalfPageDown, HalfPageUp, ScrollToTop, ScrollToBottom, NextPart, PreviousPart, PanLeft, PanRight, ZoomIn, ZoomOut, FitMap]);
@@ -57,15 +59,23 @@ impl LearnPane {
         point(bounds.right() - px(main / 2.), bounds.center().y)
     }
 
-    fn scroll_page(&mut self, dy: f32, window: &mut Window, cx: &mut Context<Self>) {
+    /// A scroll key's distance (px, +x right, +y down): the page scrolls,
+    /// or the map pans, smoothly.
+    fn scroll_page(&mut self, dx: f32, dy: f32, window: &mut Window, cx: &mut Context<Self>) {
+        key_scroll::scroll(self, point(px(dx), px(dy)), window, cx);
+    }
+
+    /// `gg` `G`: the page's ends, at once.
+    fn jump_page(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_scroll.stop();
         if self.map_shown() {
-            let dy = if dy.abs() > 1e5 { 0. } else { dy };
-            self.graph.update(cx, |graph, cx| graph.pan_by(0., -dy, cx));
+            if !down {
+                self.graph.update(cx, |graph, cx| graph.fit(cx));
+            }
             return;
         }
-        // After this action: the page's own wheel listeners may update this pane.
-        let at = self.page_middle();
-        window.defer(cx, move |window, cx| crate::hints::scroll(at, point(px(0.), px(dy)), window, cx));
+        let dy = if down { 1e6 } else { -1e6 };
+        self.scroll_view(point(px(0.), px(dy)), window, cx);
     }
 
     fn half_page(&self) -> f32 {
@@ -175,30 +185,44 @@ impl LearnPane {
     pub(super) fn vim_listeners(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Hints, window, cx| this.show_hints(window, cx)))
             .on_action(cx.listener(|this, _: &FocusText, window, cx| this.focus_first_text(window, cx)))
-            .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_page(LINE, window, cx)))
-            .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_page(-LINE, window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_page(0., LINE, window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_page(0., -LINE, window, cx)))
             .on_action(cx.listener(|this, _: &HalfPageDown, window, cx| {
                 let by = this.half_page();
-                this.scroll_page(by, window, cx)
+                this.scroll_page(0., by, window, cx)
             }))
             .on_action(cx.listener(|this, _: &HalfPageUp, window, cx| {
                 let by = this.half_page();
-                this.scroll_page(-by, window, cx)
+                this.scroll_page(0., -by, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ScrollToTop, window, cx| {
-                if this.map_shown() {
-                    this.graph.update(cx, |graph, cx| graph.fit(cx));
-                } else {
-                    this.scroll_page(-1e6, window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ScrollToBottom, window, cx| this.scroll_page(1e6, window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollToTop, window, cx| this.jump_page(false, window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollToBottom, window, cx| this.jump_page(true, window, cx)))
             .on_action(cx.listener(|this, _: &NextPart, window, cx| this.step_part_of_page(1, window, cx)))
             .on_action(cx.listener(|this, _: &PreviousPart, window, cx| this.step_part_of_page(-1, window, cx)))
-            .on_action(cx.listener(|this, _: &PanLeft, _, cx| this.graph.update(cx, |graph, cx| graph.pan_by(PAN, 0., cx))))
-            .on_action(cx.listener(|this, _: &PanRight, _, cx| this.graph.update(cx, |graph, cx| graph.pan_by(-PAN, 0., cx))))
+            .on_action(cx.listener(|this, _: &PanLeft, window, cx| this.scroll_page(-PAN, 0., window, cx)))
+            .on_action(cx.listener(|this, _: &PanRight, window, cx| this.scroll_page(PAN, 0., window, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.graph.update(cx, |graph, cx| graph.zoom_centre(ZOOM, cx))))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.graph.update(cx, |graph, cx| graph.zoom_centre(1. / ZOOM, cx))))
             .on_action(cx.listener(|this, _: &FitMap, _, cx| this.graph.update(cx, |graph, cx| graph.fit(cx))))
+    }
+}
+
+impl KeyScrolled for LearnPane {
+    fn key_scroll(&mut self) -> &mut KeyScroll {
+        &mut self.key_scroll
+    }
+
+    /// The map pans (its view the other way); the page takes the wheel's
+    /// scroll, so whichever list or column is under its middle scrolls.
+    fn scroll_view(&mut self, delta: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        if self.map_shown() {
+            let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+            self.graph.update(cx, |graph, cx| graph.pan_by(-dx, -dy, cx));
+            return delta;
+        }
+        // After this action or frame: the page's own wheel listeners may update this pane.
+        let at = self.page_middle();
+        window.defer(cx, move |window, cx| crate::hints::scroll(at, delta, window, cx));
+        delta
     }
 }

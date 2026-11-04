@@ -194,6 +194,8 @@ pub struct LearnPane {
     pub card_at: std::cell::Cell<Option<(f32, f32)>>,
     /// The selected node's card's text, scrolled.
     pub card_scroll: ScrollHandle,
+    /// The scroll keys' motion (`vim_keys`).
+    pub key_scroll: app_core::key_scroll::KeyScroll,
     /// The tutor popup is open, and the chat pane it shows (the lesson's
     /// tutor chat, in the Learn space), made when first opened.
     pub tutor_open: bool,
@@ -327,6 +329,7 @@ impl LearnPane {
             unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),
+            key_scroll: Default::default(),
             tutor_open: false,
             tutor_large: false,
             tutor_view: None,

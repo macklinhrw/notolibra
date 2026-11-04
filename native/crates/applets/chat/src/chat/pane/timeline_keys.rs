@@ -111,6 +111,7 @@ impl ChatPane {
             self.list.remeasure_items(old_row..old_row + 1);
         }
         self.list.remeasure_items(row..row + 1);
+        self.key_scroll.stop();
         match edge {
             Some(true) => self.list.scroll_to(gpui_kit::ListOffset { item_ix: 0, offset_in_item: px(0.) }),
             Some(false) => self.list.scroll_to_end(),
@@ -119,12 +120,12 @@ impl ChatPane {
         cx.notify();
     }
 
-    /// `j` `k` `d` `u`: scrolls the timeline (`pages` of the viewport, or
-    /// `SCROLL_STEP`s when `pages` is 0).
-    fn scroll_timeline(&mut self, lines: f32, pages: f32, cx: &mut Context<Self>) {
+    /// `j` `k` `d` `u`: scrolls the timeline smoothly
+    /// (`app_core::key_scroll`): `pages` of the viewport, or `SCROLL_STEP`s
+    /// when `pages` is 0.
+    fn scroll_timeline(&mut self, lines: f32, pages: f32, window: &mut Window, cx: &mut Context<Self>) {
         let distance = if pages != 0. { self.list.viewport_bounds().size.height * pages } else { px(SCROLL_STEP * lines) };
-        self.list.scroll_by(distance);
-        cx.notify();
+        app_core::key_scroll::scroll(self, point(px(0.), distance), window, cx);
     }
 
     /// `yy`: the current message's text (its Markdown) to the clipboard;
@@ -160,10 +161,10 @@ impl ChatPane {
             .on_action(cx.listener(|this, _: &FirstMessage, _, cx| this.step_message(i64::MIN, cx)))
             .on_action(cx.listener(|this, _: &LastMessage, _, cx| this.step_message(i64::MAX, cx)))
             .on_action(cx.listener(|this, _: &CopyMessage, window, cx| this.copy_current_message(window, cx)))
-            .on_action(cx.listener(|this, _: &ScrollChatDown, _, cx| this.scroll_timeline(1., 0., cx)))
-            .on_action(cx.listener(|this, _: &ScrollChatUp, _, cx| this.scroll_timeline(-1., 0., cx)))
-            .on_action(cx.listener(|this, _: &HalfPageChatDown, _, cx| this.scroll_timeline(0., 0.5, cx)))
-            .on_action(cx.listener(|this, _: &HalfPageChatUp, _, cx| this.scroll_timeline(0., -0.5, cx)))
+            .on_action(cx.listener(|this, _: &ScrollChatDown, window, cx| this.scroll_timeline(1., 0., window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollChatUp, window, cx| this.scroll_timeline(-1., 0., window, cx)))
+            .on_action(cx.listener(|this, _: &HalfPageChatDown, window, cx| this.scroll_timeline(0., 0.5, window, cx)))
+            .on_action(cx.listener(|this, _: &HalfPageChatUp, window, cx| this.scroll_timeline(0., -0.5, window, cx)))
             .on_action(cx.listener(|this, _: &ChatBack, window, cx| this.chat_history(true, window, cx)))
             .on_action(cx.listener(|this, _: &ChatForward, window, cx| this.chat_history(false, window, cx)))
     }
@@ -187,11 +188,36 @@ impl ChatPane {
 
     /// The timeline's scroll offset and its furthest, for checks.
     pub fn timeline_scroll_for_test(&self) -> (f32, f32) {
+        self.timeline_offset()
+    }
+
+    /// How far down the timeline is scrolled, and how far it can be, as of
+    /// the last layout.
+    fn timeline_offset(&self) -> (f32, f32) {
         (-f32::from(self.list.scroll_px_offset_for_scrollbar().y), f32::from(self.list.max_offset_for_scrollbar().y))
     }
 
     /// The current message's id and the number of messages, for checks.
     pub fn timeline_for_test(&self) -> (Option<String>, usize) {
         (self.vim_message.clone(), self.timeline_messages().len())
+    }
+}
+
+impl app_core::key_scroll::KeyScrolled for ChatPane {
+    fn key_scroll(&mut self) -> &mut app_core::key_scroll::KeyScroll {
+        &mut self.key_scroll
+    }
+
+    /// The list clamps its end only when laid out, so an edge is read from
+    /// the last layout: at the top or bottom, a step that way moves nothing.
+    fn scroll_view(&mut self, delta: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        let (offset, max) = self.timeline_offset();
+        let blocked = (delta.y < px(0.) && offset <= 0.5) || (delta.y > px(0.) && offset >= max - 0.5);
+        if blocked {
+            return point(px(0.), px(0.));
+        }
+        self.list.scroll_by(delta.y);
+        cx.notify();
+        delta
     }
 }

@@ -235,6 +235,8 @@ pub struct ChatPane {
     /// The chats viewed before and after this one (⌘[ ⌘], Vim's `H` `L`
     /// and ⌃O ⌃I in the timeline; `timeline_keys`).
     nav: timeline_keys::ChatHistory,
+    /// The timeline's scroll keys' motion (`timeline_keys`).
+    key_scroll: app_core::key_scroll::KeyScroll,
     /// Where each chat was left (`position`).
     position: position::Restore,
     chats: chat_list::ChatList,
@@ -373,6 +375,7 @@ impl ChatPane {
             answering: Default::default(),
             drafts: Default::default(),
             nav: Default::default(),
+            key_scroll: Default::default(),
             position: Default::default(),
             chats,
             details: Default::default(),

@@ -254,6 +254,8 @@ pub struct PdfPane {
     prefs: Prefs,
     // The reading area.
     scroll: (f64, f64),
+    /// The scroll keys' motion (`app_core::key_scroll`); jumps stop it.
+    key_scroll: app_core::key_scroll::KeyScroll,
     viewport: (f64, f64),
     /// The reading area's window position.
     origin: Point<Pixels>,
@@ -495,6 +497,7 @@ impl PdfPane {
             spread_mode: SpreadMode::from_index(number("spreadMode", &[0, 1, 2]).unwrap_or(0)),
             prefs,
             scroll: (0., 0.),
+            key_scroll: Default::default(),
             viewport: (0., 0.),
             origin: point(px(0.), px(0.)),
             dpr: window.scale_factor() as f64,
@@ -1101,6 +1104,7 @@ impl PdfPane {
 
     /// Scrolls page `number` (1-based) to the top (`go`, `scrollPageIntoView`).
     pub fn go(&mut self, number: usize, cx: &mut Context<Self>) {
+        self.key_scroll.stop();
         let count = self.page_count();
         if count == 0 {
             return;
@@ -1156,6 +1160,7 @@ impl PdfPane {
     /// Scrolls so PDF point `(x, y)` of page `index` is at the viewport's
     /// top-left (`scrollPageIntoView` with an XYZ destination).
     fn scroll_to_point(&mut self, index: usize, x: f64, y: f64, allow_negative: bool) {
+        self.key_scroll.stop();
         let Some(doc) = &self.doc else { return };
         let Some(b) = doc.boxes.get(index) else { return };
         let Some(Some(rect)) = self.layout.pages.get(index) else { return };
@@ -1169,6 +1174,7 @@ impl PdfPane {
     /// `currentScaleValue = value`: a preset or a scale, keeping the
     /// viewport's top-left point (`#setScaleUpdatePages`).
     pub fn set_zoom(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.key_scroll.stop();
         let anchor = self.location_point();
         self.zoom = value.to_owned();
         self.layout_key = None;

@@ -159,7 +159,7 @@ impl CodeEditor {
             HostRequest::SetClipboard(text) => vim_mode::write_clipboard(text, cx),
             HostRequest::SearchPrompt { forward } => self.open_vim_prompt(PromptKind::Search { forward }, "", window, cx),
             HostRequest::CommandLine { initial } => self.open_vim_prompt(PromptKind::Command, &initial, window, cx),
-            HostRequest::Scroll(scroll) => self.vim_scroll(scroll, cx),
+            HostRequest::Scroll(scroll) => self.vim_scroll(scroll, window, cx),
             HostRequest::Save => self.command(Command::Save, window, cx),
             HostRequest::Close { .. } => {
                 if !vim_mode::dispatch("pane::CloseTab", window, cx) {
@@ -236,12 +236,14 @@ impl CodeEditor {
         Some((rope.byte_to_line(top.min(rope.len_bytes())) + 1, rope.byte_to_line(bottom.min(rope.len_bytes())) + 1))
     }
 
-    fn vim_scroll(&mut self, scroll: Scroll, cx: &App) {
+    /// ⌃E ⌃Y ⌃D ⌃U ⌃F ⌃B and `zt` `zz` `zb`, smoothly
+    /// (`app_core::key_scroll`); the cursor has already moved.
+    fn vim_scroll(&mut self, scroll: Scroll, window: &mut Window, cx: &mut Context<Self>) {
         let Some(metrics) = self.metrics else { return };
         let max = self.max_scroll().y.max(px(0.));
         let lh = metrics.line_height;
-        match scroll {
-            Scroll::Lines(n) => self.scroll.y = (self.scroll.y + lh * n as f32).clamp(px(0.), max),
+        let by = match scroll {
+            Scroll::Lines(n) => lh * n as f32,
             Scroll::Cursor(at) => {
                 let (_, y) = self.offset_position(self.primary().head, cx);
                 let height = self.bounds.size.height;
@@ -250,10 +252,12 @@ impl CodeEditor {
                     ScreenPos::Center => y - (height - lh) / 2.,
                     ScreenPos::Bottom => y + lh - height,
                 };
-                self.scroll.y = target.clamp(px(0.), max);
+                self.key_scroll.stop();
+                target.clamp(px(0.), max) - self.scroll.y
             }
-        }
+        };
         self.autoscroll = false;
+        app_core::key_scroll::scroll(self, point(px(0.), by), window, cx);
     }
 
     /// Vim's block or underline, as (head offset, end offset, shape), in
@@ -385,5 +389,19 @@ impl vim_mode::VimEditor for CodeEditor {
         };
         self.vim_ui.message = Some(message);
         cx.notify();
+    }
+}
+
+impl app_core::key_scroll::KeyScrolled for CodeEditor {
+    fn key_scroll(&mut self) -> &mut app_core::key_scroll::KeyScroll {
+        &mut self.key_scroll
+    }
+
+    fn scroll_view(&mut self, delta: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Point<Pixels> {
+        let max = self.max_scroll().y.max(px(0.));
+        let before = self.scroll.y;
+        self.scroll.y = (self.scroll.y + delta.y).clamp(px(0.), max);
+        cx.notify();
+        point(px(0.), self.scroll.y - before)
     }
 }
