@@ -1,7 +1,7 @@
 //! What an Organize pane asks of the workspace, and the notices the Tasks
 //! applet shows (`NoticeBar`, `completeWithNotice`).
 
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use organize::actions::CompletionUndo;
 use organize::document::TaskRef;
 use serde_json::{Map, Value};

@@ -952,7 +952,7 @@ fn files_named(vault: &Path, note: &str, name: &str) -> Vec<String> {
         if !named.is_empty() {
             return named;
         }
-        let folder = crate::artboard::io::attachment_folder(vault, note);
+        let folder = crate::attachments::attachment_folder(vault, note);
         let path = if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
         return safe_path(vault, &path).filter(|p| p.is_file()).map(|_| vec![path]).unwrap_or_default();
     }
@@ -967,7 +967,7 @@ fn load_attachment(vault: &Path, note: &str, target: &str, svg: &SvgRenderer) ->
         Err(error) => {
             // Watch where it would be (the attachment folder too), so adding it there loads it.
             let folder = note.rsplit_once('/').map(|(folder, _)| folder).unwrap_or("");
-            let attachments = crate::artboard::io::attachment_folder(vault, note);
+            let attachments = crate::attachments::attachment_folder(vault, note);
             let read = [format!("{folder}/{target}"), target.to_owned(), format!("{attachments}/{target}")]
                 .iter()
                 .map(|path| path.trim_start_matches('/'))
@@ -1173,7 +1173,7 @@ async fn load_drawing(
     let (display, _) = embeds::drawing_display_size(&info, width);
     let tier = embeds::drawing_preview_tier(display.min(1600.), scale as f64);
     let decode = |bytes: Vec<u8>| gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes).to_image_data(svg.clone()).ok();
-    let service = crate::drawing::previews::service();
+    let service = crate::drawing_previews::service();
     let ours = service.cache().file(&drawing::preview_cache::key(&revision, drawing::preview_cache::RENDERER, tier, info.frame.as_deref()));
     if let Some(preview) = ours.clone().filter(|preview| preview.is_file()) {
         let image = std::fs::read(&preview).ok().and_then(decode);
@@ -1181,12 +1181,12 @@ async fn load_drawing(
     }
     // A picture the Electron app drew of this revision shows the same drawing.
     let theirs = previews.join(embeds::drawing_preview_file(&embeds::drawing_preview_key(&revision, tier, info.frame.as_deref())));
-    if crate::drawing::previews::electron_cache_allowed()
+    if crate::drawing_previews::electron_cache_allowed()
         && let Some(image) = std::fs::read(&theirs).ok().and_then(decode)
     {
         return Some((Content::Drawing(DrawingPreview { pending: false, info, image: Some(image) }), vec![file, theirs]));
     }
-    let rendered = crate::drawing::previews::render(file.clone(), tier, info.frame.clone()).await;
+    let rendered = crate::drawing_previews::render(file.clone(), tier, info.frame.clone()).await;
     let preview = rendered.as_ref().ok().cloned().or(ours).unwrap_or_default();
     let image = rendered.ok().and_then(|preview| std::fs::read(preview).ok()).and_then(decode);
     Some((Content::Drawing(DrawingPreview { pending: false, info, image }), vec![file, preview]))

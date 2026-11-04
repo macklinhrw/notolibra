@@ -19,7 +19,7 @@
 
 use super::{Ribbon, shown_ids};
 use crate::code::check::{ALT, CMD, Driver};
-use crate::organize::clock;
+use crate::clock;
 use crate::organize::service::Organize;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;

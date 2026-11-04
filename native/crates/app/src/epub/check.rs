@@ -339,7 +339,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let book = vault.join(BOOK);
     let opened = Instant::now();
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+        ws.open_note(&book, None, crate::host::LinkOptions::default(), None, false, window, cx);
     });
     let ready = run.until(cx, 15000, |reader| reader.is_ready()).await;
     let first_page = opened.elapsed().as_secs_f64() * 1e3;
@@ -591,7 +591,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     run.frames(300, cx).await;
     check.ok("closing the tab ends the reader", run.reader(cx).is_none(), "still open");
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+        ws.open_note(&book, None, crate::host::LinkOptions::default(), None, false, window, cx);
     });
     run.until(cx, 15000, |reader| reader.is_ready()).await;
     let reopened = run.page(cx);
@@ -635,7 +635,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let broken = vault.join("Books/Broken.epub");
     let _ = std::fs::write(&broken, b"not a zip");
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&broken, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+        ws.open_note(&broken, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
     });
     let failed = run.until(cx, 5000, |reader| reader.path == "Books/Broken.epub" && reader.error().is_some()).await;
     check.ok("a broken book says it can't be opened, with the reason", failed, run.read(cx, |r, _| r.error().map(str::to_owned)).flatten().unwrap_or_default());
@@ -670,7 +670,7 @@ async fn reader_tools(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
     let _ = std::fs::copy(vault.join(BOOK), vault.join("Books/Closed.epub"));
     let book = vault.join(BOOK);
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+        ws.open_note(&book, None, crate::host::LinkOptions::default(), None, false, window, cx);
     });
     run.until(cx, 15000, |reader| reader.is_ready()).await;
     run.act(cx, |reader, _, cx| reader.go_to(epub_engine::Target::Section(1, false), cx));
@@ -731,7 +731,7 @@ async fn hard_books(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
             continue;
         }
         run.workspace_act(cx, |ws, window, cx| {
-            ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         });
         let ready = run.until(cx, 15000, |reader| reader.path == relative && reader.is_ready()).await;
         check.ok(&format!("{kind}: opens"), ready, run.read(cx, |r, _| r.error().map(str::to_owned)).flatten().unwrap_or_default());
@@ -809,7 +809,7 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
         }
         let path = vault.join(&relative);
         run.workspace_act(cx, |ws, window, cx| {
-            ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         });
         if !run.until(cx, 15000, |reader| reader.path == relative && reader.is_ready()).await {
             check.ok(&format!("{label}: opens"), false, "not ready");
@@ -1129,7 +1129,7 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
     run.frames(300, cx).await;
     let path = vault.join(relative);
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+        ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
     });
     if !run.until(cx, 15000, |reader| reader.path == relative && reader.is_ready()).await {
         check.ok("chrome: the book opens", false, "not ready");
@@ -1248,7 +1248,7 @@ async fn add_to_chat(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncA
     }
     let book = vault.join(BOOK);
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+        ws.open_note(&book, None, crate::host::LinkOptions::default(), None, false, window, cx);
     });
     let ready = run.until(cx, 15000, |reader| reader.is_ready()).await;
     check.ok("the book opens", ready, "not ready");
@@ -1304,7 +1304,7 @@ async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
     unsafe { std::env::set_var("NOTOLIBRA_TTS_SILENT", "20") };
     let book = vault.join(BOOK);
     run.workspace_act(cx, |ws, window, cx| {
-        ws.open_note(&book, None, crate::workspace::LinkOptions::default(), None, false, window, cx);
+        ws.open_note(&book, None, crate::host::LinkOptions::default(), None, false, window, cx);
     });
     let ready = run.until(cx, 15000, |reader| reader.is_ready()).await;
     check.ok("the book opens", ready, "not ready");

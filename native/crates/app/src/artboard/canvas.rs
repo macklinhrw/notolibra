@@ -364,14 +364,14 @@ impl Render for BoardCanvas {
                 this.drop_paths(paths, position, cx);
             }))
             // Library cards: their images are linked where they are (`insertPaths`).
-            .on_drag_move(cx.listener(|this, event: &DragMoveEvent<crate::library::grid::LibraryDrag>, _, cx| {
+            .on_drag_move(cx.listener(|this, event: &DragMoveEvent<crate::library_drag::LibraryDrag>, _, cx| {
                 let over = event.bounds.contains(&event.event.position);
                 if over != this.dropping {
                     this.dropping = over;
                     cx.notify();
                 }
             }))
-            .on_drop(cx.listener(|this, drag: &crate::library::grid::LibraryDrag, window, cx| {
+            .on_drop(cx.listener(|this, drag: &crate::library_drag::LibraryDrag, window, cx| {
                 let paths: Vec<PathBuf> = drag.paths().iter().map(|path| this.location.vault.join(path)).collect();
                 let position = window.mouse_position();
                 this.drop_paths(&ExternalPaths(paths.into()), position, cx);

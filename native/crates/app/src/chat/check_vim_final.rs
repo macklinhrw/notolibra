@@ -22,7 +22,7 @@
 
 use super::*;
 use crate::code::check::{ALT, CMD, CTRL};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use editor_core::vim::Mode;
 
 const ESCAPE: u16 = 53;

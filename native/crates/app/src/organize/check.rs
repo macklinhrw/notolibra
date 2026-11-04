@@ -319,7 +319,7 @@ async fn pomodoro(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp) 
 
     // The floating timer over a note.
     let welcome = vault.join("Welcome.md");
-    d.act(cx, |ws, window, cx| ws.open_note(&welcome, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx));
+    d.act(cx, |ws, window, cx| ws.open_note(&welcome, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx));
     d.frames(500, cx).await;
     let shown = cx.update(|cx| super::widget::active(o.read(cx)));
     d.ok("the floating timer shows over other panes while a session runs", shown, "hidden");

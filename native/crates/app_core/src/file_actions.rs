@@ -185,3 +185,24 @@ mod tests {
         assert!(mark.split(';').count() >= 3, "quarantine mark: {mark:?}");
     }
 }
+
+/// Vault-relative paths an operation or an external change moved (old to
+/// new, roots only) and removed (the Files explorer's operations; note panes
+/// follow them).
+#[derive(Clone, Debug, Default)]
+pub struct FilesChange {
+    pub moved: Vec<(String, String)>,
+    pub removed: Vec<String>,
+    /// Seen on disk (another app), not done by a file operation: the
+    /// Electron app closes tabs of files its own operations remove, and
+    /// keeps a tab whose file vanished from outside, with its text.
+    pub external: bool,
+}
+
+/// The Trash confirmation (`editor:confirm-delete`, 0.2.87): the title, the
+/// vault path and the recovery note, with Cancel the default button (Enter
+/// and Escape cancel) and Move to Trash beside it, as macOS lays out
+/// `showMessageBox`'s `['Cancel', 'Move to Trash']` with `defaultId: 0`.
+pub fn trash_dialog(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, title: String, detail: String, confirm: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static) {
+    ::ui::confirm(window, cx, ::ui::Confirm::new("trash", title).description(detail).confirm("Move to Trash").cancel("Cancel").danger().default_cancel(), confirm);
+}

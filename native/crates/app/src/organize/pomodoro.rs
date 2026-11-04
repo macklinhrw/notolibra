@@ -10,7 +10,7 @@ use super::clock;
 use super::pane::PaneEvent;
 use super::service::Organize;
 use super::ui::{self};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

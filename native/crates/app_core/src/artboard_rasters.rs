@@ -224,7 +224,7 @@ impl Rasters {
 }
 
 /// The drawings' text shape a note's Markdown is painted as (`noteText`).
-pub(crate) fn note_shape(item: &Item, note: &artboard::model::Note) -> Shape {
+pub fn note_shape(item: &Item, note: &artboard::model::Note) -> Shape {
     let margin = if note.compact { NOTE_MARGIN_COMPACT } else { NOTE_MARGIN_COMFORTABLE };
     Shape {
         id: item.id.clone(),

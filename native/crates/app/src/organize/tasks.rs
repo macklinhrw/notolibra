@@ -17,7 +17,7 @@ use super::quick_add::{QuickAdd, QuickAddDefaults, QuickAddEvent};
 use super::service::{Organize, Revisions};
 use super::task_dialog::{TaskDialog, TaskDialogEvent};
 use super::ui::{self, Schedule};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use gpui_kit::component::WindowExt as _;
 use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;

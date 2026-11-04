@@ -205,7 +205,7 @@ impl Run {
     }
     fn open(&self, cx: &mut AsyncApp, path: &str) -> Option<String> {
         let full = self.vault.join(path);
-        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
+        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
     }
     fn view(&self, cx: &mut AsyncApp, pane: &str) -> Option<Entity<DrawingView>> {
         let note = self.act(cx, |ws, _, _| ws.note_view(pane)).flatten()?;

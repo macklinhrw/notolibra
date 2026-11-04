@@ -77,7 +77,7 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     d.frames(400, cx).await;
 
     // The agent's browsing leaves the keyboard where the user is typing.
-    let note = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Ideas/Garden.md"), None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    let note = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Ideas/Garden.md"), None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     d.frames(300, cx).await;
     if let Some(note) = note.clone() {
         d.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));

@@ -15,7 +15,7 @@ pub mod canvas;
 mod chrome;
 pub mod clipboard;
 pub(crate) mod field;
-pub mod previews;
+pub use app_core::drawing_previews as previews;
 mod tiles;
 
 #[cfg(target_os = "macos")]
@@ -97,7 +97,7 @@ impl DrawingView {
                 self.schedule(cx);
             }
             CanvasEvent::Request(drawing::editor::Request::Follow { target, keep, background, side }) => {
-                let options = crate::workspace::LinkOptions { keep: *keep, background: *background, side: *side };
+                let options = crate::host::LinkOptions { keep: *keep, background: *background, side: *side };
                 cx.emit(NoteAppletEvent::Follow { target: target.clone(), options });
             }
             CanvasEvent::Request(_) => cx.notify(),

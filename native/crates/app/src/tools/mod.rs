@@ -40,7 +40,7 @@ pub mod search;
 #[cfg(target_os = "macos")]
 pub mod check;
 
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 

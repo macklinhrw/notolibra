@@ -51,7 +51,7 @@ impl PaneWorkspace {
                 this.open_code_after(path, &pane, window, cx);
             }
             // A link in an explainer drawn in Learn, resolved from the explainer's place.
-            LearnEvent::OpenLink { from, target } => this.open_link(from, target, crate::workspace::LinkOptions { keep: true, ..Default::default() }, Some(&pane), window, cx),
+            LearnEvent::OpenLink { from, target } => this.open_link(from, target, crate::host::LinkOptions { keep: true, ..Default::default() }, Some(&pane), window, cx),
             // A page in a new Learn tab, or a Learn pane beside this one.
             LearnEvent::OpenPage { path, beside } => {
                 this.open_learn_pane(path, Some(&pane), *beside, window, cx);

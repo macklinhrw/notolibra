@@ -40,14 +40,14 @@ pub enum NotePaneEvent {
     /// `offset` is a byte offset in the file to show, `fragment` a link's
     /// heading or `^id` block (`#` and all after it, `[[#Heading]]` naming
     /// this note).
-    OpenNote { path: PathBuf, offset: Option<usize>, fragment: Option<String>, options: crate::workspace::LinkOptions },
+    OpenNote { path: PathBuf, offset: Option<usize>, fragment: Option<String>, options: crate::host::LinkOptions },
     /// Go back (-1) or forward (1) in the pane group's history.
     Navigate(i32),
     /// Open where a followed link resolved to, as chat's links open
     /// (`PaneWorkspace::follow_destination`): a note, PDF, book or code
     /// file at the link's fragment, a page or picture in the browser, a
     /// sound, video or office file in the system's app.
-    Follow { destination: vault_index::links::Destination, options: crate::workspace::LinkOptions },
+    Follow { destination: vault_index::links::Destination, options: crate::host::LinkOptions },
     /// Show a vault path in Files (Reveal in Files, the note's or an applet's).
     Reveal(String),
     /// Reveal in Files or Finder the file a link in this note (`from`, its
@@ -257,7 +257,7 @@ impl NotePane {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);
                 self.editor.update(cx, |editor, cx| editor.replace_range(from, to, &format!("![[{name}]]"), cx));
-                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::workspace::LinkOptions { keep: true, background: false, side: true } });
+                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, background: false, side: true } });
             }
             Err(error) => {
                 self.status = error.into();
@@ -277,7 +277,7 @@ impl NotePane {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);
                 self.editor.update(cx, |editor, cx| editor.replace_range(from, to, &format!("![[{name}]]"), cx));
-                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::workspace::LinkOptions { keep: true, background: false, side: true } });
+                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, background: false, side: true } });
             }
             Err(error) => {
                 self.status = error.into();
@@ -456,7 +456,7 @@ impl NotePane {
         let pane = cx.entity();
         // Cancel is the default button (the explorer's dialog).
         let detail = format!("{relative}\n\nYou can restore this file from the system Trash.");
-        crate::explorer::trash_dialog(window, cx, format!("Move “{name}” to Trash?"), detail, move |_, cx| {
+        crate::file_actions::trash_dialog(window, cx, format!("Move “{name}” to Trash?"), detail, move |_, cx| {
             pane.update(cx, |pane, cx| pane.delete_open(cx));
         });
     }
@@ -609,7 +609,7 @@ impl NotePane {
     /// note that exists.
     fn follow_link(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         let from = self.open.as_ref().map(|path| self.relative(path)).unwrap_or_default();
-        let options = crate::workspace::LinkOptions::from_modifiers(window.modifiers());
+        let options = crate::host::LinkOptions::from_modifiers(window.modifiers());
         let index = self.index.read(cx).index.0.clone();
         let raw = target.to_owned();
         // Off the UI thread, which never waits on the index (resolution
@@ -625,13 +625,13 @@ impl NotePane {
         .detach();
     }
 
-    fn open_destination(&mut self, result: Result<vault_index::links::Destination, vault_index::links::LinkError>, raw: &str, options: crate::workspace::LinkOptions, cx: &mut Context<Self>) {
+    fn open_destination(&mut self, result: Result<vault_index::links::Destination, vault_index::links::LinkError>, raw: &str, options: crate::host::LinkOptions, cx: &mut Context<Self>) {
         match result {
             Ok(destination) => cx.emit(NotePaneEvent::Follow { destination, options }),
             Err(error) if error.code == "NOT_FOUND" && self.index.read(cx).ready() => match crate::index::create_referenced_page(&self.vault, raw) {
                 Ok(Some(created)) => {
                     self.index.read(cx).index.touched([self.relative(&created)]);
-                    cx.emit(NotePaneEvent::OpenNote { path: created, offset: None, fragment: None, options: crate::workspace::LinkOptions { keep: true, ..options } });
+                    cx.emit(NotePaneEvent::OpenNote { path: created, offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, ..options } });
                 }
                 Ok(None) => {
                     self.status = error.message.into();
@@ -1239,9 +1239,9 @@ impl NotePane {
         // The workspace opens it in this pane's group, or a new tab for a
         // modified click (`openMention`), then shows the offset.
         let options = if separate {
-            crate::workspace::LinkOptions { keep: true, background: true, side: false }
+            crate::host::LinkOptions { keep: true, background: true, side: false }
         } else {
-            crate::workspace::LinkOptions::from_modifiers(window.modifiers())
+            crate::host::LinkOptions::from_modifiers(window.modifiers())
         };
         cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(path), offset: Some(offset), fragment: None, options });
     }

@@ -244,33 +244,7 @@ pub fn set_new_chat_mode(mode: RuntimeMode) {
 
 // ---- Settings → Text generation ----
 
-/// What a text generation choice is for (Settings → Text generation, after
-/// T3 Code `125b61954`'s `textGenerationModelSelection` and its per-feature
-/// override): titles and other generated text, or note suggestions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TextFeature {
-    /// Chat titles, Learn's lesson titles and other generated text.
-    Text,
-    /// Note suggestions: the text generation model unless they have their own.
-    Suggestions,
-}
-
-impl TextFeature {
-    pub fn key(self) -> &'static str {
-        match self {
-            TextFeature::Text => "text",
-            TextFeature::Suggestions => "suggestions",
-        }
-    }
-
-    /// The file it is kept in, beside the new-chat model's.
-    fn file(self) -> &'static str {
-        match self {
-            TextFeature::Text => "chat-text-generation-model.json",
-            TextFeature::Suggestions => "chat-note-suggestions-model.json",
-        }
-    }
-}
+pub use crate::text_models::TextFeature;
 
 /// The saved choice: `None` is the default (Text: the cheap model of the
 /// provider new chats start on; Suggestions: the same as Text).

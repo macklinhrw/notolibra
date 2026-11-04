@@ -191,7 +191,7 @@ pub fn editor_command(line: &str, window: &mut Window, cx: &mut App, error: &mut
 }
 
 /// Dispatches the first of `ids` the focus path can run; false when none can.
-pub(crate) fn run_first(ids: &[&str], window: &mut Window, cx: &mut App) -> bool {
+pub fn run_first(ids: &[&str], window: &mut Window, cx: &mut App) -> bool {
     let Some(registry) = crate::keymap::registry(cx) else { return false };
     for id in ids {
         let Some(action) = registry.get(id) else { continue };
@@ -207,7 +207,7 @@ pub(crate) fn run_first(ids: &[&str], window: &mut Window, cx: &mut App) -> bool
 
 /// Whether the focus path, or the app (`cx.on_action`, as ⌘? and Quit
 /// are handled), can run `action`.
-pub(crate) fn available(action: &dyn gpui_kit::Action, window: &Window, cx: &App) -> bool {
+pub fn available(action: &dyn gpui_kit::Action, window: &Window, cx: &App) -> bool {
     window.is_action_available(action, cx) || window.available_actions(cx).iter().any(|a| a.partial_eq(action))
 }
 

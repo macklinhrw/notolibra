@@ -451,7 +451,7 @@ impl DrawingCanvas {
             let mut placed = Vec::new();
             for (name, bytes) in files {
                 let size = image::load_from_memory(&bytes).map(|i| (i.width() as f64, i.height() as f64));
-                let saved = crate::artboard::io::save_image(&location.vault, &location.note, &name, &bytes);
+                let saved = crate::attachments::save_image(&location.vault, &location.note, &name, &bytes);
                 match (size, saved) {
                     (Ok((w, h)), Ok(src)) => placed.push((src, w, h)),
                     (_, Err(error)) => return Err(error),

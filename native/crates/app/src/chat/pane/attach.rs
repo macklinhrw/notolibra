@@ -299,7 +299,7 @@ impl ChatPane {
             let _ = crate::file_actions::open_with_system(&path);
             return;
         }
-        cx.emit(ChatEvent::OpenLink { target: file_url(&path), options: crate::workspace::LinkOptions { keep: true, ..Default::default() } });
+        cx.emit(ChatEvent::OpenLink { target: file_url(&path), options: crate::host::LinkOptions { keep: true, ..Default::default() } });
     }
 
     /// One file's chip: its icon, name and size or pages; × in the composer.

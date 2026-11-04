@@ -103,17 +103,7 @@ pub enum ExplorerEvent {
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
 
-/// Vault-relative paths an operation or an external change moved (old to
-/// new, roots only) and removed.
-#[derive(Clone, Debug, Default)]
-pub struct FilesChange {
-    pub moved: Vec<(String, String)>,
-    pub removed: Vec<String>,
-    /// Seen on disk (another app), not done by a file operation: the
-    /// Electron app closes tabs of files its own operations remove, and
-    /// keeps a tab whose file vanished from outside, with its text.
-    pub external: bool,
-}
+pub use app_core::file_actions::FilesChange;
 
 /// An inline form above the tree (`.folder-create` / `.file-action`).
 #[derive(Clone, Debug, PartialEq)]

@@ -9,7 +9,7 @@
 //! Writing happens off the UI thread; the embed goes in once it is saved.
 
 use super::view::NoteEditor;
-use crate::browser_pane::MarkOrigin;
+use crate::pasted_marks::MarkOrigin;
 use gpui_kit::*;
 
 /// The embed for a saved image, and the page it was marked on.
@@ -35,7 +35,7 @@ impl NoteEditor {
             .into_iter()
             .enumerate()
             .map(|(index, (name, bytes))| {
-                let source = crate::browser_pane::mark_source(&bytes);
+                let source = crate::pasted_marks::mark_source(&bytes);
                 let extension = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_else(|| "png".into());
                 let base = if source.is_some() { "Marked area" } else { "Pasted image" };
                 let number = if index > 0 { format!(" {}", index + 1) } else { String::new() };
@@ -44,7 +44,7 @@ impl NoteEditor {
             .collect();
         let task = cx.background_spawn(async move {
             jobs.into_iter()
-                .filter_map(|(name, bytes, source)| match crate::artboard::io::save_image(&vault, &note, &name, &bytes) {
+                .filter_map(|(name, bytes, source)| match crate::attachments::save_image(&vault, &note, &name, &bytes) {
                     Ok(path) => Some(embed(&path, source.as_ref())),
                     Err(error) => {
                         log::warn!("paste: {name} couldn't be saved: {error}");

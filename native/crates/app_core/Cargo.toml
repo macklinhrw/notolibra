@@ -1,0 +1,43 @@
+[package]
+name = "app_core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+canvas_core = { path = "../canvas_core" }
+anyhow = { workspace = true }
+artboard = { path = "../artboard" }
+browser_data = { path = "../browser_data" }
+chat_model = { path = "../chat_model" }
+chrono = "0.4"
+code_model = { path = "../code_model" }
+drawing = { path = "../drawing" }
+editor_core = { path = "../editor_core" }
+embed = { path = "../embed" }
+epub = { path = "../epub" }
+futures = "0.3"
+getrandom = "0.3"
+gpui-kit = { workspace = true }
+image = { version = "0.25", default-features = false }
+image_cache = { path = "../image_cache" }
+learn = { path = "../learn" }
+libc = "0.2"
+library = { path = "../library" }
+log = { workspace = true }
+markdown = { path = "../markdown" }
+note_model = { path = "../note_model" }
+notebook = { path = "../notebook" }
+organize = { path = "../organize" }
+serde_json = "1"
+text_crdt = { path = "../text_crdt" }
+ui = { path = "../ui" }
+unicode-segmentation = "1.13"
+ureq = "3.4"
+vault_embed = { path = "../vault_embed" }
+vault_index = { path = "../vault_index" }
+vault_ops = { path = "../vault_ops" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }

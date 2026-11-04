@@ -8,7 +8,7 @@
 //! the floating notifications and the Schedule agree with it.
 
 use super::{PaneWorkspace, Ribbon};
-use crate::organize::clock;
+use crate::clock;
 use crate::organize::service::Organize;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use ui::prelude::*;

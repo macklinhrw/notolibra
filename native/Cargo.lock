@@ -346,6 +346,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "app_core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "artboard",
+ "browser_data",
+ "canvas_core",
+ "chat_model",
+ "chrono",
+ "code_model",
+ "drawing",
+ "editor_core",
+ "embed",
+ "epub",
+ "futures",
+ "getrandom 0.3.4",
+ "gpui-kit",
+ "image",
+ "image_cache",
+ "learn",
+ "libc",
+ "library",
+ "log",
+ "markdown 0.1.0",
+ "note_model",
+ "notebook",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "organize",
+ "serde_json",
+ "text_crdt",
+ "ui",
+ "unicode-segmentation",
+ "ureq",
+ "vault_embed",
+ "vault_index",
+ "vault_ops",
+]
+
+[[package]]
 name = "app_units"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6066,6 +6106,7 @@ version = "0.1.0"
 dependencies = [
  "adblock",
  "anyhow",
+ "app_core",
  "artboard",
  "base64 0.22.1",
  "block2 0.6.2",

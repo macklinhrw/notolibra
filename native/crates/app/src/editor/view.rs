@@ -1972,7 +1972,7 @@ impl NoteEditor {
         let mut menu = menu.action_context(this.focus_handle.clone());
         if !this.note_path().is_empty() {
             let label = if this.model.main_selection().is_empty() { "Add note to chat" } else { "Add selection to chat" };
-            menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::chat::AddToChat)).separator();
+            menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat)).separator();
         }
         // A link's or embed's actions: open, reveal, the system's app, copy (as chat's links offer).
         if let Some(link) = this.menu_link.clone().filter(|_| !this.note_path().is_empty()) {
@@ -3466,7 +3466,7 @@ impl Render for NoteEditor {
             .track_focus(&self.focus_handle)
             .size_full()
             .cursor(CursorStyle::IBeam)
-            .on_drop(cx.listener(|this, drag: &crate::library::grid::LibraryDrag, window, cx| this.drop_text(&drag.embeds(), window.mouse_position(), window, cx)))
+            .on_drop(cx.listener(|this, drag: &crate::library_drag::LibraryDrag, window, cx| this.drop_text(&drag.embeds(), window.mouse_position(), window, cx)))
             .on_action(cx.listener(|this, _: &CharLeft, _, cx| this.exec(EditorCommand::CharLeft { extend: false }, cx)))
             .on_action(cx.listener(|this, _: &CharRight, _, cx| this.exec(EditorCommand::CharRight { extend: false }, cx)))
             .on_action(cx.listener(|this, _: &LineUp, _, cx| this.exec(EditorCommand::LineUp { extend: false }, cx)))

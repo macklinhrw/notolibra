@@ -9,7 +9,7 @@ use super::date_picker::{DateEvent, DatePicker};
 use super::quick_add::{QuickAdd, QuickAddDefaults, QuickAddEvent};
 use super::service::Organize;
 use super::ui::{self, Schedule};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use ::ui::{InputEvent, InputState, TextareaState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;

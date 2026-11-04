@@ -943,7 +943,7 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     });
     let colored = look(view, cx, |p, cx| p.code_for_test(cx).is_some_and(|(document, _)| document.read(cx).colors_for_test()));
     let path = look(view, cx, |p, cx| p.code_for_test(cx).map(|(document, _)| document.read(cx).path.clone())).unwrap_or_default();
-    let usual = d.act(cx, |w, window, cx| w.open_code(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, false, window, cx)).flatten();
+    let usual = d.act(cx, |w, window, cx| w.open_code(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, false, window, cx)).flatten();
     d.frames(30, cx).await;
     let usual_on = usual.as_ref().and_then(|id| d.read(cx, |w, cx| w.code(id).and_then(|c| c.read(cx).editor()).map(|e| !e.read(cx).is_plain())));
     let other = usual.as_ref().is_some_and(|id| *id != learn_tab);
@@ -1101,7 +1101,7 @@ async fn tutor_mentions(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let layout = d.read(cx, |ws, _| ws.layout_for_test());
     let own = d.read(cx, |ws, _| ws.first_of_kind("learn"));
     let path = vault.join(note);
-    let opened = d.act(cx, |ws, window, cx| ws.open_note(&path, own.as_deref(), crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
+    let opened = d.act(cx, |ws, window, cx| ws.open_note(&path, own.as_deref(), crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
     d.frames(100, cx).await;
     if let Some(own) = &own {
         d.act(cx, |ws, window, cx| ws.activate(own, true, window, cx));
@@ -1306,7 +1306,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
 
     // A link to an atom in the tutor's chat opens the atom in Learn, not its Markdown.
     let atom = format!("Learning/{title}/Atoms/Skills/Check skill.md");
-    with(d, view, cx, |_, _, cx| cx.emit(crate::learn::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink { target: format!("Learning/{title}/Atoms/Skills/Check skill"), options: crate::workspace::LinkOptions::default() })));
+    with(d, view, cx, |_, _, cx| cx.emit(crate::learn::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink { target: format!("Learning/{title}/Atoms/Skills/Check skill"), options: crate::host::LinkOptions::default() })));
     let opened = d.until(5000, cx, |cx| d.active(cx).1 == "learn" && look(view, cx, |p, _| p.selected.clone()).as_deref() == Some(atom.as_str())).await.is_some();
     d.ok("a link to an atom in the tutor's chat selects the atom on its lesson's page in Learn", opened, format!("{:?} {:?}", d.active(cx), look(view, cx, |p, _| p.selected.clone())));
 

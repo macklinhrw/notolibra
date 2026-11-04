@@ -35,7 +35,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub mod check;
+
 
 /// What the strip under the title shows.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -255,7 +255,7 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
 /// (by default the cheap model of the provider new chats start on), after
 /// the fallback for an unavailable provider.
 pub fn model(cx: &gpui_kit::App) -> chat_model::text_generation::TextModel {
-    crate::chat::model_picker::text_model(crate::chat::model_picker::TextFeature::Suggestions, cx)
+    crate::text_models::model(crate::text_models::TextFeature::Suggestions, cx)
 }
 
 /// Asks the model and reads its answer against `gathered`. Blocks for

@@ -23,7 +23,7 @@
 //!   and `x` on a pane do nothing new.
 
 use super::*;
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 
 #[path = "check_vim_applets.rs"]
 mod applets;

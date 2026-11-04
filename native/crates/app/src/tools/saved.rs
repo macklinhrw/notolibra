@@ -10,7 +10,7 @@
 use super::index::IndexService;
 use super::prefs;
 use super::{ ToolEvent};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

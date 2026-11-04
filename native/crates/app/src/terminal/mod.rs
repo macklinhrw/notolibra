@@ -721,7 +721,7 @@ impl TerminalPane {
         let focus = pane.read(cx).focus_handle.clone();
         let label = if selected { "Add selection to chat" } else { "Add terminal to chat" };
         menu.action_context(focus)
-            .menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::chat::AddToChat))
+            .menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat))
             .separator()
             .item(item("Copy", "copy", !selected, |pane, cx| pane.copy(cx)))
             .item(item("Paste", "clipboard-paste", false, |pane, cx| pane.paste(cx)))

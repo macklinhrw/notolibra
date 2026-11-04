@@ -1119,7 +1119,7 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
 
     // ⌘L from a note: its selection goes to the chat as a chip.
     let note = r.vault.join("Ideas/Garden.md");
-    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     r.d.frames(400, cx).await;
     let editor = r.d.read(cx, |ws, cx| ws.first_note().map(|n| n.read(cx).editor()));
     if let (Some(id), Some(editor)) = (opened.clone(), editor.clone()) {
@@ -1178,7 +1178,7 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let _ = std::fs::create_dir_all(r.vault.join("scripts"));
     let _ = std::fs::write(r.vault.join("scripts/hello.py"), "def hello():\n    return 'garden'\n");
     let code = r.vault.join("scripts/hello.py");
-    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     r.d.frames(600, cx).await;
     if let Some(id) = opened {
         r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
@@ -1928,7 +1928,7 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         r.d.act(cx, |ws, window, cx| ws.activate(&id, false, window, cx));
         r.d.frames(100, cx).await;
     }
-    let background = crate::workspace::LinkOptions { keep: true, background: true, side: false };
+    let background = crate::host::LinkOptions { keep: true, background: true, side: false };
     let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&videos, chat_id.as_deref(), background, None, false, window, cx)).flatten();
     r.d.frames(300, cx).await;
     let (_, active_kind, _) = r.d.active(cx);

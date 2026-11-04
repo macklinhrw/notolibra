@@ -471,13 +471,7 @@ impl Render for FilterField {
     }
 }
 
-/// The Trash confirmation (`editor:confirm-delete`, 0.2.87): the title, the
-/// vault path and the recovery note, with Cancel the default button (Enter
-/// and Escape cancel) and Move to Trash beside it, as macOS lays out
-/// `showMessageBox`'s `['Cancel', 'Move to Trash']` with `defaultId: 0`.
-pub fn trash_dialog(window: &mut Window, cx: &mut App, title: String, detail: String, confirm: impl Fn(&mut Window, &mut App) + 'static) {
-    ::ui::confirm(window, cx, ::ui::Confirm::new("trash", title).description(detail).confirm("Move to Trash").cancel("Cancel").danger().default_cancel(), confirm);
-}
+pub use app_core::file_actions::trash_dialog;
 
 fn h_flex_center() -> Div {
     div().flex().flex_row().items_center().justify_center()

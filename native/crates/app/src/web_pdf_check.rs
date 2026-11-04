@@ -264,7 +264,7 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         check.expect("Download copies the PDF into the downloads folder", downloaded && listed && std::fs::read(downloads_dir.join("doc.pdf")).ok() == Some(page("/doc.pdf").1), format!("{:?}", files_in(&downloads_dir)));
         if let Some(vault) = std::env::var_os("NOTOLIBRA_VAULT").map(std::path::PathBuf::from) {
             let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::SaveToVault));
-            let folder = crate::artboard::io::attachment_folder(&vault, "");
+            let folder = crate::attachments::attachment_folder(&vault, "");
             let target = if folder.is_empty() { vault.join("doc.pdf") } else { vault.join(&folder).join("doc.pdf") };
             let saved = wait_for!(3000, target.exists());
             check.expect("Save to vault copies the PDF into the vault", saved, target.display());

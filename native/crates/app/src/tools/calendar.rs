@@ -22,7 +22,7 @@
 
 use super::index::IndexService;
 use super::{ ToolEvent, patch};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::calendar::{Day, date_key, parse_day};

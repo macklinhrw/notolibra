@@ -241,7 +241,7 @@ impl LibraryModel {
         let (root, folder) = (self.location.vault.clone(), self.files.clone());
         let address = url.clone();
         let task = cx.background_executor().spawn(async move {
-            let (name, bytes) = crate::artboard::io::download_image(&address, 1)?;
+            let (name, bytes) = crate::attachments::download_image(&address, 1)?;
             library::files::add_download(&root, &folder, &name, &bytes).map_err(|e| e.message)
         });
         cx.spawn(async move |this, cx| {
@@ -530,7 +530,7 @@ impl LibraryView {
     }
 
     pub fn follow(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.emit(NoteAppletEvent::Follow { target: format!("[[{path}]]"), options: crate::workspace::LinkOptions { keep: true, ..Default::default() } });
+        cx.emit(NoteAppletEvent::Follow { target: format!("[[{path}]]"), options: crate::host::LinkOptions { keep: true, ..Default::default() } });
     }
 
     pub fn reveal(&mut self, path: &str, cx: &mut Context<Self>) {

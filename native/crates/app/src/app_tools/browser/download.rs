@@ -169,7 +169,7 @@ pub(super) fn download_file(call: Call, cx: &mut App) -> Task<ToolResult> {
 
 /// Where downloads go by default: the vault's attachment folder, else `Downloads`.
 fn default_folder(vault: &Path) -> String {
-    let folder = crate::artboard::io::attachment_folder(vault, "");
+    let folder = crate::attachments::attachment_folder(vault, "");
     if folder.is_empty() { "Downloads".into() } else { folder }
 }
 
@@ -416,7 +416,7 @@ fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(b"PK\x03\x04") && bytes.len() > 58 && &bytes[30..38] == b"mimetype" && bytes[38..].starts_with(b"application/epub+zip") {
         return Some(("epub", "EPUB book"));
     }
-    if let Some(extension) = crate::artboard::io::image_extension(bytes) {
+    if let Some(extension) = crate::attachments::image_extension(bytes) {
         return Some((extension, match extension {
             "png" => "PNG image",
             "jpg" => "JPEG image",

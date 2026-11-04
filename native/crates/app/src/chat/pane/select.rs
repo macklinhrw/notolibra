@@ -100,7 +100,7 @@ impl ChatPane {
         let link = link.or_else(|| plain.then(|| self.chip_link_at(message, event.position, cx)).flatten());
         if let Some(target) = link {
             self.clear_selection();
-            let options = crate::workspace::LinkOptions { keep: true, ..crate::workspace::LinkOptions::from_modifiers(event.modifiers) };
+            let options = crate::host::LinkOptions { keep: true, ..crate::host::LinkOptions::from_modifiers(event.modifiers) };
             cx.emit(ChatEvent::OpenLink { target, options });
             return;
         }

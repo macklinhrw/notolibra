@@ -267,7 +267,7 @@ impl NoteProperties {
             field_kinds: HashMap::new(),
             fields: HashMap::new(),
             popup: None,
-            calendar_month: crate::month_page::month_of(None, &crate::organize::clock::today()),
+            calendar_month: crate::month_page::month_of(None, &crate::clock::today()),
             calendar_for: None,
             date_bounds: Rc::new(Cell::new(Bounds::default())),
             title_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -1386,7 +1386,7 @@ impl NoteProperties {
                     this.calendar_for = None;
                 } else {
                     this.calendar_for = Some(name.clone());
-                    this.calendar_month = crate::month_page::month_of(value.as_deref(), &crate::organize::clock::today());
+                    this.calendar_month = crate::month_page::month_of(value.as_deref(), &crate::clock::today());
                 }
                 cx.notify();
             }))
@@ -1693,7 +1693,7 @@ impl NoteProperties {
     fn render_calendar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let name = self.calendar_for.clone()?;
         let anchor = self.date_bounds.get();
-        let today = crate::organize::clock::today();
+        let today = crate::clock::today();
         let chosen = match self.valid().and_then(|(properties, _)| properties.iter().find(|p| p.name == name).map(|p| p.value.clone())) {
             Some(PropertyValue::Text(value)) => Some(value),
             _ => None,
@@ -1720,7 +1720,7 @@ impl NoteProperties {
                                 cx.notify();
                             }))
                             .on_today(cx.listener(|this, _: &(), _, cx| {
-                                this.calendar_month = crate::month_page::month_of(None, &crate::organize::clock::today());
+                                this.calendar_month = crate::month_page::month_of(None, &crate::clock::today());
                                 cx.notify();
                             })),
                     )),

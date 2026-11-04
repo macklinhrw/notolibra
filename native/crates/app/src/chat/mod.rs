@@ -75,7 +75,7 @@ pub mod perf {
 
 pub use pane::{ChatEvent, ChatPane};
 
-actions!(chat, [AddToChat]);
+pub use crate::host::AddToChat;
 
 /// The chat that ⌘L adds to: the last one whose composer was used.
 #[derive(Default)]
@@ -165,6 +165,8 @@ fn electron_data() -> Option<PathBuf> {
 
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
+    // Note suggestions and other generated text ask which model to use.
+    crate::text_models::set_resolver(model_picker::text_model, cx);
     cx.on_app_quit(|cx| {
         let hubs: Vec<Entity<ChatHub>> = cx.global::<Hubs>().0.values().cloned().collect();
         for hub in hubs {

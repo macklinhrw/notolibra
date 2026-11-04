@@ -57,7 +57,7 @@ const NARROW: f32 = 640.;
 
 pub enum BooksPaneEvent {
     /// Open a book (`openNote(path, { ...linkOptions(event), keep: true })`).
-    Open { path: String, options: crate::workspace::LinkOptions },
+    Open { path: String, options: crate::host::LinkOptions },
     Patch(Map<String, Value>),
 }
 
@@ -1305,7 +1305,7 @@ impl Render for BooksPane {
 /// Opens a book on click, keeping its tab (`openNote(path, { ...linkOptions(event), keep: true })`).
 fn open_listener(path: String, cx: &mut Context<BooksPane>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     cx.listener(move |_, event: &ClickEvent, _, cx| {
-        let options = crate::workspace::LinkOptions { keep: true, ..crate::workspace::LinkOptions::from_modifiers(event.modifiers()) };
+        let options = crate::host::LinkOptions { keep: true, ..crate::host::LinkOptions::from_modifiers(event.modifiers()) };
         cx.emit(BooksPaneEvent::Open { path: path.clone(), options });
     })
 }

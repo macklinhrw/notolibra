@@ -29,7 +29,7 @@ const LEAVE_AT_MOST: std::time::Duration = std::time::Duration::from_secs(6);
 /// folder (Obsidian's `attachmentFolderPath`, as drawings' images go) as
 /// `name`, numbered rather than replacing a file. Returns its vault path.
 pub fn save_to_vault(vault: &std::path::Path, file: &std::path::Path, name: &str) -> Result<String, String> {
-    let folder = crate::artboard::io::attachment_folder(vault, "");
+    let folder = crate::attachments::attachment_folder(vault, "");
     let directory = if folder.is_empty() { vault.to_path_buf() } else { vault.join(&folder) };
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     // A name safe in a vault: no path separators or link syntax.

@@ -65,6 +65,10 @@ pub struct LayoutEditing(pub bool);
 
 impl Global for LayoutEditing {}
 
+// ⌘L: the active pane's selection, or the document, into the chat (the
+// workspace's `chat_context`). Any pane's menu dispatches it.
+actions!(chat, [AddToChat]);
+
 /// What applets ask of the workspace hosting them. Calls update the
 /// workspace, so none may be made from inside one of its own updates.
 pub trait WorkspaceHost {

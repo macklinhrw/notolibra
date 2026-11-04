@@ -18,27 +18,35 @@
 //! - With `NOTOLIBRA_CAPTURE`, `NOTOLIBRA_MATH_TEST=<file>` paints each TeX
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
-mod app_theme;
+use app_core::app_theme;
+use app_core::artboard_preview;
+use app_core::artboard_rasters;
+use app_core::attachments;
+use app_core::clock;
+use app_core::drawing_previews;
+use app_core::library_drag;
+use app_core::pasted_marks;
+use app_core::text_models;
 mod app_menus;
 mod checks;
-mod app_store;
-mod host;
-mod popup_place;
-mod backdrop;
-mod look;
+use app_core::app_store;
+use app_core::host;
+use app_core::popup_place;
+use app_core::backdrop;
+use app_core::look;
 // Creating and finding applet notes (artboards, libraries).
-mod applet_notes;
+use app_core::applet_notes;
 mod app_tools;
 // The clipboard behind a seam test runs replace (`app_clipboard::use_test_clipboard`).
-mod app_clipboard;
+use app_core::app_clipboard;
 // The Artboard applet (docs/artboard.md), hosted by note panes.
 mod artboard;
-mod appearance;
-mod audio;
+use app_core::appearance;
+use app_core::audio;
 // Panics and native crashes, with the last log lines (`panics.log`).
-mod crash_log;
+use app_core::crash_log;
 mod ad_block;
-mod block_index;
+use app_core::block_index;
 mod block_picker;
 // The browser pane's engine interface (NotolibraEngine: `engine_notolibra`).
 mod browser_engine;
@@ -74,27 +82,27 @@ mod epub;
 mod explorer;
 mod feeds;
 // Opening files in the system's app, Finder, and the Reveal rows (`file_actions`).
-mod file_actions;
+use app_core::file_actions;
 // The Vault graph applet (`graph::GraphPane`).
 mod graph;
-mod icons;
+use app_core::icons;
 // Pictures on the GPU for the Artboard and Library (decoded levels, atlas residency).
-mod images;
-mod embeddings;
-mod index;
+use app_core::images;
+use app_core::embeddings;
+use app_core::index;
 #[cfg(target_os = "macos")]
 mod index_check;
-mod keymap;
-mod kind_notes;
+use app_core::keymap;
+use app_core::kind_notes;
 mod launcher;
 // The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
 mod learn;
 // The Library applet (docs/library.md), hosted by note panes.
 mod library;
 mod mentions;
-mod month_page;
+use app_core::month_page;
 // Artboards and libraries shown in note panes in place of the editor.
-mod note_applet;
+use app_core::note_applet;
 mod note_pane;
 mod note_suggest;
 mod organize;
@@ -105,19 +113,19 @@ mod piano;
 mod design_check;
 mod design_debt;
 mod properties;
-mod reading;
-mod reference_index;
+use app_core::reading;
+use app_core::reference_index;
 mod save_page;
 mod save_page_runs;
 mod settings_dialog;
 mod terminal;
-mod text_files;
+use app_core::text_files;
 mod tools;
 mod ubo_resources;
-mod vaults;
-mod vim_layer;
-mod vim_mode;
-mod vim_app;
+use app_core::vaults;
+use app_core::vim_layer;
+use app_core::vim_mode;
+use app_core::vim_app;
 // `NOTOLIBRA_WINDOW_TEST`: resizing and zooming the window, main-thread stalls.
 #[cfg(target_os = "macos")]
 mod window_check;
@@ -239,8 +247,8 @@ fn main() -> anyhow::Result<()> {
                 // So does the pane workspace's.
                 workspace::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_SUGGEST_TEST").is_some() {
-                // Note suggestions' (a unique note, tagged and linked notes; `note_suggest::check`).
-                note_suggest::check::scratch_vault()
+                // Note suggestions' (a unique note, tagged and linked notes; `checks::note_suggest`).
+                checks::note_suggest::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_LAUNCHER_TEST").is_some() {
                 // And the launcher's (templates and creation settings).
                 workspace::launcher_check::scratch_vault()
@@ -734,9 +742,9 @@ fn main() -> anyhow::Result<()> {
         } else if let Some(path) = capture_path.clone()
             && std::env::var_os("NOTOLIBRA_SUGGEST_TEST").is_some()
         {
-            // Note suggestions: see note_suggest::check.
+            // Note suggestions: see checks::note_suggest.
             cx.spawn(async move |cx| {
-                note_suggest::check::run(workspace, window.into(), &path, cx).await;
+                checks::note_suggest::run(workspace, window.into(), &path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

@@ -69,7 +69,7 @@ pub enum ChatEvent {
     /// A vault-relative note to open beside the chat.
     OpenNote(String),
     /// A link clicked in a message: a wiki link, vault path or web address.
-    OpenLink { target: String, options: crate::workspace::LinkOptions },
+    OpenLink { target: String, options: crate::host::LinkOptions },
     /// Reveal in Files or Finder a file a step or a turn changed (a
     /// vault-relative or absolute path): its right-click menu.
     Reveal { path: String, place: crate::file_actions::RevealIn },

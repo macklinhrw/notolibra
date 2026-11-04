@@ -22,7 +22,7 @@ pub mod agent;
 pub mod calendar;
 pub mod check;
 pub mod chime;
-pub mod clock;
+pub use app_core::clock as clock;
 pub mod date_picker;
 pub mod notes;
 pub mod pane;

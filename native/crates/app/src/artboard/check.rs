@@ -582,7 +582,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let reopen = path.clone();
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
-            ws.open_note(&reopen, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&reopen, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         })
     });
     run.settle(1200, cx).await;
@@ -614,7 +614,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 async fn compare(run: &Run, cx: &mut AsyncApp) {
     let open = |file: &str, run: &Run, cx: &mut AsyncApp| {
         let path = run.vault.join(file);
-        let _ = run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, None, crate::workspace::LinkOptions::default(), None, false, window, cx)));
+        let _ = run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, None, crate::host::LinkOptions::default(), None, false, window, cx)));
     };
     let click = |x: f64, y: f64, right: bool, run: &Run, cx: &mut AsyncApp| {
         if right {
@@ -795,7 +795,7 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     let open = |run: &Run, cx: &mut AsyncApp| -> Option<String> {
         let full = run.vault.join("Board gallery.md");
-        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&full, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
+        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
     };
     let until = async |run: &Run, cx: &mut AsyncApp, pane: &str, ms: u64| -> bool {
         let started = Instant::now();
@@ -950,7 +950,7 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let started = Instant::now();
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
-            ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         })
     });
     let mut first_frame = None;

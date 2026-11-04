@@ -4,3 +4,4 @@
 
 #[cfg(target_os = "macos")]
 pub mod images;
+pub mod note_suggest;

@@ -33,50 +33,7 @@ use note_model::palette::Var;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Cards dragged out of the grid (`dragStart` in `LibraryView.tsx`): the
-/// card's selection, or the card alone, as vault paths. An in-app drag only
-/// (gpui's; never an OS drag session): an artboard links the images where
-/// they are, and a note inserts one `![[path]]` per line where it lands
-/// (the `text/plain` Electron sets), selected. Folders in the sidebar take
-/// the grid's own drag ([`LibraryGrid`]); Files, drawings and the tab strips
-/// ignore it, as in Electron.
-#[derive(Clone, Default)]
-pub struct LibraryDrag {
-    /// Vault paths, in selection order; filled in when the drag starts.
-    paths: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
-}
-
-impl LibraryDrag {
-    pub fn paths(&self) -> Vec<String> {
-        self.paths.borrow().clone()
-    }
-
-    /// `paths.map(path => `![[${path}]]`).join('\n')`.
-    pub fn embeds(&self) -> String {
-        self.paths.borrow().iter().map(|path| format!("![[{path}]]")).collect::<Vec<_>>().join("\n")
-    }
-}
-
-impl Render for LibraryDrag {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = crate::appearance::colors(cx);
-        let paths = self.paths();
-        let label = match paths.as_slice() {
-            [one] => one.rsplit('/').next().unwrap_or(one).to_owned(),
-            many => format!("{} items", many.len()),
-        };
-        div()
-            .px(px(12.))
-            .py(px(8.))
-            .text_size(px(12.))
-            .text_color(c[Var::Text])
-            .bg(c[Var::Sidebar])
-            .border_1()
-            .border_color(c[Var::Border])
-            .rounded(px(6.))
-            .child(label)
-    }
-}
+pub use crate::library_drag::LibraryDrag;
 
 /// A press on the grid, before it becomes a click, a band or a drag.
 struct Press {
@@ -682,7 +639,7 @@ impl Render for LibraryGrid {
             .when(!readonly, |div| {
                 div.on_drag(LibraryDrag::default(), move |drag, _, _, cx| {
                     let paths = grid.upgrade().map(|grid| grid.read(cx).dragged_paths(cx)).unwrap_or_default();
-                    *drag.paths.borrow_mut() = paths;
+                    drag.set_paths(paths);
                     cx.new(|_| drag.clone())
                 })
             })

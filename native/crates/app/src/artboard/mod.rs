@@ -24,9 +24,9 @@ pub mod canvas;
 pub mod check;
 pub mod chrome;
 mod field;
-pub mod io;
-pub mod preview;
-pub mod rasters;
+pub use app_core::attachments as io;
+pub use app_core::artboard_preview as preview;
+pub use app_core::artboard_rasters as rasters;
 
 use crate::note_applet::{NoteApplet, NoteAppletEvent, NoteLocation};
 use artboard::editor::{ArtboardEditor, NoteMeasure, Preferences, Request};

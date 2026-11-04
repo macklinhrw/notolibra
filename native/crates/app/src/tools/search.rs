@@ -26,7 +26,7 @@
 
 use super::index::IndexService;
 use super::{ ToolEvent, marked_runs, patch};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::search::{HitKind, ResultKind, SearchFilters, SearchHit, SearchResults, creatable_name, highlight_ranges};

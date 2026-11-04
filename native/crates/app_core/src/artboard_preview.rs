@@ -8,7 +8,7 @@
 //! selection). Each image is decoded once at about the size it shows
 //! (ImageIO scales JPEGs as it decodes), so large photos stay cheap.
 
-use super::rasters::paint_into;
+use crate::artboard_rasters::paint_into;
 use artboard::geometry::{expand, item_matrix, union, world_box, Rect};
 use artboard::model::{crop_of, image_path, image_name, Item, Kind};
 use artboard::store::BoardStore;

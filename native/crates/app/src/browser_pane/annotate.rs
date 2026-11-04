@@ -71,50 +71,8 @@ pub enum MarkTarget {
     Copy,
 }
 
-/// The page the last copied mark came from: the picture's hash, its size,
-/// the page's address and title.
-struct MarkSource {
-    hash: u64,
-    size: (u32, u32),
-    /// Its width on screen, in points (the picture is at the display's pixels).
-    width: u32,
-    url: String,
-    title: String,
-}
-
-/// Where a pasted picture was marked: the page and its width on screen.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MarkOrigin {
-    pub url: String,
-    pub title: String,
-    pub width: u32,
-}
-
-static LAST_COPIED: Mutex<Option<MarkSource>> = Mutex::new(None);
-
-fn hash_of(bytes: &[u8]) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// A PNG's width and height, from its header.
-fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if !bytes.starts_with(b"\x89PNG") || bytes.len() < 24 {
-        return None;
-    }
-    Some((u32::from_be_bytes(bytes[16..20].try_into().ok()?), u32::from_be_bytes(bytes[20..24].try_into().ok()?)))
-}
-
-/// The page an image pasted from the clipboard was marked on, when it is
-/// the last area copied: the same bytes, or a PNG of the same size (the
-/// clipboard may hand the picture back re-encoded).
-pub fn mark_source(bytes: &[u8]) -> Option<MarkOrigin> {
-    let last = LAST_COPIED.lock().unwrap();
-    let source = last.as_ref()?;
-    (hash_of(bytes) == source.hash || png_size(bytes) == Some(source.size)).then(|| MarkOrigin { url: source.url.clone(), title: source.title.clone(), width: source.width })
-}
+pub use app_core::pasted_marks::{MarkOrigin, mark_source};
+use app_core::pasted_marks::{MarkSource, hash_of, png_size};
 
 /// A marked area: its picture and where it is on the page.
 #[derive(Clone, Debug)]
@@ -293,7 +251,7 @@ impl BrowserPane {
             let _ = entity.update(cx, |_, cx| match (png, target) {
                 (Some(png), MarkTarget::Chat) => cx.emit(BrowserPaneEvent::MarkedArea(MarkedArea { png, region, pdf })),
                 (Some(png), MarkTarget::Copy) => {
-                    *LAST_COPIED.lock().unwrap() = Some(MarkSource { hash: hash_of(&png), size: png_size(&png).unwrap_or_default(), ..source });
+                    app_core::pasted_marks::remember(MarkSource { hash: hash_of(&png), size: png_size(&png).unwrap_or_default(), ..source });
                     crate::app_clipboard::write(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png))] }, cx);
                     cx.emit(BrowserPaneEvent::Status("Copied the marked area. Paste it into a note to keep it with a link to the page.".into()));
                 }

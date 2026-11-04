@@ -105,7 +105,7 @@ impl NotePane {
     /// Follows a target an applet gave, with its own options: a
     /// `brain-note:` vault path, a wiki target or a web address, resolved as
     /// a link click is.
-    fn follow_with(&mut self, target: &str, options: crate::workspace::LinkOptions, cx: &mut Context<Self>) {
+    fn follow_with(&mut self, target: &str, options: crate::host::LinkOptions, cx: &mut Context<Self>) {
         let from = self.open.as_ref().map(|path| self.relative(path)).unwrap_or_default();
         let index = self.index.read(cx).index.0.clone();
         let raw = target.to_owned();

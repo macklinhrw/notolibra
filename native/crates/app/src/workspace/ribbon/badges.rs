@@ -13,7 +13,7 @@
 //!   `--accent`, `9+` past nine. Sources don't announce themselves, so it
 //!   counts once a second and redraws only when the number changes.
 
-use crate::organize::clock;
+use crate::clock;
 use crate::organize::service::{Organize, pomodoro_settings};
 use gpui_kit::*;
 

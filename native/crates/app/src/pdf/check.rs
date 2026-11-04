@@ -626,7 +626,7 @@ async fn note_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let note = run.act(cx, |ws, window, cx| {
         let from = ws.active_pane();
         let path = ws.vault().join("Annotations.md");
-        ws.open_note(&path, from.as_deref(), crate::workspace::LinkOptions { side: true, ..Default::default() }, None, false, window, cx)
+        ws.open_note(&path, from.as_deref(), crate::host::LinkOptions { side: true, ..Default::default() }, None, false, window, cx)
     }).flatten();
     run.until(500, cx, |_| false).await;
     let groups = run.act(cx, |ws, _, _| (ws.group_of_pane(note.as_deref().unwrap_or_default()), before.first().and_then(|id| ws.group_of_pane(id)))).unwrap_or_default();

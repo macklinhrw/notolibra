@@ -6,7 +6,7 @@
 //! widening it; `note_pane.rs` declares it.
 
 use super::NotePane;
-use crate::explorer::FilesChange;
+use crate::file_actions::FilesChange;
 use gpui_kit::*;
 use std::path::PathBuf;
 

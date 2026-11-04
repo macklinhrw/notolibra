@@ -50,7 +50,7 @@ def owners():
 def module_paths(src, module):
     paths = []
     for p in (os.path.join(src, module + ".rs"), os.path.join(src, module)):
-        if os.path.exists(p):
+        if os.path.isfile(p) or (os.path.isdir(p) and any(files for _, _, files in os.walk(p))):
             paths.append(p)
     return paths
 

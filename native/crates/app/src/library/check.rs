@@ -653,7 +653,7 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     let library_pane = cx.update(|cx| run.workspace.read(cx).active_pane()).unwrap_or_default();
     run.edit(cx, |c| c.set_view(ViewPatch { scope: Some(Scope::All), search: Some(String::new()), filters: Some(Filters::default()), sort: Some(Sort { key: SortKey::Name, descending: false }), selection: Some(Vec::new()), ..Default::default() }));
     let side = |path: PathBuf, from: String, run: &Run, cx: &mut AsyncApp| {
-        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, Some(&from), crate::workspace::LinkOptions { keep: true, side: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
+        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, Some(&from), crate::host::LinkOptions { keep: true, side: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
     };
     let Some(board_pane) = side(board_note.clone(), library_pane.clone(), run, cx) else {
         check.ok("drag: an artboard opens beside the library", false, "");
@@ -775,7 +775,7 @@ async fn open_note(run: &Run, path: &Path, cx: &mut AsyncApp) {
     let path = path.to_path_buf();
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
-            ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         })
     });
     run.settle(1000, cx).await;
@@ -857,7 +857,7 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let started = Instant::now();
     let _ = run.window.update(cx, |_, window, cx| {
         run.workspace.update(cx, |ws, cx| {
-            ws.open_note(&path, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
+            ws.open_note(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
         })
     });
     let mut first_frame = None;

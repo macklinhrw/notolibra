@@ -61,7 +61,7 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     d.frames(300, cx).await;
 
     // open_terminal with a command, the keyboard left in the note being typed in.
-    let note = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Ideas/Seeds.md"), None, crate::workspace::LinkOptions::default(), None, false, window, cx)).flatten();
+    let note = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Ideas/Seeds.md"), None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     d.frames(300, cx).await;
     if let Some(note) = note.clone() {
         d.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));

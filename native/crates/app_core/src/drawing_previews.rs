@@ -16,7 +16,7 @@ pub fn service() -> &'static Previews {
     SERVICE.get_or_init(|| {
         let dir = crate::vaults::support_dir().map(|dir| dir.join("drawing-previews")).unwrap_or_else(|| std::env::temp_dir().join("notolibra-drawing-previews"));
         // Artboards embed through the same previews (`preview.worker.ts`).
-        Previews::new(PreviewCache::new(dir), |drawing, src| load_image(&vault_of(drawing, src)?, src)).with_other(crate::artboard::preview::render)
+        Previews::new(PreviewCache::new(dir), |drawing, src| load_image(&vault_of(drawing, src)?, src)).with_other(crate::artboard_preview::render)
     })
 }
 

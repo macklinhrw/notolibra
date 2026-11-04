@@ -335,7 +335,7 @@ impl PdfPane {
                         // Add to chat (⌘L): the selection, or the PDF, as chips in the current chat.
                         menu.child(item("pdf-menu-chat", "message-square-plus", if has { "Add selection to chat" } else { "Add PDF to chat" }.into(), true, cx, |this, window, cx| {
                             window.focus(&this.focus_handle.clone(), cx);
-                            window.dispatch_action(Box::new(crate::chat::AddToChat), cx);
+                            window.dispatch_action(Box::new(crate::host::AddToChat), cx);
                         }))
                         .child(item("pdf-menu-copy-text", "copy", "Copy".into(), has, cx, |this, window, cx| this.on_copy(&super::Copy, window, cx)))
                         .child(item("pdf-menu-copy", "quote", "Copy quote with link".into(), has || self.area.is_some(), cx, |this, _, cx| {

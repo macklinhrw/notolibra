@@ -33,7 +33,7 @@ use crate::icons;
 use crate::tools::index::IndexService;
 use crate::tools::search::Drafts;
 use crate::tools::{ ToolEvent, count, patch, ring};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use futures::StreamExt as _;
 use gpui_kit::component::input::{IndentInline, OutdentInline};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};

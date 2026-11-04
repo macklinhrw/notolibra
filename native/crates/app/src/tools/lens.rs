@@ -35,7 +35,7 @@ use super::lens_model::{self as model, Found, Item, Kind, Line, Tint, WebHit, hu
 use super::search::Drafts;
 use crate::chat::markdown::{MarkdownElement, MessageDoc, live_metrics};
 use crate::launcher::applets::{self, Applet};
-use crate::workspace::LinkOptions;
+use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::search::{HitKind, SearchFilters, SearchHit, creatable_name, highlight_ranges};
