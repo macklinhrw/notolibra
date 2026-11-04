@@ -130,7 +130,7 @@ impl Render for MinimizedPanel {
             .id("minimized-panel")
             .relative()
             .track_focus(&self.focus)
-            // A press elsewhere closes it; the button's own press toggles it (`activate`).
+            // press-outside: the ribbon button is excluded by its bounds and toggles it itself (`activate`).
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("minimized", cx).is_some_and(|b| b.contains(&event.position)));
                 if !on_button {

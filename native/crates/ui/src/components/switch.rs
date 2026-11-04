@@ -125,7 +125,7 @@ impl RenderOnce for Switch {
             })
             .when(!checked, |d| d.shadow(vec![edge]))
             .when(!self.disabled, |d| d.group_hover(group.clone(), move |s| s.bg(if checked { track_on_hover } else { track_off_hover })))
-            .when(ringed, |d| d.child(crate::components::focus::ring(radius::FULL, c.ring)))
+            .when(ringed, |d| d.child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background)))
             .child(
                 div()
                     .absolute()
@@ -143,7 +143,7 @@ impl RenderOnce for Switch {
                 .flex_col()
                 .min_w_0()
                 .when(self.trailing, |d| d.flex_1())
-                .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(label))
+                .child(div().text_style(Type::Body).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(label))
                 .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
         });
         let on_change = self.on_change;
@@ -160,8 +160,8 @@ impl RenderOnce for Switch {
             .when(self.trailing, |d| d.flex_row_reverse().justify_between().min_w_0())
             .font_family(FONT)
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when(self.disabled, |d| d.opacity(0.6))
-            .child(div().flex_none().h(px(19.5)).flex().items_center().child(track))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+            .child(div().flex_none().h(px(20.)).flex().items_center().child(track))
             .children(text)
             .when_some(on_change, |d, handler| d.on_change(move |next, _, window, cx| handler(&next, window, cx)));
         gpui_kit::base::StyledExt::refine_style(switch, &self.style)

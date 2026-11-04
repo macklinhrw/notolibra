@@ -142,7 +142,7 @@ pub fn select(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(row("Hover", [Select::new("sel-h").options(options).selected(Some(1)).force_state(Some(Interaction::Hover)).w(px(200.)).into_any_element()], cx))
         .child(row("Pressed", [Select::new("sel-p").options(options).selected(Some(1)).force_state(Some(Interaction::Pressed)).w(px(200.)).into_any_element()], cx))
         .child(row("Focus", [Select::new("sel-f").options(options).selected(Some(1)).force_state(Some(Interaction::FocusVisible)).w(px(200.)).into_any_element()], cx))
-        .child(row("Invalid", [Select::new("sel-i").options(options).invalid(true).placeholder("Required").w(px(200.)).into_any_element()], cx))
+        .child(row("Invalid", [Select::new("sel-i").options(options).invalid(true).placeholder("Choose a theme").w(px(200.)).into_any_element()], cx))
         .child(row("Disabled", [Select::new("sel-d").options(options).selected(Some(2)).disabled(true).w(px(200.)).into_any_element()], cx));
     // The open menu, drawn in place under its trigger (the real menu).
     let open = div().flex().flex_col().gap(px(4.)).w(px(200.)).child(Select::new("sel-open").options(options).selected(Some(1)).force_state(Some(Interaction::Hover)).w(px(200.))).child(div().w(px(200.)).child(gallery.demo.select_menu.clone()));

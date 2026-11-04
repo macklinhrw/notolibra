@@ -176,7 +176,7 @@ impl RenderOnce for Trigger {
         let shell = |hovered| shell(&c, Shell { focused, invalid: self.invalid, hovered, filled: false });
         let look = shell(hovered);
         let (hover_border, hover_fill) = (c.foreground.opacity(0.32), c.foreground.opacity(0.08));
-        let pressed_fill = c.foreground.opacity(0.13);
+        let pressed_fill = c.foreground.opacity(0.05);
         let look = ShellLook { fill: if hovered && !focused { hover_fill } else { look.fill }, border: if hovered && !focused && !self.invalid { hover_border } else { look.border }, ..look };
         let trigger = self
             .base
@@ -195,12 +195,12 @@ impl RenderOnce for Trigger {
             .border_1()
             .border_color(look.border)
             .bg(if self.force == Some(Interaction::Pressed) && !self.disabled { pressed_fill } else { look.fill })
-            .shadow(look.shadow)
+            .shadow(if self.force == Some(Interaction::Pressed) && !self.disabled { vec![BoxShadow { color: gpui_kit::black().opacity(0.28), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true }] } else { look.shadow })
             .font_family(FONT)
             .text_style(size.text())
             .text_color(if self.placeholder { c.muted_foreground } else { c.foreground })
             .whitespace_nowrap()
-            .when(self.disabled, |d| d.opacity(0.6))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().when(!focused, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill))).active(move |s| s.bg(pressed_fill)))
             .child(div().flex_1().min_w_0().truncate().text_left().child(self.label))
             .child(Icon::new("chevron-down").size(match size {

@@ -105,8 +105,8 @@ impl RenderOnce for Swatch {
             .justify_center()
             .when_some(bg, |d, bg| d.bg(bg))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
-            .when(self.disabled, |d| d.opacity(0.6))
-            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::FULL, c.ring)))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+            .when(ringed, |d| d.child(crate::components::focus::ring(radius::FULL, c.ring)))
             .child(dot)
             .when_some(self.tooltip, |d, name| d.tooltip(crate::components::tooltip::tip(name)))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));

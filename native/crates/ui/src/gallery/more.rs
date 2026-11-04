@@ -197,11 +197,11 @@ pub fn calendar(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         f(&mut cell);
         cell
     };
-    let strip = [("Rest", day("rest", |_| {})), ("Hover", day("hover", |d| d.hovered = true)), ("Today", day("today", |d| d.today = true)), ("Chosen", day("chosen", |d| d.selected = true)), ("Chosen today", day("chosen-today", |d| { d.selected = true; d.today = true })), ("Marked", day("marker", |d| d.marker = true)), ("Focus", day("focus", |d| d.focused = true)), ("Outside", day("outside", |d| d.outside = true)), ("Off", day("disabled", |d| d.disabled = true))];
+    let strip = [("Rest", day("rest", |_| {})), ("Hover", day("hover", |d| d.hovered = true)), ("Today", day("today", |d| d.today = true)), ("Chosen", day("chosen", |d| d.selected = true)), ("Chosen today", day("chosen-today", |d| { d.selected = true; d.today = true })), ("Marked", day("marker", |d| d.marker = true)), ("Marked today", day("marker-today", |d| { d.marker = true; d.today = true })), ("Focus", day("focus", |d| d.focused = true)), ("Outside", day("outside", |d| d.outside = true)), ("Off", day("disabled", |d| d.disabled = true))];
     // Each state in a cell of the calendar's own size (34 × 32).
     let c = *crate::colors(cx);
     let days = div().flex().gap(px(4.)).children(strip.into_iter().map(|(name, cell)| {
-        div().w(px(72.)).flex().flex_col().items_center().gap(px(6.)).child(MonthGrid::new(SharedString::from(format!("calendar-state-{name}"))).days(vec![cell]).cell_height(px(32.)).w(px(34.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(name))
+        div().w(px(84.)).flex().flex_col().items_center().gap(px(6.)).child(MonthGrid::new(SharedString::from(format!("calendar-state-{name}"))).days(vec![cell]).cell_height(px(32.)).w(px(34.))).child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(name))
     }));
     page(cx)
         .child(page_header("Calendar", "A month's days under its name, with previous, next and Today. The caller computes the cells (its own week start, markers, past days); MonthGrid alone draws a month without the header.", "ui::Calendar · ui::MonthGrid", cx))

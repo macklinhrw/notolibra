@@ -92,7 +92,7 @@ impl RenderOnce for Stepper {
             let handler = handler.filter(|_| !disabled);
             let forced = force.filter(|(i, _)| *i == usize::from(!left)).map(|(_, state)| state);
             let button = Button::new(child(name)).ghost().force_state(forced).with_size(size).h_full().w(size.height() - px(2.)).flex_none().border_0().accessibility_label(label.to_owned()).disabled(handler.is_none());
-            let button = if handler.is_none() { button.opacity(0.6) } else { button };
+            let button = if handler.is_none() { button.opacity(crate::tokens::DISABLED_OPACITY) } else { button };
             let button = if left { button.rounded_l(inner).rounded_r(px(0.)) } else { button.rounded_r(inner).rounded_l(px(0.)) };
             let button = match content {
                 Some(content) => button.child(content),

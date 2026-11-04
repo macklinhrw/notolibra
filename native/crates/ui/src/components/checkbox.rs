@@ -215,14 +215,14 @@ impl RenderOnce for Checkbox {
         let mark = Mark { hovered: self.force == Some(Interaction::Hover), pressed: self.force == Some(Interaction::Pressed), invalid: self.invalid };
         let group: SharedString = "ui-checkbox".into();
         let shape = if self.look.round { radius::FULL } else { radius::SM };
-        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(control_ring(shape, if self.invalid { c.danger } else { c.ring })));
+        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(crate::components::focus::ring(shape, if self.invalid { c.danger } else { c.ring })));
         let accessible = self.accessibility_label.clone().or_else(|| self.label.clone());
         let text = self.label.map(|label| {
             div()
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(label))
+                .child(div().text_style(Type::Body).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(label))
                 .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
         });
         let has_text = text.is_some();
@@ -238,8 +238,8 @@ impl RenderOnce for Checkbox {
             .gap(px(8.))
             .font_family(FONT)
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when(self.disabled, |d| d.opacity(0.6))
-            .child(if has_text { div().flex_none().h(px(19.5)).flex().items_center().child(box_) } else { box_ })
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+            .child(if has_text { div().flex_none().h(px(20.)).flex().items_center().child(box_) } else { box_ })
             .children(text)
             .when_some(self.tooltip, |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
             .when_some(on_change, |d, handler| d.on_change(move |next, _, window, cx| handler(&(next == CheckboxState::Checked), window, cx)));
@@ -247,33 +247,12 @@ impl RenderOnce for Checkbox {
     }
 }
 
-/// A control's focus ring: 2 px in `color`, 2 px off the control, so it
-/// reads as focus even on an accent fill (a checked box, a chosen swatch)
-/// and takes no layout room. Add it as a child; the control is its
-/// containing block. (November 4, 2026: `focus::ring` sits 1 px off,
-/// which on a checked box read as a bigger box; requests.md B1.)
-pub(crate) fn control_ring(radius: Pixels, color: Hsla) -> Div {
-    let offset = px(4.);
-    div().absolute().top(-offset).left(-offset).right(-offset).bottom(-offset).rounded(radius + offset).border_2().border_color(color)
-}
-
 /// The ink for marks drawn on `fill` (a tick, a radio's dot, a chosen
-/// day's number): whichever of the theme's accent ink, background and text
-/// colour contrasts most with it. Tokyo Night's accent ink is white on a
-/// light blue (about 2.5:1); its background gives about 7:1.
+/// day's number): the theme's accent ink unless something else reads
+/// better on `fill` (a caller's own colour).
 pub(crate) fn ink_on(fill: Hsla, c: &crate::theme::Colors) -> Hsla {
-    let luminance = |color: Hsla| {
-        let rgb = color.to_rgb();
-        let channel = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-        0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
-    };
-    let contrast = |a: Hsla, b: Hsla| {
-        let (x, y) = (luminance(a), luminance(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    };
-    let preferred = c.accent_foreground;
-    if contrast(preferred, fill) >= 4.5 {
-        return preferred;
+    if crate::tint::contrast(c.accent_foreground, fill) >= 4.5 {
+        return c.accent_foreground;
     }
-    [c.background, c.foreground].into_iter().fold(preferred, |best, candidate| if contrast(candidate, fill) > contrast(best, fill) { candidate } else { best })
+    crate::tint::best_ink(fill, &[c.accent_foreground, c.background, c.foreground])
 }

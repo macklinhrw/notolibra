@@ -106,7 +106,7 @@ impl RenderOnce for Slider {
         // drop (a handle, not a ring); hover brightens the fill and grows the
         // thumb by 4 px; focus is a 2 px ring 2 px off the thumb.
         let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
-        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (crate::theme::mix(c.accent, c.foreground, 0.2), c.foreground.opacity(0.26)) } else { (c.accent, c.foreground.opacity(0.26)) };
+        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (crate::theme::mix(c.accent, c.foreground, 0.2), c.foreground.opacity(0.32)) } else { (c.accent, c.foreground.opacity(0.32)) };
         // The handle is white in every theme (a lit knob, as macOS draws it).
         let knob = if disabled { crate::theme::mix(c.surface, c.foreground, 0.45) } else { gpui_kit::white() };
         let fill_hover = c.accent_hover;

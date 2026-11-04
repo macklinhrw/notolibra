@@ -198,7 +198,7 @@ pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
     let rim = inset(c.foreground.opacity(0.05), 1., 0.);
     match state {
         Shell { invalid: true, focused, .. } => ShellLook {
-            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.45 } else { 0.34 }),
+            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.5 } else { 0.4 }),
             fill: c.foreground.opacity(0.03),
             shadow: if focused { vec![inset(c.danger.opacity(0.26), 0., 3.)] } else { vec![drop, rim] },
         },

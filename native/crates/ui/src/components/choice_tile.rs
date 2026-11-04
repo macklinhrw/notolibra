@@ -78,7 +78,7 @@ impl RenderOnce for ChoiceTile {
         // the chosen one takes an accent edge over an accent tint and a full
         // label. Hover lifts the card; focus is the ring, 1 px outside.
         let (fill, edge) = match (selected, self.force) {
-            (true, _) => (c.foreground.opacity(0.08), c.accent),
+            (true, _) => (c.accent.opacity(0.14), c.accent.opacity(0.7)),
             (false, Some(Interaction::Pressed)) => (c.foreground.opacity(0.13), c.foreground.opacity(0.24)),
             (false, Some(Interaction::Hover)) => (c.foreground.opacity(0.08), c.foreground.opacity(0.24)),
             (false, _) => (c.foreground.opacity(0.03), c.foreground.opacity(0.1)),
@@ -108,8 +108,8 @@ impl RenderOnce for ChoiceTile {
             .text_color(if selected { c.foreground } else { c.muted_foreground })
             .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when(self.disabled, |d| d.opacity(0.7).when(selected, |d| d.border_color(c.accent.opacity(0.35))))
-            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::LG, c.ring)))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY).when(selected, |d| d.border_color(c.accent.opacity(0.35))))
+            .when(ringed, |d| d.child(crate::components::focus::ring(radius::LG, c.ring)))
             .children(self.preview)
             .child(div().truncate().max_w_full().child(self.label))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));

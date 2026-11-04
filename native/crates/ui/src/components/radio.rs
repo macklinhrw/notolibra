@@ -168,7 +168,7 @@ impl RenderOnce for RadioGroup {
             let (hover_edge, hover_fill) = if checked { (crate::theme::mix(c.accent, c.foreground, 0.26), crate::theme::mix(c.accent, c.foreground, 0.26)) } else { (c.foreground.opacity(0.7), c.foreground.opacity(0.12)) };
             let dot = dot(checked, hovered, pressed, cx)
                 .when(enabled[index], |d| d.group_hover(group_name.clone(), move |s| s.border_color(hover_edge).bg(hover_fill)))
-                .when(ringed, |d| d.relative().child(crate::components::checkbox::control_ring(radius::FULL, c.ring)));
+                .when(ringed, |d| d.relative().child(crate::components::focus::ring(radius::FULL, c.ring)));
             let handler = self.on_change.clone();
             let radio = BaseRadio::new(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("radio-{index}").into()))
                 .group(group_name)
@@ -182,14 +182,14 @@ impl RenderOnce for RadioGroup {
                 .items_start()
                 .gap(px(8.))
                 .when(enabled[index], |d| d.cursor_pointer())
-                .when(!enabled[index], |d| d.opacity(0.6))
-                .child(div().flex_none().h(px(19.5)).flex().items_center().child(dot))
+                .when(!enabled[index], |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+                .child(div().flex_none().h(px(20.)).flex().items_center().child(dot))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .child(div().text_style(Type::Body).font_weight(FontWeight::MEDIUM).text_color(c.foreground).child(choice.label))
+                        .child(div().text_style(Type::Body).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(choice.label))
                         .when_some(choice.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))),
                 )
                 .when_some(handler, |d, handler| d.on_change(move |_, _, window, cx| handler(&index, window, cx)));

@@ -114,7 +114,7 @@ impl RenderOnce for MonthGrid {
         // (as T3 marks today; hover is the only fill), days around the month are muted
         // further (a day that can't be chosen is struck through), weekdays
         // are regular muted captions, and a day with
-        // something on it has a 3 px muted dot near its foot.
+        // something on it has a 4 px accent dot near its foot (above today's bar).
         let corner = if self.round { radius::FULL } else { radius::LG };
         let height = self.cell_height;
         let header = div().flex().pb(px(4.)).children(self.weekdays.iter().map(|name| div().flex_1().flex().justify_center().text_style(Type::Caption).text_color(c.muted_foreground).child(name.clone())));
@@ -136,7 +136,7 @@ impl RenderOnce for MonthGrid {
                     c.foreground
                 };
                 let ink = crate::components::checkbox::ink_on(selected_fill, &c);
-                let marker_color = if day.selected { ink.opacity(0.7) } else { c.muted_foreground };
+                let marker_color = if day.selected { ink } else { c.accent };
                 let today_dot = if day.selected { ink } else { self.today_color.unwrap_or(c.accent) };
                 let handler = self.on_choose.clone();
                 let hover = c.foreground.opacity(0.08);
@@ -162,8 +162,8 @@ impl RenderOnce for MonthGrid {
                     .when(day.focused, |d| d.child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).bottom(px(-1.)).rounded(corner).border_2().border_color(c.ring)))
                     .when_some(day.tooltip.clone(), |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
                     .child(day.label.clone())
-                    .when(day.marker && !day.today, |d| d.child(div().absolute().bottom(px(3.)).size(px(3.)).rounded_full().bg(marker_color)))
-                    .when(day.today, |d| d.child(div().absolute().bottom(px(2.)).w(px(10.)).h(px(2.)).rounded_full().bg(today_dot)))
+                    .when(day.marker, |d| d.child(div().absolute().bottom(px(if day.today { 6. } else { 3. })).size(px(4.)).rounded_full().bg(marker_color)))
+                    .when(day.today, |d| d.child(div().absolute().bottom(px(2.)).w(px(12.)).h(px(2.)).rounded_full().bg(today_dot)))
                     .when_some(handler.filter(|_| !day.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&index, window, cx)));
                 row = row.child(cell);
             }

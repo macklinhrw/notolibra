@@ -88,9 +88,9 @@ impl RenderOnce for ChoiceRow {
         // faint fill of the text colour (pressing a step more), the chosen row
         // a quiet accent tint and an accent check; the end is one fixed 20 px
         // slot, so the check and the number keys line up.
-        let hover = c.foreground.opacity(0.07);
+        let hover = c.foreground.opacity(0.05);
         let pressed = c.foreground.opacity(0.1);
-        let chosen = c.accent.opacity(0.16);
+        let chosen = c.accent.opacity(0.2);
         let forced = match self.force {
             Some(Interaction::Hover) => Some(hover),
             Some(Interaction::Pressed) => Some(pressed),
@@ -122,7 +122,7 @@ impl RenderOnce for ChoiceRow {
             .text_color(c.foreground)
             .when(self.selected, |d| d.bg(chosen))
             .when(!self.selected, |d| d.when_some(forced, |d, bg| d.bg(bg)))
-            .when(self.disabled, |d| d.opacity(0.6))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().when(!self.selected, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))))
             .child(
                 div()
