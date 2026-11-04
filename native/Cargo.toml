@@ -29,6 +29,11 @@ opt-level = 1
 # file and line in a debugger session, build with
 # CARGO_PROFILE_DEV_DEBUG=line-tables-only.
 debug = false
+# No ThinLTO across a crate's codegen units. rustc runs it at any opt-level
+# above 0 unless told not to; for the app crate it took 51 s of a 132 s
+# compile (November 3, 2026), and 101 s without it. Optimizations within
+# each unit are unchanged.
+lto = "off"
 
 [profile.dev.package."*"]
 opt-level = 2
