@@ -1,5 +1,5 @@
 //! Times `markdown::parse` on the input-latency fixture: the 100-section,
-//! 15,605-word note that `scripts/test-input-latency.mjs` types into (its
+//! 15,605-word note that `archive/electron/scripts/test-input-latency.mjs` types into (its
 //! generator, copied here without the optional math and PDF parts).
 //!
 //! cargo run --release --example bench -p markdown [-- iterations]
@@ -28,7 +28,7 @@ fn main() {
     let words = note.split_ascii_whitespace().count() + 1;
     assert_eq!(
         words, 15_605,
-        "fixture drifted from scripts/test-input-latency.mjs"
+        "fixture drifted from archive/electron/scripts/test-input-latency.mjs"
     );
 
     let nodes = markdown::parse(&note).len();

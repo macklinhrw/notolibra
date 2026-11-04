@@ -1,4 +1,4 @@
-//! The Electron corpus (`scripts/native-editor/library-fixtures.ts`): library
+//! The Electron corpus (`archive/electron/scripts/native-editor/library-fixtures.ts`): library
 //! notes the Electron app wrote, and what its own modules make of them.
 
 use library::controller::{Annotation, FolderPatch, ItemPatch, LibraryController};

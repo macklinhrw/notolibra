@@ -97,7 +97,7 @@ Validated September 23, 2026: all 268 unit tests, type checking and production b
 
 A hidden Files group below Calendar retained a mounted header with a full-width rectangle at y=0 while Calendar was maximized. The chrome observer classified that stale rectangle as a visible top-row header, so its later native drag region covered Calendar's Restore button. DOM hit testing still found the correct button, while a native center click did nothing. The observer now gates all title-row classes on group visibility and the currently maximized group. It retains the existing layout/maximize/resize updates and mounted panel state.
 
-`scripts/test-pane-maximize.mjs` reproduces the stacked arrangement, hides Files, maximizes Calendar and asserts that only Calendar registers a drag region. That assertion failed before the fix. The suite checks the full restore target, repeated restoration and Calendar/hidden-Files state. `MAXIMIZE_NATIVE_REVIEW=1` pauses for a native coordinate click and confirms restoration before continuing. Native center input reproduced failure before the fix and succeeded afterward in the isolated test app.
+`archive/electron/scripts/test-pane-maximize.mjs` reproduces the stacked arrangement, hides Files, maximizes Calendar and asserts that only Calendar registers a drag region. That assertion failed before the fix. The suite checks the full restore target, repeated restoration and Calendar/hidden-Files state. `MAXIMIZE_NATIVE_REVIEW=1` pauses for a native coordinate click and confirms restoration before continuing. Native center input reproduced failure before the fix and succeeded afterward in the isolated test app.
 
 Validated September 23, 2026: type checking and production build passed; the maximize regression passed on packaged 0.2.97. The window chrome suite also passed, including maximize/restore, resizing and sidebar controls. Native center-click verification used the isolated development build with the same compiled fix.
 
@@ -147,7 +147,7 @@ Validation:
   - View shows the current mode and switches it;
   - icon tabs close by their badge, from the list, and with Close other tabs.
 - `tests/tab-strip.test.ts` covers the planner reserving List tabs.
-- The desktop tests that click menu items were updated for the submenus and the "Close tab" name: pane, geometry, placement, tab move and close, folding, fold depth, delete note, navigation, explorer and the shared `scripts/note-actions.mjs`.
+- The desktop tests that click menu items were updated for the submenus and the "Close tab" name: pane, geometry, placement, tab move and close, folding, fold depth, delete note, navigation, explorer and the shared `archive/electron/scripts/note-actions.mjs`.
 - Tests still failing for unrelated, older reasons:
   - `test-panes`: Restore after Maximize.
   - `test-explorer`: a "New note in inbox" item that no longer exists.

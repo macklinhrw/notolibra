@@ -26,7 +26,7 @@ Book frames retain same-origin access solely so the host can paginate and select
 
 - `npx vitest run tests/epub.test.ts tests/pdf.test.ts tests/panes.test.ts`: attachment boundaries, link routing, scan separation and document pane identity, plus PDF/pane regressions.
 - `npm run test:epub`: hidden Electron app with a temporary synthetic EPUB, launcher library, chapters, pagination, text size, contents, exact CFI restart restoration, local images, blocked unsafe content, no successful external network responses, close/reopen from Files, malformed-book recovery and narrow-pane layout.
-- `node scripts/test-applet-launcher.mjs`: existing launcher destinations and updated 14-applet catalog.
+- `node archive/electron/scripts/test-applet-launcher.mjs`: existing launcher destinations and updated 14-applet catalog.
 
 Tests use their own vault and app data, do not focus a test window, and do not restart the user's running application.
 
@@ -68,7 +68,7 @@ Chrome floats in the paginator's 60px top and bottom margins, so revealing it ne
 
 Page-in-chapter counts come from the paginator's page and page count, minus its blank leading and trailing pages; chapter and book time use Foliate's size-based estimate. Only the CFI position is persisted.
 
-`tests/epub-preferences.test.ts` covers preference sanitizing, spread thresholds and style overrides. `npm run test:epub` now also checks hidden and revealed chrome, the absent footer buttons, keyboard page turns, the page label, live page colour in the book frame, column width, Reset and preference persistence after restart. `node scripts/capture-epub-reader.mjs` (after a build) regenerates the review captures under `.impeccable/review/epub-reader-*.png`.
+`tests/epub-preferences.test.ts` covers preference sanitizing, spread thresholds and style overrides. `npm run test:epub` now also checks hidden and revealed chrome, the absent footer buttons, keyboard page turns, the page label, live page colour in the book frame, column width, Reset and preference persistence after restart. `node archive/electron/scripts/capture-epub-reader.mjs` (after a build) regenerates the review captures under `.impeccable/review/epub-reader-*.png`.
 
 ## Library refresh (0.2.174)
 

@@ -2,11 +2,10 @@
 //! how to find each one, which files belong to which project, and how to
 //! tell the user to install what is missing. Nothing is ever installed.
 //!
-//! The Electron app bundles TypeScript 7 and Pyright in its `node_modules`.
-//! The native app has no `node_modules` of its own, so it uses those copies
-//! where an installed or checked-out Electron app has them (the toolchain's
-//! `bundles`), and otherwise the same servers from the PATH
-//! (`typescript-language-server`, `tsgo`, `pyright-langserver`).
+//! The app ships TypeScript 7 and Pyright itself (`native/language-servers`,
+//! copied into the app by the bundler): the toolchain's `bundles` are the
+//! folders holding their `node_modules`. Without them, the same servers come
+//! from the PATH (`typescript-language-server`, `tsgo`, `pyright-langserver`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +16,7 @@ use std::time::{Duration, Instant};
 /// Where a server comes from, as Settings → Code shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// TypeScript and Pyright: the Electron app's own copies.
+    /// TypeScript and Pyright: shipped with the app.
     Bundled,
     /// Installed by the user (gopls, rust-analyzer, clangd, jdtls).
     System,
@@ -31,7 +30,7 @@ pub struct Launch {
     pub command: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// From an Electron app's bundle rather than the PATH.
+    /// Shipped with the app rather than found on the PATH.
     pub bundled: bool,
 }
 
@@ -114,8 +113,8 @@ pub fn runs_version(path: &Path) -> bool {
 pub struct ToolchainOptions {
     /// Ask the login shell for its PATH (off in tests).
     pub login_shell: bool,
-    /// Folders holding an Electron app's `node_modules` (its source checkout,
-    /// or `app.asar.unpacked` in an installed app).
+    /// Folders holding the app's own language servers in `node_modules`
+    /// (`native/language-servers`, or its copy inside the packaged app).
     pub bundles: Vec<PathBuf>,
 }
 
@@ -213,17 +212,6 @@ fn platform() -> String {
     format!("{os}-{arch}")
 }
 
-/// The executable that runs a bundle's JavaScript: `node` on the PATH, else
-/// the Electron app the bundle belongs to (as Node).
-fn node_for(bundle: &Path, toolchain: &Toolchain) -> Option<(PathBuf, Vec<(String, String)>)> {
-    if let Some(node) = toolchain.find("node", None) {
-        return Some((node, Vec::new()));
-    }
-    // `…/Second Brain.app/Contents/Resources/app.asar.unpacked`.
-    let macos = bundle.parent()?.parent()?.join("MacOS");
-    let electron = std::fs::read_dir(macos).ok()?.flatten().map(|e| e.path()).find(|p| is_file(p))?;
-    Some((electron, vec![("ELECTRON_RUN_AS_NODE".into(), "1".into())]))
-}
 
 fn typescript(toolchain: &Toolchain) -> Option<Launch> {
     // TypeScript 7's native binary; one package per platform.
@@ -255,10 +243,11 @@ fn ty(toolchain: &Toolchain) -> Option<Launch> {
 fn pyright(toolchain: &Toolchain) -> Option<Launch> {
     for bundle in toolchain.bundles() {
         let script = bundle.join("node_modules/pyright/langserver.index.js");
+        // Pyright is JavaScript: it runs on the PATH's `node`.
         if is_file(&script)
-            && let Some((node, env)) = node_for(bundle, toolchain)
+            && let Some(node) = toolchain.find("node", None)
         {
-            return Some(Launch { path: script.clone(), command: node, args: vec![script.to_string_lossy().into_owned(), "--stdio".into()], env, bundled: true });
+            return Some(Launch { path: script.clone(), command: node, args: vec![script.to_string_lossy().into_owned(), "--stdio".into()], env: Vec::new(), bundled: true });
         }
     }
     let path_env = vec![("PATH".into(), toolchain.path_variable())];
@@ -523,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn finds_bundled_servers_in_an_electron_checkout() {
+    fn finds_the_shipped_servers() {
         let bundle = std::env::temp_dir().join(format!("code-bundle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&bundle);
         let tsc = bundle.join(format!("node_modules/@typescript/typescript-{}/lib/tsc", platform()));

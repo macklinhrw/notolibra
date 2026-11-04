@@ -161,7 +161,7 @@ Supporting changes:
 
 The native app (`native/`) has the applet too, with the same notes and behaviour; see [native/README.md, Feeds applet](../native/README.md#feeds-applet).
 
-- **Shared with Electron:** the Subscriptions note (same parser and line edits) and saved articles. A saved note's Markdown is the same bytes: the native sanitizer and Turndown port are checked against DOMPurify and Turndown run in the Electron app's own window (`scripts/native-editor/capture-electron-feeds-articles.mjs`, 17 cases).
+- **Shared with Electron:** the Subscriptions note (same parser and line edits) and saved articles. A saved note's Markdown is the same bytes: the native sanitizer and Turndown port are checked against DOMPurify and Turndown run in the Electron app's own window (`archive/electron/scripts/native-editor/capture-electron-feeds-articles.mjs`, 17 cases).
 - **Not shared:** the fetched-article cache and read, starred and saved marks, which are app data in each app's own support folder (the native one keeps Electron's JSON shapes).
 - **Reader:** the native reader shows the article as the Markdown it would save, in the note editor's Reading view, rather than as sanitized HTML; the decision and the alternative (the EPUB reader's Blitz engine) are recorded in the native README.
 - **Links** open in the native app's browser pane (mail links in the mail app).

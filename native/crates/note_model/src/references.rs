@@ -15,7 +15,7 @@
 //! label, as in micromark) as mdast's would be: block boundaries agree, and
 //! a text node is a run of source between the inline nodes mdast keeps as
 //! nodes. Inline tags still come from the editor's tree, as `inlineTags`
-//! parses with it. `scripts/native-editor/mentions.golden.test.ts` measures the
+//! parses with it. `archive/electron/scripts/native-editor/mentions.golden.test.ts` measures the
 //! agreement (`tests/mentions_golden.rs`).
 
 use std::borrow::Cow;

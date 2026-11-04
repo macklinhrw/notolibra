@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// and its effort: Haiku 5.5 thinks even for a one-shot answer, and at its
 /// default a note suggestion took 6–9 s; low effort, with the one-shot
 /// instruction (`chat_runtime::titles::ONE_SHOT`), takes 2–5 s for picks as
-/// good (scripts/research/tag-suggest, "Speed").
+/// good (archive/electron/scripts/research/tag-suggest, "Speed").
 pub const CLAUDE_TEXT_MODEL: &str = "haiku";
 pub const CLAUDE_TEXT_EFFORT: &str = "low";
 /// Codex's small model for text generation (T3 Code's default) and its effort.

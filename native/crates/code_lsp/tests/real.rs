@@ -1,6 +1,6 @@
 //! The real servers, when they're installed (`tests/code-lsp-real.test.ts`):
-//! clangd, gopls, rust-analyzer, and the Electron checkout's bundled
-//! TypeScript and Pyright (this repository's `node_modules`). Each case skips
+//! clangd, gopls, rust-analyzer, and the TypeScript and Pyright the app ships
+//! (`native/language-servers`, after `npm ci` there). Each case skips
 //! with a note when its server isn't found; nothing is installed.
 
 use code_lsp::servers::{Toolchain, ToolchainOptions, default_servers, server_for};
@@ -30,10 +30,10 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// The repository root, whose `node_modules` holds the Electron app's
-/// TypeScript and Pyright.
+/// The app's own language servers, whose `node_modules` holds TypeScript and
+/// Pyright.
 fn checkout() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../language-servers")
 }
 
 fn toolchain() -> Arc<Toolchain> {

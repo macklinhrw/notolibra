@@ -1,6 +1,6 @@
 //! Compares `preview_decorations` with the Electron editor's own
 //! `previewDecorations` on every case in `tests/golden/decorations.json`
-//! (written by scripts/native-editor/decorations.golden.test.ts).
+//! (written by archive/electron/scripts/native-editor/decorations.golden.test.ts).
 
 use live_preview::{
     CodeLine, Decorations, Guide, LineStyle, ListLine, MarkStyle, PreviewInput, SelectionRange,

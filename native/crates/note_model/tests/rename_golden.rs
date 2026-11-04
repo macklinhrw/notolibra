@@ -1,7 +1,7 @@
 //! Compares `rename_links` with the Electron app's `renameLinks` (resolving
 //! through `pageResolver`, as `renameNote` does) on every case in
 //! `tests/golden/rename.json.zst` (written by
-//! scripts/native-editor/rename.golden.test.ts).
+//! archive/electron/scripts/native-editor/rename.golden.test.ts).
 
 use note_model::rename::{PageResolver, RenameOptions, rename_links};
 use serde_json::Value;

@@ -21,7 +21,7 @@ The block surfaces extend the existing compact dark editor. Slash rows use a lef
 
 Inline references occupy the surrounding prose line, while embeds retain a source-branch boundary and wrapping source toolbar. In Write, **Edit embed** sits beneath the branch, separate from the editable source and **References**. Since 0.2.124, Write embeds use the shared live-preview editor directly, without Apply/Cancel or an input-box border. The editor takes only its content height. Nested transclusions remain bounded previews. The source-count control and hover/focus previews keep provenance available without making raw IDs the resting presentation.
 
-See the [recorded design rules](../DESIGN.md#block-references-and-slash-commands-02122) and [review captures](../.impeccable/review/block-system/chooser.png). The finish review's Ship disposition covers the requested fixes: native keyboard activation of chooser controls, readable passage labels in mention previews, and consistent source/close icons. Earlier visual checks also corrected inline reference flow and separation of Edit embed from source actions.
+See the [recorded design rules](../archive/electron/DESIGN.md#block-references-and-slash-commands-02122) and [review captures](../archive/electron/.impeccable/review/block-system/chooser.png). The finish review's Ship disposition covers the requested fixes: native keyboard activation of chooser controls, readable passage labels in mention previews, and consistent source/close icons. Earlier visual checks also corrected inline reference flow and separation of Edit embed from source actions.
 
 ## Identity and portable serialization
 

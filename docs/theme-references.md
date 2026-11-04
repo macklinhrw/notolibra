@@ -25,7 +25,7 @@ These are locally authored role mappings of the referenced palettes, not importe
 - Heading fold controls align to the first line in both views, including wrapped headings.
 - Narrow settings remain usable; note bytes are unchanged by appearance changes.
 
-Validation: `node scripts/test-themes.mjs`, `node scripts/test-settings.mjs`, `node scripts/test-heading-fold-alignment.mjs`, and `npx vitest run tests/settings.test.ts` after building. Desktop checks use hidden windows and disposable vaults.
+Validation: `node archive/electron/scripts/test-themes.mjs`, `node archive/electron/scripts/test-settings.mjs`, `node archive/electron/scripts/test-heading-fold-alignment.mjs`, and `npx vitest run tests/settings.test.ts` after building. Desktop checks use hidden windows and disposable vaults.
 
 ## Tokyo Night fidelity (0.2.142)
 

@@ -139,7 +139,7 @@ fn composed_edits_match_full_parses() {
     }
 }
 
-/// A long note of every block type, as the latency vault's (`scripts/native-editor/large-vault.mjs`).
+/// A long note of every block type, as the latency vault's (`archive/electron/scripts/native-editor/large-vault.mjs`).
 fn long_note(sections: usize) -> String {
     let prose = "Explain the **important details** in your own words, using [[Other 12]] references, with `inline code`, ==highlights== and #research tags. ";
     let mut out = String::from("---\ntags: [a]\n---\n# Welcome\n\nType here.\n\n");

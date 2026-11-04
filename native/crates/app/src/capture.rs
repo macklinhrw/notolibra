@@ -1720,7 +1720,7 @@ fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
     out
 }
 
-/// Typing latency on the Electron editor's workload (scripts/test-input-latency.mjs):
+/// Typing latency on the Electron editor's workload (archive/electron/scripts/test-input-latency.mjs):
 /// a 15,605-word note, " typing should always feel immediate" typed 12
 /// times at 35 ms per key (with a pause every third round, so autosave runs
 /// both idle and under sustained typing), then 12 Left arrows. Each sample
@@ -3054,7 +3054,7 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
 
 /// Linked and Unlinked mentions (`NOTOLIBRA_MENTIONS_TEST=1`, with
 /// `NOTOLIBRA_EDITOR_TEST`, `NOTOLIBRA_VAULT` set to a scratch copy of
-/// `scripts/native-editor/fixtures/mentions` and `NOTOLIBRA_EDITOR_FILE` to
+/// `native/fixtures/mentions` and `NOTOLIBRA_EDITOR_FILE` to
 /// its `Welcome.md`). Opens the note, waits for the reference index, logs
 /// the counts and saves a picture to `path`. Options:
 /// - `NOTOLIBRA_MENTIONS_SIZE=<w>x<h>`: the window size;
@@ -3678,7 +3678,7 @@ pub(crate) mod mac {
 }
 
 /// The math gallery's geometry, shared with
-/// `scripts/native-editor/gen-math-layout-goldens.mjs --sheet`: formulas
+/// `archive/electron/scripts/native-editor/gen-math-layout-goldens.mjs --sheet`: formulas
 /// stacked down a 780px-wide sheet, 16px text (math at 1.1em), 24px apart.
 pub const MATH_SHEET_WIDTH: f32 = 780.;
 const MATH_SHEET_LEFT: f32 = 40.;

@@ -1,7 +1,7 @@
 //! Compares `inspect_frontmatter`, `update_property` and `add_property` with
 //! the Electron app's own functions on every case in
 //! `tests/golden/frontmatter.json.zst` (written by
-//! scripts/native-editor/frontmatter.golden.test.ts).
+//! archive/electron/scripts/native-editor/frontmatter.golden.test.ts).
 //!
 //! Set `FRONTMATTER_GOLDEN` to another file written the same way (say, from
 //! a vault outside the repository) to check that instead.

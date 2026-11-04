@@ -9,7 +9,7 @@
 //! - [`tools`]: the app tools both drivers serve (`ToolHost`).
 //! - [`titles`]: generated chat titles, one short CLI run each.
 //!
-//! The `fake-codex` binary is a Rust port of `scripts/fake-codex.mjs`, and
+//! The `fake-codex` binary is a Rust port of `archive/electron/scripts/fake-codex.mjs`, and
 //! `fake-claude` plays Claude Code's protocol, for tests and the hidden chat
 //! check.
 

@@ -1,5 +1,5 @@
 //! Contrast of every built-in theme, over the surfaces the native app
-//! draws, with the pairs and thresholds of `scripts/test-theme-contrast.mjs`
+//! draws, with the pairs and thresholds of `archive/electron/scripts/test-theme-contrast.mjs`
 //! (docs/theme-contrast.md): 4.5:1 for text, 3:1 for focus rings, and the
 //! application's 1.2:1 hover and 1.15:1 selection surface changes.
 //!

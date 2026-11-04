@@ -16,7 +16,7 @@
 //! completion and go to definition (skipped with a note otherwise). It
 //! measures typing and scrolling, and with `NOTOLIBRA_CODE_TEST=perf` a 5 MB
 //! file. Pictures go beside the capture path (`native-code-<state>.png`,
-//! the pane alone) for `scripts/native-editor/capture-electron-code.mjs`'s.
+//! the pane alone) for `archive/electron/scripts/native-editor/capture-electron-code.mjs`'s.
 
 use crate::code::{CodeEditor, CodePane, Command, service};
 use crate::capture::mac;
@@ -1135,7 +1135,7 @@ async fn large_file(run: &mut Run, cx: &mut AsyncApp) {
     }
 }
 
-/// The states `scripts/native-editor/capture-electron-code.mjs` pictures,
+/// The states `archive/electron/scripts/native-editor/capture-electron-code.mjs` pictures,
 /// with the code pane maximized in the 1400 × 900 window as there.
 async fn shots(run: &mut Run, cx: &mut AsyncApp) {
     let maximized = |run: &Run, on: bool, cx: &mut AsyncApp| {

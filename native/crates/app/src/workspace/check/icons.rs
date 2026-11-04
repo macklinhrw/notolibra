@@ -1,8 +1,8 @@
 //! `NOTOLIBRA_PANES_TEST=icons`: pictures of the places the app draws icons,
-//! for comparison with `scripts/native-editor/capture-electron-icons.mjs`'s
+//! for comparison with `archive/electron/scripts/native-editor/capture-electron-icons.mjs`'s
 //! (native/README.md, Icons). The window is set to the Electron capture's
 //! 1400 × 900 and the scratch vault gets the same notes
-//! (`scripts/native-editor/fixtures/icons`), so the two sets line up state
+//! (`native/fixtures/icons`), so the two sets line up state
 //! for state: `default`, `three-tabs`, `tab-hover`, `pane-menu`,
 //! `note-menu`, `explorer-menu`, `explorer-folder`, `toggle-menu`,
 //! `settings-<category>`, `settings-search`, `settings-empty`,
@@ -14,12 +14,12 @@ use super::*;
 use crate::settings_dialog::{Category, dialog_in};
 
 const FIXTURE: &[(&str, &str)] = &[
-    ("Welcome.md", include_str!("../../../../../../scripts/native-editor/fixtures/icons/Welcome.md")),
-    ("Practice.md", include_str!("../../../../../../scripts/native-editor/fixtures/icons/Practice.md")),
-    ("Reference.md", include_str!("../../../../../../scripts/native-editor/fixtures/icons/Reference.md")),
-    ("Projects/Plan.md", include_str!("../../../../../../scripts/native-editor/fixtures/icons/Projects/Plan.md")),
+    ("Welcome.md", include_str!("../../../../../fixtures/icons/Welcome.md")),
+    ("Practice.md", include_str!("../../../../../fixtures/icons/Practice.md")),
+    ("Reference.md", include_str!("../../../../../fixtures/icons/Reference.md")),
+    ("Projects/Plan.md", include_str!("../../../../../fixtures/icons/Projects/Plan.md")),
 ];
-const LANDSCAPE: &[u8] = include_bytes!("../../../../../../scripts/native-editor/fixtures/embeds/Assets/landscape.png");
+const LANDSCAPE: &[u8] = include_bytes!("../../../../../fixtures/embeds/Assets/landscape.png");
 
 async fn frames(run: &Run, count: usize, cx: &mut AsyncApp) {
     for _ in 0..count {

@@ -47,7 +47,7 @@ The following are proposed engineering choices, not new confirmed product decisi
 
 ## Local observations and validation targets
 
-At inspection time, [geometry.ts](../../src/workspace/geometry.ts) reconstructed rectangles from serialized child sizes, stored a hidden node's size separately, and used proportional descendant resizing. [docking.ts](../../src/workspace/docking.ts) delegated hide/show directly to Dockview `setVisible`, whereas custom edge resizing applied a reconstructed layout. These are observations from static reading, not proof of the reported bug. The independent local reproduction should determine which changes are warranted.
+At inspection time, [geometry.ts](../../archive/electron/src/workspace/geometry.ts) reconstructed rectangles from serialized child sizes, stored a hidden node's size separately, and used proportional descendant resizing. [docking.ts](../../archive/electron/src/workspace/docking.ts) delegated hide/show directly to Dockview `setVisible`, whereas custom edge resizing applied a reconstructed layout. These are observations from static reading, not proof of the reported bug. The independent local reproduction should determine which changes are warranted.
 
 Useful acceptance cases under the existing specification:
 
@@ -87,7 +87,7 @@ Reproduce with:
 
 ```sh
 npm run build
-node scripts/research-pane-visibility.mjs --check
+node archive/electron/scripts/research-pane-visibility.mjs --check
 ```
 
 The explicit `--check` mode is **expected to fail on 0.2.94** at “Hiding Files must not resize the nonadjacent Outline pane.” Without the flag it records observations and completes. It also records window shrinking while a group is hidden. The fixture app and vault are cleaned up afterward; a JSON observation file is written under `/tmp`. This diagnostic is not part of the green default test suite and is not a shipped fix.
@@ -126,4 +126,4 @@ Scope of this turn: primary-source research, local reproduction, and an implemen
 
 ## Implementation follow-up (0.2.95)
 
-The user requested implementation after this report. Durable sizing, adjacent visibility projection, nested boundary propagation, and shared resizing/visibility entry points are now implemented; see [pane system](../pane-system.md#reversible-visibility-and-shared-resizing-0295). The original `scripts/research-pane-visibility.mjs --check` regression now passes. The maintained `npm run test:pane-sizing` additionally checks resizing while hidden and restoration across restart. The tables above remain the historical 0.2.94 evidence. No upstream implementation was copied.
+The user requested implementation after this report. Durable sizing, adjacent visibility projection, nested boundary propagation, and shared resizing/visibility entry points are now implemented; see [pane system](../pane-system.md#reversible-visibility-and-shared-resizing-0295). The original `archive/electron/scripts/research-pane-visibility.mjs --check` regression now passes. The maintained `npm run test:pane-sizing` additionally checks resizing while hidden and restoration across restart. The tables above remain the historical 0.2.94 evidence. No upstream implementation was copied.

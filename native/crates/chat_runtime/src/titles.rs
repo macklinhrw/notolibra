@@ -42,7 +42,7 @@ pub const CODEX_TITLE_EFFORT: &str = chat_model::text_generation::CODEX_TEXT_EFF
 /// Added to Claude Code's system prompt for every one-shot run: Haiku 5.5
 /// thinks at length even at low effort, and this cuts it to none or a few
 /// hundred tokens: a note suggestion in 2–5 s instead of 6–9, with picks as
-/// good (scripts/research/tag-suggest, "Speed").
+/// good (archive/electron/scripts/research/tag-suggest, "Speed").
 pub const ONE_SHOT: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any, and call StructuredOutput immediately.";
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;

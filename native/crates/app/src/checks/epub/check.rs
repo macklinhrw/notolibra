@@ -15,7 +15,7 @@
 //! its saved position. It measures the time to the first page, page-turn
 //! frames, relayout after a resize and a setting change, and memory, and
 //! saves pictures beside the capture path to compare with the Electron
-//! reader's (`scripts/native-editor/capture-electron-epub.mjs`; native/README.md).
+//! reader's (`archive/electron/scripts/native-editor/capture-electron-epub.mjs`; native/README.md).
 //! `NOTOLIBRA_EPUB_TEST=tools` checks the chat's reader tools on the
 //! open book and on a copy that isn't open.
 //! `NOTOLIBRA_EPUB_TEST=chat` checks the selection bar's Add to chat.

@@ -4,9 +4,13 @@
 
 Before planning, implementing, or reviewing application behavior, read [docs/product-design.md](docs/product-design.md). It records confirmed requirements, acceptance scenarios, and explicitly unresolved engineering questions. Use it as the working product specification and keep changes to product decisions traceable.
 
+## The app
+
+The app is the native Rust app in `native/`; build, run and verify it as [native/README.md](native/README.md) describes. `archive/electron/` holds the retired Electron app for reference only: don't build, change or extend it. Native code, its tests and its tooling must not depend on anything in `archive/` (files, `node_modules`, scripts) or on an installed Electron app; give the native app its own copy instead (as `native/language-servers` does for TypeScript and Pyright).
+
 ## Interface components
 
-Build shared controls from `src/components/ui` (shadcn/ui on Base UI, Tailwind CSS 4). README.md → Interface components describes the scoped Tailwind setup and the token-name collisions to avoid.
+Build shared controls from `native/crates/ui` (its components, tokens and gallery; [docs/design-system.md](docs/design-system.md) and native/README.md → Design system).
 
 ## Tools for agents
 
@@ -29,4 +33,4 @@ Research jobs share one Mac disk. Before writing under `docs/research/teardowns/
 
 ## Workspace status
 
-This directory currently contains documentation only. Add setup and validation commands to README.md when the application is scaffolded. Keep reference snapshots unchanged unless deliberately refreshing them and updating their provenance.
+Setup and validation commands for the app are in native/README.md. Keep reference snapshots unchanged unless deliberately refreshing them and updating their provenance.

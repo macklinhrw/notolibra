@@ -152,7 +152,7 @@ Validation: `tests/reminders.test.ts` covers the mapping and the setting's range
 
 **Fix.** A jump can now ask to center its target. Opening a notification (from the bell, the Upcoming list or a system banner) centers the line in both routes: in a note that wasn't open, and in a note already open in another tab. While editing, it then holds the line in place for up to two seconds as images and embeds above it finish measuring. Outline and the other callers still put their target at the top.
 
-**Validation.** `npm run test:notifications` now also runs `scripts/test-notification-open.mjs`. It checks both routes against a long note, requiring the line's middle to be within 10% of the pane height of the pane's middle. The capture is `.impeccable/review/notification-open.png`.
+**Validation.** `npm run test:notifications` now also runs `archive/electron/scripts/test-notification-open.mjs`. It checks both routes against a long note, requiring the line's middle to be within 10% of the pane height of the pane's middle. The capture is `.impeccable/review/notification-open.png`.
 
 ## Routines at the day's times (0.2.215, October 4, 2026)
 

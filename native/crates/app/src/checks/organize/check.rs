@@ -16,7 +16,7 @@
 //! its click; Settings → Notifications, Tasks and Pomodoro; and a sync
 //! round trip. Pictures go beside the capture path
 //! (`native-organize-<state>.png`), to compare with
-//! `scripts/native-editor/capture-electron-organize.mjs`'s.
+//! `archive/electron/scripts/native-editor/capture-electron-organize.mjs`'s.
 
 use crate::organize::service::Organize;
 use crate::organize::tasks::View;

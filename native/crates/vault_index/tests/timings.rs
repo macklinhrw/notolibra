@@ -1,7 +1,7 @@
 //! Timings on a vault (read only; the cache goes in a temporary folder):
 //!
 //! ```sh
-//! python3 scripts/native-editor/index-vault.py /tmp/nl-index-20k 20000
+//! python3 archive/electron/scripts/native-editor/index-vault.py /tmp/nl-index-20k 20000
 //! VAULT_INDEX_VAULT=/tmp/nl-index-20k cargo test -p vault_index --test timings -- --ignored --nocapture
 //! ```
 

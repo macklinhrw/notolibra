@@ -1,5 +1,5 @@
 //! Parity with the Electron editor's parser: every document in
-//! `tests/golden/*.json` (written by `scripts/native-editor/dump-lezer-trees.mjs`
+//! `tests/golden/*.json` (written by `archive/electron/scripts/native-editor/dump-lezer-trees.mjs`
 //! from the real `@lezer/markdown` configuration) must parse to exactly the
 //! golden tree: the same node names, nesting and byte offsets.
 
@@ -213,7 +213,7 @@ fn fuzz() {
 }
 
 /// A large random corpus outside the repo, written by
-/// `node scripts/native-editor/dump-lezer-trees.mjs --stress <file> <count> [seed]`
+/// `node archive/electron/scripts/native-editor/dump-lezer-trees.mjs --stress <file> <count> [seed]`
 /// and checked with `MARKDOWN_STRESS_GOLDEN=<file>`. Skipped when unset.
 #[test]
 fn stress() {

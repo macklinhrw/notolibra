@@ -1,6 +1,6 @@
 //! The explorer's off-screen check (`NOTOLIBRA_CAPTURE=<dir/name.png>
 //! NOTOLIBRA_EXPLORER_TEST=1`). The run gets a scratch copy of
-//! `scripts/native-editor/fixtures/explorer` under the temporary folder
+//! `native/fixtures/explorer` under the temporary folder
 //! ([`scratch_vault`]); its Trash is a folder beside it and clipboard and
 //! Finder effects go to a log, so nothing outside the scratch folder changes.
 //!
@@ -22,20 +22,20 @@ use gpui_kit::{AnyWindowHandle, AsyncApp};
 
 /// The comparison fixture, embedded so the run needs no checkout.
 const FIXTURE: &[(&str, &str)] = &[
-    ("Welcome.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Welcome.md")),
-    ("One.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/One.md")),
-    ("Two.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Two.md")),
-    ("Note 2.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Note 2.md")),
-    ("Note 10.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Note 10.md")),
-    ("Archive/Inside.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Archive/Inside.md")),
-    ("Archive/photo.png", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Archive/photo.png")),
-    ("Folder/Child.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Folder/Child.md")),
-    ("Reading notes/Book.pdf", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Reading notes/Book.pdf")),
-    ("00-09 Meta/Index.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/00-09 Meta/Index.md")),
-    ("Projects/Alpha/Plan.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Projects/Alpha/Plan.md")),
-    ("script.py", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/script.py")),
-    ("Paper.epub", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/Paper.epub")),
-    (".hidden.md", include_str!("../../../../../../scripts/native-editor/fixtures/explorer/.hidden.md")),
+    ("Welcome.md", include_str!("../../../../../fixtures/explorer/Welcome.md")),
+    ("One.md", include_str!("../../../../../fixtures/explorer/One.md")),
+    ("Two.md", include_str!("../../../../../fixtures/explorer/Two.md")),
+    ("Note 2.md", include_str!("../../../../../fixtures/explorer/Note 2.md")),
+    ("Note 10.md", include_str!("../../../../../fixtures/explorer/Note 10.md")),
+    ("Archive/Inside.md", include_str!("../../../../../fixtures/explorer/Archive/Inside.md")),
+    ("Archive/photo.png", include_str!("../../../../../fixtures/explorer/Archive/photo.png")),
+    ("Folder/Child.md", include_str!("../../../../../fixtures/explorer/Folder/Child.md")),
+    ("Reading notes/Book.pdf", include_str!("../../../../../fixtures/explorer/Reading notes/Book.pdf")),
+    ("00-09 Meta/Index.md", include_str!("../../../../../fixtures/explorer/00-09 Meta/Index.md")),
+    ("Projects/Alpha/Plan.md", include_str!("../../../../../fixtures/explorer/Projects/Alpha/Plan.md")),
+    ("script.py", include_str!("../../../../../fixtures/explorer/script.py")),
+    ("Paper.epub", include_str!("../../../../../fixtures/explorer/Paper.epub")),
+    (".hidden.md", include_str!("../../../../../fixtures/explorer/.hidden.md")),
 ];
 
 /// The run's folder: the scratch vault, its Trash and the explorer state.

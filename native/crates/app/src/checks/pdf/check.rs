@@ -4,7 +4,7 @@
 //! the clipboard (`crate::pdf::COPY_LOG`). Nothing real is opened or written.
 //!
 //! The vault holds `Reading.pdf` (the Electron tests' fixture,
-//! `scripts/pdf-fixture.mjs`, byte for byte), `Links.pdf` (the same pages
+//! `archive/electron/scripts/pdf-fixture.mjs`, byte for byte), `Links.pdf` (the same pages
 //! with a link to page 3 and a web link), `Welcome.md` linking them, and a
 //! large PDF when `NOTOLIBRA_PDF_BIG` names one (copied in).
 //!
@@ -29,7 +29,7 @@
 //!   open Reading.pdf and the closed Links.pdf: what's open, page text,
 //!   the outline, search hits and a page as a picture.
 //! - `shots`: pictures for comparison with
-//!   `scripts/native-editor/capture-electron-pdf.mjs`.
+//!   `archive/electron/scripts/native-editor/capture-electron-pdf.mjs`.
 //! - `perf` (with `NOTOLIBRA_PDF_BIG`): time to first page, a fling's frame
 //!   intervals at a simulated 120 Hz, zoom re-render latency, memory.
 //!

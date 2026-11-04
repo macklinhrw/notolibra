@@ -15,7 +15,7 @@
 //! launchers; disables daily notes; and takes pictures (wide, search,
 //! empty, Notes, keyboard focus, each theme, narrow, a split, daily
 //! disabled, the dialog) to compare with
-//! `scripts/native-editor/capture-electron-launcher.mjs`'s. Each check logs
+//! `archive/electron/scripts/native-editor/capture-electron-launcher.mjs`'s. Each check logs
 //! `launcher: PASS` or `launcher: FAIL`, then a summary and the timings.
 
 use super::super::{PaneContent, PaneWorkspace};

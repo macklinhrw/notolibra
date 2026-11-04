@@ -1,4 +1,4 @@
-//! A generated book for checks: the content of scripts/epub-fixture.py
+//! A generated book for checks: the content of archive/electron/scripts/epub-fixture.py
 //! (three chapters of 24 paragraphs, contents, a stylesheet with a remote
 //! `@import`, an SVG image and unsafe markup), with a table and a list.
 //! Shared by the engine's tests and the reader's off-screen check.

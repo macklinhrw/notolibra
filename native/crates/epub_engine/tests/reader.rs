@@ -1,4 +1,4 @@
-//! The engine on a generated book (the content of scripts/epub-fixture.py,
+//! The engine on a generated book (the content of archive/electron/scripts/epub-fixture.py,
 //! with a table, a list, an image and unsafe markup): pagination, positions
 //! (CFIs through the real DOM), selection, highlights, word-beginning
 //! emphasis, the memory budget and the network boundary.

@@ -56,7 +56,7 @@ Text in drawings uses the same syntax and typing assistance, but typesets with M
 Typing benchmark (after build):
 
 ```sh
-INPUT_MATH=1 INPUT_SECTIONS=70 INPUT_FILES=1000 INPUT_ROUNDS=6 node scripts/test-input-latency.mjs
+INPUT_MATH=1 INPUT_SECTIONS=70 INPUT_FILES=1000 INPUT_ROUNDS=6 node archive/electron/scripts/test-input-latency.mjs
 ```
 
 All fixtures live in temporary vaults. The user's Obsidian notes and plugin settings are not modified. Desktop checks also caught and fixed collapsing callout margins that had made the editor underestimate later line positions by 32 px; the fixture asserts that End remains on the clicked row below rich blocks.

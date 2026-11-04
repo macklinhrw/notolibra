@@ -609,7 +609,7 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     embeds(run, check, cx).await;
 }
 
-/// The states `scripts/native-editor/capture-electron-images.mjs` pictures in
+/// The states `archive/electron/scripts/native-editor/capture-electron-images.mjs` pictures in
 /// the Electron app, over the same vault: `native-artboard-compare-<state>.png`.
 async fn compare(run: &Run, cx: &mut AsyncApp) {
     let open = |file: &str, run: &Run, cx: &mut AsyncApp| {

@@ -1,5 +1,5 @@
 //! The Feeds applet's off-screen check (`NOTOLIBRA_CAPTURE=<dir/native.png>
-//! NOTOLIBRA_FEEDS_TEST=1`), a port of `scripts/test-feeds.mjs`: a hidden
+//! NOTOLIBRA_FEEDS_TEST=1`), a port of `archive/electron/scripts/test-feeds.mjs`: a hidden
 //! window, a scratch vault (`/tmp/notolibra-feeds-test-<pid>/Vault`) and a
 //! local web server standing in for the sites and for Feedly's and Apple's
 //! directories (`NOTOLIBRA_FEED_SEARCH`). Nothing is fetched from the

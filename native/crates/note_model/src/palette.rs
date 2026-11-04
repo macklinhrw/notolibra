@@ -88,7 +88,7 @@ pub fn mix(a: Color, p: f32, b: Color) -> Color {
 
 /// The WCAG contrast ratio of `foreground` painted over the opaque
 /// `background`, both at 8 bits per channel, as
-/// `scripts/test-theme-contrast.mjs` measures it.
+/// `archive/electron/scripts/test-theme-contrast.mjs` measures it.
 pub fn contrast(foreground: Color, background: Color) -> f32 {
     let background = Color { a: 1., ..background.quantized() };
     let foreground = foreground.quantized().over(background);

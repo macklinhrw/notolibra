@@ -1,5 +1,5 @@
 //! Each section's laid-out lines, as JSON, to compare line breaks with the
-//! Electron reader's (`EPUB_LINES=` in scripts/native-editor/capture-electron-epub.mjs):
+//! Electron reader's (`EPUB_LINES=` in archive/electron/scripts/native-editor/capture-electron-epub.mjs):
 //! `cargo run -p epub_engine --example lines -- <book.epub> <out.json> [width] [height] [sections]`
 //! with the reader's default preferences at a pane of `width` × `height`
 //! (1556 × 960 is the checks' maximized pane). `sections` is a

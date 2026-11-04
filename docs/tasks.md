@@ -324,7 +324,7 @@ The phone's day timeline follows the same rules (Macklin Life `src/features/task
 - lists render 60 rows at once and the rest in batches of 120 while the app is idle;
 - off-screen rows skip layout and paint (`content-visibility`).
 
-The same project opens in 25–40 ms (`npm run test:task-list-speed`). `scripts/capture-calendar-fit.mjs` writes screenshots of a real routine day in each view to `.impeccable/review/calendar-fit-*.png`.
+The same project opens in 25–40 ms (`npm run test:task-list-speed`). `archive/electron/scripts/capture-calendar-fit.mjs` writes screenshots of a real routine day in each view to `.impeccable/review/calendar-fit-*.png`.
 
 ## Tasks in chat (October 3, 2026)
 
@@ -440,7 +440,7 @@ Tests: `tests/task-occurrences.test.ts` (steps and row restore); `test:tasks` un
 
 ## Today's length in the checklist (October 4, 2026, 0.2.216)
 
-When one day's occurrence is lengthened or shortened (a calendar resize with "Only this day", or a re-plan from the chat), its checklist row now shows that day's length, as the calendar does. The row already used the occurrence's time, but it took the duration from the task line, so Work block 1 read "3 h" while the calendar showed 12:15–2:35. `scripts/test-task-routines.mjs` resizes today's occurrence and checks the row.
+When one day's occurrence is lengthened or shortened (a calendar resize with "Only this day", or a re-plan from the chat), its checklist row now shows that day's length, as the calendar does. The row already used the occurrence's time, but it took the duration from the task line, so Work block 1 read "3 h" while the calendar showed 12:15–2:35. `archive/electron/scripts/test-task-routines.mjs` resizes today's occurrence and checks the row.
 
 ## Overlapping blocks drawn on top (October 13, 2026)
 

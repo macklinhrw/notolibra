@@ -1,6 +1,6 @@
 //! Compares `note_model::blocks::blocks_in` with the Electron app's
 //! `blocksIn` on every note in `tests/golden/blocks.json` (written by
-//! scripts/native-editor/blocks.golden.test.ts).
+//! archive/electron/scripts/native-editor/blocks.golden.test.ts).
 
 use serde_json::Value;
 

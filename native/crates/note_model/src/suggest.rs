@@ -62,7 +62,7 @@ pub const RECENT_HALF_LIFE_DAYS: f64 = 30.0;
 pub const TITLE_CHARS: usize = 60;
 /// How much a tag's profile counts in [`rank_tags`], at its best (the
 /// closest tag's): it outweighs every other signal, which measured best
-/// (scripts/research/tag-suggest).
+/// (archive/electron/scripts/research/tag-suggest).
 pub const PROFILE_WEIGHT: f64 = 20.0;
 /// The most similar notes considered for related candidates.
 pub const SIMILAR_POOL: usize = 60;
@@ -918,7 +918,7 @@ fn limit_middle(text: &str, budget: usize) -> String {
 
 /// The question to the model: the note, the vault's tags and the candidate
 /// notes, and the rules for each answer. The wording is the one measured
-/// best on Macklin's vault (scripts/research/tag-suggest, November 3, 2026):
+/// best on Macklin's vault (archive/electron/scripts/research/tag-suggest, November 3, 2026):
 /// tag the way the user tags, including the project a note belongs to;
 /// about as many tags as the user gives such notes; related notes are
 /// written notes with substance, never tags.

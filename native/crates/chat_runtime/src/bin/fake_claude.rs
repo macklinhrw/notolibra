@@ -8,7 +8,7 @@
 //! host `can_use_tool` and `elicitation`. Launches, control requests, user
 //! messages and answers are appended to `FAKE_CLAUDE_LOG`.
 //!
-//! Keywords (those of `scripts/fake-claude-sdk.mjs`): RUN BASH asks to run
+//! Keywords (those of `archive/electron/scripts/fake-claude-sdk.mjs`): RUN BASH asks to run
 //! a Bash command (not in bypassPermissions, like the CLI); RUN TWICE asks
 //! twice; ASK ME asks through AskUserQuestion; USE APP asks an MCP
 //! elicitation; `TOOL name {json}` calls the host's app tool (permission,

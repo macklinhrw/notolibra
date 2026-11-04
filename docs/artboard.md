@@ -45,7 +45,7 @@ Notes written here are kept.
 
 ## Importing a PureRef board
 
-`npx jiti scripts/artboard/import-pureref.ts <board.pur> <vault>` turns a PureRef 2.x board into a new artboard. The board goes in the Artboards folder, named after the board. Its images go in `<attachment folder>/PureRef <board>/`. Placement, crop, mirroring, opacity, sampling, grayscale, lock and stacking order carry over. The `.pur` is only read. Notes, groups and drawings in a board are reported but not yet imported. `--folder`, `--attachments` and `--name` override the defaults.
+`npx jiti archive/electron/scripts/artboard/import-pureref.ts <board.pur> <vault>` turns a PureRef 2.x board into a new artboard. The board goes in the Artboards folder, named after the board. Its images go in `<attachment folder>/PureRef <board>/`. Placement, crop, mirroring, opacity, sampling, grayscale, lock and stacking order carry over. The `.pur` is only read. Notes, groups and drawings in a board are reported but not yet imported. `--folder`, `--attachments` and `--name` override the defaults.
 
 The format was read from our own boards. A `.pur` is a header of N bytes followed by a SQLite database whose first N bytes are moved to the end of the file. Item transforms and crop paths are Qt stream values (big-endian), stored as text one character per byte. The importer combines each item's transform with its image transform, so crops and mirrors land exactly. The first import (October 13, 2026, `40-49 Art/PureRef/Mon-May-11-2026.pur`) matched PureRef's saved thumbnail.
 

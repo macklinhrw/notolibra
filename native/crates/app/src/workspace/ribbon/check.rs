@@ -15,7 +15,7 @@
 //! with right-click and ⌘, recovery, the Pomodoro badge's redraws and the
 //! bell, and what each step left in the scratch vault's settings file.
 //! Pictures go beside the capture path (`native-ribbon-<state>.png`), to
-//! compare with `scripts/native-editor/capture-electron-ribbon.mjs`'s.
+//! compare with `archive/electron/scripts/native-editor/capture-electron-ribbon.mjs`'s.
 
 use super::{Ribbon, shown_ids};
 use crate::checks::code::check::{ALT, CMD, Driver};

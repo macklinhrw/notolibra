@@ -6,8 +6,8 @@
 //! - [`client`]: a JSON-RPC client over a server process's pipes, with
 //!   cancellation (dropping an unanswered request sends `$/cancelRequest`).
 //! - [`servers`]: which server serves which language, how to find it
-//!   (the login shell's PATH, the usual folders, an Electron app's bundled
-//!   TypeScript and Pyright), install hints and project roots.
+//!   (the login shell's PATH, the usual folders, the TypeScript and Pyright
+//!   the app ships), install hints and project roots.
 //! - [`convert`]: positions and the servers' answers in the editor's terms,
 //!   pure and unit tested.
 //! - [`service`]: [`LanguageServers`], the per-vault service the editor talks

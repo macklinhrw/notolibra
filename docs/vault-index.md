@@ -82,7 +82,7 @@ The open vault's index lives until another vault opens (`crate::index::open`); s
 
 ## Measurements
 
-Development build, hidden window (`NOTOLIBRA_CAPTURE` with `NOTOLIBRA_HOVER_TEST=hold` on `about:blank`), M3 Max, load average 10–12 from other builds. Vaults from `scripts/native-editor/index-vault.py` (folders, frontmatter tags and aliases, wiki and Markdown links with repeated names, block ids, reminders, attachments); deleted afterwards.
+Development build, hidden window (`NOTOLIBRA_CAPTURE` with `NOTOLIBRA_HOVER_TEST=hold` on `about:blank`), M3 Max, load average 10–12 from other builds. Vaults from `archive/electron/scripts/native-editor/index-vault.py` (folders, frontmatter tags and aliases, wiki and Markdown links with repeated names, block ids, reminders, attachments); deleted afterwards.
 
 **In the app** (main process; "before" is the build of October 18 before this change, which ran only the reference index and Files with the default layout; idle is CPU time over 30 s once startup settled):
 

@@ -1,7 +1,7 @@
 //! Layout parity with KaTeX in Chromium: widths, heights and depths, every
 //! glyph's position and advance, rules and SVG path boxes, against
 //! measurements from a hidden Electron window
-//! (`scripts/native-editor/gen-math-layout-goldens.mjs`).
+//! (`archive/electron/scripts/native-editor/gen-math-layout-goldens.mjs`).
 
 use math::layout::{LayoutOptions, MathLayout, PathCmd, layout};
 use math::{Settings, render};

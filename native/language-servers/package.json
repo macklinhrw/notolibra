@@ -1,0 +1,10 @@
+{
+  "name": "notolibra-language-servers",
+  "private": true,
+  "description": "The language servers the Code applet ships: TypeScript 7 (its native tsc --lsp) and Pyright. `cargo run -p bundle` installs them (npm ci) and copies them into the app; development builds use this folder. See native/README.md → Code applet.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pyright": "1.1.414",
+    "typescript": "7.0.2"
+  }
+}

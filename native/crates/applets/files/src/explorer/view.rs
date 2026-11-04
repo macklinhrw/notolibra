@@ -1,5 +1,5 @@
 //! How the explorer looks, measured from the Electron Files pane
-//! (`scripts/native-editor/capture-electron-explorer.mjs`): `@pierre/trees`
+//! (`archive/electron/scripts/native-editor/capture-electron-explorer.mjs`): `@pierre/trees`
 //! at its compact density (24 px rows, 12 px system text) inside
 //! `.explorer-sidebar`'s toolbar, filter field and forms (src/styles.css).
 //! Colours are the theme's roles named after the Electron CSS variables

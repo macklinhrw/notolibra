@@ -20,7 +20,7 @@ No note content, spacing, virtualization limits, or save debounce was changed.
 
 `npm run test:input-latency` builds and opens an isolated Electron instance with a temporary vault. The fixture includes nested lists, headings, wiki links, callouts, and tables. It measures capture-phase keydown to the next renderer animation frame, records long tasks, checks saved bytes and page errors, and enforces p95 below 50 ms. This is a regression ceiling, not the desired latency or a guarantee for every document/device.
 
-Use `INPUT_SEARCH=1 INPUT_DELAY=0 node scripts/test-input-latency.mjs` to exercise rapid typing with live docked search. `INPUT_SECTIONS=20` uses a 3,125-word note; the default 100 sections use 15,605 words. `INPUT_FILES` controls the surrounding vault size. `INPUT_PROFILE=/tmp/input-profile.json` saves a Chromium CPU profile. `SECOND_BRAIN_EXECUTABLE` selects a packaged executable.
+Use `INPUT_SEARCH=1 INPUT_DELAY=0 node archive/electron/scripts/test-input-latency.mjs` to exercise rapid typing with live docked search. `INPUT_SECTIONS=20` uses a 3,125-word note; the default 100 sections use 15,605 words. `INPUT_FILES` controls the surrounding vault size. `INPUT_PROFILE=/tmp/input-profile.json` saves a Chromium CPU profile. `SECOND_BRAIN_EXECUTABLE` selects a packaged executable.
 
 Measurements are local synthetic keydown-to-frame timings after opening the vault; they exclude physical keyboard/display hardware latency. Literal zero input latency is not achievable. The purpose is to eliminate avoidable blocking work and catch regressions without disabling live editor features.
 
@@ -55,7 +55,7 @@ duration; `INPUT_UNLINKED=1` expands Unlinked mentions alongside `INPUT_SEARCH=1
 The maximum event-to-frame regression ceiling is 80 ms, in addition to the
 existing 50 ms handler-to-frame p95 ceiling. Neither ceiling is a UX target.
 
-Reproduction: `INPUT_SEARCH=1 INPUT_UNLINKED=1 node scripts/test-input-latency.mjs`.
+Reproduction: `INPUT_SEARCH=1 INPUT_UNLINKED=1 node archive/electron/scripts/test-input-latency.mjs`.
 Before the fix it failed with 107.5 ms maximum event-to-frame delay and 82.6 ms
 maximum input queue delay. Closing Search and Unlinked mentions still failed at
 105.8 ms, isolating the issue from those features.
@@ -138,8 +138,8 @@ work, not a claim that every possible scrolling issue has been reproduced.
 Reproduce after building, with other desktop benchmarks stopped:
 
 ```sh
-INPUT_PDF=1 INPUT_SEARCH=1 INPUT_UNLINKED=1 node scripts/test-input-latency.mjs
-SCROLL_FILES=10000 SCROLL_BACKGROUND_SAVE=1 node scripts/test-note-scrolling.mjs
+INPUT_PDF=1 INPUT_SEARCH=1 INPUT_UNLINKED=1 node archive/electron/scripts/test-input-latency.mjs
+SCROLL_FILES=10000 SCROLL_BACKGROUND_SAVE=1 node archive/electron/scripts/test-note-scrolling.mjs
 ```
 
 Use `INPUT_PROFILE=/tmp/input.cpuprofile` or
@@ -171,7 +171,7 @@ live window still reported 0.2.107. This does **not** establish that the user's
 reported stalls are fixed: process age, native trackpad/compositor behavior,
 external vault writes and the live explorer state were not reproduced exactly.
 
-`scripts/test-scroll-continuous.mjs` complements the stepped scroll test with
+`archive/electron/scripts/test-scroll-continuous.mjs` complements the stepped scroll test with
 continuous wheel events (`SCROLL_WHEEL=1`) or frame-driven scrolling. It checks
 frame stalls and that wheel input actually moves the document. `SCROLL_SAVE=1`
 adds an edit during the run; `SCROLL_PROFILE` and `SCROLL_SCREENSHOT` optionally
@@ -197,7 +197,7 @@ spiked occasionally. A copied vault reproduced both in a hidden window.
   hold the anchor. With trackpad momentum, that rewrite fights the scroll.
   Monospace lines (code, table source, frontmatter) now carry an `lp-mono` mark,
   so they are never the sample (`src/editor/live-preview.ts`). The estimate stays
-  at the prose line height. `scripts/test-scroll-height-estimate.mjs` and the
+  at the prose line height. `archive/electron/scripts/test-scroll-height-estimate.mjs` and the
   `lp-mono` case in `tests/live-preview.test.ts` cover it. Smaller anchor
   corrections remain where individual lines measure differently from the estimate.
 - **Typing spikes.** Table and callout widgets wrapped their previews in
@@ -217,7 +217,7 @@ October 4: typing in the coding practice log paused for 300–400 ms now and the
 - **Each refresh resent the whole vault listing.** It was 13.7 MB for 3,667 notes, 11.8 MB of it link references, deserialized on the renderer's main thread (about 100 ms). The renderer now sends the reference revisions it holds. The listing leaves those references out, and the renderer restores them from its previous listing (`src/shared/vault-listing.ts`). A refresh is now 1.8 MB.
 - **A refresh that found a document unchanged** no longer re-renders every view of the documents.
 
-After the fix, the same probe had no slow keystrokes. One 223 ms task remained, at the first write, which creates a file: a new file still rebuilds the link and mention catalogs. `scripts/test-external-change-stability.mjs` checks that outside changes leave the open editor's configuration, tables and callouts in place, and that a replaced image embed reloads. `tests/vault-listing.test.ts` covers the listing. `test-explorer`, `test-link-priority` and `test-drawing-live-embeds` wait for menu labels that no longer exist (New note in inbox, Write, Reading view as a menu item). They fail for that reason, independently of this change.
+After the fix, the same probe had no slow keystrokes. One 223 ms task remained, at the first write, which creates a file: a new file still rebuilds the link and mention catalogs. `archive/electron/scripts/test-external-change-stability.mjs` checks that outside changes leave the open editor's configuration, tables and callouts in place, and that a replaced image embed reloads. `tests/vault-listing.test.ts` covers the listing. `test-explorer`, `test-link-priority` and `test-drawing-live-embeds` wait for menu labels that no longer exist (New note in inbox, Write, Reading view as a menu item). They fail for that reason, independently of this change.
 
 ## Typing in a long note, and in its table cells — 0.2.220
 

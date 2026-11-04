@@ -48,7 +48,7 @@ const SETTINGS: &str = "---\ninbox: Inbox\nperiodicNotes:\n  daily:\n    enabled
 
 pub const JAPANESE: &str = "---\naliases: [Nihongo]\n---\n# Lesson\n\n- learn Japanese here\n- Japanese later\n\n## Grammar\n\nParticles are small words.\n\n### Wa and ga\n\nTopic markers.\n\n## Vocabulary\n\nWords to keep ^sb-vocab1\n\n# Review\n\nRecap **bold** and `code` text.\n";
 
-/// The latency note of `scripts/test-input-latency.mjs` (100 sections,
+/// The latency note of `archive/electron/scripts/test-input-latency.mjs` (100 sections,
 /// 15,605 words).
 pub fn latency_note() -> String {
     let prose = "Explain the **important details** in your own words, using the surrounding context and [[Other]] references. ";
@@ -1275,7 +1275,7 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 }
 
 /// Bookmarks shared with a scratch Electron profile under /tmp
-/// (`scripts/native-editor/capture-electron-tools.mjs` with `NATIVE_APP`):
+/// (`archive/electron/scripts/native-editor/capture-electron-tools.mjs` with `NATIVE_APP`):
 /// reads the bookmarks its explorer menu made, then adds one.
 async fn interop(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let vault = run.vault.clone();

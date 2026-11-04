@@ -13,7 +13,7 @@ pub fn use_fakes(root: &Path) {
     let _ = std::fs::create_dir_all(config.join("codex"));
     // SAFETY: called first in each test binary, before any thread reads the environment.
     unsafe {
-        // `CHAT_TEST_CODEX=scripts/fake-codex.mjs` runs the Codex scenarios against the JS fake.
+        // `CHAT_TEST_CODEX=<a Codex app-server>` runs the Codex scenarios against another fake (or the real `codex`).
         let codex = std::env::var("CHAT_TEST_CODEX").unwrap_or_else(|_| env!("CARGO_BIN_EXE_fake-codex").to_owned());
         std::env::set_var("NOTOLIBRA_CODEX_PATH", codex);
         std::env::set_var("NOTOLIBRA_CLAUDE_PATH", env!("CARGO_BIN_EXE_fake-claude"));

@@ -55,19 +55,21 @@ impl Global for CodeService {}
 /// the clipboard, Finder and other apps.
 pub static TEST_LOG: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
-/// Folders holding the Electron app's bundled TypeScript and Pyright: an
-/// installed Second Brain, this checkout's `node_modules` (development
-/// builds run from inside it), and `NOTOLIBRA_CODE_SERVERS`.
+/// Folders holding the app's own TypeScript and Pyright (`native/language-servers`,
+/// whose `node_modules` the bundler installs and copies in): the packaged
+/// app's `Contents/Resources/language-servers`, else, for a development build
+/// run from inside the checkout, the checkout's `native/language-servers`, plus
+/// `NOTOLIBRA_CODE_SERVERS`.
 pub fn bundles() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::env::var("NOTOLIBRA_CODE_SERVERS").ok().map(|list| list.split(':').filter(|d| !d.is_empty()).map(PathBuf::from).collect()).unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    for app in [PathBuf::from("/Applications/Second Brain.app"), home.join("Applications/Second Brain.app")] {
-        found.push(app.join("Contents/Resources/app.asar.unpacked"));
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(checkout) = exe.ancestors().find(|dir| dir.join("node_modules/pyright/langserver.index.js").is_file())
-    {
-        found.push(checkout.to_owned());
+    if let Ok(exe) = std::env::current_exe() {
+        // `…/notolibra-native.app/Contents/MacOS/notolibra-native`.
+        if let Some(contents) = exe.parent().and_then(Path::parent) {
+            found.push(contents.join("Resources/language-servers"));
+        }
+        if let Some(checkout) = exe.ancestors().map(|dir| dir.join("language-servers")).find(|dir| dir.join("package.json").is_file() && dir.join("node_modules").is_dir()) {
+            found.push(checkout);
+        }
     }
     found.retain(|dir| dir.join("node_modules").is_dir());
     found

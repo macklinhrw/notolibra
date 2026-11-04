@@ -489,9 +489,9 @@ New dependencies: `futures-channel`, `serde`, `serde_json`, `sha2`, `uuid`, `lib
   - the session cap;
   - a lost resume.
 - **Fake CLIs.**
-  - `fake-codex` is a Rust port of `scripts/fake-codex.mjs`, with the same keyword scenarios (`RUN COMMAND`, `WRITE FILE`, `USE APP`, `ASK ME`, `TOOL …`, `SLOW`, `FAIL`, `THREAD TURNS`) and the same JSONL request log.
+  - `fake-codex` is a Rust port of `archive/electron/scripts/fake-codex.mjs`, with the same keyword scenarios (`RUN COMMAND`, `WRITE FILE`, `USE APP`, `ASK ME`, `TOOL …`, `SLOW`, `FAIL`, `THREAD TURNS`) and the same JSONL request log.
   - The JS fake stays as a cross-check: the Rust client must pass the same scenarios against both.
-  - `fake-claude` is new. `scripts/fake-claude-sdk.mjs` replaces the SDK inside Node, so a Rust client can't drive it. `fake-claude` speaks stream-json and the control protocol, including `can_use_tool`, `mcp_message` to our tool server, `resume-session-at`, `fork-session` and `compact_boundary`, with the JS fake's keywords.
+  - `fake-claude` is new. `archive/electron/scripts/fake-claude-sdk.mjs` replaces the SDK inside Node, so a Rust client can't drive it. `fake-claude` speaks stream-json and the control protocol, including `can_use_tool`, `mcp_message` to our tool server, `resume-session-at`, `fork-session` and `compact_boundary`, with the JS fake's keywords.
   - A `SPEED=<tok/s>` scenario streams a long reply for the performance checks.
 - **Protocol conformance, no model calls.**
   1. Every request we send and every message our drivers accept is checked against the installed Codex's `generate-json-schema --experimental`, through the `jsonschema` crate as a dev dependency.
@@ -500,7 +500,7 @@ New dependencies: `futures-channel`, `serde`, `serde_json`, `sha2`, `uuid`, `lib
 
   Steps 1 and 2 run in `cargo test -- --ignored` weekly and on every CLI update.
 - **Hidden capture checks.** `NOTOLIBRA_CHAT_TEST=<steps>` runs hidden, with a scratch vault, a scratch chat store (`NOTOLIBRA_CHAT_STORE`) and the fakes (`NOTOLIBRA_CODEX_PATH`, `NOTOLIBRA_CLAUDE_PATH`). It never touches real app data, the clipboard or the screen, and the screen guard applies. Steps mirror `test-chat*.mjs`. Each saves pictures.
-- **Electron parity.** `scripts/native-editor/capture-electron-chat.mjs` seeds the same chat JSON into a hidden Electron run (with `SECOND_BRAIN_TEST_DATA` and `fake-codex`) and pictures the same states: the empty chat, a streaming reply, a folded turn, an approval card, the chips row, the list docked and as a drawer, and a narrow pane. Comparison follows the icons method.
+- **Electron parity.** `archive/electron/scripts/native-editor/capture-electron-chat.mjs` seeds the same chat JSON into a hidden Electron run (with `SECOND_BRAIN_TEST_DATA` and `fake-codex`) and pictures the same states: the empty chat, a streaming reply, a folded turn, an approval card, the chips row, the list docked and as a drawer, and a narrow pane. Comparison follows the icons method.
 - **Performance** (`NOTOLIBRA_CHAT_PERF`): the targets below, on a synthetic 1,000-turn chat and the `SPEED=200` stream. Frame CPU time is measured to the end of draw, not to present, because hidden windows wait for drawables (README → Regression sweep).
 
 ### D13. Orchestration: subagents and background work

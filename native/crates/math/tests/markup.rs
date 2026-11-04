@@ -1,5 +1,5 @@
 //! KaTeX parity: the port's HTML must equal KaTeX's `renderToString`
-//! byte for byte (goldens from `scripts/native-editor/gen-math-goldens.mjs`).
+//! byte for byte (goldens from `archive/electron/scripts/native-editor/gen-math-goldens.mjs`).
 
 use math::{Settings, render};
 

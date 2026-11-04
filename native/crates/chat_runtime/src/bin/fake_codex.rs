@@ -1,5 +1,5 @@
 //! A deterministic stand-in for `codex app-server` (newline-delimited
-//! JSON-RPC on stdio): a Rust port of `scripts/fake-codex.mjs` with the same
+//! JSON-RPC on stdio): a Rust port of `archive/electron/scripts/fake-codex.mjs` with the same
 //! prompt keywords, for the chat tests and the hidden chat check
 //! (`NOTOLIBRA_CODEX_PATH`). Prompts are appended to `FAKE_CODEX_LOG`.
 //!

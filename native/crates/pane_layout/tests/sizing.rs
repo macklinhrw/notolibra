@@ -248,7 +248,7 @@ fn keeps_finite_covered_rectangles_over_seeded_repeated_hide_resize_restore_sequ
 // was 299.5 px tall on screen while its remembered size was 463 px.
 
 fn drift() -> (Layout, Layout, String) {
-    let fixture: Value = serde_json::from_str(include_str!("../../../../tests/fixtures/pane-sizing-drift.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pane-sizing-drift.json")).unwrap();
     let layout = Layout::from_value_unchecked(&fixture["layout"]).unwrap();
     let intent = Layout::from_value_unchecked(&fixture["intent"]).unwrap();
     let terminal = layout.panels.iter().find(|(_, pane)| pane.kind == "terminal").unwrap().0.clone();

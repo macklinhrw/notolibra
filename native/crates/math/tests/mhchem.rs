@@ -1,6 +1,6 @@
 //! Golden test for the mhchem port: `chem_parse` against the TeX that KaTeX's
 //! mhchem.js produces (tests/golden/mhchem.json, from
-//! scripts/native-editor/gen-mhchem-goldens.mjs).
+//! archive/electron/scripts/native-editor/gen-mhchem-goldens.mjs).
 
 use math::mhchem::chem_parse;
 

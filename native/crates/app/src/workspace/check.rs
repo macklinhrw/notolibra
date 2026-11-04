@@ -8,7 +8,7 @@
 //! - `shots`: pictures of the default arrangement, three tabs, a hovered
 //!   tab, a split opening (mid-motion and settled), maximized, the pane
 //!   menu and narrow icon tabs, beside the capture path, for comparison with
-//!   `scripts/native-editor/capture-electron-panes.mjs`'s.
+//!   `archive/electron/scripts/native-editor/capture-electron-panes.mjs`'s.
 //! - `drag`: a tab dragged onto another group's side (the preview, then the
 //!   drop), into another strip at a position, back onto its own position
 //!   (no change) and cancelled with Escape; a whole group ⌥-dragged; checks

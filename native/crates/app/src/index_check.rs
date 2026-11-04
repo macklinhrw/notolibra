@@ -48,7 +48,7 @@ pub fn scratch_vault() -> PathBuf {
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         let _ = std::fs::write(path, text);
     }
-    let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/native-editor/fixtures/embeds/Assets/paper.pdf");
+    let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/embeds/Assets/paper.pdf");
     let _ = std::fs::create_dir_all(vault.join("assets"));
     if std::fs::copy(&pdf, vault.join("assets/Guide.pdf")).is_err() {
         let _ = std::fs::write(vault.join("assets/Guide.pdf"), b"%PDF-1.4\n%%EOF\n");

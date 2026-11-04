@@ -1,5 +1,5 @@
 //! The Piano applet's off-screen check (`NOTOLIBRA_CAPTURE=<dir/native.png>
-//! NOTOLIBRA_PIANO_TEST=1`), a port of `scripts/test-piano.mjs`: a hidden
+//! NOTOLIBRA_PIANO_TEST=1`), a port of `archive/electron/scripts/test-piano.mjs`: a hidden
 //! window, a scratch vault (`/tmp/notolibra-piano-test-<pid>/Vault`), and a
 //! CoreMIDI virtual source standing in for the keyboard. Nothing sounds:
 //! the applet sends no MIDI and plays nothing.

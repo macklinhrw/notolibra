@@ -1,7 +1,7 @@
 //! A three-page PDF made in code, for the PDF pane's unit tests and its
 //! verification run (`crate::checks::pdf`).
 
-/// `pdfFixture()` from scripts/pdf-fixture.mjs, byte for byte; with
+/// `pdfFixture()` from archive/electron/scripts/pdf-fixture.mjs, byte for byte; with
 /// `links`, page 1 also carries a link to page 3 and a web link.
 pub fn fixture(links: bool) -> Vec<u8> {
     let mut objects: Vec<String> = vec![

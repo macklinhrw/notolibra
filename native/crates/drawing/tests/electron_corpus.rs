@@ -1,5 +1,5 @@
 //! Byte compatibility with the Electron app's drawing format, over the corpus
-//! `scripts/native-editor/drawing-fixtures.ts` generates (see that file for the
+//! `archive/electron/scripts/native-editor/drawing-fixtures.ts` generates (see that file for the
 //! commands): every shape type, geo kind and style, odd numbers and key
 //! orders, future records, CRLF frontmatter, header-less and malformed files.
 //!

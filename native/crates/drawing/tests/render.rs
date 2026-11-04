@@ -72,7 +72,7 @@ fn timings_for_five_thousand_strokes() {
 /// The Electron-written drawings of the editor's embed fixture render as previews.
 #[test]
 fn electron_written_drawings_render() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scripts/native-editor/fixtures/embeds/Drawings");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/embeds/Drawings");
     let cache = PaintCache::new();
     let sketch = std::fs::read_to_string(format!("{dir}/Sketch.md")).unwrap();
     let pixmap = render_preview(&sketch, 960, None, &cache, &|_| None).unwrap();

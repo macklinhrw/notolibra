@@ -1,5 +1,5 @@
 //! Byte compatibility with boards the Electron app wrote
-//! (`scripts/native-editor/artboard-fixtures.ts` writes `tests/fixtures/`
+//! (`archive/electron/scripts/native-editor/artboard-fixtures.ts` writes `tests/fixtures/`
 //! with `src/artboard/format.ts`): opening and saving changes nothing, and an
 //! edit saves exactly what Electron would.
 

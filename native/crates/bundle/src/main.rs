@@ -48,6 +48,7 @@ fn main() -> anyhow::Result<()> {
         std::fs::write(contents.join("Info.plist"), info_plist())?;
         // The app icon, made by docs/brand/icon/make-icon.mjs.
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/AppIcon.icns"), contents.join("Resources/AppIcon.icns"))?;
+        package_language_servers(&root, &contents)?;
         match &engine {
             Some(engine) => package_engine(&app, engine)?,
             None => println!("packaged without NotolibraEngine (--no-engine)"),
@@ -296,5 +297,36 @@ fn package_engine(app: &Path, out: &Path) -> anyhow::Result<()> {
         anyhow::ensure!(status.success(), "copying the engine's shared libraries failed");
     }
     println!("packaged NotolibraEngine from {} ({} shared libraries)", out.display(), libraries.len());
+    Ok(())
+}
+
+/// Copies the Code applet's TypeScript and Pyright (`language-servers`,
+/// pinned in its package.json and package-lock.json) into
+/// `Contents/Resources/language-servers`, as APFS clones. Their
+/// `node_modules` is installed with `npm ci` when missing or older than the
+/// lock file; without npm the app is packaged without them, and the Code
+/// applet falls back to servers on the PATH.
+#[cfg(target_os = "macos")]
+fn package_language_servers(root: &Path, contents: &Path) -> anyhow::Result<()> {
+    let servers = root.join("language-servers");
+    let modules = servers.join("node_modules");
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let stale = match (modified(&modules.join(".package-lock.json")), modified(&servers.join("package-lock.json"))) {
+        (Some(installed), Some(locked)) => installed < locked,
+        _ => true,
+    };
+    if stale {
+        println!("installing the language servers (npm ci in {})", servers.display());
+        let installed = std::process::Command::new("npm").args(["ci", "--no-audit", "--no-fund"]).current_dir(&servers).status();
+        if !installed.is_ok_and(|status| status.success()) {
+            println!("warning: npm ci failed in {}; packaging without TypeScript and Pyright", servers.display());
+            return Ok(());
+        }
+    }
+    let target = contents.join("Resources/language-servers");
+    std::fs::create_dir_all(&target)?;
+    std::fs::copy(servers.join("package.json"), target.join("package.json"))?;
+    let status = std::process::Command::new("cp").arg("-cR").arg(&modules).arg(&target).status()?;
+    anyhow::ensure!(status.success(), "copying {} failed", modules.display());
     Ok(())
 }

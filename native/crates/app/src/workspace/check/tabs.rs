@@ -3,7 +3,7 @@
 //! switching). The note group gets a dozen tabs in the background: long
 //! practice logs (tables, callouts, code and links), short notes, and, when
 //! the vault has them, a PDF (`Reading.pdf`), an EPUB (`Book.epub`) and a
-//! web page. `scripts/native-editor/tab-switch-vault.py` writes such a vault
+//! web page. `archive/electron/scripts/native-editor/tab-switch-vault.py` writes such a vault
 //! (3,800 notes); otherwise the scratch vault gets two long logs.
 //!
 //! Each switch is a press on the tab (through AppKit, as a click arrives).

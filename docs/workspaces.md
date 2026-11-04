@@ -28,7 +28,7 @@ Macklin asked to make switching "feel instantaneous". Switching used to tear the
 
 - **What the hidden ones do:** a hidden workspace's panes count as hidden. They don't take focus, they don't set the app's current note, and their tabs unload after the usual time. The tabs a prepared workspace will show are built while the app is idle, so they're ready when you switch.
 - **Scroll positions are kept:** the workspaces stay in the order they were first built (fixed October 3, 2026). They used to be reordered by recent use, which moved their elements in the page and sent every chat and note in them back to the top.
-- **Tab lists open one at a time** (fixed October 4, 2026, 0.2.214). Every mounted workspace has its own dock, and their group ids repeat. Opening a pane's tab list (the ⌄ in its header) used to open the list of the same-numbered pane in each hidden workspace as well, pinned to the window's corner. The open state is now kept per dock (`PaneHost.tsx`), and `scripts/test-workspaces.mjs` covers it.
+- **Tab lists open one at a time** (fixed October 4, 2026, 0.2.214). Every mounted workspace has its own dock, and their group ids repeat. Opening a pane's tab list (the ⌄ in its header) used to open the list of the same-numbered pane in each hidden workspace as well, pinned to the window's corner. The open state is now kept per dock (`PaneHost.tsx`), and `archive/electron/scripts/test-workspaces.mjs` covers it.
 - **Limits:** up to six workspaces stay mounted; the least recently used beyond that are unmounted, saving their layout.
 - **Moving a tab:** a tab moved to a mounted workspace goes straight into it.
 - **Deleting:** a deleted workspace's terminals end once its panes have gone.

@@ -1,7 +1,7 @@
 //! Compares `parse_reminder`, `parse_quick_add`, `reminder_label`,
 //! `extract_reminders` and `draft_reminder` with the Electron app's own
 //! functions (and chrono-node) on every case in `tests/golden/reminders.json.zst`
-//! (written by scripts/native-editor/reminders.golden.test.ts). Node ran the
+//! (written by archive/electron/scripts/native-editor/reminders.golden.test.ts). Node ran the
 //! cases in `America/Los_Angeles` and `UTC`; here those are
 //! `Zone::UsRules(-480)` and `Zone::Fixed(0)`.
 

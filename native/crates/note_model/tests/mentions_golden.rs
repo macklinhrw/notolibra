@@ -2,7 +2,7 @@
 //! `knowledge_text` and `unlinked_mentions` with the Electron app's
 //! `noteReferences`, `mergeMentionPreviews`, `MentionPreview` and
 //! `SearchIndex.unlinked` on `tests/golden/mentions.json.zst` (written by
-//! scripts/native-editor/mentions.golden.test.ts), and reports the
+//! archive/electron/scripts/native-editor/mentions.golden.test.ts), and reports the
 //! agreement per corpus. `MENTIONS_GOLDEN=<file>` reads another golden
 //! (a real vault's, kept outside the repository).
 

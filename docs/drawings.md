@@ -304,13 +304,13 @@ We don't have Excalidraw's code in this repo, but its likely cost pattern is cle
 
 Before these changes the same scenario showed 6–8 frames with a blank embed during each refresh; drawing responsiveness was already unaffected.
 
-**Visual review:** `node scripts/capture-drawings.mjs` writes screenshots of every shape type, handles, menus, the shortcuts dialog, label editing, embeds and the narrow layout.
+**Visual review:** `node archive/electron/scripts/capture-drawings.mjs` writes screenshots of every shape type, handles, menus, the shortcuts dialog, label editing, embeds and the narrow layout.
 
 ## Native app (October 19, 2026)
 
 The native app (`native/`, Rust and gpui) opens, edits and embeds the same drawing files; details, checks and measurements are in [native/README.md → Drawing applet](../native/README.md#drawing-applet). Decisions:
 
-- **Same files, byte for byte.** `crates/drawing` ports `model.ts`, `format.ts` and the rest module by module, and `canvas_core::json` reproduces `JSON.parse`/`JSON.stringify` (key order, number printing, escaping), so either app can save a drawing the other wrote without changing a byte it didn't edit. A 286-drawing corpus generated with the Electron code (`scripts/native-editor/drawing-fixtures.ts`) checks both directions. Unpaired surrogates in text become U+FFFD, the one difference Rust strings force.
+- **Same files, byte for byte.** `crates/drawing` ports `model.ts`, `format.ts` and the rest module by module, and `canvas_core::json` reproduces `JSON.parse`/`JSON.stringify` (key order, number printing, escaping), so either app can save a drawing the other wrote without changing a byte it didn't edit. A 286-drawing corpus generated with the Electron code (`archive/electron/scripts/native-editor/drawing-fixtures.ts`) checks both directions. Unpaired surrogates in text become U+FFFD, the one difference Rust strings force.
 - **A shared canvas foundation.** What isn't specific to drawings (geometry, camera, spatial index, z-order keys, ink outlines, undo history, text shaping, rasterizing, tiles) is `crates/canvas_core`, for the Artboard and later canvases.
 - **Same look.** Paint (`paint.ts`), the seeded inked stroke, hatching and text layout are ported rule for rule; the fonts are the same files (`public/fonts`' WOFF2 decompressed to TrueType with fontTools, `native/crates/canvas_core/fonts/README.md`), shaped with HarfRust through parley and rasterized by vello_cpu.
 - **Tiles instead of a scene canvas.** Committed shapes render to 512-pixel tiles off the UI thread and draw as images; what a gesture changes draws as one picture above them. Frames cost the same with 50 shapes or 5,000.

@@ -214,7 +214,7 @@ This replaces the earlier plan of pop-up windows for floating UI, which followed
 
 [§8](product-design.md#8-ai-and-desktop-foundation) chose T3 Code's provider and Effect architecture in TypeScript. That doesn't have to change. Dia runs its agent runtime the same way: a Bun-compiled sidecar that holds no authority and asks the native host over a unix socket for every model call, tool call and permission ([agent-server.md](research/teardowns/dia/agent-server.md)). Notolibra's `electron/codex/*` and `electron/chat-service.ts` would move into such a sidecar.
 
-The Rust core keeps authority over the vault, drafts and approvals, and serves the sidecar's tool and file requests. The protocol is typed and versioned, and the existing fake Codex (`scripts/fake-codex.mjs`) tests it.
+The Rust core keeps authority over the vault, drafts and approvals, and serves the sidecar's tool and file requests. The protocol is typed and versioned, and the existing fake Codex (`archive/electron/scripts/fake-codex.mjs`) tests it.
 
 ## Android
 

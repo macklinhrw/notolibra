@@ -11,7 +11,7 @@
 //!   props don't change that (CSS overrides the attributes). Only the
 //!   per-component rules below do. The constants name those rules; the
 //!   values were measured in the running Electron app
-//!   (`scripts/native-editor/capture-electron-icons.mjs`; native/README.md,
+//!   (`archive/electron/scripts/native-editor/capture-electron-icons.mjs`; native/README.md,
 //!   Icons).
 //! - **Buttons:** gpui-component's `Button` sizes its icon from its own size
 //!   (three quarters of an explicit size), so icon buttons here go through

@@ -660,7 +660,7 @@ impl LanguageServers {
             let process = inner.processes.get_mut(key).unwrap();
             process.status = Status::Missing;
             process.message = Some(match (spec.source, spec.install) {
-                (Source::Bundled, Some(install)) => format!("{} was not found. Install it with: {install}, or install Second Brain, which includes it.", spec.name),
+                (Source::Bundled, Some(install)) => format!("{} was not found. Install it with: {install}. Notolibra ships it, so its copy may be missing.", spec.name),
                 (_, Some(install)) => format!("{} was not found. Install it with: {install}", spec.name),
                 _ => format!("{} was not found.", spec.name),
             });

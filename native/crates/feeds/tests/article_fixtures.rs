@@ -1,7 +1,7 @@
 //! Saved articles' Markdown against Electron's own output: each case in
 //! `fixtures/article-cases.json` was sanitized and converted by DOMPurify and
 //! Turndown in the Electron app's hidden window
-//! (`scripts/native-editor/capture-electron-feeds-articles.mjs`, which writes
+//! (`archive/electron/scripts/native-editor/capture-electron-feeds-articles.mjs`, which writes
 //! `fixtures/article-expected.json`); the native conversion must match byte
 //! for byte.
 

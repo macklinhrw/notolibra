@@ -486,7 +486,7 @@ td:first-child { color: var(--sb-text); }
         <li><strong>Chips:</strong> <code>[label](brain-context://v1/&lt;kind&gt;/&lt;id&gt;)</code> links in the composer, 9 kinds in all. Live chips are captured at send time, including unsaved draft text (up to 40k characters), and projected into one escaped <code>&lt;vault_context&gt;</code> block.</li>
         <li><strong>Reverse RPC:</strong> the agent's tools (<code>read_pdf</code>, <code>read_book</code>, task tools…) are sent from main to the window as <code>chat:tool</code>, answered from live readers, with a 60 s timeout.</li>
         <li><strong>Storage:</strong> <code>userData/chats/&lt;hash&gt;/&lt;thread&gt;.json</code>, written atomically and debounced 800 ms. This JSON is the authority. A Markdown copy is appended to <code>Conversations/&lt;date&gt; &lt;title&gt;.md</code> in the vault.</li>
-        <li><strong>Testing:</strong> <code>scripts/fake-codex.mjs</code> is a deterministic app-server driven by keywords in the prompt (<code>RUN COMMAND</code>, <code>WRITE FILE</code>, <code>ASK ME</code>…).</li>
+        <li><strong>Testing:</strong> <code>archive/electron/scripts/fake-codex.mjs</code> is a deterministic app-server driven by keywords in the prompt (<code>RUN COMMAND</code>, <code>WRITE FILE</code>, <code>ASK ME</code>…).</li>
       </ul>
     </div>
   </div>
@@ -576,7 +576,7 @@ td:first-child { color: var(--sb-text); }
     <div class="card">
       <h3>How the E2E harness works</h3>
       <ul>
-        <li>Each <code>scripts/test-*.mjs</code> uses Playwright's <code>_electron.launch</code> with plain <code>node:assert</code>; there is no test runner.</li>
+        <li>Each <code>archive/electron/scripts/test-*.mjs</code> uses Playwright's <code>_electron.launch</code> with plain <code>node:assert</code>; there is no test runner.</li>
         <li>A synthetic vault is written to a temp dir, and <code>SECOND_BRAIN_TEST_DATA</code> redirects userData there.</li>
         <li>Windows stay <strong>hidden</strong>: accessory activation policy, <code>show:false</code>, not focusable. A dedicated test checks that background windows are not throttled.</li>
         <li>Native dialogs are stubbed through <code>app.evaluate</code>. Tests call <code>window.brain.*</code> directly where useful.</li>
@@ -690,7 +690,7 @@ const N = {
   'x-claude':  { x:880, y:362, w:300, h:52, tier:'p', t:'claude CLI', s:'Agent SDK query() · MCP second-brain',
     d:['Runs the user\'s installed CLI; the SDK\'s bundled binary is not shipped.','Preset system prompt <code>claude_code</code> with the app\'s instructions appended. <code>canUseTool</code> handles approvals.'], ref:'electron/claude/session.ts' },
   'x-pty':     { x:880, y:430, w:300, h:52, tier:'p', t:'node-pty shells', s:'login shells · unpacked from asar',
-    d:['A native module. Its <code>spawn-helper</code> is chmodded at build time.','Shells don\'t survive a restart, but their screens are restored above the new shell.'], ref:'scripts/build-electron.mjs' },
+    d:['A native module. Its <code>spawn-helper</code> is chmodded at build time.','Shells don\'t survive a restart, but their screens are restored above the new shell.'], ref:'archive/electron/scripts/build-electron.mjs' },
   'x-net':     { x:880, y:498, w:300, h:66, tier:'n', t:'Network', s:'RSS / Atom / JSON Feed · Feedly · iTunes\nMacklin Life sync (HTTPS)',
     d:['All outbound HTTP comes from main, so there is no CORS and no token exposed to the window.','<code>link:external</code> opens only http, https and mailto links.'], ref:'electron/feeds.ts · task-data.ts' },
   'x-ext':     { x:880, y:580, w:300, h:60, tier:'n', t:'External editors', s:'Obsidian · git · scripts · agents',
@@ -1202,7 +1202,7 @@ if (bf) {
   box(960, 80, 225, 60, 'electron-builder 26', 'Second Brain.app\nnode-pty unpacked from asar', TIER.p);
   box(20, 205, 200, 46, 'tsc --noEmit', 'TS 7 strict, type check only', TIER.n);
   box(290, 205, 280, 46, 'vitest run', '88 files · node env', TIER.n);
-  box(630, 205, 260, 46, 'scripts/test-*.mjs', '158 hidden-window E2E', TIER.n);
+  box(630, 205, 260, 46, 'archive/electron/scripts/test-*.mjs', '158 hidden-window E2E', TIER.n);
 }
 
 /* ---------------- Reveal + nav ---------------- */

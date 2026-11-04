@@ -1,6 +1,6 @@
 //! Off-screen checks of the Vault graph
 //! (`NOTOLIBRA_CAPTURE=<dir/name.png> NOTOLIBRA_GRAPH_TEST=1`), in a hidden
-//! window over a scratch copy of `scripts/native-editor/fixtures/graph`
+//! window over a scratch copy of `native/fixtures/graph`
 //! under the temporary folder. Nothing real is opened or written, and
 //! nothing goes to the clipboard.
 //!
@@ -27,7 +27,7 @@ use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scripts/native-editor/fixtures/graph");
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/graph");
 
 pub fn scratch_dir() -> PathBuf {
     std::env::var_os("NOTOLIBRA_GRAPH_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-graph-test-{}", std::process::id())))

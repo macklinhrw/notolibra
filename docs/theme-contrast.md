@@ -82,7 +82,7 @@ All added UI checks pass. Existing document-only exceptions remain 12. Captures 
 
 **Cause.** Feeds drew its links with `--note-link`. That is Solarized's pinned blue: 4.08:1 on the note surface. Over a hovered Discover card it drops to 3.37:1. The pinned-color exception covers the note document only, but no check covered Feeds. Each earlier probe measured selectors chosen for one surface, and Feeds arrived without one.
 
-**The sweep.** `scripts/test-theme-sweep.mjs` is part of `npm run test:theme-contrast` and `npm run test:themes`. It runs in a hidden window against a temporary vault, with the page clock fixed at September 24, 2026.
+**The sweep.** `archive/electron/scripts/test-theme-sweep.mjs` is part of `npm run test:theme-contrast` and `npm run test:themes`. It runs in a hidden window against a temporary vault, with the page clock fixed at September 24, 2026.
 
 - **Coverage.** Every theme in the chooser, every section of Settings, the window, the launcher, and every applet the launcher offers. New themes, applets and controls are covered without writing a probe.
 - **Hover.** Each surface is measured at rest, then with one control of each kind hovered. That control's row, list item or option is measured while hovered.

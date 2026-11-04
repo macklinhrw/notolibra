@@ -16,7 +16,7 @@ uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
 log.workspace = true
 
-# A Rust port of scripts/fake-codex.mjs for the tests and the hidden chat check.
+# A Rust port of archive/electron/scripts/fake-codex.mjs for the tests and the hidden chat check.
 [[bin]]
 name = "fake-codex"
 path = "src/bin/fake_codex.rs"
