@@ -435,7 +435,7 @@ To change it, use **Open keymap.json** in Settings → Hotkeys or **Open keymap 
 
 - The registry: 383 actions. It holds all 390 bindings the inventory counted; the 13 that the decisions changed or retired (⌥⌘T, ⇧⌘T for templates, ⌘K in the terminal, chat's ⇧⌘[ ⇧⌘], Code's ⇧⌘\ ⇧⌘K, notes' ⌃↑ ⌃↓, and the global ⌘L, now bound in the workspace) carry their new keys. ⌘P and ⇧⌘P open Commands, ⌘O Quick open, and ⌘K stays search-everything. ⇧⌘T reopens a closed tab, and Insert template moved to ⌥⇧⌘T and `/template`. In pages, ⌘L focuses the address bar, ⇧⌘L adds the page to chat, ⌘[ ⌘] go back and forward, ⌘R reloads, ⌘F ⌘G ⇧⌘G find in the page, and ⌘+ ⌘− ⌘0 zoom. ⌘K in the terminal opens the palette, and Clear is ⌥⌘K. ⇧⌘[ ⇧⌘] switch tabs everywhere, and chats moved to ⌥⌘[ ⌥⌘].
 - Panes use Ghostty's keys: ⌥⌘ arrows focus, ⌃⌘ arrows resize, ⌥⇧⌘ arrows swap, ⌘\ and ⇧⌘\ split, and ⇧⌘W closes the pane. F6 stays, and Code keeps ⌥⌘↑↓ for Add cursor.
-- Tab moves: ⌥⌘\ and ⌥⇧⌘\ move the tab to a new split, ⌃⇧⌘[ ⌃⇧⌘] move it along the strip, and ⌃⇧1–9 send it to workspace N (⌃1–9 stay).
+- Tab moves: ⌥⌘\ and ⌥⇧⌘\ move the tab to a new split, ⌃⇧⌘[ ⌃⇧⌘] move it along the strip, and ⌃⇧1–9 send it to workspace N (⌃1–9 stayed workspaces until November 4; see [Workspaces on ⌘1–9](#workspaces-on-19)).
 - Pane commands in the palette: Float pane (⌥⌘V), Edit layout (⌃⌘L), Reset pane arrangement, Close other tabs, Close tabs to the right, and Minimize tab.
 - Dead keys fixed:
   - Code's Jump to bracket moved to ⌃M and Delete lines to ⌃⇧K, so Split down and Open tabs work in Code.
@@ -535,4 +535,13 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 - **Where Add to chat goes** (⌘L, ⇧⌘L on a page, `Space a a`, and every Add to chat button: `PaneWorkspace::add_to_chat_view`): the chat on screen; else any chat tab, brought up even from behind another tab (`open_tool`'s `first_of_kind`); else, with no chat open at all, a new chat as a tab in the pane already on the documents' right, and a split only when there is none (Macklin: "only if one doesn't exist split the pane, and also be intelligent about splitting like add to an existing right split pane instead"). Opening Chat from the ribbon or the launcher still docks it beside the documents.
 - **`@` menu:** ↑↓ keep the highlighted row in view (the list's `ScrollHandle`).
 - **Escape in a page's address bar** closes its suggestions; with none open it puts the page's address back if it was edited, else returns to the page, so it never traps you (Macklin was stuck there in passthrough; `leave_address_bar`).
+
+## Workspaces on ⌘1–9
+
+November 4, 2026 (Macklin: "workspaces's hotkeys i think aren't as prioritized as they ought to be, they should be a two-button super easy combo, similar to how on linux usually you have your workspace swap on <Super>+1 through 9 … tabs switching for example can be secondary (though still important)"). ⌘ is the Mac's Super, so:
+
+- ⌘1–⌘8 show workspace N and ⌘9 the last, for the whole window (`workspace::Show1`…`ShowLast`). As ⌘ keys they reach the app from a page and the terminal too.
+- ⌃1–⌃8 show tab N in the focused group and ⌃9 its last (`pane::ShowTab1`…`ShowLastTab`), as Zed and VS Code bind ⌃N. macOS's "Switch to Desktop N" (off by default, Keyboard Shortcuts → Mission Control) takes ⌃1–⌃9 first when turned on.
+- ⌃⇧1–9 still send the tab to workspace N: ⇧⌘3, ⇧⌘4 and ⇧⌘5 are macOS's screenshot keys, so the i3 grammar's ⇧+Super+N can't be used.
+- Unchanged: the palette's ⌘1–9 open result N (its context is deeper), ⌥⌘1–9 show chat N, ⌃⌥E ⌃⌥Q cycle workspaces, `Space t 1`–`9` in Vim mode.
 

@@ -276,16 +276,17 @@ pub fn actions() -> Vec<Action> {
         a("workspace::DailyNote", "pane_workspace::DailyNote", "Open today’s note", Workspace, WORKSPACE).keys(&["cmd-shift-d"]).vim(&["space n d"]),
         // Q4: off ⇧⌘T; also `/template` in a note.
         a("workspace::InsertTemplate", "pane_workspace::InsertTemplate", "Insert template", Workspace, WORKSPACE).keys(&["cmd-alt-shift-t"]).vim(&["space n t"]),
-        // Tabs by position and in turn (`switching`); ⇧⌘[ ⇧⌘] everywhere (Q7).
-        a("pane::ShowTab1", "pane_workspace::ShowTab1", "Show tab 1", Tabs, WORKSPACE).keys(&["cmd-1"]).vim_in(VIM_NAV, &["1 g t"]),
-        a("pane::ShowTab2", "pane_workspace::ShowTab2", "Show tab 2", Tabs, WORKSPACE).keys(&["cmd-2"]).vim_in(VIM_NAV, &["2 g t"]),
-        a("pane::ShowTab3", "pane_workspace::ShowTab3", "Show tab 3", Tabs, WORKSPACE).keys(&["cmd-3"]).vim_in(VIM_NAV, &["3 g t"]),
-        a("pane::ShowTab4", "pane_workspace::ShowTab4", "Show tab 4", Tabs, WORKSPACE).keys(&["cmd-4"]).vim_in(VIM_NAV, &["4 g t"]),
-        a("pane::ShowTab5", "pane_workspace::ShowTab5", "Show tab 5", Tabs, WORKSPACE).keys(&["cmd-5"]).vim_in(VIM_NAV, &["5 g t"]),
-        a("pane::ShowTab6", "pane_workspace::ShowTab6", "Show tab 6", Tabs, WORKSPACE).keys(&["cmd-6"]).vim_in(VIM_NAV, &["6 g t"]),
-        a("pane::ShowTab7", "pane_workspace::ShowTab7", "Show tab 7", Tabs, WORKSPACE).keys(&["cmd-7"]).vim_in(VIM_NAV, &["7 g t"]),
-        a("pane::ShowTab8", "pane_workspace::ShowTab8", "Show tab 8", Tabs, WORKSPACE).keys(&["cmd-8"]).vim_in(VIM_NAV, &["8 g t"]),
-        a("pane::ShowLastTab", "pane_workspace::ShowLastTab", "Show last tab", Tabs, WORKSPACE).keys(&["cmd-9"]).vim_in(VIM_NAV, &["g $"]),
+        // Tabs by position (⌃1–9, second to workspaces' ⌘1–9) and in turn
+        // (`switching`); ⇧⌘[ ⇧⌘] everywhere (Q7).
+        a("pane::ShowTab1", "pane_workspace::ShowTab1", "Show tab 1", Tabs, WORKSPACE).keys(&["ctrl-1"]).vim_in(VIM_NAV, &["1 g t"]),
+        a("pane::ShowTab2", "pane_workspace::ShowTab2", "Show tab 2", Tabs, WORKSPACE).keys(&["ctrl-2"]).vim_in(VIM_NAV, &["2 g t"]),
+        a("pane::ShowTab3", "pane_workspace::ShowTab3", "Show tab 3", Tabs, WORKSPACE).keys(&["ctrl-3"]).vim_in(VIM_NAV, &["3 g t"]),
+        a("pane::ShowTab4", "pane_workspace::ShowTab4", "Show tab 4", Tabs, WORKSPACE).keys(&["ctrl-4"]).vim_in(VIM_NAV, &["4 g t"]),
+        a("pane::ShowTab5", "pane_workspace::ShowTab5", "Show tab 5", Tabs, WORKSPACE).keys(&["ctrl-5"]).vim_in(VIM_NAV, &["5 g t"]),
+        a("pane::ShowTab6", "pane_workspace::ShowTab6", "Show tab 6", Tabs, WORKSPACE).keys(&["ctrl-6"]).vim_in(VIM_NAV, &["6 g t"]),
+        a("pane::ShowTab7", "pane_workspace::ShowTab7", "Show tab 7", Tabs, WORKSPACE).keys(&["ctrl-7"]).vim_in(VIM_NAV, &["7 g t"]),
+        a("pane::ShowTab8", "pane_workspace::ShowTab8", "Show tab 8", Tabs, WORKSPACE).keys(&["ctrl-8"]).vim_in(VIM_NAV, &["8 g t"]),
+        a("pane::ShowLastTab", "pane_workspace::ShowLastTab", "Show last tab", Tabs, WORKSPACE).keys(&["ctrl-9"]).vim_in(VIM_NAV, &["g $"]),
         a("pane::AlternateTab", "pane_workspace::AlternateTab", "Last tab", Tabs, WORKSPACE).vim(&["space l"]),
         a("pane::NextTab", "pane_workspace::NextTab", "Next tab", Tabs, WORKSPACE).keys(&["ctrl-tab", "cmd-shift-]", "cmd-}"]).vim(&["space j"]).vim_in(VIM_NAV, &["g t", "] b"]),
         a("pane::PreviousTab", "pane_workspace::PreviousTab", "Previous tab", Tabs, WORKSPACE).keys(&["ctrl-shift-tab", "cmd-shift-[", "cmd-{"]).vim(&["space k"]).vim_in(VIM_NAV, &["g shift-t", "[ b"]),
@@ -328,20 +329,22 @@ pub fn actions() -> Vec<Action> {
         // (`code::history`); the engine passes ⌃O ⌃I on past its jump list.
         a("pane::GoBack", "pane_workspace::GoBack", "Go back", Navigation, WORKSPACE).keys(&["cmd-["]).also(Some("CodeEditor"), &["ctrl--"]).vim_in(VIM_NAV, &["ctrl-o", "shift-h"]),
         a("pane::GoForward", "pane_workspace::GoForward", "Go forward", Navigation, WORKSPACE).keys(&["cmd-]"]).also(Some("CodeEditor"), &["ctrl-_", "ctrl-shift--"]).vim_in(VIM_NAV, &["ctrl-i", "shift-l"]),
-        // Workspaces (`spaces`): ⌃⌥Q and ⌃⌥E (Zen's), ⌃1–⌃8 by place and ⌃9
-        // the last, ⌃⇧1–9 sends the tab there (Q8, the i3 grammar). Bound
-        // for the whole window, as the Electron app listens on the window.
+        // Workspaces (`spaces`): ⌘1–⌘8 by place and ⌘9 the last, a WM's
+        // Super+N (Macklin, Nov 4: workspaces come before tabs); ⌃⌥Q and ⌃⌥E
+        // (Zen's); ⌃⇧1–9 sends the tab there (Q8; not ⇧⌘N, which macOS takes
+        // for screenshots). Bound for the whole window, as the Electron app
+        // listens on the window.
         a("workspace::Next", "pane_workspace::NextWorkspace", "Next workspace", Workspace, GLOBAL).keys(&["ctrl-alt-e"]).vim(&["space t ]"]),
         a("workspace::Previous", "pane_workspace::PreviousWorkspace", "Previous workspace", Workspace, GLOBAL).keys(&["ctrl-alt-q"]).vim(&["space t ["]),
-        a("workspace::Show1", "pane_workspace::ShowWorkspace1", "Show workspace 1", Workspace, GLOBAL).keys(&["ctrl-1"]).vim(&["space t 1"]),
-        a("workspace::Show2", "pane_workspace::ShowWorkspace2", "Show workspace 2", Workspace, GLOBAL).keys(&["ctrl-2"]).vim(&["space t 2"]),
-        a("workspace::Show3", "pane_workspace::ShowWorkspace3", "Show workspace 3", Workspace, GLOBAL).keys(&["ctrl-3"]).vim(&["space t 3"]),
-        a("workspace::Show4", "pane_workspace::ShowWorkspace4", "Show workspace 4", Workspace, GLOBAL).keys(&["ctrl-4"]).vim(&["space t 4"]),
-        a("workspace::Show5", "pane_workspace::ShowWorkspace5", "Show workspace 5", Workspace, GLOBAL).keys(&["ctrl-5"]).vim(&["space t 5"]),
-        a("workspace::Show6", "pane_workspace::ShowWorkspace6", "Show workspace 6", Workspace, GLOBAL).keys(&["ctrl-6"]).vim(&["space t 6"]),
-        a("workspace::Show7", "pane_workspace::ShowWorkspace7", "Show workspace 7", Workspace, GLOBAL).keys(&["ctrl-7"]).vim(&["space t 7"]),
-        a("workspace::Show8", "pane_workspace::ShowWorkspace8", "Show workspace 8", Workspace, GLOBAL).keys(&["ctrl-8"]).vim(&["space t 8"]),
-        a("workspace::ShowLast", "pane_workspace::ShowLastWorkspace", "Show last workspace", Workspace, GLOBAL).keys(&["ctrl-9"]).vim(&["space t 9"]),
+        a("workspace::Show1", "pane_workspace::ShowWorkspace1", "Show workspace 1", Workspace, GLOBAL).keys(&["cmd-1"]).vim(&["space t 1"]),
+        a("workspace::Show2", "pane_workspace::ShowWorkspace2", "Show workspace 2", Workspace, GLOBAL).keys(&["cmd-2"]).vim(&["space t 2"]),
+        a("workspace::Show3", "pane_workspace::ShowWorkspace3", "Show workspace 3", Workspace, GLOBAL).keys(&["cmd-3"]).vim(&["space t 3"]),
+        a("workspace::Show4", "pane_workspace::ShowWorkspace4", "Show workspace 4", Workspace, GLOBAL).keys(&["cmd-4"]).vim(&["space t 4"]),
+        a("workspace::Show5", "pane_workspace::ShowWorkspace5", "Show workspace 5", Workspace, GLOBAL).keys(&["cmd-5"]).vim(&["space t 5"]),
+        a("workspace::Show6", "pane_workspace::ShowWorkspace6", "Show workspace 6", Workspace, GLOBAL).keys(&["cmd-6"]).vim(&["space t 6"]),
+        a("workspace::Show7", "pane_workspace::ShowWorkspace7", "Show workspace 7", Workspace, GLOBAL).keys(&["cmd-7"]).vim(&["space t 7"]),
+        a("workspace::Show8", "pane_workspace::ShowWorkspace8", "Show workspace 8", Workspace, GLOBAL).keys(&["cmd-8"]).vim(&["space t 8"]),
+        a("workspace::ShowLast", "pane_workspace::ShowLastWorkspace", "Show last workspace", Workspace, GLOBAL).keys(&["cmd-9"]).vim(&["space t 9"]),
         a("workspace::MoveTabTo1", "pane_workspace::MoveTabToWorkspace1", "Move tab to workspace 1", Workspace, GLOBAL).keys(&["ctrl-shift-1", "ctrl-!"]).vim(&["space t m 1"]),
         a("workspace::MoveTabTo2", "pane_workspace::MoveTabToWorkspace2", "Move tab to workspace 2", Workspace, GLOBAL).keys(&["ctrl-shift-2", "ctrl-@"]).vim(&["space t m 2"]),
         a("workspace::MoveTabTo3", "pane_workspace::MoveTabToWorkspace3", "Move tab to workspace 3", Workspace, GLOBAL).keys(&["ctrl-shift-3", "ctrl-#"]).vim(&["space t m 3"]),
