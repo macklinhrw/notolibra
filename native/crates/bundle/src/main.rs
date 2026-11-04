@@ -1,4 +1,4 @@
-//! `cargo run -p bundle [-- --release] [--out <dir>]`: package the prototype as
+//! `cargo run -p bundle [-- --release] [--out <dir>] [--no-engine]`: package the prototype as
 //! `bundle/notolibra-native.app` with the browser engine,
 //! NotolibraEngine.framework, from an engine build (`NOTOLIBRA_ENGINE_OUT`,
 //! default `~/chromium/src/out/ReleaseTest`, refused if older than `out/Dev`). Build the app first
@@ -17,6 +17,11 @@ fn main() -> anyhow::Result<()> {
     {
         let args: Vec<String> = std::env::args().collect();
         let release = args.iter().any(|arg| arg == "--release");
+        // `--no-engine`: the app without NotolibraEngine (the browser applet's
+        // Chromium), as a base app the engine would be downloaded into later
+        // (docs/cross-platform-core.md, Core applets and extensions). Browser
+        // panes are then empty and the log says why.
+        let with_engine = !args.iter().any(|arg| arg == "--no-engine");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
         let target = root.join("target").join(if release { "release" } else { "debug" });
         // `--out <dir>` packages elsewhere, e.g. for test runs beside a copy in use.
@@ -26,7 +31,7 @@ fn main() -> anyhow::Result<()> {
             .and_then(|index| args.get(index + 1))
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join("bundle"));
-        let engine = engine_out()?;
+        let engine = if with_engine { Some(engine_out()?) } else { None };
         // Replace the bundle rather than overwriting files in it: macOS kills a
         // binary that was rewritten in place (its cached code signature no longer matches).
         let app = output.join(format!("{EXECUTABLE}.app"));
@@ -43,7 +48,10 @@ fn main() -> anyhow::Result<()> {
         std::fs::write(contents.join("Info.plist"), info_plist())?;
         // The app icon, made by docs/brand/icon/make-icon.mjs.
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/AppIcon.icns"), contents.join("Resources/AppIcon.icns"))?;
-        package_engine(&app, &engine)?;
+        match &engine {
+            Some(engine) => package_engine(&app, engine)?,
+            None => println!("packaged without NotolibraEngine (--no-engine)"),
+        }
         sign(&app)?;
         println!("{}", app.display());
     }
