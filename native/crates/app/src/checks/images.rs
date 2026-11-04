@@ -1,16 +1,16 @@
 //! The image painter's off-screen check (`NOTOLIBRA_CAPTURE=<dir/native.png>
 //! NOTOLIBRA_IMAGES_TEST=1`): a hidden window of its own paints procedural
-//! pictures through [`super::paint_level`] (axis-aligned, turned 90° and
+//! pictures through [`crate::images::paint_level`] (axis-aligned, turned 90° and
 //! 30°, mirrored, cropped, nearest-neighbour, half opacity, grayscale, a
 //! 3000 × 2400 level in tiles, and a file through the shared
-//! [`super::mips`] cache), saves the window's picture beside the capture
+//! [`crate::images::mips`] cache), saves the window's picture beside the capture
 //! path (`-images.png`) and checks its pixels. Each check logs
 //! `images: PASS` or `images: FAIL`, then a summary.
 //!
 //! It exercises the vendored gpui's `paint_image_quad` (vendor/README.md):
 //! before that patch nothing but the first picture could be drawn.
 
-use super::{Affine, Placement, Texture, mips, paint_level};
+use crate::images::{Affine, Placement, Texture, mips, paint_level};
 use crate::capture::{mac, move_offscreen};
 use gpui_kit::*;
 use image_cache::{Bitmap, Lookup, MipLevel, tiles};
@@ -149,7 +149,7 @@ pub async fn run(capture: &Path, cx: &mut AsyncApp) {
         if (600..1000).contains(&x) && (450..750).contains(&y) { [240, 200, 40, 255] } else { [30, 90, 160, 255] }
     }).collect();
     let _ = std::fs::write(&file, image_cache::decode::encode_png(&Bitmap::from_rgba(1600, 1200, rgba)).unwrap_or_default());
-    let owner = cx.update(super::GpuTextures::new_owner);
+    let owner = cx.update(crate::images::GpuTextures::new_owner);
     let probe = Probe { halves: level(halves()), checker: level(checker()), red: level(solid(255, 0, 0)), gradient: level(gradient()), file: file.clone(), owner };
     let mut check = Check { passed: 0, failed: Vec::new() };
     check.ok("tiles: a 3000 × 2400 level is cut into 1024² pages", probe.gradient.tiles.len() == 9 && probe.gradient.tiles.iter().all(|t| t.payload.0.size(0).width.0 <= 1024), probe.gradient.tiles.len());

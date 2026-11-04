@@ -185,8 +185,7 @@ pub fn offset_of(text: &str, line: usize, column: usize) -> usize {
 /// The vault folder (the shell's folder, and where a composer's `:r` file
 /// is looked for).
 pub fn vault(cx: &gpui_kit::App) -> Option<PathBuf> {
-    let workspace = crate::browsing::workspace()?.upgrade()?;
-    Some(workspace.read(cx).vault().to_path_buf())
+    Some(crate::host::current()?.vault(cx))
 }
 
 /// A file named in `:e` or `:r`: `~/…`, an absolute path, or relative to

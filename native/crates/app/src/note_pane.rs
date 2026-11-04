@@ -62,27 +62,21 @@ pub enum NotePaneEvent {
 impl EventEmitter<NotePaneEvent> for NotePane {}
 
 // What the Files explorer asks of the pane, beside its private state.
-#[path = "explorer/note_sync.rs"]
 mod explorer_sync;
 
 // What the pane workspace asks of it: shared drafts, positions, history.
-#[path = "workspace/note_bridge.rs"]
 mod workspace_bridge;
 
 // Insert template (⌥⇧⌘T, `/template`), from the launcher's creation dialog.
-#[path = "launcher/note_insert.rs"]
 mod template_insert;
 
 // The Organize applets' edits to an open task note (`crate::organize::notes`).
-#[path = "organize/note_edit.rs"]
 mod organize_edit;
 
 // Artboards and libraries shown in place of the editor (`crate::note_applet`).
-#[path = "note_applet/pane.rs"]
 mod applet_pane;
 
 // Suggested title, tags and related notes (`crate::note_suggest`).
-#[path = "note_suggest/pane.rs"]
 mod suggest_pane;
 pub use workspace_bridge::{DraftState, NoteSnapshot};
 

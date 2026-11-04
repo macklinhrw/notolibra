@@ -9,7 +9,6 @@
 
 use super::ChatHub;
 use crate::organize::sink::Posted;
-use crate::workspace::PaneWorkspace;
 use chat_model::*;
 use chat_runtime::Update;
 use gpui_kit::*;
@@ -30,36 +29,10 @@ pub struct Watch {
     seen: HashMap<String, Seen>,
 }
 
-/// The windows whose workspaces show chats (to tell whether one is on screen).
-#[derive(Default)]
-struct Screens(Vec<(WeakEntity<PaneWorkspace>, AnyWindowHandle)>);
-
-impl Global for Screens {}
-
-/// A workspace that hosts chat panes, in `window`.
-pub fn register_screen(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowHandle, cx: &mut App) {
-    let screens = cx.default_global::<Screens>();
-    screens.0.retain(|(w, _)| w.upgrade().is_some());
-    if !screens.0.iter().any(|(w, h)| w == &workspace && *h == window) {
-        screens.0.push((workspace, window));
-    }
-}
-
-/// The workspace (and its window) showing `chat`, else the active window's,
-/// else the first: where the app tools read tabs and open things.
-pub fn workspace_for(chat: Option<&str>, cx: &App) -> Option<(Entity<PaneWorkspace>, AnyWindowHandle)> {
-    let screens = cx.try_global::<Screens>()?;
-    let live: Vec<(Entity<PaneWorkspace>, AnyWindowHandle)> = screens.0.iter().filter_map(|(w, h)| Some((w.upgrade()?, *h))).collect();
-    chat.and_then(|chat| live.iter().find(|(w, _)| w.read(cx).shows_chat(chat, cx)).cloned())
-        .or_else(|| cx.active_window().and_then(|active| live.iter().find(|(_, h)| *h == active).cloned()))
-        .or_else(|| live.first().cloned())
-}
-
 /// Whether `thread` shows in a visible pane of the active window.
 fn on_screen(thread: &str, cx: &App) -> bool {
     let Some(active) = cx.active_window() else { return false };
-    let Some(screens) = cx.try_global::<Screens>() else { return false };
-    screens.0.iter().any(|(workspace, window)| *window == active && workspace.upgrade().is_some_and(|w| w.read(cx).shows_chat(thread, cx)))
+    crate::host::hosts().iter().any(|(host, window)| *window == active && host.shows_chat(thread, cx))
 }
 
 /// The title and kind of what happened, if it's worth telling.

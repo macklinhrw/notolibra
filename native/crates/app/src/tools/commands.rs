@@ -260,7 +260,7 @@ impl CommandsView {
                 log::info!("commands: reopen closed tab {n}");
                 cx.emit(ToolEvent::Close);
                 window.defer(cx, move |window, cx| {
-                    if let Some(workspace) = crate::browsing::workspace().and_then(|w| w.upgrade()) {
+                    if let Some(workspace) = crate::workspace::current() {
                         workspace.update(cx, |ws, cx| ws.reopen_closed(n, window, cx));
                     }
                 });

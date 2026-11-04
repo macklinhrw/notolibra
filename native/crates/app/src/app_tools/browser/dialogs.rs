@@ -35,7 +35,7 @@ pub(super) fn paused(dialog: &DialogInfo) -> String {
 
 /// The web tabs of the chat's workspace with a dialog waiting: (tab id, dialog).
 fn waiting(call: &Call, cx: &App) -> Vec<(String, DialogInfo)> {
-    let Some((workspace, _)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return Vec::new() };
+    let Some((workspace, _)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return Vec::new() };
     let workspace = workspace.read(cx);
     workspace
         .tab_infos(cx)
@@ -112,7 +112,7 @@ pub(super) fn answer_dialog(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let Some(accept) = call.args.get("accept").and_then(Value::as_bool) else { return super::super::ready(Err("Give `accept`: true to accept (OK), false to dismiss (Cancel).".into())) };
     let text = call.args.get("text").and_then(Value::as_str).map(str::to_owned);
-    let Some((_, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return super::super::ready(Err("No window is open.".into())) };
+    let Some((_, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::super::ready(Err("No window is open.".into())) };
     let before = shown(&tab.pane, cx);
     let tabs_before = web_tab_ids(&call, cx);
     let pane = tab.pane.clone();

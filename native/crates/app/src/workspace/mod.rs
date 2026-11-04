@@ -71,27 +71,52 @@ pub use spaces::{SpacesImported, install_fallback as install_workspace_keys};
 pub use render::{HEADER_HEIGHT, RIBBON, TRAFFIC_LIGHTS};
 pub use zen::ToggleZenMode;
 
-/// Frame timing for the off-screen perf check (`check`).
-pub mod perf {
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+pub use crate::host::perf;
 
-    pub static ENABLED: AtomicBool = AtomicBool::new(false);
-    /// Frames are drawn by the check's driver, not requested by motion.
-    pub static DRIVEN: AtomicBool = AtomicBool::new(false);
-    /// Presses on the titlebar's empty space: window moves and zooms asked
-    /// of AppKit (a hidden window can't show either happening).
-    pub static WINDOW_MOVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    pub static ZOOMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    /// Each workspace render: when it started and how long it took.
-    pub static RENDERS: Mutex<Vec<(Instant, Duration)>> = Mutex::new(Vec::new());
+/// The workspace as applets reach it (`crate::host`): registered per window
+/// by the workspace's render.
+pub struct WorkspaceHandle(pub WeakEntity<PaneWorkspace>);
 
-    pub fn record_render(started: Instant) {
-        if ENABLED.load(Ordering::Relaxed) {
-            RENDERS.lock().unwrap().push((started, started.elapsed()));
-        }
+impl crate::host::WorkspaceHost for WorkspaceHandle {
+    fn entity(&self) -> AnyWeakEntity {
+        self.0.clone().into()
     }
+    fn vault(&self, cx: &App) -> PathBuf {
+        self.0.upgrade().map(|w| w.read(cx).vault().to_path_buf()).unwrap_or_default()
+    }
+    fn active_pane(&self, cx: &App) -> Option<String> {
+        self.0.upgrade()?.read(cx).active_pane()
+    }
+    fn focus_active_pane(&self, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |w, cx| w.focus_active_pane(window, cx));
+    }
+    fn open_note(&self, path: &Path, from: Option<&str>, options: LinkOptions, offset: Option<usize>, window: &mut Window, cx: &mut App) -> Option<String> {
+        self.0.update(cx, |w, cx| w.open_note(path, from, options, offset, false, window, cx)).ok().flatten()
+    }
+    fn reveal_code(&self, pane: &str, line: usize, character: usize, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |w, cx| w.reveal_code(pane, line, character, window, cx));
+    }
+    fn shows_chat(&self, chat: &str, cx: &App) -> bool {
+        self.0.upgrade().is_some_and(|w| w.read(cx).shows_chat(chat, cx))
+    }
+}
+
+/// The app's own `PaneWorkspace` behind a registered host.
+pub fn of(host: &crate::host::Host) -> Option<Entity<PaneWorkspace>> {
+    host.entity().upgrade()?.downcast::<PaneWorkspace>().ok()
+}
+
+/// The workspace (and its window) showing `chat`, else the active window's,
+/// else the first (`crate::host::for_chat`): where the app tools read tabs
+/// and open things.
+pub fn for_chat(chat: Option<&str>, cx: &App) -> Option<(Entity<PaneWorkspace>, AnyWindowHandle)> {
+    let (host, window) = crate::host::for_chat(chat, cx)?;
+    Some((of(&host)?, window))
+}
+
+/// The workspace that rendered last (`crate::host::current`).
+pub fn current() -> Option<Entity<PaneWorkspace>> {
+    of(&crate::host::current()?)
 }
 
 #[cfg(target_os = "macos")]
@@ -327,7 +352,7 @@ impl PaneWorkspace {
             let _ = this.update(cx, |_, cx| cx.notify());
         });
         // The app tools find the window's workspace there (`chat::notify::workspace_for`).
-        crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
+        crate::host::register(crate::host::Host::new(WorkspaceHandle(cx.entity().downgrade())), window.window_handle());
         // The audio model reads and saves pane volumes here (`audio_host`).
         crate::audio::add_host(&cx.entity(), cx);
         // A chat set to resume when a usage limit resets starts its vault's chats now.

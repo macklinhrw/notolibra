@@ -625,7 +625,7 @@ impl NoteEditor {
             return None;
         }
         let (caret, height) = self.caret_rect(self.model.main_selection().head)?;
-        let at = crate::editor::popup_place::Anchor { x: self.text_origin.x + caret.x, top: self.text_origin.y + caret.y, height, gap: px(4.) };
+        let at = crate::popup_place::Anchor { x: self.text_origin.x + caret.x, top: self.text_origin.y + caret.y, height, gap: px(4.) };
         Some(vim_mode::completion_menu(items, selected, self.theme.mono_family.clone(), at, cx))
     }
 }

@@ -755,7 +755,7 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         })
     });
     load!("/popup", "popup");
-    let workspace = crate::browsing::workspace().and_then(|w| w.upgrade());
+    let workspace = crate::workspace::current();
     let opener = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
     click(120., 60.);
     let asked = wait_for!(5000, !opened.borrow().is_empty());

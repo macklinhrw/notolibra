@@ -33,7 +33,7 @@ pub fn now() -> note_model::js_date::JsDate {
 /// The popup, its top-left at `position` (window coordinates), as
 /// `.slash-menu` (300px, 5px padding, a 7px radius) styles it. An enabled
 /// option is `aria-selected` and shows the selection tint.
-pub fn render(menu: &ReminderMenu, c: &Colors, at: super::popup_place::Anchor, on_choose: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn render(menu: &ReminderMenu, c: &Colors, at: crate::popup_place::Anchor, on_choose: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let u = crate::app_theme::ui_colors(c);
     let on_choose = std::rc::Rc::new(on_choose);
     let rows = menu.rows.iter().enumerate().map(|(index, row)| {
@@ -52,5 +52,5 @@ pub fn render(menu: &ReminderMenu, c: &Colors, at: super::popup_place::Anchor, o
         .p(px(4.))
         .children(rows)
         .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(menu.footer));
-    super::popup_place::place(popup, at)
+    crate::popup_place::place(popup, at)
 }

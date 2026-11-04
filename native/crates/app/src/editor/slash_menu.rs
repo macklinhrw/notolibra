@@ -26,7 +26,7 @@ impl SlashMenu {
 
 /// The popup, its top-left at `position` (window coordinates): 300px wide,
 /// a row per command (label over description), and the key hint footer.
-pub fn render(menu: &SlashMenu, c: &Colors, at: super::popup_place::Anchor, on_accept: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+pub fn render(menu: &SlashMenu, c: &Colors, at: crate::popup_place::Anchor, on_accept: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
     let u = crate::app_theme::ui_colors(c);
     let on_accept = std::rc::Rc::new(on_accept);
     // Rows choose on press, so the editor keeps its caret.
@@ -42,5 +42,5 @@ pub fn render(menu: &SlashMenu, c: &Colors, at: super::popup_place::Anchor, on_a
         .p(px(4.))
         .children(rows)
         .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(footer));
-    super::popup_place::place(popup, at)
+    crate::popup_place::place(popup, at)
 }

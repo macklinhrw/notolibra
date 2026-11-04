@@ -7,10 +7,14 @@
 include!("src/design_debt_rules.rs");
 
 fn main() {
-    println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let (over, _) = debt_report(&src);
+    let dirs = debt_dirs(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    // Only folders that exist: Cargo reruns the script on every build for a
+    // missing path. `../applets` sees a new applet crate.
+    for dir in dirs.iter().map(|d| d.as_path()).chain([std::path::Path::new("../applets")]).filter(|d| d.exists()) {
+        println!("cargo:rerun-if-changed={}", dir.display());
+    }
+    let (over, _) = debt_report(&dirs);
     if !over.is_empty() {
         eprintln!("\nNew design debt (docs/design-system.md; use the `ui` crate instead):\n  {}\n", over.join("\n  "));
         std::process::exit(1);

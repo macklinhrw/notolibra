@@ -8,7 +8,7 @@ use serde_json::json;
 
 /// Opens `target` (a vault path, wiki link or web address) beside the chat.
 pub fn show(call: &Call, target: &str, cx: &mut App) -> bool {
-    let Some((workspace, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return false };
+    let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return false };
     let (target, chat) = (target.to_owned(), call.chat.clone());
     window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_for_chat(&target, chat.as_deref(), window, cx))).is_ok()
 }

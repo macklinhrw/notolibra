@@ -342,7 +342,7 @@ fn still(terminal: &Terminal) -> String {
 // ---- the tools ----
 
 fn workspace(call: &Call, cx: &App) -> Result<(Entity<crate::workspace::PaneWorkspace>, AnyWindowHandle), String> {
-    crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or_else(|| "No window is open.".to_owned())
+    crate::workspace::for_chat(call.chat.as_deref(), cx).ok_or_else(|| "No window is open.".to_owned())
 }
 
 fn shell_of(tab: &TerminalTab, cx: &App) -> Result<Arc<Terminal>, String> {

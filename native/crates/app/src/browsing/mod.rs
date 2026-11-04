@@ -35,12 +35,10 @@ pub mod recorder;
 pub mod settings;
 pub mod star;
 
-use browser_data::Store;
 use browser_data::history::Transition;
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -56,80 +54,14 @@ pub enum BrowsingEvent {
     OpenNote(String),
 }
 
-/// A write for the writer thread.
-type Job = Box<dyn FnOnce(&Store) + Send>;
+pub use crate::app_store::{flush, store, submit};
 
-struct Shared {
-    store: Store,
-    writer: Mutex<Sender<Job>>,
-}
-
-static SHARED: OnceLock<Shared> = OnceLock::new();
-
-/// Opens the store in `support_dir` and starts its writer. Call once at launch.
+/// Opens the store in `support_dir` (`crate::app_store`) and the browser's
+/// parts that read it. Call once at launch.
 pub fn init(support_dir: &Path, cx: &mut App) {
-    let path = support_dir.join(browser_data::store::FILE_NAME);
-    let store = Store::open(&path).unwrap_or_else(|error| {
-        log::error!("browser data: can’t open {}: {error}; this session’s history and bookmarks won’t be kept", path.display());
-        Store::in_memory().expect("an in-memory store")
-    });
-    let (sender, receiver) = std::sync::mpsc::channel::<Job>();
-    let writer_store = store.clone();
-    std::thread::Builder::new()
-        .name("browser-data-writer".into())
-        .spawn(move || {
-            for job in receiver {
-                job(&writer_store);
-            }
-        })
-        .expect("start the browser data writer");
-    let _ = SHARED.set(Shared { store, writer: Mutex::new(sender) });
+    crate::app_store::init(support_dir);
     star::init(cx);
     address::init(cx);
-}
-
-thread_local! {
-    static WORKSPACE: std::cell::RefCell<Option<WeakEntity<crate::workspace::PaneWorkspace>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Remembers the window's workspace (from its render), for opening the
-/// import dialog from Settings.
-pub fn set_workspace(workspace: WeakEntity<crate::workspace::PaneWorkspace>) {
-    WORKSPACE.with(|current| *current.borrow_mut() = Some(workspace));
-}
-
-pub fn workspace() -> Option<WeakEntity<crate::workspace::PaneWorkspace>> {
-    WORKSPACE.with(|current| current.borrow().clone())
-}
-
-/// The store (in memory if `init` hasn't run, as in unit tests).
-pub fn store() -> Store {
-    match SHARED.get() {
-        Some(shared) => shared.store.clone(),
-        None => {
-            static FALLBACK: OnceLock<Store> = OnceLock::new();
-            FALLBACK.get_or_init(|| Store::in_memory().expect("an in-memory store")).clone()
-        }
-    }
-}
-
-/// Runs a write on the store's writer thread, after the ones before it.
-pub fn submit(job: impl FnOnce(&Store) + Send + 'static) {
-    match SHARED.get() {
-        Some(shared) => {
-            let _ = shared.writer.lock().unwrap().send(Box::new(job));
-        }
-        None => job(&store()),
-    }
-}
-
-/// Waits until the writes submitted so far are done (checks, and quitting).
-pub fn flush() {
-    let (done, wait) = std::sync::mpsc::channel();
-    submit(move |_| {
-        let _ = done.send(());
-    });
-    let _ = wait.recv_timeout(Duration::from_secs(5));
 }
 
 /// Transitions the app announced for addresses it is about to open in a

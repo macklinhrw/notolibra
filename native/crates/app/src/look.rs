@@ -61,7 +61,7 @@ thread_local! {
 }
 
 fn read(key: &str, range: (f32, f32), fallback: f32) -> f32 {
-    crate::browsing::store()
+    crate::app_store::store()
         .setting(key)
         .ok()
         .flatten()
@@ -78,7 +78,7 @@ pub fn current() -> Look {
             let look = Look {
                 opacity: read("look-opacity", OPACITY, d.opacity),
                 float_opacity: read("look-float-opacity", OPACITY, d.float_opacity),
-                blur: crate::browsing::store().setting("look-blur").ok().flatten().map_or(d.blur, |v| v == "on"),
+                blur: crate::app_store::store().setting("look-blur").ok().flatten().map_or(d.blur, |v| v == "on"),
                 strength: read("look-blur-strength", STRENGTH, d.strength),
                 vibrancy: read("look-blur-vibrancy", VIBRANCY, d.vibrancy),
                 brightness: read("look-blur-brightness", BRIGHTNESS, d.brightness),
@@ -98,7 +98,7 @@ pub fn set(look: Look, save: bool) {
     ::ui::set_dialog_opacity(look.float_opacity);
     GENERATION.with(|g| g.set(g.get() + 1));
     if save {
-        let store = crate::browsing::store();
+        let store = crate::app_store::store();
         let pairs = [
             ("look-opacity", look.opacity.to_string()),
             ("look-float-opacity", look.float_opacity.to_string()),

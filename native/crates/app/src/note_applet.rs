@@ -19,12 +19,15 @@
 //!   [`NoteApplet::pending`] says whether there are any, so such a view is
 //!   never unloaded.
 //!
-//! The Drawing applet can join by implementing [`NoteApplet`] and adding its
-//! frontmatter kind to [`create`]. Markdown source shows the note in the
+//! An applet joins by implementing [`NoteApplet`] and registering its view
+//! for its frontmatter kind ([`register`], from the app's startup), the kind
+//! also known to [`kind_of`] and [`record_format`]. Markdown source shows the note in the
 //! editor as before; switching back gives the applet the text again.
 
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// What an applet asks of the note pane hosting it.
 #[derive(Clone, Debug)]
@@ -35,7 +38,7 @@ pub enum NoteAppletEvent {
     ShowSource,
     /// Open a vault path (`brain-note:` targets) or a web address, as a link
     /// click would, with its options.
-    Follow { target: String, options: crate::workspace::LinkOptions },
+    Follow { target: String, options: crate::host::LinkOptions },
     /// Reveal a vault path in Files.
     Reveal(String),
 }
@@ -106,7 +109,7 @@ pub struct AppletBody {
 }
 
 impl AppletBody {
-    fn wrap<V: NoteApplet, P: 'static>(kind: &'static str, text: &str, entity: Entity<V>, subscription: Subscription, cx: &mut Context<P>) -> Self {
+    fn wrap<V: NoteApplet>(kind: &'static str, text: &str, entity: Entity<V>, subscription: Subscription, cx: &mut App) -> Self {
         let focus = entity.read(cx).focus_handle(cx);
         let (a, b, c, d, e, f) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
         AppletBody {
@@ -177,8 +180,34 @@ impl NoteLocation {
     }
 }
 
+/// How an applet kind makes its view, registered by the applet ([`register`]).
+type Mount = Rc<dyn Fn(NoteLocation, &str, bool, Box<dyn Fn(&NoteAppletEvent, &mut App)>, &mut App) -> AppletBody>;
+
+/// The registered applet kinds (frontmatter `kind`) and their views.
+#[derive(Default)]
+struct Applets(HashMap<&'static str, Mount>);
+
+impl Global for Applets {}
+
+/// Registers the applet showing notes of `kind` (an applet's `init`, at
+/// startup): `new` makes its view for a note. The kind must also be one
+/// [`kind_of`] and [`record_format`] know.
+pub fn register<V: NoteApplet>(kind: &'static str, new: fn(NoteLocation, &mut Context<V>) -> V, cx: &mut App) {
+    let mount: Mount = Rc::new(move |location, text, editable, on_event, cx| {
+        let entity = cx.new(|cx| new(location, cx));
+        let subscription = cx.subscribe(&entity, move |_, event: &NoteAppletEvent, cx| on_event(event, cx));
+        entity.update(cx, |view, cx| {
+            view.set_editable(editable, cx);
+            view.load(text, cx);
+        });
+        AppletBody::wrap(kind, text, entity, subscription, cx)
+    });
+    cx.default_global::<Applets>().0.insert(kind, mount);
+}
+
 /// The applet view for `kind`, showing `text`, with its events going to
-/// `on_event` on the host `P` (the note pane).
+/// `on_event` on the host `P` (the note pane); none if no applet registered
+/// the kind.
 pub fn create<P: 'static>(
     kind: &'static str,
     location: NoteLocation,
@@ -187,34 +216,10 @@ pub fn create<P: 'static>(
     on_event: impl Fn(&mut P, &NoteAppletEvent, &mut Context<P>) + 'static,
     cx: &mut Context<P>,
 ) -> Option<AppletBody> {
-    fn mount<V: NoteApplet, P: 'static>(
-        kind: &'static str,
-        text: &str,
-        editable: bool,
-        entity: Entity<V>,
-        on_event: impl Fn(&mut P, &NoteAppletEvent, &mut Context<P>) + 'static,
-        cx: &mut Context<P>,
-    ) -> AppletBody {
-        let subscription = cx.subscribe(&entity, move |host, _, event: &NoteAppletEvent, cx| on_event(host, event, cx));
-        entity.update(cx, |view, cx| {
-            view.set_editable(editable, cx);
-            view.load(text, cx);
-        });
-        AppletBody::wrap(kind, text, entity, subscription, cx)
-    }
-    match kind {
-        "artboard" => {
-            let entity = cx.new(|cx| crate::artboard::ArtboardView::new(location, cx));
-            Some(mount(kind, text, editable, entity, on_event, cx))
-        }
-        "library" => {
-            let entity = cx.new(|cx| crate::library::LibraryView::new(location, cx));
-            Some(mount(kind, text, editable, entity, on_event, cx))
-        }
-        "drawing" => {
-            let entity = cx.new(|cx| crate::drawing::DrawingView::new(location, cx));
-            Some(mount(kind, text, editable, entity, on_event, cx))
-        }
-        _ => None,
-    }
+    let mount = cx.try_global::<Applets>()?.0.get(kind)?.clone();
+    let host = cx.weak_entity();
+    let forward = Box::new(move |event: &NoteAppletEvent, cx: &mut App| {
+        let _ = host.update(cx, |host, cx| on_event(host, event, cx));
+    });
+    Some(mount(location, text, editable, forward, cx))
 }

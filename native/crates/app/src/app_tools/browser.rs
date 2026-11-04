@@ -69,7 +69,7 @@ const LIST_LIMIT: usize = 30_000;
 // ---- the tab and its page ----
 
 fn web_tab(call: &Call, cx: &mut App) -> Result<WebTab, String> {
-    let (workspace, window) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
+    let (workspace, window) = crate::workspace::for_chat(call.chat.as_deref(), cx).ok_or("No window is open.")?;
     let tab = wake(call, &workspace, window, cx);
     workspace.read(cx).web_tab(tab.as_deref(), cx)
 }
@@ -100,7 +100,7 @@ fn wake(call: &Call, workspace: &Entity<crate::workspace::PaneWorkspace>, window
 /// The web tab a tool that acts in the page (clicks, typing, scrolling, a
 /// navigation) works in: one the calling chat controls (`tab_control`).
 fn acting_tab(call: &Call, cx: &mut App) -> Result<WebTab, String> {
-    let (workspace, window) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
+    let (workspace, window) = crate::workspace::for_chat(call.chat.as_deref(), cx).ok_or("No window is open.")?;
     let tab = wake(call, &workspace, window, cx);
     workspace.read(cx).acting_web_tab(tab.as_deref(), call.chat.as_deref(), cx)
 }
@@ -678,7 +678,7 @@ fn short_url(text: &str) -> String {
 /// Opens `url` in a new web tab of the chat's, behind the user's tabs
 /// (`open_web_for_chat`); the tab, once its view exists.
 async fn open_tab(call: &Call, url: &str, cx: &mut AsyncApp) -> Result<WebTab, String> {
-    let Some((workspace, window)) = cx.update(|cx| crate::chat::notify::workspace_for(call.chat.as_deref(), cx)) else { return Err("No window is open.".into()) };
+    let Some((workspace, window)) = cx.update(|cx| crate::workspace::for_chat(call.chat.as_deref(), cx)) else { return Err("No window is open.".into()) };
     let chat = call.chat.clone();
     let id = window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_web_for_chat(url, chat.as_deref(), window, cx))).ok().flatten().ok_or("The page couldn't be opened.")?;
     let started = Instant::now();
@@ -935,7 +935,7 @@ return {};
 
 /// The ids of the workspace's web tabs.
 fn web_tab_ids(call: &Call, cx: &App) -> Vec<String> {
-    crate::chat::notify::workspace_for(call.chat.as_deref(), cx).map(|(ws, _)| ws.read(cx).tab_infos(cx).into_iter().filter(|t| t.kind == "browser").map(|t| t.id).collect()).unwrap_or_default()
+    crate::workspace::for_chat(call.chat.as_deref(), cx).map(|(ws, _)| ws.read(cx).tab_infos(cx).into_iter().filter(|t| t.kind == "browser").map(|t| t.id).collect()).unwrap_or_default()
 }
 
 /// What a click or key did: a navigation, a new tab, or nothing visible.

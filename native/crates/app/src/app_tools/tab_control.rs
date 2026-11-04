@@ -354,7 +354,7 @@ struct Target {
 }
 
 fn target(call: &Call, cx: &App) -> Result<Target, String> {
-    let (workspace, _) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx).ok_or("No window is open.")?;
+    let (workspace, _) = crate::workspace::for_chat(call.chat.as_deref(), cx).ok_or("No window is open.")?;
     let workspace = workspace.read(cx);
     let tab = call.args.text("tab");
     if let Some(name) = tab.as_deref().filter(|tab| workspace.is_terminal_tab(tab))
@@ -463,7 +463,7 @@ fn hand_over_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
         return super::ready(Err(format!("The developer screen has no user to hand {named} to.")));
     };
     // The tab comes on screen for the user; the keyboard stays where they are.
-    if let Some((workspace, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) {
+    if let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) {
         let _ = window.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.show_tab_quietly(&tab.id, window, cx)));
     }
     let control_entity = TabControl::entity(cx);

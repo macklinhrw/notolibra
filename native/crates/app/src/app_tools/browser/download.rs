@@ -256,7 +256,7 @@ async fn download(call: &Call, tab: &WebTab, url: Option<String>, reference: Opt
     }
     if call.args.flag("open") {
         let opened = cx.update(|cx| {
-            let Some((workspace, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return false };
+            let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return false };
             let (path, chat) = (saved.path.clone(), call.chat.clone());
             window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_file_for_chat(&path, chat.as_deref(), window, cx))).unwrap_or(false)
         });

@@ -17,7 +17,7 @@ pub mod model;
 mod paste_image;
 pub mod platform;
 pub mod reading;
-pub mod popup_place;
+
 pub mod reminder_menu;
 pub mod search_panel;
 pub mod slash_menu;

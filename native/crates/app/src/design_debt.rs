@@ -11,7 +11,7 @@ mod rules {
 
 #[test]
 fn design_debt_only_goes_down() {
-    let (over, under) = rules::debt_report(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    let (over, under) = rules::debt_report(&rules::debt_dirs(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))));
     for line in under {
         println!("{line}");
     }

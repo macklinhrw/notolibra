@@ -145,7 +145,7 @@ fn keep_selection(previous: Option<&Completion>, kind: Kind, signature: &str, co
 pub fn render(
     completion: &Completion,
     c: &Colors,
-    at: super::popup_place::Anchor,
+    at: crate::popup_place::Anchor,
     on_accept: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let u = crate::app_theme::ui_colors(c);
@@ -175,5 +175,5 @@ pub fn render(
         .when(completion.kind == Kind::Wiki, |popup| {
             popup.child(div().mt(px(4.)).px(px(8.)).pt(px(6.)).pb(px(2.)).border_t_1().border_color(u.border).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(completion.status.clone()))
         });
-    super::popup_place::place(popup, at)
+    crate::popup_place::place(popup, at)
 }

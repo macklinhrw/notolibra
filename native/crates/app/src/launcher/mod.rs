@@ -794,3 +794,19 @@ pub mod perf {
         }
     }
 }
+
+#[cfg(test)]
+mod icon_names {
+    use gpui_kit::AssetSource as _;
+
+    /// A name missing from the Lucide set draws nothing, silently (Lucide
+    /// renames icons: `history` is now `rotate-ccw-clock`, `trash-2` is
+    /// `trash`), so the launcher's and the tool tabs' names are checked.
+    #[test]
+    fn applet_and_tool_icons_exist() {
+        let names = super::applets::APPLETS.iter().map(|applet| applet.icon).chain(crate::tools::KINDS.iter().map(|(_, icon)| *icon));
+        for name in names {
+            assert!(crate::icons::Assets.load(&crate::icons::path(name)).unwrap().is_some(), "no Lucide icon named {name:?}");
+        }
+    }
+}

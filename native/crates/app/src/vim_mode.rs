@@ -224,7 +224,7 @@ pub fn init(cx: &mut App) {
         if !enabled(cx) {
             return;
         }
-        if cx.try_global::<crate::workspace::layout_editor::LayoutEditing>().is_some_and(|editing| editing.0) {
+        if cx.try_global::<crate::host::LayoutEditing>().is_some_and(|editing| editing.0) {
             return;
         }
         // Nothing focused, or a focus no longer drawn (a dialog closed with
@@ -234,10 +234,10 @@ pub fn init(cx: &mut App) {
         // (Macklin, November 3, 2026).
         if (window.focused(cx).is_none() || window.context_stack().is_empty())
             && !modal_open(window, cx)
-            && let Some((workspace, handle)) = crate::chat::notify::workspace_for(None, cx)
+            && let Some((host, handle)) = crate::host::for_chat(None, cx)
             && handle == window.window_handle()
         {
-            workspace.update(cx, |workspace, cx| workspace.focus_active_pane(window, cx));
+            host.focus_active_pane(window, cx);
         }
         let keystroke = &event.keystroke;
         if crate::vim_layer::holds_keys(window, cx) {
@@ -277,7 +277,7 @@ pub fn init(cx: &mut App) {
 /// moving over the launcher put focus back on the page, where the next `t`
 /// opened a second launcher (Macklin, November 3, 2026).
 pub fn modal_open(window: &mut Window, cx: &mut App) -> bool {
-    ::ui::has_dialog(window, cx) || crate::settings_dialog::dialog_in(window, cx).is_some()
+    crate::host::modal_open(window, cx)
 }
 
 /// Dispatches the registry action `id` (`notes::Save`) from the focused
@@ -691,7 +691,7 @@ fn run_shell<T: VimEditor>(this: &mut T, command: String, input: Option<String>,
 /// workspace can. It opens once the editor's key is done: the workspace
 /// reads the departing view (its viewport), which is the editor asking.
 fn open_in_pane(file: &std::path::Path, at: Option<(usize, usize, bool)>, window: &mut Window, cx: &mut App) -> bool {
-    let Some(workspace) = crate::browsing::workspace().and_then(|w| w.upgrade()) else { return false };
+    let Some(host) = crate::host::current() else { return false };
     let text = at.and_then(|_| std::fs::read_to_string(file).ok()).unwrap_or_default();
     let offset = at.map(|(line, column, linewise)| {
         let offset = crate::vim_app::offset_of(&text, line, column);
@@ -704,19 +704,18 @@ fn open_in_pane(file: &std::path::Path, at: Option<(usize, usize, bool)>, window
     });
     let file = file.to_path_buf();
     window.defer(cx, move |window, cx| {
-        workspace.update(cx, |ws, cx| {
-            let from = ws.active_pane();
-            let options = crate::workspace::LinkOptions { keep: true, ..Default::default() };
-            let Some(id) = ws.open_note(&file, from.as_deref(), options, offset, false, window, cx) else { return };
-            // Code files take a line and UTF-16 character instead.
-            let relative = file.strip_prefix(ws.vault()).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-            if let (Some(offset), true) = (offset, code_model::is_code_path(&relative)) {
-                let line = text[..offset].matches('\n').count();
-                let start = text[..offset].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                let character = text[start..offset].encode_utf16().count();
-                ws.reveal_code(&id, line, character, window, cx);
-            }
-        });
+        let from = host.active_pane(cx);
+        let options = crate::host::LinkOptions { keep: true, ..Default::default() };
+        let Some(id) = host.open_note(&file, from.as_deref(), options, offset, window, cx) else { return };
+        // Code files take a line and UTF-16 character instead.
+        let vault = host.vault(cx);
+        let relative = file.strip_prefix(&vault).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        if let (Some(offset), true) = (offset, code_model::is_code_path(&relative)) {
+            let line = text[..offset].matches('\n').count();
+            let start = text[..offset].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let character = text[start..offset].encode_utf16().count();
+            host.reveal_code(&id, line, character, window, cx);
+        }
     });
     true
 }
@@ -799,7 +798,7 @@ const COMPLETION_ROWS: usize = 10;
 /// candidates on the floating material below the cursor's line (or above
 /// it without room), the one inserted lit. It takes no keys of its own:
 /// the engine's ⌃N ⌃P cycle, ⌃Y accepts and ⌃E goes back to what was typed.
-pub fn completion_menu(items: &[String], selected: Option<usize>, mono: SharedString, at: crate::editor::popup_place::Anchor, cx: &App) -> AnyElement {
+pub fn completion_menu(items: &[String], selected: Option<usize>, mono: SharedString, at: crate::popup_place::Anchor, cx: &App) -> AnyElement {
     let c = ::ui::colors(cx);
     let first = selected.map_or(0, |s| s.saturating_sub(COMPLETION_ROWS - 1));
     let rows = items.iter().enumerate().skip(first).take(COMPLETION_ROWS).map(|(index, item)| {
@@ -814,7 +813,7 @@ pub fn completion_menu(items: &[String], selected: Option<usize>, mono: SharedSt
         .font_family(mono)
         .child(div().flex().flex_col().children(rows))
         .child(div().mt(px(4.)).px(px(8.)).pt(px(4.)).pb(px(2.)).border_t_1().border_color(c.border).font_family(::ui::FONT).text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(footer));
-    crate::editor::popup_place::place(popup, at)
+    crate::popup_place::place(popup, at)
 }
 
 /// The cursor to draw for a shape, given the grapheme's box (`x`, `width`)

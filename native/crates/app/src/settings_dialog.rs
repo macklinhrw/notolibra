@@ -625,6 +625,8 @@ impl Render for SettingsLayer {
 
 /// Mounts the dialog's layer over every window; call before opening any.
 pub fn register(cx: &mut App) {
+    // Vim mode and focus-follows-mouse treat an open Settings as modal.
+    crate::host::add_modal_check(|window, cx| dialog_in(window, cx).is_some(), cx);
     Root::register_plugin(cx, |_, cx| {
         // Theme changes recolour the open dialog.
         cx.observe_global::<crate::appearance::Appearance>(|layer: &mut SettingsLayer, cx| {

@@ -182,7 +182,8 @@ impl PaneWorkspace {
 
     /// The browsing actions on the workspace's root element.
     pub(super) fn browsing_actions(root: Stateful<Div>, vault: &std::path::Path, cx: &mut Context<Self>) -> Stateful<Div> {
-        browsing::set_workspace(cx.entity().downgrade());
+        let entity = cx.entity().downgrade();
+        crate::host::set_current(|| crate::host::Host::new(super::WorkspaceHandle(entity.clone())), entity.entity_id());
         // The vault's bookmark notes (a no-op unless the vault changed).
         browsing::notes::open_vault(vault, cx);
         root.on_action(cx.listener(Self::on_show_history))

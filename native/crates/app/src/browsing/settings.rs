@@ -379,7 +379,7 @@ pub fn control(id: &str, close: impl Fn(&mut Window, &mut App) + 'static, window
             .small()
             .on_click(move |_, window, cx| {
                 close(window, cx);
-                if let Some(workspace) = super::workspace() {
+                if let Some(workspace) = crate::workspace::current().map(|w| w.downgrade()) {
                     super::import_dialog::open(workspace, window, cx);
                 }
             })

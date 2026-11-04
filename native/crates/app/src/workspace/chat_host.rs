@@ -14,7 +14,7 @@ impl PaneWorkspace {
         let vault = self.vault.clone();
         let workspace = cx.entity().downgrade();
         let view = cx.new(|cx| ChatPane::new(vault, Some(workspace), &state, window, cx).expect("the chat store opens"));
-        crate::chat::notify::register_screen(cx.entity().downgrade(), window.window_handle(), cx);
+        crate::host::register(crate::host::Host::new(super::WorkspaceHandle(cx.entity().downgrade())), window.window_handle());
         let pane = id.to_owned();
         let subscription = cx.subscribe_in(&view, window, move |this, _, event: &ChatEvent, window, cx| this.chat_event(&pane, event, window, cx));
         (PaneContent::Chat(view), vec![subscription])

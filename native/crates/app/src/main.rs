@@ -19,6 +19,11 @@
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
 mod app_theme;
+mod app_menus;
+mod checks;
+mod app_store;
+mod host;
+mod popup_place;
 mod backdrop;
 mod look;
 // Creating and finding applet notes (artboards, libraries).
@@ -377,8 +382,13 @@ fn main() -> anyhow::Result<()> {
     app.run(move |cx| {
         gpui_kit::init(cx);
         // The vault's theme and note typography (`.second-brain/settings.md`).
-        appearance::register_actions(cx);
+        app_menus::register_actions(cx);
+        host::set_menu_installer(app_menus::install_menus, cx);
         appearance::init(&vault, cx);
+        // The applets that show notes in place of the editor (`note_applet`).
+        note_applet::register("artboard", artboard::ArtboardView::new, cx);
+        note_applet::register("library", library::LibraryView::new, cx);
+        note_applet::register("drawing", drawing::DrawingView::new, cx);
         // Pages take the theme's colours, and follow its changes.
         dark_mode::sync_colors(cx);
         cx.observe_global::<appearance::Appearance>(|cx| dark_mode::sync_colors(cx)).detach();
@@ -818,10 +828,10 @@ fn main() -> anyhow::Result<()> {
             && cfg!(target_os = "macos")
             && std::env::var_os("NOTOLIBRA_IMAGES_TEST").is_some()
         {
-            // The image painter: see images::check.
+            // The image painter: see checks::images.
             #[cfg(target_os = "macos")]
             cx.spawn(async move |cx| {
-                images::check::run(&path, cx).await;
+                checks::images::run(&path, cx).await;
                 let _ = cx.update(|cx| cx.quit());
             })
             .detach();

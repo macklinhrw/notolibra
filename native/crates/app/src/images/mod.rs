@@ -18,8 +18,6 @@
 //! - **Thumbnails** ([`thumbs`]): the Library's grid thumbnails from disk
 //!   (`image_cache::thumbs`) through the same decoding threads.
 
-#[cfg(target_os = "macos")]
-pub mod check;
 pub mod thumbs;
 
 use gpui_kit::gpui::{App, Bounds, Global, ImageId, ImageQuad, Pixels, Point, RenderImage, Window, point, px};

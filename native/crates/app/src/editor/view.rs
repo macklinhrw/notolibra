@@ -2334,7 +2334,7 @@ impl NoteEditor {
         // above (`popup_place`).
         let line_at = |pos: u32, gap: f32| {
             let (caret, height) = self.caret_rect(pos)?;
-            Some(super::popup_place::Anchor {
+            Some(crate::popup_place::Anchor {
                 x: self.text_origin.x + caret.x,
                 top: self.text_origin.y + caret.y,
                 height,

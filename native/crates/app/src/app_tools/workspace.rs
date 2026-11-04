@@ -19,7 +19,7 @@ pub(super) fn paged(heading: String, text: &str, offset: usize, more: &str) -> S
 }
 
 fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some((workspace, _)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    let Some((workspace, _)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
     let workspace = workspace.read(cx);
     let tabs = workspace.tab_infos(cx);
     let mut out = vec![format!("{} tabs in the workspace “{}” (✱ focused, ● on screen):", tabs.len(), workspace.active_workspace().name)];
@@ -56,7 +56,7 @@ fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
 }
 
 fn read_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some((workspace, window)) = crate::chat::notify::workspace_for(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
     // A minimized or unloaded web tab reads as a shown one does.
     if let Some(tab) = call.args.text("tab") {
         let ws = workspace.clone();

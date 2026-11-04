@@ -262,7 +262,7 @@ fn answer(result: Result<String, String>) -> ToolResult {
 
 /// The chat's workspace, if a window shows one.
 fn workspace(call: &Call, cx: &App) -> Option<Entity<PaneWorkspace>> {
-    crate::chat::notify::workspace_for(call.chat.as_deref(), cx).map(|(workspace, _)| workspace)
+    crate::workspace::for_chat(call.chat.as_deref(), cx).map(|(workspace, _)| workspace)
 }
 
 /// The open tab showing `path` as `kind`, preferring one on screen.

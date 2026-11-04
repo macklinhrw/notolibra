@@ -459,16 +459,7 @@ pub fn init(cx: &mut App) {
         set_mode(next, cx);
     });
     cx.on_action(|_: &OpenKeymapFile, cx| open_keymap_file(cx));
-    // ⌘? and `?`: the keys that work where focus is, as Hotkeys lists them.
-    cx.on_action(|_: &KeysHere, cx| {
-        let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                let contexts = window.context_stack();
-                crate::settings_dialog::open_keys_here(contexts, window, cx);
-            });
-        });
-    });
+    // ⌘? and `?` (`KeysHere`) open Settings → Hotkeys: `crate::app_menus` in the app.
 }
 
 /// Binds the active mode's keys, keeping bindings made outside the
@@ -521,7 +512,7 @@ pub fn install(cx: &mut App) {
     state.vim_keys = vim_keys;
     state.vim = Rc::new(table);
     crate::vim_layer::keymap_changed(cx);
-    crate::appearance::install_menus(cx);
+    crate::host::install_menus(cx);
     cx.refresh_windows();
 }
 

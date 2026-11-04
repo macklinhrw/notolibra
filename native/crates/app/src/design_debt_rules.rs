@@ -3,7 +3,8 @@
 // goes over a budget, and the unit test (src/design_debt.rs). Included with
 // `include!`, so plain items only.
 //
-// Each rule counts, in the app's source, something the design system
+// Each rule counts, in the app's source (every crate it is split into,
+// `debt_dirs`), something the design system
 // replaces, against a budget that may only go down. New code uses `ui`
 // (tokens, components, `ui::colors`) instead; a migration lowers the budget
 // to its new count. Checks (`*check*.rs`, `test.rs`) are left out: they draw
@@ -44,6 +45,20 @@ pub const BUDGETS: &[(&str, &str, usize)] = &[
     ("key bindings outside the shortcut registry (add them to keymap/defaults.rs)", r"KeyBinding::(?:new|load)\(|\.bind_keys\(", 2),
 ];
 
+/// The app's source folders: the app crate's and those of the crates it is
+/// split into (native/README.md → Crates): `app_core`, `note_editor` and
+/// every applet's under `crates/applets/`. `app_dir` is the app crate's folder.
+pub fn debt_dirs(app_dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let crates = app_dir.join("..");
+    let mut dirs = vec![app_dir.join("src"), crates.join("app_core/src"), crates.join("note_editor/src")];
+    if let Ok(entries) = std::fs::read_dir(crates.join("applets")) {
+        let mut applets: Vec<_> = entries.flatten().map(|e| e.path().join("src")).filter(|p| p.is_dir()).collect();
+        applets.sort();
+        dirs.extend(applets);
+    }
+    dirs
+}
+
 /// The app's source files outside checks: (path, text).
 pub fn debt_sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -66,9 +81,11 @@ pub fn debt_sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
 
 /// Each rule over its budget (with the files that have the most), and each
 /// one under it (its budget should come down).
-pub fn debt_report(src: &std::path::Path) -> (Vec<String>, Vec<String>) {
+pub fn debt_report(dirs: &[std::path::PathBuf]) -> (Vec<String>, Vec<String>) {
     let mut files = Vec::new();
-    debt_sources(src, &mut files);
+    for dir in dirs {
+        debt_sources(dir, &mut files);
+    }
     assert!(files.len() > 100, "found {} source files", files.len());
     let (mut over, mut under) = (Vec::new(), Vec::new());
     for (what, pattern, budget) in BUDGETS {

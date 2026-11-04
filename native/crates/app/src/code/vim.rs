@@ -322,7 +322,7 @@ impl CodeEditor {
         }
         let (x, y) = self.offset_position(self.primary().head, cx);
         let origin = self.content_origin();
-        let at = crate::editor::popup_place::Anchor { x: origin.x + x, top: origin.y + y, height: metrics.line_height, gap: px(4.) };
+        let at = crate::popup_place::Anchor { x: origin.x + x, top: origin.y + y, height: metrics.line_height, gap: px(4.) };
         Some(vim_mode::completion_menu(items, selected, crate::code::MONO.into(), at, cx))
     }
 

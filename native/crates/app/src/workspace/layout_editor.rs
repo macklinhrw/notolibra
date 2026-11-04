@@ -168,10 +168,7 @@ impl LayoutEditor {
 
 /// Whether a window's workspace is editing its layout (for the floating
 /// Pomodoro timer, which stands down meanwhile).
-#[derive(Default)]
-pub struct LayoutEditing(pub bool);
-
-impl Global for LayoutEditing {}
+pub use crate::host::LayoutEditing;
 
 pub fn editing(cx: &App) -> bool {
     cx.try_global::<LayoutEditing>().is_some_and(|g| g.0)

@@ -21,7 +21,7 @@ pub fn render(
     c: &Colors,
     selected: usize,
     mono: gpui::SharedString,
-    at: super::popup_place::Anchor,
+    at: crate::popup_place::Anchor,
     on_accept: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_accept = std::rc::Rc::new(on_accept);
@@ -36,5 +36,5 @@ pub fn render(
         ::ui::MenuRow::new(("math-completion", index), label.clone()).icon("sigma").font_family(mono.clone()).active(index == selected).on_press(move |_, window, cx| accept(index, window, cx))
     });
     let popup = ::ui::floating_surface(&u).id("math-completion-popup").occlude().min_w(px(250.)).p(px(4.)).flex().flex_col().children(rows);
-    super::popup_place::place(popup, at)
+    crate::popup_place::place(popup, at)
 }

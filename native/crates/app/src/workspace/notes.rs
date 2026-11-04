@@ -31,23 +31,7 @@ pub(super) struct NoteLocations {
     fragments: HashMap<String, String>,
 }
 
-/// How a followed link opens (`OpenOptions`): `keep` keeps the tab,
-/// `background` opens it without showing it, `side` in a split beside.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LinkOptions {
-    pub keep: bool,
-    pub background: bool,
-    pub side: bool,
-}
-
-impl LinkOptions {
-    /// `linkOptions`: ⌘- or Ctrl-click opens a kept tab in the background
-    /// (⇧ as well brings it to the front); ⇧-click opens beside.
-    pub fn from_modifiers(modifiers: Modifiers) -> Self {
-        let separate = modifiers.platform || modifiers.control;
-        LinkOptions { keep: separate, background: separate && !modifiers.shift, side: modifiers.shift && !separate }
-    }
-}
+pub use crate::host::LinkOptions;
 
 impl PaneWorkspace {
     /// `openNote`: a note opens in the origin's group (the pane `from`, else
