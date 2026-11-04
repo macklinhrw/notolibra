@@ -12,7 +12,7 @@
 //!   (`<images>/visuals/<id>.html`, deleted with the chat) and answers with
 //!   the marker the timeline reads (`chat_model::visuals`).
 
-use super::{Args, Call, Category, Effect, Tool, ToolResult, integer, string};
+use crate::agent_tools::{Args, Call, Category, Effect, Tool, ToolResult, integer, string};
 use gpui_kit::*;
 use serde_json::json;
 use std::path::PathBuf;

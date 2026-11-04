@@ -14,7 +14,7 @@ impl PaneWorkspace {
     /// A Tutor pane's view, from its descriptor.
     pub(super) fn mount_tutor(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> (PaneContent, Vec<Subscription>) {
         let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
-        let workspace = cx.entity().downgrade();
+        let workspace = super::chat_workspace(cx.entity().downgrade());
         let view = cx.new(|cx| TutorPane::new(Some(workspace), &state, window, cx));
         let pane = id.to_owned();
         let subscription = cx.subscribe_in(&view, window, move |this, _, event: &TutorEvent, window, cx| this.tutor_event(&pane, event, window, cx));

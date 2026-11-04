@@ -32,3 +32,13 @@ pub fn open(url: String, cx: &mut App) -> Option<Rc<dyn WebPage>> {
     let factory = cx.try_global::<Factories>().and_then(|f| f.0)?;
     Some(factory(url, cx))
 }
+
+/// A page read for the chat (`read_tab`): its title and address, its
+/// readable content as Markdown, and the selection's, if any.
+#[derive(Clone, Debug, Default)]
+pub struct PageText {
+    pub title: String,
+    pub url: String,
+    pub markdown: String,
+    pub selection: Option<String>,
+}

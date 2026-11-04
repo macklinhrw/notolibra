@@ -16,9 +16,9 @@ pub mod agent_control;
 pub mod app;
 pub use app_core::agent_args as args;
 pub mod browser;
-pub mod chats;
+pub use crate::chat::chat_tools as chats;
 pub mod check;
-pub mod learn;
+pub use crate::learn::learn_tools as learn;
 pub mod host;
 pub mod notes;
 pub mod readers;
@@ -27,7 +27,7 @@ pub mod search;
 pub mod tab_control;
 pub mod tasks;
 pub mod terminal;
-pub mod visuals;
+pub use crate::learn::visual_tools as visuals;
 pub mod web;
 pub mod workspace;
 
@@ -61,6 +61,12 @@ pub fn catalogue() -> &'static [Tool] {
 
 pub fn find(name: &str) -> Option<&'static Tool> {
     catalogue().iter().find(|tool| tool.name == name)
+}
+
+/// What chat sessions run with (`crate::agent_tools::session_tools`).
+pub fn session_tools(vault: PathBuf, learn: bool, cx: &mut App) -> (std::sync::Arc<dyn chat_runtime::tools::ToolHost>, String) {
+    let space = if learn { crate::chat::Space::Learn } else { crate::chat::Space::Chat };
+    (host::host(vault, space, cx), guide(space))
 }
 
 /// The instructions' paragraphs for the categories a space's chats are offered.

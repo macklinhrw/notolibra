@@ -12,7 +12,7 @@ impl PaneWorkspace {
     pub(super) fn mount_chat(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> (PaneContent, Vec<Subscription>) {
         let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
         let vault = self.vault.clone();
-        let workspace = cx.entity().downgrade();
+        let workspace = super::chat_workspace(cx.entity().downgrade());
         let view = cx.new(|cx| ChatPane::new(vault, Some(workspace), &state, window, cx).expect("the chat store opens"));
         crate::host::register(crate::host::Host::new(super::WorkspaceHandle(cx.entity().downgrade())), window.window_handle());
         let pane = id.to_owned();

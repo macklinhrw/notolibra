@@ -120,7 +120,7 @@ pub struct LearnPane {
     /// The window's workspace, handed to the tutor's chat pane so its
     /// composer behaves as the Chat applet's (`ChatPane::new_in`); None in
     /// an agent's own window.
-    workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>,
+    workspace: Option<crate::chat::workspace_api::Workspace>,
     /// Each note's text as [`Self::read_note`] last read it, until it's
     /// saved: what changed since then merges with Learn's write
     /// (`crate::text_files`).
@@ -241,7 +241,7 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl LearnPane {
-    pub fn new(workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> LearnPane {
+    pub fn new(workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> LearnPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {

@@ -58,15 +58,7 @@ pub fn parse_answer(json: &str) -> Result<web_note::Extracted, String> {
     serde_json::from_str(json).map_err(|e| format!("the page’s answer couldn’t be read ({e})."))
 }
 
-/// A page read for the chat (`read_tab`): its title and address, its
-/// readable content as Markdown, and the selection's, if any.
-#[derive(Clone, Debug, Default)]
-pub struct PageText {
-    pub title: String,
-    pub url: String,
-    pub markdown: String,
-    pub selection: Option<String>,
-}
+pub use crate::web_views::PageText;
 
 /// Reads the page in `pane` as `save_page` does (Defuddle in the page),
 /// converting it off the UI thread; nothing is written.

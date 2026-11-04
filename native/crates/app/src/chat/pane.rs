@@ -271,7 +271,7 @@ impl Focusable for ChatPane {
 }
 
 impl ChatPane {
-    pub fn new(vault: PathBuf, workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
+    pub fn new(vault: PathBuf, workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
         Self::new_in(vault, super::Space::Chat, false, workspace, state, window, cx)
     }
 
@@ -281,7 +281,7 @@ impl ChatPane {
     /// and their order, Share what's open, live captures. Every pane gets
     /// it, embedded or not, so an applet's chat behaves as the Chat
     /// applet's does; None only off the workspace (an agent's own window).
-    pub fn new_in(vault: PathBuf, space: super::Space, embedded: bool, workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
+    pub fn new_in(vault: PathBuf, space: super::Space, embedded: bool, workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatPane> {
         let hub = super::hub_in(&vault, space, cx)?;
         // Its chat stays in memory while it shows it (`unload`).
         let view = cx.entity().downgrade();
@@ -302,7 +302,7 @@ impl ChatPane {
         let chats = chat_list::ChatList::new(state, window, cx);
         subscriptions.push(cx.subscribe_in(&picker, window, |this, _, event: &PickerEvent, window, cx| this.picked(event, window, cx)));
         // A request to act in a web tab shows on the composer (`tab_requests`).
-        let tab_control = crate::app_tools::tab_control::TabControl::entity(cx);
+        let tab_control = crate::chat::tab_control::TabControl::entity(cx);
         subscriptions.push(cx.observe(&tab_control, |_, _, cx| cx.notify()));
         let composer_focus = composer.focus_handle(cx);
         subscriptions.push(cx.on_focus_in(&composer_focus, window, |this, _, cx| this.prestart(cx)));

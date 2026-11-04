@@ -24,7 +24,7 @@ impl ChatPane {
 
     /// The `<workspace_state>` to send now, if shared.
     pub(super) fn workspace_state(&self, cx: &App) -> Option<String> {
-        let shared = if self.composing.unshared { None } else { self.workspace().map(|workspace| workspace.read(cx).chat_workspace_state(cx)).filter(|s| !s.is_empty()) };
+        let shared = if self.composing.unshared { None } else { self.workspace().map(|workspace| workspace.chat_workspace_state(cx)).filter(|s| !s.is_empty()) };
         // An embedding applet's own (Learn's lesson context) goes either way.
         let app = self.app_context.as_ref().and_then(|context| context(cx)).filter(|s| !s.trim().is_empty());
         match (shared, app) {

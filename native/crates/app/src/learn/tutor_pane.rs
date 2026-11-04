@@ -39,7 +39,7 @@ pub enum TutorEvent {
 pub struct TutorPane {
     vault: Option<PathBuf>,
     /// The window's workspace, for its chat pane (`ChatPane::new_in`).
-    workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>,
+    workspace: Option<crate::chat::workspace_api::Workspace>,
     pub focus_handle: FocusHandle,
     library: Library,
     scheduler: Rc<Scheduler>,
@@ -70,7 +70,7 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl TutorPane {
-    pub fn new(workspace: Option<WeakEntity<crate::workspace::PaneWorkspace>>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> TutorPane {
+    pub fn new(workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> TutorPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {

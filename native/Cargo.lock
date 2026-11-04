@@ -541,6 +541,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet_organize"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "block2 0.6.2",
+ "chat_runtime",
+ "futures",
+ "gpui-kit",
+ "log",
+ "note_editor",
+ "note_model",
+ "objc2 0.6.5",
+ "organize",
+ "serde_json",
+ "ui",
+ "vault_index",
+]
+
+[[package]]
 name = "applet_pdf"
 version = "0.1.0"
 dependencies = [
@@ -6354,6 +6373,7 @@ dependencies = [
  "applet_feeds",
  "applet_files",
  "applet_graph",
+ "applet_organize",
  "applet_pdf",
  "applet_piano",
  "applet_terminal",

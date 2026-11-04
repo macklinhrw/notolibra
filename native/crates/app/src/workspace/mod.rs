@@ -101,6 +101,38 @@ impl crate::host::WorkspaceHost for WorkspaceHandle {
     }
 }
 
+impl crate::chat::workspace_api::ChatWorkspace for WorkspaceHandle {
+    fn host(&self) -> crate::host::Host {
+        crate::host::Host::new(WorkspaceHandle(self.0.clone()))
+    }
+    fn mention_sources(&self, cx: &App) -> crate::chat::workspace_api::MentionSources {
+        self.0.upgrade().map(|w| w.read(cx).chat_mention_sources(cx)).unwrap_or_default()
+    }
+    fn book_place(&self, path: &str, cx: &App) -> Option<(String, epub_engine::book::SpreadInfo)> {
+        self.0.upgrade()?.read(cx).book_place(path, cx)
+    }
+    fn read_web_page(&self, tab: &str, url: &str, cx: &App) -> Task<Result<crate::web_views::PageText, String>> {
+        match self.0.upgrade() {
+            Some(w) => w.read(cx).read_web_page(tab, url, cx),
+            None => Task::ready(Err("The window closed.".into())),
+        }
+    }
+    fn capture_chat_records(&self, records: Vec<chat_model::ContextRecord>, cx: &App) -> Vec<chat_model::ContextRecord> {
+        match self.0.upgrade() {
+            Some(w) => w.read(cx).capture_chat_records(records, cx),
+            None => records,
+        }
+    }
+    fn chat_workspace_state(&self, cx: &App) -> String {
+        self.0.upgrade().map(|w| w.read(cx).chat_workspace_state(cx)).unwrap_or_default()
+    }
+}
+
+/// The workspace as chat panes see it (`crate::chat::workspace_api`).
+pub fn chat_workspace(workspace: WeakEntity<PaneWorkspace>) -> crate::chat::workspace_api::Workspace {
+    std::rc::Rc::new(WorkspaceHandle(workspace))
+}
+
 /// The app's own `PaneWorkspace` behind a registered host.
 pub fn of(host: &crate::host::Host) -> Option<Entity<PaneWorkspace>> {
     host.entity().upgrade()?.downcast::<PaneWorkspace>().ok()

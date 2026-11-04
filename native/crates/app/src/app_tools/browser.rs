@@ -48,7 +48,7 @@ mod download;
 mod frames;
 pub(super) mod human;
 mod keys;
-pub mod picture;
+pub use crate::chat::pictures as picture;
 pub mod site;
 mod wait;
 

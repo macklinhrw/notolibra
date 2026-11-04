@@ -120,7 +120,7 @@ use app_core::month_page;
 use app_core::note_applet;
 use note_editor::note_pane;
 use note_editor::note_suggest;
-mod organize;
+use applet_organize::organize;
 mod osr;
 mod web_view;
 use applet_pdf::pdf;
@@ -411,6 +411,9 @@ fn main() -> anyhow::Result<()> {
         // What the applets ask of the app: agent strips, live web pages.
         host::set_agent_strip(app_tools::agent_control::strip, cx);
         web_views::set_factory(web_view::open_page, cx);
+        chat::workspace_api::set_book_reader(app_tools::readers::book_place);
+        agent_tools::set_catalogue(app_tools::catalogue);
+        agent_tools::set_session_tools(app_tools::session_tools);
         // The applets that show notes in place of the editor (`note_applet`).
         note_applet::register("artboard", artboard::ArtboardView::new, cx);
         note_applet::register("library", library::LibraryView::new, cx);

@@ -4,7 +4,7 @@
 //! that shows it in a reply (`chat::pane` draws a reply's image lines from
 //! that folder or the vault).
 
-use super::super::Call;
+use crate::agent_tools::Call;
 use gpui_kit::App;
 use std::path::{Path, PathBuf};
 

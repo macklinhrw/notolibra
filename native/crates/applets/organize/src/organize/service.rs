@@ -172,7 +172,7 @@ pub fn electron_data() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/Application Support/Second Brain"))
 }
 
-pub(crate) fn support() -> Option<PathBuf> {
+pub fn support() -> Option<PathBuf> {
     crate::vaults::support_dir().map(Path::to_owned)
 }
 

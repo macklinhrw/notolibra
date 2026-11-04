@@ -19,44 +19,7 @@ use chat_model::ContextRecord;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 
-/// A web page open in a browser tab, for `@`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WebPageSource {
-    /// The browser pane's id.
-    pub tab: String,
-    pub title: String,
-    pub url: String,
-    /// It is its group's active tab, in a group on screen.
-    pub visible: bool,
-}
-
-/// What `@` offers besides the vault's files.
-#[derive(Clone, Debug, Default)]
-pub struct MentionSources {
-    /// Web pages open in browser tabs, those on screen first.
-    pub pages: Vec<WebPageSource>,
-    /// Open terminals: (terminal id, title).
-    pub terminals: Vec<(String, String)>,
-    /// Vault-relative paths of files open in tabs, most recently viewed first.
-    pub open: Vec<String>,
-    /// The tab the user is on: of the tabs `@` lists, one on screen, the
-    /// one viewed last (Macklin, October 22, 2026: "the current tab i have
-    /// open/focused should go to top").
-    pub current: Option<CurrentTab>,
-    /// Where each open book's reader is: (path, "chapter · page · %").
-    pub places: Vec<(String, String)>,
-}
-
-/// The tab `@` lists first ([`MentionSources::current`]).
-#[derive(Clone, Debug, PartialEq)]
-pub enum CurrentTab {
-    /// A browser pane's id.
-    Page(String),
-    /// A terminal's id.
-    Terminal(String),
-    /// A file's vault path.
-    File(String),
-}
+pub use crate::chat::workspace_api::{CurrentTab, MentionSources, WebPageSource};
 
 
 /// The name a PDF area's picture takes in chat (the area's record names it).

@@ -22,7 +22,7 @@
 //!   would. A decision's changes keep snapshots in the Learn store
 //!   (`learn::decision`) so the learner can undo them.
 
-use super::{Call, Category, Effect, Tool, ToolResult, integer, ready, string};
+use crate::agent_tools::{Call, Category, Effect, Tool, ToolResult, integer, ready, string};
 use crate::learn::agents::{measure_words, no_progress};
 use gpui_kit::*;
 use learn::assignment::{self, Assignment, CriterionInput};
@@ -125,7 +125,7 @@ fn with_lesson(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &LessonData, 
 /// [`with_lesson`], with every lesson (for links across lessons).
 fn with_library(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &Library, &LessonData, &Target) -> Result<String, String> + Send + 'static) -> Task<ToolResult> {
     let t = target(call, cx);
-    super::background(cx, move || {
+    crate::agent_tools::background(cx, move || {
         let library = crate::learn::explainer::reading::scan_library(&t.vault);
         let data = lesson(&library, &t)?;
         work(&t.vault, &library, data, &t)
@@ -519,7 +519,7 @@ fn start_agent(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(t) => t,
         Err(e) => return ready(Err(e)),
     };
-    let hub = match super::chats::hub(&call, cx) {
+    let hub = match crate::chat::chat_tools::hub(&call, cx) {
         Ok(hub) => hub,
         Err(e) => return ready(Err(e)),
     };
@@ -535,9 +535,9 @@ fn start_agent(call: Call, cx: &mut App) -> Task<ToolResult> {
     if call.args.text("title").is_none() {
         let mut value = call.args.value();
         value["title"] = json!(format!("{}: {}", spec.name, task.lines().next().unwrap_or("").chars().take(50).collect::<String>()));
-        call.args = super::Args::from_value(&value);
+        call.args = crate::agent_tools::Args::from_value(&value);
     }
-    super::chats::launch(call, hub, prompt, settings, Some(spec.id.to_owned()), cx)
+    crate::chat::chat_tools::launch(call, hub, prompt, settings, Some(spec.id.to_owned()), cx)
 }
 
 // ---- write_atoms ----
@@ -790,7 +790,7 @@ fn find_atoms(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let limit = call.args.int("limit", 1).ok().flatten().unwrap_or(10).min(50) as usize;
     let vault = call.vault.clone();
-    super::background(cx, move || {
+    crate::agent_tools::background(cx, move || {
         let library = Library::scan(&vault, today());
         let wanted = words(&query);
         let mut found: Vec<(f32, String)> = Vec::new();
@@ -2290,7 +2290,7 @@ pub fn tools() -> Vec<Tool> {
                     "kind": { "type": "string", "enum": ["quiz", "placement", "diagnostic", "practice"] },
                     "after": string("A practice's content item: its number in the skill's content (from 1), or its source (with ` · <range>` when two items share a source)."),
                     "questions": { "type": "array", "items": { "type": "string" }, "description": "Pool questions as \"Objective#Q3\"." },
-                    "recheck": super::boolean("A re-check: a short quiz aimed at the parts that failed (with `targets`)."),
+                    "recheck": crate::agent_tools::boolean("A re-check: a short quiz aimed at the parts that failed (with `targets`)."),
                     "start": { "type": "string", "enum": ["top", "middle"], "description": "A placement's starting point: top when the learner reports study beyond the lesson (\"I took calculus since\"), else middle (the default)." },
                     "targets": { "type": "array", "items": { "type": "string" }, "description": "A re-check's targets: the parts it aims at, as the answers' states showed them." },
                     "groups": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Optional: a group name by pick (\"Objective#Q3\": \"listing-1\") for questions sharing one stimulus; two or more per group." },
@@ -2322,7 +2322,7 @@ pub fn tools() -> Vec<Tool> {
                     "adapted": string("What changed from the source (an adapted assignment)."),
                     "minutes": { "type": "number", "minimum": 1, "description": "The whole assignment's minutes." },
                     "help": { "type": "string", "enum": ["hints", "hints-only"], "description": "hints-only: the tutor never gives a worked solution (goals of doing it alone)." },
-                    "capstone": super::boolean("The lesson's capstone (its own part of the grade)."),
+                    "capstone": crate::agent_tools::boolean("The lesson's capstone (its own part of the grade)."),
                     "workspace": string("The workspace folder in the lesson's (default Assignments/<name>)."),
                     "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Path under Research/Assignments/<name>/ (starter/…, reference/…, checks/…, exemplar/…) → its text." },
                     "lesson": lesson_arg()
@@ -2350,8 +2350,8 @@ pub fn tools() -> Vec<Tool> {
                     "file": string("The explainer: its file name in Content/ (\"Apply the chain rule.html\") or vault path."),
                     "at": string("Where to look: top, bottom, down, up, a section's number or title, \"Figure 3\", \"#id\"."),
                     "width": integer("The pane's width in points (480 to 1600; default 960, or your last).", 480),
-                    "fresh": super::boolean("Read and run the page again from its start (figures reset)."),
-                    "save": super::boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown)."),
+                    "fresh": crate::agent_tools::boolean("Read and run the page again from its start (figures reset)."),
+                    "save": crate::agent_tools::boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown)."),
                     "lesson": lesson_arg()
                 }), &["file"])
             },
@@ -2373,8 +2373,8 @@ pub fn tools() -> Vec<Tool> {
                     "handle": integer("For drag: the handle's number, as look lists them (default 0).", 0),
                     "to": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "For drag: where to, [x, y] in the drawing's coordinates." },
                     "ms": integer("For wait: how long (default 1000, at most 15000).", 0),
-                    "fresh": super::boolean("Read and run the page again from its start first (figures reset)."),
-                    "save": super::boolean("Also keep the picture with this chat, to show the user in your reply."),
+                    "fresh": crate::agent_tools::boolean("Read and run the page again from its start first (figures reset)."),
+                    "save": crate::agent_tools::boolean("Also keep the picture with this chat, to show the user in your reply."),
                     "lesson": lesson_arg()
                 }), &["file", "figure"])
             },
@@ -2434,7 +2434,7 @@ pub fn tools() -> Vec<Tool> {
                     "assignment": string("The assignment atom's title."),
                     "criteria": { "type": "array", "items": criterion, "description": "One per criterion graded." },
                     "feedback": string("Overall feedback for the learner: at the step the work stopped on, what to keep and what to look at next."),
-                    "regrade": super::boolean("Re-grade criteria of the latest scored attempt (after a dispute)."),
+                    "regrade": crate::agent_tools::boolean("Re-grade criteria of the latest scored attempt (after a dispute)."),
                     "lesson": lesson_arg()
                 }), &["assignment", "criteria"])
             },

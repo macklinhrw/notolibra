@@ -37,6 +37,8 @@
 //!   `check_course_ui` for the course pages.
 
 pub mod agents;
+pub mod visual_tools;
+pub mod learn_tools;
 mod assignment_view;
 mod course;
 pub mod course_store;

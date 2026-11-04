@@ -27,7 +27,7 @@
 //!   permissions or lower, and an agent may change or run only schedules
 //!   whose runs are no broader than its own chat's.
 
-use super::{Args, Call, Category, Effect, Tool, ToolResult, boolean, integer, ready, string};
+use crate::agent_tools::{Args, Call, Category, Effect, Tool, ToolResult, boolean, integer, ready, string};
 use crate::chat::ChatHub;
 use chat_model::delegation::{self, DelegatedFrom, MAX_DEPTH, MAX_RUNNING};
 use chat_model::schedules::{self as sched, CreatedBy, RunStatus, Schedule, ScheduleKind, ScheduleTarget};
@@ -191,7 +191,7 @@ fn set_origin(hub: &Entity<ChatHub>, chat: &str, origin: DelegatedFrom, cx: &mut
 }
 
 fn clip(text: &str, limit: usize) -> String {
-    super::clip(text, limit, "read_chat with a larger max_chars for more")
+    crate::agent_tools::clip(text, limit, "read_chat with a larger max_chars for more")
 }
 
 /// What a wait or a status says about a chat.
@@ -365,7 +365,7 @@ pub(crate) fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings:
 }
 
 fn find_title(name: &str) -> fn(&Args, bool) -> String {
-    super::find(name).map(|t| t.title).unwrap_or(|_, _| String::new())
+    crate::agent_tools::find(name).map(|t| t.title).unwrap_or(|_, _| String::new())
 }
 
 // ---- send_to_chat ----
@@ -1017,13 +1017,13 @@ mod tests {
     #[test]
     fn the_chat_tools_cost_little_per_turn() {
         let spec = |t: &Tool| serde_json::to_string(&json!({ "type": "function", "name": t.name, "description": t.description, "inputSchema": t.input_schema() })).unwrap().len();
-        let all: usize = super::super::catalogue().iter().map(spec).sum();
-        let ours: Vec<(&str, usize)> = super::super::catalogue().iter().filter(|t| t.category == Category::Chats).map(|t| (t.name, spec(t))).collect();
+        let all: usize = crate::agent_tools::catalogue().iter().map(spec).sum();
+        let ours: Vec<(&str, usize)> = crate::agent_tools::catalogue().iter().filter(|t| t.category == Category::Chats).map(|t| (t.name, spec(t))).collect();
         let claude: usize = ours.iter().map(|(_, n)| n).sum();
         let codex: usize = ours.iter().filter(|(n, _)| !DEFERRED.contains(n)).map(|(_, n)| n).sum();
         let guide = Category::Chats.guide().len();
         for (name, bytes) in &ours {
-            let description = super::super::find(name).unwrap().description.len();
+            let description = crate::agent_tools::find(name).unwrap().description.len();
             println!("{name}: {bytes} bytes (description {description})");
         }
         println!("catalogue {all} bytes; chats {claude} (Claude), {codex} (Codex, {} deferred); guide {guide}", DEFERRED.len());

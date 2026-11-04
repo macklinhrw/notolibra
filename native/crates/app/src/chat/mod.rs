@@ -14,6 +14,10 @@
 
 pub use note_editor::chips as chips;
 pub mod find;
+pub mod pictures;
+pub mod chat_tools;
+pub mod tab_control;
+pub mod workspace_api;
 pub mod idle_compact;
 pub mod limits;
 pub mod links;
@@ -206,7 +210,9 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
             }
         }
     }
-    service.set_tools(crate::app_tools::host::host(vault.to_owned(), space, cx), &crate::app_tools::guide(space));
+    if let Some((tools, guide)) = crate::agent_tools::session_tools(vault.to_owned(), space == Space::Learn, cx) {
+        service.set_tools(tools, &guide);
+    }
     // Settings → Text generation's model, app-wide; read before each title run.
     service.set_text_model(std::sync::Arc::new(|| model_picker::text_model_choice(model_picker::TextFeature::Text)));
     if space == Space::Learn {
@@ -289,7 +295,7 @@ impl ChatHub {
     pub fn command(&mut self, command: chat_model::Command, cx: &mut Context<Self>) -> Rc<Update> {
         // Stop ends the chat's requests to act in a web tab (`request_tab`).
         if let chat_model::Command::Interrupt { thread } = &command
-            && let Some(control) = crate::app_tools::tab_control::TabControl::get(cx)
+            && let Some(control) = crate::chat::tab_control::TabControl::get(cx)
         {
             control.update(cx, |control, cx| control.stop_chat(thread, cx));
         }

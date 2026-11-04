@@ -184,3 +184,33 @@ pub fn clip(text: &str, limit: usize, more: &str) -> String {
 
 /// The instructions' paragraph for Learn's tools.
 pub const LEARN_GUIDE: &str = "The second_brain Learn tools work on your lesson (the lesson whose tutor you are, or whose tutor started you): lesson_status shows its stage, its grade and what holds it back, each skill's measure (estimate with its low and high ends, passed, mastered, needs more evidence, placed), its assignments, tests, question pools, the next step, today's queue and recent decisions; find_atoms searches every lesson's atoms (search before creating one); write_atoms creates and updates skill and memory atoms (with their content, kind of knowledge, confusable skills) and the lesson's sequence; add_pool_questions adds questions to an objective's pool; write_test assembles a placement, quiz or re-check from verified, unused pool questions (multiple-choice, free-response and code); write_assignment writes an assignment atom (a course handout with a Gradescope-style rubric, its starter files and hidden material); read_results reads a test's answers or an assignment's attempts with their checks, grades, help and the learner's thoughts, or a skill's measure and history; check_explainer checks an explainer against its format, view_explainer shows it as Learn draws it for the learner, and explainer_figure works one of its figures. The tutor alone has set_stage, start_agent, grade_answers and grade_assignment (grading answers and assignment criteria, each with its state), record_evidence (what the learner produced in conversation), record_help (help given, with its kind) and record_decision (a decision's analysis, moves and changes, undoable). Use these rather than writing atom, pool, test, assignment or decision notes by hand: they check the format and keep the app's lesson consistent.";
+
+/// Every tool (`app_tools::catalogue` in the app, registered at startup).
+static CATALOGUE: std::sync::OnceLock<fn() -> &'static [Tool]> = std::sync::OnceLock::new();
+
+pub fn set_catalogue(catalogue: fn() -> &'static [Tool]) {
+    let _ = CATALOGUE.set(catalogue);
+}
+
+pub fn catalogue() -> &'static [Tool] {
+    CATALOGUE.get().map(|all| all()).unwrap_or(&[])
+}
+
+pub fn find(name: &str) -> Option<&'static Tool> {
+    catalogue().iter().find(|tool| tool.name == name)
+}
+
+/// The tools a chat session runs with, and the instructions' paragraphs
+/// for them: for the vault, in Learn's space or the Chat applet's
+/// (`app_tools::host` in the app, registered at startup).
+pub type SessionTools = fn(PathBuf, bool, &mut App) -> (std::sync::Arc<dyn chat_runtime::tools::ToolHost>, String);
+
+static SESSION_TOOLS: std::sync::OnceLock<SessionTools> = std::sync::OnceLock::new();
+
+pub fn set_session_tools(tools: SessionTools) {
+    let _ = SESSION_TOOLS.set(tools);
+}
+
+pub fn session_tools(vault: PathBuf, learn: bool, cx: &mut App) -> Option<(std::sync::Arc<dyn chat_runtime::tools::ToolHost>, String)> {
+    SESSION_TOOLS.get().map(|tools| tools(vault, learn, cx))
+}

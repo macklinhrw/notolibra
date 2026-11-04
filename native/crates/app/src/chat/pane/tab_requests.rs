@@ -5,7 +5,7 @@
 //! The tab itself shows the same request under its toolbar.
 
 use super::*;
-use crate::app_tools::tab_control::{RequestKind, TabControl};
+use crate::chat::tab_control::{RequestKind, TabControl};
 
 impl ChatPane {
     /// The first tab request this chat has waiting, as a banner.

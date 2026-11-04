@@ -28,7 +28,7 @@
 
 use super::*;
 use crate::chat::records;
-use crate::workspace::{CurrentTab, PaneWorkspace};
+use crate::chat::workspace_api::{CurrentTab, Workspace};
 use chat_model::context::context_references;
 use note_model::completion::{WikiFile, rank_wiki_files, wiki_files};
 use std::collections::HashMap;
@@ -73,7 +73,7 @@ struct Trigger {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum MenuItem {
-    Page(crate::workspace::WebPageSource),
+    Page(crate::chat::workspace_api::WebPageSource),
     Terminal { terminal: String, title: String },
     /// `place`: where an open book's reader is, shown instead of the folder.
     File { path: String, name: String, folder: String, open: bool, place: Option<String> },
@@ -118,14 +118,14 @@ pub(super) struct Composing {
     /// query asked for last.
     meaning: Option<(String, Vec<String>)>,
     meaning_asked: Option<String>,
-    workspace: Option<WeakEntity<PaneWorkspace>>,
+    workspace: Option<Workspace>,
     /// Share what's open is off for this pane (`share`).
     pub(super) unshared: bool,
 }
 
 impl Composing {
     /// The composer draws its chips from these records.
-    pub(super) fn new(composer: &Entity<NoteEditor>, workspace: Option<WeakEntity<PaneWorkspace>>, cx: &mut App) -> Composing {
+    pub(super) fn new(composer: &Entity<NoteEditor>, workspace: Option<Workspace>, cx: &mut App) -> Composing {
         let composing = Composing { workspace, ..Composing::default() };
         let records = composing.records.clone();
         composer.update(cx, |editor, cx| {
@@ -202,8 +202,8 @@ fn any_trigger(text: &str, head: usize) -> Option<Trigger> {
 }
 
 impl ChatPane {
-    pub(super) fn workspace(&self) -> Option<Entity<PaneWorkspace>> {
-        self.composing.workspace.as_ref().and_then(WeakEntity::upgrade)
+    pub(super) fn workspace(&self) -> Option<Workspace> {
+        self.composing.workspace.clone().filter(|w| w.host().is_alive())
     }
 
     fn menu_open(&self) -> bool {
@@ -249,7 +249,7 @@ impl ChatPane {
         }
         self.load_catalog(cx);
         let query = trigger.query.to_lowercase();
-        let sources = self.workspace().map(|w| w.read(cx).chat_mention_sources(cx)).unwrap_or_default();
+        let sources = self.workspace().map(|w| w.mention_sources(cx)).unwrap_or_default();
         let mut items = Vec::new();
         // Web pages open in tabs first: @ attaches the page's readable text.
         for page in sources.pages {
@@ -492,10 +492,10 @@ impl ChatPane {
         let Some(workspace) = self.workspace() else { return };
         for record in records.iter_mut().filter(|r| r.kind == "document" && r.text("format") == Some("epub") && r.object("position").is_none()) {
             let path = record.text("path").unwrap_or("").to_owned();
-            let Some((title, info)) = workspace.read(cx).book_place(&path, cx) else { continue };
+            let Some((title, info)) = workspace.book_place(&path, cx) else { continue };
             records::place_in_book(record, &title, &info);
             let (id, vault, captures) = (record.id.clone(), self.vault.clone(), self.composing.records.clone());
-            let task = cx.background_spawn(async move { crate::app_tools::readers::book_place(&vault, &path, &info.cfi, &info.start, &info.end) });
+            let task = cx.background_spawn(async move { crate::chat::workspace_api::read_book_place(&vault, &path, &info.cfi, &info.start, &info.end) });
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
                 let Some((number, chapters, offset, text)) = task.await else { return };
                 let _ = this.update(cx, |_, cx| {
@@ -516,10 +516,10 @@ impl ChatPane {
         let Some(workspace) = self.workspace() else { return };
         for record in records.iter().filter(|r| r.kind == "web-page" && r.object("capture").is_none()) {
             let (id, tab, url) = (record.id.clone(), record.text("tab").unwrap_or("").to_owned(), record.text("url").unwrap_or("").to_owned());
-            let workspace = workspace.downgrade();
+            let workspace = workspace.clone();
             let captures = self.composing.records.clone();
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
-                let Ok(task) = workspace.read_with(cx, |workspace, cx| workspace.read_web_page(&tab, &url, cx)) else { return };
+                let task = cx.update(|cx| workspace.read_web_page(&tab, &url, cx));
                 let page = task.await;
                 let _ = this.update(cx, |_, cx| {
                     if let Some(record) = captures.borrow_mut().get_mut(&id) {
@@ -689,7 +689,7 @@ impl ChatPane {
                 .collect()
         };
         let mut captured = match self.workspace() {
-            Some(workspace) => workspace.read(cx).capture_chat_records(referenced, cx),
+            Some(workspace) => workspace.capture_chat_records(referenced, cx),
             None => referenced,
         };
         // A Tasks chip takes the schedule, the guide and the planning rules.
