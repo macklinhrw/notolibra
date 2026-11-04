@@ -175,8 +175,8 @@ impl RenderOnce for Trigger {
         let hovered = !self.disabled && (self.open || matches!(self.force, Some(Interaction::Hover | Interaction::Pressed)));
         let shell = |hovered| shell(&c, Shell { focused, invalid: self.invalid, hovered, filled: false });
         let look = shell(hovered);
-        let (hover_border, hover_fill) = (c.foreground.opacity(0.28), c.foreground.opacity(0.07));
-        let pressed_fill = c.foreground.opacity(0.11);
+        let (hover_border, hover_fill) = (c.foreground.opacity(0.32), c.foreground.opacity(0.08));
+        let pressed_fill = c.foreground.opacity(0.13);
         let look = ShellLook { fill: if hovered && !focused { hover_fill } else { look.fill }, border: if hovered && !focused && !self.invalid { hover_border } else { look.border }, ..look };
         let trigger = self
             .base

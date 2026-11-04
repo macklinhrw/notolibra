@@ -104,9 +104,9 @@ impl RenderOnce for Slider {
         // November 4, 2026: a 4 px track of the text colour at 20% filled
         // with the accent up to a solid white thumb with a dark edge and a dark
         // drop (a handle, not a ring); hover brightens the fill and grows the
-        // thumb by 2 px; focus is a 2 px ring 2 px off the thumb.
+        // thumb by 4 px; focus is a 2 px ring 2 px off the thumb.
         let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
-        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (c.accent_hover, c.foreground.opacity(0.2)) } else { (c.accent, c.foreground.opacity(0.2)) };
+        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (crate::theme::mix(c.accent, c.foreground, 0.2), c.foreground.opacity(0.26)) } else { (c.accent, c.foreground.opacity(0.26)) };
         // The handle is white in every theme (a lit knob, as macOS draws it).
         let knob = if disabled { crate::theme::mix(c.surface, c.foreground, 0.45) } else { gpui_kit::white() };
         let fill_hover = c.accent_hover;
@@ -162,7 +162,6 @@ impl RenderOnce for Slider {
             .h(px(20.))
             .flex_none()
             .when(!disabled, |d| d.cursor_pointer())
-            .when(disabled, |d| d.opacity(0.7))
             .when(!disabled, |d| d.group(group.clone()))
             .child(canvas_el)
             .child(div().absolute().left_0().right_0().top(px(8.)).h(px(4.)).rounded_full().bg(track))
@@ -173,7 +172,7 @@ impl RenderOnce for Slider {
                 div().absolute().top_0().bottom_0().left(px(thumb / 2.)).right(px(thumb / 2.))
                     .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(relative(t)).bg(fill).when(!disabled, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
                     .child({
-                        let drawn = if hovered { thumb + 2. } else { thumb };
+                        let drawn = if hovered { thumb + 4. } else { thumb };
                         let drop = BoxShadow { color: gpui_kit::black().opacity(if hovered { 0.55 } else { 0.45 }), offset: point(px(0.), px(1.)), blur_radius: px(if hovered { 3. } else { 2. }), spread_radius: px(0.), inset: false };
                         div()
                             .absolute()
@@ -186,7 +185,7 @@ impl RenderOnce for Slider {
                             .border_1()
                             .border_color(gpui_kit::black().opacity(0.25))
                             .shadow(vec![drop])
-                            .when(!disabled && !hovered, |d| d.group_hover(group.clone(), move |s| s.size(px(thumb + 2.)).top(px((20. - thumb - 2.) / 2.)).ml(px(-(thumb + 2.) / 2.))))
+                            .when(!disabled && !hovered, |d| d.group_hover(group.clone(), move |s| s.size(px(thumb + 4.)).top(px((20. - thumb - 4.) / 2.)).ml(px(-(thumb + 4.) / 2.))))
                             .when(ringed, |d| d.child(div().absolute().top(px(-5.)).left(px(-5.)).right(px(-5.)).bottom(px(-5.)).rounded_full().border_2().border_color(c.ring)))
                     }),
             )

@@ -76,21 +76,21 @@ impl RenderOnce for Swatch {
         // in a 28 px round button that fills on hover. The chosen colour is
         // ringed in the text colour 2 px off the dot, so the ring never
         // takes the dot's own colour.
-        let hover = c.foreground.opacity(0.1);
-        let pressed = c.foreground.opacity(0.16);
+        let hover = c.foreground.opacity(0.12);
+        let pressed = c.foreground.opacity(0.2);
         let bg = match self.force {
             Some(Interaction::Hover) => Some(hover),
             Some(Interaction::Pressed) => Some(pressed),
             _ => None,
         };
-        let edge = BoxShadow { color: c.foreground.opacity(0.16), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
+        let edge = BoxShadow { color: c.foreground.opacity(0.28), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
         let dot = div()
             .relative()
             .size(px(18.))
             .rounded(radius::FULL)
             .bg(self.color)
             .shadow(vec![edge])
-            .when(self.selected, |d| d.child(div().absolute().top(px(-4.)).left(px(-4.)).right(px(-4.)).bottom(px(-4.)).rounded(radius::FULL).border_2().border_color(if ringed { c.ring } else { c.foreground })));
+            .when(self.selected, |d| d.child(div().absolute().top(px(-4.)).left(px(-4.)).right(px(-4.)).bottom(px(-4.)).rounded(radius::FULL).border_2().border_color(c.foreground)));
         let swatch = gpui_kit::base::Button::new(self.id)
             .track_focus(&focus)
             .disabled(self.disabled)
@@ -106,7 +106,7 @@ impl RenderOnce for Swatch {
             .when_some(bg, |d, bg| d.bg(bg))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
             .when(self.disabled, |d| d.opacity(0.6))
-            .when(ringed && !self.selected, |d| d.child(crate::components::checkbox::control_ring(radius::FULL, c.ring)))
+            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::FULL, c.ring)))
             .child(dot)
             .when_some(self.tooltip, |d, name| d.tooltip(crate::components::tooltip::tip(name)))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));

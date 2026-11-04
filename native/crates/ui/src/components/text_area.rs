@@ -86,8 +86,7 @@ impl RenderOnce for TextArea {
         let (hover_border, hover_fill) = (hover.border, hover.fill);
         let bare = self.bare;
         let frame = div()
-            .when(!bare, |d| d.px(px(8.)).py(px(5.)).rounded(radius::MD).border_1().border_color(look.border).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
-            .when(self.disabled, |d| d.opacity(0.6))
+            .when(!bare, |d| d.px(px(8.)).py(px(5.)).rounded(radius::LG).border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
             .font_family(FONT)
             .text_style(Type::Body)
             .text_color(c.foreground)

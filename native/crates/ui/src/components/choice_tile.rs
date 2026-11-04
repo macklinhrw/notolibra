@@ -78,7 +78,7 @@ impl RenderOnce for ChoiceTile {
         // the chosen one takes an accent edge over an accent tint and a full
         // label. Hover lifts the card; focus is the ring, 1 px outside.
         let (fill, edge) = match (selected, self.force) {
-            (true, _) => (c.accent.opacity(0.14), c.accent.opacity(0.7)),
+            (true, _) => (c.foreground.opacity(0.08), c.accent),
             (false, Some(Interaction::Pressed)) => (c.foreground.opacity(0.13), c.foreground.opacity(0.24)),
             (false, Some(Interaction::Hover)) => (c.foreground.opacity(0.08), c.foreground.opacity(0.24)),
             (false, _) => (c.foreground.opacity(0.03), c.foreground.opacity(0.1)),

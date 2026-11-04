@@ -95,8 +95,8 @@ impl RenderOnce for Switch {
         let c = *crate::colors(cx);
         let compact = matches!(self.size, Size::Xs | Size::Sm);
         // November 4, 2026, after T3 Code's switch (30 × 18, a 14 px thumb):
-        // off, a track of the text colour at 26% under a muted thumb, so the
-        // on state (the accent under its ink) is the louder one; hover lifts
+        // off, a track of the text colour at 28% under a muted thumb, so the
+        // on state (the accent under a white thumb, as the slider's) is the louder one; hover lifts
         // the track a step; pressing stretches the thumb.
         let (width, height, inset) = if compact { (26., 14., 2.) } else { (30., 18., 2.) };
         let thumb = height - inset * 2.;
@@ -105,8 +105,8 @@ impl RenderOnce for Switch {
         let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
         let pressed = self.force == Some(Interaction::Pressed);
         let group: SharedString = "ui-switch".into();
-        let (track_on, track_on_hover) = (c.accent, crate::theme::mix(c.accent, c.foreground, 0.18));
-        let (track_off, track_off_hover) = (c.foreground.opacity(0.26), c.foreground.opacity(0.42));
+        let (track_on, track_on_hover) = (c.accent, crate::theme::mix(c.accent, c.foreground, 0.28));
+        let (track_off, track_off_hover) = (c.foreground.opacity(0.28), c.foreground.opacity(0.46));
         let checked = self.checked;
         let stretch: f32 = if pressed { (thumb * 0.2_f32).round() } else { 0. };
         let travel = width - thumb - inset * 2.;
@@ -125,7 +125,7 @@ impl RenderOnce for Switch {
             })
             .when(!checked, |d| d.shadow(vec![edge]))
             .when(!self.disabled, |d| d.group_hover(group.clone(), move |s| s.bg(if checked { track_on_hover } else { track_off_hover })))
-            .when(ringed, |d| d.child(crate::components::checkbox::control_ring(radius::FULL, c.ring)))
+            .when(ringed, |d| d.child(crate::components::focus::ring(radius::FULL, c.ring)))
             .child(
                 div()
                     .absolute()
@@ -134,7 +134,7 @@ impl RenderOnce for Switch {
                     .h(px(thumb))
                     .w(px(thumb + stretch))
                     .rounded_full()
-                    .bg(if checked { crate::components::checkbox::ink_on(c.accent, &c) } else { crate::theme::mix(c.muted_foreground, c.foreground, 0.25) })
+                    .bg(if checked { gpui_kit::white() } else { crate::theme::mix(c.muted_foreground, c.foreground, 0.25) })
                     .shadow(vec![BoxShadow { color: gpui_kit::black().opacity(0.3), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]),
             );
         let text = self.label.clone().map(|label| {

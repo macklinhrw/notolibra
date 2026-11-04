@@ -114,7 +114,7 @@ pub fn indicator(checked: bool, hovered: bool, cx: &App) -> Div {
 /// chosen; hover strengthens the edge or the accent, pressing deepens it.
 fn dot(checked: bool, hovered: bool, pressed: bool, cx: &App) -> Div {
     let c = crate::colors(cx);
-    let accent = if hovered || pressed { crate::theme::mix(c.accent, c.foreground, 0.16) } else { c.accent };
+    let accent = if hovered || pressed { crate::theme::mix(c.accent, c.foreground, 0.26) } else { c.accent };
     let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
     div()
         .size(px(16.))
@@ -126,7 +126,7 @@ fn dot(checked: bool, hovered: bool, pressed: bool, cx: &App) -> Div {
         .border_1()
         .shadow(vec![drop])
         .when(checked, |d| d.border_color(accent).bg(accent).child(div().size(px(6.)).rounded_full().bg(crate::components::checkbox::ink_on(c.accent, c))))
-        .when(!checked, |d| d.border_color(c.foreground.opacity(if hovered || pressed { 0.6 } else { 0.4 })).bg(c.foreground.opacity(if pressed { 0.16 } else if hovered { 0.09 } else { 0.04 })))
+        .when(!checked, |d| d.border_color(c.foreground.opacity(if hovered || pressed { 0.7 } else { 0.45 })).bg(c.foreground.opacity(if pressed { 0.18 } else if hovered { 0.12 } else { 0.04 })))
 }
 
 impl RenderOnce for RadioGroup {
@@ -165,7 +165,7 @@ impl RenderOnce for RadioGroup {
             let hovered = forced == Some(Interaction::Hover);
             let pressed = forced == Some(Interaction::Pressed);
             let group_name: SharedString = format!("ui-radio-{index}").into();
-            let (hover_edge, hover_fill) = if checked { (crate::theme::mix(c.accent, c.foreground, 0.16), crate::theme::mix(c.accent, c.foreground, 0.16)) } else { (c.foreground.opacity(0.6), c.foreground.opacity(0.09)) };
+            let (hover_edge, hover_fill) = if checked { (crate::theme::mix(c.accent, c.foreground, 0.26), crate::theme::mix(c.accent, c.foreground, 0.26)) } else { (c.foreground.opacity(0.7), c.foreground.opacity(0.12)) };
             let dot = dot(checked, hovered, pressed, cx)
                 .when(enabled[index], |d| d.group_hover(group_name.clone(), move |s| s.border_color(hover_edge).bg(hover_fill)))
                 .when(ringed, |d| d.relative().child(crate::components::checkbox::control_ring(radius::FULL, c.ring)));

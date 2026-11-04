@@ -162,20 +162,20 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
     let c = *crate::colors(cx);
     let on = state != CheckboxState::Unchecked;
     let fill = look.color.unwrap_or(c.accent);
-    let fill_hover = crate::theme::mix(fill, c.foreground, 0.16);
+    let fill_hover = crate::theme::mix(fill, c.foreground, 0.26);
     let ink = if look.color.is_some() { c.surface_sunken } else { ink_on(fill, &c) };
     let tinted = look.color.is_some();
     let size = f32::from(look.size);
     let check = (size * 0.75).round();
     let shape = if look.round { radius::FULL } else { radius::SM };
     let edge = |strength: f32| if mark.invalid { c.danger.opacity(0.75) } else { c.foreground.opacity(strength) };
-    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.6) } else { edge(0.4) };
+    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.7) } else { edge(0.45) };
     let rest_fill = if tinted {
         fill.opacity(if mark.hovered { 0.18 } else { 0.1 })
     } else if mark.pressed {
         c.foreground.opacity(0.16)
     } else if mark.hovered {
-        c.foreground.opacity(0.09)
+        c.foreground.opacity(0.12)
     } else {
         c.foreground.opacity(0.04)
     };
@@ -198,8 +198,8 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
             if on {
                 return d.group_hover(group.clone(), move |s| s.border_color(fill_hover).bg(fill_hover));
             }
-            let hover_border = if tinted { fill } else { edge(0.6) };
-            let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.09) };
+            let hover_border = if tinted { fill } else { edge(0.7) };
+            let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.12) };
             d.group_hover(group.clone(), move |s| s.border_color(hover_border).bg(hover_fill))
                 // A faint check shows what a click will do.
                 .when(tinted, |d| d.child(div().invisible().group_hover(group, |s| s.visible()).child(svg().path("bold-icons/check.svg").size(px(check)).text_color(fill))))

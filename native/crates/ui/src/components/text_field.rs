@@ -147,13 +147,12 @@ impl RenderOnce for TextField {
             .h(size.height())
             .px(if size == Size::Xs { px(5.) } else { size.padding_x() - px(2.) })
             .rounded(size.radius())
-            .when(!self.bare, |d| d.border_1().border_color(look.border).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
-            .when(self.disabled, |d| d.opacity(0.6))
+            .when(!self.bare, |d| d.border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
             .font_family(FONT)
             .text_style(size.text())
             .text_color(c.foreground)
             .when(!focused && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
-            .children(self.leading)
+            .children(self.leading.map(|leading| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(leading)))
             .child(match self.source {
                 Source::State(state) => Input::new(&state).appearance(false).cleanable(self.cleanable).disabled(self.disabled).flex_1().min_w_0().text_size(text_px).p_0().into_any_element(),
                 Source::View(view) => {
@@ -161,7 +160,7 @@ impl RenderOnce for TextField {
                     view.into_any_element()
                 }
             })
-            .children(self.trailing);
+            .children(self.trailing.map(|trailing| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(trailing)));
         gpui_kit::base::StyledExt::refine_style(frame, &self.style)
     }
 }
@@ -199,14 +198,14 @@ pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
     let rim = inset(c.foreground.opacity(0.05), 1., 0.);
     match state {
         Shell { invalid: true, focused, .. } => ShellLook {
-            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.5 } else { 0.4 }),
+            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.45 } else { 0.34 }),
             fill: c.foreground.opacity(0.03),
             shadow: if focused { vec![inset(c.danger.opacity(0.26), 0., 3.)] } else { vec![drop, rim] },
         },
         Shell { focused: true, filled, .. } => ShellLook {
             border: c.ring,
             fill: c.foreground.opacity(if filled { 0.05 } else { 0.03 }),
-            shadow: vec![inset(c.ring.opacity(0.3), 0., 3.)],
+            shadow: vec![inset(c.ring.opacity(0.2), 0., 3.)],
         },
         Shell { filled: true, hovered, .. } => ShellLook {
             border: gpui_kit::transparent_black(),
@@ -214,7 +213,7 @@ pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
             shadow: Vec::new(),
         },
         Shell { hovered, .. } => ShellLook {
-            border: c.foreground.opacity(if hovered { 0.24 } else { 0.16 }),
+            border: c.foreground.opacity(if hovered { 0.28 } else { 0.18 }),
             fill: c.foreground.opacity(0.03),
             shadow: vec![drop, rim],
         },
