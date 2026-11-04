@@ -141,7 +141,7 @@ impl RenderOnce for Tabs {
             .font_family(FONT)
             .text_style(size.text())
             .when(underline, |d| d.gap(px(4.)).border_b_1().border_color(c.border))
-            .when(!underline, |d| d.flex_none().self_start().gap(px(2.)).p(track_pad).rounded(radius::LG).bg(c.foreground.opacity(0.045)))
+            .when(!underline, |d| d.flex_none().self_start().gap(px(2.)).p(track_pad).rounded(radius::LG).bg(c.foreground.opacity(0.065)))
             .on_key_down(move |event, window, cx| {
                 let Some(current) = keys_handles.iter().position(|h| h.is_focused(window)) else { return };
                 if let Some(next) = crate::components::roving::next(current, &keys_enabled, &event.keystroke.key, Axis::Horizontal) {
@@ -176,17 +176,17 @@ impl RenderOnce for Tabs {
                 .flex()
                 .items_center()
                 .gap(size.gap())
-                .px(size.padding_x() - px(2.))
+                .px(if underline { size.padding_x() - px(2.) } else { size.padding_x() })
                 .when(underline, |d| d.h(size.height() + foot).pb(foot - px(1.)))
                 .when(!underline, |d| d.h(pill_height).rounded(pill_radius))
                 .text_color(fg)
                 .whitespace_nowrap()
-                .when(current, |d| d.font_weight(FontWeight::MEDIUM))
-                .when(current && !underline, |d| d.bg(crate::mix(c.surface, c.foreground, 0.13)).shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.25), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }, BoxShadow { color: c.foreground.opacity(0.06), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }]))
-                .when(!current && !item.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg)).when(!underline, |d| d.hover(move |s| s.text_color(hover_fg).bg(c.foreground.opacity(0.035)))))
-                .when(hovered && !underline, |d| d.bg(c.foreground.opacity(0.035)))
-                .when(item.disabled, |d| d.opacity(0.5))
-                .when(ringed, |d| d.child(inset_ring(if underline { radius::SM } else { pill_radius }, if underline { foot } else { px(0.) }, c.ring)))
+                .when(current, |d| d.font_weight(crate::tokens::CONTROL_WEIGHT))
+                .when(current && !underline, |d| d.bg(crate::mix(c.surface, c.foreground, 0.13)).shadow({ let mut s = crate::Elevation::Sm.shadows(); s.push(crate::Elevation::rim(c.foreground, 0.14)); s }))
+                .when(!current && !item.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg)).when(!underline, |d| d.hover(move |s| s.text_color(hover_fg).bg(c.foreground.opacity(0.045)))))
+                .when(hovered && !underline, |d| d.bg(c.foreground.opacity(0.045)))
+                .when(item.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+                .when(ringed, |d| d.child(div().absolute().top_0().left_0().right_0().bottom(if underline { foot } else { px(0.) }).child(focus::inset_ring(if underline { radius::SM } else { pill_radius }, c.ring, c.background))))
                 .when_some(item.icon, |d, icon| d.child(Icon::new(icon).size(size.icon()).color(fg).when(!current && !item.disabled, |i| i.group_hover(group_name.clone(), hover_fg))))
                 .child(item.label)
                 .when_some(item.count, |d, n| d.child(div().px(px(5.)).h(px(16.)).flex().items_center().rounded(radius::FULL).bg(c.foreground.opacity(if current { 0.1 } else { 0.07 })).text_style(Type::Caption).text_color(if current { c.foreground } else { c.muted_foreground }).child(n.to_string())));
@@ -208,12 +208,6 @@ impl RenderOnce for Tabs {
         }
         gpui_kit::base::StyledExt::refine_style(list, &self.style)
     }
-}
-
-/// A 2 px focus ring inside a tab's box (above its `foot`), so it never
-/// overlaps the neighbouring tabs or the underline.
-fn inset_ring(radius: Pixels, foot: Pixels, color: Hsla) -> Div {
-    div().absolute().top_0().left_0().right_0().bottom(foot).rounded(radius).border_2().border_color(color.opacity(0.85))
 }
 
 crate::sizable!(Tabs);

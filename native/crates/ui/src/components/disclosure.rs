@@ -91,7 +91,7 @@ impl RenderOnce for Disclosure {
         let rest = if self.heading { c.foreground } else { crate::mix(c.muted_foreground, c.foreground, 0.55) };
         let chevron = if hovered { c.foreground } else { c.muted_foreground };
         let group: SharedString = "ui-disclosure".into();
-        let text = if self.heading { Type::Title } else { Type::Body };
+        let text = if self.heading { Type::Large } else { Type::Body };
         let row = gpui_kit::base::Button::new(self.id)
             .group(group.clone())
             .track_focus(&focus)
@@ -99,17 +99,17 @@ impl RenderOnce for Disclosure {
             .disabled(self.disabled)
             .justify_start()
             .gap(px(if self.heading { 6. } else { 4. }))
-            .h(px(if self.heading { 32. } else { 24. }))
-            .pl(px(2.))
-            .pr(px(6.))
+            .h(px(if self.heading { 28. } else { 24. }))
+            .pl(px(6.))
+            .pr(px(8.))
             .rounded(radius::MD)
             .text_style(text)
             .when(self.heading, |d| d.font_weight(FontWeight::SEMIBOLD))
             .text_color(if hovered { c.foreground } else { rest })
             .when(hovered, |d| d.bg(c.hover))
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(c.foreground).bg(c.hover)))
-            .when(ringed, |d| d.relative().child(crate::components::focus::ring(radius::MD, c.ring)))
+            .when(ringed, |d| d.relative().child(crate::components::focus::inset_ring(radius::MD, c.ring, c.background)))
             .child(Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(if self.heading { IconSize::Md } else { IconSize::Sm }).color(chevron).when(!self.disabled, |i| i.group_hover(group.clone(), c.foreground)))
             // The label and its count share a baseline.
             .child(
@@ -118,7 +118,7 @@ impl RenderOnce for Disclosure {
                     .items_baseline()
                     .gap(px(6.))
                     .child(self.label)
-                    .when_some(self.detail, |d, detail| d.child(div().text_style(Type::Small).font_weight(FontWeight::NORMAL).text_color(c.muted_foreground).child(detail))),
+                    .when_some(self.detail, |d, detail| d.child(div().text_style(Type::Small).line_height(text.line_height()).font_weight(FontWeight::NORMAL).text_color(c.muted_foreground).child(detail))),
             )
             .when_some(self.on_toggle.filter(|_| !self.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&!open, window, cx)));
         gpui_kit::base::StyledExt::refine_style(row, &self.style)

@@ -70,8 +70,8 @@ impl RenderOnce for Card {
             .text_style(Type::Body)
             .text_color(c.foreground)
             .when(!self.sunken && !self.raised, |d| d.bg(c.surface).border_1().border_color(c.border))
-            .when(self.raised, |d| d.bg(crate::mix(c.surface, c.foreground, 0.035)).border_1().border_color(c.border).shadow(raised_shadows(c)))
-            .when(self.sunken, |d| d.bg(c.surface_sunken).border_1().border_color(c.foreground.opacity(0.04)).shadow(vec![inset_line(hsla(0., 0., 0., 0.28), 1.)]))
+            .when(self.raised, |d| d.bg(crate::mix(c.surface, c.foreground, 0.05)).border_1().border_color(c.border).shadow({ let mut s = vec![bordered_rim(c, 0.09)]; s.extend(crate::Elevation::Md.shadows()); s }))
+            .when(self.sunken, |d| d.bg(crate::mix(c.surface_sunken, hsla(0., 0., 0., 1.), 0.26)).border_1().border_color(c.foreground.opacity(0.07)).shadow(vec![inset_line(hsla(0., 0., 0., 0.35), 2.)]))
             .children(self.children);
         gpui_kit::base::StyledExt::refine_style(card, &self.style)
     }
@@ -83,11 +83,10 @@ fn inset_line(color: Hsla, y: f32) -> BoxShadow {
     BoxShadow { color, offset: point(px(0.), px(y)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
 }
 
-/// A raised card's rim and depth: the lit top edge, a tight contact shadow
-/// and a soft drop pulled in at the sides.
-fn raised_shadows(c: &crate::theme::Colors) -> Vec<BoxShadow> {
-    let drop = |y: f32, blur: f32, spread: f32, alpha: f32| BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
-    vec![inset_line(c.foreground.opacity(0.07), 1.), drop(1., 2., 0., 0.3), drop(10., 24., -6., 0.45)]
+/// The lit rim of a surface with a 1 px border: gpui paints the border over
+/// the inset shadow's first pixel, so the rim reaches 2 px to show 1.
+pub(crate) fn bordered_rim(c: &crate::theme::Colors, strength: f32) -> BoxShadow {
+    inset_line(c.foreground.opacity(strength), 2.)
 }
 
 /// A one-pixel rule: horizontal by default.
@@ -150,7 +149,7 @@ impl RenderOnce for SectionHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
         let title = if self.overline {
-            div().text_style(Type::Caption).font_weight(FontWeight::MEDIUM).text_color(c.muted_foreground).child(self.title.to_uppercase())
+            div().text_style(Type::Small).font_weight(FontWeight::MEDIUM).text_color(c.muted_foreground).child(self.title.to_uppercase())
         } else {
             div().text_style(if self.page { Type::Display } else { Type::Title }).text_color(c.foreground).child(self.title)
         };
@@ -295,9 +294,8 @@ impl RenderOnce for EmptyState {
         // The picture: a raised tile (a step lighter, a hairline, a lit
         // rim, a dark drop), as T3 Code's Empty has it.
         let tile = |icon: &'static str| {
-            div()
-                .mb(px(8.))
-                .size(px(40.))
+            div().mb(px(16.)).child(div()
+                .size(px(36.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -305,8 +303,8 @@ impl RenderOnce for EmptyState {
                 .bg(crate::mix(c.surface, c.foreground, 0.05))
                 .border_1()
                 .border_color(c.border)
-                .shadow(vec![inset_line(c.foreground.opacity(0.07), 1.), BoxShadow { color: hsla(0., 0., 0., 0.3), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false }])
-                .child(Icon::new(icon).size(crate::IconSize::Lg).color(crate::mix(c.muted_foreground, c.foreground, 0.4)))
+                .shadow({ let mut s = vec![bordered_rim(c, 0.1)]; s.extend(crate::Elevation::Md.shadows()); s })
+                .child(Icon::new(icon).size(crate::IconSize::Lg).color(crate::mix(c.muted_foreground, c.foreground, 0.4))))
         };
         let empty = div()
             .flex()
@@ -317,8 +315,8 @@ impl RenderOnce for EmptyState {
             .font_family(FONT)
             .text_center()
             .when_some(self.icon, |d, icon| d.child(tile(icon)))
-            .child(div().text_style(Type::Title).text_color(c.foreground).child(self.title))
-            .when_some(self.description, |d, description| d.child(div().mt(px(4.)).max_w(px(320.)).text_style(Type::Body).text_color(c.muted_foreground).child(description)))
+            .child(div().text_style(Type::Heading).text_color(c.foreground).child(self.title))
+            .when_some(self.description, |d, description| d.child(div().mt(px(6.)).max_w(px(320.)).text_style(Type::Body).text_color(c.muted_foreground).child(description)))
             .when(!self.actions.is_empty(), |d| d.child(div().mt(px(16.)).flex().gap(px(8.)).children(self.actions)));
         gpui_kit::base::StyledExt::refine_style(empty, &self.style)
     }

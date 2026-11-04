@@ -38,7 +38,7 @@ impl Tone {
     /// (fill, text) for a soft badge.
     pub fn soft(self, c: &Colors) -> (Hsla, Hsla) {
         match self {
-            Tone::Neutral => (c.foreground.opacity(0.08), c.muted_foreground),
+            Tone::Neutral => (c.foreground.opacity(0.1), c.muted_foreground),
             Tone::Accent => (c.accent_soft, c.accent),
             Tone::Success => (c.success_soft(), c.success),
             Tone::Warning => (c.warning_soft(), c.warning),
@@ -49,7 +49,7 @@ impl Tone {
     /// (fill, text) for a solid badge.
     pub fn solid(self, c: &Colors) -> (Hsla, Hsla) {
         match self {
-            Tone::Neutral => (crate::mix(c.foreground, c.background, 0.12), c.background),
+            Tone::Neutral => (crate::mix(c.foreground, c.background, 0.25), c.background),
             // The background as ink on every solid tone: the themes' light
             // tone colours read dark-on-light in all of them (Tokyo Night's
             // accent_foreground is white on a light blue, ≈2.5:1).
@@ -125,7 +125,7 @@ impl RenderOnce for Badge {
             .justify_center()
             .gap(px(5.))
             .when(!self.count, |d| d.h(px(18.)).px(px(6.)).rounded(radius::SM).text_style(Type::Caption).font_weight(FontWeight::MEDIUM))
-            .when(self.count, |d| d.h(px(16.)).min_w(px(16.)).px(px(4.)).rounded(radius::FULL).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::BOLD))
+            .when(self.count, |d| d.h(px(16.)).min_w(px(16.)).px(px(5.)).rounded(radius::FULL).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD))
             .font_family(FONT)
             .whitespace_nowrap()
             .text_color(text)
@@ -134,7 +134,7 @@ impl RenderOnce for Badge {
             .border_1()
             .border_color(gpui_kit::transparent_black())
             .when(!self.outline, |d| d.bg(fill))
-            .when(self.outline, |d| d.border_color(text.opacity(0.5)))
+            .when(self.outline, |d| d.border_color(text.opacity(0.6)))
             .when(self.dot, |d| d.child(div().size(px(6.)).rounded_full().bg(dot_color)))
             .child(self.text);
         gpui_kit::base::StyledExt::refine_style(badge, &self.style)
@@ -227,8 +227,8 @@ impl RenderOnce for Chip {
         let text = if neutral && !self.selected { c.foreground } else { text };
         let (fill, text) = self.colors.filter(|_| !self.selected).unwrap_or((fill, text));
         let (height, type_) = match self.size {
-            Size::Xs => (px(18.), Type::Caption),
-            Size::Sm => (px(22.), Type::Small),
+            Size::Xs => (px(20.), Type::Caption),
+            Size::Sm => (px(24.), Type::Small),
             Size::Md => (px(24.), Type::Body),
             Size::Lg => (px(26.), Type::Large),
             Size::Xl => (px(28.), Type::Title),
@@ -236,7 +236,7 @@ impl RenderOnce for Chip {
         // Neutral chips are a control's surface: a faint fill with a hairline
         // edge (T3 Code's outline toggles), both a step stronger on hover.
         let (fill, edge) = if self.selected { (fill, c.accent.opacity(0.55)) } else if neutral { (c.foreground.opacity(0.06), c.foreground.opacity(0.1)) } else { (fill, gpui_kit::transparent_black()) };
-        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.32), edge) } else if neutral { (c.foreground.opacity(0.12), c.foreground.opacity(0.16)) } else { (Hsla { a: (fill.a + 0.08).min(1.), ..fill }, edge) };
+        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.36), edge) } else if neutral { (c.foreground.opacity(0.12), c.foreground.opacity(0.16)) } else { (Hsla { a: (fill.a + 0.08).min(1.), ..fill }, edge) };
         let clickable = self.on_click.is_some();
         let remove_id = crate::components::focus::child_id(&self.id, "remove");
         let focus = crate::components::focus::keyed(&self.id, window, cx);
@@ -258,7 +258,7 @@ impl RenderOnce for Chip {
             .text_color(text)
             .whitespace_nowrap()
             .when(clickable, |d| d.cursor_pointer().hover(move |s| s.bg(hover_fill).border_color(hover_edge)))
-            .when(ringed || self.force_focus, |d| d.relative().child(crate::components::focus::ring(radius::FULL, c.ring)))
+            .when(ringed || self.force_focus, |d| d.relative().child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background)))
             .when_some(self.icon, |d, icon| d.child(icon.size(IconSize::Sm).color(text.opacity(0.85))))
             // A label longer than the room the chip is given ends in an
             // ellipsis inside it rather than spilling past its edges.

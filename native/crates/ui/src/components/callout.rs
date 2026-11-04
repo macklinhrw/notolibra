@@ -73,8 +73,11 @@ impl RenderOnce for Callout {
         // tint stays clean over any fill; the edge is the tone at a third.
         let (fill, edge) = match self.tone {
             Tone::Warning => (c.warning_surface, c.warning_border),
-            Tone::Neutral => (crate::mix(c.surface, c.foreground, 0.04), c.border),
-            _ => (crate::mix(c.surface, color, 0.1), color.opacity(0.32)),
+            Tone::Neutral => (crate::mix(c.surface, c.foreground, 0.04), c.foreground.opacity(0.16)),
+            // Severity orders the strength: info and success quiet, danger loudest.
+            Tone::Danger => (crate::mix(c.surface, color, 0.18), color.opacity(0.52)),
+            Tone::Success => (crate::mix(c.surface, color, 0.11), color.opacity(0.32)),
+            _ => (crate::mix(c.surface, color, 0.09), color.opacity(0.3)),
         };
         let icon = self.icon.unwrap_or(match self.tone {
             Tone::Neutral | Tone::Accent => "info",
@@ -91,7 +94,8 @@ impl RenderOnce for Callout {
         let (stacked, trailing_actions) = if trailing { (None, actions) } else { (actions, None) };
         let callout = div()
             .flex()
-            .items_start()
+            .when(!trailing, |d| d.items_start())
+            .when(trailing, |d| d.items_center())
             .gap(px(10.))
             .px(px(12.))
             .py(px(10.))
@@ -114,12 +118,12 @@ impl RenderOnce for Callout {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .when_some(self.title, |d, title| d.child(div().font_weight(FontWeight::MEDIUM).child(title)))
+                            .when_some(self.title, |d, title| d.child(div().font_weight(FontWeight::SEMIBOLD).when(self.tone != Tone::Neutral, |d| d.text_color(crate::mix(color, c.foreground, 0.35))).child(title)))
                             .child(div().when(titled, |d| d.text_color(c.muted_foreground)).child(self.message)),
                     )
                     .children(stacked),
             )
-            .when_some(trailing_actions, |d, actions| d.child(div().self_center().child(actions)));
+            .when_some(trailing_actions, |d, actions| d.child(actions));
         gpui_kit::base::StyledExt::refine_style(callout, &self.style)
     }
 }

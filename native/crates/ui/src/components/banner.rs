@@ -185,8 +185,8 @@ impl Styled for Banner {
 /// The strip's fill and edge for a tone.
 pub fn banner_colors(tone: Tone, c: &crate::theme::Colors) -> (Hsla, Hsla) {
     match tone {
-        Tone::Warning => (crate::mix(c.surface, c.warning, 0.08), c.warning.opacity(0.28)),
-        Tone::Danger => (crate::mix(c.surface, c.danger, 0.08), c.danger.opacity(0.32)),
+        Tone::Warning => (crate::mix(c.surface, c.warning, 0.12), c.warning.opacity(0.36)),
+        Tone::Danger => (crate::mix(c.surface, c.danger, 0.18), c.danger.opacity(0.5)),
         // A step off the surface below, so the strip reads in themes whose
         // surface and background are one colour.
         _ => (crate::mix(c.surface, c.foreground, 0.03), c.foreground.opacity(0.1)),

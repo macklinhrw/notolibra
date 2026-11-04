@@ -30,7 +30,7 @@ pub fn tabs(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(row("Small pills", [Tabs::new("tabs-sm").variant(TabsVariant::Pill).with_size(Size::Sm).tabs(["Day", "Week", "Month"]).selected(2).into_any_element()], cx));
     page(cx)
         .child(page_header("Tabs", "Views of one surface (a sidebar's sections, a dialog's pages); not the workspace's pane tabs. Tab stops on the current tab; ← and → move and choose.", "ui::Tabs", cx))
-        .child(section("Underline", None, specimen(cx).child(div().w(px(480.)).child(probe("tabs-live", underline))).child(readout(gallery, cx)), cx))
+        .child(section("Underline", None, specimen(cx).child(probe("tabs-live", underline)).child(readout(gallery, cx)), cx))
         .child(section("Pills", None, specimen(cx).child(pills), cx))
         .child(section("States", None, states, cx))
         .child(section("Usage", None, code("Tabs::new(\"sidebar\")\n    .tab(TabItem::new(\"Mentions\").count(12))\n    .tab(\"Outline\")\n    .variant(TabsVariant::Pill)\n    .selected(self.tab)\n    .on_change(cx.listener(|this, index: &usize, _, cx| ..))", cx), cx))
@@ -77,10 +77,14 @@ pub fn badge(cx: &App) -> Div {
     let solid = Tone::ALL.into_iter().map(|tone| Badge::new(tone.name()).tone(tone).solid().into_any_element());
     let outline = Tone::ALL.into_iter().map(|tone| Badge::new(tone.name()).tone(tone).outline().into_any_element());
     let dots = [Badge::new("Synced").tone(Tone::Success).dot(), Badge::new("Offline").tone(Tone::Warning).dot(), Badge::new("Failed").tone(Tone::Danger).dot(), Badge::new("Draft").dot()].map(IntoElement::into_any_element);
-    let counts = [Badge::new("3").tone(Tone::Accent).solid(), Badge::new("99+").tone(Tone::Danger).solid(), Badge::new("12"), Badge::count("2"), Badge::count("9+")].map(IntoElement::into_any_element);
+    let counts = [Badge::new("3").tone(Tone::Accent).solid(), Badge::new("99+").tone(Tone::Danger).solid(), Badge::new("12")].map(IntoElement::into_any_element);
+    // Badge::count sits on an icon's corner (unread items): a smaller round pill.
+    let c = *crate::colors(cx);
+    let corner = |id: &'static str, icon: &'static str, n: &'static str| div().id(id).relative().size(px(28.)).flex().items_center().justify_center().rounded(crate::radius::MD).bg(c.foreground.opacity(0.06)).child(Icon::new(icon).color(c.muted_foreground)).child(Badge::count(n).border_2().border_color(c.surface).absolute().top(px(-7.)).left(px(16.))).into_any_element();
+    let corners = [corner("bc-1", "bell", "2"), corner("bc-2", "inbox", "9+")];
     page(cx)
         .child(page_header("Badge", "A status or a count beside something. Not interactive; for values the person can click or remove, use a chip.", "ui::Badge", cx))
-        .child(section("Tones", None, specimen(cx).child(row("Soft", soft, cx)).child(row("Solid", solid, cx)).child(row("Outline", outline, cx)).child(row("Status", dots, cx)).child(row("Counts", counts, cx)), cx))
+        .child(section("Tones", None, specimen(cx).child(row("Soft", soft, cx)).child(row("Solid", solid, cx)).child(row("Outline", outline, cx)).child(row("Status", dots, cx)).child(row("Counts", counts, cx)).child(row("Corner counts", corners, cx)), cx))
         .child(section("Usage", None, code("Badge::new(\"Synced\").tone(Tone::Success).dot()\nBadge::new(\"3\").tone(Tone::Accent).solid()", cx), cx))
 }
 
@@ -160,7 +164,7 @@ pub fn card(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     page(cx)
         .child(page_header("Card", "A surface grouping related content. Bordered by default; raised when it floats; sunken as a well. Section headers title them.", "ui::Card, ui::SectionHeader", cx))
         .child(section("Variants", None, specimen(cx).child(div().flex().flex_wrap().items_start().gap(px(20.)).child(plain).child(raised).child(sunken)).child(readout(gallery, cx)), cx))
-        .child(section("Section headers", None, specimen(cx).child(div().w(px(520.)).flex().flex_col().gap(px(12.)).child(SectionHeader::new("Appearance").description("Theme and note typography").action(Button::new("sh-reset").label("Reset").outline().with_size(Size::Sm))).child(separator(cx)).child(SectionHeader::new("Recent").overline()).child(div().flex().flex_col().child(ListItem::new("sh-r1", "Weekly review").icon("file-text")).child(ListItem::new("sh-r2", "Reading list").icon("file-text")))), cx))
+        .child(section("Section headers", None, specimen(cx).child(div().flex().flex_col().gap(px(12.)).child(SectionHeader::new("Appearance").description("Theme and note typography").action(Button::new("sh-reset").label("Reset").outline().with_size(Size::Sm))).child(separator(cx)).child(SectionHeader::new("Recent").overline()).child(div().flex().flex_col().child(ListItem::new("sh-r1", "Weekly review").icon("file-text")).child(ListItem::new("sh-r2", "Reading list").icon("file-text")))), cx))
         .child(section("Usage", None, code("Card::new().raised().p_3().child(SectionHeader::new(\"Saved pages\").description(\"…\"))", cx), cx))
 }
 
@@ -184,7 +188,7 @@ pub fn progress(cx: &App) -> Div {
         .child(section(
             "Step marks",
             Some("Where one step of a sequence stands: to do, now, partly done or due, done, and credited without being done (a placement). Learn's course page and unit popup."),
-            specimen(cx).child(row("Steps", [Step::ToDo, Step::Now, Step::Partly, Step::Done, Step::Credited].map(|step| div().flex().items_center().gap(px(6.)).child(StepMark::new(step)).child(caption(format!("{step:?}"), cx)).into_any_element()), cx)),
+            specimen(cx).child(row("Steps", [Step::ToDo, Step::Now, Step::Partly, Step::Done, Step::Credited].map(|step| div().flex().items_center().gap(px(6.)).child(StepMark::new(step)).child(caption(match step { Step::ToDo => "To do", Step::Now => "Now", Step::Partly => "Partly", Step::Done => "Done", Step::Credited => "Credited" }, cx)).into_any_element()), cx)),
             cx,
         ))
         .child(section("Spinner", None, specimen(cx).child(row("Sizes", spinners, cx)).child(row("In a button", [Button::new("spin-btn").label("Importing").outline().loading(true).into_any_element(), Button::new("spin-busy").icon("rotate-cw").quiet().small().busy(true).tooltip("Stop loading").into_any_element(), caption("busy icon button (stays clickable)", cx).into_any_element()], cx)), cx))
@@ -196,9 +200,9 @@ pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     let pane = EmptyState::new("No saved pages yet")
         .icon("file-down")
         .description("Save a web page from the browser's toolbar and it lands here as a note.")
-        .action(Button::new("empty-open").label("Open the browser").primary().with_size(Size::Sm).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Open the browser", cx))))
-        .action(Button::new("empty-learn").label("How it works").outline().with_size(Size::Sm));
-    let search = EmptyState::new("No results for “quantum”").icon("search").description("Check the spelling, or search all vaults.").action(Button::new("empty-all").label("Search all vaults").outline().with_size(Size::Sm).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Search all vaults", cx))));
+        .action(Button::new("empty-open").label("Open the browser").primary().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Open the browser", cx))))
+        .action(Button::new("empty-learn").label("How it works").outline());
+    let search = EmptyState::new("No results for “quantum”").icon("search").description("Check the spelling, or search all vaults.").action(Button::new("empty-all").label("Search all vaults").outline().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Search all vaults", cx))));
     page(cx)
         .child(page_header("Empty state", "What a pane or list shows with nothing in it: what's missing, why, and the next step.", "ui::EmptyState", cx))
         .child(section("Example", None, specimen(cx).child(div().flex().gap(px(20.)).child(div().w(px(380.)).h(px(260.)).flex().items_center().justify_center().rounded(crate::radius::LG).border_1().border_color(c.border).child(pane)).child(div().w(px(380.)).h(px(260.)).flex().items_center().justify_center().rounded(crate::radius::LG).border_1().border_color(c.border).child(search))).child(readout(gallery, cx)), cx))

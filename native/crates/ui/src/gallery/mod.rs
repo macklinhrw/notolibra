@@ -432,12 +432,15 @@ impl Gallery {
         cx.notify();
         // The sidebar list's children: each group's header and rows (the
         // title is pinned above the list).
+        // The page's group header goes to the top, so the group shows whole
+        // under the pinned title rather than cut off at its first rows.
         let mut index = 0;
         for group in Page::GROUPS {
+            let header = index;
             index += 1;
             for each in Page::ALL.into_iter().filter(|p| p.group() == group) {
                 if each == page {
-                    self.nav_scroll.scroll_to_item(index);
+                    self.nav_scroll.scroll_to_top_of_item(header);
                     return;
                 }
                 index += 1;

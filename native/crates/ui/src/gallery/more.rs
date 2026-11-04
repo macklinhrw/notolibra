@@ -202,7 +202,7 @@ pub fn disclosure(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(section("Heading", None, specimen(cx).child(div().w(px(480.)).flex().flex_col().gap(px(4.))
             .child(Disclosure::new("disclosure-heading", "Linked mentions").heading().detail("12").open(true))
             .child(div().pl(px(24.)).flex().flex_col().gap(px(2.)).children([("Weekly review", "…the reading list from Monday…"), ("Reading list", "…carried over to the next review…")].map(|(title, quote)| div().flex().flex_col().py(px(4.)).child(div().text_style(Type::Body).child(title)).child(div().text_style(Type::Small).text_color(c.muted_foreground).child(quote)))))
-            .child(Disclosure::new("disclosure-heading-2", "Unlinked mentions").heading().detail("4"))), cx))
+            .child(Disclosure::new("disclosure-heading-2", "Unlinked mentions").heading().detail("4").mt(px(4.)))), cx))
         .child(section("Usage", None, code("Disclosure::new(\"more\", \"More options\").open(self.more)\n    .on_toggle(cx.listener(|this, open: &bool, _, cx| this.more = *open))", cx), cx))
 }
 
@@ -287,6 +287,10 @@ pub fn banner(cx: &App) -> Div {
         .child(page_header("Banner", "A strip attached to the top of the surface below it: a composer's approvals, questions, queue and notices (T3 Code's ComposerBanner). Its foot tucks under the surface; one that follows another squares off beneath it.", "ui::Banner", cx))
         .child(section("A queue over an approval", Some("Rows in a banner use banner_row with banner_icon, banner_content and banner_actions, so they line up with the header."), stacked, cx))
         .child(section("Danger, dismissible", None, error, cx))
+        .child(section("States", Some("The row's actions are ghost buttons: hover fills them; keyboard focus rings them."), specimen(cx).w(px(560.))
+            .child(row("Hover", [Button::new("banner-st-hover").icon("pencil").ghost().xsmall().force_state(Some(Interaction::Hover)).into_any_element(), Button::new("banner-st-steer").icon("corner-up-right").label("Steer").ghost().xsmall().force_state(Some(Interaction::Hover)).into_any_element()], cx))
+            .child(row("Focus", [Button::new("banner-st-focus").label("Allow once").primary().xsmall().force_state(Some(Interaction::FocusVisible)).into_any_element(), Button::new("banner-st-deny").label("Deny").outline().xsmall().force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+            .child(row("Disabled", [Button::new("banner-st-dis").label("Allow once").primary().xsmall().disabled(true).into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Banner::new(\"approval\").tone(Tone::Warning).spacious()\n    .icon(Icon::new(\"shield\"))\n    .content(details)\n    .action(Button::new(\"allow\").label(\"Allow once\").primary().xsmall())\n// then the composer, drawn after it", cx), cx))
 }
 

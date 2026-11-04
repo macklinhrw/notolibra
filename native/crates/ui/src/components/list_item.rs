@@ -161,9 +161,13 @@ impl RenderOnce for ListItem {
         // outlines; docs/product-design.md, File-tree highlighting): hover a
         // neutral wash, keyboard focus a stronger neutral wash, selected the
         // accent tint with an accent icon and a medium-weight label.
-        let focus_fill = crate::mix(c.list_hover, c.foreground, 0.06);
+        let focus_fill = crate::mix(c.list_hover, c.foreground, 0.05);
+        // The theme's current-row colour, unless it barely differs from the
+        // surface (Gruvbox's and Solarized's are their neutral "current line",
+        // equal or nearly equal to the pane): then the accent mixed in.
+        let selected_fill = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.18) } else { c.accent_soft };
         let (bg, fg) = if self.selected {
-            (c.accent_soft, c.foreground)
+            (selected_fill, c.foreground)
         } else if ringed {
             (focus_fill, c.foreground)
         } else if hovered {
@@ -171,7 +175,7 @@ impl RenderOnce for ListItem {
         } else {
             (gpui_kit::transparent_black(), c.foreground)
         };
-        let icon_color = if self.selected { c.accent } else if hovered || ringed { c.foreground.opacity(0.8) } else { c.muted_foreground };
+        let icon_color = if self.selected { c.accent } else if hovered || ringed { c.foreground.opacity(0.8) } else { c.muted_foreground.opacity(0.85) };
         let two_lines = self.description.is_some();
         let actions_shown = self.selected || hovered;
         let row = self
@@ -195,7 +199,7 @@ impl RenderOnce for ListItem {
             .font_family(FONT)
             .text_style(self.size.text())
             .text_color(fg)
-            .when(self.disabled, |d| d.opacity(0.5))
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(self.selected, |d| d.font_weight(FontWeight::MEDIUM))
             .when(!self.disabled && !self.selected && !ringed, |d| d.cursor_pointer().hover(move |s| s.bg(c.list_hover).text_color(c.list_hover_foreground)))
             .when_some(self.tree, |d, open| {

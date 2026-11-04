@@ -92,14 +92,14 @@ impl RenderOnce for IconTile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
         let base = self.color.unwrap_or_else(|| if self.tone == Tone::Neutral { c.muted_foreground } else { self.tone.solid(c).0 });
-        let (fill, ink) = if self.solid { (base, c.background) } else { (base.opacity(if self.tone == Tone::Neutral { 0.1 } else { 0.14 }), base) };
+        let (fill, ink) = if self.solid { (base, c.background) } else { (base.opacity(if self.tone == Tone::Neutral && self.color.is_none() { 0.16 } else { 0.18 }), base) };
         let side = f32::from(self.size);
-        let icon_px = self.icon_size.unwrap_or(px((side * 0.55).round().clamp(12., 24.)));
+        let icon_px = self.icon_size.unwrap_or(px((side * 0.6).round().clamp(12., 24.)));
         let corner = if self.round { radius::FULL } else if side >= 36. { radius::LG } else { radius::MD };
         let edge = self.edged.then(|| base.opacity(if crate::tint::is_light(c) { 0.22 } else { 0.28 }));
-        // Edged and solid tiles catch light on their top rim (a 1 px inset
-        // line, T3 Code's icon tile); tints stay flat.
-        let rim = (self.edged || self.solid).then(|| BoxShadow { color: if self.solid { hsla(0., 0., 1., 0.22) } else { base.opacity(0.18) }, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true });
+        // Every tile catches light on its top rim (a 1 px inset line, T3
+        // Code's icon tile), stronger on edged and solid ones.
+        let rim = Some(if self.solid { crate::Elevation::rim(hsla(0., 0., 1., 1.), 0.25) } else { if self.edged { BoxShadow { offset: point(px(0.), px(2.)), ..crate::Elevation::rim(c.foreground, 0.1) } } else { crate::Elevation::rim(c.foreground, 0.08) } });
         let tile = div()
             .flex_none()
             .size(self.size)

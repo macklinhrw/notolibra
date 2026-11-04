@@ -45,7 +45,7 @@ impl RenderOnce for Progress {
             .h(self.height)
             .rounded_full()
             .overflow_hidden()
-            .bg(c.foreground.opacity(0.14))
+            .bg(c.foreground.opacity(0.2))
             .child(div().h_full().w(relative(self.value)).rounded_full().bg(fill));
         gpui_kit::base::StyledExt::refine_style(bar, &self.style)
     }
@@ -108,7 +108,7 @@ impl ParentElement for ProgressRing {
 impl RenderOnce for ProgressRing {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
-        let (color, track) = (self.color.unwrap_or(c.accent), self.track.unwrap_or(c.foreground.opacity(0.14)));
+        let (color, track) = (self.color.unwrap_or(c.accent), self.track.unwrap_or(c.foreground.opacity(0.2)));
         let (diameter, inset, stroke, fraction, caps) = (self.diameter, self.inset, self.stroke, self.value, self.round_caps);
         let dial = canvas(
             |_, _, _| {},
@@ -219,8 +219,8 @@ impl RenderOnce for RangeMeter {
             .relative()
             .w_full()
             .h(px(lane))
-            .child(div().absolute().left_0().right_0().top(px(middle)).h(px(track)).rounded_full().bg(c.foreground.opacity(0.14)))
-            .child(div().absolute().top(px(middle)).left(relative(self.low)).w(relative((self.high - self.low).max(0.004))).h(px(track)).rounded_full().bg(fill.opacity(0.45)));
+            .child(div().absolute().left_0().right_0().top(px(middle)).h(px(track)).rounded_full().bg(c.foreground.opacity(0.2)))
+            .child(div().absolute().top(px(middle)).left(relative(self.low)).w(relative((self.high - self.low).max(0.004))).h(px(track)).rounded_full().bg(fill.opacity(0.55)));
         // The marks run the lane's height, over the band; the estimate's dot
         // sits on top with a ring of the surface around it, so it cuts
         // cleanly through a mark it lands on.
@@ -283,7 +283,7 @@ impl RenderOnce for StepMark {
             Step::Partly => div().relative().flex_none().size(size).rounded_clip(px(8.)).border(px(1.5)).border_color(c.warning).child(div().absolute().left_0().top_0().bottom_0().w(px(8.)).bg(c.warning)),
             Step::Done => div().flex_none().size(size).rounded_full().bg(c.success).flex().items_center().justify_center().child(check(c.background)),
             // Credited: the done check without the fill, on a fainter ring.
-            Step::Credited => ring(c.success.opacity(0.55)).child(check(c.success)),
+            Step::Credited => ring(c.success.opacity(0.8)).bg(c.success.opacity(0.12)).child(check(c.success)),
         }
     }
 }
