@@ -1,6 +1,10 @@
-// Not `super::*` alone: gpui's `test` attribute would replace the standard one.
-use super::user::{self, UserKeymap};
-use super::{Layer, Mode, Registry, keys, plan, shown};
+//! The shortcut registry's tests (`crate::keymap`, in `app_core`): here, in
+//! the app crate, because they look up every registered action, and the
+//! actions are declared across all the crates the app links.
+
+// Not `crate::keymap::*` alone: gpui's `test` attribute would replace the standard one.
+use crate::keymap::user::{self, UserKeymap};
+use crate::keymap::{Layer, Mode, Registry, keys, plan, shown};
 use std::collections::{HashMap, HashSet};
 
 fn registry() -> Registry {

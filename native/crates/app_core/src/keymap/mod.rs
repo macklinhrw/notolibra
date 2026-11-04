@@ -629,5 +629,3 @@ pub fn listed(action: &Action, mode: Mode, cx: &App) -> Vec<String> {
     action.binds.iter().filter(|b| b.layer.listed_in(mode)).map(|b| b.keys.to_owned()).filter(|k| seen.insert(keys::normalize(k))).collect()
 }
 
-#[cfg(test)]
-mod tests;

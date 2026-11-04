@@ -44,6 +44,8 @@ use app_core::page_layers;
 use app_core::pasted_marks;
 use app_core::text_models;
 mod app_menus;
+#[cfg(test)]
+mod keymap_tests;
 mod browser_import;
 mod checks;
 use app_core::app_store;

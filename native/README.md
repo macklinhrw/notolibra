@@ -184,6 +184,35 @@ Every icon goes through `crates/app/src/icons.rs` (October 18, 2026, after Mackl
 - **Buttons:** `icons::button(id, name, icon, box, color)` is a ghost gpui-component `Button` with both sizes set and the `.icon-button` colour (`--muted`); a `Button` otherwise draws its icon at three quarters of its size (the ribbon's 32px Workspace views button drew a 24px icon). `icons::boxes` holds Electron's button boxes. The browser toolbar, which Electron doesn't have, uses the note header's metrics.
 - **Comparing:** `node scripts/native-editor/capture-electron-icons.mjs /tmp/icon-shots` walks the hidden Electron window's DOM in 25 states and saves every visible `svg`'s location, size, stroke, colour and button box to `electron-icons.json`, with pictures. `NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/icon-shots/native.png NOTOLIBRA_PANES_TEST=icons` (alone; it writes `scripts/native-editor/fixtures/icons` into the scratch vault and sets the window to 1400×900) pictures the same states. `node scripts/native-editor/compare-icons.mjs /tmp/icon-shots` then finds each native icon by correlation with the Electron one, measures both pictures' ink (extent, and mass relative to Electron's at the same size, so 100% is the same stroke), prints a table and draws `sheet-<n>.png` side by side. On October 18 all 49 locations matched within a point; the smallest marks (chevrons, ×) carry 83–90% of Chromium's ink at identical geometry, which is the two rasterizers' antialiasing, not the stroke width.
 
+## Crates
+
+Until November 2026 the app was one crate of 239,000 lines, so every edit re-processed all of it (about 9 s for a one-line change) and a clean build ended with one 190 s compile nothing could run beside. It is now split along the lines of the applet architecture in [docs/cross-platform-core.md](../docs/cross-platform-core.md) (Core applets and extensions):
+
+| Crate | What it holds |
+|---|---|
+| `crates/app_core` | The foundation every applet uses: appearance and theme, icons, the keymap and Vim, the vault index, drafts (`text_files`), audio, images, and the **host interface** below. |
+| `crates/note_editor` | The Markdown editor, the note pane, properties, mentions, note suggestions, and the Markdown renderer chat messages use. |
+| `crates/applets/<name>` (`applet_<name>`) | One per applet: piano, drawing, feeds, files (the explorer), graph, code, terminal, epub, pdf, artboard (Artboard and Library), organize, chat (Chat and Learn), browser. |
+| `crates/app` (`notolibra-native`) | What composes them: the pane workspace, the app tools' catalogue, the navigation tools, the launcher, Settings, the menus, and the verification runs (`src/checks/`, `capture`, `*_check`), which drive the whole workspace. |
+
+**Rules.** An applet depends on `app_core`, `note_editor`, the model crates and other applets without a cycle (Terminal on Code; Chat on Code, PDF, Epub and Organize), never on the app crate. What an applet needs from the app goes through `app_core`:
+
+- `app_core::host`: the workspace as applets see it (`WorkspaceHost`: the vault, the active pane, opening files, revealing code, which chat a pane shows), registered per window; `crate::workspace::of` gives the app's own `PaneWorkspace` back. Also the actions any pane dispatches (`AddToChat`, `KeepOpen`, `ToggleZenMode`), the menus' installer, the modal checks (Settings), the agent strip under a tab the chats control, `LinkOptions` and the frame-timing counters.
+- `app_core::note_applet::register`: an applet showing notes in place of the editor (Artboard, Library, Drawing) registers its view at startup.
+- `app_core::agent_tools`: the app tools' protocol (`Tool`, `Call`, `Args`, helpers); applets write their tools' handlers with it (`applet_chat`'s `chat_tools` and `learn_tools`), the app's `app_tools::catalogue` lists them all, and chat sessions get their tools through `session_tools`.
+- `app_core::settings_rows`, `tool_panes`, `board_commands`, `text_models`, `web_views` (a live page for a notebook output, a site's icon, a page's text), `page_layers` (where a page's surface sits under floating panes).
+- Chat's own interface to the workspace is Chat's: `applet_chat::chat::workspace_api::ChatWorkspace` (`@`'s sources, a book's place, a page's text, ⌘L's records), which the app implements.
+
+**Paths.** Each crate imports the modules it uses from lower crates at its root (`use app_core::appearance;`), and the app's `main.rs` imports every crate's, so code reads `crate::appearance::…` wherever it lives. Moved items left re-exports at their old paths (`browser_pane::MarkOrigin`, `chat::model_picker::TextFeature`…), so both work.
+
+**Verification runs** of every applet live in the app crate (`src/checks/<applet>/`); an applet keeps its unit tests. A helper a check and the applet both need stays in the applet (`pdf::fixture`, `epub::clipboard_seam`).
+
+**The design-debt ratchet** (`build.rs`) counts every crate the app is split into (`debt_dirs`), with the budgets unchanged.
+
+**The browser** is a leaf: only the app depends on `applet_browser`, and Chat, Learn, notebooks and the rest reach it through `app_core` (`web_views`, `page_layers`, the host). `cargo run -p bundle -- --no-engine` packages the app without NotolibraEngine, the heavy part a download would add later; browser panes are then empty. Building the app without the browser crate itself is the next step: the workspace's `PaneContent::Browser`, the browser tools (`app_tools::browser`, `web`) and the browser checks name its types directly.
+
+**Moving more.** `scripts/split/` holds the tools the split was made with: `move-modules.py` (moves top-level modules into a crate, reporting what blocks it), `sink.py` (moves one file down into `app_core` or `note_editor`, leaving a re-export), `move-checks.py` (an applet's checks into `src/checks`), `widen.py` and `widen-globs.py` (make what crosses a crate boundary `pub`, from the compiler's errors), and `sync-deps.py`.
+
 ## How it fits together
 
 - **The browser pane talks to the engine through one interface** (`src/browser_engine.rs`: `Page`, `PageState`, `PageRequestKind`), implemented by NotolibraEngine's backend (`src/engine_notolibra.rs`; [Browser engine](#browser-engine)). `ad_block`, `dark_mode` and the pane's features use only the interface.
