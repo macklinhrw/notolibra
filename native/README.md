@@ -211,6 +211,21 @@ Until November 2026 the app was one crate of 239,000 lines, so every edit re-pro
 
 **The browser** is a leaf: only the app depends on `applet_browser`, and Chat, Learn, notebooks and the rest reach it through `app_core` (`web_views`, `page_layers`, the host). `cargo run -p bundle -- --no-engine` packages the app without NotolibraEngine, the heavy part a download would add later; browser panes are then empty. Building the app without the browser crate itself is the next step: the workspace's `PaneContent::Browser`, the browser tools (`app_tools::browser`, `web`) and the browser checks name its types directly.
 
+**Measured** (November 3, 2026, `CARGO_BUILD_JOBS=4`, third-party crates built, other builds running at a load of about 9):
+
+| | Before | After |
+|---|---|---|
+| Every crate of this workspace from scratch | 293 s | 273 s |
+| The app crate's own compile in it | 191 s | 109 s |
+| One-line edit in the app crate (`workspace`) | 9 s | 6.5 s |
+| One-line edit in an applet, then the app (Chat, PDF) | 9 s | 8.4–9.2 s |
+| One-line edit in the editor or `app_core`, then the app | 9 s | 10–11 s |
+| An applet's edit, then its unit tests (`cargo test -p applet_pdf`) | the app's whole test binary | 2 s |
+
+A rebuild of the app crate costs about 6 s even when nothing in it changed (3 s to check its 88,000 lines, the rest code generation and the link), and every edit below it pays that: Cargo rebuilds every crate that depends on a changed one. About 36,000 of those lines are verification runs (`src/checks`, `capture`, `*_check`); moving them into a test binary of their own would take about 2 s off every build, at the cost of starting verification runs from that binary instead of the app's. ThinLTO stays on: turning it off saved compile time but made hover frames 10–30% slower (`Cargo.toml`, `[profile.dev]`).
+
+The verification runs gave the same results after the split as before it, on the binary built from the same source: panes `merge` 19/19, Drawing 34/34, Artboard 51/51, Tools 80/80, Browsing 57/57, Chat 74/74, Code 103/104 and Agent tools 109/110 (the same failure in both), Learn 157 passed before the same crash in its check's driver in both. Unit tests: every crate's pass except two unchanged before the split (`chat_runtime`'s titles test and `ui`'s popup check, which flags `workspace/ribbon/minimized.rs`).
+
 **Moving more.** `scripts/split/` holds the tools the split was made with: `move-modules.py` (moves top-level modules into a crate, reporting what blocks it), `sink.py` (moves one file down into `app_core` or `note_editor`, leaving a re-export), `move-checks.py` (an applet's checks into `src/checks`), `widen.py` and `widen-globs.py` (make what crosses a crate boundary `pub`, from the compiler's errors), and `sync-deps.py`.
 
 ## How it fits together
