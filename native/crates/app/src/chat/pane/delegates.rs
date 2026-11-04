@@ -13,7 +13,7 @@
 //!   agents (D13), with their own provider's mark.
 
 use super::*;
-use crate::app_tools::chats::ChatAsks;
+use crate::chat::chat_tools::ChatAsks;
 
 impl ChatPane {
     /// The first message this chat's agent asks to send to another chat.

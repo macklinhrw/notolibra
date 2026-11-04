@@ -301,7 +301,7 @@ impl ChatHub {
         }
         // …and its asks to message other chats (`app_tools::chats`).
         if let chat_model::Command::Interrupt { thread } = &command {
-            let asks = crate::app_tools::chats::ChatAsks::entity(cx);
+            let asks = crate::chat::chat_tools::ChatAsks::entity(cx);
             asks.update(cx, |asks, cx| asks.stop_chat(thread, cx));
         }
         let update = Rc::new(self.service.command(command));

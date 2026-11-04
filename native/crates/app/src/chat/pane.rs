@@ -1279,7 +1279,7 @@ impl ChatPane {
                     this.send(window, cx);
                 }
             }))
-            .capture_action(cx.listener(|this, _: &crate::workspace::KeepOpen, _, cx| {
+            .capture_action(cx.listener(|this, _: &crate::host::KeepOpen, _, cx| {
                 if this.steer_first(cx) {
                     cx.stop_propagation();
                 }

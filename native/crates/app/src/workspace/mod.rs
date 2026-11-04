@@ -72,6 +72,7 @@ pub use render::{HEADER_HEIGHT, RIBBON, TRAFFIC_LIGHTS};
 pub use zen::ToggleZenMode;
 
 pub use crate::host::perf;
+pub use crate::host::KeepOpen;
 
 /// The workspace as applets reach it (`crate::host`): registered per window
 /// by the workspace's render.
@@ -172,7 +173,7 @@ use std::time::{Duration, Instant};
 
 actions!(
     pane_workspace,
-    [SplitRight, SplitDown, ToggleMaximize, ToggleFloat, FocusNextGroup, FocusPreviousGroup, CloseTab, KeepOpen, NewTab, ReopenClosedTab]
+    [SplitRight, SplitDown, ToggleMaximize, ToggleFloat, FocusNextGroup, FocusPreviousGroup, CloseTab, NewTab, ReopenClosedTab]
 );
 
 const CONTEXT: &str = "PaneWorkspace";

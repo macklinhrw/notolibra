@@ -122,8 +122,7 @@ fn site_icon(url: &str, cx: &mut Context<ChatPane>) -> Option<std::sync::Arc<Ima
     if let Some(SiteIcon::Found(icon)) = known {
         return Some(icon);
     }
-    if let Some((icon_url, png)) = crate::browser_engine::live_icon(&host) {
-        let icon = crate::browsing::page_icon(&icon_url, &png);
+    if let Some(icon) = crate::web_views::live_site_icon(&host) {
         SITE_ICONS.with(|icons| icons.borrow_mut().insert(host, SiteIcon::Found(icon.clone())));
         return Some(icon);
     }
@@ -131,7 +130,7 @@ fn site_icon(url: &str, cx: &mut Context<ChatPane>) -> Option<std::sync::Arc<Ima
         return None;
     }
     SITE_ICONS.with(|icons| icons.borrow_mut().insert(host.clone(), SiteIcon::Missing(std::time::Instant::now())));
-    let store = crate::browsing::store();
+    let store = crate::app_store::store();
     let url = url.to_owned();
     let found = cx.background_spawn(async move { store.place(&url).ok().flatten().and_then(|place| place.icon).and_then(|id| store.icon(id).ok().flatten()) });
     cx.spawn(async move |pane, cx| {

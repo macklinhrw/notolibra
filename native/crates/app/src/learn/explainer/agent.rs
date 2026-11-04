@@ -21,7 +21,7 @@ use learn::explainer::doc::Block;
 use serde_json::{Map, Value, json};
 
 use super::engine::{Control, Frame, Mounted};
-use crate::app_tools::{Call, ToolResult};
+use crate::agent_tools::{Call, ToolResult};
 use crate::learn::LearnPane;
 
 /// The view's size by default: a wide Learn pane, in points.
@@ -257,7 +257,7 @@ fn picture(window: AnyWindowHandle, crop: Option<Bounds<Pixels>>, cx: &mut Async
 fn with_picture(text: String, png: Vec<u8>, folder: Option<PathBuf>, title: &str) -> ToolResult {
     let mut text = text;
     if let Some(folder) = folder {
-        match crate::app_tools::browser::picture::save(&folder, &png, title) {
+        match crate::chat::pictures::save(&folder, &png, title) {
             Ok(saved) => text = format!("{text}\n{saved}"),
             Err(error) => return ToolResult::failed(error),
         }
@@ -742,7 +742,7 @@ pub fn view(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> Tas
     let at = call.args.text("at");
     let width = call.args.get("width").and_then(Value::as_f64).map(|w| (w as f32).clamp(480., 1600.));
     let fresh = call.args.flag("fresh");
-    let folder = match crate::app_tools::browser::picture::folder(&call, cx) {
+    let folder = match crate::chat::pictures::folder(&call, cx) {
         Ok(folder) => folder,
         Err(error) => return Task::ready(ToolResult::failed(error)),
     };
@@ -779,7 +779,7 @@ pub fn figure(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> T
     let key = call.chat.clone().unwrap_or_default();
     let vault = call.vault.clone();
     let args = call.args.clone();
-    let folder = match crate::app_tools::browser::picture::folder(&call, cx) {
+    let folder = match crate::chat::pictures::folder(&call, cx) {
         Ok(folder) => folder,
         Err(error) => return Task::ready(ToolResult::failed(error)),
     };
@@ -864,7 +864,7 @@ fn find_control<'a>(frame: &'a Frame, name: &str) -> Result<&'a Control, String>
         })
 }
 
-async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize, action: &str, args: &crate::app_tools::Args, cx: &mut AsyncApp) -> Result<String, String> {
+async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize, action: &str, args: &crate::agent_tools::Args, cx: &mut AsyncApp) -> Result<String, String> {
     let frame = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).ok_or("This figure's program failed, so it can't be acted on.")?;
     if frame.error.is_some() && action != "look" {
         return Err("This figure stopped with an error, so it can't be acted on (look shows the error).".into());

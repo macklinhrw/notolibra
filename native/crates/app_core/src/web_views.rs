@@ -42,3 +42,15 @@ pub struct PageText {
     pub markdown: String,
     pub selection: Option<String>,
 }
+
+/// A site's icon as an open page shows it now, by host (the browser's,
+/// registered at startup); none without a browser.
+static SITE_ICONS: std::sync::OnceLock<fn(&str) -> Option<std::sync::Arc<Image>>> = std::sync::OnceLock::new();
+
+pub fn set_live_site_icons(icons: fn(&str) -> Option<std::sync::Arc<Image>>) {
+    let _ = SITE_ICONS.set(icons);
+}
+
+pub fn live_site_icon(host: &str) -> Option<std::sync::Arc<Image>> {
+    SITE_ICONS.get().and_then(|icons| icons(host))
+}

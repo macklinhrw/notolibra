@@ -53,6 +53,12 @@ pub enum BrowsingEvent {
 
 pub use crate::app_store::{flush, store, submit};
 
+/// A site's icon from a page open now (`crate::web_views::live_site_icon`).
+pub fn live_site_icon(host: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    let (icon_url, png) = crate::browser_engine::live_icon(host)?;
+    Some(page_icon(&icon_url, &png))
+}
+
 /// Opens the store in `support_dir` (`crate::app_store`) and the browser's
 /// parts that read it. Call once at launch.
 pub fn init(support_dir: &Path, cx: &mut App) {

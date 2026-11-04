@@ -245,7 +245,7 @@ pub fn capture_tasks(record: &mut ContextRecord, text: String) {
 
 /// A web page's capture: its readable Markdown (at most 40,000 bytes) and
 /// what is selected on it, or why it couldn't be read.
-pub fn capture_web_page(record: &mut ContextRecord, page: Result<crate::save_page::PageText, String>) {
+pub fn capture_web_page(record: &mut ContextRecord, page: Result<crate::web_views::PageText, String>) {
     let capture = match page {
         Ok(page) => {
             let (shown, truncated) = cut(&page.markdown, MAX_CAPTURE);

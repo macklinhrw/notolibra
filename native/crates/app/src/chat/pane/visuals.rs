@@ -28,7 +28,7 @@ impl ChatPane {
         let thread = self.thread.clone()?;
         let file = self.hub.read(cx).service.store().images_dir(&thread).join("visuals").join(format!("{visual}.html"));
         let path = file.to_string_lossy().into_owned();
-        let view = cx.new(|cx| LearnPane::inline_visual(path, crate::app_tools::visuals::TEXT_SIZE, cx));
+        let view = cx.new(|cx| LearnPane::inline_visual(path, crate::learn::visual_tools::TEXT_SIZE, cx));
         let key = visual.to_owned();
         let resized = cx.subscribe(&view, move |this: &mut ChatPane, _, _: &VisualResized, cx| {
             if let Some(ix) = this.rows.iter().position(|r| matches!(r, Row::Visual { visual, .. } if *visual == key)) {

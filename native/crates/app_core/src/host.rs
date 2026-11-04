@@ -69,6 +69,10 @@ impl Global for LayoutEditing {}
 // workspace's `chat_context`). Any pane's menu dispatches it.
 actions!(chat, [AddToChat]);
 
+// Keeps the active tab (a preview becomes a kept tab); panes that take the
+// key first, such as a chat composer, capture it.
+actions!(pane_workspace, [KeepOpen]);
+
 /// What applets ask of the workspace hosting them. Calls update the
 /// workspace, so none may be made from inside one of its own updates.
 pub trait WorkspaceHost {

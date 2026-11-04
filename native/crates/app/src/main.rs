@@ -413,6 +413,7 @@ fn main() -> anyhow::Result<()> {
         web_views::set_factory(web_view::open_page, cx);
         chat::workspace_api::set_book_reader(app_tools::readers::book_place);
         agent_tools::set_catalogue(app_tools::catalogue);
+        web_views::set_live_site_icons(browsing::live_site_icon);
         agent_tools::set_session_tools(app_tools::session_tools);
         // The applets that show notes in place of the editor (`note_applet`).
         note_applet::register("artboard", artboard::ArtboardView::new, cx);
