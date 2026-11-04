@@ -11,21 +11,53 @@ use crate::tokens::{Elevation, IconSize, Size, Type, radius};
 
 pub fn colour(cx: &App) -> Div {
     let c = *crate::colors(cx);
-    let swatch = |name: &'static str, color: Hsla, what: &'static str| {
+    let roles: std::collections::HashMap<&'static str, (Hsla, &'static str)> = c.roles().into_iter().map(|(name, color, what)| (name, (color, what))).collect();
+    // A fill role is a block; a text role is "Aa" on the fill it's read on,
+    // with its contrast ratio there.
+    let swatch = |name: &'static str, on: Option<Hsla>| {
+        let (color, what) = roles.get(name).copied().unwrap_or((c.foreground, ""));
+        let face = match on {
+            Some(fill) => div().size_full().bg(fill).flex().items_center().justify_center().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child("Aa"),
+            None => div().size_full().bg(color),
+        };
+        let ratio = on.map(|fill| format!("{:.1}:1 on its fill", crate::tint::contrast(color, fill)));
         div()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .w(px(180.))
-            .child(div().h(px(56.)).rounded_clip(radius::LG).border_1().border_color(c.border).bg(c.background).child(div().size_full().bg(color)))
+            .gap(px(4.))
+            .w(px(172.))
+            .child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.border).bg(c.background).child(face))
             .child(story::mono(name, cx))
-            .child(caption(what, cx))
-            .child(caption(hex(color), cx))
+            .child(div().h(px(32.)).child(caption(what, cx)))
+            .child(caption(ratio.unwrap_or_else(|| hex(color)), cx))
     };
+    let group = |title: &'static str, items: Vec<(&'static str, Option<Hsla>)>| {
+        div().flex().flex_col().gap(px(12.)).child(div().text_style(Type::BodyStrong).text_color(c.foreground).child(title)).child(div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(items.into_iter().map(|(name, on)| swatch(name, on))))
+    };
+    let surface = Some(c.surface);
+    let groups = vec![
+        group("Surfaces", vec![("background", None), ("surface", None), ("surface_sunken", None), ("document", None), ("document_code", None)]),
+        group("Text", vec![("foreground", surface), ("muted_foreground", surface), ("link", surface), ("link_hover", surface), ("document_foreground", Some(c.document)), ("document_muted", Some(c.document))]),
+        group("Edges", vec![("border", None), ("input", None), ("ring", None)]),
+        group("Hover and selection", vec![("hover", None), ("hover_foreground", Some(mix_over(c.hover, c.surface))), ("list_hover", None), ("quiet_hover", None), ("pressed()", None), ("selected", None), ("selected_foreground", Some(mix_over(c.selected, c.surface))), ("selection", None)]),
+        group("Accent and primary", vec![("accent", None), ("accent_soft", None), ("accent_foreground", Some(c.accent)), ("primary", None), ("primary_hover", None), ("primary_foreground", Some(mix_over(c.primary, c.surface)))]),
+        group("Status", vec![("danger", surface), ("success", surface), ("warning", surface), ("info", surface), ("danger_soft()", None), ("success_soft()", None), ("warning_surface", None)]),
+        group("Chrome", vec![("tool_hover", None), ("tab_active", None), ("tab_active_foreground", Some(c.tab_active)), ("tab_hover", None), ("drop_target", None), ("scrollbar", None)]),
+    ];
+    let floating = [("floating()", c.floating(), "Every menu, popover, tooltip, toast and dialog"), ("floating_edge()", c.floating_edge(), "Their border and separators"), ("floating_hover()", c.floating_hover(), "A row under the pointer"), ("floating_selected()", c.floating_selected(), "The chosen row")];
+    let material = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(floating.into_iter().map(|(name, color, what)| {
+        div().flex().flex_col().gap(px(4.)).w(px(172.)).child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.floating_edge()).bg(c.floating()).child(div().size_full().bg(color))).child(story::mono(name, cx)).child(div().h(px(32.)).child(caption(what, cx))).child(caption(hex(color), cx))
+    }));
     page(cx)
         .child(page_header("Colour", "Semantic roles: components read these, never a palette. The app maps the vault's theme to them in one place (app_theme.rs), so every theme gets every component right.", "ui::colors(cx)", cx))
-        .child(section("Roles", Some("Each swatch is drawn over the window colour, so translucent roles show as they're used."), specimen(cx).child(div().flex().flex_wrap().gap(px(20.)).children(c.roles().into_iter().map(|(name, color, what)| swatch(name, color, what)))), cx))
+        .child(section("Roles", Some("Fills are drawn over the window colour, so translucent roles show as they're used. Text roles show “Aa” on the fill they're read on, with the contrast there."), specimen(cx).gap(px(28.)).children(groups), cx))
+        .child(section("The floating material", Some("Four colours, and only these, for every surface that floats over the panes."), specimen(cx).child(material), cx))
         .child(section("Usage", None, code("let c = ui::colors(cx);\ndiv().bg(c.surface).border_1().border_color(c.border).text_color(c.muted_foreground)", cx), cx))
+}
+
+/// A translucent `top` composited over `under`, as it shows.
+fn mix_over(top: Hsla, under: Hsla) -> Hsla {
+    crate::mix(under, top.opacity(1.), top.a)
 }
 
 fn hex(color: Hsla) -> String {
@@ -36,21 +68,26 @@ fn hex(color: Hsla) -> String {
 
 pub fn typography(cx: &App) -> Div {
     let c = crate::colors(cx);
+    let weight = |w: FontWeight| if w == FontWeight::NORMAL { "regular" } else if w == FontWeight::MEDIUM { "medium" } else { "semibold" };
     let rows = Type::ALL.into_iter().map(|style| {
         div()
             .flex()
-            .items_baseline()
+            .items_center()
             .gap(px(24.))
-            .py(px(10.))
+            .py(px(12.))
             .border_b_1()
             .border_color(c.border)
-            .child(div().w(px(150.)).flex_none().flex().flex_col().child(story::mono(&format!("Type::{style:?}"), cx)).child(caption(format!("{} / {} · {}", f32::from(style.size()), f32::from(style.line_height()), if style.weight() == FontWeight::NORMAL { "regular" } else { "semibold" }), cx)))
+            .child(div().w(px(170.)).flex_none().flex().flex_col().gap(px(2.)).child(story::mono(&format!("Type::{style:?}"), cx)).child(caption(format!("{} / {} · {}", f32::from(style.size()), f32::from(style.line_height()), weight(style.weight())), cx)))
             .child(div().text_style(style).text_color(c.foreground).child("Notes that link themselves together"))
     });
+    let weights = [(FontWeight::NORMAL, "Body text, descriptions"), (crate::tokens::CONTROL_WEIGHT, "Control labels: buttons, segments, tabs"), (FontWeight::SEMIBOLD, "Titles and headings")].into_iter().map(|(w, what)| {
+        div().flex().flex_col().gap(px(4.)).w(px(220.)).child(div().text_style(Type::Large).font_weight(w).text_color(c.foreground).child(format!("{} {}", weight(w), w.0 as u32))).child(caption(what, cx))
+    });
     page(cx)
-        .child(page_header("Typography", "A dense desktop ramp in the system font. Each style fixes size, line height and weight together; set one with .text_style(..).", "ui::Type", cx))
-        .child(section("Ramp", None, specimen(cx).gap(px(0.)).children(rows), cx))
-        .child(section("Colour of text", None, specimen(cx).child(div().text_color(c.foreground).child("foreground: primary text")).child(div().text_color(c.muted_foreground).child("muted_foreground: descriptions, metadata, placeholders")).child(div().text_color(c.link).child("link: links in interface text")).child(div().text_color(c.danger).child("danger: errors")), cx))
+        .child(page_header("Typography", "A dense desktop ramp in the system font. Each style fixes size, line height and weight together; set one with .text_style(..). Line heights sit on the 4 px grid.", "ui::Type", cx))
+        .child(section("Ramp", None, specimen(cx).gap(px(0.)).py(px(8.)).children(rows), cx))
+        .child(section("Weights", Some("Controls take tokens::CONTROL_WEIGHT, so a button's label stands apart from the text beside it."), specimen(cx).child(div().flex().gap(px(24.)).children(weights)), cx))
+        .child(section("Colour of text", None, specimen(cx).gap(px(10.)).child(div().text_color(c.foreground).child("foreground: primary text")).child(div().text_color(c.muted_foreground).child("muted_foreground: descriptions, metadata, placeholders")).child(div().text_color(c.link).child("link: links in interface text")).child(div().text_color(c.danger).child("danger: errors")), cx))
         .child(section("Usage", None, code("div().text_style(Type::Small).text_color(c.muted_foreground)", cx), cx))
 }
 
@@ -58,7 +95,7 @@ pub fn sizing(cx: &App) -> Div {
     let c = crate::colors(cx);
     let control_rows = Size::ALL.into_iter().map(|size| {
         story::row(
-            &format!("{} · {}px", size.name(), f32::from(size.height())),
+            &format!("{} · {}px{}", size.name(), f32::from(size.height()), if size == Size::Md { " (default)" } else { "" }),
             [
                 Button::new(SharedString::from(format!("size-primary-{}", size.name()))).label("Save").primary().with_size(size).into_any_element(),
                 Button::new(SharedString::from(format!("size-outline-{}", size.name()))).label("Options").icon("settings-2").outline().with_size(size).into_any_element(),
@@ -70,32 +107,51 @@ pub fn sizing(cx: &App) -> Div {
         )
     });
     let steps: [(&str, f32); 12] = [("0.5", 2.), ("1", 4.), ("1.5", 6.), ("2", 8.), ("2.5", 10.), ("3", 12.), ("4", 16.), ("5", 20.), ("6", 24.), ("8", 32.), ("10", 40.), ("12", 48.)];
-    let spacing = steps.into_iter().map(|(name, value)| div().flex().items_center().gap(px(12.)).child(div().w(px(110.)).child(story::mono(&format!("p_{} · {value}px", name.replace('.', "p")), cx))).child(div().h(px(12.)).w(px(value)).rounded(px(2.)).bg(c.accent)));
+    let spacing = steps.into_iter().map(|(name, value)| {
+        div().flex().flex_col().items_center().gap(px(8.)).child(div().h(px(48.)).flex().items_end().child(div().size(px(value)).rounded(px(2.)).bg(c.accent.opacity(0.32)).border_1().border_color(c.accent.opacity(0.7)))).child(div().text_style(Type::Caption).text_color(c.foreground).child(format!("p_{}", name.replace('.', "p")))).child(caption(format!("{value}px"), cx))
+    });
+    let corner_rows = Size::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(8.)).child(div().h(size.height()).w(px(64.)).rounded(size.radius()).bg(c.foreground.opacity(0.06)).border_1().border_color(c.input)).child(caption(format!("{} · radius {}", size.name(), f32::from(size.radius())), cx)));
     page(cx)
         .child(page_header("Sizing & spacing", "Controls come in five heights on the 4 px grid; one size fixes height, padding, gap, text and icon, so controls of a size line up in a row. Spacing is Tailwind's scale through gpui's own utilities.", "ui::Size", cx))
         .child(section("Control sizes", Some("md (28 px) is the default. Pane chrome uses sm; dialogs lg."), specimen(cx).children(control_rows), cx))
-        .child(section("Spacing", Some("gpui's p_*, m_*, gap_* utilities, 4 px per step with half steps. Odd values (5, 7, 9, 14) move to the nearest step as code migrates."), specimen(cx).gap(px(8.)).children(spacing), cx))
+        .child(section("Corners by size", Some("Each size fixes its corner: xs takes radius::SM, the rest radius::MD."), specimen(cx).child(div().flex().items_end().gap(px(24.)).children(corner_rows)), cx))
+        .child(section("Spacing", Some("gpui's p_*, m_*, gap_* utilities, 4 px per step with half steps. Odd values (5, 7, 9, 14) move to the nearest step as code migrates."), specimen(cx).child(div().flex().items_end().gap(px(20.)).children(spacing)), cx))
         .child(section("Usage", None, code("Button::new(\"save\").label(\"Save\").primary().with_size(Size::Lg)\ndiv().flex().gap_2().px_3().py_1p5()", cx), cx))
 }
 
 pub fn elevation(cx: &App) -> Div {
     let c = crate::colors(cx);
-    let radii = radius::ALL.into_iter().map(|(name, value)| div().flex().flex_col().items_center().gap(px(8.)).child(div().size(px(72.)).rounded(value).bg(c.surface_sunken).border_1().border_color(c.input)).child(story::mono(&format!("radius::{}", name.to_uppercase()), cx)).child(caption(if name == "full" { "pill".to_owned() } else { format!("{}px", f32::from(value)) }, cx)));
+    let radii = radius::ALL.into_iter().map(|(name, value)| div().flex().flex_col().items_center().gap(px(8.)).child(div().size(px(72.)).rounded(value).bg(c.foreground.opacity(0.06)).border_1().border_color(c.input)).child(story::mono(&format!("radius::{}", name.to_uppercase()), cx)).child(caption(if name == "full" { "pill".to_owned() } else { format!("{}px", f32::from(value)) }, cx)));
     let shadows = Elevation::ALL.into_iter().map(|elevation| {
         let what = match elevation {
-            Elevation::Sm => "Raised cards, the current segment",
-            Elevation::Md => "Menus, popovers, tooltips",
+            Elevation::Sm => "Key caps, the current segment, tooltips",
+            Elevation::Md => "Menus, popovers, toasts",
             Elevation::Lg => "Dialogs",
         };
-        div().flex().flex_col().gap(px(10.)).child(div().w(px(200.)).h(px(110.)).rounded(radius::LG).bg(c.surface).border_1().border_color(c.border).elevation(elevation)).child(story::mono(&format!("Elevation::{elevation:?}"), cx)).child(caption(what, cx))
+        // Each level as the surface it serves: the floating material, its
+        // edge and its lit top rim.
+        let (w, h, r) = match elevation {
+            Elevation::Sm => (px(120.), px(40.), radius::MD),
+            Elevation::Md => (px(200.), px(120.), radius::LG),
+            Elevation::Lg => (px(260.), px(160.), radius::XL),
+        };
+        let mut shadows = elevation.shadows();
+        shadows.push(Elevation::rim(c.foreground, 0.05));
+        let label = match elevation {
+            Elevation::Sm => "Tooltip",
+            Elevation::Md => "Menu",
+            Elevation::Lg => "Dialog",
+        };
+        let surface = div().w(w).h(h).p(px(12.)).rounded(r).bg(c.floating()).border_1().border_color(c.floating_edge()).shadow(shadows).text_style(Type::Small).text_color(c.muted_foreground).child(label);
+        div().flex().flex_col().gap(px(14.)).child(div().h(px(176.)).flex().items_start().child(surface)).child(story::mono(&format!("Elevation::{elevation:?}"), cx)).child(caption(what, cx))
     });
     page(cx)
         .child(page_header("Radius & elevation", "Five corner radii and three shadows. Larger surfaces take larger radii; the further a surface floats, the deeper its shadow.", "ui::radius, ui::Elevation", cx))
         .child(section("Radius", None, specimen(cx).child(div().flex().gap(px(24.)).children(radii)), cx))
-        .child(section("Elevation", None, specimen(cx).p(px(32.)).bg(c.background).child(div().flex().gap(px(40.)).children(shadows)), cx))
+        .child(section("Elevation", Some("Dark shadows only, falling below and pulled in at the sides, with a 1 px lit rim along the top (Elevation::rim). Shown on the window's colour, where floating surfaces sit."), specimen(cx).p(px(32.)).pb(px(24.)).bg(c.background).child(div().flex().items_start().gap(px(48.)).children(shadows)), cx))
         .child(section("Corners", Some("One element owns a surface: fill, edge, corners and shadow. rounded_clip clips the content to the curve, so it can run square to the edge; radius::inside nests a shape's corners inside another's. The corner guard fails a check on a fill past a curve or a shadow cut by a clip."), specimen(cx).p(px(32.)).bg(c.background).child(corners(cx)), cx))
+        .child(section("Focus ring", Some("Keyboard focus only. Controls and rows: a 2 px ring on their own edge with a 1 px gap of the window's colour inside (focus::inset_ring), so it reads on any fill and never covers a neighbour. Small parts (a checkbox's box, a switch): a 2 px ring 2 px outside (focus::ring)."), specimen(cx).child(div().flex().items_center().gap(px(24.)).child(Button::new("ring-demo").label("Outline").outline().force_state(Some(crate::Interaction::FocusVisible))).child(Button::new("ring-demo-primary").label("Primary").primary().force_state(Some(crate::Interaction::FocusVisible))).child(Button::new("ring-demo-ghost").icon("settings-2").ghost().force_state(Some(crate::Interaction::FocusVisible))).child(Checkbox::new("ring-check").label("Checkbox").checked(true).force_state(Some(crate::Interaction::FocusVisible)))), cx))
         .child(section("Usage", None, code("div().rounded_clip(radius::XL).bg(c.surface).border_1().border_color(c.border).elevation(Elevation::Md)\n    .child(div().h(px(36.)).bg(c.accent.opacity(0.18)))   // square, flush: the curve clips it\ndiv().p(px(4.)).rounded(radius::XL).child(div().rounded(radius::inside(radius::XL, px(4.))))\nDialog::new(\"popup\").unframed(px(20.))   // content that draws its own 20 px frame", cx), cx))
-        .child(section("Focus ring", Some("A 2 px outline in the ring colour, 1 px outside the control, on keyboard focus only. It follows the control's corners, shows on any fill, and takes no room."), specimen(cx).child(div().flex().gap(px(24.)).child(Button::new("ring-demo").label("Focused").outline().force_state(Some(crate::Interaction::FocusVisible))).child(Checkbox::new("ring-check").label("Focused").checked(true).force_state(Some(crate::Interaction::FocusVisible)))), cx))
 }
 
 /// The corner rules (docs/design-system.md, Corners and shadows): content
@@ -126,7 +182,7 @@ fn corners(cx: &App) -> Div {
         .gap(inset)
         .rounded(radius::XL)
         .bg(c.foreground.opacity(0.07))
-        .child(div().h(px(32.)).w(px(96.)).rounded(radius::inside(radius::XL, inset)).bg(c.surface).elevation(Elevation::Sm))
+        .child(div().h(px(32.)).w(px(96.)).rounded(radius::inside(radius::XL, inset)).bg(crate::tint::raised(&c)).elevation(Elevation::Sm))
         .child(div().h(px(32.)).w(px(96.)));
     let labelled = |specimen: Div, name: &str, what: &'static str| div().flex().flex_col().gap(px(10.)).child(specimen).child(story::mono(name, cx)).child(caption(what, cx));
     div()
@@ -139,27 +195,39 @@ fn corners(cx: &App) -> Div {
 
 /// Icons the app uses most, as a sample of the set.
 const SAMPLE: &[&str] = &[
-    "search", "plus", "x", "check", "chevron-down", "chevron-right", "ellipsis", "settings-2", "file-text", "folder", "folder-open", "bookmark", "calendar-days", "clock-3", "tag", "link", "external-link", "copy", "trash", "pencil", "eye", "eye-off", "lock", "globe", "panel-left", "panel-right", "columns-2", "rows-2", "maximize-2", "minimize-2", "arrow-left", "arrow-right", "rotate-ccw", "refresh-cw", "download", "upload", "file-down", "star", "heart", "bell", "message-square", "terminal", "code", "book-open", "music", "piano", "image", "pen-tool", "network", "waypoints", "list-tree", "list-checks", "inbox", "archive", "filter", "sliders-horizontal", "sun", "moon", "palette", "swatch-book",
+    "search", "plus", "x", "check", "chevron-down", "chevron-right", "ellipsis", "settings-2", "file-text", "folder", "folder-open", "bookmark", "calendar-days", "clock-3", "tag", "link", "external-link", "copy", "trash", "pencil", "eye", "eye-off", "lock", "globe", "panel-left", "panel-right", "columns-2", "rows-2", "maximize-2", "minimize-2", "arrow-left", "arrow-right", "rotate-ccw", "refresh-cw", "download", "upload", "file-down", "star", "heart", "bell", "message-square", "terminal", "code", "book-open", "music", "piano", "image", "pen-tool", "network", "waypoints", "list-tree", "list-checks", "inbox", "archive", "funnel", "sliders-horizontal", "sun", "moon", "palette", "swatch-book",
 ];
 
 pub fn icons(cx: &App) -> Div {
     let c = crate::colors(cx);
-    let sizes = IconSize::ALL.into_iter().map(|size| div().flex().flex_col().items_center().gap(px(8.)).child(div().size(px(40.)).flex().items_center().justify_center().rounded(radius::MD).bg(c.surface_sunken).child(Icon::new("file-text").size(size).color(c.foreground))).child(story::mono(&format!("{} · {}px", size.name(), f32::from(size.px())), cx)));
+    // Each icon size in the control height that picks it.
+    let sizes = [(IconSize::Xs, Size::Xs), (IconSize::Sm, Size::Sm), (IconSize::Md, Size::Md), (IconSize::Lg, Size::Xl)].into_iter().map(|(icon, control)| {
+        div().flex().flex_col().items_center().gap(px(8.)).w(px(96.)).child(div().h(px(40.)).flex().items_center().child(div().size(control.height()).flex().items_center().justify_center().rounded(control.radius()).bg(c.foreground.opacity(0.06)).border_1().border_color(c.border).child(Icon::new("file-text").size(icon).color(c.foreground)))).child(story::mono(&format!("{} · {}px", icon.name(), f32::from(icon.px())), cx)).child(caption(format!("in {} controls", control.name()), cx))
+    });
+    let variants: [(&str, fn(Button) -> Button); 4] = [("Quiet", Button::quiet), ("Ghost", Button::ghost), ("Outline", Button::outline), ("Primary", Button::primary)];
+    let in_controls = Size::ALL.into_iter().map(|size| {
+        story::row(
+            &format!("{} · {}px", size.name(), f32::from(size.height())),
+            variants.iter().enumerate().map(|(i, (name, style))| style(Button::new(SharedString::from(format!("icon-ctl-{}-{i}", size.name()))).icon("folder-open").with_size(size).tooltip(*name)).into_any_element()).chain(std::iter::once(Button::new(SharedString::from(format!("icon-ctl-{}-label", size.name()))).label("Open").icon("folder-open").outline().with_size(size).into_any_element())),
+            cx,
+        )
+    });
     let grid = SAMPLE.iter().map(|name| {
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(6.))
-            .w(px(96.))
+            .w(px(112.))
             .py(px(10.))
             .rounded(radius::MD)
             .child(Icon::new(name).color(c.foreground))
-            .child(div().text_style(Type::Caption).text_color(c.muted_foreground).text_ellipsis().overflow_hidden().whitespace_nowrap().max_w(px(88.)).child(name.to_string()))
+            .child(div().text_style(Type::Caption).text_color(c.muted_foreground).text_ellipsis().overflow_hidden().whitespace_nowrap().max_w(px(108.)).child(name.to_string()))
     });
     page(cx)
         .child(page_header("Icons", "Lucide, at one stroke weight (1.7 in the 24-unit box) and four sizes. Controls pick the size from their own; set one only for icons outside controls.", "ui::Icon", cx))
-        .child(section("Sizes", None, specimen(cx).child(div().flex().gap(px(24.)).children(sizes)), cx))
+        .child(section("Sizes", Some("Each size in the control height that picks it."), specimen(cx).child(div().flex().gap(px(16.)).children(sizes)), cx))
+        .child(section("In controls", Some("Quiet, ghost, outline and primary icon buttons at every size, and a labelled button: the icon follows the control."), specimen(cx).children(in_controls), cx))
         .child(section("Common icons", Some("The full set is every Lucide icon by name; these are the ones the app uses most."), specimen(cx).child(div().flex().flex_wrap().gap(px(4.)).children(grid)), cx))
         .child(section("Usage", None, code("Icon::new(\"folder\").size(IconSize::Sm).color(c.muted_foreground)", cx), cx))
 }
