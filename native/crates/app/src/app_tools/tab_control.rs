@@ -3,11 +3,9 @@
 
 use super::{Call, Category, Effect, Tool, ToolResult, string};
 use crate::browser_pane::BrowserPane;
-use futures::channel::oneshot;
 use gpui_kit::*;
 use serde_json::json;
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 pub use crate::chat::tab_control::*;
 
 /// The tab a request is about: a web tab, or a terminal when `tab` names one.

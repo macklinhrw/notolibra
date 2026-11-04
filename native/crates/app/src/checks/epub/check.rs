@@ -30,13 +30,11 @@
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 mod library;
 
-pub use crate::epub::clipboard_seam::{clipboard, clipboard_allowed, record_clipboard, set_testing};
+pub use crate::epub::clipboard_seam::{clipboard, set_testing};
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-epub-test-{}", std::process::id()))

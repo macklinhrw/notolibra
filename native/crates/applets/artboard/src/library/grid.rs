@@ -29,7 +29,6 @@ use library::layout::{Direction, GridLayout, Layout, layout_grid, neighbour, sho
 actions!(library_grid, [GridLeft, GridRight, GridUp, GridDown]);
 use library::model::{FileKind, LibraryItem, file_kind, item_path};
 use library::query::Scope;
-use note_model::palette::Var;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -33,7 +33,6 @@ pub mod workspace;
 
 pub use crate::agent_tools::*;
 use gpui_kit::*;
-use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 

@@ -43,7 +43,6 @@
 
 use crate::backdrop::Backdrop;
 use gpui_kit::*;
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// A layer the workspace drew this frame, bottom to top.
@@ -74,7 +73,6 @@ pub struct Plan {
 }
 
 use crate::page_layers::{FLOATING_INSETS, STACK, tiled_insets};
-pub use crate::page_layers::{covers, page_closed, page_created};
 
 /// Whether the floating pane on `surface` is the topmost one at `point`
 /// (window coordinates); without a surface, whether none is.

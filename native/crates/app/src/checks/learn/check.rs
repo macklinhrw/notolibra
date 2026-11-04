@@ -1698,7 +1698,7 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         hidden == Some(Some(true)) && chip && text.contains("[Check fact]") && d.active(cx).1 == "tutor" && added.is_some(),
         format!("hidden {hidden:?}: {text:?}, showing {:?} (was {side})", on(cx)),
     );
-    let side = added.unwrap_or_default();
+    let _side = added.unwrap_or_default();
     let side = on(cx).unwrap_or_default();
     let skip = logged(log, "message").len();
     if let Some(chat) = cx.update(|cx| tutor_view.read(cx).chat_for_test()) {

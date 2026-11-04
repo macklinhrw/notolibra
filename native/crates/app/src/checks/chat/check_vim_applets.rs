@@ -1064,7 +1064,7 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
         });
         r.d.frames(80, cx).await;
     }
-    let in_launcher = r.d.with_window(cx, |window, cx| !window.context_stack().iter().any(|c| c.contains("BrowserPane"))).unwrap_or(false);
+    let in_launcher = r.d.with_window(cx, |window, _cx| !window.context_stack().iter().any(|c| c.contains("BrowserPane"))).unwrap_or(false);
     let active_after = r.d.read(cx, |ws, _| ws.active_pane());
     typed(r, "t", cx).await;
     r.d.frames(200, cx).await;

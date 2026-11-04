@@ -2302,7 +2302,7 @@ async fn pinch_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
     let before = read(cx).await;
     // Real AppKit magnify events through the window, or gpui's dispatch.
     let native = std::env::var_os("NOTOLIBRA_PINCH_NATIVE").is_some();
-    let mut pinch = async |deltas: &[f32], cx: &mut AsyncApp| {
+    let pinch = async |deltas: &[f32], cx: &mut AsyncApp| {
         let mut phases = vec![TouchPhase::Started];
         phases.extend(deltas.iter().map(|_| TouchPhase::Moved));
         phases.push(TouchPhase::Ended);

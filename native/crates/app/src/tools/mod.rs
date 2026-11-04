@@ -38,9 +38,7 @@ pub mod saved;
 pub mod search;
 
 
-use crate::host::LinkOptions;
 use gpui_kit::*;
-use serde_json::{Map, Value};
 
 /// Key bindings and the palette's window layer.
 pub fn init(cx: &mut App) {
@@ -49,7 +47,7 @@ pub fn init(cx: &mut App) {
 
 
 
-pub use crate::tool_panes::{ToolEvent, count, patch, ring};
+pub use crate::tool_panes::{ToolEvent, count, patch};
 
 impl EventEmitter<ToolEvent> for search::SearchView {}
 impl EventEmitter<ToolEvent> for saved::SavedPane {}

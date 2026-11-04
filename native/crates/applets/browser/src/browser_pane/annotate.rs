@@ -38,7 +38,6 @@ use super::{BrowserPane, BrowserPaneEvent};
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Mutex;
 
 /// Less than this in either direction is a click, not a box.
 const MIN_DRAG: f32 = 6.;

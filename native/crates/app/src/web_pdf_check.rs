@@ -292,7 +292,7 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let marking = cx.update(|cx| view.read(cx).marking_area() && browser.read(cx).annotating());
         check.expect("Mark an area over a PDF starts the PDF view's area tool", marking, marking);
         let start = cx.update(|cx| view.read(cx).page_point_for_test(0, 60., 60.));
-        let mut drag = |start: Point<Pixels>| {
+        let drag = |start: Point<Pixels>| {
             let (x, y) = (f32::from(start.x) as f64 - 10., f32::from(start.y) as f64 - 12.);
             mac::send_mouse(ns, mac::MouseKind::Moved, x, y);
             mac::send_mouse(ns, mac::MouseKind::Down, x, y);

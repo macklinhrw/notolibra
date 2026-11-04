@@ -40,7 +40,6 @@
 use crate::agent_tools::{Call, Category, Effect, Tool, ToolResult, string};
 use futures::channel::oneshot;
 use gpui_kit::*;
-use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

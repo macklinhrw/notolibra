@@ -73,7 +73,6 @@ pub struct ClosedRow {
     pub kind: String,
 }
 
-pub use crate::board_commands::{RunBoardCommand, take_board_command};
 
 pub struct CommandsView {
     field: Entity<ui::TextInput>,

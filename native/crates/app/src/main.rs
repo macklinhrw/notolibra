@@ -19,38 +19,25 @@
 //!   formula in the file (one per line, `D:` for display) off-screen instead.
 
 use app_core::app_theme;
-use app_core::agent_args;
 use app_core::agent_tools;
 use app_core::motion;
-use note_editor::chips;
 use app_core::board_commands;
-use app_core::hints;
 use app_core::tool_panes;
 use app_core::settings_rows;
-use app_core::shelf;
 use app_core::web_views;
-use app_core::leveldb;
 use app_core::shared_prefs;
 use note_editor::task_notes;
-use note_editor::markdown_blocks;
 use note_editor::message_markdown;
-use app_core::artboard_preview;
-use app_core::artboard_rasters;
 use app_core::attachments;
 use app_core::clock;
-use app_core::drawing_previews;
-use app_core::library_drag;
 use app_core::page_layers;
-use app_core::pasted_marks;
 use app_core::text_models;
 mod app_menus;
 #[cfg(test)]
 mod keymap_tests;
 mod browser_import;
 mod checks;
-use app_core::app_store;
 use app_core::host;
-use app_core::popup_place;
 use app_core::backdrop;
 use app_core::look;
 // Creating and finding applet notes (artboards, libraries).
@@ -65,8 +52,6 @@ use app_core::audio;
 // Panics and native crashes, with the last log lines (`panics.log`).
 use app_core::crash_log;
 use applet_browser::ad_block;
-use app_core::block_index;
-use note_editor::block_picker;
 // The browser pane's engine interface (NotolibraEngine: `engine_notolibra`).
 use applet_browser::browser_engine;
 use applet_browser::browser_pane;
@@ -80,7 +65,6 @@ use applet_chat::chat;
 use applet_code::code;
 use applet_browser::dark_mode;
 mod dark_mode_check;
-use applet_browser::dark_mode_popover;
 use applet_browser::dark_reader;
 use applet_drawing::drawing;
 use note_editor::editor;
@@ -118,8 +102,6 @@ mod launcher;
 use applet_chat::learn;
 // The Library applet (docs/library.md), hosted by note panes.
 use applet_artboard::library;
-use note_editor::mentions;
-use app_core::month_page;
 // Artboards and libraries shown in note panes in place of the editor.
 use app_core::note_applet;
 use note_editor::note_pane;
@@ -132,7 +114,6 @@ use applet_piano::piano;
 mod design_check;
 mod design_debt;
 use note_editor::properties;
-use app_core::reading;
 use app_core::reference_index;
 use applet_browser::save_page;
 mod save_page_runs;
@@ -140,7 +121,6 @@ mod settings_dialog;
 use applet_terminal::terminal;
 use app_core::text_files;
 mod tools;
-use applet_browser::ubo_resources;
 use app_core::vaults;
 use app_core::vim_layer;
 use app_core::vim_mode;

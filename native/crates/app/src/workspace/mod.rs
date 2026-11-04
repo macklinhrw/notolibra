@@ -63,7 +63,7 @@ pub mod zen;
 pub use launcher_host::Done as CreationDone;
 #[cfg(target_os = "macos")]
 pub use launcher_host::check as launcher_check;
-pub use chat_context::{CurrentTab, WebPageSource};
+pub use chat_context::CurrentTab;
 pub use lifecycle::AGENT_PAGE_EXPIRY;
 pub use notes::LinkOptions;
 pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
