@@ -57,10 +57,12 @@ mod questions;
 mod reveal;
 mod select;
 mod share;
+mod stash;
 mod status;
 mod tab_requests;
 mod timeline_keys;
 mod typing_guard;
+mod undo;
 mod visuals;
 mod work_log;
 pub use chat_actions::ChatAction;
@@ -302,6 +304,12 @@ pub struct ChatPane {
     queue_edit: Option<queue::QueueEdit>,
     /// Enter while the chat was still loading: it sends once it has loaded.
     send_when_loaded: bool,
+    /// The prompt stash's menu (`stash`), and the composer's bounds it opens above.
+    stash_menu: Option<stash::StashMenu>,
+    /// The list action's Undo (`undo`), and its expiry.
+    undo: Option<undo::UndoNotice>,
+    undo_timer: Option<Task<()>>,
+    composer_bounds: Rc<Cell<Bounds<Pixels>>>,
     drafts: drafts::Drafts,
     /// The chats viewed before and after this one (⌘[ ⌘], Vim's `H` `L`
     /// and ⌃O ⌃I in the timeline; `timeline_keys`).
@@ -455,6 +463,10 @@ impl ChatPane {
             guard_timer: None,
             queue_edit: None,
             send_when_loaded: false,
+            stash_menu: None,
+            undo: None,
+            undo_timer: None,
+            composer_bounds: Default::default(),
             drafts: Default::default(),
             nav: Default::default(),
             key_scroll: Default::default(),
@@ -1471,6 +1483,7 @@ impl ChatPane {
             .shadow(vec![::ui::Elevation::rim_flush(pal.foreground, 0.03), ::ui::Elevation::contact(0.05)])
             // Files dragged over it: a hover fill and a primary edge.
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(pal.hover).border_color(pal.primary.opacity(0.7)))
+            .child(::ui::measure(self.composer_bounds.clone()))
             .children(self.mention_menu(pal, cx))
             .children(self.draft_strip(pal, cx))
             .child(div().relative().child(editor).children(placeholder))
@@ -1597,6 +1610,7 @@ impl ChatPane {
         }
         // The banners on the composer, top down; each after the first squares off under the one before.
         let mut banners: Vec<::ui::Banner> = Vec::new();
+        banners.extend(self.render_undo(pal, cx));
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
         banners.extend(self.render_closed_banner(pal, cx));
@@ -1605,6 +1619,8 @@ impl ChatPane {
         banners.extend(self.render_rewind_card(pal, cx));
         banners.extend(self.render_tab_request(agent, pal, cx));
         banners.extend(self.render_chat_ask(agent, pal, cx));
+        // A chat this one started waits on an approval (`delegates`).
+        banners.extend(self.render_child_approval(pal, cx));
         // One request at a time, as T3 shows them: an approval, else a question.
         if let Some(approval) = approvals.first().filter(|a| a.kind != ApprovalKind::Question || self.pending_question(cx).is_none()) {
             banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx));
@@ -1766,6 +1782,7 @@ impl ChatPane {
         }
         root = root.children(self.render_quote_button(cx));
         root = root.children(self.render_chat_actions(cx));
+        root = root.children(self.render_stash_menu(cx));
         // A message to go to, once its chat's rows exist (`reveal`).
         if self.reveal_due(cx) {
             cx.defer_in(window, |this, window, cx| this.apply_reveal(window, cx));

@@ -284,6 +284,11 @@ pub struct Settings {
     pub chat_settle_after_days: u32,
     /// Settings → Chat, "Time format" (`chatTimestampFormat`).
     pub chat_timestamps: TimestampFormat,
+    /// Settings → Chat, at a usage limit: resume at reset by default
+    /// (`chatResumeLimited`, T3's `autoResumeLimitedThreads`), and snooze
+    /// until then (`chatSnoozeLimited`, T3's `snoozeLimitedThreads`). Off.
+    pub chat_resume_limited: bool,
+    pub chat_snooze_limited: bool,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -379,6 +384,8 @@ impl Default for Settings {
             chat_slash_skills: true,
             chat_settle_after_days: 3,
             chat_timestamps: TimestampFormat::Locale,
+            chat_resume_limited: false,
+            chat_snooze_limited: false,
             chat_notify: true,
             chat_generated_titles: true,
             pomodoro_pause_between: false,
@@ -453,6 +460,8 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("chatNotify", |s| &mut s.chat_notify),
     ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
     ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
+    ("chatResumeLimited", |s| &mut s.chat_resume_limited),
+    ("chatSnoozeLimited", |s| &mut s.chat_snooze_limited),
 ];
 
 impl Settings {

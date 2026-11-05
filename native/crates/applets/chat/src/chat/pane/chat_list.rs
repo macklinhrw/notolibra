@@ -68,6 +68,8 @@ pub(super) struct ChatList {
     pub(super) actions: Option<super::chat_actions::ActionsMenu>,
     /// The header title's bounds (the menu opens below it).
     pub(super) title_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the last chat menu opened (Snooze… opens its choices there).
+    pub(super) last_menu_at: Option<Point<Pixels>>,
     /// A chat marked unread while shown stays so until it is opened again.
     unread_hold: Option<String>,
     visited_writing: Option<Task<()>>,
@@ -191,6 +193,7 @@ impl ChatList {
             focus: cx.focus_handle(),
             actions: None,
             title_bounds: Default::default(),
+            last_menu_at: None,
             unread_hold: None,
             visited_writing: None,
             visited,
@@ -525,6 +528,11 @@ impl ChatPane {
         (self.chats.order.pinned.clone(), self.chats.order.active.clone())
     }
 
+    /// Where row `id` was last drawn.
+    pub(super) fn chats_row_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+        self.chats.rows.borrow().get(id).copied().filter(|b| b.size.width > px(0.))
+    }
+
     /// The keyboard's row while the rows have focus.
     pub(super) fn list_cursor_focused(&self, window: &Window) -> Option<String> {
         self.chats.focus.is_focused(window).then(|| self.chats.cursor.clone()).flatten()
@@ -605,7 +613,7 @@ impl ChatPane {
 
     /// Runs `command` on chat `id`, loading it first if needed (the engine
     /// only acts on chats in memory).
-    fn list_command(&mut self, id: &str, command: Command, cx: &mut Context<Self>) {
+    pub(super) fn list_command(&mut self, id: &str, command: Command, cx: &mut Context<Self>) {
         let loaded = self.hub.read(cx).service.engine().thread(id).is_some();
         if loaded {
             let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
@@ -632,6 +640,8 @@ impl ChatPane {
 
     pub fn organize_chat(&mut self, id: &str, action: OrganizeAction, cx: &mut Context<Self>) {
         self.list_command(id, Command::Organize { thread: id.to_owned(), action }, cx);
+        // Undo for it (`undo`).
+        self.note_undo(id, action, cx);
     }
 
     pub fn rename_chat(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
@@ -1259,7 +1269,12 @@ impl ChatPane {
                 }))
                 .into_any_element()
         } else {
-            div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(lifecycle::short_time(lifecycle::settled_time(summary), now_ms())).into_any_element()
+            // A snoozed chat says when it wakes (`chat_actions`).
+            let label = match summary.lifecycle.snoozed_until.filter(|until| *until > now_ms()) {
+                Some(until) => format!("until {}", super::chat_actions::wake_label(until)),
+                None => lifecycle::short_time(lifecycle::settled_time(summary), now_ms()),
+            };
+            div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(label).into_any_element()
         };
         let (open_id, press_id, hover_id) = (id.clone(), id.clone(), id.clone());
         div()

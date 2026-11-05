@@ -35,13 +35,15 @@ pub(super) struct QueueView {
 /// the composer holds its text; Save puts the text back in its place,
 /// Cancel leaves it as it was, and the draft the composer held comes back
 /// either way. If it is sent first, editing ends and what was typed stays.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct QueueEdit {
     pub id: String,
     /// The text it had when editing began.
     original: String,
-    /// The composer's draft, put aside.
+    /// The composer's draft, put aside, with its pictures and files.
     draft: String,
+    images: Vec<super::context::ImageDraft>,
+    files: Vec<super::attach::FileDraft>,
 }
 
 impl ChatPane {
@@ -130,7 +132,10 @@ impl ChatPane {
         }
         let draft = self.composer.read(cx).text().to_owned();
         self.add_records(item.context.clone());
-        self.queue_edit = Some(QueueEdit { id: item.id.clone(), original: item.text.clone(), draft });
+        // The draft's pictures and files wait with it (the message keeps its own).
+        let images = std::mem::take(&mut self.composing.images);
+        let files = std::mem::take(&mut self.composing.files);
+        self.queue_edit = Some(QueueEdit { id: item.id.clone(), original: item.text.clone(), draft, images, files });
         self.put_composer(&item.text, cx);
         cx.notify();
     }
@@ -185,6 +190,8 @@ impl ChatPane {
 
     fn end_queue_edit_with(&mut self, kept: Option<String>, cx: &mut Context<Self>) {
         let Some(edit) = self.queue_edit.take() else { return };
+        self.composing.images.extend(edit.images);
+        self.composing.files.extend(edit.files);
         let text = match kept {
             Some(kept) if !edit.draft.trim().is_empty() => format!("{}\n\n{kept}", edit.draft.trim_end()),
             Some(kept) => kept,

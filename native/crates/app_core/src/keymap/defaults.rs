@@ -797,6 +797,10 @@ pub fn actions() -> Vec<Action> {
         // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
         // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
         a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        // ⌘S stashes the prompt (T3's `composer.stash`); notes' ⌘S is NotePane's only.
+        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT).keys(&["cmd-s"]).vim(&["space a k"]),
+        // ⌘Z off the text fields undoes the list's last action (T3's `thread.undo`).
+        a("chat::Undo", "chat_keys::UndoListAction", "Undo the chat list’s last action", Chat, Some("ChatPane && !NotolibraEditor && !Input")).keys(&["cmd-z"]),
         a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
         a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
         a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),

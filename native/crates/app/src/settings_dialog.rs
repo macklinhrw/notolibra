@@ -138,6 +138,10 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     });
     // `chatShowSkillsInSlashMenu` (T3's `showSkillsInSlashMenu`).
     rows.push(toggle("chatShowSkillsInSlashMenu", Chat, "chatShowSkillsInSlashMenu", "Skills in the / menu", "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.", settings));
+    // `chatResumeLimited`, `chatSnoozeLimited` (`chat::limits`; T3's
+    // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
+    rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
+    rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
     // `chatSettleAfterDays` (`chat_model::lifecycle`; T3's `sidebarAutoSettleAfterDays`).
     rows.push(Row {
         id: "chatSettleAfterDays",

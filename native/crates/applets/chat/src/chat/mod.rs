@@ -97,6 +97,8 @@ pub struct ChatHub {
     _sweep: Task<()>,
     /// Usage-limit recovery's clock (`limits`).
     pub _limits: Task<()>,
+    /// Limit stops Settings → Chat's defaults were applied to (`limits`).
+    limit_defaults: std::collections::HashSet<(String, chat_model::Millis)>,
 }
 
 impl EventEmitter<HubUpdate> for ChatHub {}
@@ -239,6 +241,7 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
                         let update = perf::time(|| perf::timed("pump", || hub.service.pump()));
                         if !update.changes.is_empty() || !update.errors.is_empty() || !update.loaded.is_empty() || update.status {
                             hub.watch(&update, cx);
+                            hub.apply_limit_defaults(&update, cx);
                             cx.emit(HubUpdate(Rc::new(update)));
                         }
                     })
@@ -252,7 +255,7 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
         let limits = limits::start(cx);
         // Idle compaction's clock (`idle_compact`); it ends with the hub.
         idle_compact::start(cx).detach();
-        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits }
+        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits, limit_defaults: Default::default() }
     });
     cx.global_mut::<Hubs>().0.insert((vault.to_owned(), space), hub.clone());
     Some(hub)

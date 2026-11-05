@@ -42,6 +42,8 @@ pub enum OrganizeAction {
     /// This chat stops (or starts again) settling by itself.
     AutoSettleOff,
     AutoSettleOn,
+    /// Hidden until then, back among the active chats after (T3's Snooze).
+    Snooze(Millis),
 }
 
 /// What lifecycle rules read about a chat.
@@ -58,6 +60,10 @@ pub fn is_settled(lifecycle: &Lifecycle, activity: Activity, now: Millis) -> boo
 
 /// [`is_settled`] with the wait given (`None`: quiet chats never settle by themselves).
 pub fn is_settled_after(lifecycle: &Lifecycle, activity: Activity, now: Millis, after: Option<Millis>) -> bool {
+    // Snoozed: hidden until its time, unless it needs you (T3).
+    if lifecycle.snoozed_until.is_some_and(|until| now < until) && !activity.waiting {
+        return true;
+    }
     if let Some(settled) = lifecycle.settled {
         return settled == Settled::Settled;
     }
@@ -82,6 +88,9 @@ pub fn section_of(summary: &ThreadSummary, now: Millis) -> Section {
 }
 
 pub fn settled_time(summary: &ThreadSummary) -> Millis {
+    if summary.lifecycle.snoozed_until.is_some() && let Some(at) = summary.lifecycle.settled_at {
+        return at;
+    }
     match (summary.lifecycle.settled, summary.lifecycle.settled_at) {
         (Some(Settled::Settled), Some(at)) if at != 0 => at,
         _ => summary.last_activity_at,
@@ -89,7 +98,68 @@ pub fn settled_time(summary: &ThreadSummary) -> Millis {
 }
 
 fn unsettle(from: &Lifecycle, now: Millis) -> Lifecycle {
-    Lifecycle { pinned_at: from.pinned_at, settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: from.auto_settle }
+    Lifecycle { pinned_at: from.pinned_at, settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: from.auto_settle, snoozed_until: None }
+}
+
+/// The snooze menu's choices at `now` (T3's default snooze options): in an
+/// hour, in three hours, this evening at 18:00 (before 17:00), tomorrow at
+/// 9:00 and next Monday at 9:00, local time, soonest first.
+pub fn snooze_presets(now: Millis) -> Vec<(String, Millis)> {
+    use chrono::{Datelike, Duration, Local, NaiveTime, TimeZone};
+    let local = Local.timestamp_millis_opt(now).single().unwrap_or_else(Local::now);
+    let at = |days: i64, hour: u32| -> Option<Millis> {
+        let date = local.date_naive() + Duration::days(days);
+        Local.from_local_datetime(&date.and_time(NaiveTime::from_hms_opt(hour, 0, 0)?)).earliest().map(|t| t.timestamp_millis())
+    };
+    let mut presets = vec![("In 1 hour".to_owned(), now + 3_600_000), ("In 3 hours".to_owned(), now + 3 * 3_600_000)];
+    if let Some(evening) = at(0, 18).filter(|t| *t - now > 3_600_000) {
+        presets.push(("This evening, 18:00".to_owned(), evening));
+    }
+    if let Some(tomorrow) = at(1, 9) {
+        presets.push(("Tomorrow, 9:00".to_owned(), tomorrow));
+    }
+    let to_monday = (7 - local.weekday().num_days_from_monday() as i64) % 7;
+    if let Some(monday) = at(if to_monday == 0 { 7 } else { to_monday }, 9) {
+        presets.push(("Next Monday, 9:00".to_owned(), monday));
+    }
+    presets.sort_by_key(|(_, t)| *t);
+    presets.dedup_by_key(|(_, t)| *t);
+    presets
+}
+
+/// Snooze → Custom…: a duration (`90m`, `3h`, `2d`; a day is 24 hours) or a
+/// local date and time (`2026-11-06 14:30`, `tomorrow 9:00`, or a time today);
+/// `None` when it can't be read or isn't in the future.
+pub fn parse_snooze(text: &str, now: Millis) -> Option<Millis> {
+    use chrono::{Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+    let text = text.trim().to_lowercase();
+    let unit = |s: &str| -> Option<Millis> {
+        let (n, u) = s.split_at(s.find(|c: char| !c.is_ascii_digit() && c != '.')?);
+        let n: f64 = n.parse().ok()?;
+        let ms = match u.trim() {
+            "m" | "min" | "mins" | "minute" | "minutes" => 60_000.,
+            "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000.,
+            "d" | "day" | "days" => 86_400_000.,
+            _ => return None,
+        };
+        Some((n * ms) as Millis)
+    };
+    if let Some(ms) = unit(&text.replace(' ', "")) {
+        return (ms > 0).then_some(now + ms);
+    }
+    let local = Local.timestamp_millis_opt(now).single()?;
+    let time = |s: &str| NaiveTime::parse_from_str(s.trim(), "%H:%M").ok();
+    let when = if let Some(rest) = text.strip_prefix("tomorrow") {
+        (local.date_naive() + Duration::days(1)).and_time(time(rest).or_else(|| NaiveTime::from_hms_opt(9, 0, 0))?)
+    } else if let Ok(at) = NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M") {
+        at
+    } else if let Ok(day) = NaiveDate::parse_from_str(&text, "%Y-%m-%d") {
+        day.and_time(NaiveTime::from_hms_opt(9, 0, 0)?)
+    } else {
+        local.date_naive().and_time(time(&text)?)
+    };
+    let at = Local.from_local_datetime(&when).earliest()?.timestamp_millis();
+    (at > now).then_some(at)
 }
 
 /// `organize`: the lifecycle after an action from the list.
@@ -104,6 +174,8 @@ pub fn organize(lifecycle: &Lifecycle, activity: Activity, action: OrganizeActio
         OrganizeAction::Unsettle => unsettle(lifecycle, now),
         OrganizeAction::AutoSettleOff => Lifecycle { auto_settle: Some(false), ..lifecycle.clone() },
         OrganizeAction::AutoSettleOn => Lifecycle { auto_settle: None, ..lifecycle.clone() },
+        // Back as active when it wakes, at the top (its re-entry time).
+        OrganizeAction::Snooze(until) => Lifecycle { settled: Some(Settled::Active), settled_at: Some(now), unsettled_at: Some(until), snoozed_until: Some(until), ..lifecycle.clone() },
     }
 }
 
@@ -116,6 +188,8 @@ pub fn wake(lifecycle: &Lifecycle, activity: Activity, now: Millis) -> Lifecycle
         settled_at: None,
         unsettled_at: if was_settled { Some(now) } else { lifecycle.unsettled_at },
         auto_settle: lifecycle.auto_settle,
+        // A message sent wakes it early (T3).
+        snoozed_until: None,
     }
 }
 
@@ -378,9 +452,9 @@ mod tests {
         let now = now();
         let pinned = Lifecycle { pinned_at: Some(now - DAY), ..Default::default() };
         let settled = organize(&pinned, act(&chat("a")), OrganizeAction::Settle, now);
-        assert_eq!(settled, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, auto_settle: None });
+        assert_eq!(settled, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, auto_settle: None, snoozed_until: None });
         let back = organize(&settled, act(&chat("a")), OrganizeAction::Unsettle, now + 1);
-        assert_eq!(back, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now + 1), auto_settle: None });
+        assert_eq!(back, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now + 1), auto_settle: None, snoozed_until: None });
         assert_eq!(section_of(&ThreadSummary { lifecycle: back, ..chat("a") }, now + 1), Section::Pinned);
     }
 
@@ -388,7 +462,7 @@ mod tests {
     fn pinning_is_a_promotion() {
         let now = now();
         let old = ThreadSummary { last_activity_at: now - 5 * DAY, ..chat("old") };
-        assert_eq!(organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: None });
+        assert_eq!(organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: None, snoozed_until: None });
         assert_eq!(organize(&Lifecycle::default(), act(&chat("fresh")), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), ..Default::default() });
         assert_eq!(organize(&Lifecycle { pinned_at: Some(1), ..Default::default() }, act(&chat("p")), OrganizeAction::Unpin, now), Lifecycle::default());
     }
@@ -396,7 +470,7 @@ mod tests {
     #[test]
     fn wakes_on_real_activity() {
         let now = now();
-        let s = Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now - DAY), pinned_at: Some(5), unsettled_at: None, auto_settle: None };
+        let s = Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now - DAY), pinned_at: Some(5), unsettled_at: None, auto_settle: None, snoozed_until: None };
         assert_eq!(wake(&s, act(&chat("s")), now), Lifecycle { pinned_at: Some(5), unsettled_at: Some(now), ..Default::default() });
         let a = Lifecycle { settled: Some(Settled::Active), unsettled_at: Some(now - DAY), ..Default::default() };
         assert_eq!(wake(&a, act(&chat("a")), now), Lifecycle { unsettled_at: Some(now - DAY), ..Default::default() });
@@ -464,5 +538,25 @@ mod tests {
         assert!(is_settled_after(&organize(&off, quiet, OrganizeAction::Settle, now), quiet, now, Some(3 * DAY)));
         assert_eq!(wake(&off, quiet, now).auto_settle, Some(false));
         assert_eq!(organize(&off, quiet, OrganizeAction::AutoSettleOn, now).auto_settle, None);
+    }
+
+    #[test]
+    fn snoozing_hides_until_its_time_and_comes_back_on_top() {
+        let now = 100 * DAY;
+        let quiet = Activity { status: ThreadStatus::Idle, last_activity_at: now - HOUR, waiting: false };
+        let snoozed = organize(&Lifecycle::default(), quiet, OrganizeAction::Snooze(now + 3 * HOUR), now);
+        assert!(is_settled_after(&snoozed, quiet, now + HOUR, Some(3 * DAY)), "hidden until then");
+        assert!(!is_settled_after(&snoozed, quiet, now + 3 * HOUR, Some(3 * DAY)), "back after");
+        assert!(!is_settled_after(&snoozed, Activity { waiting: true, ..quiet }, now + HOUR, Some(3 * DAY)), "back early when it needs you");
+        assert_eq!(snoozed.unsettled_at, Some(now + 3 * HOUR));
+        assert_eq!(wake(&snoozed, quiet, now + HOUR).snoozed_until, None, "a message wakes it");
+        assert_eq!(organize(&snoozed, quiet, OrganizeAction::Unsettle, now + HOUR).snoozed_until, None, "Wake now");
+        let presets = snooze_presets(now);
+        assert!(presets.len() >= 4 && presets.windows(2).all(|w| w[0].1 < w[1].1) && presets[0] == ("In 1 hour".to_owned(), now + HOUR));
+        assert_eq!(parse_snooze("90m", now), Some(now + 90 * 60_000));
+        assert_eq!(parse_snooze("2 d", now), Some(now + 2 * DAY));
+        assert!(parse_snooze("tomorrow 9:00", now).is_some_and(|t| t > now && t < now + 2 * DAY));
+        assert_eq!(parse_snooze("whenever", now), None);
+        assert_eq!(parse_snooze("1970-01-02 10:00", now), None, "the past");
     }
 }
