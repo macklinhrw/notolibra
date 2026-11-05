@@ -22,9 +22,10 @@ pub fn dialog(gallery: &mut Gallery, _: &mut Window, cx: &mut Context<Gallery>) 
         .inline()
         .title("Rename")
         .width(px(400.))
-        .child(Field::new("Name").control(TextField::new(&gallery.demo.filled)))
+        // Opens with the name selected for typing; Rename waits for a change.
+        .child(Field::new("Name").control(TextField::new(&gallery.demo.filled).force_state(Some(crate::Interaction::FocusVisible))))
         .action(Button::new("df-cancel").label("Cancel").outline())
-        .action(Button::new("df-save").label("Rename").primary());
+        .action(Button::new("df-save").label("Rename").primary().disabled(true));
     let open = gallery.demo.dialog_open;
     let modal = Dialog::new("dialog-live")
         .open(open)
@@ -54,7 +55,7 @@ pub fn dialog(gallery: &mut Gallery, _: &mut Window, cx: &mut Context<Gallery>) 
         .child(page_header("Dialog", "A decision or a short task that needs the whole window: focus moves in and stays, Escape or a press outside cancels, Enter confirms. Title the question; name the buttons by what they do.", "ui::Dialog", cx))
         .child(section("Live", Some("Opens over the window. Try Tab, Escape, Enter and a click on the backdrop."), specimen(cx).child(row("Modal", [probe("dialog-open", trigger).into_any_element()], cx)).child(readout(gallery, cx)).child(modal), cx))
         .child(section("Confirmation", Some("Opens with Cancel focused, so Enter can't destroy by accident."), specimen(cx).p(px(32.)).pb(px(48.)).bg(crate::colors(cx).background).child(preview), cx))
-        .child(section("Form", None, specimen(cx).p(px(32.)).pb(px(48.)).bg(crate::colors(cx).background).child(form), cx))
+        .child(section("Form", Some("Opens with focus in the field; the confirming button stays disabled until there is a change to confirm."), specimen(cx).p(px(32.)).pb(px(48.)).bg(crate::colors(cx).background).child(form), cx))
         .child(section("Usage", None, code("Dialog::new(\"delete\")\n    .open(self.confirming)\n    .title(\"Delete note?\")\n    .description(\"It moves to the Trash.\")\n    .action(Button::new(\"cancel\").label(\"Cancel\").outline().on_click(..))\n    .action(Button::new(\"delete\").label(\"Delete\").danger().on_click(..))\n    .on_close(cx.listener(|this, _: &DismissEvent, _, cx| this.confirming = false))", cx), cx))
 }
 
@@ -137,7 +138,7 @@ pub fn menu(gallery: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery
     let c = *crate::colors(cx);
     let context = Panel::popover()
         .w(px(230.))
-        .child(menu_label("Block", cx))
+        .child(menu_label("Block", cx).pl(MENU_LABEL_INSET))
         .child(MenuRow::new("ctx-copy", "Copy block link").icon("link").hint("⌥⌘C"))
         .child(MenuRow::new("ctx-dup", "Duplicate").icon("copy").hint("⌘D").active(true))
         .child(MenuRow::new("ctx-turn", "Turn into task").icon("square-check"))

@@ -123,11 +123,12 @@ pub fn ui_colors(k: &Colors) -> ui::Colors {
 ///   lifted toward the text until they stand 1.08:1 off the window, so a
 ///   pane, a card and the window read as three things; the window and
 ///   sidebar keep the theme's own colour;
-/// - primary text stands at least 1.4 times the muted text's contrast
+/// - primary text stands at least 1.5 times the muted text's contrast
 ///   (Tokyo Night 1.15, Solarized 1.0: one colour for both), by lifting
 ///   the text colour, hue kept, so muted text stays as the theme wrote it;
 /// - the document's muted text reaches 4.5:1 on the document (Tokyo
-///   Night 4.2).
+///   Night 4.2);
+/// - a dark theme's hover stands 1.2:1 off the pane.
 fn legible(mut c: ui::Colors) -> ui::Colors {
     use ui::tint::{best_ink, contrast, lift_to_contrast, relative_luminance};
     if !ui::tint::is_light(&c) {
@@ -138,10 +139,30 @@ fn legible(mut c: ui::Colors) -> ui::Colors {
         }
     }
     let muted = contrast(c.muted_foreground, c.surface);
-    if contrast(c.foreground, c.surface) < muted * 1.4 {
-        c.foreground = lift_to_contrast(c.foreground, c.surface, (muted * 1.4).min(15.));
+    if contrast(c.foreground, c.surface) < muted * 1.5 {
+        c.foreground = lift_to_contrast(c.foreground, c.surface, (muted * 1.5).min(15.));
+    }
+    // Text on a hovered or active control is never dimmer than resting
+    // text: the lift above left Tokyo Night's hover text at its old colour,
+    // so hovering dimmed a label (pass-2 button judge).
+    let rest = contrast(c.foreground, c.surface);
+    for role in [&mut c.hover_foreground, &mut c.list_hover_foreground, &mut c.tool_hover_foreground, &mut c.tab_hover_foreground, &mut c.tab_active_foreground] {
+        if contrast(*role, c.surface) < rest {
+            *role = c.foreground;
+        }
     }
     c.document_muted = lift_to_contrast(c.document_muted, c.document, 4.5);
+    // A dark theme's hover (ghost, quiet and outline buttons) stands 1.2:1
+    // off the pane, a step toward the text: at 1.1:1 (Second Brain) judges
+    // could not tell hover from rest on any page that showed both.
+    if !ui::tint::is_light(&c) {
+        let mut step = 0.;
+        let base = c.hover;
+        while contrast(c.hover, c.surface) < 1.2 && step < 0.2 {
+            step += 0.01;
+            c.hover = ui::mix(base, c.foreground, step);
+        }
+    }
     if !ui::tint::is_light(&c) && relative_luminance(c.border) <= relative_luminance(c.surface) {
         c.border = ui::mix(c.surface, c.foreground, 0.12);
     }

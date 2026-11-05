@@ -417,10 +417,50 @@ pub fn toast(cx: &App) -> Div {
         .child(Toast::new("Moved “Plan.md” to Trash").icon("trash").action(Button::new("toast-undo").label("Undo").outline().small()).on_dismiss("toast-x-5", |_, _, _| {}))
         .child(Toast::new("Copied link").icon("link").on_dismiss("toast-x-6", |_, _, _| {}))
         .child(Toast::new("Export finished").tone(Tone::Success).description("Weekly review.pdf · 2.4 MB in Downloads").action(Button::new("toast-show").label("Show").outline().small()).on_dismiss("toast-x-4", |_, _, _| {}));
+    // Each control on a toast in its states: the action is a small outline
+    // button, the × a quiet one.
+    let undo = |id: &'static str, state: Option<Interaction>| Toast::new("Moved “Plan.md” to Trash").icon("trash").action(Button::new(id).label("Undo").outline().small().force_state(state));
+    let states = [
+        ("Rest", undo("toast-st-0", None).on_dismiss("toast-st-x0", |_, _, _| {})),
+        ("Action hover", undo("toast-st-1", Some(Interaction::Hover)).on_dismiss("toast-st-x1", |_, _, _| {})),
+        ("Action pressed", undo("toast-st-2", Some(Interaction::Pressed)).on_dismiss("toast-st-x2", |_, _, _| {})),
+        ("Action focus", undo("toast-st-3", Some(Interaction::FocusVisible)).on_dismiss("toast-st-x3", |_, _, _| {})),
+        ("× hover", undo("toast-st-4", None).on_dismiss("toast-st-x4", |_, _, _| {}).dismiss_state(Some(Interaction::Hover))),
+        ("× focus", undo("toast-st-5", None).on_dismiss("toast-st-x5", |_, _, _| {}).dismiss_state(Some(Interaction::FocusVisible))),
+    ]
+    .map(|(label, toast)| row(label, [toast.w(px(380.)).into_any_element()], cx));
+    // Several at once: newest at the bottom, 8 px apart, in the pane's
+    // bottom-right corner, over its content.
+    let content = (0..6).map(|i| div().h(px(10.)).w(px(if i % 3 == 2 { 220. } else { 340. })).rounded(crate::tokens::radius::SM).bg(c.foreground.opacity(0.06)));
+    let stack = div()
+        .relative()
+        .w(px(640.))
+        .h(px(300.))
+        .rounded(crate::tokens::radius::LG)
+        .border_1()
+        .border_color(c.border)
+        .bg(c.surface)
+        .overflow_hidden()
+        .child(div().p(px(24.)).flex().flex_col().gap(px(14.)).children(content))
+        .child(
+            div()
+                .absolute()
+                .right(px(16.))
+                .bottom(px(16.))
+                .w(px(360.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(Toast::new("Copied link").icon("link").on_dismiss("toast-sk-1", |_, _, _| {}))
+                .child(Toast::new("Page saved to Saved pages").tone(Tone::Success).on_dismiss("toast-sk-2", |_, _, _| {}))
+                .child(Toast::new("Couldn't reach the server").tone(Tone::Danger).description("Changes are kept here and sent when you're back online.").action(Button::new("toast-sk-retry").label("Retry").outline().small()).on_dismiss("toast-sk-3", |_, _, _| {})),
+        );
     page(cx)
         .child(page_header("Toast", "A short notice about something that just happened, floating over the content with an optional action. The caller places it and decides how long it stays.", "ui::Toast", cx))
         .child(section("Kinds", Some("Success, info, warning and error: the icon carries the kind, the frame stays the same. A description turns the message into a title."), specimen(cx).child(stage(kinds)), cx))
         .child(section("With actions", Some("Actions are small outline buttons on the first line; × dismisses."), specimen(cx).child(stage(plain)), cx))
+        .child(section("States", Some("The action is a small outline button and the × a quiet icon button, with their own hover, press and keyboard focus."), specimen(cx).children(states), cx))
+        .child(section("Stacked", Some("Several at once stack in the pane's corner, newest at the bottom, 8 px apart, over the content."), specimen(cx).child(stack), cx))
         .child(section("Usage", None, code("Toast::new(\"Moved to Trash\").icon(\"trash\")\n    .action(Button::new(\"undo\").label(\"Undo\").outline().xsmall().on_click(..))\nToast::new(\"Couldn't reach the server\").tone(Tone::Danger)\n    .description(\"Changes are kept here.\").on_dismiss(\"dismiss\", |_, _, cx| ..)", cx), cx))
 }
 
@@ -514,18 +554,19 @@ pub fn scope(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         surface: hsla(36. / 360., 0.45, 0.92, 1.),
         surface_sunken: hsla(36. / 360., 0.35, 0.84, 1.),
         foreground: hsla(30. / 360., 0.3, 0.22, 1.),
-        muted_foreground: hsla(30. / 360., 0.18, 0.42, 1.),
+        // Muted text and the accent dark enough for 4.5:1 on the page.
+        muted_foreground: hsla(30. / 360., 0.2, 0.34, 1.),
         border: hsla(30. / 360., 0.3, 0.22, 0.14),
         input: hsla(30. / 360., 0.3, 0.22, 0.2),
         hover: hsla(30. / 360., 0.3, 0.22, 0.07),
         hover_foreground: hsla(30. / 360., 0.3, 0.18, 1.),
         selected: hsla(25. / 360., 0.55, 0.45, 0.15),
         selected_foreground: hsla(25. / 360., 0.55, 0.35, 1.),
-        accent: hsla(25. / 360., 0.55, 0.45, 1.),
-        primary: hsla(25. / 360., 0.55, 0.45, 1.),
-        primary_hover: hsla(25. / 360., 0.55, 0.4, 1.),
-        primary_foreground: hsla(36. / 360., 0.45, 0.95, 1.),
-        ring: hsla(25. / 360., 0.55, 0.45, 1.),
+        accent: hsla(25. / 360., 0.55, 0.36, 1.),
+        primary: hsla(25. / 360., 0.55, 0.36, 1.),
+        primary_hover: hsla(25. / 360., 0.55, 0.31, 1.),
+        primary_foreground: hsla(36. / 360., 0.45, 0.96, 1.),
+        ring: hsla(25. / 360., 0.55, 0.36, 1.),
         ..base
     };
     let sample = |id: &'static str, cx: &mut Context<Gallery>| {
@@ -543,11 +584,26 @@ pub fn scope(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             .child(Segmented::new(SharedString::from(format!("{id}-seg"))).segments(["Narrow", "Medium", "Wide"]).selected(1).full_width().with_size(Size::Sm))
             .child(Switch::new(SharedString::from(format!("{id}-sw"))).label("Justify text").checked(gallery.demo.switches[0]).trailing())
             .child(div().flex().gap(px(8.)).child(Button::new(SharedString::from(format!("{id}-primary"))).label("Done").primary().small()).child(Button::new(SharedString::from(format!("{id}-ghost"))).label("Reset").ghost().small()))
+            // States take the scope too: focus ring, hover, disabled.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .pt(px(6.))
+                    .child(Button::new(SharedString::from(format!("{id}-rest"))).label("Rest").outline().small())
+                    .child(Button::new(SharedString::from(format!("{id}-focus"))).label("Focus").outline().small().force_state(Some(Interaction::FocusVisible)))
+                    .child(Button::new(SharedString::from(format!("{id}-hover"))).label("Hover").outline().small().force_state(Some(Interaction::Hover)))
+                    .child(Button::new(SharedString::from(format!("{id}-off"))).label("Disabled").outline().small().disabled(true)),
+            )
     };
     let app = sample("scope-app", cx).border_color(base.border).bg(base.surface);
     let scoped = crate::themed(sepia, sample("scope-sepia", cx).border_color(sepia.border).bg(sepia.surface).text_color(sepia.foreground));
+    let media = base.media();
+    let stage = crate::themed(media, sample("scope-media", cx).border_color(media.border).bg(media.background).text_color(media.foreground));
+    let labelled = |what: &'static str, el: AnyElement| div().flex().flex_col().gap(px(8.)).child(caption(what, cx)).child(el);
     page(cx)
         .child(page_header("Theme scope", "A subtree drawn with its own colours, as CSS variables set on an element: an epub reader's Sepia or Night page, the dark media viewer. Every component inside reads the scope's colours; popovers it defers draw in the window's theme.", "ui::themed · Colors::media", cx))
-        .child(section("The same controls, two scopes", None, specimen(cx).child(div().flex().gap(px(16.)).child(app).child(probe("scoped", scoped))), cx))
+        .child(section("The same controls, three scopes", Some("The window's theme, a reader's Sepia page and the media viewer's dark stage: one set of controls, each scope's colours."), specimen(cx).child(div().flex().flex_wrap().gap(px(16.)).child(labelled("Window theme", app.into_any_element())).child(labelled("Sepia page", probe("scoped", scoped).into_any_element())).child(labelled("Media stage (Colors::media)", stage.into_any_element()))), cx))
         .child(section("Usage", None, code("// The reader's controls take its page's colours.\nui::themed(self.colors.ui(*ui::colors(cx)), root)\n// A lightbox: graphite neutrals with the theme's accent.\nui::themed(ui::colors(cx).media(), viewer)", cx), cx))
 }

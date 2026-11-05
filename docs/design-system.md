@@ -279,6 +279,41 @@ Macklin asked for every component's look, feel and UX to be improved and judged 
 - **Inputs, pass 2:** in blind head-to-heads against T3's equivalents (two judges each, four themes), checkbox, switch, radio, text field, text area, select, field, stepper and calendar scored above T3 with no dimension under 7 (results: the orchestrator's scratchpad, `results/B2/`). Slider, choice tile, swatch and choice row have no T3 equivalent; after three rounds they reached a mean of about 7.3 with state legibility or contrast at 6 (residuals in `results/B2/log.md`).
 - **Outcome:** against T3's own components in a blind head-to-head (two judges each), button, icon button, filter tabs, toolbar, dialog and popover scored above T3 with no dimension under 7. Segmented, tooltip, Kbd, menu and toast scored above T3 on the mean with one dimension under 7 (state coverage, or theme robustness, where the app has only dark themes).
 
+### Pass 2 (November 4, 2026): foundations, actions and overlays from the merged branch
+
+Same protocol, three more rounds: blind A/B of each change, then two fresh judges per page head-to-head against T3 (ours must score at least T3's mean with no dimension under 7; pages with no T3 equivalent need at least 7 on every dimension and a mean of 7.5). Records: `results/A2/` (`log.md`, `scores.tsv`).
+- **More theme bridge rules** (`app_theme::legible`, still rules rather than palettes):
+  - A dark theme's panes that are its window colour lift toward the text until they stand 1.08:1 off it. Only Tokyo Night is affected: its panes are now about #1d1e27, and its window and sidebar keep #16161e.
+  - Primary text stands at least 1.5 times the muted text's contrast, by lifting the text colour with its hue kept. Tokyo Night was 1.15 and Solarized 1.0 (its text and muted text were one colour).
+  - `document_muted` reaches 4.5:1 on the document.
+  - A dark theme's primary button fill is made opaque and at least 3:1 off the pane. Tokyo Night's translucent dark blue made its disabled state read as enabled.
+  - A dark theme's `hover` stands 1.2:1 off the pane. At 1.1:1 (Second Brain), judges could not tell hover from rest on any page that showed both.
+  - Hover and active text roles are never dimmer than resting text.
+  - gpui-component's theme takes the adjusted text and pane colours, so vendor menus and inputs match `ui`.
+- **Menus:** group headings (`menu.label(..)`, `ui::menu_label`) are 11/500 in the muted colour at full strength, and disabled rows fade from the muted colour at .64, so a heading and a disabled row no longer share one grey. `ui::MENU_LABEL_INSET` puts a heading on the label column above rows with icons.
+- **Selected choice in a menu or Select's open list: a check, not a row fill** (decided with evidence). Two pass-2 menu judges independently faulted T3's menu, which marks the current choice with the same fill as the hovered row: "selected and hover can't be told apart; show selection with the check alone". The fill means the keyboard or pointer row only.
+- **Segmented:** hover and press move the label half way from muted to full text under a faint wash. The thumb is foreground 18%. Hover no longer reads as a second selection.
+- **Toast:** `Toast::dismiss_state` for static specimens. The gallery shows the action's and the ×'s states, and a stack in a pane's corner (newest at the bottom, 8 px apart).
+- **Gallery:**
+  - Colour roles are shown as they're used: a state beside the rest it changes, edges as lines, the ring as a ring. An overview shows window › pane › well and a row through its states.
+  - Typography: the ramp by size, the control weight in use, and text states.
+  - Sizing: states at each size.
+  - Elevation: three same-size surfaces with real content, on the window's colour.
+  - Icons: a states matrix and the true size-to-control mapping (md, lg and xl controls all take 16 px; 18 px is for outside controls).
+  - Scope: three scopes (window, Sepia, the media stage) with states.
+  - Tooltip: its behaviour (hover only, after 500 ms; keyboard focus shows the ring).
+  - Kbd: in rows and buttons by state.
+  - Dialog: the form opens focused, with its confirm disabled.
+- **Tried and reverted** (each lost its blind A/B):
+  - A greyed (desaturated) disabled fill.
+  - A disabled label faded into its fill.
+  - A lightness-only primary hover.
+  - Pressed and On chips in the scope cards (they overflowed).
+- **Outcome on the final build** (two fresh judges, every page):
+  - Accepted: icon button, segmented, filter tabs, toolbar, tooltip, Kbd, dialog, menu, popover, toast and sizing.
+  - Button was accepted by both judges on the merged build. On the final build one judge put contrast at 6, for disabled filled labels at about 2.5:1 and the outline edge at 2.4:1, which is T3's own .64-opacity rule.
+  - Not accepted: colour, typography, elevation, icons and scope. The remaining marks are state coverage and theme facts: Tokyo Night's sunken surfaces equal its window, the input outline is 2.4:1, and dark depth shadows are faint on a near-black window. Icons had passed both judges a round earlier.
+
 ## Decisions and their reasons
 
 - **Normalised scales over measured Electron values.** The native app copied the Electron app's measured metrics (12.5 px menus, 15 px pane icons, 33 px selects). Macklin asked for a standard that goes beyond Electron, so values move to the scales above. Moving changes some controls by 1 to 2 px, visible in the gallery before migration.
