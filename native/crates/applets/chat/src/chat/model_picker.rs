@@ -14,60 +14,55 @@ use super::ChatHub;
 use chat_model::models::{Trait, TraitKind};
 use chat_model::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
+use ::ui::menu::ContextMenuExt as _;
 use note_model::palette::Var;
 use std::path::Path;
 
 
-/// A provider's mark at `size` px: Claude in its orange (#d97757), Codex in `color`.
-pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
-    let color = match provider {
+/// A provider's colour: Claude's orange (#d97757), Codex in `color` (the
+/// text's, as T3 draws it).
+pub fn provider_color(provider: ProviderId, color: Hsla) -> Hsla {
+    match provider {
         ProviderId::Claude => rgb(0xd97757).into(),
         ProviderId::Codex => color,
-    };
+    }
+}
+
+/// A provider's mark at `size` px, in [`provider_color`].
+pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
+    let color = provider_color(provider, color);
     svg().path(SharedString::from(format!("provider-icons/{}.svg", provider.key()))).size(px(size)).flex_none().text_color(color)
 }
 
-/// The composer's model trigger (`.chat-model-trigger`): the provider's mark, the model and a chevron.
-pub fn trigger(provider: ProviderId, label: String, cx: &App) -> Stateful<Div> {
-    let c = crate::appearance::colors(cx);
-    let (muted, hover) = (c[Var::NoteMuted], c[Var::Hover]);
-    div()
-        .id("chat-model")
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .h(px(28.))
-        .px(px(7.))
-        .rounded(px(7.))
-        .text_size(px(12.))
-        .text_color(muted)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(provider_icon(provider, 14., c[Var::NoteText]))
-        .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(label))
-        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
+/// The composer's model trigger: the provider's mark, the model and a
+/// chevron, as a `ui::ComposerControl` (T3 Code's at 67eebaca2). `compact`
+/// (very narrow panes) leaves the mark alone, the model in its tooltip.
+pub fn trigger(provider: ProviderId, label: String, size: ::ui::Size, compact: bool, open: bool, cx: &App) -> ::ui::ComposerControl {
+    let c = ::ui::colors(cx);
+    let mark = if size == ::ui::Size::Md { 16. } else { 14. };
+    let control = ::ui::ComposerControl::new("chat-model").with_size(size).open(open).leading(provider_icon(provider, mark, c.foreground));
+    if compact { control } else { control.label(label).label_max(px(160.)).chevron() }
 }
 
-/// The traits trigger (`.chat-traits-trigger`): the chosen values joined by
-/// dots, a bolt for fast mode; the sliders when the model has no traits.
-pub fn traits_trigger(traits: &[Trait], cx: &App) -> Stateful<Div> {
-    let c = crate::appearance::colors(cx);
-    let (muted, hover, warning) = (c[Var::NoteMuted], c[Var::Hover], c[Var::Warning]);
+/// The traits trigger: the chosen values joined by dots, a bolt for fast
+/// mode; the sliders when the model has no traits.
+pub fn traits_trigger(traits: &[Trait], size: ::ui::Size, open: bool, cx: &App) -> ::ui::ComposerControl {
+    let c = ::ui::colors(cx);
     let label = chat_model::models::traits_label(traits);
     let fast = traits.iter().any(|t| t.kind == TraitKind::Fast && t.value == "on");
-    let base = div().id("chat-settings").flex().items_center().h(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(hover));
+    let control = ::ui::ComposerControl::new("chat-settings").with_size(size).open(open);
     if label.is_empty() && !fast {
-        return base.justify_center().w(px(28.)).child(::ui::Icon::new("sliders-horizontal").color(muted));
+        return control.icon("sliders-horizontal");
     }
-    base.gap(px(4.))
-        .px(px(7.))
-        .text_size(px(12.))
-        .text_color(muted)
-        .whitespace_nowrap()
-        .when(fast, |d| d.child(::ui::Icon::filled("zap").size_px(px(13.)).color(warning)))
-        .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(if label.is_empty() { "Settings".to_owned() } else { label }))
-        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
+    let bolt = if size == ::ui::Size::Md { 14. } else { 12. };
+    // The effort as rising bars (T3's `EffortGlyph`), beside its name.
+    let bars = traits.iter().find(|t| t.kind == TraitKind::Effort && t.options.len() > 1).and_then(|t| t.options.iter().position(|o| o.id == t.value).map(|at| ::ui::EffortBars::new(at + 1, t.options.len()).color(c.muted_foreground)));
+    control
+        .when(fast, |d| d.leading(::ui::Icon::filled("zap").size_px(px(bolt)).color(c.warning)))
+        .when_some(bars, |d, bars| d.leading(bars))
+        .label(if label.is_empty() { "Settings".to_owned() } else { label })
+        .label_max(px(140.))
+        .chevron()
 }
 
 /// The traits menu's choices (a heading per trait, then its choices, the
@@ -75,10 +70,9 @@ pub fn traits_trigger(traits: &[Trait], cx: &App) -> Stateful<Div> {
 /// composer (Settings → Text generation's effort). `pick` gets the change;
 /// each choice's bounds go to `drawn` by its id, for verification runs.
 pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Bounds<Pixels>>>>, cx: &App, pick: impl Fn(SettingsPatch, &mut Window, &mut App) + Clone + 'static) -> Vec<AnyElement> {
-    let muted = ::ui::colors(cx).muted_foreground;
     let mut rows = Vec::new();
     for (at, t) in traits.iter().enumerate() {
-        rows.push(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(t.label).into_any_element());
+        rows.push(::ui::menu_label(t.label, cx).into_any_element());
         for (index, choice) in t.options.iter().enumerate() {
             let (patch, pick) = (t.patch(&choice.id), pick.clone());
             let row = ::ui::MenuRow::new((prefix, at * 100 + index), choice.label.clone()).checked(t.value == choice.id).on_click(move |_, window, cx| pick(patch.clone(), window, cx));
@@ -95,13 +89,18 @@ pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std
 
 /// What the chat's provider needs from the user, above the composer: not
 /// installed, signed out, unavailable, or (quietly) a CLI outside the tested range.
-pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) -> Option<AnyElement> {
-    let c = crate::appearance::colors(cx);
+/// Not ready (and not being checked), it has "Check again", which probes the
+/// provider at once (T3 Code `e27e12d9b`'s Refresh on provider banners);
+/// before, only opening the `/` menu checked again.
+pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Entity<ChatHub>, cx: &App) -> Option<::ui::Banner> {
+    let c = *::ui::colors(cx);
     let name = provider.name();
+    let id = SharedString::from(format!("chat-provider-{}", provider.key()));
     let (title, body) = match (status.state, provider) {
         (ProviderState::Ready, _) => {
+            // A ready provider's quiet note (a CLI outside the tested range).
             let message = status.message.clone()?;
-            return Some(div().mb(px(8.)).px(px(4.)).flex().items_start().gap(px(6.)).text_size(px(12.)).text_color(c[Var::NoteMuted]).child(::ui::Icon::new("info").size_px(px(13.)).color(c[Var::NoteMuted])).child(div().flex_1().min_w_0().child(message)).into_any_element());
+            return Some(::ui::Banner::new(id).icon(::ui::Icon::new("info").size_px(px(12.)).color(c.muted_foreground)).content(div().py(px(3.)).min_w_0().text_color(c.muted_foreground).child(message)));
         }
         (ProviderState::Checking, ProviderId::Codex) => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::Claude) => ("Checking Claude Code…".to_owned(), "Looking for Claude Code on this computer.".to_owned()),
@@ -111,19 +110,33 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) 
         (ProviderState::Unauthenticated, ProviderId::Claude) => ("Sign in to Claude Code".to_owned(), "Run `claude` in a terminal and sign in, then check again.".to_owned()),
         (ProviderState::Error, _) => (format!("{name} is unavailable"), status.message.clone().unwrap_or_else(|| format!("{name} did not respond."))),
     };
-    Some(
-        div()
-            .mb(px(8.))
-            .p(px(10.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(c[Var::Border])
-            .bg(c[Var::Pane])
-            .text_size(px(13.))
-            .child(div().flex().items_center().gap(px(6.)).font_weight(FontWeight::SEMIBOLD).text_color(c[Var::NoteText]).child(provider_icon(provider, 14., c[Var::NoteText])).child(title))
-            .child(div().mt(px(4.)).text_color(c[Var::NoteMuted]).child(body))
-            .into_any_element(),
-    )
+    // T3's provider banner (`ComposerBanner` with Refresh, `e27e12d9b`): on
+    // the composer, the provider's mark, a medium title over the reason.
+    let checking = status.state == ProviderState::Checking;
+    let mut banner = ::ui::Banner::new(id)
+        .tone(if checking { ::ui::Tone::Neutral } else { ::ui::Tone::Warning })
+        .spacious()
+        .icon(provider_icon(provider, 14., c.foreground))
+        .content(div().flex().flex_col().gap(px(2.)).min_w_0().child(div().font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(title)).child(div().text_color(c.muted_foreground).child(body)));
+    if !checking {
+        let hub = hub.clone();
+        banner = banner.action(::ui::Button::new(SharedString::from(format!("chat-provider-check-{}", provider.key()))).icon("refresh-cw").label("Check again").ghost().xsmall().on_click(move |_, _, cx| check_again(&hub, provider, cx)));
+    }
+    Some(banner)
+}
+
+/// "Check again": the provider shows as being checked, and is probed now.
+pub fn check_again(hub: &Entity<ChatHub>, provider: ProviderId, cx: &mut App) {
+    hub.update(cx, |hub, cx| {
+        let checking = ProviderStatus::checking();
+        match provider {
+            ProviderId::Codex => hub.service.codex = checking,
+            ProviderId::Claude => hub.service.claude = checking,
+        }
+        hub.service.probe_provider(provider);
+        cx.notify();
+    });
+    cx.refresh_windows();
 }
 
 // ---- the dropup ----
@@ -144,6 +157,42 @@ enum Section {
 
 fn favorite_key(provider: ProviderId, id: &str) -> String {
     format!("{}:{id}", provider.key())
+}
+
+gpui_kit::actions!(chat_model_picker, [PickModel1, PickModel2, PickModel3, PickModel4, PickModel5, PickModel6, PickModel7, PickModel8, PickModel9]);
+
+/// Models hidden from the picker and the order chosen, by `provider:id`
+/// (`<chat store>/chat-model-prefs.json`; T3's `providerModelPreferences`).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct ModelPrefs {
+    #[serde(default)]
+    pub hidden: Vec<String>,
+    #[serde(default)]
+    pub order: Vec<String>,
+}
+
+impl ModelPrefs {
+    fn file() -> std::path::PathBuf {
+        super::store_root().join("chat-model-prefs.json")
+    }
+
+    pub fn read() -> ModelPrefs {
+        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn write(&self) {
+        let file = Self::file();
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        let _ = std::fs::write(file, serde_json::to_vec_pretty(self).unwrap_or_default());
+    }
+
+    /// A provider's models in the order chosen; those never moved keep theirs, after.
+    pub fn arrange(&self, provider: ProviderId, models: &[ModelOption]) -> Vec<ModelOption> {
+        let rank = |m: &ModelOption| self.order.iter().position(|k| *k == favorite_key(provider, &m.id)).unwrap_or(usize::MAX);
+        let mut list = models.to_vec();
+        list.sort_by_key(|m| rank(m));
+        list
+    }
 }
 
 /// Favourites are a device convenience (Electron kept them in
@@ -315,10 +364,14 @@ pub struct ModelPicker {
     section: Section,
     highlight: usize,
     favorites: Vec<String>,
+    /// Hidden models and the order chosen (`ModelPrefs`, T3's `providerModelPreferences`).
+    prefs: ModelPrefs,
     /// The chat's provider and model, and whether its provider is fixed.
     provider: ProviderId,
     model: Option<String>,
     locked: bool,
+    /// ⌘1–9 while open, before the workspace's keys take them (`jump`).
+    _keys: Subscription,
 }
 
 impl EventEmitter<PickerEvent> for ModelPicker {}
@@ -340,7 +393,22 @@ impl ModelPicker {
             field.set_color(::ui::colors(cx).document_foreground);
             field
         });
-        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), provider: ProviderId::Codex, model: None, locked: false }
+        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false, _keys: {
+            let picker = cx.entity().downgrade();
+            cx.intercept_keystrokes(move |event, _, cx| {
+                let k = &event.keystroke;
+                let Some(digit) = k.key.parse::<usize>().ok().filter(|d| (1..=9).contains(d)) else { return };
+                if !k.modifiers.platform || k.modifiers.alt || k.modifiers.shift || k.modifiers.control {
+                    return;
+                }
+                let _ = picker.update(cx, |this, cx| {
+                    if this.open {
+                        this.jump(digit - 1, cx);
+                        cx.stop_propagation();
+                    }
+                });
+            })
+        } }
     }
 
     pub fn is_open(&self) -> bool {
@@ -395,9 +463,12 @@ impl ModelPicker {
     pub fn rows(&self, cx: &App) -> Vec<(ProviderId, ModelOption)> {
         let service = &self.hub.read(cx).service;
         let terms: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        // Hidden models only in a search; each provider's in the order chosen.
+        let prefs = &self.prefs;
         ProviderId::ALL
             .into_iter()
-            .flat_map(|provider| service.status(provider).models.iter().map(move |m| (provider, m.clone())))
+            .flat_map(|provider| prefs.arrange(provider, &service.status(provider).models).into_iter().map(move |m| (provider, m)))
+            .filter(|(provider, model)| !terms.is_empty() || !prefs.hidden.contains(&favorite_key(*provider, &model.id)))
             .filter(|(provider, model)| match (terms.is_empty(), self.section) {
                 (false, _) => true,
                 (true, Section::Favorites) => self.favorites.contains(&favorite_key(*provider, &model.id)),
@@ -447,6 +518,58 @@ impl ModelPicker {
         &self.favorites
     }
 
+    /// Hide (or show again) a model: hidden ones show only in a search.
+    pub fn toggle_hidden(&mut self, provider: ProviderId, id: &str, cx: &mut Context<Self>) {
+        let key = favorite_key(provider, id);
+        match self.prefs.hidden.iter().position(|h| *h == key) {
+            Some(at) => {
+                self.prefs.hidden.remove(at);
+            }
+            None => self.prefs.hidden.push(key),
+        }
+        self.prefs.write();
+        self.highlight = 0;
+        cx.notify();
+    }
+
+    /// Moves a model up (`by` < 0) or down among its provider's.
+    pub fn move_model(&mut self, provider: ProviderId, id: &str, by: isize, cx: &mut Context<Self>) {
+        let models = self.hub.read(cx).service.status(provider).models.clone();
+        let mut keys: Vec<String> = self.prefs.arrange(provider, &models).iter().map(|m| favorite_key(provider, &m.id)).collect();
+        let key = favorite_key(provider, id);
+        let Some(at) = keys.iter().position(|k| *k == key) else { return };
+        let to = (at as isize + by).clamp(0, keys.len() as isize - 1) as usize;
+        let moved = keys.remove(at);
+        keys.insert(to, moved);
+        self.prefs.order.retain(|k| !k.starts_with(&format!("{}:", provider.key())));
+        self.prefs.order.extend(keys);
+        self.prefs.write();
+        cx.notify();
+    }
+
+    /// ⌘1–9 while the picker is open: the listed model at that place (T3's `modelPicker.jump`).
+    pub fn jump(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        self.pick(index, cx)
+    }
+
+    /// A row's right-click menu: Move up, Move down, Hide (or Show).
+    fn row_menu(&self, provider: ProviderId, id: String, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
+        let picker = cx.entity().downgrade();
+        let hidden = self.prefs.hidden.contains(&favorite_key(provider, &id));
+        move |menu, _, _| {
+            let act = |f: fn(&mut ModelPicker, ProviderId, &str, &mut Context<ModelPicker>)| {
+                let (picker, id) = (picker.clone(), id.clone());
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let _ = picker.update(cx, |this, cx| f(this, provider, &id, cx));
+                }
+            };
+            menu.item(::ui::menu::PopupMenuItem::new("Move up").icon(::ui::menu::icon("arrow-up")).on_click(act(|this, p, id, cx| this.move_model(p, id, -1, cx))))
+                .item(::ui::menu::PopupMenuItem::new("Move down").icon(::ui::menu::icon("arrow-down")).on_click(act(|this, p, id, cx| this.move_model(p, id, 1, cx))))
+                .separator()
+                .item(::ui::menu::PopupMenuItem::new(if hidden { "Show in the list" } else { "Hide from the list" }).icon(::ui::menu::icon(if hidden { "eye" } else { "eye-off" })).on_click(act(|this, p, id, cx| this.toggle_hidden(p, id, cx))))
+        }
+    }
+
     fn key(&mut self, key: ui::InputKey, cx: &mut Context<Self>) -> bool {
         let count = self.rows(cx).len();
         match key {
@@ -471,7 +594,7 @@ impl ModelPicker {
 impl Render for ModelPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.open {
-            return div().id("chat-model-picker");
+            return div().id("chat-model-picker").into_any_element();
         }
         let (text, muted, border, hover, active, accent, warning, surface) = {
             let c = crate::appearance::colors(cx);
@@ -542,7 +665,7 @@ impl Render for ModelPicker {
             }
             _ => None,
         };
-        let empty = |message: String| div().px(px(14.)).py(px(18.)).text_size(px(12.5)).text_color(muted).child(message);
+        let empty = |message: String| ::ui::StyledExt::text_style(div().px(px(14.)).py(px(18.)), ::ui::Type::Small).text_color(muted).child(message);
         let list = if let Some(message) = unavailable {
             empty(message).into_any_element()
         } else if rows.is_empty() {
@@ -555,17 +678,17 @@ impl Render for ModelPicker {
                 let selected = provider == self.provider && current.as_deref() == Some(model.id.as_str());
                 let blocked = self.blocked(provider).is_some();
                 let highlighted = index == self.highlight;
-                let detail = format!("{}{}", provider.name(), if model.is_default { " · Default" } else { "" });
                 let id = model.id.clone();
                 let row = div()
                     .id(SharedString::from(format!("chat-model-{index}")))
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .pl(px(10.))
-                    .pr(px(6.))
-                    .py(px(6.))
-                    .rounded(px(7.))
+                    .h(px(32.))
+                    .flex_none()
+                    .pl(px(8.))
+                    .pr(px(4.))
+                    .rounded(::ui::radius::MD)
                     .when(!blocked, |d| d.cursor_pointer())
                     .when(blocked, |d| d.opacity(0.5))
                     .when(highlighted, |d| d.bg(hover))
@@ -578,16 +701,22 @@ impl Render for ModelPicker {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.pick(index, cx);
                     }))
+                    .context_menu(self.row_menu(provider, model.id.clone(), cx))
+                    // One line (T3's `ModelListRow`, 67eebaca2): the mark, the
+                    // name at 14 px, "Default" muted after it.
+                    .child(provider_icon(provider, 16., text))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
-                            .child(div().flex().items_center().gap(px(5.)).text_size(px(11.5)).text_color(muted).child(provider_icon(provider, 11., muted)).child(detail)),
+                            .items_baseline()
+                            .gap(px(6.))
+                            .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
+                            .when(model.is_default, |d| d.child(div().flex_none().text_size(px(12.)).text_color(muted).child("Default"))),
                     )
+                    // A hidden model, found by a search: marked as hidden.
+                    .when(self.prefs.hidden.contains(&key), |d| d.child(::ui::Icon::new("eye-off").size(::ui::IconSize::Xs).color(muted)))
                     .when(selected, |d| d.child(::ui::Icon::new("check").size(::ui::IconSize::Sm).color(accent)))
                     .child(
                         div()
@@ -609,22 +738,28 @@ impl Render for ModelPicker {
             }
             list.into_any_element()
         };
-        div()
-            .id("chat-model-picker")
+        // The floating material (November 4, 2026; it was a hand-built
+        // surface with a soft shadow): `ui::Panel`'s fill, edge, radius and
+        // dark depth shadow, faded and blurred where it floats.
+        let _ = (border, surface);
+        ::ui::Panel::popover()
+            .p_0()
             .w(px(360.))
             .h(px(346.))
-            .flex()
             .flex_row()
-            .overflow_hidden()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(border)
-            .bg(surface)
-            .shadow_lg()
             .text_size(px(13.))
-            .font_family(::ui::FONT)
-            .occlude()
+            .child(div().id("chat-model-picker").key_context("ChatModelPicker").size_full().flex().flex_row()
+            .on_action(cx.listener(|this, _: &PickModel1, _, cx| { this.jump(0, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel2, _, cx| { this.jump(1, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel3, _, cx| { this.jump(2, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel4, _, cx| { this.jump(3, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel5, _, cx| { this.jump(4, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel6, _, cx| { this.jump(5, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel7, _, cx| { this.jump(6, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel8, _, cx| { this.jump(7, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel9, _, cx| { this.jump(8, cx); }))
             .child(rail)
-            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list)))
+            .into_any_element()
     }
 }

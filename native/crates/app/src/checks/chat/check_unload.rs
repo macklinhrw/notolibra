@@ -82,7 +82,7 @@ pub async fn unload_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     let stopped = r.d.until(5000, cx, |cx| unloadable(pane, &running, cx)).await.is_some();
     let soon = sweep(pane, minutes(24), cx);
     let after = sweep(pane, minutes(25), cx);
-    r.d.ok("stopped, it leaves 5 minutes after it settled", stopped && soon.is_empty() && after.contains(&running), format!("{soon:?} {after:?}"));
+    r.d.ok("stopped, it leaves 5 minutes after it settled", stopped && soon.is_empty() && after.contains(&running), format!("{soon:?} {after:?} stopped {stopped} {:?}", cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&running).map(|t| (t.record.meta.status, t.approvals.len(), t.record.meta.queued.len(), t.background.len(), t.compacting, t.titling.is_some(), t.record.messages.len())))));
 
     // ---- reopening loads it back; a shown chat never unloads ----
     pane.update(cx, |pane, cx| pane.open_thread(Some(id.clone()), cx));

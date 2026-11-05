@@ -52,7 +52,7 @@ const PAGE_SIZE: usize = 50;
 const HOME_READING: usize = 3;
 const HOME_RECENT: usize = 8;
 const RAIL_WIDTH: f32 = 240.;
-const NARROW: f32 = 640.;
+pub(super) const NARROW: f32 = 640.;
 
 pub enum BooksPaneEvent {
     /// Open a book (`openNote(path, { ...linkOptions(event), keep: true })`).
@@ -133,7 +133,7 @@ impl View {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Order {
+pub(super) enum Order {
     Recent,
     Title,
     Added,
@@ -167,7 +167,7 @@ enum CoverSize {
 pub struct BooksPane {
     vault: PathBuf,
     books: Vec<Book>,
-    shelf: Shelf,
+    pub(super) shelf: Shelf,
     positions: HashMap<String, SavedPosition>,
     /// The position store's revision when the positions were read.
     positions_seen: u64,
@@ -175,27 +175,29 @@ pub struct BooksPane {
     loading: Vec<String>,
     /// Metadata reads in flight (at most two), by book.
     reads: HashMap<String, Task<()>>,
-    search: Entity<ui::TextInput>,
-    query: String,
+    pub(super) search: Entity<ui::TextInput>,
+    pub(super) query: String,
     /// Search every book rather than the folder shown.
     search_all: bool,
-    goto: Entity<ui::TextInput>,
+    pub(super) goto: Entity<ui::TextInput>,
     goto_query: String,
     goto_selected: usize,
-    view: View,
+    pub(super) view: View,
     /// Unfolded folders in the sidebar, by path.
-    open: BTreeSet<String>,
-    order: Order,
-    list: bool,
-    nested: bool,
+    pub(super) open: BTreeSet<String>,
+    pub(super) order: Order,
+    pub(super) list: bool,
+    pub(super) nested: bool,
     /// The sidebar, when the pane is wide enough.
-    rail: bool,
+    pub(super) rail: bool,
     /// The sidebar shown over a narrow pane.
-    rail_over: bool,
-    page: usize,
-    width: Rc<Cell<Pixels>>,
+    pub(super) rail_over: bool,
+    pub(super) page: usize,
+    pub(super) width: Rc<Cell<Pixels>>,
     /// The sidebar's folder rows, by path, as last drawn (checks click them).
     row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// The keyboard: cursor, sidebar, hints (`books_keys`).
+    pub(super) keys: super::books_keys::BooksKeys,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -216,7 +218,22 @@ impl BooksPane {
                 });
             });
             let keys = weak.clone();
-            input.on_key(move |key, window, cx| key == ui::InputKey::Escape && keys.update(cx, |this, cx| this.clear_search(window, cx)).is_ok());
+            // Esc clears; ↵ or ↓ takes the keys to the results.
+            input.on_key(move |key, window, cx| {
+                keys.update(cx, |this, cx| match key {
+                    ui::InputKey::Escape => {
+                        this.clear_search(window, cx);
+                        this.focus_shelf(None, window, cx);
+                        true
+                    }
+                    ui::InputKey::Enter { .. } | ui::InputKey::Down => {
+                        this.focus_shelf(Some(super::books_keys::Aim::PageStart), window, cx);
+                        true
+                    }
+                    _ => false,
+                })
+                .unwrap_or(false)
+            });
             input
         });
         let goto = cx.new(|cx| {
@@ -262,8 +279,10 @@ impl BooksPane {
             page: 0,
             width: Rc::new(Cell::new(px(800.))),
             row_bounds: Rc::new(RefCell::new(HashMap::new())),
+            keys: super::books_keys::BooksKeys::new(cx),
             _subscriptions: Vec::new(),
         };
+        pane.register_vim(cx);
         pane.refresh(cx);
         // Books come and go with the vault (the index's events); positions
         // change as books are read (looked at when the library draws).
@@ -355,7 +374,7 @@ impl BooksPane {
         books
     }
 
-    fn folder(&self) -> Option<usize> {
+    pub(super) fn folder(&self) -> Option<usize> {
         match &self.view {
             View::Folder(path) => self.shelf.find(path),
             _ => None,
@@ -523,7 +542,7 @@ impl BooksPane {
     }
 
     /// Saves the pane's state.
-    fn save(&self, cx: &mut Context<Self>) {
+    pub(super) fn save(&self, cx: &mut Context<Self>) {
         let mut patch = Map::new();
         patch.insert("booksView".into(), Value::String(self.view.key()));
         patch.insert("booksOpen".into(), Value::Array(self.open.iter().cloned().map(Value::String).collect()));
@@ -562,6 +581,7 @@ impl BooksPane {
         self.view = view;
         self.page = 0;
         self.rail_over = false;
+        self.keys.cursor = None;
         if !self.query.is_empty() {
             self.clear_search(window, cx);
         }
@@ -584,7 +604,7 @@ impl BooksPane {
         }
     }
 
-    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.query.clear();
         self.search_all = false;
         self.page = 0;
@@ -632,8 +652,13 @@ impl BooksPane {
                 let path = self.shelf.folders[folder].path.clone();
                 self.clear_goto(window, cx);
                 self.go(View::Folder(path), window, cx);
+                self.focus_shelf(Some(super::books_keys::Aim::First), window, cx);
             }
             ui::InputKey::Escape if !self.goto_query.is_empty() => self.clear_goto(window, cx),
+            ui::InputKey::Escape => {
+                self.rail_over = false;
+                self.focus_shelf(None, window, cx);
+            }
             _ => return false,
         }
         cx.notify();
@@ -646,7 +671,7 @@ impl BooksPane {
         self.goto.update(cx, |input, cx| input.set_text("", window, cx));
     }
 
-    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+    pub(super) fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
         self.order = order;
         self.page = 0;
         self.save(cx);
@@ -665,7 +690,7 @@ impl BooksPane {
         cx.notify();
     }
 
-    fn turn_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn turn_page(&mut self, delta: isize, cx: &mut Context<Self>) {
         self.page = (self.page as isize + delta).max(0) as usize;
         self.load_visible(cx);
         cx.notify();
@@ -754,7 +779,7 @@ impl BooksPane {
     }
 
     /// Folders shown in the sidebar's tree, depth first.
-    fn visit_tree(&self, folder: usize, visit: &mut impl FnMut(usize)) {
+    pub(super) fn visit_tree(&self, folder: usize, visit: &mut impl FnMut(usize)) {
         for &child in &self.shelf.folders[folder].children {
             visit(child);
             if self.open.contains(&self.shelf.folders[child].path) {
@@ -830,17 +855,18 @@ impl BooksPane {
         ui::Progress::new(fraction.max(0.03)).height(px(3.))
     }
 
-    fn rail(&self, reading: &HashSet<usize>, overlay: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn rail(&self, reading: &HashSet<usize>, overlay: bool, cursor: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = *ui::colors(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
-        let library = |id: &'static str, label: &'static str, icon: &'static str, count: Option<usize>, view: View, cx: &mut Context<Self>| {
+        let library = |id: &'static str, label: &'static str, icon: &'static str, count: Option<usize>, view: View, row: usize, cx: &mut Context<Self>| {
             let selected = self.view == view && self.query.is_empty();
-            ui::ListItem::new(id, label)
+            let item = ui::ListItem::new(id, label)
                 .icon(icon)
                 .selected(selected)
+                .when(cursor == Some(row), |item| item.force_state(Some(ui::Interaction::FocusVisible)))
                 .when_some(count, |item, n| item.trailing(n.to_string()))
-                .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx)))
-                .into_any_element()
+                .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx)));
+            self.cursor_mark(item, cursor == Some(row), true)
         };
         if !self.goto_query.trim().is_empty() {
             let hits = self.goto_hits();
@@ -866,17 +892,17 @@ impl BooksPane {
             }
         } else {
             rows.push(ui::SectionHeader::new("Library").overline().px_2().pt_2().pb_1().into_any_element());
-            rows.push(library("books-home", "Home", "house", Some(self.books.len()), View::Home, cx));
-            rows.push(library("books-reading", "Continue reading", "book-open", Some(reading.len()), View::Reading, cx));
-            rows.push(library("books-added", "Recently added", "clock", None, View::Added, cx));
+            rows.push(library("books-home", "Home", "house", Some(self.books.len()), View::Home, 0, cx));
+            rows.push(library("books-reading", "Continue reading", "book-open", Some(reading.len()), View::Reading, 1, cx));
+            rows.push(library("books-added", "Recently added", "clock", None, View::Added, 2, cx));
             if !self.shelf.folders[0].children.is_empty() {
                 let root = &self.shelf.folders[0].path;
                 let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
                 rows.push(ui::SectionHeader::new("Folders").overline().action(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(label)).px_2().pt_4().pb_1().into_any_element());
                 let mut folders = Vec::new();
                 self.visit_tree(0, &mut |f| folders.push(f));
-                for f in folders {
-                    rows.push(self.tree_row(f, reading, cx));
+                for (i, f) in folders.into_iter().enumerate() {
+                    rows.push(self.tree_row(f, reading, cursor == Some(3 + i), cx));
                 }
             }
         }
@@ -892,10 +918,10 @@ impl BooksPane {
             .border_color(c.border)
             .when(overlay, |this| this.absolute().top_0().left_0().bottom_0().shadow_lg())
             .child(div().p_2().child(ui::TextField::input(&self.goto).leading_icon("search").cleanable()))
-            .child(div().id("books-tree").flex_1().min_h_0().overflow_y_scroll().px_1p5().pb_3().flex().flex_col().children(rows))
+            .child(div().id("books-tree").track_scroll(&self.keys.rail_scroll).flex_1().min_h_0().overflow_y_scroll().px_1p5().pb_3().flex().flex_col().children(rows))
     }
 
-    fn tree_row(&self, f: usize, reading: &HashSet<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn tree_row(&self, f: usize, reading: &HashSet<usize>, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = *ui::colors(cx);
         let folder = &self.shelf.folders[f];
         let open = self.open.contains(&folder.path);
@@ -920,10 +946,12 @@ impl BooksPane {
                     .indent(folder.depth.saturating_sub(1))
                     .icon(icon)
                     .selected(self.view == View::Folder(folder.path.clone()) && self.query.is_empty())
+                    .when(ringed, |item| item.force_state(Some(ui::Interaction::FocusVisible)))
                     .when(being_read, |item| item.trailing(div().size(px(6.)).rounded_full().bg(c.accent)))
                     .trailing(folder.total.to_string())
                     .on_click(cx.listener(move |this, _, window, cx| this.choose_folder(path.clone(), window, cx))),
             )
+            .when(ringed, |this| this.child(self.keys.reveal.marker(&self.keys.rail_scroll)))
             .into_any_element()
     }
 
@@ -1021,7 +1049,7 @@ impl BooksPane {
             })
     }
 
-    fn stack(&self, f: usize, width: f32, reading: &HashSet<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn stack(&self, f: usize, width: f32, reading: &HashSet<usize>, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = *ui::colors(cx);
         let folder = &self.shelf.folders[f];
         let books = self.stack_books(f);
@@ -1061,10 +1089,11 @@ impl BooksPane {
                     .when(being_read > 0, |this| this.child(div().text_style(ui::Type::Small).text_color(c.accent).child(format!("{being_read} being read")))),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
+            .when(ringed, |this| this.relative().child(ui::focus::inset_ring(px(10.), c.ring, c.surface)).child(self.keys.reveal.marker(&self.keys.list_scroll)))
             .into_any_element()
     }
 
-    fn continue_card(&self, book: usize, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn continue_card(&self, book: usize, width: f32, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = *ui::colors(cx);
         let path = self.books[book].path.clone();
         let position = self.position(book).cloned();
@@ -1099,10 +1128,11 @@ impl BooksPane {
                     .child(div().mt(px(8.)).flex().items_center().gap(px(8.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(div().flex_1().max_w(px(160.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
             )
             .on_click(open_listener(path, cx))
+            .when(ringed, |this| this.relative().child(ui::focus::inset_ring(px(10.), c.ring, c.surface)).child(self.keys.reveal.marker(&self.keys.list_scroll)))
             .into_any_element()
     }
 
-    fn card(&self, book: usize, width: f32, series: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn card(&self, book: usize, width: f32, series: bool, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = *ui::colors(cx);
         let path = self.books[book].path.clone();
         let (title, author) = (self.title(book), self.author(book));
@@ -1123,7 +1153,7 @@ impl BooksPane {
                     .gap(px(10.))
                     .cursor_pointer()
                     .tooltip(move |window, cx| ui::Tip::new(tip.clone()).build(window, cx))
-                    .child(div().relative().w_full().h(px(width * 1.5)).child(self.cover(book, CoverSize::Card)).when_some(number, |this, n| this.child(div().absolute().top(px(6.)).left(px(6.)).child(ui::Badge::count(n.to_string()).tone(ui::Tone::Neutral).solid()))))
+                    .child(div().relative().w_full().h(px(width * 1.5)).child(self.cover(book, CoverSize::Card)).when(ringed, |this| this.child(ui::focus::ring(px(3.), c.ring))).when_some(number, |this, n| this.child(div().absolute().top(px(6.)).left(px(6.)).child(ui::Badge::count(n.to_string()).tone(ui::Tone::Neutral).solid()))))
                     .child(
                         div()
                             .flex()
@@ -1139,10 +1169,11 @@ impl BooksPane {
                 Some(_) if p > 0 => this.child(div().flex().items_center().gap(px(8.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(div().w(px(44.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
                 _ => this,
             })
+            .when(ringed, |this| this.relative().child(self.keys.reveal.marker(&self.keys.list_scroll)))
             .into_any_element()
     }
 
-    fn row(&self, book: usize, located: bool, series: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, book: usize, located: bool, series: bool, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
         let path = self.books[book].path.clone();
         let author = self.author(book);
         let position = self.position(book);
@@ -1155,19 +1186,30 @@ impl BooksPane {
         } else {
             series.then(|| self.shelf.volume[book].map(|n| format!("Volume {n}"))).flatten()
         };
-        ui::ListItem::new(SharedString::from(format!("book-row-{path}")), self.title(book))
+        let item = ui::ListItem::new(SharedString::from(format!("book-row-{path}")), self.title(book))
+            .when(ringed, |item| item.force_state(Some(ui::Interaction::FocusVisible)))
             .prefix(div().w(px(20.)).h(px(30.)).flex_none().child(self.cover(book, CoverSize::Tiny)))
             .when(!author.is_empty(), |item| item.detail(author))
             .when_some(place, |item, place| item.trailing(place))
             .when(!status.is_empty(), |item| item.trailing(status))
             .large()
-            .on_click(open_listener(path, cx))
-            .into_any_element()
+            .on_click(open_listener(path, cx));
+        self.cursor_mark(item, ringed, false)
+    }
+
+    /// A row with the reveal marker when the cursor is on it (`rail`: the
+    /// sidebar's scroll, else the shelf's).
+    fn cursor_mark(&self, row: impl IntoElement, ringed: bool, rail: bool) -> AnyElement {
+        if !ringed {
+            return row.into_any_element();
+        }
+        let scroll = if rail { &self.keys.rail_scroll } else { &self.keys.list_scroll };
+        div().relative().child(row).child(self.keys.reveal.marker(scroll)).into_any_element()
     }
 }
 
 impl Render for BooksPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.positions_seen != store::positions_revision() {
             self.positions_seen = store::positions_revision();
             self.refresh(cx);
@@ -1185,6 +1227,15 @@ impl Render for BooksPane {
         let Body { reading: continuing, stacks, sections, results } = body;
         let total: usize = sections.iter().map(|s| s.books.len()).sum();
         let (sections, page, pages) = self.paged(sections);
+        self.keys.pages = pages;
+
+        // The keyboard's stops, in reading order, then the cursor among them.
+        let list = self.list || results.is_some();
+        let mut slots: Vec<super::books_keys::Slot> = Vec::new();
+        let mut block = |items: Vec<super::books_keys::Item>, columns: usize, section: bool| {
+            let (start, len) = (slots.len(), items.len());
+            slots.extend(items.into_iter().map(|item| super::books_keys::Slot { item, start, len, columns, section }));
+        };
 
         // The shelf: `repeat(auto-fill, minmax(min(150px, 100%), 1fr))`.
         let gap_x = if narrow { 18. } else { 28. };
@@ -1196,6 +1247,28 @@ impl Render for BooksPane {
         // Folder tiles: `repeat(auto-fill, minmax(250px, 1fr))`, 12 px apart.
         let stack_columns = (((inner + 12.) / (250. + 12.)).floor() as usize).max(1);
         let stack_width = ((inner - 12. * (stack_columns - 1) as f32) / stack_columns as f32).min(360.);
+        let continue_columns = (((inner + 14.) / (continue_width + 14.)).floor() as usize).max(1);
+        {
+            use super::books_keys::Item;
+            if !continuing.is_empty() {
+                block(continuing.iter().map(|&b| Item::Book(self.books[b].path.clone())).collect(), continue_columns, false);
+            }
+            if !stacks.is_empty() && page == 0 {
+                block(stacks.iter().map(|&f| Item::Folder(self.shelf.folders[f].path.clone())).collect(), stack_columns, false);
+            }
+            for section in &sections {
+                block(section.books.iter().map(|&b| Item::Book(self.books[b].path.clone())).collect(), if list { 1 } else { columns }, true);
+            }
+        }
+        self.settle_cursor(slots);
+        let cursor = self.cursor_at(window);
+        let rail_cursor = self.rail_cursor_at(window);
+        let mut at = 0usize;
+        let mut next_ringed = || {
+            let ringed = cursor == Some(at);
+            at += 1;
+            ringed
+        };
 
         let mut content: Vec<AnyElement> = Vec::new();
         if let Some(count) = results {
@@ -1219,19 +1292,18 @@ impl Render for BooksPane {
             );
         }
         if !continuing.is_empty() {
-            let cards: Vec<AnyElement> = continuing.iter().map(|&b| self.continue_card(b, continue_width, cx)).collect();
+            let cards: Vec<AnyElement> = continuing.iter().map(|&b| self.continue_card(b, continue_width, next_ringed(), cx)).collect();
             content.push(div().flex().flex_col().gap(px(14.)).when(self.view == View::Home, |this| this.child(ui::SectionHeader::new("Continue reading"))).child(div().flex().flex_wrap().gap(px(14.)).children(cards)).into_any_element());
         }
         if !stacks.is_empty() && page == 0 {
-            let tiles: Vec<AnyElement> = stacks.iter().map(|&f| self.stack(f, stack_width, &reading, cx)).collect();
+            let tiles: Vec<AnyElement> = stacks.iter().map(|&f| self.stack(f, stack_width, &reading, next_ringed(), cx)).collect();
             content.push(div().flex().flex_col().gap(px(14.)).child(ui::SectionHeader::new("Folders")).child(div().flex().flex_wrap().gap(px(12.)).children(tiles)).into_any_element());
         }
         for section in &sections {
-            let list = self.list || results.is_some();
             let items: Vec<AnyElement> = if list {
-                section.books.iter().map(|&b| self.row(b, results.is_some() || self.nested, section.series, cx)).collect()
+                section.books.iter().map(|&b| self.row(b, results.is_some() || self.nested, section.series, next_ringed(), cx)).collect()
             } else {
-                section.books.iter().map(|&b| self.card(b, card_width, section.series, cx)).collect()
+                section.books.iter().map(|&b| self.card(b, card_width, section.series, next_ringed(), cx)).collect()
             };
             let books = if list { div().flex().flex_col().gap(px(2.)).children(items) } else { div().flex().flex_wrap().gap_x(px(gap_x)).gap_y(px(if narrow { 28. } else { 36. })).children(items) };
             content.push(div().flex().flex_col().gap(px(14.)).when_some(section.title.clone(), |this, title| this.child(ui::SectionHeader::new(title))).child(books).into_any_element());
@@ -1252,16 +1324,34 @@ impl Render for BooksPane {
 
         let width_cell = self.width.clone();
         // Beside the shelf when there's room; over it, on request, when not.
-        let rail = (rail_shown || (narrow && self.rail_over)).then(|| self.rail(&reading, narrow, cx));
+        let rail = (rail_shown || (narrow && self.rail_over)).then(|| self.rail(&reading, narrow, rail_cursor, cx));
         let (beside, over) = if narrow { (None, rail) } else { (rail, None) };
-        div()
-            .id("books-pane")
+        let bounds_cell = self.keys.bounds.clone();
+        Self::key_listeners(div().id("books-pane"), cx)
+            .key_context("BooksPane")
+            .track_focus(&self.keys.focus)
+            // A click on the shelf gives it the keys (fields and controls take their own).
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                if !this.keys.focus.contains_focused(window, cx) {
+                    window.focus(&this.keys.focus, cx);
+                }
+            }))
             .relative()
             .size_full()
             .flex()
             .bg(c.surface)
             .text_color(c.foreground)
-            .child(canvas(move |bounds, _, _| width_cell.set(bounds.size.width), |_, _, _, _| {}).absolute().size_full())
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        width_cell.set(bounds.size.width);
+                        bounds_cell.set(bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .children(beside)
             .child(
                 div()
@@ -1271,7 +1361,7 @@ impl Render for BooksPane {
                     .flex()
                     .flex_col()
                     .child(header)
-                    .child(div().id("books-list").flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).flex().flex_col().gap(px(32.)).children(content))
+                    .child(div().id("books-list").track_scroll(&self.keys.list_scroll).flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).flex().flex_col().gap(px(32.)).children(content))
                     .when(pages > 1, |this| {
                         this.child(
                             div()
@@ -1298,6 +1388,7 @@ impl Render for BooksPane {
                     }),
             )
             .children(over)
+            .children(self.render_hints(cx))
     }
 }
 

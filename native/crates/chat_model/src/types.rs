@@ -506,6 +506,13 @@ pub struct Lifecycle {
     pub settled_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsettled_at: Option<Millis>,
+    /// `Some(false)`: this chat never settles by itself (T3's per-thread
+    /// "Auto-settle behavior: Disabled"); settling by hand still works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_settle: Option<bool>,
+    /// Snoozed: hidden on the Settled shelf until then (T3's Snooze).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<Millis>,
 }
 
 /// `ChatThreadMeta`.
@@ -859,6 +866,8 @@ pub type QuestionAnswers = std::collections::BTreeMap<String, Vec<String>>;
 pub struct ChatApproval {
     pub request_id: String,
     pub turn_id: Option<String>,
+    /// The step that asked, when the request names it (`PendingRequest::item`).
+    pub item: Option<String>,
     pub kind: ApprovalKind,
     pub command: Option<String>,
     pub cwd: Option<String>,
@@ -918,6 +927,10 @@ pub struct ThreadSummary {
     pub origin: Option<crate::delegation::ChatOrigin>,
     #[serde(flatten)]
     pub lifecycle: Lifecycle,
+    /// The provider's own session id (Codex's thread, Claude's session):
+    /// the Usage page finds the chat's records in the CLIs' transcripts by it.
+    #[serde(default, rename = "providerThreadId", skip_serializing_if = "Option::is_none")]
+    pub provider_thread_id: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -964,6 +977,7 @@ impl ThreadSummary {
             usage_limit: thread.meta.usage_limit(),
             origin: crate::delegation::ChatOrigin::of(&thread.meta),
             lifecycle: thread.meta.lifecycle.clone(),
+            provider_thread_id: thread.meta.provider_thread_id.clone(),
         }
     }
 }
@@ -1008,6 +1022,9 @@ pub struct ProviderStatus {
     pub message: Option<String>,
     pub models: Vec<ModelOption>,
     pub skills: Vec<ChatSkill>,
+    /// The provider's own `/` commands (Claude Code's `initialize`
+    /// `commands`: built-in, user and plugin commands), for the `/` menu.
+    pub commands: Vec<ChatSkill>,
 }
 
 impl ProviderStatus {
@@ -1017,7 +1034,7 @@ impl ProviderStatus {
 
     /// A status with nothing known but its state and message.
     pub fn failed(state: ProviderState, message: Option<String>) -> Self {
-        ProviderStatus { state, version: None, account: None, message, models: Vec::new(), skills: Vec::new() }
+        ProviderStatus { state, version: None, account: None, message, models: Vec::new(), skills: Vec::new(), commands: Vec::new() }
     }
 }
 

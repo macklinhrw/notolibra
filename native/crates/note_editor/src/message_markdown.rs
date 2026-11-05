@@ -25,6 +25,9 @@ use crate::markdown_blocks::{Formula, Snippets};
 #[path = "markdown_actions.rs"]
 mod actions;
 pub use actions::{ActionBlock, ActionKind, BlockActions, ToolbarState};
+#[path = "message_details.rs"]
+mod details;
+pub use details::{DiagramRequest, diagram_ready, set_diagram_palette};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -49,6 +52,26 @@ fn syntax_class(color: code_syntax::Color) -> Option<code_highlight::TokenClass>
     })
 }
 
+/// How long a streamed line takes to fade in.
+const FADE_SECONDS: f32 = 0.6;
+
+/// A chat reply's colours (T3 Code's `.chat-markdown`, upstream
+/// 67eebaca2): prose at 90 % of the text colour; inline code on the text at
+/// 10 %, so it reads on any theme's page; rules and quote bars in the text
+/// at 35 %, readable where the theme's border melts into the page.
+pub fn reply_theme(theme: &Theme) -> Theme {
+    let mut reply = theme.clone();
+    reply.text = theme.text.opacity(0.9);
+    reply.code_background = theme.text.opacity(0.10);
+    reply.border = theme.text.opacity(0.35);
+    reply
+}
+
+/// A chat code block's fill: the text's colour at 6 %.
+pub fn code_fill(theme: &Theme) -> gpui::Hsla {
+    theme.text.opacity(0.06)
+}
+
 /// Source lines per list row of a reply.
 pub const CHUNK: usize = 12;
 
@@ -59,12 +82,14 @@ pub fn chunks(text: &str) -> usize {
 
 /// A live-preview note at the palette's size: 14 px text, code at 12.5 px.
 pub fn live_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(20.), reading: false, source: false }
+    Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(20.), reading: false, source: false, chat: false }
 }
 
-/// Chat typography: `.chat-timeline { font: 14px/1.6 }`, code at 12.5px.
+/// Chat typography (T3 Code's `.chat-markdown`, upstream 67eebaca2): 14 px
+/// prose at 1.6, code at 13 px `leading-snug` (18 px), chat headings and
+/// code blocks (`Metrics::chat`). Lay out a [`MessageDoc::chat`] with it.
 pub fn chat_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.4), code_font_size: px(12.5), code_line_height: px(20.), reading: true, source: false }
+    Metrics { font_size: px(14.), line_height: px(22.4), code_font_size: px(13.), code_line_height: px(18.), reading: true, source: false, chat: true }
 }
 
 #[derive(Default)]
@@ -103,6 +128,14 @@ pub struct MessageDoc {
     pub find: FindMarks,
     /// Code blocks and tables, and their actions' state (`actions`).
     actions: actions::Actions,
+    /// A chat message: chat's block rhythm (`reading::rhythm`) and its
+    /// rounded code blocks.
+    chat: bool,
+    /// When each line first showed (by its start), while the reply streams:
+    /// new blocks fade in (`fade`).
+    shown_at: RefCell<HashMap<u32, std::time::Instant>>,
+    /// `<details>` blocks and Mermaid diagrams (`details`).
+    extras: details::Extras,
 }
 
 /// Find in chat's matches in a message, as source ranges in order (the
@@ -118,7 +151,21 @@ pub struct FindMarks {
 
 impl MessageDoc {
     pub fn new(text: &str, streaming: bool) -> MessageDoc {
-        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default() };
+        let mut doc = MessageDoc::empty(streaming);
+        doc.text = text.to_owned();
+        doc.reparse_from(0, false);
+        doc
+    }
+
+    fn empty(streaming: bool) -> MessageDoc {
+        MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default(), chat: false, shown_at: RefCell::new(HashMap::new()), extras: Default::default() }
+    }
+
+    /// A chat message (lay it out with [`chat_metrics`]): chat's denser
+    /// rhythm and rounded code blocks with a header.
+    pub fn chat(text: &str, streaming: bool) -> MessageDoc {
+        let mut doc = MessageDoc::empty(streaming);
+        doc.chat = true;
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
@@ -127,16 +174,17 @@ impl MessageDoc {
     /// A note as live preview draws it with nothing focused, read-only
     /// (lay it out with [`live_metrics`]).
     pub fn live_preview(text: &str) -> MessageDoc {
-        let mut doc = MessageDoc::new("", false);
+        let mut doc = MessageDoc::empty(false);
         doc.live = true;
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
     }
 
-    /// A message whose chip links draw as context chips.
+    /// A chat message whose chip links draw as context chips.
     pub fn with_chips(text: &str, chips: crate::chips::Chips) -> MessageDoc {
-        let mut doc = MessageDoc::new("", false);
+        let mut doc = MessageDoc::empty(false);
+        doc.chat = true;
         doc.chips = Some(chips);
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
@@ -152,6 +200,9 @@ impl MessageDoc {
     pub fn update(&mut self, text: &str, streaming: bool) {
         let finished = self.streaming && !streaming;
         self.streaming = streaming;
+        if finished {
+            self.shown_at.borrow_mut().clear();
+        }
         if text == self.text && !finished {
             return;
         }
@@ -178,7 +229,7 @@ impl MessageDoc {
         let decorations = live_preview::preview_decorations(chunk, &tree, &live_preview::PreviewInput { reading: !self.live, ..Default::default() });
         let ranges = crate::editor::view::split_lines(chunk);
         let mut split = layout::split_decorations(&decorations, &ranges);
-        let rhythm = if self.live { Vec::new() } else { crate::editor::reading::rhythm(chunk, &tree, &ranges) };
+        let rhythm = if self.live { Vec::new() } else { crate::editor::reading::rhythm(chunk, &tree, &ranges, self.chat) };
         for (line, rhythm) in split.iter_mut().zip(rhythm) {
             // Guides name their list item by its document offset.
             for guide in &mut line.style.guides {
@@ -188,8 +239,17 @@ impl MessageDoc {
             line.gap = rhythm.gap;
             line.gap_outside = rhythm.outside;
         }
+        // Opening fences: a chat code block's header strip (`layout`).
+        for node in tree.iter() {
+            if node.is(markdown::NodeKind::FencedCode)
+                && let Some(first) = split.get_mut(ranges.partition_point(|r| r.end < node.from()))
+            {
+                first.fence_open = true;
+            }
+        }
         self.colour_code(chunk, &tree, &ranges, &mut split);
         let owners = crate::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
+        self.apply_diagrams(chunk, &tree, &ranges, &mut split, start);
         let formulas = crate::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
         self.collect_action_blocks(chunk, &tree, start, &split);
         if let Some(chips) = &self.chips {
@@ -234,6 +294,7 @@ impl MessageDoc {
             // Back to its line's start, which a block always is.
             self.tail_start = self.text[..at as usize].rfind('\n').map(|i| i as u32 + 1).unwrap_or(0).max(start);
         }
+        self.apply_details();
     }
 
     /// Colours closed fenced code blocks (`tok-*`), cached by content; a
@@ -362,21 +423,70 @@ impl MessageDoc {
             line.origin.set(Some(point(origin.x, y)));
             let bottom = y + layout.height;
             if bottom >= visible.top() && y <= visible.bottom() {
-                crate::editor::view::paint_line_chrome(point(origin.x, y), layout, self.width, None, theme, window);
-                // An unwrapped code line scrolls sideways inside its box (`actions`).
-                let (at, clip) = self.line_paint_origin(line, point(origin.x, y), layout.height);
-                window.with_content_mask(clip, |window| {
-                    if !self.find.ranges.is_empty() {
-                        self.paint_find(first + index, layout, at, window);
+                let fade = self.fade(line, window, cx);
+                window.with_element_opacity(fade, |window| {
+                    if self.chat {
+                        self.paint_code_fill(point(origin.x, y), line, layout, theme, window);
+                        crate::editor::view::paint_line_marks(point(origin.x, y), layout, None, theme, window);
+                    } else {
+                        crate::editor::view::paint_line_chrome(point(origin.x, y), layout, self.width, None, theme, window);
                     }
-                    if let Some(selected) = &selected {
-                        self.paint_selection(line, layout, at, selected, theme, window);
-                    }
-                    crate::editor::view::paint_line_content(at, layout, theme, window, cx);
+                    // An unwrapped code line scrolls sideways inside its box (`actions`).
+                    let (at, clip) = self.line_paint_origin(line, point(origin.x, y), layout.height);
+                    window.with_content_mask(clip, |window| {
+                        if !self.find.ranges.is_empty() {
+                            self.paint_find(first + index, layout, at, window);
+                        }
+                        if let Some(selected) = &selected {
+                            self.paint_selection(line, layout, at, selected, theme, window);
+                        }
+                        crate::editor::view::paint_line_content(at, layout, theme, window, cx);
+                    });
                 });
             }
             y = bottom;
         }
+    }
+
+    /// A chat code block's background: one rounded box (T3 Code's
+    /// `chat-markdown-codeblock`, `rounded-lg`), drawn a line at a time so
+    /// a block split across list rows still joins; its fences round the
+    /// top and bottom corners. The text's colour at 6 %, so it reads on
+    /// every theme's page.
+    fn paint_code_fill(&self, origin: gpui::Point<Pixels>, line: &Line, layout: &LineLayout, theme: &Theme, window: &mut Window) {
+        let style = &layout.style;
+        if layout.block.is_some() || style.code.is_none() {
+            return;
+        }
+        let top = origin.y + layout.chrome_top;
+        let height = layout.height - layout.chrome_top;
+        let radius = px(layout::CHAT_CODE_RADIUS);
+        let open = line.decorations.fence_open;
+        let (round_top, round_bottom) = (style.code_edge && open, style.code_edge && !open);
+        let corners = gpui::Corners {
+            top_left: if round_top { radius } else { px(0.) },
+            top_right: if round_top { radius } else { px(0.) },
+            bottom_left: if round_bottom { radius } else { px(0.) },
+            bottom_right: if round_bottom { radius } else { px(0.) },
+        };
+        window.paint_quad(gpui::quad(Bounds::new(point(origin.x, top), size(self.width, height)), corners, code_fill(theme), px(0.), gpui::transparent_black(), Default::default()));
+    }
+
+    /// While a chat reply streams, a line fades in over 600 ms from when it
+    /// first shows (T3 Code's `chat-markdown-stream-block`, 600 ms ease
+    /// out): the opacity to paint it at, asking for the next frame meanwhile.
+    fn fade(&self, line: &Line, window: &mut Window, cx: &App) -> Option<f32> {
+        if !self.chat || !self.streaming || cx.reduce_motion() {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let since = *self.shown_at.borrow_mut().entry(line.range.start).or_insert(now);
+        let t = now.duration_since(since).as_secs_f32() / FADE_SECONDS;
+        if t >= 1. {
+            return None;
+        }
+        window.request_animation_frame();
+        Some(1. - (1. - t).powi(3))
     }
 
     /// Lines before the tail: final until the text is replaced.
@@ -487,6 +597,7 @@ impl MessageDoc {
             match line.decorations.block.as_ref().map(|b| &b.kind) {
                 Some(BlockKind::Table(_)) => kinds.push("table"),
                 Some(BlockKind::Callout(_)) => kinds.push("callout"),
+                Some(BlockKind::Diagram { .. }) => kinds.push("diagram"),
                 _ => {}
             }
             if !line.formulas.is_empty() {
@@ -680,10 +791,14 @@ impl MessageDoc {
         rects
     }
 
-    /// The word (or the single other character) at `offset`, for a double click.
+    /// The word (or the single other character) at `offset`, for a double
+    /// click; inside an inline code span, the whole span (T3 `725573f35`).
     pub fn word_at(&self, offset: u32) -> Range<u32> {
         let text = self.text.as_str();
         let offset = (offset as usize).min(text.len());
+        if let Some(span) = inline_code_at(text, offset) {
+            return span.start as u32..span.end as u32;
+        }
         let word = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
         let start = text[..offset].char_indices().rev().take_while(|(_, c)| word(*c)).last().map(|(i, _)| i).unwrap_or(offset);
         let end = text[offset..].char_indices().find(|(_, c)| !word(*c)).map(|(i, _)| offset + i).unwrap_or(text.len());
@@ -964,3 +1079,54 @@ mod tests {
     }
 }
 
+/// The content of the inline code span (`` `…` ``, any run of backticks)
+/// around `offset` on its line, outside fenced blocks' fences.
+pub fn inline_code_at(text: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+    let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+    let line = &text[start..end];
+    if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+        return None;
+    }
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'`' {
+            i += 1;
+            continue;
+        }
+        let run = bytes[i..].iter().take_while(|b| **b == b'`').count();
+        let open = i + run;
+        // Its closing run: the same number of backticks.
+        let mut j = open;
+        let close = loop {
+            let Some(k) = line[j..].find('`').map(|k| j + k) else { break None };
+            let n = bytes[k..].iter().take_while(|b| **b == b'`').count();
+            if n == run {
+                break Some(k);
+            }
+            j = k + n;
+        };
+        let Some(close) = close else { return None };
+        if start + open <= offset && offset <= start + close && close > open {
+            return Some(start + open..start + close);
+        }
+        i = close + run;
+    }
+    None
+}
+
+#[cfg(test)]
+mod inline_code_tests {
+    use super::inline_code_at;
+
+    #[test]
+    fn finds_the_span_around_a_place() {
+        let text = "Run `cargo build -p app` then `x`.";
+        let at = text.find("build").unwrap();
+        assert_eq!(inline_code_at(text, at).map(|r| &text[r]), Some("cargo build -p app"));
+        assert_eq!(inline_code_at(text, 1), None);
+        assert_eq!(inline_code_at("a ``b ` c`` d", 4).map(|r| &"a ``b ` c`` d"[r]), Some("b ` c"));
+        assert_eq!(inline_code_at("```rust\nfn a()", 2), None);
+    }
+}

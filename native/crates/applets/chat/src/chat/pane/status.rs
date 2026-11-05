@@ -67,10 +67,12 @@ impl ChatPane {
     pub(super) fn foot_version(&self, cx: &App) -> Option<u64> {
         let (work, waiting) = self.background_work(cx);
         let queued = self.queued_now(cx);
-        if work.is_empty() && queued.is_empty() {
+        let goal = self.goal_version(cx);
+        if work.is_empty() && queued.is_empty() && goal.is_none() {
             return None;
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        goal.hash(&mut hasher);
         waiting.hash(&mut hasher);
         for w in &work {
             (&w.item.id, &w.item.label, &w.activity, &w.item.child).hash(&mut hasher);
@@ -105,7 +107,10 @@ impl ChatPane {
             .flex_col()
             .gap(px(10.))
             .children(self.render_background_line(pal, cx))
+            .children(self.render_goal_line(pal, cx))
             .children(self.render_queued(pal, cx))
+            // Fades in when it appears (T3's `ThreadNow`, 150 ms).
+            .with_animation("chat-foot-in", Animation::new(std::time::Duration::from_millis(150)), |d, t| d.opacity(t))
             .into_any_element()
     }
 
@@ -213,7 +218,7 @@ impl ChatPane {
         let shown = if count > QUEUE_VISIBLE && !self.queue_view.show_all { QUEUE_VISIBLE - 1 } else { count };
         let last_message = queued.iter().rposition(|q| !q.compact);
         let first_message = queued.iter().position(|q| !q.compact);
-        let column = (self.content_width() - 40.).min(680.).max(120.);
+        let column = super::lane(self.content_width(), self.lane_max(cx));
         let max = (column * 0.8).min(560.);
         let mut list = div().id("chat-queue").flex().flex_col().items_end().gap(px(10.));
         for (index, item) in queued.into_iter().enumerate().take(shown) {
@@ -228,12 +233,14 @@ impl ChatPane {
                 if plain.is_empty() && !item.images.is_empty() { format!("{} {}", item.images.len(), if item.images.len() == 1 { "image" } else { "images" }) } else { plain }
             };
             let dragging = self.queue_view.dragging.as_deref() == Some(id.as_str());
+            // Being edited in the composer (`queue`): marked, still in its place.
+            let editing = self.queue_edit.as_ref().is_some_and(|e| e.id == id);
             let thumbnails = (!item.images.is_empty()).then(|| {
                 div().flex().flex_wrap().gap(px(4.)).children(item.images.iter().map(|image| {
                     div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().border_1().border_color(pal.border).bg(pal.document).child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
                 }))
             });
-            let files = (!item.files.is_empty()).then(|| div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")));
+            let files = (!item.files.is_empty()).then(|| div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")));
             let tip = text.clone();
             let bubble = div()
                 .id(SharedString::from(format!("chat-queued-text-{id}")))
@@ -247,7 +254,7 @@ impl ChatPane {
                 .rounded(px(16.))
                 .border_1()
                 .border_dashed()
-                .border_color(pal.muted_foreground.opacity(0.45))
+                .border_color(if editing { pal.primary.opacity(0.6) } else { pal.muted_foreground.opacity(0.4) })
                 .text_size(px(14.))
                 .line_height(px(21.))
                 .text_color(pal.document_foreground.opacity(0.72))
@@ -270,8 +277,10 @@ impl ChatPane {
                     .tooltip(|window, cx| ::ui::Tip::new("Drag to reorder").build(window, cx))
                     .on_drag(QueuedDrag { id: id.clone() }, move |_, _, _, cx| cx.new(|_| ::ui::DragGhost::new("clock-3", ghost.clone())))
             });
-            let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Caption).text_color(pal.muted_foreground);
-            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).child(::ui::Icon::new("clock-3").size_px(px(12.)).color(pal.muted_foreground)).child(if item.compact { "Waiting for the reply" } else { "Queued" }));
+            let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground);
+            // Being edited: the marker in the primary colour, as the bubble's edge (T3's editing state).
+            let marker = if editing { pal.primary } else { pal.muted_foreground };
+            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).text_color(marker).when(editing, |d| d.font_weight(::ui::tokens::CONTROL_WEIGHT)).child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size(::ui::IconSize::Xs).color(marker)).child(if item.compact { "Waiting for the reply" } else if editing { "Editing in the composer" } else { "Queued" }));
             if !item.compact {
                 let steer_id = id.clone();
                 let keys = if Some(index) == first_message { " (⌘⇧↩)" } else { "" };
@@ -293,7 +302,9 @@ impl ChatPane {
                         .icon("pencil")
                         .ghost()
                         .xsmall()
-                        .tooltip(format!("Edit in the composer{keys}"))
+                        // Not into a question's answer (T3 `fe507c5a1`).
+                        .disabled(self.answering() || editing)
+                        .tooltip(if self.answering() { "Answer the question first, then edit".to_owned() } else { format!("Edit in the composer{keys}") })
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_queued(&edit_id, cx))),
                 );
             }

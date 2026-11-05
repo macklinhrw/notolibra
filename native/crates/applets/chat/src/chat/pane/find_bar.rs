@@ -160,7 +160,7 @@ impl ChatPane {
         self.find.bar.is_some()
     }
 
-    fn find_active(&self) -> bool {
+    pub(super) fn find_active(&self) -> bool {
         self.find.bar.is_some() && !self.find.query.trim().is_empty()
     }
 
@@ -438,7 +438,9 @@ impl ChatPane {
         {
             let place = ids.iter().position(|s| s == step).unwrap_or(0);
             let mut changed = false;
-            if ids.len() > 4 && place < ids.len() - 4 && self.work.groups.insert(ids[0].clone()) {
+            // A finished group folded to its summary, or a live one's earlier steps.
+            let folded = self.group_summarized(ids, cx) || (ids.len() > 4 && place < ids.len() - 4);
+            if folded && self.work.groups.insert(ids[0].clone()) {
                 changed = true;
             }
             if m.field != Field::Title && self.work.steps.insert(step.to_owned()) {

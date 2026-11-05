@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::story::{caption, code, page, page_header, probe, row, section, specimen};
 use super::{Gallery, readout};
 use crate::components::*;
+use crate::components::chart;
 use crate::state::Interaction;
 use crate::tokens::{IconSize, Size, Type};
 use crate::StyledExt as _;
@@ -278,4 +279,38 @@ pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
                 .action(Button::new("empty-st-primary").label("Open the browser").primary().force_state(Some(Interaction::Hover)))
                 .action(Button::new("empty-st-outline").label("How it works").outline().force_state(Some(Interaction::FocusVisible)))))), cx))
         .child(section("Usage", None, code("EmptyState::new(\"No saved pages yet\")\n    .icon(\"file-down\")\n    .description(\"…\")\n    .action(Button::new(\"open\").label(\"Open the browser\").primary().with_size(Size::Sm))", cx), cx))
+}
+
+pub fn charts(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let c = *crate::colors(cx);
+    // Two weeks of two series, one quieter, one with a quiet day mid-week.
+    let a = [12., 18., 9., 22., 31., 28., 0., 4., 26., 35., 30., 24., 41., 38.];
+    let b = [3., 5., 8., 6., 4., 11., 2., 0., 9., 7., 12., 15., 10., 13.];
+    let days: Vec<SharedString> = (0..14).map(|i| SharedString::from(format!("Oct {}", 23 + i).replace("Oct 32", "Nov 1").replace("Oct 33", "Nov 2").replace("Oct 34", "Nov 3").replace("Oct 35", "Nov 4").replace("Oct 36", "Nov 5"))).collect();
+    let usd: chart::Format = std::rc::Rc::new(|v: f64| format!("${v:.2}"));
+    let whole: chart::Format = std::rc::Rc::new(|v: f64| format!("{v:.0}"));
+    let live = AreaChart::new("chart-live", usd.clone())
+        .series(Series { label: "First".into(), color: c.foreground, values: a.to_vec(), loading: false })
+        .series(Series { label: "Second".into(), color: c.info, values: b.to_vec(), loading: false })
+        .periods(days.clone())
+        .hover(gallery.demo.chart_hover)
+        .on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| {
+            this.demo.chart_hover = *hover;
+            cx.notify_visual();
+        }));
+    let hovered = AreaChart::new("chart-hovered", usd.clone()).series(Series { label: "First".into(), color: c.foreground, values: a.to_vec(), loading: false }).series(Series { label: "Second".into(), color: c.info, values: b.to_vec(), loading: true }).periods(days.clone()).hover(Some(9)).height(px(160.));
+    let empty = AreaChart::new("chart-empty", whole.clone()).series(Series { label: "First".into(), color: c.foreground, values: vec![0.; 14], loading: false }).periods(days).height(px(120.));
+    let ink = |amount: f32| crate::mix(c.surface, c.foreground, amount);
+    let share = ShareBar::new("share-cost", "Cost by type", usd.clone()).part("Input", 4.2, ink(0.6)).part("Cache read", 1.1, ink(0.3)).part("Cache write", 2.6, ink(0.72)).part("Output", 9.8, ink(1.)).part("Other", 0., ink(0.44));
+    let speed = ShareBar::new("share-speed", "Cost by speed", usd).part("Standard", 12., ink(0.34)).part("Fast", 4., ink(0.66)).aside(div().text_style(Type::Small).text_color(c.muted_foreground).child("Premium $2.00"));
+    let limit = |id: &'static str, label: &str, left: f32, pace: Option<f32>| {
+        div().w(px(420.)).flex().items_center().gap(px(12.)).child(caption(format!("{label} · {left:.0}% left"), cx).w(px(140.)).flex_none()).child(div().flex_1().child(LimitBar::new(id, left).pace(pace).tooltip(format!("{left:.0}% left")))).into_any_element()
+    };
+    page(cx)
+        .child(page_header("Charts", "Figures over time and shares of a whole (the Usage page). A chart's caller keeps the hovered period; colours come from the theme's roles, never a glow.", "ui::AreaChart, ui::ShareBar, ui::LimitBar", cx))
+        .child(section("Area chart", Some("A smoothed line per series with a faint area under it, on round-number gridlines. Hover a day for the card: each series and the total."), specimen(cx).child(div().w(px(640.)).child(probe("chart-live", live))), cx))
+        .child(section("States", None, specimen(cx).child(row("Hovered, one loading", [div().w(px(520.)).child(hovered).into_any_element()], cx)).child(row("Nothing yet", [div().w(px(520.)).child(empty).into_any_element()], cx)), cx))
+        .child(section("Share bar", Some("A whole's parts: parts at zero are left out; each part's tooltip gives its value and share."), specimen(cx).child(div().w(px(420.)).child(share)).child(div().w(px(420.)).child(speed)), cx))
+        .child(section("Limit bar", Some("What's left of an allowance; the tick is where even spending would leave it now."), specimen(cx).child(limit("limit-a", "5-hour limit", 62., Some(40.))).child(limit("limit-b", "Weekly limit", 18., Some(55.))).child(limit("limit-c", "Monthly limit", 100., None)), cx))
+        .child(section("Usage", None, code("AreaChart::new(\"daily-cost\", format)\n    .series(Series { label, color, values, loading: false })\n    .periods(days)\n    .hover(self.hover)\n    .on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| { this.hover = *hover; cx.notify_visual(); }))\nShareBar::new(\"cost-type\", \"Cost by type\", format).part(\"Input\", 4.2, color)\nLimitBar::new(\"weekly\", 62.).pace(Some(40.))", cx), cx))
 }

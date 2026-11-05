@@ -584,7 +584,7 @@ impl NoteEditor {
             self.media.apply_lines(text, tree, &lines, range.start, &mut split, viewport * 0.7, scale, near, cx);
             if self.mode == ViewMode::Reading {
                 debug_assert!(full, "Reading view decorates every line");
-                for (line, rhythm) in split.iter_mut().zip(crate::editor::reading::rhythm(text, tree, &self.lines)) {
+                for (line, rhythm) in split.iter_mut().zip(crate::editor::reading::rhythm(text, tree, &self.lines, false)) {
                     line.hidden |= !rhythm.shown;
                     line.gap = rhythm.gap;
                     line.gap_outside = rhythm.outside;

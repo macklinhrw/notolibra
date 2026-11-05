@@ -212,6 +212,8 @@ impl ChatPane {
 
     /// The composer's text or caret changed: `@` opens, follows or closes its menu.
     pub(super) fn composer_changed(&mut self, cx: &mut Context<Self>) {
+        // Pasted chips find their records (`chip_paste`).
+        self.adopt_pasted_chips(cx);
         let editor = self.composer.read(cx);
         let selection = editor.selection();
         let next = if selection.anchor == selection.head { any_trigger(editor.text(), selection.head as usize) } else { None };
@@ -601,9 +603,10 @@ impl ChatPane {
             self.add_images(pasted.images, cx);
             return true;
         }
-        // Copied files (Finder's ⌘C) attach, whatever they are (`attach`).
+        // Copied files (Finder's ⌘C) attach, whatever they are (`attach`);
+        // long text attaches as a text file (`paste`).
         if pasted.files.is_empty() {
-            return false;
+            return self.paste_long_text(&pasted.text, cx);
         }
         self.attach_paths(&pasted.files, cx);
         true
@@ -674,6 +677,22 @@ impl ChatPane {
     /// What goes with the message: the records its chips still reference,
     /// captured now, and its images, written to the chat's image folder.
     pub(super) fn take_context(&mut self, thread: &str, text: &str, cx: &mut Context<Self>) -> Result<(Vec<ContextRecord>, Vec<ChatImage>), String> {
+        let captured = self.capture_records(text, cx);
+        let folder = self.hub.read(cx).service.store().images_dir(thread);
+        let mut images = Vec::new();
+        if !self.composing.images.is_empty() {
+            std::fs::create_dir_all(&folder).map_err(|e| format!("The images could not be saved: {e}"))?;
+        }
+        for draft in &self.composing.images {
+            let file = format!("{}.{}", draft.id, extension(draft.mime));
+            std::fs::write(folder.join(&file), &*draft.bytes).map_err(|e| format!("{} could not be saved: {e}", draft.name))?;
+            images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
+        }
+        Ok((captured, images))
+    }
+
+    /// The records of the chips in `text`, captured now (a note's text as it is).
+    pub(super) fn capture_records(&mut self, text: &str, cx: &mut Context<Self>) -> Vec<ContextRecord> {
         let referenced: Vec<ContextRecord> = {
             let records = self.composing.records.borrow();
             let mut seen = Vec::new();
@@ -698,17 +717,7 @@ impl ChatPane {
             let text = crate::organize::agent::describe(&from, &to, project.as_deref(), cx);
             crate::chat::records::capture_tasks(record, text);
         }
-        let folder = self.hub.read(cx).service.store().images_dir(thread);
-        let mut images = Vec::new();
-        if !self.composing.images.is_empty() {
-            std::fs::create_dir_all(&folder).map_err(|e| format!("The images could not be saved: {e}"))?;
-        }
-        for draft in &self.composing.images {
-            let file = format!("{}.{}", draft.id, extension(draft.mime));
-            std::fs::write(folder.join(&file), &*draft.bytes).map_err(|e| format!("{} could not be saved: {e}", draft.name))?;
-            images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
-        }
-        Ok((captured, images))
+        captured
     }
 
     /// A queued or rewound message back in the composer: its text after
@@ -745,24 +754,26 @@ impl ChatPane {
     // ---- drawing ----
 
     /// The `@` and image buttons at the start of the composer's footer.
-    pub(super) fn context_buttons(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: &'static str, icon: &'static str| {
-            div().id(id).flex().items_center().justify_center().size(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(pal.hover)).child(::ui::Icon::new(icon).color(pal.document_muted))
-        };
+    pub(super) fn context_buttons(&self, _pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = self.control_size();
         div()
             .flex()
             .items_center()
             .gap(px(2.))
             .child(
-                button("chat-attach-note", "at-sign")
-                    .tooltip(|window, cx| ::ui::Tip::new("Attach a note").build(window, cx))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                // A press keeps the composer's caret (`ComposerControl` takes no focus).
+                ::ui::ComposerControl::new("chat-attach-note")
+                    .with_size(size)
+                    .icon("at-sign")
+                    .tooltip("Attach a note")
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.type_at(window, cx))),
             )
             .child(
                 // Any file or folder (`attach`); pictures past the 8 are refused with a reason.
-                button("chat-attach-images", "paperclip")
-                    .tooltip(|window, cx| ::ui::Tip::new("Attach files or images").build(window, cx))
+                ::ui::ComposerControl::new("chat-attach-images")
+                    .with_size(size)
+                    .icon("paperclip")
+                    .tooltip("Attach files or images")
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_images(cx))),
             )
     }
@@ -784,7 +795,7 @@ impl ChatPane {
                     .group(group.clone())
                     .cursor(CursorStyle::PointingHand)
                     .on_click(move |_, window, cx| {
-                        ::ui::open_lightbox(items.clone(), index, window, cx);
+                        ::ui::open_lightbox_with(items.clone(), index, super::picture_actions::picture_actions(), window, cx);
                     })
                     .relative()
                     .size(px(56.))
@@ -834,8 +845,8 @@ impl ChatPane {
             (TriggerKind::Skill, false) => format!("Skills matching “{}”", trigger.query),
             (TriggerKind::Command, _) => "Commands and skills".to_owned(),
         };
-        let key = |text: &'static str| div().px(px(4.)).rounded(px(4.)).border_1().border_color(pal.border).text_size(px(10.)).child(text);
-        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(264.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
+        let key = |text: &'static str| ::ui::Kbd::new(text);
+        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(288.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
             let mut token = None;
@@ -868,15 +879,15 @@ impl ChatPane {
                     .h(px(32.))
                     .flex_none()
                     .px(px(8.))
-                    .rounded(px(7.))
+                    .rounded(::ui::radius::LG)
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(pal.selected))
+                    .when(selected, |d| d.bg(pal.floating_selected()))
                     .when(unavailable, |d| d.opacity(0.55))
                     .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.document_muted))
                     .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.document_foreground).child(name))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(pal.document_muted).child(detail))
-                    .when(open, |d| d.child(div().flex_none().text_size(px(11.)).text_color(pal.accent).child("Open")))
-                    .when_some(token, |d, token| d.child(div().flex_none().font_family("Menlo").text_size(px(11.)).text_color(pal.document_muted).child(token)))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_style(::ui::Type::Small).text_color(pal.document_muted).child(detail))
+                    .when(open, |d| d.child(div().flex_none().text_style(::ui::Type::Caption).text_color(pal.accent).child("Open")))
+                    .when_some(token, |d, token| d.child(div().flex_none().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted).child(token)))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {
@@ -894,23 +905,22 @@ impl ChatPane {
             TriggerKind::Command => "No matching commands or skills.",
         };
         Some(
-            div()
+            // The floating material (November 4, 2026; it was a hand-built
+            // surface): fill, edge and dark depth shadow, as the menus.
+            ::ui::floating_surface(&pal)
                 .id("chat-mention-menu")
-                .occlude()
                 .absolute()
-                .left(px(14.))
-                .right(px(14.))
+                .left(px(16.))
+                .right(px(16.))
                 // On the composer's top edge, as a tab of it: drawn after
                 // the composer's own border, it would cover it if it reached in.
                 .bottom_full()
-                .rounded_t(px(12.))
-                .border_1()
+                .rounded_t(px(16.))
+                .rounded_b(px(0.))
                 .border_b_0()
-                .border_color(pal.input)
-                .bg(pal.surface)
-                .shadow_lg()
+                // No drop shadow: it would fall across the composer it sits on.
+                .shadow(Vec::new())
                 .text_size(px(13.))
-                .font_family(::ui::FONT)
                 .child(
                     div()
                         .flex()
@@ -932,7 +942,7 @@ impl ChatPane {
 
     /// The composer's keys and drops for context: the `@` menu's keys,
     /// pasted and dropped images.
-    pub(super) fn context_handlers(&self, editor: Stateful<Div>, pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn context_handlers(&self, editor: Stateful<Div>, _pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::editor::view::{LineDown, LineUp, Paste, SimplifySelection, Tab};
         fn on(this: &mut ChatPane, key: MenuKey, window: &mut Window, cx: &mut Context<ChatPane>) {
             // With no menu open, ↑ and ↓ walk through this chat's sent prompts.
@@ -943,6 +953,10 @@ impl ChatPane {
             };
             if this.menu_key(key, window, cx) || recalled().is_some_and(|direction| this.recall(direction, cx)) {
                 cx.stop_propagation();
+            } else if matches!(key, MenuKey::Dismiss) && this.queue_editing() {
+                // Escape leaves a queued message's edit, keeping it as it was.
+                cx.stop_propagation();
+                this.cancel_queue_edit(cx);
             }
         }
         editor
@@ -950,14 +964,21 @@ impl ChatPane {
             .capture_action(cx.listener(|this, _: &LineDown, window, cx| on(this, MenuKey::Down, window, cx)))
             .capture_action(cx.listener(|this, _: &Tab, window, cx| on(this, MenuKey::Choose, window, cx)))
             .capture_action(cx.listener(|this, _: &SimplifySelection, window, cx| on(this, MenuKey::Dismiss, window, cx)))
-            .capture_action(cx.listener(|this, _: &Paste, _, cx| {
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.paste_images(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // A chat link alone becomes a chat chip (`chip_paste`).
+                let text = crate::app_clipboard::read(cx).map(|item| crate::app_clipboard::pasted(&item).text).unwrap_or_default();
+                if this.paste_chat_link(&text, window, cx) {
                     cx.stop_propagation();
                 }
             }))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(pal.accent))
             // Pictures, vault chips, and every other file or folder (`attach`); nothing is ignored.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.attach_paths(paths.paths(), cx)))
+            // A chat dragged from the list: a chat chip (T3's `threadContextDrag.ts`).
+            .on_drop(cx.listener(|this, drag: &super::chat_list::ChatDrag, window, cx| this.drop_chat_on_composer(&drag.id(), window, cx)))
     }
 
     /// A sent message's images (`.chat-user-images`).
@@ -967,39 +988,31 @@ impl ChatPane {
         let images = self.record(cx)?.messages.iter().find(|m| m.id == message)?.images.clone()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let items = images.iter().map(|image| ::ui::LightboxItem::new(folder.join(&image.file), image.name.clone())).collect();
-        Some(::ui::open_lightbox(items, index, window, cx))
+        Some(::ui::open_lightbox_with(items, index, super::picture_actions::picture_actions(), window, cx))
     }
 
-    pub(super) fn message_images(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// A sent message's pictures, above its bubble (`ui::MediaGrid`); a
+    /// click shows them large (T3's expanded image preview).
+    pub(super) fn message_images(&self, message: &ChatMessage, _pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let images = message.images.as_ref().filter(|i| !i.is_empty())?;
         let thread = self.thread.as_ref()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
-        let single = images.len() == 1;
-        let mut grid = div().flex().flex_wrap().gap(px(6.)).mb(px(6.)).when(single, |d| d.max_w(px(240.))).when(!single, |d| d.max_w(px(246.)));
-        // A click shows them large (T3's expanded image preview).
-        for (index, image) in images.iter().enumerate() {
-            let (w, h) = if single { (240., 180.) } else { (120., 90.) };
-            let id = message.id.clone();
-            grid = grid.child(
-                div()
-                    .id(SharedString::from(format!("chat-image-{}-{}", message.id, image.id)))
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(px(10.))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(pal.input)
-                    .bg(pal.surface)
-                    .cursor(CursorStyle::PointingHand)
-                    .child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
+        let id = message.id.clone();
+        let pane = cx.entity().downgrade();
+        let paths: Vec<std::path::PathBuf> = images.iter().take(4).map(|image| folder.join(&image.file)).collect();
+        let max = super::lane(self.content_width(), self.lane_max(cx)) * 0.8;
+        Some(
+            ::ui::MediaGrid::new(SharedString::from(format!("chat-images-{}", message.id)), paths)
+                .max_width(px(max))
+                .on_open(move |index, window, cx| {
+                    let _ = pane.update(cx, |this, cx| {
                         this.show_message_image(&id, index, window, cx);
-                    })),
-            );
-        }
-        Some(grid.into_any_element())
+                    });
+                })
+                .into_any_element(),
+        )
     }
+
 }
 
 #[cfg(test)]

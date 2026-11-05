@@ -20,7 +20,7 @@ use gpui_kit::*;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const SHELF: &[&str] = &[
+pub(super) const SHELF: &[&str] = &[
     "Books/Fiction/0A-Current/Cat's Cradle -- Kurt Vonnegut.epub",
     "Books/Fiction/0A-Current/Hyperion Cantos/Simmons, Dan/Hyperion/Hyperion - Dan Simmons.epub",
     "Books/Fiction/0A-Current/Hyperion Cantos/Simmons, Dan/Endymion/Endymion - Dan Simmons.epub",

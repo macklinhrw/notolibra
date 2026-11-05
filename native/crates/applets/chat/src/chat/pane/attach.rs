@@ -281,6 +281,17 @@ impl ChatPane {
 
     /// The composer's files (for the checks): name, staged path, pages.
     /// Where a chip was last drawn (for the checks): a file's key, or "permissions".
+    /// The draft's chips, images and files go (for the checks).
+    pub fn clear_attachments_for_test(&mut self, cx: &mut Context<Self>) {
+        self.clear_context();
+        cx.notify();
+    }
+
+    /// The files waiting to go with the message, by name (for the checks).
+    pub fn attached_files_for_test(&self) -> Vec<(String, u64)> {
+        self.composing.files.iter().map(|f| (f.name.clone(), f.size)).collect()
+    }
+
     pub fn placed_for_test(&self, key: &str) -> Option<Bounds<Pixels>> {
         self.composing.placed.borrow().get(key).copied()
     }
@@ -397,6 +408,29 @@ impl ChatPane {
             strip = strip.child(self.attached_chip(format!("{}-{}", message.id, file.id), &file.name, detail, path, file.folder.is_some(), None, pal, cx));
         }
         Some(strip.into_any_element())
+    }
+
+    /// A message of files alone: each a `ui::FileCard` (T3 `1da41f949`),
+    /// opening as its chip does.
+    pub(super) fn message_file_cards(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let files = message.files.as_ref().filter(|f| !f.is_empty())?;
+        let thread = self.thread.as_ref()?;
+        let folder = self.hub.read(cx).service.store().files_dir(thread);
+        let mut cards = div().flex().flex_col().items_end().gap(px(6.));
+        for file in files {
+            let path = file.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&file.file));
+            let is_folder = file.folder.is_some();
+            let detail = Self::detail(&file.name, file.size.max(0) as u64, file.pages, is_folder);
+            let icon = if is_folder { "folder" } else if file.name.to_ascii_lowercase().ends_with(".pdf") { "file-text" } else { "file" };
+            cards = cards.child(
+                ::ui::FileCard::new(SharedString::from(format!("chat-file-card-{}-{}", message.id, file.id)), file.name.clone())
+                    .detail(detail)
+                    .icon(icon)
+                    .fill(super::bubble(&pal))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_attached(path.clone(), is_folder, cx))),
+            );
+        }
+        Some(cards.into_any_element())
     }
 }
 

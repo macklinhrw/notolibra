@@ -253,16 +253,17 @@ impl EpubPane {
                 self.close_editor(cx);
             } else if self.settings_open {
                 self.settings_open = false;
+            } else if self.sidebar().is_some() {
+                self.set_sidebar(None, cx);
             } else if self.pinned || self.hover {
                 self.pinned = false;
                 self.hover = false;
-            } else if self.sidebar().is_some() {
-                self.set_sidebar(None, cx);
             }
             cx.notify();
             return;
         }
-        if keystroke.modifiers.modified() || self.editing.as_ref().is_some_and(|e| e.focus) {
+        // An open drawer or settings takes the arrows (`panel_keys`).
+        if keystroke.modifiers.modified() || self.editing.as_ref().is_some_and(|e| e.focus) || self.settings_open || self.sidebar().is_some() {
             return;
         }
         match keystroke.key.as_str() {
@@ -306,12 +307,6 @@ actions!(epub_pane, [NextPage, PreviousPage, NextChapter, PreviousChapter, BookS
 
 impl EpubPane {
     fn vim_listeners(root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let sidebar = |tab: SidebarTab| move |this: &mut EpubPane, cx: &mut Context<EpubPane>| {
-            let open = this.sidebar() == Some(tab);
-            this.set_sidebar((!open).then_some(tab), cx);
-            cx.notify();
-        };
-        let (contents, notes) = (sidebar(SidebarTab::Contents), sidebar(SidebarTab::Notes));
         root.on_action(cx.listener(|this, _: &NextPage, _, cx| this.turn(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.turn(false, cx)))
             .on_action(cx.listener(|this, _: &NextChapter, _, cx| this.chapter(true, cx)))
@@ -326,8 +321,12 @@ impl EpubPane {
                 None => this.go_to(epub_engine::Target::Fraction(1.), cx),
             }))
             .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
-            .on_action(cx.listener(move |this, _: &ShowContents, _, cx| contents(this, cx)))
-            .on_action(cx.listener(move |this, _: &ShowNotes, _, cx| notes(this, cx)))
+            // ⇥: the contents, or closes whichever tab of the drawer shows.
+            .on_action(cx.listener(|this, _: &ShowContents, window, cx| match this.sidebar() {
+                Some(_) => this.set_sidebar(None, cx),
+                None => this.toggle_drawer(SidebarTab::Contents, window, cx),
+            }))
+            .on_action(cx.listener(|this, _: &ShowNotes, window, cx| this.toggle_drawer(SidebarTab::Notes, window, cx)))
     }
 }
 
@@ -757,8 +756,8 @@ impl Render for EpubPane {
         });
 
         let find = self.render_find(cx);
-        let mut root = Self::find_listeners(Self::vim_listeners(div().id("epub-pane"), cx), cx)
-            .key_context("EpubPane")
+        let mut root = Self::panel_listeners(Self::find_listeners(Self::vim_listeners(div().id("epub-pane"), cx), cx), cx)
+            .key_context(self.key_context())
             .track_focus(&self.focus)
             .size_full()
             .relative()
@@ -787,6 +786,7 @@ impl Render for EpubPane {
         if let Some(menu) = self.render_menus(window, cx) {
             root = root.child(menu);
         }
+        root = root.children(self.render_hints(cx));
         // The reader's controls take its page's colours (Sepia, Night).
         ::ui::themed(self.ui_colors(cx), root)
     }

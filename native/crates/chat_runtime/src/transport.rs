@@ -42,7 +42,10 @@ struct Shared {
     closed: AtomicBool,
     /// Why the connection ended, once it has.
     reason: Mutex<Option<String>>,
-    active_requests: AtomicU64,
+    /// Server requests not yet answered or released, by id (at most
+    /// [`MAX_ACTIVE_REQUESTS`]). A set, not a count: answering or releasing
+    /// one twice never frees another's slot.
+    active: Mutex<std::collections::HashSet<String>>,
 }
 
 #[derive(Clone)]
@@ -63,7 +66,7 @@ impl Connection {
         ended: impl FnOnce(&str) + Send + 'static,
         describe_end: impl FnOnce() -> String + Send + 'static,
     ) -> Connection {
-        let shared = Arc::new(Shared { pending: Mutex::new(HashMap::new()), closed: AtomicBool::new(false), reason: Mutex::new(None), active_requests: AtomicU64::new(0) });
+        let shared = Arc::new(Shared { pending: Mutex::new(HashMap::new()), closed: AtomicBool::new(false), reason: Mutex::new(None), active: Mutex::new(Default::default()) });
         let (writer, lines): (Sender<Option<Vec<u8>>>, Receiver<Option<Vec<u8>>>) = mpsc::channel();
         std::thread::Builder::new()
             .name("chat-writer".into())
@@ -85,16 +88,19 @@ impl Connection {
                 let mut reader = BufReader::with_capacity(64 * 1024, stdout);
                 let mut line = Vec::new();
                 loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
+                    match read_line(&mut reader, &mut line, MAX_LINE_BYTES) {
+                        Ok(Line::End) | Err(_) => break,
+                        Ok(Line::TooLong(bytes)) => {
+                            log::warn!("chat: skipped a line from the agent over {MAX_LINE_BYTES} bytes ({bytes} bytes)");
+                            continue;
+                        }
+                        Ok(Line::Read) => {}
                     }
                     let text = trim(&line);
                     if text.is_empty() {
                         continue;
                     }
-                    let Ok(message) = serde_json::from_slice::<Value>(text) else {
+                    let Some(message) = parse_line(text) else {
                         log::warn!("chat: an unreadable line from the agent ({} bytes)", text.len());
                         continue;
                     };
@@ -123,6 +129,10 @@ impl Connection {
 
     /// Sends a request; the answer arrives on the returned channel.
     pub fn request_async(&self, method: &str, params: Value) -> Receiver<Result<Value, RpcError>> {
+        self.request_with_id(method, params).1
+    }
+
+    fn request_with_id(&self, method: &str, params: Value) -> (u64, Receiver<Result<Value, RpcError>>) {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.shared.pending.lock().unwrap().insert(id, tx.clone());
@@ -131,14 +141,17 @@ impl Connection {
             self.shared.pending.lock().unwrap().remove(&id);
             let _ = tx.send(Err(error));
         }
-        rx
+        (id, rx)
     }
 
     /// A request, waiting up to `limit` for its answer.
     pub fn request(&self, method: &str, params: Value, limit: Duration) -> Result<Value, RpcError> {
-        self.request_async(method, params)
-            .recv_timeout(limit)
-            .unwrap_or_else(|_| Err(RpcError { code: -32098, message: format!("The agent didn't answer {method} in time.") }))
+        let (id, rx) = self.request_with_id(method, params);
+        rx.recv_timeout(limit).unwrap_or_else(|_| {
+            // Its waiter goes (an answer after this is dropped).
+            self.shared.pending.lock().unwrap().remove(&id);
+            Err(RpcError { code: -32098, message: format!("The agent didn't answer {method} in time.") })
+        })
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<(), RpcError> {
@@ -147,12 +160,23 @@ impl Connection {
 
     /// Answers a server request.
     pub fn respond(&self, id: &Value, result: Result<Value, RpcError>) {
-        self.shared.active_requests.fetch_sub(1, Ordering::SeqCst);
+        self.release(id);
         let message = match result {
             Ok(result) => json!({ "id": id, "result": result }),
             Err(error) => json!({ "id": id, "error": { "code": error.code, "message": error.message } }),
         };
         let _ = self.send(&message);
+    }
+
+    /// Frees a server request's slot without answering it: the agent
+    /// settled it itself (Codex's `serverRequest/resolved`, T3 `13c7de296`).
+    pub fn release(&self, id: &Value) {
+        self.shared.active.lock().unwrap().remove(&id.to_string());
+    }
+
+    /// How many server requests wait for an answer.
+    pub fn waiting_requests(&self) -> usize {
+        self.shared.active.lock().unwrap().len()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -163,6 +187,112 @@ impl Connection {
     pub fn close(&self) {
         let _ = self.writer.send(None);
     }
+}
+
+/// The longest line read from an agent (T3's `MAX_INCOMING_MESSAGE_BYTES`,
+/// 128 MB); a longer one is skipped rather than grown without bound.
+pub const MAX_LINE_BYTES: usize = 128 * 1024 * 1024;
+
+/// What [`read_line`] read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Line {
+    /// A line (its newline included, or the last one without) is in the buffer.
+    Read,
+    /// A line longer than the cap was read past and dropped (its length).
+    TooLong(usize),
+    /// The stream ended.
+    End,
+}
+
+/// Reads one newline-delimited line into `line` (cleared first), at most
+/// `cap` bytes of it; a longer line is consumed to its end and reported.
+pub fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>, cap: usize) -> std::io::Result<Line> {
+    line.clear();
+    let mut skipped = 0usize;
+    loop {
+        let (done, used) = {
+            let available = match reader.fill_buf() {
+                Ok(available) => available,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if available.is_empty() {
+                return Ok(match (skipped, line.is_empty()) {
+                    (0, true) => Line::End,
+                    (0, false) => Line::Read,
+                    (n, _) => Line::TooLong(n),
+                });
+            }
+            let (done, used) = match available.iter().position(|b| *b == b'\n') {
+                Some(at) => (true, at + 1),
+                None => (false, available.len()),
+            };
+            if skipped > 0 || line.len() + used > cap {
+                skipped += line.len() + used;
+                line.clear();
+            } else {
+                line.extend_from_slice(&available[..used]);
+            }
+            (done, used)
+        };
+        reader.consume(used);
+        if done {
+            return Ok(if skipped > 0 { Line::TooLong(skipped) } else { Line::Read });
+        }
+    }
+}
+
+/// One JSON line. Claude Code is JavaScript: a string it cut by UTF-16
+/// units can end in half a surrogate pair (`"\ud83d"`), which `serde_json`
+/// rejects with the whole line; such a lone half becomes U+FFFD and the
+/// line is read again.
+pub fn parse_line(text: &[u8]) -> Option<Value> {
+    match serde_json::from_slice::<Value>(text) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            let repaired = repair_surrogates(text)?;
+            serde_json::from_slice::<Value>(&repaired).ok()
+        }
+    }
+}
+
+/// Replaces `\uD800`–`\uDFFF` escapes that aren't a high-low pair with
+/// `\uFFFD`; `None` when there are none.
+fn repair_surrogates(text: &[u8]) -> Option<Vec<u8>> {
+    let hex = |at: usize| -> Option<u16> {
+        let digits = text.get(at..at + 4)?;
+        u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+    };
+    // An escape `\uXXXX` starting at `at`.
+    let escape = |at: usize| -> Option<u16> { (text.get(at) == Some(&b'\\') && text.get(at + 1) == Some(&b'u')).then(|| hex(at + 2)).flatten() };
+    let mut out = Vec::with_capacity(text.len());
+    let mut changed = false;
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] != b'\\' {
+            out.push(text[i]);
+            i += 1;
+            continue;
+        }
+        match escape(i) {
+            Some(0xD800..=0xDBFF) if matches!(escape(i + 6), Some(0xDC00..=0xDFFF)) => {
+                out.extend_from_slice(&text[i..i + 12]);
+                i += 12;
+            }
+            Some(0xD800..=0xDFFF) => {
+                out.extend_from_slice(b"\\uFFFD");
+                changed = true;
+                i += 6;
+            }
+            // Any other escape, kept whole (so `\\` never starts one).
+            _ => {
+                let end = (i + 2).min(text.len());
+                out.extend_from_slice(&text[i..end]);
+                i = end;
+            }
+        }
+    }
+    changed.then_some(out)
 }
 
 fn trim(line: &[u8]) -> &[u8] {
@@ -178,8 +308,15 @@ fn route(shared: &Shared, writer: &Sender<Option<Vec<u8>>>, mut message: Value, 
     let id = message.get("id").cloned().filter(|id| id.is_number() || id.is_string());
     match (method, id) {
         (Some(method), Some(id)) => {
-            if shared.active_requests.fetch_add(1, Ordering::SeqCst) as usize >= MAX_ACTIVE_REQUESTS {
-                shared.active_requests.fetch_sub(1, Ordering::SeqCst);
+            let full = {
+                let mut active = shared.active.lock().unwrap();
+                let full = active.len() >= MAX_ACTIVE_REQUESTS;
+                if !full {
+                    active.insert(id.to_string());
+                }
+                full
+            };
+            if full {
                 let reply = json!({ "id": id, "error": { "code": -32001, "message": "Too many requests are already waiting." } });
                 let mut bytes = serde_json::to_vec(&reply).unwrap();
                 bytes.push(b'\n');
@@ -206,5 +343,36 @@ fn route(shared: &Shared, writer: &Sender<Option<Vec<u8>>>, mut message: Value, 
             let _ = waiter.send(result);
         }
         (None, None) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lone_surrogate_escape_no_longer_drops_the_line() {
+        let line = br#"{"type":"user","text":"cut \ud83d","pair":"\ud83d\ude00","slash":"\\ud83d"}"#;
+        assert!(serde_json::from_slice::<Value>(line).is_err());
+        let value = parse_line(line).expect("read after repair");
+        assert_eq!(value["text"], "cut \u{fffd}");
+        assert_eq!(value["pair"], "\u{1f600}");
+        // An escaped backslash before "ud83d" is text, not an escape.
+        assert_eq!(value["slash"], "\\ud83d");
+        assert_eq!(parse_line(br#"{"low":"\ude00 x"}"#).unwrap()["low"], "\u{fffd} x");
+        assert!(parse_line(b"not json").is_none());
+    }
+
+    #[test]
+    fn a_line_over_the_cap_is_skipped_and_the_next_one_read() {
+        let input = format!("{}\n{{\"ok\":1}}\nlast", "x".repeat(100));
+        let mut reader = std::io::BufReader::with_capacity(16, input.as_bytes());
+        let mut line = Vec::new();
+        assert_eq!(read_line(&mut reader, &mut line, 50).unwrap(), Line::TooLong(101));
+        assert_eq!(read_line(&mut reader, &mut line, 50).unwrap(), Line::Read);
+        assert_eq!(line, b"{\"ok\":1}\n");
+        assert_eq!(read_line(&mut reader, &mut line, 50).unwrap(), Line::Read);
+        assert_eq!(line, b"last");
+        assert_eq!(read_line(&mut reader, &mut line, 50).unwrap(), Line::End);
     }
 }

@@ -294,7 +294,9 @@ Hard reload and Stop are the engine's `ne_tab_reload(tab, true)` and `ne_tab_sto
 | ⇥ | The outline (the sidebar on its Outline tab), and back | The contents |
 | `f` | Link hints over the links in view | — |
 | `v`, then `y` | Visual mode over the text layer, `y` copies | — |
-| `Space e` | `h` highlight the selection, `c` dark pages, `d` two pages, `t` sidebar, `r` rotate | `b` bookmark, `t` contents, `n` notes |
+| `Space e` | `h` highlight the selection, `c` dark pages, `d` two pages, `t` sidebar, `r` rotate | `b` bookmark, `t` contents, `n` notes, `,` settings, `r` read aloud or stop, `h` the highlights note |
+| `f` | (above) | Hints over every control in the reader and the links and highlights on the page |
+| Home End, ⌘D, ⇥ (regular mode) | — | Start, end of the book; bookmark the page; the contents |
 
 **Counts.** The Vim layer keeps a count typed before a command in a normal view (`12G`), even where no key begins with its digits, and hands it to the command's handler (`vim_layer::take_count`, a global set just before the action is dispatched and cleared just after it runs). `{N}gt` still works: a count followed by keys that are bound with their digits (`1 g t`) runs those.
 
@@ -303,6 +305,29 @@ Hard reload and Stop are the engine's `ne_tab_reload(tab, true)` and `ne_tab_sto
 **A PDF opened from the web** (November 4, 2026; Macklin: "`+` and `-` don't work in the PDF viewer for zoom in/out"). The browser pane shows it in its own PDF view over the hidden page, and the pane's focus now moves into that view when it appears (and back to the page when it goes), as does the workspace's focus on the pane (`BrowserPane::content_focus`). The keys had gone to the hidden page. A PDF from the vault always had them. `NOTOLIBRA_PDF_TEST=vimzoom` types each zoom key, also after a click on the page; `NOTOLIBRA_WEBPDF_TEST=1` types `+` and `-` straight after a PDF link's click.
 
 **EPUB** (`epub/vim.rs`). Find runs in the book's worker (`Command::Find`, `Book::find`): what the pages show (each inline root's laid-out text, as for reading aloud) is searched a section at a time, from the current one round the book, when the worker is idle, so a page turn never waits on it; smart case. Each match is marked under the text and turned to as the sentence read aloud is (`Command::Speaking`; while reading aloud, a plain Go to). The field sits over the page's top on the floating material and says `2 of 7`. History remembers the position before every spread change that isn't a turn or a new layout (contents, links, find, `gg` `G`, the progress bar); `pane::GoBack` and `GoForward` reach it, as they reach a page's. *N*`G` is `Target::Spread(section, N − 1)`.
+
+**EPUB panels by keyboard** (`epub/panel_keys.rs`, November 4, 2026; Macklin: "make the book reader applet completely navigable via vim mode and hotkeys"). While the drawer or settings is open the pane's context gains `EpubPanel` and `EpubDrawer` or `EpubSettings`, and the page keys (`j` `k` `J` `K` `gg` `G`, the arrows, Home End) are bound in `EpubPane && !EpubPanel`, so they stand aside. The **drawer** (⇥ opens the contents with the cursor on the chapter being read, and closes any tab; `Space e n` the notes): ↑ ↓ / `j` `k` rows, Home End / `gg` `G`, ← → / `h` `l` the Contents, Bookmarks and Notes tabs, ↵ (Space in regular mode) goes to the row's place, ⌫ / `D` removes a bookmark, ⌘↵ / `o` shows a bookmark or highlight in its note. **Settings** (`Space e ,`, or Commands → Reader settings): ↑ ↓ / `j` `k` choose a setting (Reset, size, page, font, emphasis and its strength, More options and what it holds), ← → / `h` `l` change it, ↵ switches or presses it. `f` hints (as Learn's, `app_core::hints::NativeHints`) label the toolbar, panels and edge controls, plus the page's links (followed) and drawn highlights (their editor opens); the chrome shows while they do. Not yet by keyboard: selecting text on the page (there is no visual mode as in a PDF).
+
+### Books
+
+The Books library (`epub/books_keys.rs`, November 4, 2026) has a focus of its own, which the workspace gives it with its tab.
+
+| Keys (regular / Vim) | Does |
+|---|---|
+| ← → ↑ ↓ / `h` `l` `k` `j` | Move the cursor over the shelf: one item, or a row of the grid (Continue reading, folder tiles, then the books); past either end, the next or previous page of 50 |
+| Home End / `gg` `G` | First, last item |
+| ↵, Space / ↵ | Open the book or folder |
+| ⇧↵ / `v` | Open the book in a split to the right |
+| ⌘↑ / `-` | The folder above (Home from Continue reading and Recently added), the cursor on the folder left |
+| PgDn PgUp / ⌃F ⌃B | Next, previous page of books |
+| ⇥ | The cursor to the folders sidebar (shown if hidden) and back: ↑ ↓ rows, ← folds or goes to the parent, → unfolds or opens, ↵ opens |
+| ⌘F / `/` | Search; ↵ or ↓ in the field moves to the results, Esc clears it |
+| `Space e g` | Go to folder (its field's ↑ ↓ ↵ as before; ↵ moves to the shelf) |
+| Esc | Leave the sidebar, then clear a search, then hide the cursor |
+| `Space e o` `l` `s` `t` (Commands in regular mode) | Order (recent, title, added), grid or list, books in subfolders, the folders sidebar |
+| `f` | Hints over every control in the library |
+
+`NOTOLIBRA_EPUB_TEST=keys` drives the library and the reader with real key events in both modes (10 checks).
 
 ### Lists and trees
 
@@ -532,6 +557,7 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 ## Chat from anywhere (November 3, 2026)
 
 - **A picture of the page to the chat:** `Space a s` in Vim mode, ⌥⇧⌘L in regular mode (`browser::CapturePageToChat`): the page as it shows, whole, joins the chat's composer with the page as a chip, as Mark area's Add to chat does after a click (Macklin: "just add an image of the web browser to the chat with the capture tool (no need to use mouse)"). On a web PDF it asks for a marked area instead.
+- **The Usage page:** ⌥⌘U in regular mode, `Space a U` in Vim mode (`chat::ShowUsage`), from anywhere in the window (November 5, 2026; T3 Code's ⌘U is Undo selection here). In the page, single letters as T3's: C, T, L for the measure, 1–4 for the period (T3's ⇧⌘1–4 would take macOS's screenshot keys), R to refresh, Esc to close.
 - **Where Add to chat goes** (⌘L, ⇧⌘L on a page, `Space a a`, and every Add to chat button: `PaneWorkspace::add_to_chat_view`): the chat on screen; else any chat tab, brought up even from behind another tab (`open_tool`'s `first_of_kind`); else, with no chat open at all, a new chat as a tab in the pane already on the documents' right, and a split only when there is none (Macklin: "only if one doesn't exist split the pane, and also be intelligent about splitting like add to an existing right split pane instead"). Opening Chat from the ribbon or the launcher still docks it beside the documents.
 - **`@` menu:** ↑↓ keep the highlighted row in view (the list's `ScrollHandle`).
 - **Escape in a page's address bar** closes its suggestions; with none open it puts the page's address back if it was edited, else returns to the page, so it never traps you (Macklin was stuck there in passthrough; `leave_address_bar`).

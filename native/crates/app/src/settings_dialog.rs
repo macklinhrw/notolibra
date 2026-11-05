@@ -85,7 +85,18 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         description: "What a new chat may do without asking. A chat’s own permissions can still be changed in its settings menu.".into(),
         control: Control::ChatMode,
     });
-    rows.push(toggle("chatNotify", Chat, "chatNotify", "Tell me when a chat needs me", "A notification and the chime when a reply finishes or fails, or the agent waits for you, while that chat isn't on screen. They follow the Notifications settings.", settings));
+    // `chatNotifyMode` (`chat::notify`; `chatNotify: false` from before reads as Off).
+    rows.push(Row {
+        id: "chatNotifyMode",
+        category: Chat,
+        title: "When a chat needs me",
+        description: "When a reply finishes or fails, or the agent waits for you, while that chat isn't on screen. Notifications also need Notifications turned on. The Dock icon counts the chats waiting for you.".into(),
+        control: Control::Select {
+            key: "chatNotifyMode",
+            options: vec![("both", "Notification and sound"), ("notification", "Notification"), ("sound", "Sound"), ("off", "Off")],
+            current: settings.chat_notify_mode().id(),
+        },
+    });
     // `chatGeneratedTitles` (the chat runtime reads it when a new chat's first message is sent).
     rows.push(toggle("chatGeneratedTitles", Chat, "chatGeneratedTitles", "Name new chats for me", "The chat's agent writes a short title from your first message, with its small model, while it replies. The title also names the conversation note. Off, a chat is named by the start of its first message.", settings));
     // `chatResponseStreaming` (`chat::pane`, T3 Code's `responseStreamingMode`).
@@ -102,6 +113,88 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
             key: "chatResponseStreaming",
             options: vec![("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")],
             current: settings.chat_response_streaming.id(),
+        },
+    });
+    // `chatFollowUp` and `chatSendShortcut` (`chat::pane::follow_up`; T3 Code
+    // `followUpBehavior`, default steer, and `sendShortcut`).
+    let opposite = match settings.chat_send_shortcut {
+        note_model::settings::SendShortcut::Enter => "⌘↩ does the other for one message.",
+        note_model::settings::SendShortcut::ModEnterMultiline => "⌘↩ does the other for a one-line message, ⇧⌘↩ for a longer one.",
+        note_model::settings::SendShortcut::ModEnter => "⇧⌘↩ does the other for one message.",
+    };
+    rows.push(Row {
+        id: "chatFollowUp",
+        category: Chat,
+        title: "While a reply runs, send",
+        description: format!(
+            "{} {opposite}",
+            match settings.chat_follow_up {
+                note_model::settings::FollowUp::Steer => "A message goes into the reply under way, which takes it into account (Steer).",
+                note_model::settings::FollowUp::Queue => "A message waits at the end of the chat and goes once the reply ends (Queue).",
+            }
+        )
+        .into(),
+        control: Control::Select { key: "chatFollowUp", options: vec![("steer", "Steer"), ("queue", "Queue")], current: settings.chat_follow_up.id() },
+    });
+    rows.push(Row {
+        id: "chatSendShortcut",
+        category: Chat,
+        title: "Send with",
+        description: "Which key sends from the chat’s composer; the other key starts a new line. Enter inside a code block always starts a new line.".into(),
+        control: Control::Select {
+            key: "chatSendShortcut",
+            options: vec![("enter", "Enter"), ("mod-enter-multiline", "⌘↩ for longer messages"), ("mod-enter", "⌘↩ always")],
+            current: settings.chat_send_shortcut.id(),
+        },
+    });
+    // `chatShowSkillsInSlashMenu` (T3's `showSkillsInSlashMenu`).
+    rows.push(toggle("chatShowSkillsInSlashMenu", Chat, "chatShowSkillsInSlashMenu", "Skills in the / menu", "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.", settings));
+    // `chatResumeLimited`, `chatSnoozeLimited` (`chat::limits`; T3's
+    // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
+    rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
+    rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
+    // `chatWorkingShelf`, `chatSortUpdated` (`chat::pane::chat_list`; T3's sidebar settings).
+    rows.push(toggle("chatWorkingShelf", Chat, "chatWorkingShelf", "Fold chats at work into Working", "Chats replying, or waiting on their agents or commands, move into a folded Working section below the others, and come back when they finish or need you.", settings));
+    rows.push(toggle("chatSortUpdated", Chat, "chatSortUpdated", "Sort chats by last activity", "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.", settings));
+    // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
+    rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
+    // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
+    rows.push(Row {
+        id: "chatTimestampFormat",
+        category: Chat,
+        title: "Time format",
+        description: "How the chat writes times: beside messages and when a usage limit resets. System follows macOS (System Settings → General → Date & Time). Conversation notes keep 24-hour times.".into(),
+        control: Control::Select { key: "chatTimestampFormat", options: vec![("locale", "System"), ("12-hour", "12-hour"), ("24-hour", "24-hour")], current: settings.chat_timestamps.id() },
+    });
+    // `chatSettleAfterDays` (`chat_model::lifecycle`; T3's `sidebarAutoSettleAfterDays`).
+    rows.push(Row {
+        id: "chatSettleAfterDays",
+        category: Chat,
+        title: "Settle idle chats after",
+        description: "A chat you haven’t touched for this long moves to the Settled shelf at the foot of the chat list. Pinned chats, chats at work or waiting for you, and chats set to never settle stay.".into(),
+        control: Control::Select {
+            key: "chatSettleAfterDays",
+            options: vec![("1", "1 day"), ("3", "3 days"), ("7", "1 week"), ("14", "2 weeks"), ("30", "30 days"), ("0", "Never")],
+            current: match settings.chat_settle_after_days {
+                1 => "1",
+                7 => "7",
+                14 => "14",
+                30 => "30",
+                0 => "0",
+                _ => "3",
+            },
+        },
+    });
+    // `chatWidth` (`chat::pane::lane`, T3 Code's chat width).
+    rows.push(Row {
+        id: "chatWidth",
+        category: Chat,
+        title: "Chat width",
+        description: "How wide a chat's messages and composer run in a wide pane. Comfortable keeps lines easy to read.".into(),
+        control: Control::Select {
+            key: "chatWidth",
+            options: vec![("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")],
+            current: settings.chat_width.id(),
         },
     });
     // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
@@ -820,6 +913,11 @@ impl SettingsDialog {
             (SettingValue::Id(id), "fontFamily") => settings.font_family.id() == *id,
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
+            (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
+            (SettingValue::Id(id), "chatTimestampFormat") => settings.chat_timestamps.id() == *id,
+            (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
+            (SettingValue::Id(id), "chatWidth") => settings.chat_width.id() == *id,
+            (SettingValue::Id(id), "chatNotifyMode") => settings.chat_notify_mode().id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,
         };

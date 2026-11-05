@@ -84,7 +84,7 @@ fn a_claude_chat_end_to_end() {
     service.probe();
     wait(&mut service, "the probe", |s| s.claude.state != ProviderState::Checking && s.codex.state != ProviderState::Checking);
     assert_eq!(service.claude.state, ProviderState::Ready, "{:?}", service.claude.message);
-    assert_eq!((service.claude.version.as_deref(), service.claude.account.as_deref()), (Some("2.1.302"), Some("test@example.com")));
+    assert_eq!((service.claude.version.as_deref(), service.claude.account.as_deref()), (Some(chat_runtime::claude::TESTED), Some("test@example.com")));
     let ids: Vec<&str> = service.claude.models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"]);
     assert!(service.claude.models[0].is_default && service.claude.models[0].fast_mode);
@@ -179,7 +179,8 @@ fn a_claude_chat_end_to_end() {
     wait(&mut service, "the resumed reply", |s| idle(s, 9));
     let reply = last_reply(&service);
     assert!(reply.contains("Remembered: Hello garden | RUN BASH please | ASK ME about tone | USE APP now | RUN BASH again | SLOW."), "{reply}");
-    assert!(!record(&service, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Notice));
+    // No notice but the effort change's divider.
+    assert!(!record(&service, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Notice && Switch::of(a).is_none()));
 
     // The conversation note names Claude.
     wait(&mut service, "the note", |s| {

@@ -21,6 +21,26 @@
 //! with `FAKE_CODEX_HOME` set, thread histories are kept there so another
 //! process (a forked chat's) can resume or fork them.
 //!
+//! `IGNORE STOP` streams for a minute ignoring `turn/interrupt`;
+//! `RESOLVE ITSELF=<n>` asks n approvals and settles each with
+//! `serverRequest/resolved`; `WARN ME` sends Codex's notices
+//! (`warning`, `configWarning`, `deprecationNotice`, `model/rerouted`);
+//! `RETRY ONCE` reports a stream error with `willRetry` first.
+//!
+//! With `FAKE_CODEX_LOCKS` set, a thread another live fake has loaded
+//! can't be resumed ("already has an active writer"), and `SLOW EXIT` makes
+//! the process take 800 ms to exit; a `<thread>.archived` file beside its
+//! history makes `thread/resume` fail until `thread/unarchive`. `HOOK STOP`
+//! ends the turn by a Stop hook (`hook/completed`), `PLAN` sends
+//! `turn/plan/updated` twice, `IMAGE GEN` an `imageGeneration` item, and
+//! `LATE AGENT` a subagent that finishes 1 s after the reply; `WARN ME`
+//! also reports an MCP server that failed to start.
+//!
+//! `AT CAPACITY=<n>` ends the turn at capacity (`serverOverloaded`) and the
+//! next n-1 continuations (turns with empty input) too; `AUTO REVIEW`
+//! sends Auto's reviewer's decisions; `thread/goal/get`, `set` and `clear`
+//! keep a goal per thread and report it (`thread/goal/updated`, `cleared`).
+//!
 //! `exec` answers a title run (generated chat titles; see [`exec`]).
 
 use serde_json::{Value, json};
@@ -45,6 +65,10 @@ struct State {
     active: Option<Active>,
     history: HashMap<String, Vec<(String, String)>>,
     tokens: i64,
+    /// Turns still to end at capacity (`AT CAPACITY=<n>`).
+    capacity: u64,
+    /// Each thread's goal (`thread/goal/*`).
+    goals: HashMap<String, Value>,
 }
 
 #[derive(Clone)]
@@ -67,6 +91,37 @@ fn save_history(thread: &str, turns: &[(String, String)]) {
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
         let _ = std::fs::write(file, serde_json::to_string(turns).unwrap_or_default());
     }
+}
+
+/// With `FAKE_CODEX_LOCKS` set, a thread loaded by a live fake can't be
+/// resumed by another (Codex's per-thread writer lock).
+fn lock_file(thread: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("FAKE_CODEX_LOCKS")?;
+    history_file(thread).map(|f| f.with_extension("lock"))
+}
+
+/// Takes the thread's writer lock; `false` when another live process holds it.
+fn take_lock(thread: &str) -> bool {
+    let Some(file) = lock_file(thread) else { return true };
+    if let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|p| p.trim().parse::<i32>().ok())
+        && pid != std::process::id() as i32
+        && unsafe { libc::kill(pid, 0) } == 0
+    {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+    let _ = std::fs::write(&file, std::process::id().to_string());
+    LOCKS.lock().unwrap().push(file);
+    true
+}
+
+static LOCKS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+/// `SLOW EXIT` was asked: the process takes 800 ms to exit after its input closes.
+static SLOW_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A thread archived in another client (`<thread>.archived` beside its history).
+fn archived_file(thread: &str) -> Option<std::path::PathBuf> {
+    history_file(thread).map(|f| f.with_extension("archived"))
 }
 
 fn now_ms() -> u64 {
@@ -167,6 +222,113 @@ impl Fake {
         }
         if prompt.contains("PAUSE") {
             sleep(1500);
+        }
+        // A continuation (empty input, after a turn ended at capacity).
+        if full.trim().is_empty() {
+            let left = {
+                let mut state = self.state.lock().unwrap();
+                state.capacity = state.capacity.saturating_sub(1);
+                state.capacity
+            };
+            if left > 0 {
+                return self.capacity_failure(&thread, &turn);
+            }
+            self.agent(&thread, &turn, &format!("msg-{turn}-continued"), "Continued after the capacity error.", 2);
+            return self.done(&thread, &turn, "completed");
+        }
+        // `AT CAPACITY=<n>`: the turn and the next n-1 continuations end at capacity.
+        if let Some(count) = keyword_number(&prompt, "AT CAPACITY=") {
+            self.state.lock().unwrap().capacity = count;
+            return self.capacity_failure(&thread, &turn);
+        }
+        // `AUTO REVIEW`: Auto's reviewer approves a command and denies a network call.
+        if prompt.contains("AUTO REVIEW") {
+            let review = |id: &str, action: Value, status: &str, rationale: Value| json!({ "threadId": thread, "turnId": turn, "reviewId": id, "startedAtMs": now_ms(), "completedAtMs": now_ms(), "decisionSource": "agent", "targetItemId": null, "action": action, "review": { "status": status, "riskLevel": "low", "rationale": rationale } });
+            let command = json!({ "type": "command", "command": "ls Ideas", "cwd": "/vault", "source": "shell" });
+            let network = json!({ "type": "networkAccess", "host": "example.com", "port": 443, "protocol": "https", "target": "https://example.com" });
+            self.notify("item/autoApprovalReview/started", review("r1", command.clone(), "inProgress", Value::Null));
+            self.notify("item/autoApprovalReview/completed", review("r1", command, "approved", json!("Lists a folder in the vault.")));
+            self.notify("item/autoApprovalReview/completed", review("r2", network, "denied", json!("Not needed for the task.")));
+        }
+        if prompt.contains("SLOW EXIT") {
+            SLOW_EXIT.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        // `HOOK STOP`: a Stop hook stops the turn, saying why.
+        if prompt.contains("HOOK STOP") {
+            self.notify("hook/completed", json!({ "threadId": thread, "turnId": turn, "run": { "id": "hook-1", "status": "stopped", "eventName": "stop", "source": "user", "entries": [{ "kind": "stop", "text": "Tests must pass first." }],
+                "displayOrder": 0, "executionMode": "sync", "handlerType": "command", "scope": "turn", "sourcePath": "/tmp/hooks.json", "startedAt": 0 } }));
+            return self.done(&thread, &turn, "interrupted");
+        }
+        // `PLAN`: the turn's task list, updated as it goes (`turn/plan/updated`).
+        if prompt.contains("PLAN") {
+            let plan = |a: &str, b: &str| json!({ "threadId": thread, "turnId": turn, "explanation": "Two steps.", "plan": [{ "step": "Read the notes", "status": a }, { "step": "Write the summary", "status": b }] });
+            self.notify("turn/plan/updated", plan("inProgress", "pending"));
+            sleep(30);
+            self.notify("turn/plan/updated", plan("completed", "inProgress"));
+        }
+        // `IMAGE GEN`: Codex 0.166's `imageGeneration` item, saved to a file
+        // (a 1×1 PNG in `FAKE_CODEX_HOME`, else the temp folder).
+        if prompt.contains("IMAGE GEN") {
+            let folder = std::env::var_os("FAKE_CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("generated_images");
+            let _ = std::fs::create_dir_all(&folder);
+            let saved = folder.join("fox.png");
+            let _ = std::fs::write(&saved, PNG_1X1);
+            let item = |status: &str, saved: Value| json!({ "type": "imageGeneration", "id": format!("img-{turn}"), "status": status, "revisedPrompt": "A red fox in snow", "savedPath": saved, "failure": null });
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item("inProgress", Value::Null) }));
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": item("completed", json!(saved)) }));
+        }
+        // `LATE AGENT`: a subagent that finishes 1 s after the reply ends; nothing in Codex wakes the parent.
+        if prompt.contains("LATE AGENT") {
+            let child = format!("late-{turn}");
+            let call = format!("collab-{turn}");
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": { "type": "collabAgentToolCall", "id": call, "tool": "spawnAgent", "status": "completed", "senderThreadId": thread,
+                "receiverThreadIds": [child], "prompt": "Check the links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": { child.clone(): { "status": "running", "message": null } } } }));
+            self.notify("thread/started", json!({ "thread": { "id": child, "parentThreadId": thread, "agentNickname": "Darwin", "agentRole": "explorer", "preview": "", "ephemeral": false } }));
+            let child_turn = format!("{child}-t1");
+            self.notify("turn/started", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }));
+            let worker = self.clone();
+            std::thread::spawn(move || {
+                sleep(1000);
+                worker.agent(&child, &child_turn, &format!("msg-{child}"), "Every link works.", 2);
+                worker.notify("turn/completed", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }));
+            });
+        }
+        // `IGNORE STOP` streams for a minute and never takes `turn/interrupt`
+        // (an agent that loses the stop): only ending the process ends it.
+        if prompt.contains("IGNORE STOP") {
+            let item = format!("msg-{turn}-a");
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": "" } }));
+            for _ in 0..1200 {
+                sleep(50);
+                self.notify("item/agentMessage/delta", json!({ "threadId": thread, "turnId": turn, "itemId": item, "delta": ". " }));
+            }
+            return self.done(&thread, &turn, "completed");
+        }
+        // `RESOLVE ITSELF=<n>` asks n command approvals and settles each itself
+        // (`serverRequest/resolved`), as Codex does when a turn ends or Auto's
+        // reviewer decides, without waiting for the client's answer.
+        if let Some(count) = keyword_number(&prompt, "RESOLVE ITSELF=") {
+            for n in 0..count {
+                let id = format!("srv-{}", self.next_id());
+                self.send(json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": { "threadId": thread, "turnId": turn, "itemId": format!("cmd-{turn}-{n}"), "command": "ls", "cwd": "/vault" } }));
+                sleep(5);
+                self.notify("serverRequest/resolved", json!({ "threadId": thread, "requestId": id }));
+            }
+            self.agent(&thread, &turn, &format!("msg-{turn}-resolved"), &format!("Resolved {count} requests."), 8);
+            return self.done(&thread, &turn, "completed");
+        }
+        // `WARN ME`: Codex's notices (a warning, a config warning, a deprecation, a reroute).
+        if prompt.contains("WARN ME") {
+            self.notify("warning", json!({ "threadId": thread, "message": "The fake model is warming up." }));
+            self.notify("configWarning", json!({ "summary": "Unknown key in config.toml.", "details": "Remove `fake_key`." }));
+            self.notify("deprecationNotice", json!({ "summary": "The fake flag is deprecated.", "details": null }));
+            self.notify("model/rerouted", json!({ "threadId": thread, "turnId": turn, "fromModel": "fake-large", "toModel": "fake-model", "reason": "highRiskCyberActivity" }));
+            self.notify("mcpServer/startupStatus/updated", json!({ "name": "linear", "status": "failed", "error": null, "failureReason": "reauthenticationRequired", "threadId": null }));
+        }
+        // `RETRY ONCE`: a stream error Codex retries by itself, then the reply.
+        if prompt.contains("RETRY ONCE") {
+            self.notify("error", json!({ "threadId": thread, "turnId": turn, "willRetry": true, "error": { "message": "stream disconnected before completion", "codexErrorInfo": null, "additionalDetails": null } }));
+            sleep(50);
         }
         if let Some(speed) = keyword_number(&prompt, "SPEED=") {
             let words = keyword_number(&prompt, "WORDS=").unwrap_or(5000);
@@ -334,6 +496,19 @@ impl Fake {
         self.done(&thread, &turn, "completed");
     }
 
+    /// Ends the turn as Codex does when the model is at capacity.
+    fn capacity_failure(&self, thread: &str, turn: &str) {
+        let error = json!({ "message": "Selected model is at capacity. Please try a different model.", "codexErrorInfo": "serverOverloaded", "additionalDetails": null });
+        self.notify("error", json!({ "threadId": thread, "turnId": turn, "willRetry": false, "error": error }));
+        self.state.lock().unwrap().active = None;
+        self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }));
+    }
+
+    /// The goal as Codex reports it, and its notification.
+    fn goal_value(&self, thread: &str, objective: &str, status: &str) -> Value {
+        json!({ "threadId": thread, "objective": objective, "status": status, "createdAt": 0, "updatedAt": 0, "timeUsedSeconds": 0, "tokensUsed": 0, "tokenBudget": null })
+    }
+
     fn compaction(&self, thread: String, turn: String) {
         self.state.lock().unwrap().active = Some(Active { thread: thread.clone(), turn: turn.clone(), ..Default::default() });
         self.notify("turn/started", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }));
@@ -355,6 +530,9 @@ impl Fake {
         self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "completed", "error": null } }));
     }
 }
+
+/// A 1×1 transparent PNG.
+const PNG_1X1: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x64, 0x60, 0xF8, 0x5F, 0x0F, 0x00, 0x02, 0x87, 0x01, 0x80, 0xEB, 0x47, 0xBA, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
 
 /// `TOOL name {json}` calls in a prompt, in order.
 fn tool_calls(prompt: &str) -> Vec<(String, Value)> {
@@ -499,10 +677,56 @@ fn main() {
             "thread/start" => {
                 let thread = format!("thread-{}-{}", now_ms(), fake.next_id());
                 fake.log(json!({ "method": method, "params": params }));
+                take_lock(&thread);
                 reply(json!({ "thread": { "id": thread }, "model": params.get("model").cloned().unwrap_or(json!("fake-model")), "cwd": params["cwd"] }));
+            }
+            // Goals (`thread/goal/*`), kept per thread in memory.
+            "thread/goal/get" => {
+                let goal = fake.state.lock().unwrap().goals.get(params["threadId"].as_str().unwrap_or("")).cloned();
+                reply(json!({ "goal": goal }));
+            }
+            "thread/goal/set" => {
+                fake.log(json!({ "method": method, "params": params }));
+                let thread = params["threadId"].as_str().unwrap_or("").to_owned();
+                let current = fake.state.lock().unwrap().goals.get(&thread).cloned();
+                let objective = params["objective"].as_str().map(str::to_owned).or_else(|| current.as_ref().and_then(|g| g["objective"].as_str().map(str::to_owned)));
+                match objective {
+                    Some(objective) => {
+                        let status = params["status"].as_str().or_else(|| current.as_ref().and_then(|g| g["status"].as_str())).unwrap_or("active").to_owned();
+                        let goal = fake.goal_value(&thread, &objective, &status);
+                        fake.state.lock().unwrap().goals.insert(thread.clone(), goal.clone());
+                        reply(json!({ "goal": goal }));
+                        fake.notify("thread/goal/updated", json!({ "threadId": thread, "turnId": null, "goal": goal }));
+                    }
+                    None => fail(-32600, "No goal to update.".into()),
+                }
+            }
+            "thread/goal/clear" => {
+                fake.log(json!({ "method": method, "params": params }));
+                let thread = params["threadId"].as_str().unwrap_or("").to_owned();
+                let cleared = fake.state.lock().unwrap().goals.remove(&thread).is_some();
+                reply(json!({ "cleared": cleared }));
+                if cleared {
+                    fake.notify("thread/goal/cleared", json!({ "threadId": thread }));
+                }
+            }
+            "thread/unarchive" => {
+                if let Some(file) = params["threadId"].as_str().and_then(archived_file) {
+                    let _ = std::fs::remove_file(file);
+                }
+                reply(json!({}));
             }
             "thread/resume" => {
                 fake.log(json!({ "method": method, "params": params }));
+                let thread = params["threadId"].as_str().unwrap_or("");
+                if archived_file(thread).is_some_and(|f| f.exists()) {
+                    fail(-32600, format!("session {thread} is archived; run `codex unarchive {thread}` first"));
+                    continue;
+                }
+                if !take_lock(thread) {
+                    fail(-32600, format!("thread {thread} already has an active writer"));
+                    continue;
+                }
                 match params["threadId"].as_str() {
                     Some(thread) if thread.starts_with("thread-") => {
                         if let Some(turns) = load_history(thread) {
@@ -568,7 +792,15 @@ fn main() {
             }
             "skills/list" => reply(json!({ "data": [{ "cwd": params["cwds"][0], "errors": [], "skills": [
                 { "name": "brain", "description": "Works with the personal knowledge vault.", "path": "/skills/brain/SKILL.md", "scope": "user", "enabled": true, "interface": { "displayName": "Brain", "shortDescription": "Vault notes and wiki" } }] }] })),
-            "account/rateLimits/read" => reply(json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080 }, "planType": "plus" } })),
+            "account/rateLimits/read" => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                reply(json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": now + 270 * 60 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080, "resetsAt": now + 2 * 86_400 }, "planType": "plus" }, "rateLimitResetCredits": { "availableCount": 1 } }))
+            }
+            // The Usage page's "Use reset" (T3's reset credits).
+            "account/rateLimitResetCredit/consume" => {
+                fake.log(json!({ "method": method, "params": params }));
+                reply(json!({ "outcome": if params["idempotencyKey"].as_str().is_some_and(|k| !k.is_empty()) { "reset" } else { "noCredit" } }));
+            }
             "thread/compact/start" => {
                 fake.log(json!({ "method": method, "params": params }));
                 reply(json!({}));
@@ -614,4 +846,11 @@ fn main() {
         }
     }
     let _ = fake.state.lock().unwrap().active.as_ref().map(|a| (&a.thread, &a.turn));
+    // Input closed: the app server exits (slowly, if asked), letting go of its threads.
+    if SLOW_EXIT.load(std::sync::atomic::Ordering::SeqCst) {
+        sleep(800);
+    }
+    for file in LOCKS.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_file(file);
+    }
 }

@@ -23,6 +23,7 @@ pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) ->
         .on_action(cx.listener(|_, _: &crate::vim_layer::ResizeMode, window, cx| crate::vim_layer::start_resize(window, cx)))
         .on_action(cx.listener(|_, _: &crate::vim_layer::MediaMode, window, cx| crate::vim_layer::start_media(window, cx)))
         .on_action(cx.listener(|this, _: &SwapNext, window, cx| this.swap_next(window, cx)))
+        .on_action(cx.listener(|this, _: &crate::chat::pane::session::ShowUsage, window, cx| this.open_usage(window, cx)))
         .on_action(cx.listener(|this, _: &OpenFiles, window, cx| this.open_files(window, cx)))
         .on_action(cx.listener(|this, _: &OpenWebPage, window, cx| this.launch_into(None, Launch::WebPage, window, cx)))
         .on_action(cx.listener(|this, _: &OpenTerminal, window, cx| this.launch_into(None, Launch::Terminal, window, cx)))

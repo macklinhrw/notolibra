@@ -81,6 +81,140 @@ impl ResponseStreaming {
     }
 }
 
+/// What Enter does while a reply runs (`chatFollowUp`, T3 Code's
+/// `followUpBehavior`, whose default is the same): the message waits for
+/// the reply to end, or goes into it now. ⌘↩ does the other for one message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FollowUp {
+    Queue,
+    #[default]
+    Steer,
+}
+
+impl FollowUp {
+    pub fn id(self) -> &'static str {
+        match self {
+            FollowUp::Queue => "queue",
+            FollowUp::Steer => "steer",
+        }
+    }
+}
+
+/// Which key sends from the chat composer (`chatSendShortcut`, T3 Code's
+/// `sendShortcut`): Enter, ⌘↩ once the prompt has more than one line, or ⌘↩ always.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SendShortcut {
+    #[default]
+    Enter,
+    ModEnterMultiline,
+    ModEnter,
+}
+
+impl SendShortcut {
+    pub fn id(self) -> &'static str {
+        match self {
+            SendShortcut::Enter => "enter",
+            SendShortcut::ModEnterMultiline => "mod-enter-multiline",
+            SendShortcut::ModEnter => "mod-enter",
+        }
+    }
+
+    /// Whether sending `prompt` needs ⌘ (T3's `composerRequiresModifier`).
+    pub fn requires_modifier(self, prompt: &str) -> bool {
+        match self {
+            SendShortcut::Enter => false,
+            SendShortcut::ModEnterMultiline => prompt.contains('\n'),
+            SendShortcut::ModEnter => true,
+        }
+    }
+}
+
+/// How wide a chat's lane runs (`chatWidth`, T3 Code's chat width setting,
+/// upstream 67eebaca2: `--chat-content-max-width` 46 rem, 72 rem, or the pane).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatWidth {
+    /// 736 px.
+    #[default]
+    Comfortable,
+    /// 1,152 px.
+    Wide,
+    /// The pane, less its gutters.
+    Full,
+}
+
+impl ChatWidth {
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatWidth::Comfortable => "comfortable",
+            ChatWidth::Wide => "wide",
+            ChatWidth::Full => "full",
+        }
+    }
+
+    /// The lane's widest, in pixels.
+    pub fn max(self) -> f32 {
+        match self {
+            ChatWidth::Comfortable => 736.,
+            ChatWidth::Wide => 1152.,
+            ChatWidth::Full => f32::INFINITY,
+        }
+    }
+}
+
+/// How the chat writes times (`chatTimestampFormat`, T3 Code's
+/// `timestampFormat`): the system's choice, or 12 or 24 hours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimestampFormat {
+    #[default]
+    Locale,
+    Hours12,
+    Hours24,
+}
+
+impl TimestampFormat {
+    pub fn id(self) -> &'static str {
+        match self {
+            TimestampFormat::Locale => "locale",
+            TimestampFormat::Hours12 => "12-hour",
+            TimestampFormat::Hours24 => "24-hour",
+        }
+    }
+}
+
+/// `chatSettleAfterDays`' choices; 0 is never.
+pub const SETTLE_CHOICES: [u32; 6] = [0, 1, 3, 7, 14, 30];
+
+/// How a chat that needs you says so (`chatNotifyMode`, T3 Code's
+/// notification setting; features audit P2 35).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatNotifyMode {
+    /// A notification and the chime.
+    #[default]
+    Both,
+    Notification,
+    Sound,
+    Off,
+}
+
+impl ChatNotifyMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatNotifyMode::Both => "both",
+            ChatNotifyMode::Notification => "notification",
+            ChatNotifyMode::Sound => "sound",
+            ChatNotifyMode::Off => "off",
+        }
+    }
+
+    pub fn notifies(self) -> bool {
+        matches!(self, ChatNotifyMode::Both | ChatNotifyMode::Notification)
+    }
+
+    pub fn chimes(self) -> bool {
+        matches!(self, ChatNotifyMode::Both | ChatNotifyMode::Sound)
+    }
+}
+
 /// The math switches (`math*` in `src/shared/settings.ts`), all on by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathSwitches {
@@ -190,17 +324,49 @@ pub struct Settings {
     /// Settings → Chat, "Claude compacts at" (`chatAutoCompact`): 0 is
     /// Claude's default, else one of [`AUTO_COMPACT_CHOICES`] tokens.
     pub chat_auto_compact: u32,
-    /// Settings → Chat, "Tell me when a chat needs me" (`chatNotify`).
+    /// Settings → Chat, "Tell me when a chat needs me" (`chatNotify`); off
+    /// means [`ChatNotifyMode::Off`] unless `chatNotifyMode` says otherwise.
     pub chat_notify: bool,
+    /// Settings → Chat, "When a chat needs me" (`chatNotifyMode`); `None`
+    /// follows `chatNotify` (a file from before the choice).
+    pub chat_notify_mode: Option<ChatNotifyMode>,
     /// Settings → Chat, "Name new chats for me" (`chatGeneratedTitles`): a
     /// new chat's title is generated from its first message (`chat_runtime::titles`).
     pub chat_generated_titles: bool,
     /// Settings → Chat, "While a reply is written" (`chatResponseStreaming`).
     pub chat_response_streaming: ResponseStreaming,
+    /// Settings → Chat, "Chat width" (`chatWidth`).
+    pub chat_width: ChatWidth,
     /// Settings → Chat, "Compact idle chats" (`chatIdleCompaction`, T3 Code's
     /// `idleCompaction`): `onReturn`, `beforeCacheExpires` or `off`; `None`
     /// when unset (the app's default, `chat::idle_compact`).
     pub chat_idle_compaction: Option<&'static str>,
+    /// Settings → Chat, "While a reply runs, Enter" (`chatFollowUp`).
+    pub chat_follow_up: FollowUp,
+    /// Settings → Chat, "Send with" (`chatSendShortcut`).
+    pub chat_send_shortcut: SendShortcut,
+    /// Settings → Chat, "Skills in the / menu" (`chatShowSkillsInSlashMenu`,
+    /// T3's `showSkillsInSlashMenu`); `$` lists them either way.
+    pub chat_slash_skills: bool,
+    /// Settings → Chat, "Settle idle chats after" (`chatSettleAfterDays`,
+    /// T3's `sidebarAutoSettleAfterDays`): one of [`SETTLE_CHOICES`], 0 never.
+    pub chat_settle_after_days: u32,
+    /// Settings → Chat, "Time format" (`chatTimestampFormat`).
+    pub chat_timestamps: TimestampFormat,
+    /// Settings → Chat, at a usage limit: resume at reset by default
+    /// (`chatResumeLimited`, T3's `autoResumeLimitedThreads`), and snooze
+    /// until then (`chatSnoozeLimited`, T3's `snoozeLimitedThreads`). Off.
+    pub chat_resume_limited: bool,
+    /// Settings → Chat, "Wrap code in replies" (`chatCodeWrap`, T3's
+    /// `wordWrap`, on): a block's Wrap button still toggles it.
+    pub chat_code_wrap: bool,
+    /// Settings → Chat, "Fold chats at work into Working" (`chatWorkingShelf`,
+    /// T3's `sidebarWorkingShelfEnabled`, on).
+    pub chat_working_shelf: bool,
+    /// Settings → Chat, "Sort chats by" last activity (`chatSortUpdated`,
+    /// T3's `sidebarThreadSortOrder: updated`); off sorts by creation as before.
+    pub chat_sort_updated: bool,
+    pub chat_snooze_limited: bool,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -290,8 +456,20 @@ impl Default for Settings {
             unload_tabs_after: 30,
             chat_auto_compact: 0,
             chat_response_streaming: ResponseStreaming::Paragraph,
+            chat_width: ChatWidth::Comfortable,
             chat_idle_compaction: None,
+            chat_follow_up: FollowUp::Steer,
+            chat_send_shortcut: SendShortcut::Enter,
+            chat_slash_skills: true,
+            chat_settle_after_days: 3,
+            chat_timestamps: TimestampFormat::Locale,
+            chat_resume_limited: false,
+            chat_code_wrap: true,
+            chat_working_shelf: true,
+            chat_sort_updated: false,
+            chat_snooze_limited: false,
             chat_notify: true,
+            chat_notify_mode: None,
             chat_generated_titles: true,
             pomodoro_pause_between: false,
             pomodoro_log: true,
@@ -364,6 +542,12 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("tasksSync", |s| &mut s.tasks_sync),
     ("chatNotify", |s| &mut s.chat_notify),
     ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
+    ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
+    ("chatResumeLimited", |s| &mut s.chat_resume_limited),
+    ("chatCodeWrap", |s| &mut s.chat_code_wrap),
+    ("chatWorkingShelf", |s| &mut s.chat_working_shelf),
+    ("chatSortUpdated", |s| &mut s.chat_sort_updated),
+    ("chatSnoozeLimited", |s| &mut s.chat_snooze_limited),
 ];
 
 impl Settings {
@@ -375,6 +559,11 @@ impl Settings {
 }
 
 impl Settings {
+    /// How a chat that needs you says so: `chatNotifyMode`, else `chatNotify`.
+    pub fn chat_notify_mode(&self) -> ChatNotifyMode {
+        self.chat_notify_mode.unwrap_or(if self.chat_notify { ChatNotifyMode::Both } else { ChatNotifyMode::Off })
+    }
+
     /// The text column's maximum width, or `None` for the pane's width.
     pub fn measure(&self) -> Option<f32> {
         self.readable_width.then_some(self.line_width)
@@ -613,6 +802,23 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     _ => return Err("unloadTabsAfter must be 0, 15, 30, 60 or 240 minutes.".into()),
                 }
             }
+            "chatWidth" => {
+                settings.chat_width = match text_value(node) {
+                    Some("comfortable") => ChatWidth::Comfortable,
+                    Some("wide") => ChatWidth::Wide,
+                    Some("full") => ChatWidth::Full,
+                    _ => return Err("chatWidth must be comfortable, wide or full.".into()),
+                }
+            }
+            "chatNotifyMode" => {
+                settings.chat_notify_mode = Some(match text_value(node) {
+                    Some("both") => ChatNotifyMode::Both,
+                    Some("notification") => ChatNotifyMode::Notification,
+                    Some("sound") => ChatNotifyMode::Sound,
+                    Some("off") => ChatNotifyMode::Off,
+                    _ => return Err("chatNotifyMode must be both, notification, sound or off.".into()),
+                })
+            }
             "chatResponseStreaming" => {
                 settings.chat_response_streaming = match text_value(node) {
                     Some("paragraph") => ResponseStreaming::Paragraph,
@@ -626,6 +832,35 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     Some("beforeCacheExpires") => Some("beforeCacheExpires"),
                     Some("off") => Some("off"),
                     _ => return Err("chatIdleCompaction must be onReturn, beforeCacheExpires or off.".into()),
+                }
+            }
+            "chatFollowUp" => {
+                settings.chat_follow_up = match text_value(node) {
+                    Some("queue") => FollowUp::Queue,
+                    Some("steer") => FollowUp::Steer,
+                    _ => return Err("chatFollowUp must be queue or steer.".into()),
+                }
+            }
+            "chatSendShortcut" => {
+                settings.chat_send_shortcut = match text_value(node) {
+                    Some("enter") => SendShortcut::Enter,
+                    Some("mod-enter-multiline") => SendShortcut::ModEnterMultiline,
+                    Some("mod-enter") => SendShortcut::ModEnter,
+                    _ => return Err("chatSendShortcut must be enter, mod-enter-multiline or mod-enter.".into()),
+                }
+            }
+            "chatTimestampFormat" => {
+                settings.chat_timestamps = match text_value(node) {
+                    Some("locale") => TimestampFormat::Locale,
+                    Some("12-hour") => TimestampFormat::Hours12,
+                    Some("24-hour") => TimestampFormat::Hours24,
+                    _ => return Err("chatTimestampFormat must be locale, 12-hour or 24-hour.".into()),
+                }
+            }
+            "chatSettleAfterDays" => {
+                settings.chat_settle_after_days = match scalar(node) {
+                    Some(Value::Num(value)) if SETTLE_CHOICES.iter().any(|c| *c as f64 == *value) => *value as u32,
+                    _ => return Err("chatSettleAfterDays must be 0 (never), 1, 3, 7, 14 or 30 days.".into()),
                 }
             }
             "chatAutoCompact" => {
@@ -876,10 +1111,36 @@ mod tests {
     }
 
     #[test]
+    fn reads_chat_width() {
+        assert_eq!(Settings::default().chat_width, ChatWidth::Comfortable);
+        assert_eq!(read_settings("---\nchatWidth: wide\n---\n").unwrap().chat_width, ChatWidth::Wide);
+        assert!(read_settings("---\nchatWidth: huge\n---\n").unwrap_err().contains("chatWidth"));
+    }
+
+    #[test]
+    fn reads_chat_notify_mode() {
+        assert_eq!(Settings::default().chat_notify_mode(), ChatNotifyMode::Both);
+        assert_eq!(read_settings("---\nchatNotify: false\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Off);
+        assert_eq!(read_settings("---\nchatNotify: false\nchatNotifyMode: sound\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Sound);
+        assert!(read_settings("---\nchatNotifyMode: loud\n---\n").unwrap_err().contains("chatNotifyMode"));
+    }
+
+    #[test]
     fn reads_chat_response_streaming() {
         assert_eq!(Settings::default().chat_response_streaming, ResponseStreaming::Paragraph);
         assert_eq!(read_settings("---\nchatResponseStreaming: turn\n---\n").unwrap().chat_response_streaming, ResponseStreaming::Turn);
         assert!(read_settings("---\nchatResponseStreaming: tokens\n---\n").unwrap_err().contains("chatResponseStreaming"));
+    }
+
+    #[test]
+    fn reads_the_chat_composer_and_list_settings() {
+        let d = Settings::default();
+        assert_eq!((d.chat_follow_up, d.chat_send_shortcut, d.chat_slash_skills, d.chat_settle_after_days, d.chat_timestamps), (FollowUp::Steer, SendShortcut::Enter, true, 3, TimestampFormat::Locale));
+        let s = read_settings("---\nchatFollowUp: queue\nchatSendShortcut: mod-enter-multiline\nchatShowSkillsInSlashMenu: false\nchatSettleAfterDays: 0\nchatTimestampFormat: 24-hour\n---\n").unwrap();
+        assert_eq!((s.chat_follow_up, s.chat_send_shortcut, s.chat_slash_skills, s.chat_settle_after_days, s.chat_timestamps), (FollowUp::Queue, SendShortcut::ModEnterMultiline, false, 0, TimestampFormat::Hours24));
+        assert!(read_settings("---\nchatFollowUp: later\n---\n").unwrap_err().contains("chatFollowUp"));
+        assert!(read_settings("---\nchatSettleAfterDays: 2\n---\n").unwrap_err().contains("chatSettleAfterDays"));
+        assert!(SendShortcut::ModEnterMultiline.requires_modifier("a\nb") && !SendShortcut::ModEnterMultiline.requires_modifier("a"));
     }
 
     #[test]

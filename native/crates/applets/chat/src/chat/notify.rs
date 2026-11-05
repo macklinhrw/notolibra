@@ -29,6 +29,9 @@ pub struct Watch {
     seen: HashMap<String, Seen>,
 }
 
+/// Chats waiting for you, by vault (the Dock badge sums them).
+static BADGES: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// Whether `thread` shows in a visible pane of the active window.
 fn on_screen(thread: &str, cx: &App) -> bool {
     let Some(active) = cx.active_window() else { return false };
@@ -90,6 +93,20 @@ impl ChatHub {
             let body = record.meta.title.clone();
             self.tell(&id, title, &body, cx);
         }
+        // Only a request opening or closing (or a chat loading or going) moves the count.
+        if update.changes.iter().any(|c| matches!(c, ThreadChange::Requests(_) | ThreadChange::Removed(_))) || !update.loaded.is_empty() {
+            self.update_badge();
+        }
+    }
+
+    /// The Dock icon counts the chats waiting for you (an approval or a
+    /// question), over every vault's chats (features audit P2 35).
+    pub(super) fn update_badge(&mut self) {
+        let waiting = self.service.summaries().iter().filter(|s| s.waiting && s.parent.is_none()).count();
+        let mut counts = BADGES.lock().unwrap();
+        counts.insert(self.service.vault().to_path_buf(), waiting);
+        let total: usize = counts.values().sum();
+        app_core::dock::set_badge((total > 0).then(|| total.to_string()).as_deref());
     }
 
     fn tell(&mut self, thread: &str, title: &str, body: &str, cx: &mut Context<Self>) {
@@ -101,16 +118,19 @@ impl ChatHub {
             let o = organize.read(cx);
             (o.sink.clone(), o.settings.clone())
         };
-        if !settings.chat_notify {
+        // Settings → Chat, "When a chat needs me" (features audit P2 35).
+        let mode = crate::appearance::settings(cx).chat_notify_mode();
+        if mode == note_model::settings::ChatNotifyMode::Off {
             return;
         }
-        log::info!("chat: notifying “{title}” for {thread}");
-        if settings.system_notifications
+        log::info!("chat: notifying “{title}” for {thread} ({})", mode.id());
+        if mode.notifies()
+            && settings.system_notifications
             && let Err(error) = sink.notify(&Posted { id: format!("chat:{thread}"), title: title.to_owned(), body: body.to_owned() })
         {
             log::warn!("chat: the notification was refused: {error}");
         }
-        if settings.notification_sound {
+        if mode.chimes() {
             sink.chime(settings.notification_volume as f64);
         }
     }

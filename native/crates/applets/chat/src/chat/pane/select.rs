@@ -47,19 +47,40 @@ pub fn quoted(text: &str) -> String {
     format!("{}\n\n", lines.join("\n"))
 }
 
-/// `time.format`: 3:04 PM.
-fn clock(at: Millis) -> String {
-    use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%-I:%M %p").to_string()).unwrap_or_default()
+/// Whether times are written with 24 hours: Settings → Chat, "Time format"
+/// (`chatTimestampFormat`, T3's `timestampFormat`), System following macOS.
+pub(crate) fn hours24(cx: &App) -> bool {
+    use note_model::settings::TimestampFormat;
+    match crate::appearance::settings(cx).chat_timestamps {
+        TimestampFormat::Hours24 => true,
+        TimestampFormat::Hours12 => false,
+        TimestampFormat::Locale => app_core::clock_format::system_24_hour(),
+    }
 }
 
-/// `fullTime`: Mon, Oct 19, 2026, 3:04 PM.
-fn full_clock(at: Millis) -> String {
+/// `time.format`: 3:04 PM, or 15:04.
+pub(crate) fn clock(at: Millis, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%a, %b %-d, %Y, %-I:%M %p").to_string()).unwrap_or_default()
+    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string()).unwrap_or_default()
+}
+
+/// `fullTime`: Mon, Oct 19, 2026, 3:04 PM (or 15:04).
+fn full_clock(at: Millis, hours24: bool) -> String {
+    use chrono::TimeZone as _;
+    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%a, %b %-d, %Y, %H:%M" } else { "%a, %b %-d, %Y, %-I:%M %p" }).to_string()).unwrap_or_default()
 }
 
 impl ChatPane {
+    /// A drawn message's code blocks' wrap, in order (for the checks).
+    pub fn code_wraps_for_test(&self, id: &str) -> Vec<bool> {
+        self.docs.get(id).map(|d| d.borrow().code_wraps()).unwrap_or_default()
+    }
+
+    /// A message's time as its row writes it (for the checks).
+    pub fn message_time_for_test(&self, id: &str, cx: &App) -> Option<String> {
+        self.record(cx)?.messages.iter().find(|m| m.id == id).map(|m| clock(m.created_at, hours24(cx)))
+    }
+
     /// The rows a message is drawn in.
     pub(super) fn message_rows(&self, message: &str) -> Range<usize> {
         let is = |row: &Row| matches!(row, Row::User(id) | Row::Assistant(id, _) if id == message);
@@ -327,31 +348,26 @@ impl ChatPane {
         let copied = self.selecting.copied.as_ref().is_some_and(|(id, _)| *id == message.id);
         let copy = {
             let message = message.clone();
-            div()
-                .id(SharedString::from(format!("chat-copy-{}", message.id)))
-                .flex()
-                .items_center()
-                .px(px(5.))
-                .py(px(3.))
-                .rounded(px(5.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover))
-                .child(::ui::Icon::new(if copied { "check" } else { "copy" }).size_px(px(13.)).color(pal.document_muted))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            ::ui::Button::new(SharedString::from(format!("chat-copy-{}", message.id)))
+                .icon(if copied { "check" } else { "copy" })
+                .quiet()
+                .xsmall()
+                .tooltip(if copied { "Copied" } else { "Copy" })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_message(&message, cx)))
         };
-        div()
+        // T3's action row: 12 px, the time first, actions shown while the
+        // row is hovered (`ui::Reveal`), or while a copy's check shows.
+        let row = div()
             .flex()
             .items_center()
             .gap(px(2.))
             .min_h(px(22.))
-            .text_size(px(11.))
+            .text_style(::ui::Type::Small)
             .text_color(pal.document_muted)
-            .font_family(::ui::FONT)
-            .opacity(if copied { 1. } else { 0. })
-            .group_hover(group, |s| s.opacity(1.))
-            .child(div().id(SharedString::from(format!("chat-time-{}", message.id))).px(px(4.)).child(clock(message.created_at)).tooltip({
-                let full = full_clock(message.created_at);
+            .font_family(::ui::FONT);
+        let row = if copied { row } else { ::ui::Reveal::reveal_on_hover(row, group) };
+        row.child(div().id(SharedString::from(format!("chat-time-{}", message.id))).px(px(4.)).tabular_nums().child(clock(message.created_at, hours24(cx))).tooltip({
+                let full = full_clock(message.created_at, hours24(cx));
                 move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)
             }))
             .child(copy)

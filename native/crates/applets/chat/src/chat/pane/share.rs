@@ -66,7 +66,7 @@ impl ChatPane {
         div()
             .flex()
             .flex_col()
-            .child(div().px(px(8.)).py(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.document_muted).child("Workspace"))
+            .child(::ui::menu_label("Workspace", cx))
             .child(div().px(px(8.)).py(px(4.)).child(switch))
             .children(preview)
             .into_any_element()

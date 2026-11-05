@@ -7,12 +7,12 @@ use crate::message_markdown::{MarkdownElement, MessageDoc, chat_metrics};
 /// Learn's reading size: 15.5 px text on 28 px lines (chat's is 14 on 22.4),
 /// so a fraction in a line doesn't touch the lines around it.
 pub(super) fn learn_metrics() -> crate::editor::layout::Metrics {
-    crate::editor::layout::Metrics { font_size: px(15.5), line_height: px(28.), code_font_size: px(13.5), code_line_height: px(22.), ..chat_metrics() }
+    crate::editor::layout::Metrics { font_size: px(15.5), line_height: px(28.), code_font_size: px(13.5), code_line_height: px(22.), chat: false, ..chat_metrics() }
 }
 
 /// A node's card: smaller text than a page's, for a few lines beside the graph.
 pub(super) fn card_metrics() -> crate::editor::layout::Metrics {
-    crate::editor::layout::Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(19.), ..chat_metrics() }
+    crate::editor::layout::Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(19.), chat: false, ..chat_metrics() }
 }
 use learn::library::{Item, Queued};
 use std::cell::RefCell;

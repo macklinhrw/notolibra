@@ -377,6 +377,68 @@ fn the_chat_timeline_has_the_same_keys_wherever_it_is_embedded() {
     assert_eq!(classify(&stack(&["Root", "PaneWorkspace", "LearnPane"])), Focus::OwnKeys);
 }
 
+/// The reader's drawer and settings take the list keys from its page, and
+/// the Books library is a shelf with a cursor (docs/keymaps.md → Readers,
+/// Books).
+#[test]
+fn books_and_the_readers_panels_are_navigable() {
+    let table = table();
+    let page: &[&str] = &["Root", "PaneWorkspace", "EpubPane"];
+    let drawer: &[&str] = &["Root", "PaneWorkspace", "EpubPane EpubPanel EpubDrawer"];
+    let settings: &[&str] = &["Root", "PaneWorkspace", "EpubPane EpubPanel EpubSettings"];
+    let books: &[&str] = &["Root", "PaneWorkspace", "BooksPane"];
+    for (contexts, keys, id) in [
+        (page, "j", "epub::NextPage"),
+        (page, "g g", "epub::Start"),
+        (page, "f", "epub::Hints"),
+        (page, "space e ,", "epub::Settings"),
+        (page, "space e r", "epub::ReadAloud"),
+        (page, "space e h", "epub::OpenHighlightsNote"),
+        (drawer, "j", "epub::DrawerDown"),
+        (drawer, "k", "epub::DrawerUp"),
+        (drawer, "g g", "epub::DrawerFirst"),
+        (drawer, "shift-g", "epub::DrawerLast"),
+        (drawer, "l", "epub::DrawerNextTab"),
+        (drawer, "h", "epub::DrawerPreviousTab"),
+        (drawer, "shift-d", "epub::DrawerRemove"),
+        (drawer, "o", "epub::DrawerShowInNote"),
+        // ⇥ still closes the drawer; find and zoom still work under it.
+        (drawer, "tab", "epub::ShowContents"),
+        (drawer, "/", "epub::Find"),
+        (drawer, "f", "epub::Hints"),
+        (settings, "j", "epub::SettingDown"),
+        (settings, "k", "epub::SettingUp"),
+        (settings, "h", "epub::SettingLess"),
+        (settings, "l", "epub::SettingMore"),
+        (books, "h", "books::Left"),
+        (books, "j", "books::Down"),
+        (books, "k", "books::Up"),
+        (books, "l", "books::Right"),
+        (books, "g g", "books::First"),
+        (books, "shift-g", "books::Last"),
+        (books, "v", "books::OpenBeside"),
+        (books, "-", "books::Parent"),
+        (books, "/", "books::Search"),
+        (books, "ctrl-f", "books::NextPage"),
+        (books, "ctrl-b", "books::PreviousPage"),
+        (books, "f", "books::Hints"),
+        (books, "space e o", "books::CycleOrder"),
+        (books, "space e l", "books::ToggleLayout"),
+        (books, "space e s", "books::ToggleNested"),
+        (books, "space e t", "books::ToggleFolders"),
+        (books, "space e g", "books::GoToFolder"),
+        // The workspace's keys still reach the library.
+        (books, "shift-h", "pane::GoBack"),
+    ] {
+        assert_eq!(runs(&table, contexts, keys), Some(id), "{keys} in {contexts:?}");
+    }
+    // The page's keys stand aside while a panel is open.
+    for keys in ["j", "k", "shift-j", "shift-k", "g g", "shift-g"] {
+        assert!(!runs(&table, drawer, keys).is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)), "{keys} in the drawer");
+        assert!(!runs(&table, settings, keys).is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)), "{keys} in settings");
+    }
+}
+
 #[test]
 fn the_rest_of_section_5_has_its_keys_where_they_belong() {
     let table = table();

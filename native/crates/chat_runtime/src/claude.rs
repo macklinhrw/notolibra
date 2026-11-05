@@ -31,7 +31,7 @@ use chat_model::models::claude_permission_mode;
 use chat_model::*;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::Path;
 use std::process::{ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -42,12 +42,17 @@ use std::time::Duration;
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
 /// `initialize` answers in about 250 ms; a cold disk or a slow plugin sync can take longer.
 const START_LIMIT: Duration = Duration::from_secs(30);
+/// How long Stop waits for the CLI to take an interrupt (T3 `7195b6995`):
+/// the session's other calls wait behind it.
+const INTERRUPT_LIMIT: Duration = Duration::from_secs(10);
 
-/// The version the driver and its hidden flags were checked against.
-pub const TESTED: &str = "2.1.302";
+/// The version the driver and its hidden flags were checked against: the
+/// live smoke test (`tests/live_claude.rs`) and every launch flag and
+/// control subtype found in the binary, November 4, 2026.
+pub const TESTED: &str = "2.1.318";
 /// Our MCP server, declared as an `sdk` server and served over the control channel.
 pub const MCP_SERVER: &str = "second-brain";
-/// The MCP protocol version Claude Code 2.1.302's client asks for; a manifest
+/// The MCP protocol version Claude Code 2.1.302's client asks for (still 2.1.318's: its manifest is parked); a manifest
 /// with another version is not used (`sdk_mcp_manifests_parked`).
 const MCP_PROTOCOL: &str = "2025-11-25";
 
@@ -94,16 +99,20 @@ impl Channel {
                 let mut reader = BufReader::with_capacity(64 * 1024, stdout);
                 let mut line = Vec::new();
                 loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
+                    match crate::transport::read_line(&mut reader, &mut line, crate::transport::MAX_LINE_BYTES) {
+                        Ok(crate::transport::Line::End) | Err(_) => break,
+                        Ok(crate::transport::Line::TooLong(bytes)) => {
+                            log::warn!("chat: skipped a line from Claude Code over the size limit ({bytes} bytes)");
+                            continue;
+                        }
+                        Ok(crate::transport::Line::Read) => {}
                     }
                     let text = line.trim_ascii();
                     if text.is_empty() {
                         continue;
                     }
-                    let Ok(mut message) = serde_json::from_slice::<Value>(text) else {
+                    // A lone surrogate escape no longer drops the whole line.
+                    let Some(mut message) = crate::transport::parse_line(text) else {
                         log::warn!("chat: an unreadable line from Claude Code ({} bytes)", text.len());
                         continue;
                     };
@@ -143,6 +152,10 @@ impl Channel {
 
     /// A control request; the answer (`response`) arrives on the returned channel.
     fn request_async(&self, request: Value) -> Receiver<Result<Value, String>> {
+        self.request_with_id(request).1
+    }
+
+    fn request_with_id(&self, request: Value) -> (String, Receiver<Result<Value, String>>) {
         let id = format!("notolibra-{}", self.next.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = mpsc::channel();
         self.shared.pending.lock().unwrap().insert(id.clone(), tx.clone());
@@ -150,12 +163,17 @@ impl Channel {
             self.shared.pending.lock().unwrap().remove(&id);
             let _ = tx.send(Err(error));
         }
-        rx
+        (id, rx)
     }
 
     fn request(&self, request: Value, limit: Duration) -> Result<Value, String> {
         let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or("request").to_owned();
-        self.request_async(request).recv_timeout(limit).unwrap_or_else(|_| Err(format!("Claude Code didn't answer {subtype} in time.")))
+        let (id, rx) = self.request_with_id(request);
+        rx.recv_timeout(limit).unwrap_or_else(|_| {
+            // Its waiter goes (an answer after this is dropped).
+            self.shared.pending.lock().unwrap().remove(&id);
+            Err(format!("Claude Code didn't answer {subtype} in time."))
+        })
     }
 
     /// Answers one of the CLI's control requests.
@@ -295,18 +313,24 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
             out.output = text(input, "prompt").map(|p| p.chars().take(4000).collect());
             out
         }
+        // The task list: "Tasks 1/3 · …" opening to every step (T3's `todo_list` row).
         "TodoWrite" => {
-            let detail: Vec<String> = list(input, "todos")
+            let steps: Vec<chat_model::plan::PlanStep> = list(input, "todos")
                 .iter()
                 .map(|todo| {
-                    let status = text(todo, "status");
-                    let mark = if status.as_deref() == Some("completed") { "x" } else { " " };
-                    let progress = if status.as_deref() == Some("in_progress") { " *(in progress)*" } else { "" };
-                    format!("- [{mark}] {}{progress}", text(todo, "content").unwrap_or_default())
+                    let status = match text(todo, "status").as_deref() {
+                        Some("completed") => chat_model::plan::StepStatus::Completed,
+                        Some("in_progress") => chat_model::plan::StepStatus::Running,
+                        _ => chat_model::plan::StepStatus::Pending,
+                    };
+                    // The step under way reads as Claude says it ("Writing the tests").
+                    let words = if status == chat_model::plan::StepStatus::Running { text(todo, "activeForm").or_else(|| text(todo, "content")) } else { text(todo, "content") };
+                    chat_model::plan::PlanStep { text: words.unwrap_or_default(), status }
                 })
                 .collect();
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Plan), ActivityStatus::Completed, "Plan");
-            out.detail = Some(detail.join("\n")).filter(|d| !d.is_empty());
+            let title = if steps.is_empty() { "Plan".to_owned() } else { chat_model::plan::title(&steps) };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Plan), ActivityStatus::Completed, title);
+            out.detail = Some(chat_model::plan::checklist(&steps, None)).filter(|d| !d.is_empty());
             out
         }
         "Skill" => item(ActivityKind::Tool, format!("{} skill {}", if running { "Using" } else { "Used" }, text(input, "skill").or_else(|| text(input, "command")).unwrap_or_default()).trim().to_owned()),
@@ -589,6 +613,9 @@ struct State {
     /// A steer went out: if the reply ends before taking it, Claude answers
     /// it as a turn of its own, which gets an id as it starts.
     follow_up: bool,
+    /// Stop came while a steer was out: the turn Claude would start for it
+    /// is stopped too (audit §2.1 #8; Stop means stop).
+    stop_follow_up: bool,
     /// Slash commands and skills the CLI knows, for `$name` dispatch.
     commands: Vec<String>,
     /// Tool calls inside subagents, by id: the call that launched the agent, and the tool.
@@ -637,6 +664,7 @@ fn launch(launch: &Launch, spec: &SessionSpec, start: &Start, skip: &[String], s
         compacting: None,
         checked: false,
         follow_up: false,
+        stop_follow_up: false,
         commands: Vec::new(),
         app_tools: tools.clone(),
     }));
@@ -742,17 +770,32 @@ impl ClaudeSession {
     }
 
     /// Sends a user message as the start of a turn; its uuid is the turn's id.
+    /// A reply Claude started by itself may be under way (a wake run the
+    /// chat hadn't seen yet): the message joins it, so that turn ends with
+    /// its own `result` instead of being left running (its id is returned).
     fn send_message(&self, content: Vec<Value>) -> String {
-        let turn = new_id();
-        {
+        let fresh = new_id();
+        let (turn, joined) = {
             let mut state = self.state.lock().unwrap();
-            state.active_turn = Some(turn.clone());
-            state.last_usage = None;
-            state.interrupted = false;
-            state.follow_up = false;
+            match state.active_turn.clone() {
+                Some(running) => (running, true),
+                None => {
+                    state.active_turn = Some(fresh.clone());
+                    state.last_usage = None;
+                    state.interrupted = false;
+                    state.follow_up = false;
+                    state.stop_follow_up = false;
+                    (fresh.clone(), false)
+                }
+            }
+        };
+        if joined {
+            // Answered after the running reply, as a turn of its own (it gets an id as it starts).
+            self.state.lock().unwrap().follow_up = true;
+        } else {
+            (self.sink)(RuntimeEvent::TurnStarted { turn: turn.clone() });
         }
-        (self.sink)(RuntimeEvent::TurnStarted { turn: turn.clone() });
-        let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "uuid": turn, "message": { "role": "user", "content": content } });
+        let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "uuid": fresh, "message": { "role": "user", "content": content } });
         if let Err(error) = self.channel.send(&message) {
             log::warn!("chat: could not send to Claude Code: {error}");
         }
@@ -812,11 +855,18 @@ impl ClaudeSession {
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
-                self.state.lock().unwrap().interrupted = true;
-                EffectResult::Done(self.channel.request(json!({ "subtype": "interrupt" }), REQUEST_LIMIT).map(|_| ()))
+                {
+                    let mut state = self.state.lock().unwrap();
+                    state.interrupted = true;
+                    state.stop_follow_up = state.follow_up;
+                }
+                EffectResult::Done(self.channel.request(json!({ "subtype": "interrupt" }), INTERRUPT_LIMIT).map(|_| ()))
             }
             ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
             ProviderCall::Compact => {
+                if self.channel.is_closed() {
+                    return EffectResult::Done(Err(exit_reason(&self.process)));
+                }
                 self.send_message(vec![json!({ "type": "text", "text": "/compact" })]);
                 EffectResult::Done(Ok(()))
             }
@@ -829,6 +879,9 @@ impl ClaudeSession {
             }
             ProviderCall::SetModel(model) => EffectResult::Done(self.set_model(model)),
             ProviderCall::StopTask { task } => EffectResult::Done(self.channel.request(json!({ "subtype": "stop_task", "task_id": task }), REQUEST_LIMIT).map(|_| ())),
+            // Goals are Codex's (the engine sends none to Claude).
+            ProviderCall::Goal { input: Some(_), .. } => EffectResult::Turn(Err("Goals are a Codex feature.".into())),
+            ProviderCall::Goal { .. } => EffectResult::Done(Err("Goals are a Codex feature.".into())),
         }
     }
 
@@ -987,13 +1040,19 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                 state.active_turn = Some(turn.clone());
                 state.follow_up = false;
                 state.last_usage = None;
-                Some(turn)
+                // The steer's own turn after a Stop: it is stopped as it starts.
+                let stop = std::mem::take(&mut state.stop_follow_up);
+                state.interrupted = stop;
+                Some((turn, stop))
             } else {
                 None
             }
         };
-        if let Some(turn) = started {
+        if let Some((turn, stop)) = started {
             sink(RuntimeEvent::TurnStarted { turn });
+            if stop {
+                let _ = channel.request_async(json!({ "subtype": "interrupt" }));
+            }
         }
     }
     let subtype = message.get("subtype").and_then(Value::as_str);
@@ -1162,6 +1221,23 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             }
         }
         "system" if task_message(&message, sink) => {}
+        // Claude retries a failed API request by itself: shown while it waits (T3's provider retry).
+        "system" if subtype == Some("api_retry") => {
+            let number = |key: &str| message.get(key).and_then(Value::as_i64);
+            let why = text(&message, "error").filter(|e| !e.trim().is_empty()).or_else(|| number("error_status").map(|s| format!("the API answered {s}"))).unwrap_or_else(|| "the API request failed".into());
+            let attempt = match (number("attempt"), number("max_retries")) {
+                (Some(a), Some(m)) => format!(" (attempt {} of {})", a.max(1), m.max(1)),
+                _ => String::new(),
+            };
+            let delay = number("retry_delay_ms").filter(|d| *d >= 1000).map(|d| format!(" in {} s", (d + 500) / 1000)).unwrap_or_default();
+            sink(RuntimeEvent::Error { message: format!("{why}{attempt}{delay}"), will_retry: true });
+        }
+        // Claude switched model after a refusal, or says something worth seeing (T3's system notices).
+        "system" if subtype == Some("model_refusal_fallback") || (subtype == Some("informational") && text(&message, "level").as_deref() != Some("info")) => {
+            if let Some(content) = text(&message, "content").filter(|c| !c.trim().is_empty()) {
+                sink(RuntimeEvent::Warning { message: content });
+            }
+        }
         "system" => {
             // Compaction, manual or automatic: running from the "compacting" status to its
             // boundary, which reports the context before and after.
@@ -1480,6 +1556,7 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
             if pending.reason.is_none() {
                 pending.reason = text(&request, "decision_reason").or_else(|| text(&request, "description"));
             }
+            pending.item = text(&request, "tool_use_id");
             // A request that must not offer a lasting rule gets only Deny and Allow once.
             if request.get("suppress_always_allow_rule") == Some(&Value::Bool(true)) {
                 pending.choices = Some(vec![ApprovalDecision::Decline, ApprovalDecision::Accept]);
@@ -1591,6 +1668,18 @@ fn chrono_millis(at: &str) -> Option<Millis> {
     Some(((days * 86_400 + h * 3600 + min * 60 - offset_minutes * 60) as f64 * 1000. + sec * 1000.) as Millis)
 }
 
+/// Claude Code's own `/` commands from an `initialize` answer
+/// (`commands: [{ name, description, argumentHint }]`), for the `/` menu.
+pub fn commands_of(initialized: &Value) -> Vec<ChatSkill> {
+    list(initialized, "commands")
+        .iter()
+        .filter_map(|c| {
+            let name = text(c, "name").filter(|n| !n.trim().is_empty())?;
+            Some(ChatSkill { name, description: text(c, "description").filter(|d| !d.is_empty()), ..Default::default() })
+        })
+        .collect()
+}
+
 /// A provider status from an `initialize` answer.
 pub fn status_of(initialized: &Value) -> ProviderStatus {
     let version = text(initialized, "claude_code_version");
@@ -1603,6 +1692,7 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
     let name = email.or_else(|| key.map(|_| "API key".to_owned())).or_else(|| (!first_party).then(|| text(&account, "apiProvider")).flatten()).or(token);
     ProviderStatus {
         skills: Vec::new(),
+        commands: commands_of(initialized),
         state: if signed_out { ProviderState::Unauthenticated } else { ProviderState::Ready },
         message: if signed_out { Some("Claude Code is not signed in. Run `claude` in a terminal and sign in, then check again.".into()) } else { version.as_deref().and_then(version_notice) },
         version,
@@ -1614,6 +1704,17 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_todo_list_is_a_tasks_row() {
+        let input = json!({ "todos": [
+            { "content": "Read the notes", "activeForm": "Reading the notes", "status": "completed" },
+            { "content": "Write the summary", "activeForm": "Writing the summary", "status": "in_progress" },
+            { "content": "Link it", "activeForm": "Linking it", "status": "pending" }] });
+        let row = describe_tool("TodoWrite", &input, ActivityStatus::Completed, "tu1");
+        assert_eq!((row.kind, row.title.as_str()), (Some(ActivityKind::Plan), "Tasks 1/3 · Writing the summary"));
+        assert_eq!(row.detail.as_deref(), Some("- [x] Read the notes\n- [ ] Writing the summary *(in progress)*\n- [ ] Link it"));
+    }
 
     fn spec(settings: ChatSettings) -> SessionSpec {
         SessionSpec { provider: ProviderId::Claude, cwd: "/vault".into(), settings, resume: None, fork: None, resume_at: None, instructions: "Be brief.".into(), auto_compact: Some(200_000), read_dirs: Vec::new() }
@@ -1679,8 +1780,9 @@ mod tests {
 
     #[test]
     fn versions_outside_the_tested_range_get_a_notice() {
-        assert_eq!(version_notice("2.1.302"), None);
-        assert_eq!(version_notice("2.1.310 (Claude Code)"), None);
+        assert_eq!(version_notice("2.1.318"), None);
+        assert_eq!(version_notice("2.1.330 (Claude Code)"), None);
+        assert!(version_notice("2.1.302").unwrap().contains("older"));
         assert!(version_notice("2.1.250").unwrap().contains("older"));
         assert!(version_notice("2.2.0").unwrap().contains("newer"));
     }
@@ -1707,11 +1809,14 @@ mod tests {
 
     #[test]
     fn reads_status_from_initialize() {
-        let signed_in = status_of(&json!({ "claude_code_version": "2.1.302", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }));
+        let signed_in = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }));
         assert_eq!((signed_in.state, signed_in.account.as_deref(), signed_in.message.as_deref()), (ProviderState::Ready, Some("a@b.c"), None));
         assert_eq!(signed_in.models[0].id, "claude-opus-5-5");
-        let signed_out = status_of(&json!({ "claude_code_version": "2.1.302", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
+        let signed_out = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
         assert_eq!(signed_out.state, ProviderState::Unauthenticated);
+        // Its own `/` commands, for the menu (T3's provider commands).
+        let commands = status_of(&json!({ "commands": [{ "name": "review", "description": "Review a pull request", "argumentHint": "" }, { "name": "", "description": "nameless" }, { "name": "init" }] })).commands;
+        assert_eq!(commands.iter().map(|c| (c.name.as_str(), c.description.as_deref())).collect::<Vec<_>>(), [("review", Some("Review a pull request")), ("init", None)]);
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");

@@ -7,6 +7,8 @@ use app_core::appearance;
 #[allow(unused_imports)]
 use app_core::audio;
 #[allow(unused_imports)]
+use app_core::hints;
+#[allow(unused_imports)]
 use app_core::host;
 #[allow(unused_imports)]
 use app_core::index;

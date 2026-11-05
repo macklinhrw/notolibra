@@ -192,7 +192,7 @@ fn sending_twice_with_one_client_id_posts_once_and_a_busy_chat_refuses() {
 }
 
 #[test]
-fn approvals_wait_on_the_user_and_clear_with_the_turn() {
+fn approvals_wait_on_the_user_until_the_driver_settles_them() {
     let mut h = Harness::new();
     h.start("t");
     let turn = h.send("t", "u1", "RUN COMMAND");
@@ -215,6 +215,9 @@ fn approvals_wait_on_the_user_and_clear_with_the_turn() {
     let mut again = PendingRequest::new("r2", "turn-1", ApprovalKind::FileChange);
     again.choices = Some(vec![ApprovalDecision::Decline, ApprovalDecision::Accept]);
     h.ingest("t", vec![RuntimeEvent::RequestOpened(again), RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    // The turn's end doesn't clear cards: the driver settles its own requests (T3 b7e802bde).
+    assert_eq!(h.engine.thread("t").unwrap().approvals.len(), 1);
+    h.ingest("t", vec![RuntimeEvent::RequestResolved { request: "r2".into(), decision: ApprovalDecision::Cancel }]);
     assert!(h.engine.thread("t").unwrap().approvals.is_empty());
     h.check_journal("t");
 }
@@ -226,7 +229,8 @@ fn stop_interrupts_a_live_session_or_recovers_without_one() {
     let turn = h.send("t", "u1", "SLOW");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
     h.command(Command::Interrupt { thread: "t".into() });
-    assert!(matches!(&h.drain()[..], [Effect::Provider { call: ProviderCall::Interrupt, .. }]));
+    // The interrupt, and Stop's deadline.
+    assert!(matches!(&h.drain()[..], [Effect::Provider { call: ProviderCall::Interrupt, .. }, Effect::Timer { after_ms: STOP_DEADLINE_MS, .. }]));
     // The session went away with the turn still running: Stop recovers the chat.
     h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::Delta { turn: "turn-1".into(), item: "m".into(), stream: DeltaStream::AssistantText, text: ". . ".into() }]);
     let generation = h.engine.session("t").unwrap();
@@ -450,7 +454,9 @@ fn claude_switches_model_and_mode_live_and_restarts_for_launch_flags() {
     assert_eq!(started.len(), 1);
     assert_eq!((started[0].1.resume.as_deref(), started[0].1.settings.effort.as_deref()), (Some("pt-c"), Some("high")));
     h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt-c".into(), resumed: true, model: None })));
-    assert!(!h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice));
+    // No notice but the changes' divider (`switches`).
+    assert!(!h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice && !a.id.starts_with(SWITCH_PREFIX)));
+    assert_eq!(h.record("c").activities.iter().filter_map(|a| Switch::of(a)).count(), 1);
     // Switching the provider of an empty chat retires its prestarted session.
     claude(&mut h, "d");
     h.command(Command::Prestart { thread: "d".into() });
@@ -1026,6 +1032,9 @@ fn unload_lets_go_only_of_a_stored_settled_chat() {
     unload(&mut h);
     assert!(loaded(&h), "a running chat stays");
     h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    unload(&mut h);
+    assert!(loaded(&h), "a chat with a request waiting stays");
+    h.ingest("t", vec![RuntimeEvent::RequestResolved { request: "r1".into(), decision: ApprovalDecision::Cancel }]);
     // Its note is being written.
     let note = h.drain().into_iter().find_map(|e| match e {
         Effect::WriteNote { id, .. } => Some(id),
@@ -1146,4 +1155,29 @@ fn a_roles_instructions_join_its_sessions() {
         assert_eq!(spec.instructions.starts_with("You are the AI assistant inside Notolibra"), !learn, "{id}: other chats keep the chat's");
         assert_eq!(spec.instructions.contains("Links in Learn."), learn, "{id}");
     }
+}
+
+// The November 4, 2026 runtime fixes, with this harness.
+#[path = "tests_runtime.rs"]
+mod runtime;
+
+#[test]
+fn a_stopped_chat_can_leave_memory_before_stops_deadline() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "SLOW");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
+    h.command(Command::Interrupt { thread: "t".into() });
+    h.drain();
+    // The reply stops at once; Stop's 10-second deadline is still armed.
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    // Its note is written (the host answers the effect).
+    for effect in h.drain() {
+        if let Effect::WriteNote { id, .. } = effect {
+            h.complete(id, EffectResult::Note(Ok(ChatNote { path: "Conversations/t.md".into(), through: i64::MAX })));
+        }
+    }
+    assert!(h.engine.pending.values().any(|p| matches!(p, Pending::Stop { .. })), "Stop's deadline is still armed");
+    assert!(h.engine.unloadable("t"), "the deadline keeps nothing once the chat has settled");
 }

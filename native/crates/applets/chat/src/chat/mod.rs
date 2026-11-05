@@ -24,6 +24,8 @@ pub mod links;
 pub use note_editor::message_markdown as markdown;
 pub mod records;
 pub mod schedules_dialog;
+pub mod usage_page;
+pub mod usage_prices;
 pub mod search;
 pub use note_editor::markdown_blocks as markdown_blocks;
 pub mod model_picker;
@@ -33,7 +35,9 @@ pub mod unload;
 
 pub use note_editor::message_perf as perf;
 
-pub use pane::{ChatEvent, ChatPane};
+pub use pane::{ChatAction, ChatEvent, ChatPane, SendAction};
+/// Whether a chat's place in its timeline is kept (for the checks).
+pub use pane::position_kept_for_test as pane_position_kept_for_test;
 
 pub use crate::host::AddToChat;
 
@@ -95,6 +99,8 @@ pub struct ChatHub {
     _sweep: Task<()>,
     /// Usage-limit recovery's clock (`limits`).
     pub _limits: Task<()>,
+    /// Limit stops Settings → Chat's defaults were applied to (`limits`).
+    limit_defaults: std::collections::HashSet<(String, chat_model::Millis)>,
 }
 
 impl EventEmitter<HubUpdate> for ChatHub {}
@@ -237,6 +243,7 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
                         let update = perf::time(|| perf::timed("pump", || hub.service.pump()));
                         if !update.changes.is_empty() || !update.errors.is_empty() || !update.loaded.is_empty() || update.status {
                             hub.watch(&update, cx);
+                            hub.apply_limit_defaults(&update, cx);
                             cx.emit(HubUpdate(Rc::new(update)));
                         }
                     })
@@ -250,7 +257,7 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
         let limits = limits::start(cx);
         // Idle compaction's clock (`idle_compact`); it ends with the hub.
         idle_compact::start(cx).detach();
-        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits }
+        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits, limit_defaults: Default::default() }
     });
     cx.global_mut::<Hubs>().0.insert((vault.to_owned(), space), hub.clone());
     Some(hub)

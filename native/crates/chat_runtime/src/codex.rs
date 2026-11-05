@@ -202,6 +202,23 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             out.paths = path.map(|p| vec![p]);
             out
         }
+        // A picture Codex made (0.166): its saved file as a chip, the prompt it used.
+        "imageGeneration" => {
+            let failed = item.get("failure").is_some_and(|f| !f.is_null());
+            let status = if failed { ActivityStatus::Failed } else if phase == Phase::Completed { ActivityStatus::Completed } else { ActivityStatus::Running };
+            let title = match status {
+                ActivityStatus::Running => "Generating an image".to_owned(),
+                ActivityStatus::Failed => "Couldn’t generate an image".to_owned(),
+                _ => match text(item, "savedPath") {
+                    Some(path) => format!("Generated {}", basename(&path)),
+                    None => "Generated an image".to_owned(),
+                },
+            };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, title);
+            out.detail = text(item, "revisedPrompt").filter(|p| !p.trim().is_empty());
+            out.paths = text(item, "savedPath").map(|p| vec![p]);
+            out
+        }
         "collabAgentToolCall" => {
             let agents = list(item, "receiverThreadIds").len().max(1);
             let running = status == ActivityStatus::Running;
@@ -391,11 +408,15 @@ enum Answer {
 struct Waiting {
     rpc: Value,
     answer: Answer,
+    /// The turn that asked (a subagent's own turn for its requests).
+    turn: String,
 }
 
 struct State {
     thread: Option<String>,
     active_turn: Option<String>,
+    /// File-change items of the turn under way, by id: their approval
+    /// requests name only the item (other items aren't kept).
     items: HashMap<String, RuntimeItem>,
     waiting: HashMap<String, Waiting>,
     /// The chat's subagents (Codex threads whose parent is ours): each one's running turn.
@@ -404,6 +425,126 @@ struct State {
     app_tools: Tools,
     /// The account's rate limits as this session last saw them (merged; T3 c3f5e363e).
     rate_limits: Option<Value>,
+    /// Why a hook stopped a turn, by turn (`hook/completed`, T3 `9b7208832`).
+    hook_stops: HashMap<String, String>,
+    /// A turn Codex ended at capacity, being continued (T3 `740de0e64`).
+    retry: Option<Retry>,
+    /// The continuation's turn as Codex starts it, shown as the one it continues.
+    aliases: HashMap<String, String>,
+    /// The last turn/start's settings, for a continuation.
+    last_params: Option<Value>,
+    /// The last error Codex reported at capacity, until its turn ends.
+    overloaded: Option<String>,
+    /// The thread's goal is active: Stop pauses it (T3 `cc0b86ddf`).
+    goal_active: bool,
+}
+
+/// A capacity continuation: the chat's turn it continues, and how many tries.
+struct Retry {
+    turn: String,
+    attempt: u32,
+    /// Waiting for its turn/start (the next turn Codex starts is it).
+    starting: bool,
+    cancelled: bool,
+}
+
+/// Tries at most, as T3 (`CODEX_CAPACITY_MAX_RETRIES`).
+const CAPACITY_RETRIES: u32 = 5;
+
+/// The id prefix of a reply that is a picture Codex generated
+/// (`ChatService` copies its file into the chat's image folder).
+pub const GENERATED_IMAGE: &str = "generated-image:";
+
+/// `codexErrorInfo`'s code: a string, or an object's first key (T3's `codexErrorInfoCode`).
+fn error_code(info: &Value) -> Option<String> {
+    match info {
+        Value::String(code) => Some(code.clone()),
+        Value::Object(map) => map.keys().next().cloned(),
+        _ => None,
+    }
+}
+
+/// Continues a turn Codex ended at capacity (T3's `retryCapacityFailure`):
+/// after 2 s, 4 s, … (30 s at most) a turn with empty input and the last
+/// settings, shown as the same turn, with a "Retrying" notice; `false`
+/// once it has tried [`CAPACITY_RETRIES`] times, or after Stop.
+fn continue_at_capacity(state: &Arc<Mutex<State>>, sink: &Sink, connection: &Connection, turn: &str, message: &str) -> bool {
+    let (attempt, params) = {
+        let mut guard = state.lock().unwrap();
+        let attempt = match &guard.retry {
+            Some(retry) if retry.turn == turn && retry.cancelled => return false,
+            Some(retry) if retry.turn == turn => retry.attempt + 1,
+            _ => 1,
+        };
+        let Some(mut params) = guard.last_params.clone() else { return false };
+        if attempt > CAPACITY_RETRIES {
+            return false;
+        }
+        params["threadId"] = json!(guard.thread.clone().unwrap_or_default());
+        params["input"] = json!([]);
+        guard.retry = Some(Retry { turn: turn.to_owned(), attempt, starting: false, cancelled: false });
+        (attempt, params)
+    };
+    let delay = (2_000u64 << (attempt - 1)).min(30_000);
+    sink(RuntimeEvent::Error { message: format!("{message} (attempt {attempt} of {CAPACITY_RETRIES}) in {} s", delay / 1000), will_retry: true });
+    let (state, connection, sink, turn) = (state.clone(), connection.clone(), sink.clone(), turn.to_owned());
+    let _ = std::thread::Builder::new().name("codex-capacity-retry".into()).spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay));
+        {
+            let mut guard = state.lock().unwrap();
+            match guard.retry.as_mut() {
+                Some(retry) if retry.turn == turn && !retry.cancelled && retry.attempt == attempt => retry.starting = true,
+                _ => return,
+            }
+        }
+        if let Err(error) = connection.request("turn/start", params, REQUEST_LIMIT) {
+            state.lock().unwrap().retry = None;
+            sink(RuntimeEvent::TurnCompleted { turn, state: TurnState::Failed, error: Some(explain(error)), anchor: None });
+        }
+    });
+    true
+}
+
+/// An auto-review's row: what was asked, and what the reviewer decided.
+fn auto_review(params: &Value, done: bool) -> Option<RuntimeItem> {
+    let id = format!("review:{}", text(params, "reviewId")?);
+    let action = params.get("action").cloned().unwrap_or(Value::Null);
+    let review = params.get("review").cloned().unwrap_or(Value::Null);
+    let what = match text(&action, "type").as_deref() {
+        Some("command") => text(&action, "command").map(|c| format!("`{}`", c.chars().take(120).collect::<String>())).unwrap_or_else(|| "a command".into()),
+        Some("execve") => text(&action, "program").map(|p| format!("`{p}`")).unwrap_or_else(|| "a command".into()),
+        Some("writeStdin") => "input to a running command".into(),
+        Some("applyPatch") => match list(&action, "files").len() {
+            1 => format!("an edit to {}", basename(list(&action, "files")[0].as_str().unwrap_or("a file"))),
+            n => format!("edits to {n} files"),
+        },
+        Some("networkAccess") => text(&action, "host").map(|h| format!("network access to {h}")).unwrap_or_else(|| "network access".into()),
+        Some("mcpToolCall") => format!("{} · {}", text(&action, "connectorName").or_else(|| text(&action, "server")).unwrap_or_else(|| "MCP".into()), text(&action, "toolTitle").or_else(|| text(&action, "toolName")).unwrap_or_else(|| "tool".into())),
+        Some("requestPermissions") => "more permissions".into(),
+        _ => "a request".into(),
+    };
+    let (status, verb) = match (done, text(&review, "status").as_deref()) {
+        (false, _) | (true, Some("inProgress")) => (ActivityStatus::Running, "Reviewing"),
+        (true, Some("approved")) => (ActivityStatus::Completed, "Auto-review approved"),
+        (true, Some("denied")) => (ActivityStatus::Declined, "Auto-review denied"),
+        (true, Some("timedOut")) => (ActivityStatus::Failed, "Auto-review timed out on"),
+        _ => (ActivityStatus::Failed, "Auto-review stopped on"),
+    };
+    let mut item = RuntimeItem::new(id, Some(ActivityKind::Tool), status, format!("{verb} {what}"));
+    let risk = text(&review, "riskLevel").map(|r| format!("Risk: {r}."));
+    item.detail = [risk, text(&review, "rationale")].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
+    Some(item)
+}
+
+/// Codex's `ThreadGoal`.
+fn goal_of(goal: &Value) -> Option<chat_model::goals::ThreadGoal> {
+    Some(chat_model::goals::ThreadGoal {
+        objective: text(goal, "objective")?,
+        status: chat_model::goals::GoalStatus::from_codex(&text(goal, "status").unwrap_or_default()),
+        tokens_used: goal.get("tokensUsed").and_then(Value::as_i64).unwrap_or(0),
+        token_budget: goal.get("tokenBudget").and_then(Value::as_i64),
+        time_used_seconds: goal.get("timeUsedSeconds").and_then(Value::as_i64).unwrap_or(0),
+    })
 }
 
 /// A collab agent's state (`CollabAgentStatus`).
@@ -525,6 +666,22 @@ pub fn version_of(initialized: &Value) -> Option<String> {
     Some(after.split_whitespace().next()?.to_owned())
 }
 
+/// T3's words for Codex's per-thread writer lock (`CodexAdapterV2.ts`,
+/// `CODEX_THREAD_IN_USE_MESSAGE`, `a445272c7`).
+pub const THREAD_IN_USE: &str = "This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. Codex lets one client write to a conversation at a time. Quit that client, then send your message again.";
+
+/// Codex's error in words for the chat: its writer lock explained.
+fn explain(error: RpcError) -> String {
+    if error.code == -32600 && error.message.contains("already has an active writer") { THREAD_IN_USE.to_owned() } else { error.message }
+}
+
+/// Codex refuses to resume or fork a thread archived elsewhere until it is
+/// unarchived (T3 `9c8942480`, `ba962f2d2`).
+fn archived(error: &RpcError) -> bool {
+    let message = error.message.to_lowercase();
+    (message.contains("session ") && message.contains(" is archived")) || message.contains("codex unarchive")
+}
+
 fn thread_missing(error: &RpcError) -> bool {
     let message = error.message.to_lowercase();
     message.contains("thread")
@@ -546,7 +703,7 @@ impl CodexSession {
     pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink, tools: Tools) -> Result<CodexSession, String> {
         let cwd = Path::new(&spec.cwd);
         let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
-        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None }));
+        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, goal_active: false }));
         let process = spawned.process.clone();
         let reason_process = spawned.process.clone();
         let ended_sink = sink.clone();
@@ -599,20 +756,36 @@ impl CodexSession {
             params["threadId"] = json!(fork.provider_thread_id);
             params["lastTurnId"] = json!(fork.turn_id);
             params["excludeTurns"] = json!(true);
-            opened(connection.request("thread/fork", params, REQUEST_LIMIT), true)
+            let unarchive = || connection.request("thread/unarchive", json!({ "threadId": fork.provider_thread_id }), REQUEST_LIMIT);
+            match opened(connection.request("thread/fork", params.clone(), REQUEST_LIMIT), true) {
+                Err(error) if archived(&error) && unarchive().is_ok() => opened(connection.request("thread/fork", params, REQUEST_LIMIT), true),
+                other => other,
+            }
         } else if let Some(resume) = &spec.resume {
             let mut params = start.clone();
             params["threadId"] = json!(resume);
             params["excludeTurns"] = json!(true);
-            match opened(connection.request("thread/resume", params, REQUEST_LIMIT), true) {
+            let unarchive = || connection.request("thread/unarchive", json!({ "threadId": resume }), REQUEST_LIMIT);
+            match opened(connection.request("thread/resume", params.clone(), REQUEST_LIMIT), true) {
                 Err(error) if thread_missing(&error) => fresh(),
+                Err(error) if archived(&error) && unarchive().is_ok() => opened(connection.request("thread/resume", params, REQUEST_LIMIT), true),
                 other => other,
             }
         } else {
             fresh()
         };
-        let (info, _) = result.map_err(|e| fail(e.message))?;
-        state.lock().unwrap().thread = Some(info.provider_thread_id.clone());
+        let (info, _) = result.map_err(|e| fail(explain(e)))?;
+        {
+            let mut state = state.lock().unwrap();
+            state.thread = Some(info.provider_thread_id.clone());
+        }
+        // A resumed thread's goal, if it has one (a Codex without goals just says no).
+        if info.resumed
+            && let Ok(answer) = connection.request("thread/goal/get", json!({ "threadId": info.provider_thread_id }), Duration::from_secs(5))
+            && let Some(goal) = answer.get("goal").and_then(goal_of)
+        {
+            sink(RuntimeEvent::Goal(Some(goal)));
+        }
         Ok(CodexSession { connection, process, state, sink, info, version })
     }
 
@@ -624,29 +797,11 @@ impl CodexSession {
     pub fn call(&self, call: ProviderCall) -> EffectResult {
         match call {
             ProviderCall::SendTurn(input) => {
-                let mode = chat_model::models::effective_mode(input.mode, ProviderId::Codex, self.version.as_deref());
-                let (approval, _, sandbox) = thread_config(mode);
                 let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
                 items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-                let mut params = json!({ "threadId": self.thread_id(), "input": items, "approvalPolicy": approval, "approvalsReviewer": reviewer(mode), "sandboxPolicy": sandbox });
-                if let Some(model) = input.model {
-                    params["model"] = json!(model);
-                }
-                if let Some(effort) = input.effort {
-                    params["effort"] = json!(effort);
-                }
-                match self.connection.request("turn/start", params, REQUEST_LIMIT) {
-                    Ok(value) => match value.get("turn").and_then(|t| text(t, "id")) {
-                        Some(id) => {
-                            // A follow-up can queue behind a running turn; interrupt targets the running one.
-                            self.state.lock().unwrap().active_turn.get_or_insert(id.clone());
-                            EffectResult::Turn(Ok(id))
-                        }
-                        None => EffectResult::Turn(Err("Codex started a turn without an id.".into())),
-                    },
-                    Err(error) => EffectResult::Turn(Err(error.message)),
-                }
+                self.start_turn(&input, items)
             }
+            ProviderCall::Goal { call, input } => self.goal(call, input),
             ProviderCall::Steer(input) => {
                 let Some(turn) = self.state.lock().unwrap().active_turn.clone() else { return EffectResult::Steered(Ok(false)) };
                 let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
@@ -664,6 +819,26 @@ impl CodexSession {
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
+                // A continuation waiting to start doesn't: the turn ends stopped.
+                let waiting = {
+                    let mut state = self.state.lock().unwrap();
+                    let idle = state.active_turn.is_none();
+                    match state.retry.as_mut() {
+                        Some(retry) if !retry.cancelled && idle => {
+                            retry.cancelled = true;
+                            Some(retry.turn.clone())
+                        }
+                        _ => None,
+                    }
+                };
+                // A goal at work pauses, or Codex would start its next turn by itself (T3 `cc0b86ddf`).
+                if std::mem::take(&mut self.state.lock().unwrap().goal_active) {
+                    let _ = self.set_goal(json!({ "status": "paused" }));
+                }
+                if let Some(turn) = waiting {
+                    (self.sink)(RuntimeEvent::TurnCompleted { turn, state: TurnState::Interrupted, error: None, anchor: None });
+                    return EffectResult::Done(Ok(()));
+                }
                 let active = self.state.lock().unwrap().active_turn.clone();
                 match active {
                     Some(turn) => EffectResult::Done(self.connection.request("turn/interrupt", json!({ "threadId": self.thread_id(), "turnId": turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
@@ -682,6 +857,122 @@ impl CodexSession {
                     None => EffectResult::Done(Ok(())),
                 }
             }
+        }
+    }
+
+    /// `turn/start` with `input`'s settings and these items.
+    fn start_turn(&self, input: &TurnInput, items: Vec<Value>) -> EffectResult {
+        let mode = chat_model::models::effective_mode(input.mode, ProviderId::Codex, self.version.as_deref());
+        let (approval, _, sandbox) = thread_config(mode);
+        let mut params = json!({ "threadId": self.thread_id(), "input": items, "approvalPolicy": approval, "approvalsReviewer": reviewer(mode), "sandboxPolicy": sandbox });
+        if let Some(model) = &input.model {
+            params["model"] = json!(model);
+        }
+        if let Some(effort) = &input.effort {
+            params["effort"] = json!(effort);
+        }
+        // Our message id: a turn/start sent twice is one turn (new in Codex 0.166).
+        if let Some(client) = input.client_id.clone().filter(|_| chat_model::models::version_at_least(self.version.as_deref(), "0.166.0")) {
+            params["clientUserMessageId"] = json!(client);
+        }
+        {
+            let mut state = self.state.lock().unwrap();
+            let mut kept = params.clone();
+            if let Some(kept) = kept.as_object_mut() {
+                kept.remove("input");
+                kept.remove("clientUserMessageId");
+            }
+            state.last_params = Some(kept);
+            // A message of yours ends any continuation still waiting.
+            state.retry = None;
+        }
+        match self.connection.request("turn/start", params, REQUEST_LIMIT) {
+            Ok(value) => match value.get("turn").and_then(|t| text(t, "id")) {
+                Some(id) => {
+                    // A follow-up can queue behind a running turn; interrupt targets the running one.
+                    self.state.lock().unwrap().active_turn.get_or_insert(id.clone());
+                    EffectResult::Turn(Ok(id))
+                }
+                None => EffectResult::Turn(Err("Codex started a turn without an id.".into())),
+            },
+            Err(error) => EffectResult::Turn(Err(explain(error))),
+        }
+    }
+
+    fn set_goal(&self, params: Value) -> Result<Option<chat_model::goals::ThreadGoal>, String> {
+        let mut params = params;
+        params["threadId"] = json!(self.thread_id());
+        let answer = self.connection.request("thread/goal/set", params, REQUEST_LIMIT).map_err(explain)?;
+        let goal = answer.get("goal").and_then(goal_of);
+        self.state.lock().unwrap().goal_active = goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active);
+        (self.sink)(RuntimeEvent::Goal(goal.clone()));
+        Ok(goal)
+    }
+
+    /// A `/goal` command (T3's `runGoalCommand`): setting one keeps it paused
+    /// until its first turn has started, with this message's settings (a turn
+    /// Codex starts by itself reuses the last turn's), then makes it active.
+    fn goal(&self, call: chat_model::goals::GoalCall, input: Option<TurnInput>) -> EffectResult {
+        use chat_model::goals::GoalCall;
+        let thread = json!({ "threadId": self.thread_id() });
+        let current = match self.connection.request("thread/goal/get", thread.clone(), REQUEST_LIMIT) {
+            Ok(answer) => answer.get("goal").and_then(goal_of),
+            Err(error) => {
+                let message = explain(error);
+                return if input.is_some() { EffectResult::Turn(Err(message)) } else { EffectResult::Done(Err(message)) };
+            }
+        };
+        (self.sink)(RuntimeEvent::Goal(current.clone()));
+        let notice = |text: String| (self.sink)(RuntimeEvent::Warning { message: text });
+        let done = |result: Result<(), String>| EffectResult::Done(result);
+        match (call, input) {
+            (GoalCall::Show, _) => {
+                notice(current.as_ref().map_or("No goal is set.".to_owned(), chat_model::goals::ThreadGoal::describe));
+                done(Ok(()))
+            }
+            (GoalCall::Clear, _) => {
+                let result = self.connection.request("thread/goal/clear", thread, REQUEST_LIMIT).map_err(explain);
+                if let Ok(answer) = &result {
+                    (self.sink)(RuntimeEvent::Goal(None));
+                    if answer.get("cleared") == Some(&Value::Bool(false)) {
+                        notice("No goal is set.".into());
+                    }
+                }
+                done(result.map(|_| ()))
+            }
+            (GoalCall::Pause, _) if current.is_none() => {
+                notice("No goal is set.".into());
+                done(Ok(()))
+            }
+            (GoalCall::Pause, _) => done(self.set_goal(json!({ "status": "paused" })).map(|_| ())),
+            (GoalCall::Set(objective), Some(input)) => {
+                if current.is_some()
+                    && let Err(error) = self.connection.request("thread/goal/clear", thread, REQUEST_LIMIT)
+                {
+                    return EffectResult::Turn(Err(explain(error)));
+                }
+                if let Err(error) = self.set_goal(json!({ "objective": objective, "status": "paused" })) {
+                    return EffectResult::Turn(Err(error));
+                }
+                // A bare objective reads like a statement, so the model would echo it back.
+                let items = vec![json!({ "type": "text", "text": format!("Start working toward this goal: {objective}"), "text_elements": [] })];
+                let started = self.start_turn(&input, items);
+                if matches!(started, EffectResult::Turn(Ok(_))) {
+                    let _ = self.set_goal(json!({ "status": "active" }));
+                }
+                started
+            }
+            (GoalCall::Resume, Some(input)) => {
+                if current.is_none() {
+                    return EffectResult::Turn(Err("No goal is set.".into()));
+                }
+                let started = self.start_turn(&input, Vec::new());
+                if matches!(started, EffectResult::Turn(Ok(_))) {
+                    let _ = self.set_goal(json!({ "status": "active" }));
+                }
+                started
+            }
+            (GoalCall::Set(_) | GoalCall::Resume, None) => done(Err("A goal turn needs its settings.".into())),
         }
     }
 
@@ -737,9 +1028,29 @@ fn new_id() -> String {
 
 /// Notifications become events; server requests become waiting requests
 /// (or are answered at once). Runs on the reader thread.
-fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Option<&Connection>) {
+fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection: Option<&Connection>) {
     match incoming {
         Incoming::Notification { method, params } => {
+            // Codex settled a request itself (its turn ended, a non-blocking
+            // question, Auto's reviewer, a subagent's turn): the card goes and
+            // its slot is freed (T3 `13c7de296`), whichever thread asked.
+            if method == "serverRequest/resolved" {
+                let Some(rpc) = params.get("requestId").cloned() else { return };
+                let request = {
+                    let mut state = state.lock().unwrap();
+                    let found = state.waiting.iter().find(|(_, w)| w.rpc == rpc).map(|(id, _)| id.clone());
+                    found.inspect(|id| {
+                        state.waiting.remove(id);
+                    })
+                };
+                if let Some(connection) = connection {
+                    connection.release(&rpc);
+                }
+                if let Some(request) = request {
+                    sink(RuntimeEvent::RequestResolved { request, decision: ApprovalDecision::Cancel });
+                }
+                return;
+            }
             let (ours, child) = {
                 let mut state = state.lock().unwrap();
                 let thread = params.get("threadId").and_then(Value::as_str).map(str::to_owned);
@@ -770,28 +1081,81 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
             if !ours {
                 return;
             }
-            let turn = text(&params, "turnId").unwrap_or_default();
+            // A capacity continuation's turn reads as the turn it continues.
+            let shown = |id: String| state.lock().unwrap().aliases.get(&id).cloned().unwrap_or(id);
+            let turn = shown(text(&params, "turnId").unwrap_or_default());
             match method.as_str() {
                 "turn/started" => {
                     let Some(id) = params.get("turn").and_then(|t| text(t, "id")) else { return };
-                    state.lock().unwrap().active_turn = Some(id.clone());
-                    sink(RuntimeEvent::TurnStarted { turn: id });
+                    let continued = {
+                        let mut state = state.lock().unwrap();
+                        state.active_turn = Some(id.clone());
+                        match state.retry.as_mut().filter(|r| r.starting) {
+                            Some(retry) => {
+                                retry.starting = false;
+                                let shown = retry.turn.clone();
+                                state.aliases.insert(id.clone(), shown);
+                                true
+                            }
+                            None => false,
+                        }
+                    };
+                    if !continued {
+                        sink(RuntimeEvent::TurnStarted { turn: id });
+                    }
                 }
                 "turn/completed" => {
                     let turn = params.get("turn").cloned().unwrap_or(Value::Null);
-                    let id = text(&turn, "id").unwrap_or_default();
-                    {
+                    let native = text(&turn, "id").unwrap_or_default();
+                    let id = shown(native.clone());
+                    // Requests of the turn still waiting are over with it: their cards go.
+                    let settled: Vec<(String, Value)> = {
                         let mut state = state.lock().unwrap();
-                        if state.active_turn.as_deref() == Some(id.as_str()) {
+                        if state.active_turn.as_deref() == Some(native.as_str()) {
                             state.active_turn = None;
                         }
+                        state.items.clear();
+                        let ids: Vec<String> = state.waiting.iter().filter(|(_, w)| w.turn == id).map(|(request, _)| request.clone()).collect();
+                        ids.into_iter().filter_map(|request| state.waiting.remove(&request).map(|w| (request, w.rpc))).collect()
+                    };
+                    for (request, rpc) in settled {
+                        if let Some(connection) = connection {
+                            connection.release(&rpc);
+                        }
+                        sink(RuntimeEvent::RequestResolved { request, decision: ApprovalDecision::Cancel });
                     }
                     let outcome = match turn.get("status").and_then(Value::as_str) {
                         Some("failed") => TurnState::Failed,
                         Some("interrupted") => TurnState::Interrupted,
                         _ => TurnState::Completed,
                     };
-                    let error = turn.get("error").and_then(|e| text(e, "message"));
+                    let mut error = turn.get("error").and_then(|e| text(e, "message"));
+                    // Codex ended it at capacity: continue it, with empty input, a few times (T3 `740de0e64`).
+                    let code = turn.get("error").and_then(|e| e.get("codexErrorInfo")).and_then(error_code);
+                    let overloaded = state.lock().unwrap().overloaded.take();
+                    if outcome == TurnState::Failed && (code.as_deref() == Some("serverOverloaded") || (code.is_none() && overloaded.is_some())) {
+                        let message = error.clone().or(overloaded).unwrap_or_else(|| "Selected model is at capacity.".into());
+                        if let Some(connection) = connection
+                            && continue_at_capacity(state, sink, connection, &id, &message)
+                        {
+                            return;
+                        }
+                        state.lock().unwrap().retry = None;
+                        error = Some(message);
+                    } else if let Some(message) = overloaded {
+                        // Not a turn that ended at capacity after all: the error shows as it was.
+                        sink(RuntimeEvent::Error { message, will_retry: false });
+                    }
+                    if state.lock().unwrap().retry.as_ref().is_some_and(|r| r.turn == id) {
+                        state.lock().unwrap().retry = None;
+                    }
+                    // A hook that stopped the turn says why.
+                    if let Some(reason) = state.lock().unwrap().hook_stops.remove(&id)
+                        && outcome == TurnState::Interrupted
+                    {
+                        sink(RuntimeEvent::Warning { message: format!("Stopped by the {reason}") });
+                        error = Some(reason);
+                    }
                     // A turn that failed on a usage limit (its error says so too).
                     if outcome == TurnState::Failed
                         && let Some(failure) = turn.get("error").filter(|e| crate::limits::codex_limit_error(e))
@@ -806,8 +1170,23 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     let phase = if method == "item/started" { Phase::Started } else { Phase::Completed };
                     let raw = params.get("item").cloned().unwrap_or(Value::Null);
                     let Some(item) = normalize_item(&raw, phase) else { return };
-                    state.lock().unwrap().items.insert(item.id.clone(), item.clone());
-                    sink(RuntimeEvent::Item { phase, turn, item });
+                    // Only file changes are read back (by their approvals); the rest isn't kept.
+                    if item.files.is_some() {
+                        state.lock().unwrap().items.insert(item.id.clone(), item.clone());
+                    }
+                    sink(RuntimeEvent::Item { phase, turn: turn.clone(), item });
+                    // A picture Codex made shows in the reply too, as a reply's
+                    // pictures do (the service keeps it with the chat first).
+                    if phase == Phase::Completed
+                        && text(&raw, "type").as_deref() == Some("imageGeneration")
+                        && raw.get("failure").is_none_or(Value::is_null)
+                        && let (Some(id), Some(path)) = (text(&raw, "id"), text(&raw, "savedPath"))
+                    {
+                        let alt: String = text(&raw, "revisedPrompt").unwrap_or_else(|| "Generated image".into()).chars().filter(|c| !matches!(c, '[' | ']' | '\n' | '\r')).take(120).collect();
+                        let mut picture = RuntimeItem::new(format!("{GENERATED_IMAGE}{id}"), None, ActivityStatus::Completed, "Assistant message");
+                        picture.text = Some(format!("![{}](<{path}>)", alt.trim()));
+                        sink(RuntimeEvent::Item { phase, turn: turn.clone(), item: picture });
+                    }
                     if text(&raw, "type").as_deref() == Some("collabAgentToolCall") {
                         collab_tasks(&raw, phase, sink, state);
                     }
@@ -838,6 +1217,11 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     let Some(message) = params.get("error").and_then(|e| text(e, "message")) else { return };
                     let will_retry = params.get("willRetry") == Some(&Value::Bool(true));
                     let error = params.get("error").cloned().unwrap_or(Value::Null);
+                    // At capacity: the turn's end decides whether it is continued.
+                    if !will_retry && error.get("codexErrorInfo").and_then(error_code).as_deref() == Some("serverOverloaded") {
+                        state.lock().unwrap().overloaded = Some(message);
+                        return;
+                    }
                     if !will_retry && crate::limits::codex_limit_error(&error) {
                         let resets_at = crate::limits::codex_resets_at(state.lock().unwrap().rate_limits.as_ref());
                         let message = text(&error, "additionalDetails").filter(|d| !d.trim().is_empty()).unwrap_or(message);
@@ -845,6 +1229,88 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                         return;
                     }
                     sink(RuntimeEvent::Error { message, will_retry });
+                }
+                // Notices for the chat: Codex's warnings, a config problem, a
+                // deprecation, Auto's reviewer, a turn moved to another model.
+                "warning" | "guardianWarning" => {
+                    if let Some(message) = text(&params, "message").filter(|m| !m.trim().is_empty()) {
+                        sink(RuntimeEvent::Warning { message });
+                    }
+                }
+                "configWarning" | "deprecationNotice" => {
+                    let Some(summary) = text(&params, "summary").filter(|m| !m.trim().is_empty()) else { return };
+                    let message = match text(&params, "details").filter(|d| !d.trim().is_empty()) {
+                        Some(details) => format!("{summary} {details}"),
+                        None => summary,
+                    };
+                    sink(RuntimeEvent::Warning { message: format!("Codex: {message}") });
+                }
+                // Auto's reviewer deciding a request (`item/autoApprovalReview/*`): a work row each.
+                "item/autoApprovalReview/started" | "item/autoApprovalReview/completed" => {
+                    if let Some(item) = auto_review(&params, method == "item/autoApprovalReview/completed") {
+                        let phase = if method.ends_with("completed") { Phase::Completed } else { Phase::Started };
+                        sink(RuntimeEvent::Item { phase, turn, item });
+                    }
+                }
+                // The goal as it moves (progress, paused, complete), or gone.
+                "thread/goal/updated" => {
+                    let goal = params.get("goal").and_then(goal_of);
+                    state.lock().unwrap().goal_active = goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active);
+                    sink(RuntimeEvent::Goal(goal));
+                }
+                "thread/goal/cleared" => {
+                    state.lock().unwrap().goal_active = false;
+                    sink(RuntimeEvent::Goal(None));
+                }
+                "hook/completed" => {
+                    let run = params.get("run").cloned().unwrap_or(Value::Null);
+                    let Some(turn) = text(&params, "turnId").filter(|_| text(&run, "status").as_deref() == Some("stopped")) else { return };
+                    let reason: Vec<String> = list(&run, "entries").iter().filter(|e| text(e, "kind").as_deref() == Some("stop")).filter_map(|e| text(e, "text")).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect();
+                    if reason.is_empty() {
+                        return;
+                    }
+                    let event = text(&run, "eventName").unwrap_or_else(|| "a".into());
+                    let source = text(&run, "source").filter(|s| s != "unknown").map(|s| format!(" ({s})")).unwrap_or_default();
+                    state.lock().unwrap().hook_stops.insert(turn, format!("{event} hook{source}: {}", reason.join("\n")));
+                }
+                // The turn's task list, live (T3's `todo_list` row): one row per turn, updated.
+                "turn/plan/updated" => {
+                    let Some(turn) = text(&params, "turnId") else { return };
+                    let steps: Vec<chat_model::plan::PlanStep> = list(&params, "plan")
+                        .iter()
+                        .enumerate()
+                        .map(|(index, step)| chat_model::plan::PlanStep {
+                            text: text(step, "step").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("Step {}", index + 1)),
+                            status: match text(step, "status").as_deref() {
+                                Some("completed") => chat_model::plan::StepStatus::Completed,
+                                Some("inProgress") => chat_model::plan::StepStatus::Running,
+                                _ => chat_model::plan::StepStatus::Pending,
+                            },
+                        })
+                        .collect();
+                    let mut item = RuntimeItem::new(format!("turn-plan:{turn}"), Some(ActivityKind::Plan), ActivityStatus::Completed, chat_model::plan::title(&steps));
+                    item.detail = Some(chat_model::plan::checklist(&steps, text(&params, "explanation").as_deref()));
+                    sink(RuntimeEvent::Item { phase: Phase::Completed, turn, item });
+                }
+                // An MCP server that failed to start: say which, and why.
+                "mcpServer/startupStatus/updated" => {
+                    if text(&params, "status").as_deref() != Some("failed") {
+                        return;
+                    }
+                    let name = text(&params, "name").unwrap_or_else(|| "an MCP server".into());
+                    let why = match text(&params, "failureReason").as_deref() {
+                        Some("reauthenticationRequired") => ": it needs you to sign in again".to_owned(),
+                        _ => text(&params, "error").filter(|e| !e.trim().is_empty()).map(|e| format!(": {e}")).unwrap_or_default(),
+                    };
+                    sink(RuntimeEvent::Warning { message: format!("Codex couldn’t start the MCP server “{name}”{why}.") });
+                }
+                "model/rerouted" => {
+                    let (Some(from), Some(to)) = (text(&params, "fromModel"), text(&params, "toModel")) else { return };
+                    let why = match text(&params, "reason").as_deref() {
+                        Some("highRiskCyberActivity") => " because the request looked like high-risk security work",
+                        _ => "",
+                    };
+                    sink(RuntimeEvent::Warning { message: format!("Codex answered this with {to} instead of {from}{why}.") });
                 }
                 // Live limits (T3's `account/rateLimits/updated` handler).
                 "account/rateLimits/updated" => {
@@ -869,12 +1335,13 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
             let turn = text(&params, "turnId").unwrap_or_default();
             let reason = text(&params, "reason");
             let wait = |request: PendingRequest, answer: Answer| {
-                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer });
+                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer, turn: request.turn_id.clone() });
                 sink(RuntimeEvent::RequestOpened(request));
             };
             match method.as_str() {
                 "item/commandExecution/requestApproval" => {
                     let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::Command);
+                    request.item = text(&params, "itemId");
                     request.command = text(&params, "command");
                     request.cwd = text(&params, "cwd");
                     request.reason = reason;
@@ -884,6 +1351,7 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     // Paths arrive on the file-change item, not on the approval request.
                     let files = text(&params, "itemId").and_then(|item| state.lock().unwrap().items.get(&item).and_then(|i| i.files.clone()));
                     let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::FileChange);
+                    request.item = text(&params, "itemId");
                     request.files = files;
                     request.reason = reason;
                     wait(request, Answer::Legacy);
@@ -998,6 +1466,7 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
             message: requires_auth.then(|| "Codex is not signed in. Run `codex login` in a terminal, then check again.".to_owned()),
             models,
             skills,
+            commands: Vec::new(),
         })
     })();
     connection.close();
@@ -1043,6 +1512,20 @@ pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, S
     connection.close();
     process.stop(Duration::from_millis(500));
     Ok(limits_of(&result?, now))
+}
+
+/// Uses one reset credit on the account (`account/rateLimitResetCredit/consume`,
+/// T3's `consumeResetCredit`): its outcome, `reset`, `nothingToReset`,
+/// `noCredit` or `alreadyRedeemed`.
+pub fn consume_reset_credit(launch: &Launch, cwd: &Path) -> Result<String, String> {
+    let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
+    let process = spawned.process.clone();
+    let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
+    let key = uuid::Uuid::new_v4().to_string();
+    let result = initialize(&connection).and_then(|_| connection.request("account/rateLimitResetCredit/consume", json!({ "idempotencyKey": key }), Duration::from_secs(20)).map_err(|e| e.message));
+    connection.close();
+    process.stop(Duration::from_millis(500));
+    result?.get("outcome").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "Codex could not redeem the reset credit.".to_owned())
 }
 
 pub fn limits_of(response: &Value, now: Millis) -> UsageLimits {

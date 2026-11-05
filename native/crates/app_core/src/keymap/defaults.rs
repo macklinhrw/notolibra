@@ -59,6 +59,13 @@ const TEXT_PANES: &str = "NotePane || CodePane || ChatPane";
 /// `j`, `k`, `gg`, `G` and `yy`; docs/keymaps.md → Chat).
 const CHAT_TIMELINE: &str = "ChatPane && !NotolibraEditor";
 const EPUB: Option<&str> = Some("EpubPane");
+/// The reader's page, with no drawer or settings open (they take `j` `k`,
+/// `gg` `G` and the arrows: `epub::panel_keys`).
+const EPUB_PAGE: Option<&str> = Some("EpubPane && !EpubPanel");
+const EPUB_DRAWER: Option<&str> = Some("EpubPane && EpubDrawer");
+const EPUB_SETTINGS: Option<&str> = Some("EpubPane && EpubSettings");
+/// The Books library (`epub::books_keys`).
+const BOOKS: Option<&str> = Some("BooksPane");
 /// A note's own editor (and every note box), not the chat composer's:
 /// there ⌥↑ edits the last queued message and ⌥⌘[ ⌥⌘] switch chats.
 const NOTE_EDIT: Option<&str> = Some("NotolibraEditor && !ChatPane");
@@ -210,16 +217,17 @@ pub fn actions() -> Vec<Action> {
         a("pdf::ToggleSidebar", "pdf_pane::ToggleSidebar", "Show or hide the sidebar", Pdf, PDF).vim(&["space e t"]),
         a("pdf::Rotate", "pdf_pane::Rotate", "Rotate pages", Pdf, PDF).vim(&["space e r"]),
         // EPUB: pages turn, so `j` `k` turn them as `J` `K` do (zathura).
-        a("epub::NextPage", "epub_pane::NextPage", "Next page", Books, EPUB).vim(&["shift-j", "j"]).quiet(),
-        a("epub::PreviousPage", "epub_pane::PreviousPage", "Previous page", Books, EPUB).vim(&["shift-k", "k"]).quiet(),
+        a("epub::NextPage", "epub_pane::NextPage", "Next page", Books, EPUB_PAGE).vim(&["shift-j", "j"]).quiet(),
+        a("epub::PreviousPage", "epub_pane::PreviousPage", "Previous page", Books, EPUB_PAGE).vim(&["shift-k", "k"]).quiet(),
         a("epub::NextChapter", "epub_pane::NextChapter", "Next chapter", Books, EPUB).vim(&["] ]"]),
         a("epub::PreviousChapter", "epub_pane::PreviousChapter", "Previous chapter", Books, EPUB).vim(&["[ ["]),
         // With a count, *N*`gg` and *N*`G` go to the chapter's page N.
-        a("epub::Start", "epub_pane::BookStart", "Go to the start", Books, EPUB).vim(&["g g"]),
-        a("epub::End", "epub_pane::BookEnd", "Go to the end", Books, EPUB).vim(&["shift-g"]),
+        a("epub::Start", "epub_pane::BookStart", "Go to the start", Books, EPUB_PAGE).keys(&["home"]).vim(&["g g"]),
+        a("epub::End", "epub_pane::BookEnd", "Go to the end", Books, EPUB_PAGE).keys(&["end"]).vim(&["shift-g"]),
         a("epub::GoToPage", "epub_pane::GoToPage", "Go to page", Books, EPUB).keys(&["cmd-alt-g"]),
-        a("epub::ToggleBookmark", "epub_pane::ToggleBookmark", "Bookmark this page", Books, EPUB).vim(&["space e b"]),
-        a("epub::ShowContents", "epub_pane::ShowContents", "Show or hide the contents", Books, EPUB).vim(&["tab", "space e t"]),
+        // ⌘D bookmarks, as in a browser.
+        a("epub::ToggleBookmark", "epub_pane::ToggleBookmark", "Bookmark this page", Books, EPUB).keys(&["cmd-d"]).vim(&["space e b"]),
+        a("epub::ShowContents", "epub_pane::ShowContents", "Show or hide the contents", Books, EPUB).regular(&["tab"]).vim(&["tab", "space e t"]),
         // Find in the book and the text size (`epub::vim`), as in a PDF.
         a("epub::Find", "epub_pane::Find", "Find in book", Books, EPUB).keys(&["cmd-f"]).vim(&["/"]),
         a("epub::FindNext", "epub_pane::FindNext", "Find next in book", Books, EPUB).keys(&["cmd-g"]).vim(&["n"]),
@@ -228,6 +236,47 @@ pub fn actions() -> Vec<Action> {
         a("epub::ZoomOut", "epub_pane::ZoomOut", "Smaller text", Books, EPUB).keys(&["cmd--"]).vim(&["z o"]),
         a("epub::ZoomReset", "epub_pane::ZoomReset", "Default text size", Books, EPUB).keys(&["cmd-0"]).vim(&["z 0"]),
         a("epub::ShowNotes", "epub_pane::ShowNotes", "Show or hide the notes", Books, EPUB).vim(&["space e n"]),
+        a("epub::Settings", "epub_pane::ToggleSettings", "Reader settings", Books, EPUB).vim(&["space e ,"]),
+        a("epub::ReadAloud", "epub_pane::ReadAloud", "Read aloud from this page, or stop", Books, EPUB).vim(&["space e r"]),
+        a("epub::OpenHighlightsNote", "epub_pane::OpenHighlightsNote", "Open this book’s highlights note", Books, EPUB).vim(&["space e h"]),
+        a("epub::Hints", "epub_pane::Hints", "Click a control or link by its hint", Books, EPUB).vim(&["f"]),
+        // The drawer (contents, bookmarks, notes) and settings by keyboard (`epub::panel_keys`).
+        a("epub::DrawerDown", "epub_pane::DrawerDown", "Next row", Books, EPUB_DRAWER).keys(&["down"]).vim(&["j"]).quiet(),
+        a("epub::DrawerUp", "epub_pane::DrawerUp", "Previous row", Books, EPUB_DRAWER).keys(&["up"]).vim(&["k"]).quiet(),
+        a("epub::DrawerFirst", "epub_pane::DrawerFirst", "First row", Books, EPUB_DRAWER).keys(&["home"]).vim(&["g g"]).quiet(),
+        a("epub::DrawerLast", "epub_pane::DrawerLast", "Last row", Books, EPUB_DRAWER).keys(&["end"]).vim(&["shift-g"]).quiet(),
+        a("epub::DrawerOpen", "epub_pane::DrawerOpen", "Go to the row’s place", Books, EPUB_DRAWER).keys(&["enter"]).regular(&["space"]).quiet(),
+        a("epub::DrawerNextTab", "epub_pane::DrawerNextTab", "Next sidebar tab", Books, EPUB_DRAWER).keys(&["right"]).vim(&["l"]).quiet(),
+        a("epub::DrawerPreviousTab", "epub_pane::DrawerPreviousTab", "Previous sidebar tab", Books, EPUB_DRAWER).keys(&["left"]).vim(&["h"]).quiet(),
+        a("epub::DrawerRemove", "epub_pane::DrawerRemove", "Remove the bookmark", Books, EPUB_DRAWER).keys(&["backspace", "delete"]).vim(&["shift-d"]).quiet(),
+        a("epub::DrawerShowInNote", "epub_pane::DrawerShowInNote", "Show the row in its note", Books, EPUB_DRAWER).keys(&["cmd-enter"]).vim(&["o"]).quiet(),
+        a("epub::SettingDown", "epub_pane::SettingDown", "Next setting", Books, EPUB_SETTINGS).keys(&["down"]).vim(&["j"]).quiet(),
+        a("epub::SettingUp", "epub_pane::SettingUp", "Previous setting", Books, EPUB_SETTINGS).keys(&["up"]).vim(&["k"]).quiet(),
+        a("epub::SettingLess", "epub_pane::SettingLess", "Less, or the previous choice", Books, EPUB_SETTINGS).keys(&["left"]).vim(&["h"]).quiet(),
+        a("epub::SettingMore", "epub_pane::SettingMore", "More, or the next choice", Books, EPUB_SETTINGS).keys(&["right"]).vim(&["l"]).quiet(),
+        a("epub::SettingPress", "epub_pane::SettingPress", "Switch or press the setting", Books, EPUB_SETTINGS).keys(&["enter"]).regular(&["space"]).quiet(),
+        // The Books library (`epub::books_keys`): a cursor over the shelf, ⇥ to the folders.
+        a("books::Left", "books_pane::MoveLeft", "Move left", Books, BOOKS).keys(&["left"]).vim(&["h"]).quiet(),
+        a("books::Right", "books_pane::MoveRight", "Move right", Books, BOOKS).keys(&["right"]).vim(&["l"]).quiet(),
+        a("books::Up", "books_pane::MoveUp", "Move up", Books, BOOKS).keys(&["up"]).vim(&["k"]).quiet(),
+        a("books::Down", "books_pane::MoveDown", "Move down", Books, BOOKS).keys(&["down"]).vim(&["j"]).quiet(),
+        a("books::First", "books_pane::MoveFirst", "First item", Books, BOOKS).keys(&["home"]).vim(&["g g"]).quiet(),
+        a("books::Last", "books_pane::MoveLast", "Last item", Books, BOOKS).keys(&["end"]).vim(&["shift-g"]).quiet(),
+        a("books::Open", "books_pane::Open", "Open the book or folder", Books, BOOKS).keys(&["enter"]).regular(&["space"]).quiet(),
+        // ⇧↵ as ⇧-click: beside.
+        a("books::OpenBeside", "books_pane::OpenBeside", "Open the book in a split to the right", Books, BOOKS).keys(&["shift-enter"]).vim(&["v"]),
+        a("books::Parent", "books_pane::Parent", "Go to the folder above", Books, BOOKS).keys(&["cmd-up"]).vim(&["-"]),
+        a("books::NextPage", "books_pane::NextPage", "Next page of books", Books, BOOKS).keys(&["pagedown"]).vim(&["ctrl-f"]).quiet(),
+        a("books::PreviousPage", "books_pane::PreviousPage", "Previous page of books", Books, BOOKS).keys(&["pageup"]).vim(&["ctrl-b"]).quiet(),
+        a("books::Search", "books_pane::FocusSearch", "Search books", Books, BOOKS).keys(&["cmd-f"]).vim(&["/"]),
+        a("books::GoToFolder", "books_pane::GoToFolder", "Go to folder", Books, BOOKS).vim(&["space e g"]),
+        a("books::SwitchSide", "books_pane::SwitchSide", "Move between the books and the folders", Books, BOOKS).keys(&["tab"]).quiet(),
+        a("books::Back", "books_pane::Back", "Leave the folders, or clear the search", Books, BOOKS).keys(&["escape"]).quiet(),
+        a("books::CycleOrder", "books_pane::CycleOrder", "Order books by recent, title or added", Books, BOOKS).vim(&["space e o"]),
+        a("books::ToggleLayout", "books_pane::ToggleLayout", "Books as a grid or a list", Books, BOOKS).vim(&["space e l"]),
+        a("books::ToggleNested", "books_pane::ToggleNested", "Show books in subfolders", Books, BOOKS).vim(&["space e s"]),
+        a("books::ToggleFolders", "books_pane::ToggleFolders", "Show or hide the folders", Books, BOOKS).vim(&["space e t"]),
+        a("books::Hints", "books_pane::Hints", "Click a control by its hint", Books, BOOKS).vim(&["f"]),
         // Panes (`workspace`): Ghostty's keys (§5.2, Q9).
         a("pane::SplitRight", "pane_workspace::SplitRight", "Split right", Panes, WORKSPACE).keys(&["cmd-\\"]).vim(&["ctrl-w v", "space w v", "space |"]),
         // Shift with a symbol arrives as the shifted symbol: ⇧⌘\ is ⌘|.
@@ -792,10 +841,41 @@ pub fn actions() -> Vec<Action> {
         a("chat::Show8", "chat_keys::JumpToChat8", "Show chat 8", Chat, CHAT).keys(&["alt-cmd-8"]).vim(&["space a 8"]),
         a("chat::Show9", "chat_keys::JumpToChat9", "Show chat 9", Chat, CHAT).keys(&["alt-cmd-9"]).vim(&["space a 9"]),
         a("chat::PasteIntoComposer", "chat_keys::PasteIntoComposer", "Paste into the composer", Chat, CHAT).keys(&["cmd-v"]).quiet(),
+        // T3 Code `67eebaca2` (`keybindings.ts`), decided November 4, 2026:
+        // ⇧⌘V pastes long text inline instead of as a file; ⇧⌘C Copy link and
+        // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
+        // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
+        a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        // ⌘S stashes the prompt (T3's `composer.stash`); notes' ⌘S is NotePane's only.
+        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT).keys(&["cmd-s"]).vim(&["space a k"]),
+        // ⌘Z off the text fields undoes the list's last action (T3's `thread.undo`).
+        a("chat::Undo", "chat_keys::UndoListAction", "Undo the chat list’s last action", Chat, Some("ChatPane && !NotolibraEditor && !Input")).keys(&["cmd-z"]),
+        // Inside the open model picker, ⌘1–9 choose the listed model (T3's
+        // `modelPicker.jump`); everywhere else they stay the workspaces' (Nov 4).
+        a("chat::PickModel1", "chat_model_picker::PickModel1", "Choose model 1 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-1"]),
+        a("chat::PickModel2", "chat_model_picker::PickModel2", "Choose model 2 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-2"]),
+        a("chat::PickModel3", "chat_model_picker::PickModel3", "Choose model 3 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-3"]),
+        a("chat::PickModel4", "chat_model_picker::PickModel4", "Choose model 4 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-4"]),
+        a("chat::PickModel5", "chat_model_picker::PickModel5", "Choose model 5 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-5"]),
+        a("chat::PickModel6", "chat_model_picker::PickModel6", "Choose model 6 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-6"]),
+        a("chat::PickModel7", "chat_model_picker::PickModel7", "Choose model 7 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-7"]),
+        a("chat::PickModel8", "chat_model_picker::PickModel8", "Choose model 8 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-8"]),
+        a("chat::PickModel9", "chat_model_picker::PickModel9", "Choose model 9 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-9"]),
+        a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
+        a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
+        a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),
+        a("chat::RenameChat", "chat_keys::RenameChat", "Rename the chat", Chat, CHAT).keys(&["f2"]).vim(&["space a r"]),
+        a("chat::MarkChatUnread", "chat_keys::MarkChatUnread", "Mark the chat unread", Chat, CHAT).vim(&["space a u"]),
+        a("chat::ToggleChatList", "chat_keys::ToggleChatList", "Show or hide the chats", Chat, CHAT).keys(&["alt-cmd-b"]).vim(&["space a l"]),
+        a("chat::FocusChatList", "chat_keys::FocusChatList", "Search the chats", Chat, CHAT).vim(&["space a /"]),
         // §5.6: ⌘. (HIG), and ⌃C in the timeline or the composer's normal
         // mode (the composer passes it on there, `editor::view::vim`).
         a("chat::Stop", "chat_pane::StopReply", "Stop the reply", Chat, CHAT).keys(&["cmd-."]).vim(&["ctrl-c"]),
         // T3's ⌥↑ at the composer's start stays the composer's own key.
+        // From the palette only (features audit P2 33).
+        a("chat::RestartSession", "chat_pane::RestartSession", "Restart the agent's session", Chat, CHAT),
+        // The Usage page, from anywhere (T3's ⌘U is Undo selection here; ⌥⌘U is free).
+        a("chat::ShowUsage", "chat_pane::ShowUsage", "Show usage", Chat, WORKSPACE).keys(&["alt-cmd-u"]).vim(&["space a shift-u"]),
         a("chat::EditQueued", "chat_pane::EditLastQueued", "Edit the last queued message", Chat, CHAT).vim(&["space e q"]),
         // The timeline in Vim mode (`chat::pane::timeline_keys`), §5.6.
         a("chat::ScrollDown", "chat_pane::ScrollChatDown", "Scroll down", Chat, Some(CHAT_TIMELINE)).vim(&["j", "ctrl-e"]).quiet(),

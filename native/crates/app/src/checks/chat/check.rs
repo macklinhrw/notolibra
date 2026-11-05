@@ -42,6 +42,8 @@ mod code_actions;
 mod restore;
 #[path = "check_unload.rs"]
 mod unload;
+#[path = "check_runtime.rs"]
+mod runtime;
 #[path = "check_keys.rs"]
 mod keys;
 #[path = "check_attachments.rs"]
@@ -64,6 +66,12 @@ mod status;
 mod visuals;
 #[path = "check_vim.rs"]
 mod vim;
+#[path = "check_composer2.rs"]
+mod composer2;
+#[path = "check_composer3.rs"]
+mod composer3;
+#[path = "check_usage.rs"]
+mod usage;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -75,6 +83,11 @@ pub fn scratch_vault() -> PathBuf {
     let _ = std::fs::create_dir_all(vault.join("Ideas"));
     let _ = std::fs::write(vault.join("Welcome.md"), "# Welcome\n\nThe garden grows ideas slowly.\n");
     let _ = std::fs::write(vault.join("Ideas/Garden.md"), "# Garden\n\nEvergreen notes are gardened, not written once.\n");
+    // `NOTOLIBRA_CHAT_THEME=<theme id>`: the checks' pictures in another theme.
+    if let Ok(theme) = std::env::var("NOTOLIBRA_CHAT_THEME") {
+        let _ = std::fs::create_dir_all(vault.join(".second-brain"));
+        let _ = std::fs::write(vault.join(".second-brain/settings.md"), format!("---\ntheme: {theme}\n---\n"));
+    }
     vault
 }
 
@@ -351,6 +364,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
         if steps == "blocks" {
             let _ = store.snapshot(&code_actions::blocks_thread(&vault_key));
+            let _ = store.snapshot(&code_actions::extras_thread(&vault_key));
         }
         if steps == "restore" {
             let _ = store.snapshot(&restore::restore_thread(&vault_key));
@@ -363,6 +377,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
         if steps == "links" {
             let _ = store.snapshot(&links::link_thread(&vault_key));
+        }
+        if steps == "composer2" {
+            composer2::seed(&store, &vault_key);
+        }
+        if steps == "composer3" {
+            composer3::seed(&store, &vault_key);
+        }
+        if steps == "usage" {
+            usage::seed(&scratch.join("usage"), &store, &vault_key);
         }
     }
     // Copies go to an in-process clipboard, never the system's.
@@ -386,6 +409,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         std::env::set_var("NOTOLIBRA_CLAUDE_PATH", &claude);
         std::env::set_var("FAKE_CLAUDE_LOG", scratch.join("claude.jsonl"));
         std::env::set_var("FAKE_CLAUDE_HOME", scratch.join("claude-sessions"));
+        // A chat still loading (the composer2 steps' slow disk).
+        if steps == "composer2" {
+            std::env::set_var("NOTOLIBRA_CHAT_LOAD_DELAY_MS", "1500");
+        }
         // The keys check's Auto needs a Codex that has it.
         if steps == "keys" {
             std::env::set_var("FAKE_CODEX_VERSION", "0.164.0");
@@ -482,6 +509,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         r.d.summary();
         return;
     }
+    if steps == "runtime" {
+        runtime::runtime_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
     if steps == "unload" {
         unload::unload_steps(&mut r, &pane, cx).await;
         r.d.summary();
@@ -514,6 +546,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "status" {
         status::status_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "composer2" {
+        composer2::composer2_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "composer3" {
+        composer3::composer3_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "usage" {
+        usage::usage_steps(&mut r, &pane, &scratch.join("usage"), cx).await;
         r.d.summary();
         return;
     }
@@ -596,7 +643,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let asked = r.d.until(5000, cx, |cx| !r.approvals(&pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(&pane, cx).first().cloned();
     r.d.ok("an approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("approval", r.bounds(&pane, cx), cx).await;
+    // On the step that asked, a pointer on the composer (November 4, 2026; T3 1f8530ec3).
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("the approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -773,12 +824,15 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         r.d.ok("long strings stay inside the chat column", false, "no picture");
         return;
     };
-    // `render_row`: the column, centred in the content, 20 px from its edges at this width.
+    // `render_row`: the lane (`pane::lane`), centred in the content, 12 px
+    // from its edges below 640 px and 48 px from there (T3's gutters,
+    // November 4, 2026; it was 20 px).
     let content = cx.update(|cx| pane.read(cx).content_width());
-    let column = (content - 40.).min(680.).max(120.);
+    let gutter = if content < 640. { 12. } else { 48. };
+    let column = (content - 2. * gutter).min(736.).max(120.);
     let scale = image.width() as f32 / f32::from(bounds.size.width);
     let right = (content + column) / 2.;
-    // The margin 2 to 14 px past the column against the pane's background on
+    // The margin 2 px past the column to 2 px short of the pane's edge, against the pane's background on
     // the same line, taken from the empty gutter at its left.
     let mut inked = Vec::new();
     let mut y = 48.;
@@ -786,7 +840,7 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         let iy = (y * scale) as u32;
         let ground = image.get_pixel((6. * scale) as u32, iy).0;
         let mut x = right + 2.;
-        while x < right + 14. {
+        while x < right + gutter - 2. {
             let p = image.get_pixel((x * scale) as u32, iy).0;
             if p.iter().zip(ground).map(|(a, b)| (*a as i32 - b as i32).abs()).sum::<i32>() > 40 {
                 inked.push((x as i32, y as i32));
@@ -801,6 +855,57 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         loaded && rows.iter().any(|k| k.starts_with("work:")) && inked.is_empty(),
         format!("{rows:?} column {column} of {content}; ink past it at {:?}", inked.iter().take(6).collect::<Vec<_>>()),
     );
+
+    // The same chat in a wide pane (48 px gutters, the 736 px lane) and a
+    // very narrow one (under 400 px: 12 px gutters, the composer's ⋯),
+    // pictured (November 4, 2026).
+    if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+        pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+    }
+    if let Some(chat_pane) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane))) {
+        r.d.act(cx, |ws, window, cx| {
+            ws.activate(&chat_pane, false, window, cx);
+            ws.maximize_active(true, window, cx);
+        });
+        r.d.frames(300, cx).await;
+        if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+            pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+            r.d.frames(150, cx).await;
+        }
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-wide", r.bounds(pane, cx), cx).await;
+        r.d.ok("a wide pane centres the 736 px lane between 48 px gutters", content >= 640. + 96., format!("{content} px"));
+        r.d.act(cx, |ws, window, cx| ws.maximize_active(false, window, cx));
+        r.d.frames(200, cx).await;
+    }
+    let before = r.d.with_window(cx, |window, _| window.bounds().size);
+    if let Some(before) = before {
+        r.d.with_window(cx, |window, _| window.resize(size(px(900.), before.height)));
+        r.d.frames(300, cx).await;
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-narrow", r.bounds(pane, cx), cx).await;
+        r.d.ok("a narrow window gives a chat pane under 400 px", content < 400., format!("{content} px"));
+        r.d.with_window(cx, |window, _| window.resize(before));
+        r.d.frames(300, cx).await;
+    }
+
+    // The engine's rows, pictured: Codex's notices, a retry, the task list
+    // and a generated picture (the fake Codex's `WARN ME`, `RETRY ONCE`,
+    // `PLAN`, `IMAGE GEN`), each step opened.
+    pane.update(cx, |pane, cx| {
+        pane.open_thread(None, cx);
+        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+    });
+    r.d.frames(100, cx).await;
+    r.send(pane, "WARN ME RETRY ONCE PLAN IMAGE GEN", cx).await;
+    let done = r.idle_with(pane, 1, 10_000, cx).await;
+    pane.update(cx, |pane, cx| {
+        pane.unfold_all_for_test(cx);
+        pane.expand_steps_for_test(cx);
+    });
+    r.d.frames(200, cx).await;
+    r.d.shot("overflow-notices", r.bounds(pane, cx), cx).await;
+    r.d.ok("the engine's notices, task list and picture show as steps", done && cx.update(|cx| pane.read(cx).row_kinds()).iter().any(|k| k.starts_with("work:")), format!("{:?}", cx.update(|cx| pane.read(cx).row_kinds())));
 }
 
 async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
@@ -1339,7 +1444,11 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let browser = r.d.read(cx, |ws, _| ws.browser_for_test(&web.tab));
     r.d.act(cx, |ws, window, cx| ws.activate(&web.tab, true, window, cx));
     r.d.frames(200, cx).await;
-    // The page's place, read while it is live (a frozen page has none).
+    // The page's place, read while it is live (a frozen page has none):
+    // the chat pane shown again above is still moving into place, and the
+    // page stays frozen under that motion until it ends.
+    let live = r.d.until(3000, cx, |cx| browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()).is_some())).await;
+    log::info!("chat: the page was live again after {live:?}");
     let page = browser.as_ref().and_then(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()));
     if let Some(browser) = browser.clone() {
         r.d.with_window(cx, |window, cx| browser.update(cx, |b, cx| b.toggle_annotation(window, cx)));
@@ -1909,7 +2018,10 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(pane, cx).first().cloned();
     r.d.ok("Claude's approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("claude-approval", r.bounds(pane, cx), cx).await;
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("Claude's approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -1962,6 +2074,13 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         format!("{done} {shown:?} {edit:?}"),
     );
     r.d.shot("claude-edit", r.bounds(pane, cx), cx).await;
+    // The changed-files card's Open diff: the turn's diff in a dialog (`ui::DiffView`).
+    let opened = r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.open_last_diff_for_test(window, cx))).unwrap_or(false);
+    r.d.frames(120, cx).await;
+    r.d.shot("claude-diff", None, cx).await;
+    r.d.ok("Open diff shows the turn's changes", opened && r.d.with_window(cx, |window, cx| ::ui::has_dialog(window, cx)).unwrap_or(false), "no dialog");
+    r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
+    r.d.frames(60, cx).await;
 
     // ---- Settings → Chat's model for new chats ----
     let choices: Vec<String> = cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();
@@ -2006,6 +2125,8 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 /// meter and /compact, /usage, the resume banner and Claude's auto-compact
 /// size, "Edit from here" and "Fork from here".
 async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    // These steps queue with Enter (Settings → Chat, "While a reply runs, send": Queue; the default steers).
+    let _ = cx.update(|cx| crate::appearance::save("chatFollowUp", note_model::settings::SettingValue::Id("queue"), cx));
     use crate::checks::code::check::CMD;
     let up = |r: &Run| r.d.key(126, "\u{F700}", 0);
     let down = |r: &Run| r.d.key(125, "\u{F701}", 0);
@@ -2027,7 +2148,7 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.type_text("/");
     r.d.frames(150, cx).await;
     let shown = rows(cx).unwrap_or_default();
-    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "$brain"], format!("{shown:?}"));
+    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "/goal", "$brain"], format!("{shown:?}"));
     r.d.shot("slash", r.bounds(pane, cx), cx).await;
     clear(r);
     r.d.type_text("Use $br");
@@ -2095,8 +2216,10 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.focus(pane, cx);
     r.d.key(126, "\u{F700}", crate::checks::code::check::ALT);
     r.d.frames(100, cx).await;
-    let edited = r.composer_text(pane, cx) == "Edit me later" && order(r, cx).is_empty();
-    r.d.ok("⌥↑ in the composer takes the last queued message back to edit", edited, r.composer_text(pane, cx));
+    // Edited in place since November 4, 2026 (T3 7561c2e63): it stays queued meanwhile.
+    let editing = cx.update(|cx| pane.read(cx).queue_edit_for_test());
+    let edited = r.composer_text(pane, cx) == "Edit me later" && order(r, cx) == ["Edit me later"] && editing.is_some();
+    r.d.ok("⌥↑ in the composer takes the last queued message to edit in place", edited, format!("{:?} {:?} {editing:?}", r.composer_text(pane, cx), order(r, cx)));
     pane.update(cx, |pane, cx| pane.stop(cx));
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
     r.focus(pane, cx);

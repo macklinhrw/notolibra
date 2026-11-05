@@ -1,7 +1,8 @@
 //! Code-block and table actions' hidden check (`NOTOLIBRA_CHAT_TEST=blocks`),
 //! through real mouse and key events on a stored reply with a long shell
-//! block and a table: nothing over the block until the mouse is on it, and
-//! nothing moves when the toolbar appears; Copy puts the code (without its
+//! block and a table: the block's header (language, Wrap, Copy) drawn
+//! before the mouse is on it (T3 Code's, November 4, 2026; before, a
+//! toolbar on hover), and nothing moves on hover; Copy puts the code (without its
 //! fences) on the in-process clipboard and shows a check; Wrap off makes
 //! each line one row and a sideways scroll moves the block, Wrap on again
 //! restores it; pressing the toolbar never starts a selection; the table's
@@ -29,19 +30,35 @@ pub fn reply() -> String {
     )
 }
 
+/// A reply with a `<details>` block and a Mermaid diagram (wave 4).
+const EXTRAS_ID: &str = "assistant:blocks-b";
+pub const EXTRAS: &str = "Here are the notes:\n\n<details>\n<summary>Watering schedule</summary>\n\nWater the ferns on Mondays.\n\n</details>\n\nAnd the flow:\n\n```mermaid\nflowchart LR\n  Seed --> Sprout --> Bloom\n```\n\nDone.";
+
 pub const CSV: &str = "Tool,Use,Note\ngrep,find text,\"fast, \"\"simple\"\"\"\ngarden,notes,x^2";
 
 pub fn blocks_thread(vault: &str) -> ThreadRecord {
+    thread_of(vault, BLOCKS_CHAT, "Code and a table", vec![("blocks-u", "Give me a script and a table.".to_owned()), (REPLY_ID, reply())])
+}
+
+/// A chat whose reply folds notes in `<details>` and draws a Mermaid flow.
+pub const EXTRAS_CHAT: &str = "b10c0000-0000-4000-8000-0000000000a2";
+
+pub fn extras_thread(vault: &str) -> ThreadRecord {
+    thread_of(vault, EXTRAS_CHAT, "Details and a diagram", vec![("extras-u", "Fold the notes and draw the flow.".to_owned()), (EXTRAS_ID, EXTRAS.to_owned())])
+}
+
+/// A finished chat of a message you sent and its reply.
+fn thread_of(vault: &str, id: &str, title: &str, texts: Vec<(&str, String)>) -> ThreadRecord {
     let at = 1_760_800_000_000i64;
     let message = |id: &str, role: Role, text: String, created_at: i64| {
         Arc::new(ChatMessage { id: id.into(), role, text, created_at, turn_id: Some("blocks-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None })
     };
-    let meta: ThreadMeta = serde_json::from_value(json!({ "id": BLOCKS_CHAT, "vault": vault, "title": "Code and a table", "createdAt": at, "updatedAt": at + 5000,
+    let meta: ThreadMeta = serde_json::from_value(json!({ "id": id, "vault": vault, "title": title, "createdAt": at, "updatedAt": at + 5000,
         "settings": { "mode": "approval-required", "provider": "codex" }, "status": "idle", "linksMigrated": true, "note": { "path": "Conversations/blocks.md", "through": at + 5000 } }))
     .unwrap();
     ThreadRecord {
         meta,
-        messages: vec![message("blocks-u", Role::User, "Give me a script and a table.".into(), at), message(REPLY_ID, Role::Assistant, reply(), at + 2000)],
+        messages: texts.into_iter().enumerate().map(|(index, (id, text))| message(id, if index % 2 == 0 { Role::User } else { Role::Assistant }, text, at + 2000 * index as i64)).collect(),
         activities: Vec::new(),
         turns: vec![ChatTurn { id: "blocks-turn".into(), started_at: at, completed_at: Some(at + 3000), state: TurnState::Completed, error: None, kind: None, anchor: None }],
     }
@@ -64,12 +81,12 @@ async fn click(r: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     r.d.frames(150, cx).await;
 }
 
-/// The toolbar's buttons from its laid-out box: 1 px border, 2 px padding
-/// and gaps, equal buttons; `index` of `count`, from the left.
-fn button(toolbar: Bounds<Pixels>, index: usize, count: usize) -> Point<Pixels> {
-    let inner = toolbar.size.width - px(6.) - px(2. * (count as f32 - 1.));
-    let width = inner / count as f32;
-    point(toolbar.left() + px(3.) + (width + px(2.)) * index as f32 + width / 2., toolbar.center().y)
+/// A toolbar's buttons from its laid-out box: 20 px buttons 2 px apart at
+/// its right end, 6 px in for a code block's header and flush for a
+/// table's; `index` of `count`, from the left.
+fn button(toolbar: Bounds<Pixels>, index: usize, count: usize, inset: f32) -> Point<Pixels> {
+    let from_right = (count - 1 - index) as f32;
+    point(toolbar.right() - px(inset) - px(10.) - px(22. * from_right), toolbar.center().y)
 }
 
 pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
@@ -90,7 +107,7 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     let done = reply.find("Done.").unwrap_or(0) as u32;
     let text_at = |offset: u32| doc.borrow().point_for(offset);
     let (before_done, inside) = (text_at(done), text_at(code.body.start + 5));
-    r.d.ok("nothing is drawn over the code block before the mouse is on it", doc.borrow().hovered_block().is_none() && doc.borrow().toolbar_for_test().is_none(), "a toolbar already");
+    r.d.ok("the code block's header shows before the mouse is on it", doc.borrow().hovered_block().is_none() && doc.borrow().toolbar_for_test().is_some_and(|(from, _)| from == code.from), format!("{:?}", doc.borrow().toolbar_for_test()));
 
     // ---- hovering shows the toolbar; nothing moves ----
     let Some(inside) = inside else {
@@ -101,7 +118,7 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     let toolbar = doc.borrow().toolbar_for_test().filter(|(from, _)| *from == code.from).map(|(_, b)| b);
     let pane_bounds = r.bounds(pane, cx).unwrap_or_default();
     r.d.ok(
-        "hovering the code block shows its toolbar at its top right, inside the pane",
+        "hovering the code block keeps its header across its top, inside the pane",
         doc.borrow().hovered_block() == Some(code.from) && toolbar.is_some_and(|t| t.right() <= pane_bounds.right() && t.size.width > px(30.) && t.size.height < px(34.)),
         format!("{toolbar:?} in {pane_bounds:?}"),
     );
@@ -111,7 +128,7 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
 
     // ---- Copy ----
     let copies = crate::app_clipboard::test_copied().len();
-    click(r, button(toolbar, 1, 2), cx).await;
+    click(r, button(toolbar, 1, 2, 6.), cx).await;
     r.d.ok(
         "Copy copies the code, without its fences, and shows a check",
         crate::app_clipboard::test_copied().len() == copies + 1 && last_copied() == CODE && doc.borrow().copied_block() == Some(code.from),
@@ -125,7 +142,7 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     // ---- Wrap off: one row a line, sideways scroll; on again ----
     let height = |doc: &Rc<RefCell<MessageDoc>>| doc.borrow().point_for(done).map(|p| p.y);
     let wrapped_at = height(&doc);
-    click(r, button(toolbar, 0, 2), cx).await;
+    click(r, button(toolbar, 0, 2, 6.), cx).await;
     r.d.frames(200, cx).await;
     let unwrapped_at = height(&doc);
     r.d.ok(
@@ -143,7 +160,7 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     r.d.ok("a sideways scroll moves the unwrapped block, not the chat", scrolled > px(100.), format!("{scrolled:?}"));
     r.d.shot("code-nowrap", r.bounds(pane, cx), cx).await;
     let toolbar = doc.borrow().toolbar_for_test().map(|(_, b)| b).unwrap_or(toolbar);
-    click(r, button(toolbar, 0, 2), cx).await;
+    click(r, button(toolbar, 0, 2, 6.), cx).await;
     r.d.frames(200, cx).await;
     r.d.ok(
         "Wrap on again wraps it as before",
@@ -158,11 +175,11 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     };
     hover(r, cell + point(px(20.), px(10.)), cx).await;
     let table_bar = doc.borrow().toolbar_for_test().filter(|(from, _)| *from == table.from).map(|(_, b)| b);
-    r.d.ok("hovering the table shows its copy button", doc.borrow().hovered_block() == Some(table.from) && table_bar.is_some(), format!("{table_bar:?}"));
+    r.d.ok("the table's copy button is under it", doc.borrow().hovered_block() == Some(table.from) && table_bar.is_some(), format!("{table_bar:?}"));
     let Some(table_bar) = table_bar else { return };
     let markdown = doc.borrow().table_markdown(table.from).unwrap_or_default();
     for (presses, wanted, name) in [(2usize, CSV.to_owned(), "Copy as CSV copies each cell's text, quoted where needed"), (1, markdown, "Copy as Markdown copies the table's source")] {
-        click(r, button(table_bar, 0, 1), cx).await;
+        click(r, button(table_bar, 0, 1, 0.), cx).await;
         r.d.frames(150, cx).await;
         if presses == 2 {
             r.d.shot("table-menu", r.bounds(pane, cx), cx).await;
@@ -181,5 +198,31 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     let away = point(pane_bounds.left() + px(10.), pane_bounds.top() + px(60.));
     hover(r, away, cx).await;
     r.d.frames(1500, cx).await;
-    r.d.ok("moving off the blocks hides the toolbars", doc.borrow().hovered_block().is_none(), format!("{:?}", doc.borrow().hovered_block()));
+    r.d.ok("moving off the blocks ends their hover (header and copy button stay)", doc.borrow().hovered_block().is_none(), format!("{:?}", doc.borrow().hovered_block()));
+
+    // ---- a <details> block folds; a Mermaid fence becomes its diagram ----
+    pane.update(cx, |pane, cx| pane.open_thread(Some(EXTRAS_CHAT.to_owned()), cx));
+    r.d.until(3000, cx, |cx| r.record(pane, cx).is_some()).await;
+    r.d.frames(300, cx).await;
+    let Some(extras) = cx.update(|cx| pane.read(cx).message_doc(EXTRAS_ID)) else {
+        r.d.ok("the reply with details and a diagram is drawn", false, "no doc");
+        return;
+    };
+    let details = extras.borrow().action_blocks().iter().find(|b| b.kind == ActionKind::Details).cloned();
+    let folded = details.as_ref().is_some_and(|b| !extras.borrow().details_open(b.from) && b.language.as_deref() == Some("Watering schedule"));
+    r.d.ok("a <details> block starts folded behind its summary", folded, format!("{details:?}"));
+    let drawn = r.d.until(8000, cx, |_| extras.borrow().rendered_kinds().contains(&"diagram")).await.is_some();
+    r.d.shot("details-diagram", r.bounds(pane, cx), cx).await;
+    r.d.ok("a Mermaid fence is drawn as its diagram once ready", drawn, format!("{:?}", extras.borrow().rendered_kinds()));
+    if let Some(block) = &details {
+        let toolbar = extras.borrow().toolbar_for_test().filter(|(from, _)| *from == block.from).map(|(_, b)| b);
+        if let Some(bar) = toolbar {
+            click(r, point(bar.left() + px(40.), bar.center().y), cx).await;
+        } else {
+            extras.borrow_mut().toggle_details(block.from);
+        }
+        r.d.frames(150, cx).await;
+        r.d.shot("details-open", r.bounds(pane, cx), cx).await;
+        r.d.ok("its summary opens it", extras.borrow().details_open(block.from), format!("{toolbar:?}"));
+    }
 }

@@ -20,6 +20,17 @@ impl PaneWorkspace {
         (PaneContent::Chat(view), vec![subscription])
     }
 
+    /// The Usage page from anywhere in the workspace (⌥⌘U, the palette): a
+    /// chat opened from it comes up as [`Self::open_chat`] brings it.
+    pub fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hub = crate::chat::hub(&self.vault, cx);
+        let workspace = cx.entity().downgrade();
+        let opener: std::rc::Rc<dyn Fn(String, &mut Window, &mut App)> = std::rc::Rc::new(move |id, window, cx| {
+            let _ = workspace.update(cx, |this, cx| this.open_chat(&id, window, cx));
+        });
+        crate::chat::usage_page::open(hub, opener, window, cx);
+    }
+
     /// Closes a mounted pane's view and builds it again from its
     /// descriptor, as reopening the layout would (verification runs).
     pub fn reload_pane_for_test(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
