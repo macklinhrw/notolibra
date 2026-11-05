@@ -25,12 +25,13 @@ pub struct Pager {
     label: Option<SharedString>,
     on_previous: Option<Handler>,
     on_next: Option<Handler>,
+    force: Option<crate::state::Interaction>,
     style: StyleRefinement,
 }
 
 impl Pager {
     pub fn new(id: impl Into<ElementId>) -> Pager {
-        Pager { id: id.into(), page: 0, pages: 1, previous: "Previous".into(), next: "Next".into(), label: None, on_previous: None, on_next: None, style: StyleRefinement::default() }
+        Pager { id: id.into(), page: 0, pages: 1, previous: "Previous".into(), next: "Next".into(), label: None, on_previous: None, on_next: None, force: None, style: StyleRefinement::default() }
     }
 
     /// The page shown (from 0) of `pages`.
@@ -61,6 +62,12 @@ impl Pager {
         self
     }
 
+    /// Shows the next button in a state (the gallery's specimens).
+    pub fn force_state(mut self, state: Option<crate::state::Interaction>) -> Pager {
+        self.force = state;
+        self
+    }
+
     pub fn on_next(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Pager {
         self.on_next = Some(Rc::new(handler));
         self
@@ -81,7 +88,7 @@ impl RenderOnce for Pager {
         if let Some(handler) = self.on_previous {
             previous = previous.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next")).label(self.next).trailing_icon("chevron-right").outline().disabled(self.page + 1 >= self.pages);
+        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next")).label(self.next).trailing_icon("chevron-right").outline().disabled(self.page + 1 >= self.pages).force_state(self.force);
         if let Some(handler) = self.on_next {
             next = next.on_click(move |event, window, cx| handler(event, window, cx));
         }
@@ -91,9 +98,11 @@ impl RenderOnce for Pager {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(12.))
+            .gap(px(8.))
             .child(previous)
-            .child(div().min_w(px(120.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
+            // Room for the longest range ("301–342 of 342") so the next
+            // button keeps its place as the reader pages.
+            .child(div().px(px(4.)).min_w(px(100.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
             .child(next);
         gpui_kit::base::StyledExt::refine_style(pager, &self.style)
     }

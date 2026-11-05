@@ -88,7 +88,9 @@ impl Banner {
             spacious: false,
             stacked: false,
             floating: false,
-            inset: px(10.),
+            // The composer's corner radius: the strip's sides land on its
+            // straight top edge, not inside its rounded corners.
+            inset: px(16.),
             toggle: None,
             dismiss: None,
             style: StyleRefinement::default(),
@@ -186,7 +188,7 @@ impl Styled for Banner {
 pub fn banner_colors(tone: Tone, c: &crate::theme::Colors) -> (Hsla, Hsla) {
     match tone {
         Tone::Warning => (crate::mix(c.surface, c.warning, 0.12), c.warning.opacity(0.36)),
-        Tone::Danger => (crate::mix(c.surface, c.danger, 0.18), c.danger.opacity(0.5)),
+        Tone::Danger => (crate::mix(c.surface, c.danger, 0.13), c.danger.opacity(0.48)),
         // A step off the surface below, so the strip reads in themes whose
         // surface and background are one colour.
         _ => (crate::mix(c.surface, c.foreground, 0.03), c.foreground.opacity(0.1)),

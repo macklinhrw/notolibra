@@ -304,6 +304,10 @@ pub fn pager(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
             .child(row("First page", [Pager::new("pager-first").previous("Newer").next("Older").page(0, 7).label("1–50 of 342").on_next(|_, _, _| {}).into_any_element()], cx))
             .child(row("Last page", [Pager::new("pager-last").previous("Newer").next("Older").page(6, 7).label("301–342 of 342").on_previous(|_, _, _| {}).into_any_element()], cx))
             .child(row("Page count", [Pager::new("pager-count").page(1, 7).on_previous(|_, _, _| {}).on_next(|_, _, _| {}).into_any_element()], cx)), cx))
+        .child(section("States", Some("The next button hovered, pressed and focused from the keyboard."), specimen(cx)
+            .child(row("Hover", [Pager::new("pager-hover").page(1, 7).on_previous(|_, _, _| {}).on_next(|_, _, _| {}).force_state(Some(Interaction::Hover)).into_any_element()], cx))
+            .child(row("Pressed", [Pager::new("pager-pressed").page(1, 7).on_previous(|_, _, _| {}).on_next(|_, _, _| {}).force_state(Some(Interaction::Pressed)).into_any_element()], cx))
+            .child(row("Focus", [Pager::new("pager-focus").page(1, 7).on_previous(|_, _, _| {}).on_next(|_, _, _| {}).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Pager::new(\"bookmarks\").previous(\"Newer\").next(\"Older\").page(2, 7)\n    .label(\"51–100 of 342\").on_previous(..).on_next(..)", cx), cx))
 }
 
@@ -419,7 +423,13 @@ pub fn toast(cx: &App) -> Div {
 
 pub fn icon_tile(cx: &App) -> Div {
     let tones = specimen(cx).child(div().flex().gap(px(12.)).children(Tone::ALL.into_iter().map(|tone| IconTile::new("bell").tone(tone).box_size(px(32.)).into_any_element())));
-    let shapes = specimen(cx).child(div().flex().items_center().gap(px(12.)).child(IconTile::new("calendar-days").tone(Tone::Success).box_size(px(40.)).icon_size(IconSize::Lg)).child(IconTile::new("message-square").tone(Tone::Accent).round().box_size(px(24.))).child(IconTile::new("star").tone(Tone::Warning).solid().box_size(px(28.))));
+    // Each shape at each size on the 4 px grid, the glyph scaling with the tile.
+    let sizes = [24., 32., 40.];
+    let shape_row = |label: &str, make: &dyn Fn(f32) -> IconTile| row(label, sizes.map(|side| div().w(px(56.)).flex().justify_center().child(make(side).box_size(px(side))).into_any_element()), cx);
+    let shapes = specimen(cx)
+        .child(shape_row("Square", &|_| IconTile::new("calendar-days").tone(Tone::Success)))
+        .child(shape_row("Round", &|_| IconTile::new("message-square").tone(Tone::Accent).round()))
+        .child(shape_row("Solid", &|_| IconTile::new("star").tone(Tone::Warning).solid()));
     // The palette's kinds take the theme's colours, edged.
     let c = *crate::colors(cx);
     let kinds = [("Pages", "file-text", c.accent), ("Blocks", "text-align-start", c.muted_foreground), ("Drawings", "pen-line", c.warning), ("Web", "globe", c.info), ("Applets", "layout-grid", c.success)];
@@ -431,6 +441,10 @@ pub fn icon_tile(cx: &App) -> Div {
         .child(section("Tones", None, tones, cx))
         .child(section("Shapes and sizes", None, shapes, cx))
         .child(section("Kind colours", Some("The ⌘K palette's kinds of rows in the theme's own colours (accent, muted, warning, info, success), with a hairline edge (edged)."), hues, cx))
+        .child(section("In rows", Some("A kind tile in a list row at rest, hovered and selected."), specimen(cx).child(div().w(px(320.)).flex().flex_col().gap(px(2.))
+            .child(ListItem::new("it-row-rest", "Weekly review").prefix(IconTile::new("file-text").color(c.accent).edged().box_size(px(20.))).detail("Page"))
+            .child(ListItem::new("it-row-hover", "Sketches").prefix(IconTile::new("pen-line").color(c.warning).edged().box_size(px(20.))).detail("Drawing").force_state(Some(Interaction::Hover)))
+            .child(ListItem::new("it-row-sel", "Tailwind CSS").prefix(IconTile::new("globe").color(c.info).edged().box_size(px(20.))).detail("Web").selected(true))), cx))
         .child(section("Usage", None, code("IconTile::new(\"bell\").tone(Tone::Accent).round().box_size(px(24.))\nIconTile::new(\"file-text\").color(c.accent).edged().box_size(px(32.))", cx), cx))
 }
 

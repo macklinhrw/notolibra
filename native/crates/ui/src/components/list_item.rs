@@ -159,13 +159,16 @@ impl RenderOnce for ListItem {
         let hovered = self.force == Some(Interaction::Hover);
         // Rows show state by fill alone (Macklin: Obsidian-style, no row
         // outlines; docs/product-design.md, File-tree highlighting): hover a
-        // neutral wash, keyboard focus a stronger neutral wash, selected the
-        // accent tint with an accent icon and a medium-weight label.
-        let focus_fill = crate::mix(c.list_hover, c.foreground, 0.05);
+        // neutral wash; selected the theme's current-row tint a step toward
+        // the accent, with an accent icon and a medium-weight label; keyboard
+        // focus halfway between the two, so it carries the accent's hue
+        // (never a stronger hover) without outranking the selection.
         // The theme's current-row colour, unless it barely differs from the
         // surface (Gruvbox's and Solarized's are their neutral "current line",
         // equal or nearly equal to the pane): then the accent mixed in.
-        let selected_fill = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.18) } else { c.accent_soft };
+        let current = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.15) } else { c.accent_soft };
+        let selected_fill = crate::mix(current, c.accent, 0.08);
+        let focus_fill = crate::mix(c.list_hover, selected_fill, 0.5);
         let (bg, fg) = if self.selected {
             (selected_fill, c.foreground)
         } else if ringed {
@@ -217,9 +220,11 @@ impl RenderOnce for ListItem {
                     .flex_1()
                     .min_w_0()
                     .when(two_lines, |d| d.flex_col())
-                    .when(!two_lines, |d| d.items_baseline().gap(px(6.)))
+                    // The detail shares the label's line box, centred, so its
+                    // smaller text sits on the label's optical middle.
+                    .when(!two_lines, |d| d.items_center().gap(px(6.)))
                     .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(self.label))
-                    .when_some(self.detail, |d, detail| d.child(div().min_w_0().flex_shrink_1().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).text_color(c.muted_foreground).child(detail)))
+                    .when_some(self.detail, |d, detail| d.child(div().min_w_0().flex_shrink_1().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).line_height(self.size.text().line_height()).text_color(c.muted_foreground).child(detail)))
                     .when_some(self.description, |d, description| d.child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).text_color(c.muted_foreground).child(description))),
             )
             .when(!self.hover_actions.is_empty(), |d| {

@@ -45,7 +45,7 @@ impl RenderOnce for Progress {
             .h(self.height)
             .rounded_full()
             .overflow_hidden()
-            .bg(c.foreground.opacity(0.2))
+            .bg(track_color(c))
             .child(div().h_full().w(relative(self.value)).rounded_full().bg(fill));
         gpui_kit::base::StyledExt::refine_style(bar, &self.style)
     }
@@ -152,6 +152,13 @@ impl RenderOnce for ProgressRing {
     }
 }
 
+/// A bar's or meter's empty track: the text colour a quarter of the way
+/// over the surface, lifted where needed to 2.2:1 against it, so an empty
+/// bar still shows its extent in every theme.
+fn track_color(c: &crate::theme::Colors) -> Hsla {
+    crate::tint::lift_to_contrast(crate::mix(c.surface, c.foreground, 0.25), c.surface, 2.2)
+}
+
 /// A measurement with its uncertainty on a 0–1 scale: a thin track, the
 /// range from the low end to the high end as a band, the estimate as a dot,
 /// and marks for the bars it is judged against (a pass bar, a mastery bar),
@@ -219,13 +226,13 @@ impl RenderOnce for RangeMeter {
             .relative()
             .w_full()
             .h(px(lane))
-            .child(div().absolute().left_0().right_0().top(px(middle)).h(px(track)).rounded_full().bg(c.foreground.opacity(0.2)))
+            .child(div().absolute().left_0().right_0().top(px(middle)).h(px(track)).rounded_full().bg(track_color(c)))
             .child(div().absolute().top(px(middle)).left(relative(self.low)).w(relative((self.high - self.low).max(0.004))).h(px(track)).rounded_full().bg(fill.opacity(0.55)));
-        // The marks run the lane's height, over the band; the estimate's dot
-        // sits on top with a ring of the surface around it, so it cuts
-        // cleanly through a mark it lands on.
+        // The marks reach 3 px past the lane at both ends, over the band; the
+        // estimate's dot sits on top with a ring of the surface around it, so
+        // a mark it lands on still shows above and below it.
         for (value, _) in &self.marks {
-            meter = meter.child(div().absolute().top_0().left(relative(*value)).ml(px(-0.5)).w(px(1.)).h(px(lane)).bg(c.foreground.opacity(0.55)));
+            meter = meter.child(div().absolute().top(px(-3.)).left(relative(*value)).ml(px(-0.75)).w(px(1.5)).h(px(lane + 6.)).rounded_full().bg(c.foreground.opacity(0.6)));
         }
         let ring = px(2.);
         meter = meter.child(div().absolute().top(px((lane - dot) / 2.) - ring).left(relative(self.estimate)).ml(px(-dot / 2.) - ring).size(px(dot) + ring * 2.).rounded_full().border(ring).border_color(c.surface).bg(fill));
@@ -236,7 +243,7 @@ impl RenderOnce for RangeMeter {
             }
             row
         });
-        let root = div().w_full().flex().flex_col().gap(px(3.)).child(meter).children(labels);
+        let root = div().w_full().flex().flex_col().pt(px(3.)).gap(px(6.)).child(meter).children(labels);
         gpui_kit::base::StyledExt::refine_style(root, &self.style)
     }
 }
@@ -283,7 +290,7 @@ impl RenderOnce for StepMark {
             Step::Partly => div().relative().flex_none().size(size).rounded_clip(px(8.)).border(px(1.5)).border_color(c.warning).child(div().absolute().left_0().top_0().bottom_0().w(px(8.)).bg(c.warning)),
             Step::Done => div().flex_none().size(size).rounded_full().bg(c.success).flex().items_center().justify_center().child(check(c.background)),
             // Credited: the done check without the fill, on a fainter ring.
-            Step::Credited => ring(c.success.opacity(0.8)).bg(c.success.opacity(0.12)).child(check(c.success)),
+            Step::Credited => ring(c.success.opacity(0.9)).bg(c.success.opacity(0.18)).child(check(c.success)),
         }
     }
 }

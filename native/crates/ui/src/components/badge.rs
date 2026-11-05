@@ -155,6 +155,7 @@ pub struct Chip {
     on_remove: Option<Handler>,
     force_hover: bool,
     force_focus: bool,
+    disabled: bool,
     colors: Option<(Hsla, Hsla)>,
     size: Size,
     style: StyleRefinement,
@@ -162,7 +163,7 @@ pub struct Chip {
 
 impl Chip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Chip {
-        Chip { id: id.into(), text: text.into(), icon: None, tone: Tone::Neutral, selected: false, on_click: None, on_remove: None, force_hover: false, force_focus: false, colors: None, size: Size::Sm, style: StyleRefinement::default() }
+        Chip { id: id.into(), text: text.into(), icon: None, tone: Tone::Neutral, selected: false, on_click: None, on_remove: None, force_hover: false, force_focus: false, disabled: false, colors: None, size: Size::Sm, style: StyleRefinement::default() }
     }
 
     pub fn icon(mut self, name: &str) -> Chip {
@@ -176,6 +177,12 @@ impl Chip {
     }
 
     /// An active filter.
+    /// Shown at the disabled opacity; clicks and × do nothing.
+    pub fn disabled(mut self, disabled: bool) -> Chip {
+        self.disabled = disabled;
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Chip {
         self.selected = selected;
         self
@@ -236,8 +243,12 @@ impl RenderOnce for Chip {
         // Neutral chips are a control's surface: a faint fill with a hairline
         // edge (T3 Code's outline toggles), both a step stronger on hover.
         let (fill, edge) = if self.selected { (fill, c.accent.opacity(0.55)) } else if neutral { (c.foreground.opacity(0.06), c.foreground.opacity(0.1)) } else { (fill, gpui_kit::transparent_black()) };
-        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.36), edge) } else if neutral { (c.foreground.opacity(0.12), c.foreground.opacity(0.16)) } else { (Hsla { a: (fill.a + 0.08).min(1.), ..fill }, edge) };
-        let clickable = self.on_click.is_some();
+        // Hover is one clear step up from rest (fill and edge), and a selected
+        // chip's hover a step above selected, its edge at full accent.
+        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.4), c.accent.opacity(0.85)) } else if neutral { (c.foreground.opacity(0.13), c.foreground.opacity(0.22)) } else { (Hsla { a: (fill.a + 0.1).min(1.), ..fill }, edge) };
+        let removable = self.on_remove.is_some();
+        let (on_click, on_remove) = if self.disabled { (None, None) } else { (self.on_click, self.on_remove) };
+        let clickable = on_click.is_some();
         let remove_id = crate::components::focus::child_id(&self.id, "remove");
         let focus = crate::components::focus::keyed(&self.id, window, cx);
         let ringed = clickable && crate::components::focus::visible(&focus, window);
@@ -248,7 +259,7 @@ impl RenderOnce for Chip {
             .gap(px(4.))
             .h(height)
             .pl(px(8.))
-            .pr(px(if self.on_remove.is_some() { 4. } else { 8. }))
+            .pr(px(if removable { 4. } else { 8. }))
             .rounded(radius::FULL)
             .bg(if self.force_hover { hover_fill } else { fill })
             .border_1()
@@ -257,13 +268,15 @@ impl RenderOnce for Chip {
             .text_style(type_)
             .text_color(text)
             .whitespace_nowrap()
+            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(clickable, |d| d.cursor_pointer().hover(move |s| s.bg(hover_fill).border_color(hover_edge)))
             .when(ringed || self.force_focus, |d| d.relative().child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background)))
             .when_some(self.icon, |d, icon| d.child(icon.size(IconSize::Sm).color(text.opacity(0.85))))
             // A label longer than the room the chip is given ends in an
             // ellipsis inside it rather than spilling past its edges.
             .child(div().min_w_0().truncate().child(self.text))
-            .when_some(self.on_remove, |d, remove| {
+            .when(removable && on_remove.is_none(), |d| d.child(div().flex().flex_none().items_center().justify_center().size(px(16.)).child(Icon::new("x").size(IconSize::Xs).color(text.opacity(0.75)))))
+            .when_some(on_remove, |d, remove| {
                 d.child(
                     div()
                         .id(remove_id)
@@ -282,7 +295,7 @@ impl RenderOnce for Chip {
                         }),
                 )
             })
-            .when_some(self.on_click, |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
+            .when_some(on_click, |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
         gpui_kit::base::StyledExt::refine_style(chip, &self.style)
     }
 }

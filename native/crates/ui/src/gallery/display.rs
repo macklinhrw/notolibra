@@ -64,7 +64,7 @@ pub fn list_item(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         item.into_any_element()
     }));
     let states = specimen(cx)
-        .child(div().w(px(380.)).flex().flex_col().gap(px(4.)).child(ListItem::new("li-rest", "Rest").icon("file-text")).child(ListItem::new("li-hover", "Hover").icon("file-text").force_state(Some(Interaction::Hover)).hover_action(Button::new("li-hover-more").icon("ellipsis").quiet().with_size(Size::Xs))).child(ListItem::new("li-sel", "Selected").icon("file-text").selected(true)).child(ListItem::new("li-focus", "Focus").icon("file-text").force_state(Some(Interaction::FocusVisible))).child(ListItem::new("li-dis", "Disabled").icon("file-text").disabled(true)).child(ListItem::new("li-kbd", "With shortcut").icon("search").trailing(Kbd::new("⌘K"))).child(ListItem::new("li-two", "Two lines").icon("calendar-days").description("Thursday 10:00 · Weekly planning with the team, then reviews").with_size(Size::Lg)).child(ListItem::new("li-tree", "Tree branch").tree(Some(true)).icon("folder").trailing("4")));
+        .child(div().w(px(380.)).p(px(6.)).rounded(crate::radius::LG).bg(c.surface_sunken).flex().flex_col().gap(px(1.)).child(ListItem::new("li-rest", "Rest").icon("file-text")).child(ListItem::new("li-hover", "Hover").icon("file-text").force_state(Some(Interaction::Hover)).hover_action(Button::new("li-hover-more").icon("ellipsis").quiet().with_size(Size::Xs))).child(ListItem::new("li-sel", "Selected").icon("file-text").selected(true)).child(ListItem::new("li-focus", "Focus").icon("file-text").force_state(Some(Interaction::FocusVisible))).child(ListItem::new("li-dis", "Disabled").icon("file-text").disabled(true)).child(ListItem::new("li-kbd", "With shortcut").icon("search").trailing(Kbd::new("⌘K"))).child(ListItem::new("li-two", "Two lines").icon("calendar-days").description("Thursday 10:00 · Weekly planning with the team, then reviews").with_size(Size::Lg)).child(ListItem::new("li-tree", "Tree branch").tree(Some(true)).icon("folder").trailing("4")));
     page(cx)
         .child(page_header("List item", "A row in a list, tree or sidebar: icon, label, muted detail, trailing count or shortcut, and actions that appear on hover.", "ui::ListItem", cx))
         .child(section("Example", None, specimen(cx).child(list).child(readout(gallery, cx)), cx))
@@ -120,7 +120,7 @@ pub fn chip(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         })
         .collect();
     let tones = Tone::ALL.into_iter().map(|tone| Chip::new(SharedString::from(format!("chip-tone-{}", tone.name())), tone.name()).tone(tone).into_any_element());
-    let states = [Chip::new("chip-rest", "Rest").into_any_element(), Chip::new("chip-hover", "Hover").force_hover(true).into_any_element(), Chip::new("chip-sel", "Selected").selected(true).into_any_element(), Chip::new("chip-sel-hover", "Selected, hover").selected(true).force_hover(true).into_any_element(), Chip::new("chip-focus", "Focus").force_focus(true).into_any_element(), Chip::new("chip-icon", "With icon").icon("calendar-days").into_any_element()];
+    let states = [Chip::new("chip-rest", "Rest").into_any_element(), Chip::new("chip-hover", "Hover").force_hover(true).into_any_element(), Chip::new("chip-sel", "Selected").selected(true).into_any_element(), Chip::new("chip-sel-hover", "Selected, hover").selected(true).force_hover(true).into_any_element(), Chip::new("chip-focus", "Focus").force_focus(true).into_any_element(), Chip::new("chip-dis", "Disabled").disabled(true).on_remove(|_, _, _| {}).into_any_element(), Chip::new("chip-icon", "With icon").icon("calendar-days").into_any_element()];
     page(cx)
         .child(page_header("Chip", "A value among values: tags, property entries, filters. Removable chips have an ×; clickable ones toggle like filters.", "ui::Chip", cx))
         .child(section("Example", None, specimen(cx).child(row("Removable", tags, cx)).child(row("Filters", filters, cx)).child(readout(gallery, cx)), cx))
@@ -191,12 +191,13 @@ pub fn card(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
 }
 
 pub fn progress(cx: &App) -> Div {
-    let bars = [0., 0.25, 0.6, 1.].map(|value| div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(value))).child(caption(format!("{:.0}%", value * 100.), cx).w(px(32.)).flex_none().flex().justify_end().tabular_nums()).into_any_element());
-    let tones = [Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger].map(|tone| div().w(px(160.)).child(Progress::new(0.7).tone(tone)).into_any_element());
+    let bars = [0., 0.25, 0.6, 1.].map(|value| div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(value))).child(caption(format!("{:.0}%", value * 100.), cx).w(px(56.)).flex_none().flex().justify_end().tabular_nums()).into_any_element());
+    // Tones share the bars' column and caption column, so every track starts and ends at one x.
+    let tones = [Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger].map(|tone| div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(0.7).tone(tone))).child(caption(tone.name(), cx).w(px(56.)).flex_none().flex().justify_end()).into_any_element());
     let spinners = IconSize::ALL.into_iter().enumerate().map(|(index, size)| Spinner::new(("spinner", index)).size(size).into_any_element());
     page(cx)
         .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true), or .busy(true) to stay clickable (the browser's reload, which then stops the load).", "ui::Progress, ui::RangeMeter, ui::StepMark, ui::Spinner", cx))
-        .child(section("Progress", None, specimen(cx).children(bars).child(row("Tones", tones, cx)), cx))
+        .child(section("Progress", None, specimen(cx).children(bars).children(tones), cx))
         .child(section(
             "Range meter",
             Some("A measurement and its uncertainty: the band runs from the low end to the high end, the dot is the estimate, and the marks are the bars it is judged against (Learn's skill estimates)."),
@@ -225,8 +226,16 @@ pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .action(Button::new("empty-open").label("Open the browser").primary().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Open the browser", cx))))
         .action(Button::new("empty-learn").label("How it works").outline());
     let search = EmptyState::new("No results for “quantum”").icon("search").description("Check the spelling, or search all vaults.").action(Button::new("empty-all").label("Search all vaults").outline().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Search all vaults", cx))));
+    // A stand-in pane: content from a fixed top inset, so pictures and
+    // titles line up across panes whatever their text's length.
+    let stand_in = |state: EmptyState| div().w(px(380.)).h(px(260.)).flex().flex_col().items_center().pt(px(16.)).rounded(crate::radius::LG).border_1().border_color(c.border).child(state);
     page(cx)
         .child(page_header("Empty state", "What a pane or list shows with nothing in it: what's missing, why, and the next step.", "ui::EmptyState", cx))
-        .child(section("Example", None, specimen(cx).child(div().flex().gap(px(20.)).child(div().w(px(380.)).h(px(260.)).flex().items_center().justify_center().rounded(crate::radius::LG).border_1().border_color(c.border).child(pane)).child(div().w(px(380.)).h(px(260.)).flex().items_center().justify_center().rounded(crate::radius::LG).border_1().border_color(c.border).child(search))).child(readout(gallery, cx)), cx))
+        .child(section("Example", None, specimen(cx).child(div().flex().gap(px(20.)).child(stand_in(pane)).child(stand_in(search))).child(readout(gallery, cx)), cx))
+        .child(section("States", Some("Still filling (busy), and the actions hovered and focused from the keyboard."), specimen(cx).child(div().flex().gap(px(20.))
+            .child(stand_in(EmptyState::new("Indexing your vault").busy(true).description("Search works once the first pass finishes, in about a minute.")))
+            .child(stand_in(EmptyState::new("No saved pages yet").icon("file-down").description("Save a web page from the browser's toolbar.")
+                .action(Button::new("empty-st-primary").label("Open the browser").primary().force_state(Some(Interaction::Hover)))
+                .action(Button::new("empty-st-outline").label("How it works").outline().force_state(Some(Interaction::FocusVisible)))))), cx))
         .child(section("Usage", None, code("EmptyState::new(\"No saved pages yet\")\n    .icon(\"file-down\")\n    .description(\"…\")\n    .action(Button::new(\"open\").label(\"Open the browser\").primary().with_size(Size::Sm))", cx), cx))
 }

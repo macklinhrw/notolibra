@@ -551,7 +551,11 @@ impl Gallery {
                     .child(Icon::new("swatch-book").color(c.accent))
                     .child(div().text_style(Type::BodyStrong).text_color(c.foreground).child("Design system")),
             )
-            .child(div().id("gallery-sidebar").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).pt(px(4.)).pb(px(8.)).children(list))
+            // A short fade of the sidebar's own colour under the title, so a
+            // row scrolled half under it dissolves rather than being cut.
+            .child(div().relative().flex_1().min_h_0().flex().flex_col()
+                .child(div().id("gallery-sidebar").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).pt(px(4.)).pb(px(8.)).children(list))
+                .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(linear_gradient(180., linear_color_stop(c.surface_sunken, 0.), linear_color_stop(c.surface_sunken.opacity(0.), 1.)))))
     }
 
     fn toolbar(&self, cx: &mut Context<Gallery>) -> impl IntoElement {
@@ -567,7 +571,7 @@ impl Gallery {
             .px(px(16.))
             .border_b_1()
             .border_color(c.border)
-            .child(div().flex().items_center().gap(px(6.)).text_style(Type::Small).text_color(c.muted_foreground).child(self.page.group()).child(Icon::new("chevron-right").size(crate::IconSize::Xs)).child(div().text_color(c.foreground).child(self.page.name())))
+            .child(div().flex().items_center().gap(px(6.)).text_style(Type::Small).text_color(c.muted_foreground).child(self.page.group()).child(Icon::new("chevron-right").size(crate::IconSize::Xs)).child(div().text_color(c.foreground).font_weight(FontWeight::MEDIUM).child(self.page.name())))
             .child(
                 div()
                     .flex()
