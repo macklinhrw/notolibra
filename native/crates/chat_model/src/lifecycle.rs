@@ -398,6 +398,7 @@ mod tests {
             background: 0,
             agents_running: 0,
             forked_from: None,
+            provider_thread_id: None,
             usage_limit: None,
             origin: None,
             lifecycle: Lifecycle::default(),

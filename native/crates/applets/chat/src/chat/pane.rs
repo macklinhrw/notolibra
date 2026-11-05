@@ -59,7 +59,7 @@ pub mod probe;
 mod queue;
 mod questions;
 mod reveal;
-mod select;
+pub(crate) mod select;
 pub mod session;
 mod share;
 mod side_chats;

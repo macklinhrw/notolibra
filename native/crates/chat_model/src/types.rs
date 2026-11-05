@@ -927,6 +927,10 @@ pub struct ThreadSummary {
     pub origin: Option<crate::delegation::ChatOrigin>,
     #[serde(flatten)]
     pub lifecycle: Lifecycle,
+    /// The provider's own session id (Codex's thread, Claude's session):
+    /// the Usage page finds the chat's records in the CLIs' transcripts by it.
+    #[serde(default, rename = "providerThreadId", skip_serializing_if = "Option::is_none")]
+    pub provider_thread_id: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -973,6 +977,7 @@ impl ThreadSummary {
             usage_limit: thread.meta.usage_limit(),
             origin: crate::delegation::ChatOrigin::of(&thread.meta),
             lifecycle: thread.meta.lifecycle.clone(),
+            provider_thread_id: thread.meta.provider_thread_id.clone(),
         }
     }
 }

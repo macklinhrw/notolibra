@@ -251,7 +251,7 @@ impl ChatPane {
                 .icon(::ui::Icon::new("gauge").size_px(px(12.)).color(pal.muted_foreground))
                 .content(div().font_weight(FontWeight::MEDIUM).child("Usage limits"))
                 .when_some(plan, |b, plan| b.content(div().text_color(pal.muted_foreground).child(plan)))
-                .action(div().relative().child(::ui::Button::new("chat-usage-page").label("By chat and day").ghost().xsmall().tooltip("Tokens by day and by chat").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_usage(window, cx)))).child(super::probe::probe("chat-usage-page")))
+                .action(div().relative().child(::ui::Button::new("chat-usage-page").label("Usage page").ghost().xsmall().tooltip_with(::ui::Tip::new("Cost, tokens and limits, by model and by chat").shortcut("⌥⌘U")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_usage(window, cx)))).child(super::probe::probe("chat-usage-page")))
                 .action(::ui::Button::new("chat-usage-refresh").icon("rotate-cw").ghost().xsmall().tooltip("Check again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.hub.update(cx, |hub, cx| {
                         hub.service.ask_limits(provider);

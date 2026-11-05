@@ -70,6 +70,8 @@ mod vim;
 mod composer2;
 #[path = "check_composer3.rs"]
 mod composer3;
+#[path = "check_usage.rs"]
+mod usage;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -382,6 +384,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         if steps == "composer3" {
             composer3::seed(&store, &vault_key);
         }
+        if steps == "usage" {
+            usage::seed(&scratch.join("usage"), &store, &vault_key);
+        }
     }
     // Copies go to an in-process clipboard, never the system's.
     crate::app_clipboard::use_test_clipboard();
@@ -551,6 +556,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "composer3" {
         composer3::composer3_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "usage" {
+        usage::usage_steps(&mut r, &pane, &scratch.join("usage"), cx).await;
         r.d.summary();
         return;
     }

@@ -217,17 +217,6 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     send_to(&mut service, CLAUDE, "y2", "IGNORE STOP");
     stop_one_that_ignores_it(&mut service, CLAUDE);
 
-    // ---- The Usage page: each reply's tokens by chat and day ----
-    service.ask_usage();
-    wait(&mut service, "the usage report", |s| s.usage.is_some());
-    let report = service.usage.clone().unwrap();
-    let claude = report.chats.iter().find(|c| c.id == CLAUDE).expect("the Claude chat counted");
-    // fake-claude reports 900 input, 9,000 cache-read and 40 output tokens a reply.
-    assert!(claude.total.replies >= 1 && claude.total.tokens == 9_940 * claude.total.replies as i64, "{claude:?}");
-    let codex = report.chats.iter().find(|c| c.id == CODEX).expect("the Codex chat counted");
-    assert!(codex.total.replies >= 5 && codex.total.tokens > 0, "{codex:?}");
-    assert_eq!(report.days[0].0, chat_model::usage::day_of(chat_model::SystemClock.now()));
-
     // ---- A chat that can't be saved says so, once ----
     command(&mut service, Command::Create { id: UNSAVED.into(), settings: SettingsPatch::default() });
     send_to(&mut service, UNSAVED, "w1", "Hello");

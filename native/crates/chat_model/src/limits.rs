@@ -87,6 +87,8 @@ pub struct AccountLimits {
     pub reached: bool,
     pub plan: Option<String>,
     pub checked_at: Millis,
+    /// Codex's banked reset credits, as last read.
+    pub reset_credits: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,7 +128,7 @@ impl AccountLimits {
             .enumerate()
             .map(|(i, w)| LimitWindow { id: probe_id(provider, i, w.minutes), used_percent: w.used_percent, minutes: w.minutes, resets_at: w.resets_at })
             .collect();
-        AccountLimits { windows, warning: false, reached: limits.reached, plan: limits.plan.clone(), checked_at: limits.checked_at }
+        AccountLimits { windows, warning: false, reached: limits.reached, plan: limits.plan.clone(), checked_at: limits.checked_at, reset_credits: limits.reset_credits }
     }
 
     /// The fullest window now.

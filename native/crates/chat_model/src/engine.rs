@@ -1724,13 +1724,6 @@ impl ChatEngine {
                 self.end_tasks(thread, SubagentStatus::Stopped);
             }
             RuntimeEvent::Task(event) => self.task(thread, event),
-            RuntimeEvent::TurnUsage { tokens, cost_usd } => {
-                if tokens > 0 {
-                    let state = self.threads.get_mut(thread).unwrap();
-                    state.record.meta.add_usage(&crate::usage::day_of(now), tokens, cost_usd);
-                    self.meta_changed(thread, false);
-                }
-            }
             RuntimeEvent::Goal(goal) => {
                 let state = self.threads.get_mut(thread).unwrap();
                 if state.goal != goal {

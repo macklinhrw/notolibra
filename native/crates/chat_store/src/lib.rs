@@ -82,8 +82,15 @@ struct JournalHeader {
 #[derive(Default, Serialize, Deserialize)]
 struct Index {
     format: u32,
+    /// What the summaries carry: an index from before [`INDEX_VERSION`]
+    /// is read again from the chats once.
+    #[serde(default)]
+    version: u32,
     threads: Vec<ThreadSummary>,
 }
+
+/// 2 (November 5, 2026): summaries carry the provider's session id (the Usage page).
+const INDEX_VERSION: u32 = 2;
 
 /// What the store knows about a thread's files.
 #[derive(Clone, Copy, Default)]
@@ -307,6 +314,7 @@ impl ThreadStore {
         let index_path = self.index_path();
         let index_time = fs::metadata(&index_path).and_then(|m| m.modified()).ok();
         let index: Index = fs::read(&index_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let current = index.version >= INDEX_VERSION;
         let mut by_id: HashMap<String, ThreadSummary> = index.threads.into_iter().map(|t| (t.id.clone(), t)).collect();
         let ids = self.ids();
         let mut stale = false;
@@ -316,7 +324,7 @@ impl ThreadStore {
                 .iter()
                 .filter_map(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
                 .max();
-            let fresh = by_id.contains_key(id) && matches!((index_time, modified), (Some(index), Some(file)) if file <= index);
+            let fresh = current && by_id.contains_key(id) && matches!((index_time, modified), (Some(index), Some(file)) if file <= index);
             if !fresh {
                 stale = true;
                 match self.load(id) {
@@ -343,7 +351,7 @@ impl ThreadStore {
     }
 
     pub fn save_index(&self, threads: &[ThreadSummary]) -> io::Result<()> {
-        let bytes = serde_json::to_vec(&Index { format: FORMAT, threads: threads.to_vec() })?;
+        let bytes = serde_json::to_vec(&Index { format: FORMAT, version: INDEX_VERSION, threads: threads.to_vec() })?;
         write_file(&self.index_path(), &bytes)
     }
 }

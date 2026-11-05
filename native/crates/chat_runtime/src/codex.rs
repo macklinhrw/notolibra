@@ -435,13 +435,6 @@ struct State {
     last_params: Option<Value>,
     /// The last error Codex reported at capacity, until its turn ends.
     overloaded: Option<String>,
-    /// The thread's total tokens as last reported, and at the running turn's start.
-    total_tokens: Option<i64>,
-    turn_start_tokens: Option<i64>,
-    /// The last request's tokens (a turn whose start total isn't known counts these).
-    last_tokens: i64,
-    /// The thread was started by this session (its total started at nothing).
-    thread_new: bool,
     /// The thread's goal is active: Stop pauses it (T3 `cc0b86ddf`).
     goal_active: bool,
 }
@@ -710,7 +703,7 @@ impl CodexSession {
     pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink, tools: Tools) -> Result<CodexSession, String> {
         let cwd = Path::new(&spec.cwd);
         let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
-        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, total_tokens: None, turn_start_tokens: None, last_tokens: 0, thread_new: false, goal_active: false }));
+        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, goal_active: false }));
         let process = spawned.process.clone();
         let reason_process = spawned.process.clone();
         let ended_sink = sink.clone();
@@ -785,7 +778,6 @@ impl CodexSession {
         {
             let mut state = state.lock().unwrap();
             state.thread = Some(info.provider_thread_id.clone());
-            state.thread_new = !info.resumed;
         }
         // A resumed thread's goal, if it has one (a Codex without goals just says no).
         if info.resumed
@@ -1098,10 +1090,6 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                     let continued = {
                         let mut state = state.lock().unwrap();
                         state.active_turn = Some(id.clone());
-                        if state.retry.as_ref().is_none_or(|r| !r.starting) {
-                            state.turn_start_tokens = state.total_tokens;
-                            state.last_tokens = 0;
-                        }
                         match state.retry.as_mut().filter(|r| r.starting) {
                             Some(retry) => {
                                 retry.starting = false;
@@ -1160,20 +1148,6 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                     }
                     if state.lock().unwrap().retry.as_ref().is_some_and(|r| r.turn == id) {
                         state.lock().unwrap().retry = None;
-                    }
-                    // What the turn spent: the thread's total grew by it (`usage`).
-                    let spent = {
-                        let mut state = state.lock().unwrap();
-                        let spent = match (state.turn_start_tokens, state.total_tokens) {
-                            (Some(start), Some(now)) => now - start,
-                            _ => state.last_tokens,
-                        };
-                        state.turn_start_tokens = state.total_tokens;
-                        state.last_tokens = 0;
-                        spent
-                    };
-                    if spent > 0 {
-                        sink(RuntimeEvent::TurnUsage { tokens: spent, cost_usd: None });
                     }
                     // A hook that stopped the turn says why.
                     if let Some(reason) = state.lock().unwrap().hook_stops.remove(&id)
@@ -1236,17 +1210,6 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                         return;
                     }
                     let total = usage.get("total").and_then(|t| t.get("totalTokens")).and_then(Value::as_i64).filter(|t| *t > used);
-                    {
-                        let mut state = state.lock().unwrap();
-                        if let Some(total) = usage.get("total").and_then(|t| t.get("totalTokens")).and_then(Value::as_i64) {
-                            // A new thread starts from nothing.
-                            if state.total_tokens.is_none() && state.turn_start_tokens.is_none() && state.thread_new {
-                                state.turn_start_tokens = Some(0);
-                            }
-                            state.total_tokens = Some(total);
-                        }
-                        state.last_tokens += used;
-                    }
                     let max = usage.get("modelContextWindow").and_then(Value::as_i64).filter(|m| *m > 0);
                     sink(RuntimeEvent::Usage { used, max, total });
                 }
@@ -1549,6 +1512,20 @@ pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, S
     connection.close();
     process.stop(Duration::from_millis(500));
     Ok(limits_of(&result?, now))
+}
+
+/// Uses one reset credit on the account (`account/rateLimitResetCredit/consume`,
+/// T3's `consumeResetCredit`): its outcome, `reset`, `nothingToReset`,
+/// `noCredit` or `alreadyRedeemed`.
+pub fn consume_reset_credit(launch: &Launch, cwd: &Path) -> Result<String, String> {
+    let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
+    let process = spawned.process.clone();
+    let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
+    let key = uuid::Uuid::new_v4().to_string();
+    let result = initialize(&connection).and_then(|_| connection.request("account/rateLimitResetCredit/consume", json!({ "idempotencyKey": key }), Duration::from_secs(20)).map_err(|e| e.message));
+    connection.close();
+    process.stop(Duration::from_millis(500));
+    result?.get("outcome").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "Codex could not redeem the reset credit.".to_owned())
 }
 
 pub fn limits_of(response: &Value, now: Millis) -> UsageLimits {

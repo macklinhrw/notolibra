@@ -1544,11 +1544,15 @@ version = "0.1.0"
 dependencies = [
  "chat_model",
  "chat_store",
+ "chrono",
  "libc",
  "log",
+ "memchr",
  "note_model",
+ "ruzstd",
  "serde",
  "serde_json",
+ "ureq",
  "uuid",
 ]
 

@@ -132,8 +132,6 @@ pub enum RuntimeEvent {
     Child { task: String, event: Box<RuntimeEvent> },
     /// The chat's goal as Codex reports it (`None`: cleared or none).
     Goal(Option<crate::goals::ThreadGoal>),
-    /// What a finished reply spent, as its provider reported it (`usage`).
-    TurnUsage { tokens: i64, cost_usd: Option<f64> },
 }
 
 /// A task's lifecycle (Claude's `task_started`, `task_progress`,

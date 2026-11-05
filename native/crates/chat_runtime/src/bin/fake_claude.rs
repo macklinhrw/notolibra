@@ -804,7 +804,8 @@ impl Fake {
             }
             "get_usage" => {
                 self.reply(request_id, json!({ "session": { "total_cost_usd": 0 }, "subscription_type": "max", "rate_limits_available": true,
-                    "rate_limits": { "five_hour": { "utilization": 12, "resets_at": "2099-01-01T05:00:00Z" }, "seven_day": { "utilization": 35, "resets_at": "2099-01-03T00:00:00Z" } } }));
+                    // Resets a little ahead, so the Usage page shows a pace.
+                    "rate_limits": { "five_hour": { "utilization": 12, "resets_at": (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339() }, "seven_day": { "utilization": 35, "resets_at": (chrono::Utc::now() + chrono::Duration::days(3)).to_rfc3339() } } }));
             }
             "reload_skills" => {
                 self.reply(request_id, json!({ "skills": [{ "name": "brain", "description": "Works with the vault's notes" }, { "name": "dataviz", "description": "Charts and graphs" }] }));

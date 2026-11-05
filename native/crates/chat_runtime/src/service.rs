@@ -38,10 +38,12 @@ enum Item {
     Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
     Status(ProviderId, ProviderStatus),
     Limits(ProviderId, Result<UsageLimits, String>),
+    /// The Usage page's reading of a provider's limits (no /usage banner).
+    PageLimits(ProviderId, Result<UsageLimits, String>),
+    /// A Codex reset credit's outcome.
+    ResetCredit(Result<String, String>),
     /// A chat's changes couldn't be saved.
     Unsaved { thread: ThreadId, error: String },
-    /// The Usage page's report, read off the UI thread.
-    Usage(chat_model::usage::UsageReport),
 }
 
 /// /usage: the account's rate-limit windows, as they arrive.
@@ -50,6 +52,14 @@ pub enum LimitsState {
     Loading(ProviderId),
     Ready(ProviderId, UsageLimits),
     Failed(ProviderId, String),
+}
+
+/// The Usage page's Limits: how a provider's reading went.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LimitRead {
+    Loading,
+    Done,
+    Failed(String),
 }
 
 /// What sessions and threads hand back to the UI thread.
@@ -356,8 +366,6 @@ pub struct Update {
     pub status: bool,
     /// /usage's limits arrived.
     pub limits: bool,
-    /// The Usage page's report arrived.
-    pub usage: bool,
 }
 
 pub struct ChatService {
@@ -379,6 +387,10 @@ pub struct ChatService {
     checked: HashMap<ProviderId, Instant>,
     /// /usage's answer, for the banner.
     pub limits: Option<LimitsState>,
+    /// The Usage page's readings of each provider's limits.
+    pub limit_reads: HashMap<ProviderId, LimitRead>,
+    /// A reset credit being used (`None` inside), then its outcome.
+    pub reset_credit: Option<Option<Result<String, String>>>,
     /// The app tools sessions are offered.
     tools: Option<Arc<dyn ToolHost>>,
     /// Search and usage-limit recovery (`extras`).
@@ -390,8 +402,6 @@ pub struct ChatService {
     unsaved: std::collections::HashSet<ThreadId>,
     /// Owns the processes its sessions spawn (`process::stop_all`).
     owner: u64,
-    /// The Usage page's report, once read ([`ChatService::ask_usage`]).
-    pub usage: Option<chat_model::usage::UsageReport>,
     /// Sessions told to end, until the chat's next one starts after them.
     ending: HashMap<ThreadId, Receiver<()>>,
 }
@@ -426,12 +436,13 @@ impl ChatService {
             claude: ProviderStatus::checking(),
             checked: HashMap::new(),
             limits: None,
+            limit_reads: HashMap::new(),
+            reset_credit: None,
             tools: None,
             extras: Default::default(),
             text_model: None,
             unsaved: Default::default(),
             owner: process::new_owner(),
-            usage: None,
             ending: HashMap::new(),
         })
     }
@@ -568,23 +579,37 @@ impl ChatService {
         });
     }
 
-    /// The Usage page: every chat's use by day (`chat_model::usage`), the
-    /// stored chats read on a thread of their own, loaded ones as they are now.
-    pub fn ask_usage(&mut self) {
-        let loaded: Vec<ThreadMeta> = self.engine.threads().filter(|t| !t.record.messages.is_empty()).map(|t| t.record.meta.clone()).collect();
-        let store = self.store.clone();
+    /// The Usage page's Limits: reads a provider's windows without the
+    /// /usage banner; they become the engine's picture of the account.
+    pub fn read_limits(&mut self, provider: ProviderId) {
+        if self.limit_reads.get(&provider) == Some(&LimitRead::Loading) {
+            return;
+        }
+        self.limit_reads.insert(provider, LimitRead::Loading);
         let inbox = self.inbox.clone();
-        let _ = std::thread::Builder::new().name("chat-usage".into()).spawn(move || {
-            let mut metas = loaded;
-            for id in store.ids() {
-                if metas.iter().any(|m| m.id == id) {
-                    continue;
-                }
-                if let Ok(record) = store.read(&id) {
-                    metas.push(record.meta);
-                }
-            }
-            inbox.push(Item::Usage(chat_model::usage::UsageReport::of(&metas)));
+        let cwd = self.vault.clone();
+        let now = SystemClock.now();
+        let _ = std::thread::Builder::new().name("chat-limits".into()).spawn(move || {
+            let result = resolve(provider).and_then(|launch| match provider {
+                ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
+                ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
+            });
+            inbox.push(Item::PageLimits(provider, result));
+        });
+    }
+
+    /// Uses one of the Codex account's reset credits (T3's `consumeResetCredit`),
+    /// then reads the limits again.
+    pub fn use_reset_credit(&mut self) {
+        if matches!(self.reset_credit, Some(None)) {
+            return;
+        }
+        self.reset_credit = Some(None);
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let _ = std::thread::Builder::new().name("chat-reset-credit".into()).spawn(move || {
+            let result = resolve(ProviderId::Codex).and_then(|launch| crate::codex::consume_reset_credit(&launch, &cwd));
+            inbox.push(Item::ResetCredit(result));
         });
     }
 
@@ -663,9 +688,26 @@ impl ChatService {
                     }
                     continue;
                 }
-                Item::Usage(report) => {
-                    self.usage = Some(report);
-                    update.usage = true;
+                Item::PageLimits(provider, result) => {
+                    match result {
+                        Ok(limits) => {
+                            self.engine.set_limits(provider, chat_model::limits::AccountLimits::from_probe(&limits, provider));
+                            self.limit_reads.insert(provider, LimitRead::Done);
+                        }
+                        Err(message) => {
+                            self.limit_reads.insert(provider, LimitRead::Failed(message));
+                        }
+                    }
+                    update.limits = true;
+                    continue;
+                }
+                Item::ResetCredit(result) => {
+                    let reset = result.is_ok();
+                    self.reset_credit = Some(Some(result));
+                    if reset {
+                        self.read_limits(ProviderId::Codex);
+                    }
+                    update.limits = true;
                     continue;
                 }
                 Item::Limits(provider, result) => {

@@ -55,6 +55,6 @@ Also passing: `NOTOLIBRA_DESIGN_TEST` (23), and 533 unit tests across `chat_mode
 - **No 288 px cap on an opened tool group.** Find scrolls to a step by its list row and can't reach inside a nested scroller.
 - **No drag from the file explorer into the composer.**
 - **No Force stop button.** Stop's 10 s deadline already ends a reply and its session when an agent ignores Stop.
-- **Usage page:** counts replies from November 4, 2026 on, and shows no costs.
+- **Usage page:** done November 5, 2026 (T3's page from the CLIs' transcripts, prices, limits; [native-chat.md](../../native-chat.md) → The Usage page, completed). Left out because they can't apply on one Mac: environments, Cursor and other providers, ChatGPT sharing, Claude reset credits.
 - **Schedules:** the agents' schedule tools can't create run-once schedules.
 - **Engine:** the minor deferred items are listed in [engine.md](engine.md) §6.

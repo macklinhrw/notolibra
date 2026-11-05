@@ -49,7 +49,7 @@ pub fn quoted(text: &str) -> String {
 
 /// Whether times are written with 24 hours: Settings → Chat, "Time format"
 /// (`chatTimestampFormat`, T3's `timestampFormat`), System following macOS.
-pub(super) fn hours24(cx: &App) -> bool {
+pub(crate) fn hours24(cx: &App) -> bool {
     use note_model::settings::TimestampFormat;
     match crate::appearance::settings(cx).chat_timestamps {
         TimestampFormat::Hours24 => true,
@@ -59,7 +59,7 @@ pub(super) fn hours24(cx: &App) -> bool {
 }
 
 /// `time.format`: 3:04 PM, or 15:04.
-pub(super) fn clock(at: Millis, hours24: bool) -> String {
+pub(crate) fn clock(at: Millis, hours24: bool) -> String {
     use chrono::TimeZone as _;
     chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string()).unwrap_or_default()
 }

@@ -8,13 +8,13 @@ use super::*;
 actions!(chat_pane, [RestartSession, ShowUsage]);
 
 impl ChatPane {
-    /// The Usage page (`usage_dialog`).
+    /// The Usage page (`usage_page`): a chat opened from it opens here.
     pub fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.entity().downgrade();
         let opener: std::rc::Rc<dyn Fn(String, &mut Window, &mut App)> = std::rc::Rc::new(move |id, _, cx| {
             let _ = pane.update(cx, |pane, cx| pane.open_related(&id, cx));
         });
-        crate::chat::usage_dialog::open(self.hub.clone(), opener, window, cx);
+        crate::chat::usage_page::open(Some(self.hub.clone()), opener, window, cx);
     }
 
     pub fn restart_session(&mut self, cx: &mut Context<Self>) {

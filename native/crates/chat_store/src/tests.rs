@@ -125,6 +125,22 @@ fn the_list_comes_from_the_index_and_follows_changes() {
 }
 
 #[test]
+fn an_index_from_before_session_ids_is_read_again_once() {
+    let root = temp("index-version");
+    let store = ThreadStore::open(&root, "/vault").unwrap();
+    let mut record: ThreadRecord = serde_json::from_value(electron_thread("t1", "/vault")).unwrap();
+    record.meta.provider_thread_id = Some("019a-session".into());
+    store.snapshot(&record).unwrap();
+    // The index as written before November 5, 2026: no version, no session ids.
+    let mut old = ThreadSummary::of(&record, false);
+    old.provider_thread_id = None;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(store.dir().join("index.json"), serde_json::to_vec(&json!({ "format": FORMAT, "threads": [old] })).unwrap()).unwrap();
+    assert_eq!(store.list()[0].provider_thread_id.as_deref(), Some("019a-session"));
+    assert_eq!(store.indexed()[0].provider_thread_id.as_deref(), Some("019a-session"));
+}
+
+#[test]
 fn the_electron_import_is_lossless_idempotent_and_read_only() {
     let root = temp("import");
     let vault = root.join("Notes");

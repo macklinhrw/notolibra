@@ -19,12 +19,18 @@ use note_model::palette::Var;
 use std::path::Path;
 
 
-/// A provider's mark at `size` px: Claude in its orange (#d97757), Codex in `color`.
-pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
-    let color = match provider {
+/// A provider's colour: Claude's orange (#d97757), Codex in `color` (the
+/// text's, as T3 draws it).
+pub fn provider_color(provider: ProviderId, color: Hsla) -> Hsla {
+    match provider {
         ProviderId::Claude => rgb(0xd97757).into(),
         ProviderId::Codex => color,
-    };
+    }
+}
+
+/// A provider's mark at `size` px, in [`provider_color`].
+pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
+    let color = provider_color(provider, color);
     svg().path(SharedString::from(format!("provider-icons/{}.svg", provider.key()))).size(px(size)).flex_none().text_color(color)
 }
 

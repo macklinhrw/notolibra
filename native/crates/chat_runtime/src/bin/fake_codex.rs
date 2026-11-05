@@ -792,7 +792,15 @@ fn main() {
             }
             "skills/list" => reply(json!({ "data": [{ "cwd": params["cwds"][0], "errors": [], "skills": [
                 { "name": "brain", "description": "Works with the personal knowledge vault.", "path": "/skills/brain/SKILL.md", "scope": "user", "enabled": true, "interface": { "displayName": "Brain", "shortDescription": "Vault notes and wiki" } }] }] })),
-            "account/rateLimits/read" => reply(json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080 }, "planType": "plus" } })),
+            "account/rateLimits/read" => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                reply(json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": now + 270 * 60 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080, "resetsAt": now + 2 * 86_400 }, "planType": "plus" }, "rateLimitResetCredits": { "availableCount": 1 } }))
+            }
+            // The Usage page's "Use reset" (T3's reset credits).
+            "account/rateLimitResetCredit/consume" => {
+                fake.log(json!({ "method": method, "params": params }));
+                reply(json!({ "outcome": if params["idempotencyKey"].as_str().is_some_and(|k| !k.is_empty()) { "reset" } else { "noCredit" } }));
+            }
             "thread/compact/start" => {
                 fake.log(json!({ "method": method, "params": params }));
                 reply(json!({}));

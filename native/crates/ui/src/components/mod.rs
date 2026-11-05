@@ -5,6 +5,7 @@ pub mod banner;
 pub mod button;
 pub mod calendar;
 pub mod callout;
+pub mod chart;
 pub mod checkbox;
 pub mod choice_row;
 pub mod choice_tile;
@@ -56,6 +57,7 @@ pub use banner::{Banner, banner_actions, banner_colors, banner_content, banner_i
 pub use button::{Button, Variant};
 pub use calendar::Calendar;
 pub use callout::Callout;
+pub use chart::{AreaChart, LimitBar, Series, Share, ShareBar};
 pub use checkbox::Checkbox;
 pub use choice_row::ChoiceRow;
 pub use choice_tile::ChoiceTile;

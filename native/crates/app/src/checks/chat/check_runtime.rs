@@ -113,11 +113,10 @@ pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncA
     // ---- the Usage page ----
     r.focus(pane, cx);
     r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::pane::session::ShowUsage), cx));
-    let read = r.d.until(8000, cx, |cx| crate::chat::usage_dialog::current().and_then(|d| cx.update(|cx| d.read(cx).report(cx))).is_some_and(|rep| rep.chats.iter().any(|c| c.total.replies >= 3))).await.is_some();
-    let report = crate::chat::usage_dialog::current().and_then(|d| cx.update(|cx| d.read(cx).report(cx)));
-    r.d.frames(150, cx).await;
-    r.d.shot("usage", None, cx).await;
-    r.d.ok("Show chat usage opens the Usage page: tokens by day and by chat", read, format!("{:?}", report.map(|rep| (rep.days.len(), rep.chats.iter().map(|c| (c.title.clone(), c.total.tokens)).collect::<Vec<_>>()))));
+    // The page itself has its own mode (`NOTOLIBRA_CHAT_TEST=usage`); here it opens from a chat.
+    let opened = r.d.until(8000, cx, |cx| cx.update(|cx| crate::chat::usage_page::current(cx).is_some())).await.is_some();
+    r.d.frames(60, cx).await;
+    r.d.ok("Show usage opens the Usage page from a chat", opened, String::new());
     r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
     r.d.frames(100, cx).await;
 
