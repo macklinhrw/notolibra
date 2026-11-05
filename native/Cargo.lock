@@ -2589,9 +2589,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 name = "drawing"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "canvas_core",
- "live_preview",
  "markdown 0.1.0",
  "math",
  "note_model",
@@ -2686,7 +2684,6 @@ name = "embed"
 version = "0.1.0"
 dependencies = [
  "cc",
- "log",
 ]
 
 [[package]]
@@ -5141,7 +5138,6 @@ dependencies = [
  "core-graphics 0.24.0",
  "foreign-types",
  "image",
- "log",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "sha2 0.10.9",
@@ -6450,7 +6446,6 @@ dependencies = [
 name = "notolibra-native"
 version = "0.1.0"
 dependencies = [
- "adblock",
  "anyhow",
  "app_core",
  "applet_artboard",
@@ -6475,11 +6470,9 @@ dependencies = [
  "chat_runtime",
  "chat_store",
  "chrono",
- "code_highlight",
  "code_lsp",
  "code_model",
  "code_syntax",
- "diagrams",
  "drawing",
  "editor_core",
  "embed",
@@ -6496,12 +6489,10 @@ dependencies = [
  "hover_docs",
  "image",
  "image_cache",
- "kernel",
  "learn",
  "learn_japanese",
  "libc",
  "library",
- "live_preview",
  "log",
  "markdown 0.1.0",
  "math",
@@ -6509,9 +6500,6 @@ dependencies = [
  "note_model",
  "notebook",
  "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
  "organize",
  "pack_japanese",
@@ -6519,18 +6507,12 @@ dependencies = [
  "piano",
  "raw-window-handle",
  "regex",
- "ropey 1.6.1",
- "rquickjs",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "terminal_core",
  "text_crdt",
- "tts",
  "ui",
- "unicode-linebreak",
- "unicode-segmentation",
- "ureq",
  "url",
  "uuid",
  "vault_embed",
@@ -9855,7 +9837,6 @@ name = "terminal_core"
 version = "0.1.0"
 dependencies = [
  "libc",
- "log",
 ]
 
 [[package]]
@@ -10543,7 +10524,6 @@ name = "ui"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
- "log",
 ]
 
 [[package]]

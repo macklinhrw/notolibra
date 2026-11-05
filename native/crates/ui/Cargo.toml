@@ -7,4 +7,3 @@ description = "Notolibra's design system: tokens, styled components over gpui-ba
 
 [dependencies]
 gpui-kit = { workspace = true }
-log = { workspace = true }

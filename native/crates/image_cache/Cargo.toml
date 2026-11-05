@@ -6,7 +6,6 @@ publish.workspace = true
 description = "UI-free image infrastructure shared by the Artboard, Library, Drawing, PDF and EPUB panes: decoding, mip levels, tiled levels, a byte-budgeted cache with background decoders, and disk thumbnails"
 
 [dependencies]
-log.workspace = true
 # Decoding where ImageIO isn't available, and in tests' procedural images
 # (MIT/Apache-2.0; already gpui's decoder with these formats).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }

@@ -10,13 +10,10 @@ canvas_core = { path = "../canvas_core" }
 # Record-level merges of drawing notes (`merge`).
 text_crdt = { path = "../text_crdt" }
 markdown = { path = "../markdown" }
-live_preview = { path = "../live_preview" }
 note_model = { path = "../note_model" }
 math = { path = "../math" }
 # Preview revisions are the drawing file's SHA-256, as in the Electron app.
 sha2 = "0.10"
-# Compact ink (`b64:` points).
-base64 = "0.22"
 # The format's patterns (`frontmatterPattern`, the fenced block, wiki links in text).
 regex = "1"
 

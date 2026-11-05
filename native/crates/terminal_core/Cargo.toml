@@ -10,4 +10,3 @@ build = "build.rs"
 # The VT emulator, Ghostty's libghostty-vt (MIT), vendored prebuilt in
 # native/vendor/libghostty-vt; see THIRD_PARTY_NOTICES.md.
 libc = "0.2"
-log.workspace = true

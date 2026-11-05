@@ -7,7 +7,6 @@ publish.workspace = true
 [dependencies]
 chat_runtime = { path = "../chat_runtime" }
 regex = "1"
-feeds = { path = "../feeds" }
 canvas_core = { path = "../canvas_core" }
 anyhow = { workspace = true }
 artboard = { path = "../artboard" }
@@ -43,3 +42,7 @@ vault_ops = { path = "../vault_ops" }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange", "NSDateFormatter", "NSFormatter", "NSLocale"] }
+
+[dev-dependencies]
+# Only the kind-notes test names a feed article.
+feeds = { path = "../feeds" }
