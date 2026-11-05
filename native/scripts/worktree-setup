@@ -3,10 +3,11 @@
 
 Copies the main checkout's native/target into this worktree's native/target
 as an APFS clone (clonefile(2)): the copy shares the original's blocks, and
-only what a build later rewrites takes new space. Incremental caches are left
-out: rustc discards a cache made in another folder (measured November 4,
-2026: the app crate took 112 s with the main checkout's cache, the same as
-with none), and they're 1-4 GB each.
+only what a build later rewrites takes new space. That includes the
+incremental caches, so a crate's first edit in a worktree recompiles only what
+changed (November 5, 2026: Learn's applet crate 37 s with the main checkout's
+cache, against about 130 s with none). rustc reuses a cache made in another
+folder; only a crate that compiles its own folder's path in (below) can't.
 
 The worktree then has its own target folder with its own Cargo locks, so its
 builds never wait for builds in other checkouts. Third-party crates are
@@ -24,7 +25,7 @@ that embed files from outside their own folder (fixtures), which would
 otherwise go on watching the main checkout's copy. A crate that read its own
 folder's path at compile time (env!("CARGO_MANIFEST_DIR")) recorded the main
 checkout's path as its value, and Cargo doesn't see its own variables
-change. Binaries that do (the bundler, the app) lose their fingerprints and
+change. Binaries that do (the bundler) lose their fingerprints and caches and
 rebuild; a library that does goes on reading the main checkout's files.
 
 The clone doesn't wait for builds running in the main checkout. Cargo deletes
@@ -51,10 +52,12 @@ import shutil
 import subprocess
 import sys
 
+COMPILED_PATH = re.compile(r'env!\(\s*"CARGO_MANIFEST_DIR"')
 HASHED = re.compile(r"^(.+)-([0-9a-f]{16})(\..*)?$")
 # Cloned first (see above), then the other folders; nothing else is cloned.
 FINGERPRINTS = ".fingerprint"
 OUTPUTS = ("deps", "build", "examples")
+INCREMENTAL = "incremental"
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
@@ -225,7 +228,7 @@ def binaries_with_compiled_paths(worktree):
             for name in files:
                 if name.endswith(".rs"):
                     with open(os.path.join(root, name), encoding="utf-8", errors="replace") as f:
-                        if "CARGO_MANIFEST_DIR" in f.read():
+                        if COMPILED_PATH.search(f.read()):
                             reads = True
         if reads:
             with open(manifest, encoding="utf-8") as f:
@@ -305,10 +308,16 @@ def main():
         for sub in (FINGERPRINTS, *OUTPUTS):
             if os.path.isdir(os.path.join(path, sub)):
                 clone(os.path.join(path, sub), os.path.join(profile, sub))
+        # Incremental caches last: rustc ignores a session it didn't finish.
+        if os.path.isdir(os.path.join(path, INCREMENTAL)):
+            clone(os.path.join(path, INCREMENTAL), os.path.join(profile, INCREMENTAL))
         torn = drop_torn(profile)
         moved, dropped = move_recorded_paths(profile, main_checkout, worktree)
         rebuilt = binaries_with_compiled_paths(worktree)
         drop_fingerprints(profile, rebuilt)
+        for package in rebuilt:
+            for cache in glob.glob(os.path.join(profile, INCREMENTAL, package.replace("-", "_") + "-*")):
+                shutil.rmtree(cache, ignore_errors=True)
         seeded = True
         # Stamps for target-gc: seeded now (not idle), and every file here is
         # a clone, so nothing in either folder needs sharing again yet.
@@ -317,7 +326,7 @@ def main():
         main_stamp = os.path.join(path, ".notolibra-shared")
         if not os.path.exists(main_stamp):
             open(main_stamp, "w").close()
-        print(f"worktree-setup: cloned {path} without incremental caches"
+        print(f"worktree-setup: cloned {path} with its incremental caches"
               + f"; {moved} records moved to this worktree's paths"
               + (f", {dropped} in an unknown format (those crates rebuild)" if dropped else "")
               + (f"; {torn} crates were compiling and will rebuild" if torn else "")
