@@ -117,14 +117,48 @@ pub fn ui_colors(k: &Colors) -> ui::Colors {
 /// - `danger` is lightened, keeping its hue, until it reaches 4.5:1 on the
 ///   pane, so red text and icons stay readable (Tokyo Night 4.4, Gruvbox
 ///   3.8, Solarized 2.8).
+///
+/// Pass 2 (November 4, 2026; blind judges of every foundation page):
+/// - a dark theme's panes that are its window colour (Tokyo Night) are
+///   lifted toward the text until they stand 1.08:1 off the window, so a
+///   pane, a card and the window read as three things; the window and
+///   sidebar keep the theme's own colour;
+/// - primary text stands at least 1.4 times the muted text's contrast
+///   (Tokyo Night 1.15, Solarized 1.0: one colour for both), by lifting
+///   the text colour, hue kept, so muted text stays as the theme wrote it;
+/// - the document's muted text reaches 4.5:1 on the document (Tokyo
+///   Night 4.2).
 fn legible(mut c: ui::Colors) -> ui::Colors {
     use ui::tint::{best_ink, contrast, lift_to_contrast, relative_luminance};
+    if !ui::tint::is_light(&c) {
+        let mut step = 0.;
+        while contrast(c.surface, c.background) < 1.08 && step < 0.12 {
+            step += 0.005;
+            c.surface = ui::mix(c.background, c.foreground, step);
+        }
+    }
+    let muted = contrast(c.muted_foreground, c.surface);
+    if contrast(c.foreground, c.surface) < muted * 1.4 {
+        c.foreground = lift_to_contrast(c.foreground, c.surface, (muted * 1.4).min(15.));
+    }
+    c.document_muted = lift_to_contrast(c.document_muted, c.document, 4.5);
     if !ui::tint::is_light(&c) && relative_luminance(c.border) <= relative_luminance(c.surface) {
         c.border = ui::mix(c.surface, c.foreground, 0.12);
     }
     let inks = [c.accent_foreground, c.background, gpui_kit::white()];
     if contrast(c.accent_foreground, c.accent) < 4.5 {
         c.accent_foreground = best_ink(c.accent, &inks);
+    }
+    // The primary button's fill opaque over the pane and at least 3:1 off
+    // it, so the button (and its disabled fade) reads as a fill, not a
+    // shadow: Tokyo Night's is its dark blue at 87%, 2.3:1, whose disabled
+    // state looked like an enabled button (pass-2 judges).
+    if !ui::tint::is_light(&c) {
+        let solid = ui::mix(c.surface, c.primary.opacity(1.), c.primary.a);
+        let lifted = lift_to_contrast(solid, c.surface, 3.);
+        if contrast(best_ink(lifted, &inks), lifted) >= 4.5 {
+            c.primary = lifted;
+        }
     }
     if contrast(c.primary_foreground, c.primary) < 4.5 {
         c.primary_foreground = best_ink(ui::mix(c.surface, c.primary.opacity(1.), c.primary.a), &inks);
@@ -152,7 +186,9 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     let theme = Theme::global_mut(cx);
     let c = &mut theme.colors;
     c.background = k[Var::Window];
-    c.foreground = k[Var::Text];
+    // The text and pane colours after `legible`, so gpui-component's
+    // widgets (menus, inputs) draw the same text as `ui`'s.
+    c.foreground = ui_colors.foreground;
     c.border = k[Var::Border];
     // `input { border: 1px solid var(--border) }`.
     c.input = k[Var::Border];
@@ -160,7 +196,7 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     c.muted_foreground = k[Var::Muted];
     // Menus, popovers and tooltips take every floating surface's fill.
     c.popover = ui_colors.floating();
-    c.popover_foreground = k[Var::Text];
+    c.popover_foreground = ui_colors.foreground;
     // Hovered menu rows (`button:hover`).
     c.accent = k[Var::Hover];
     c.accent_foreground = k[Var::HoverText];
@@ -169,10 +205,10 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     c.primary_hover = k.button_hover();
     c.primary_active = k.button_hover();
     c.primary_foreground = k[Var::AccentInk];
-    c.secondary = k[Var::Pane];
+    c.secondary = ui_colors.surface;
     c.secondary_hover = k[Var::Hover];
     c.secondary_active = k[Var::Hover];
-    c.secondary_foreground = k[Var::Text];
+    c.secondary_foreground = ui_colors.foreground;
     // `:focus-visible { outline: 2px solid var(--accent) }`, `input { caret-color: var(--accent) }`.
     c.ring = k[Var::Accent];
     c.caret = k[Var::Accent];
@@ -180,12 +216,12 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     c.link = k[Var::InterfaceLink];
     c.link_hover = k[Var::LinkHover];
     c.link_active = k[Var::LinkHover];
-    c.list = k[Var::Pane];
+    c.list = ui_colors.surface;
     c.list_hover = k[Var::ListHover];
     c.list_active = k[Var::AccentSoft];
     c.list_active_border = k[Var::Accent];
     c.sidebar = k[Var::Sidebar];
-    c.sidebar_foreground = k[Var::Text];
+    c.sidebar_foreground = ui_colors.foreground;
     c.sidebar_border = k[Var::Border];
     c.sidebar_accent = k[Var::ListHover];
     c.sidebar_accent_foreground = k[Var::ListHoverText];

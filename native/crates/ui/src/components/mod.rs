@@ -71,7 +71,7 @@ pub use select::Select;
 pub use slider::Slider;
 pub use spinner::Spinner;
 pub use stepper::Stepper;
-pub use surface::{DragGhost, MenuRow, Panel, floating, floating_surface, measure, menu_label, menu_separator, popover_anchored, popover_at};
+pub use surface::{DragGhost, MENU_LABEL_INSET, MenuRow, Panel, floating, floating_surface, measure, menu_label, menu_separator, popover_anchored, popover_at};
 pub use swatch::Swatch;
 pub use switch::Switch;
 pub use tabs::{TabItem, Tabs, TabsVariant};
