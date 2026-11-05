@@ -184,6 +184,37 @@ impl TimestampFormat {
 /// `chatSettleAfterDays`' choices; 0 is never.
 pub const SETTLE_CHOICES: [u32; 6] = [0, 1, 3, 7, 14, 30];
 
+/// How a chat that needs you says so (`chatNotifyMode`, T3 Code's
+/// notification setting; features audit P2 35).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatNotifyMode {
+    /// A notification and the chime.
+    #[default]
+    Both,
+    Notification,
+    Sound,
+    Off,
+}
+
+impl ChatNotifyMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatNotifyMode::Both => "both",
+            ChatNotifyMode::Notification => "notification",
+            ChatNotifyMode::Sound => "sound",
+            ChatNotifyMode::Off => "off",
+        }
+    }
+
+    pub fn notifies(self) -> bool {
+        matches!(self, ChatNotifyMode::Both | ChatNotifyMode::Notification)
+    }
+
+    pub fn chimes(self) -> bool {
+        matches!(self, ChatNotifyMode::Both | ChatNotifyMode::Sound)
+    }
+}
+
 /// The math switches (`math*` in `src/shared/settings.ts`), all on by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathSwitches {
@@ -293,8 +324,12 @@ pub struct Settings {
     /// Settings → Chat, "Claude compacts at" (`chatAutoCompact`): 0 is
     /// Claude's default, else one of [`AUTO_COMPACT_CHOICES`] tokens.
     pub chat_auto_compact: u32,
-    /// Settings → Chat, "Tell me when a chat needs me" (`chatNotify`).
+    /// Settings → Chat, "Tell me when a chat needs me" (`chatNotify`); off
+    /// means [`ChatNotifyMode::Off`] unless `chatNotifyMode` says otherwise.
     pub chat_notify: bool,
+    /// Settings → Chat, "When a chat needs me" (`chatNotifyMode`); `None`
+    /// follows `chatNotify` (a file from before the choice).
+    pub chat_notify_mode: Option<ChatNotifyMode>,
     /// Settings → Chat, "Name new chats for me" (`chatGeneratedTitles`): a
     /// new chat's title is generated from its first message (`chat_runtime::titles`).
     pub chat_generated_titles: bool,
@@ -415,6 +450,7 @@ impl Default for Settings {
             chat_settle_after_days: 3,
             chat_timestamps: TimestampFormat::Locale,
             chat_notify: true,
+            chat_notify_mode: None,
             chat_generated_titles: true,
             pomodoro_pause_between: false,
             pomodoro_log: true,
@@ -499,6 +535,11 @@ impl Settings {
 }
 
 impl Settings {
+    /// How a chat that needs you says so: `chatNotifyMode`, else `chatNotify`.
+    pub fn chat_notify_mode(&self) -> ChatNotifyMode {
+        self.chat_notify_mode.unwrap_or(if self.chat_notify { ChatNotifyMode::Both } else { ChatNotifyMode::Off })
+    }
+
     /// The text column's maximum width, or `None` for the pane's width.
     pub fn measure(&self) -> Option<f32> {
         self.readable_width.then_some(self.line_width)
@@ -744,6 +785,15 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     Some("full") => ChatWidth::Full,
                     _ => return Err("chatWidth must be comfortable, wide or full.".into()),
                 }
+            }
+            "chatNotifyMode" => {
+                settings.chat_notify_mode = Some(match text_value(node) {
+                    Some("both") => ChatNotifyMode::Both,
+                    Some("notification") => ChatNotifyMode::Notification,
+                    Some("sound") => ChatNotifyMode::Sound,
+                    Some("off") => ChatNotifyMode::Off,
+                    _ => return Err("chatNotifyMode must be both, notification, sound or off.".into()),
+                })
             }
             "chatResponseStreaming" => {
                 settings.chat_response_streaming = match text_value(node) {
@@ -1041,6 +1091,14 @@ mod tests {
         assert_eq!(Settings::default().chat_width, ChatWidth::Comfortable);
         assert_eq!(read_settings("---\nchatWidth: wide\n---\n").unwrap().chat_width, ChatWidth::Wide);
         assert!(read_settings("---\nchatWidth: huge\n---\n").unwrap_err().contains("chatWidth"));
+    }
+
+    #[test]
+    fn reads_chat_notify_mode() {
+        assert_eq!(Settings::default().chat_notify_mode(), ChatNotifyMode::Both);
+        assert_eq!(read_settings("---\nchatNotify: false\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Off);
+        assert_eq!(read_settings("---\nchatNotify: false\nchatNotifyMode: sound\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Sound);
+        assert!(read_settings("---\nchatNotifyMode: loud\n---\n").unwrap_err().contains("chatNotifyMode"));
     }
 
     #[test]

@@ -116,7 +116,45 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     assert_eq!(plans[0].title, "Tasks 1/2 · Write the summary");
     assert!(plans[0].detail.as_deref().is_some_and(|d| d.contains("- [x] Read the notes")));
     let image = activities.iter().find(|a| a.title == "Generated fox.png").expect("the image row");
-    assert_eq!(image.paths.as_deref(), Some(&["/tmp/codex/fox.png".to_owned()][..]));
+    let generated = root.join("codex-threads/generated_images/fox.png").to_string_lossy().into_owned();
+    assert_eq!(image.paths.as_deref(), Some(&[generated][..]));
+    // …and the picture in the reply, copied into the chat's image folder, where reply pictures are drawn from.
+    let picture = record(&service, CODEX).messages.iter().find(|m| m.id.contains("generated-image:")).cloned().expect("the picture reply");
+    let folder = service.store().images_dir(CODEX).to_string_lossy().into_owned();
+    assert!(picture.text.starts_with("![A red fox in snow](<") && picture.text.contains(&folder), "{}", picture.text);
+    let copied = picture.text.rsplit_once("](<").unwrap().1.trim_end_matches(">)").to_owned();
+    assert!(std::path::Path::new(&copied).is_file());
+    // Auto's reviewer's decisions are work rows.
+    send_to(&mut service, CODEX, "x9", "AUTO REVIEW");
+    wait(&mut service, "the reviewed reply", |s| !record(s, CODEX).meta.status.busy() && record(s, CODEX).activities.iter().any(|a| a.id == "review:r2"));
+    let reviews: Vec<(String, ActivityStatus)> = record(&service, CODEX).activities.iter().filter(|a| a.id.starts_with("review:")).map(|a| (a.title.clone(), a.status)).collect();
+    assert_eq!(reviews, [("Auto-review approved `ls Ideas`".to_owned(), ActivityStatus::Completed), ("Auto-review denied network access to example.com".to_owned(), ActivityStatus::Declined)]);
+    // A turn Codex ends at capacity is continued, shown as the same turn (T3 740de0e64).
+    let turns = record(&service, CODEX).turns.len();
+    send_to(&mut service, CODEX, "x10", "AT CAPACITY=1");
+    wait(&mut service, "the continued reply", |s| replies(s, CODEX).last().is_some_and(|r| r == "Continued after the capacity error.") && !record(s, CODEX).meta.status.busy());
+    let record_now = record(&service, CODEX);
+    assert_eq!(record_now.turns.len(), turns + 1, "one turn");
+    assert_eq!(record_now.turns.last().unwrap().state, TurnState::Completed);
+    assert!(notices(&service, CODEX).iter().any(|(title, status)| title.starts_with("Retrying: Selected model is at capacity") && title.contains("(attempt 1 of 5)") && *status == ActivityStatus::Completed), "{:?}", notices(&service, CODEX));
+    // Goals: set (its first turn starts), paused, shown, cleared.
+    send_to(&mut service, CODEX, "g1", "/goal all the links work");
+    wait(&mut service, "the goal's first turn", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Start working toward this goal: all the links work”")) && !record(s, CODEX).meta.status.busy());
+    let goal = service.engine().thread(CODEX).unwrap().goal.clone().expect("a goal");
+    assert_eq!((goal.objective.as_str(), goal.status), ("all the links work", chat_model::goals::GoalStatus::Active));
+    send_to(&mut service, CODEX, "g2", "/goal pause");
+    wait(&mut service, "the goal paused", |s| s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused));
+    send_to(&mut service, CODEX, "g3", "/goal");
+    wait(&mut service, "the goal shown", |s| notices(s, CODEX).iter().any(|(title, _)| title == "Goal paused: all the links work"));
+    send_to(&mut service, CODEX, "g4", "/goal clear");
+    wait(&mut service, "the goal cleared", |s| s.engine().thread(CODEX).unwrap().goal.is_none());
+    assert!(!record(&service, CODEX).messages.iter().any(|m| m.id == "g2" || m.id == "g3" || m.id == "g4"), "only a goal that starts work is a message");
+    // Restart agent session: the next message starts a new one.
+    let before = service.engine().session(CODEX);
+    command(&mut service, Command::RestartSession { thread: CODEX.into() });
+    assert!(service.engine().session(CODEX).is_none() && before.is_some());
+    send_to(&mut service, CODEX, "x11", "After the restart");
+    wait(&mut service, "a reply after the restart", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “After the restart”")) && !record(s, CODEX).meta.status.busy());
     // A subagent that finishes after the reply wakes the chat with its result (T3 11adcb0e2).
     send_to(&mut service, CODEX, "x8", "LATE AGENT");
     wait(&mut service, "the wake's reply", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Subagent completed: Darwin")) && !record(s, CODEX).meta.status.busy());
@@ -137,6 +175,17 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     // Stop with an agent that ignores it.
     send_to(&mut service, CLAUDE, "y2", "IGNORE STOP");
     stop_one_that_ignores_it(&mut service, CLAUDE);
+
+    // ---- The Usage page: each reply's tokens by chat and day ----
+    service.ask_usage();
+    wait(&mut service, "the usage report", |s| s.usage.is_some());
+    let report = service.usage.clone().unwrap();
+    let claude = report.chats.iter().find(|c| c.id == CLAUDE).expect("the Claude chat counted");
+    // fake-claude reports 900 input, 9,000 cache-read and 40 output tokens a reply.
+    assert!(claude.total.replies >= 1 && claude.total.tokens == 9_940 * claude.total.replies as i64, "{claude:?}");
+    let codex = report.chats.iter().find(|c| c.id == CODEX).expect("the Codex chat counted");
+    assert!(codex.total.replies >= 5 && codex.total.tokens > 0, "{codex:?}");
+    assert_eq!(report.days[0].0, chat_model::usage::day_of(chat_model::SystemClock.now()));
 
     // ---- A chat that can't be saved says so, once ----
     command(&mut service, Command::Create { id: UNSAVED.into(), settings: SettingsPatch::default() });

@@ -328,10 +328,10 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 18. Prompt stash ⌘S (save prompt + chips + files; restore, menu for several). S–M. `pane/drafts.rs`, `pane/keys.rs`.
 19. Snooze presets and Custom… for any chat (Wake), defaults for limit stops (`autoResumeLimitedThreads`, `snoozeLimitedThreads`). M. `lifecycle.rs`, `chat_list.rs`, settings.
 20. Undo notice (unpin/settle/snooze/delete) with ⌘Z when not in a text field. M. `chat_list.rs`, keymap.
-21. Scheduled run once at a date/time. S. `chat_model/src/schedules.rs`, `chat/schedules_dialog.rs`.
+21. Scheduled run once at a date/time. S. `chat_model/src/schedules.rs`, `chat/schedules_dialog.rs`. **Fixed November 4, 2026** (Scheduled chats' Once kind).
 22. Side chats `/side` `/btw` (a fork that doesn't show in the list, Bring back into the parent's next message). M–L. engine fork + list filter + details card.
-23. Goals `/goal` (needs the runtime audit's provider work). M.
-24. Usage page (tokens per chat/day from stored usage; limits). L.
+23. Goals `/goal` (needs the runtime audit's provider work). M. **Fixed November 4, 2026** (Codex; docs/native-chat.md).
+24. Usage page (tokens per chat/day from stored usage; limits). L. **Fixed November 4, 2026** (a first version: tokens by day and chat from replies since then, and limits).
 25. Timestamp format setting (locale / 12 h / 24 h) for message meta, limit banner (with timezone) and notes. S. `pane/select.rs:51-60`, `pane/limits.rs:27`, `chat_model/src/note.rs:44`.
 26. Chat width (comfortable / wide / full). S. `pane.rs:937,1419,1577`.
 27. Global code word-wrap default. S. `block_actions.rs`.
@@ -340,9 +340,9 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 30. Chips survive copy/paste across drafts; a pasted `brain-chat:` link becomes a chip; inline image chips. M. `pane/context.rs`.
 31. Drag a chat from the list into the composer; drop files on a list row (opens it, attaches); explorer drag into the composer. S–M. `chat_list.rs`, `pane/context.rs:960`.
 32. Model picker: hide/reorder models, ⌘1–9 in the picker, ⇧⌘↑↓ providers, one model+effort control. M. `chat/model_picker.rs`.
-33. Restart agent session (palette + details card), for changed MCP servers. S. `chat_model/src/engine.rs` (retire session), registry action.
+33. Restart agent session (palette + details card), for changed MCP servers. S. `chat_model/src/engine.rs` (retire session), registry action. **Fixed November 4, 2026.**
 34. Details card item chooser. S. `pane/agents.rs`.
-35. Notifications: mode (off / notification / sound / both), dock badge with the count of chats needing you. S. `chat/notify.rs`.
+35. Notifications: mode (off / notification / sound / both), dock badge with the count of chats needing you. S. `chat/notify.rs`. **Fixed November 4, 2026.**
 36. Clean up a deleted chat's draft, draft images, position, order and visited entries. S. `pane.rs:523`, `pane/drafts.rs`, `pane/position.rs`, `pane/chat_list.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 37. `$` needs a letter after it; `/` not for paths with a second `/`. S. `chat_model/src/skills.rs:124-146`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 38. ⌥⌘-held jump hints on the first nine rows. S. `chat_list.rs`.

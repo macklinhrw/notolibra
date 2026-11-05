@@ -3,7 +3,9 @@
 //! `packages/contracts/src/scheduledTask.ts` at 125b619, behaviour only).
 //!
 //! - **Kinds:** every N minutes (at least 1, T3's `MIN_SCHEDULED_TASK_INTERVAL_MS`),
-//!   or at a local time of day on chosen weekdays (none: every day). T3's
+//!   at a local time of day on chosen weekdays (none: every day), or once,
+//!   at a local date and time (features audit P2 21; a once run the app was
+//!   closed for runs when it opens, as an interval does). T3's
 //!   third kind, a webhook, isn't offered: nothing here receives requests.
 //! - **Target:** a new chat each run, or one chat every run (T3's
 //!   `bindToCurrentThread`). A run into a chat queues behind its reply (T3's
@@ -43,6 +45,9 @@ pub enum ScheduleKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         weekdays: Vec<u32>,
     },
+    /// Once, at `at` (a moment; chosen as a local date and time).
+    #[serde(rename_all = "camelCase")]
+    Once { at: Millis },
 }
 
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -71,6 +76,10 @@ impl ScheduleKind {
                     days => format!("{} at {when}", days.iter().map(|d| WEEKDAYS[*d as usize]).collect::<Vec<_>>().join(", ")),
                 }
             }
+            ScheduleKind::Once { at } => match Local.timestamp_millis_opt(*at).single() {
+                Some(time) => format!("Once on {} at {:02}:{:02}", time.format("%b %-d, %Y"), time.hour(), time.minute()),
+                None => "Once".into(),
+            },
         }
     }
 
@@ -89,6 +98,7 @@ impl ScheduleKind {
         match (self, other) {
             (ScheduleKind::Interval { every_ms: a }, ScheduleKind::Interval { every_ms: b }) => a == b,
             (ScheduleKind::FixedTime { hour: h1, minute: m1, weekdays: w1 }, ScheduleKind::FixedTime { hour: h2, minute: m2, weekdays: w2 }) => h1 == h2 && m1 == m2 && normal_days(w1) == normal_days(w2),
+            (ScheduleKind::Once { at: a }, ScheduleKind::Once { at: b }) => a == b,
             _ => false,
         }
     }
@@ -206,6 +216,8 @@ impl Schedule {
 pub fn next_run(kind: &ScheduleKind, from: Millis) -> Option<Millis> {
     match kind {
         ScheduleKind::Interval { every_ms } => Some(from + (*every_ms).max(MIN_INTERVAL_MS)),
+        // Once: then, if still to come; after it, never.
+        ScheduleKind::Once { at } => (*at > from).then_some(*at),
         ScheduleKind::FixedTime { hour, minute, weekdays } => {
             let days = normal_days(weekdays);
             let start = Local.timestamp_millis_opt(from).single()?;
@@ -259,6 +271,13 @@ pub fn when(at: Millis, now: Millis) -> String {
     }
 }
 
+/// A local date and time ("2026-11-05", "09:30") as a moment.
+pub fn local_moment(date: &str, hour: u32, minute: u32) -> Option<Millis> {
+    let day = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").ok()?;
+    let at = day.and_hms_opt(hour, minute, 0)?;
+    Local.from_local_datetime(&at).earliest().map(|t| t.timestamp_millis())
+}
+
 /// Parses "09:30" or "9:30" (T3's `TimeOfDay`).
 pub fn parse_time(text: &str) -> Option<(u32, u32)> {
     let (h, m) = text.trim().split_once(':')?;
@@ -302,6 +321,22 @@ mod tests {
         assert!(daily.same_times(&ScheduleKind::FixedTime { hour: 9, minute: 30, weekdays: (0..7).collect() }));
         assert_eq!(parse_time("9:05"), Some((9, 5)));
         assert_eq!(parse_time("24:00"), None);
+    }
+
+    #[test]
+    fn a_once_run_runs_at_its_moment_and_never_again() {
+        let at = local_moment("2026-11-05", 9, 30).unwrap();
+        assert_eq!(at, local(2026, 11, 5, 9, 30));
+        let once = ScheduleKind::Once { at };
+        assert_eq!(next_run(&once, at - 1), Some(at));
+        assert_eq!(next_run(&once, at), None);
+        assert_eq!(once.describe(), "Once on Nov 5, 2026 at 09:30");
+        // Missed while closed, it still runs when the app opens.
+        assert!(!missed(&once, at, at + 86_400_000));
+        assert!(once.same_times(&ScheduleKind::Once { at }));
+        assert_eq!(local_moment("5 Nov", 9, 30), None);
+        let json = serde_json::to_value(&once).unwrap();
+        assert_eq!(json, serde_json::json!({ "type": "once", "at": at }));
     }
 
     #[test]

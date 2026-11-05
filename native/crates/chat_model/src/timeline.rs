@@ -164,6 +164,10 @@ impl Item<'_> {
     }
 }
 
+/// The id prefix of a reply that is a picture the agent generated (Codex's
+/// `imageGeneration`, `chat_runtime::codex::GENERATED_IMAGE` as a message id).
+pub const GENERATED_PICTURE: &str = "assistant:generated-image:";
+
 /// `timelineEntries`: messages and steps in time order, consecutive steps
 /// forming one work group. Finished turns fold unless their id is in
 /// `expanded`; a running chat gets a "Working" header after its last message
@@ -218,6 +222,10 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         let folded = |i: usize| {
             let item = group[i];
             if Some(i) == terminal || item.activity().is_some_and(|a| a.kind == ActivityKind::Error) || item.compaction() {
+                return false;
+            }
+            // A picture the agent made stays in view, as a visual does.
+            if matches!(item, Item::Message(m) if m.id.starts_with(GENERATED_PICTURE)) {
                 return false;
             }
             i < end || item.reasoning() || (trailing.len() == 1 && trailing[0] == i && !item.failed())
@@ -636,6 +644,13 @@ mod tests {
         // Nothing worked on after the steer but the answer: no second fold.
         record.activities.retain(|a| a.id != "b");
         assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "r"]);
+    }
+
+    #[test]
+    fn a_generated_picture_stays_in_view_when_its_turn_folds() {
+        let mut record = thread(vec![activity("a", 3_000)], TurnState::Completed, ThreadStatus::Idle);
+        record.messages.insert(2, message("assistant:generated-image:img1", Role::Assistant, "![Fox](<fox.png>)", 4_000, Some("t")));
+        assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "assistant:generated-image:img1", "r"]);
     }
 
     #[test]

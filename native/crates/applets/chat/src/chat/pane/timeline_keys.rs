@@ -149,6 +149,8 @@ impl ChatPane {
     pub(super) fn timeline_listeners(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         // ⌘. and Vim's ⌃C (the timeline, the composer's normal mode): Stop.
         root.on_action(cx.listener(|this, _: &StopReply, _, cx| this.stop(cx)))
+            .on_action(cx.listener(|this, _: &super::session::RestartSession, _, cx| this.restart_session(cx)))
+            .on_action(cx.listener(|this, _: &super::session::ShowUsage, window, cx| this.open_usage(window, cx)))
             // `Space e q` (⌥↑ at the composer's start): the last queued
             // message back to the composer, to edit.
             .on_action(cx.listener(|this, _: &EditLastQueued, window, cx| {

@@ -42,6 +42,8 @@ mod code_actions;
 mod restore;
 #[path = "check_unload.rs"]
 mod unload;
+#[path = "check_runtime.rs"]
+mod runtime;
 #[path = "check_keys.rs"]
 mod keys;
 #[path = "check_attachments.rs"]
@@ -488,6 +490,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "attachments" {
         attachments::attachment_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "runtime" {
+        runtime::runtime_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -2093,7 +2100,7 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.type_text("/");
     r.d.frames(150, cx).await;
     let shown = rows(cx).unwrap_or_default();
-    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "$brain"], format!("{shown:?}"));
+    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/goal", "$brain"], format!("{shown:?}"));
     r.d.shot("slash", r.bounds(pane, cx), cx).await;
     clear(r);
     r.d.type_text("Use $br");

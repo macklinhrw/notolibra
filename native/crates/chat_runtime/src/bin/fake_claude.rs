@@ -748,7 +748,7 @@ impl Fake {
                         { "value": "haiku", "resolvedModel": "claude-haiku-4-5", "displayName": "Haiku 4.5", "description": "Fastest" }
                     ],
                     "account": { "email": "test@example.com", "subscriptionType": "Claude Max", "tokenSource": "claude.ai", "apiProvider": "firstParty" },
-                    "claude_code_version": std::env::var("FAKE_CLAUDE_VERSION").unwrap_or_else(|_| "2.1.302".into()),
+                    "claude_code_version": std::env::var("FAKE_CLAUDE_VERSION").unwrap_or_else(|_| "2.1.318".into()),
                     "current_permission_mode": state.mode,
                     "pid": std::process::id(),
                     "sdk_mcp_manifests_parked": parked,

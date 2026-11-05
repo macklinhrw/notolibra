@@ -24,6 +24,7 @@ pub mod context;
 pub mod delegation;
 pub mod engine;
 pub mod events;
+pub mod goals;
 pub mod instructions;
 pub mod journal;
 pub mod lifecycle;
@@ -40,6 +41,7 @@ pub mod streaming;
 pub mod text_generation;
 pub mod timeline;
 pub mod types;
+pub mod usage;
 pub mod visuals;
 
 pub use engine::*;
