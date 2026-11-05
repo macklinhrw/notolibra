@@ -939,6 +939,7 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
             match method.as_str() {
                 "item/commandExecution/requestApproval" => {
                     let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::Command);
+                    request.item = text(&params, "itemId");
                     request.command = text(&params, "command");
                     request.cwd = text(&params, "cwd");
                     request.reason = reason;
@@ -948,6 +949,7 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     // Paths arrive on the file-change item, not on the approval request.
                     let files = text(&params, "itemId").and_then(|item| state.lock().unwrap().items.get(&item).and_then(|i| i.files.clone()));
                     let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::FileChange);
+                    request.item = text(&params, "itemId");
                     request.files = files;
                     request.reason = reason;
                     wait(request, Answer::Legacy);

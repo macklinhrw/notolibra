@@ -1521,6 +1521,7 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
             if pending.reason.is_none() {
                 pending.reason = text(&request, "decision_reason").or_else(|| text(&request, "description"));
             }
+            pending.item = text(&request, "tool_use_id");
             // A request that must not offer a lasting rule gets only Deny and Allow once.
             if request.get("suppress_always_allow_rule") == Some(&Value::Bool(true)) {
                 pending.choices = Some(vec![ApprovalDecision::Decline, ApprovalDecision::Accept]);

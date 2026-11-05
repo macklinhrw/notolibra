@@ -63,6 +63,9 @@ pub enum DeltaStream {
 pub struct PendingRequest {
     pub request_id: String,
     pub turn_id: String,
+    /// The step that asked (Codex's `itemId`, Claude's `tool_use_id`), when
+    /// the request names one: its approval shows on that step's row.
+    pub item: Option<String>,
     pub kind: ApprovalKind,
     pub command: Option<String>,
     pub cwd: Option<String>,
@@ -80,6 +83,7 @@ impl PendingRequest {
         PendingRequest {
             request_id: request_id.into(),
             turn_id: turn_id.into(),
+            item: None,
             kind,
             command: None,
             cwd: None,

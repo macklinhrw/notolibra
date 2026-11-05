@@ -27,6 +27,7 @@ use std::time::Duration;
 use ::ui::StyledExt as _;
 
 mod agents;
+mod approvals;
 mod attach;
 mod block_actions;
 mod chat_list;
@@ -617,6 +618,7 @@ impl ChatPane {
         let shown: HashMap<String, String> = writing.iter().map(|m| (m.id.clone(), self.shown(m, cx).text)).collect();
         let mut rows = super::perf::time(|| super::perf::timed("derive", || self.record(cx).map(|r| work_log::derive_rows(r, &self.work, &shown)).unwrap_or_default()));
         rows.extend(self.foot_version(cx).map(Row::Foot));
+        Self::mark_asking(&mut rows, &self.pending_approvals(cx));
         let first = self.rows.iter().zip(&rows).position(|(a, b)| a != b).unwrap_or(self.rows.len().min(rows.len()));
         if first < self.rows.len() || rows.len() != self.rows.len() {
             self.list.splice(first..self.rows.len(), rows.len() - first);
@@ -1463,7 +1465,11 @@ impl ChatPane {
         banners.extend(self.render_chat_ask(agent, pal, cx));
         // One request at a time, as T3 shows them: an approval, else a question.
         if let Some(approval) = approvals.first().filter(|a| a.kind != ApprovalKind::Question || self.pending_question(cx).is_none()) {
-            banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx));
+            // On its step's row when it has one (`approvals`), with a pointer here.
+            match self.approval_row(approval).filter(|_| approval.kind != ApprovalKind::Question) {
+                Some(row) => banners.push(self.approval_pointer(approval, row, approvals.len(), agent, pal, cx)),
+                None => banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx)),
+            }
         } else if let Some(question) = self.render_question(cx) {
             banners.push(question);
         }

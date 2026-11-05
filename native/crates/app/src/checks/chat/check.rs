@@ -596,7 +596,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let asked = r.d.until(5000, cx, |cx| !r.approvals(&pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(&pane, cx).first().cloned();
     r.d.ok("an approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("approval", r.bounds(&pane, cx), cx).await;
+    // On the step that asked, a pointer on the composer (November 4, 2026; T3 1f8530ec3).
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("the approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -1912,7 +1916,10 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(pane, cx).first().cloned();
     r.d.ok("Claude's approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("claude-approval", r.bounds(pane, cx), cx).await;
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("Claude's approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }

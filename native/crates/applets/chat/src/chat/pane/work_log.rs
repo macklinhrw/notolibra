@@ -506,6 +506,10 @@ impl ChatPane {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_in(row, |w| &mut w.steps, &id, cx)));
         }
         let mut item = div().flex().flex_col().child(summary);
+        // A request this step made waits here (`approvals`).
+        if let Some(approval) = self.pending_approvals(cx).into_iter().find(|a| a.item.as_deref() == Some(activity.id.as_str()) && a.kind != ApprovalKind::Question) {
+            item = item.child(self.inline_approval(&approval, pal, cx));
+        }
         if expanded {
             item = item.child(self.activity_details(activity, pal, cx));
         }
