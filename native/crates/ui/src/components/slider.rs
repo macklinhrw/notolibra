@@ -101,15 +101,31 @@ impl RenderOnce for Slider {
         let ringed = self.force == Some(Interaction::FocusVisible) || focus::visible(&handle, window);
         let (min, max, step, value, disabled) = (self.min, self.max, self.step, self.value.clamp(self.min, self.max.max(self.min)), self.disabled);
         let t = if max > min { (value - min) / (max - min) } else { 0. };
-        // November 4, 2026: a 4 px track of the text colour at 20% filled
-        // with the accent up to a solid white thumb with a dark edge and a dark
-        // drop (a handle, not a ring); hover brightens the fill and grows the
-        // thumb by 4 px; focus is a 2 px ring 2 px off the thumb.
-        let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
-        let (fill, track) = if disabled { (c.muted_foreground.opacity(0.7), c.foreground.opacity(0.14)) } else if hovered { (crate::theme::mix(c.accent, c.foreground, 0.2), c.foreground.opacity(0.32)) } else { (c.accent, c.foreground.opacity(0.32)) };
+        // November 4, 2026: a 4 px track of the text colour (sized to 3:1 on
+        // the surface, so the whole range shows) filled with the accent up to
+        // a solid white thumb with a dark edge and a dark drop (a handle, not
+        // a ring). Hover brightens the fill and grows the thumb by 4 px;
+        // pressing (dragging) keeps it grown and sinks the fill and the
+        // knob a step; focus is a 2 px ring 2 px off the thumb. Disabled is
+        // the rest look at the shared disabled opacity, the fill greyed.
+        let dragging_now = drag.dragging.get();
+        let pressed = self.force == Some(Interaction::Pressed) || (dragging_now && !disabled);
+        let hovered = matches!(self.force, Some(Interaction::Hover)) || pressed;
+        let track = crate::components::checkbox::alpha_for(c.foreground, c.surface, 0.32, 3.4);
+        // Disabled colours are mixed toward the surface (opaque), so the
+        // thumb never shows the fill through it.
+        let faded = |color: Hsla| crate::theme::mix(c.surface.opacity(1.), color.opacity(1.), crate::tokens::DISABLED_OPACITY);
+        let track = if disabled { faded(track) } else { track };
+        let fill = if disabled {
+            faded(c.muted_foreground)
+        } else if hovered {
+            crate::theme::mix(c.accent, c.foreground, 0.2)
+        } else {
+            c.accent
+        };
         // The handle is white in every theme (a lit knob, as macOS draws it).
-        let knob = if disabled { crate::theme::mix(c.surface, c.foreground, 0.45) } else { gpui_kit::white() };
-        let fill_hover = c.accent_hover;
+        let knob = if disabled { faded(gpui_kit::white()) } else { gpui_kit::white() };
+        let fill_hover = crate::theme::mix(c.accent, c.foreground, 0.2);
         let group: SharedString = "ui-slider".into();
         let thumb = 16.;
         let (on_change, on_commit) = (self.on_change.clone(), self.on_commit.clone());
@@ -165,15 +181,21 @@ impl RenderOnce for Slider {
             .when(!disabled, |d| d.group(group.clone()))
             .child(canvas_el)
             .child(div().absolute().left_0().right_0().top(px(8.)).h(px(4.)).rounded_full().bg(track))
-            .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(px(thumb / 2.)).rounded_l_full().bg(fill).when(!disabled, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+            .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(px(thumb / 2.)).rounded_l_full().bg(fill).when(!disabled && !pressed, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
             .child(
                 // The thumb's travel: its centre goes from one half-thumb
                 // in from the left to one half-thumb in from the right.
                 div().absolute().top_0().bottom_0().left(px(thumb / 2.)).right(px(thumb / 2.))
-                    .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(relative(t)).bg(fill).when(!disabled, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+                    .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(relative(t)).bg(fill).when(!disabled && !pressed, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+                    // Hover and dragging lay a round plate of the text colour
+                    // behind the thumb (crisp, no blur), stronger while held.
+                    .when(hovered, |d| {
+                        let plate = if pressed { thumb + 16. } else { thumb + 12. };
+                        d.child(div().absolute().left(relative(t)).top(px((20. - plate) / 2.)).ml(px(-plate / 2.)).size(px(plate)).rounded_full().bg(c.foreground.opacity(if pressed { 0.2 } else { 0.12 })))
+                    })
                     .child({
-                        let drawn = if hovered { thumb + 4. } else { thumb };
-                        let drop = BoxShadow { color: gpui_kit::black().opacity(if hovered { 0.55 } else { 0.45 }), offset: point(px(0.), px(1.)), blur_radius: px(if hovered { 3. } else { 2. }), spread_radius: px(0.), inset: false };
+                        let drawn = if pressed { thumb + 6. } else if hovered { thumb + 4. } else { thumb };
+                        let drop = BoxShadow { color: gpui_kit::black().opacity(if pressed { 0.6 } else if hovered { 0.55 } else { 0.45 }), offset: point(px(0.), px(if pressed { 2. } else { 1. })), blur_radius: px(if pressed { 4. } else if hovered { 3. } else { 2. }), spread_radius: px(0.), inset: false };
                         div()
                             .absolute()
                             .left(relative(t))
@@ -183,7 +205,7 @@ impl RenderOnce for Slider {
                             .rounded_full()
                             .bg(knob)
                             .border_1()
-                            .border_color(gpui_kit::black().opacity(0.25))
+                            .border_color(gpui_kit::black().opacity(0.35))
                             .shadow(vec![drop])
                             .when(!disabled && !hovered, |d| d.group_hover(group.clone(), move |s| s.size(px(thumb + 4.)).top(px((20. - thumb - 4.) / 2.)).ml(px(-(thumb + 4.) / 2.))))
                             .when(ringed, |d| d.child(div().absolute().top(px(-5.)).left(px(-5.)).right(px(-5.)).bottom(px(-5.)).rounded_full().border_2().border_color(c.ring)))

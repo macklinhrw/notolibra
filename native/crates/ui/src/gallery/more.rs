@@ -23,7 +23,8 @@ pub fn slider(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     let states = specimen(cx)
         .child(row("Rest", [Slider::new("sl-r", 40.).range(0., 100.).into_any_element()], cx))
         .child(row("Hover", [Slider::new("sl-h", 40.).range(0., 100.).force_state(Some(Interaction::Hover)).into_any_element()], cx))
-        .child(row("Focus", [Slider::new("sl-f", 60.).range(0., 100.).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
+        .child(row("Dragging", [Slider::new("sl-p", 40.).range(0., 100.).force_state(Some(Interaction::Pressed)).into_any_element()], cx))
+        .child(row("Focus", [Slider::new("sl-f", 40.).range(0., 100.).force_state(Some(Interaction::FocusVisible)).into_any_element()], cx))
         .child(row("Disabled", [Slider::new("sl-d", 30.).range(0., 100.).disabled(true).into_any_element()], cx))
         .child(row("Minimum", [Slider::new("sl-min", 0.).range(0., 100.).into_any_element()], cx))
         .child(row("Maximum", [Slider::new("sl-max", 100.).range(0., 100.).into_any_element()], cx))
@@ -90,7 +91,7 @@ pub fn choice_tile(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
     // A page in miniature: its colour, a heading line and two text lines.
     let preview = move |bg: Hsla, ink: Hsla| {
         let line = move |w: f32, o: f32| div().h(px(2.)).w(px(w)).rounded_full().bg(ink.opacity(o));
-        div().w(px(44.)).h(px(32.)).rounded(crate::tokens::radius::MD).bg(bg).border_1().border_color(c.foreground.opacity(0.16)).flex().flex_col().gap(px(3.)).p(px(6.)).child(line(18., 0.9)).child(line(30., 0.5)).child(line(24., 0.5))
+        div().w(px(44.)).h(px(32.)).rounded(crate::tokens::radius::MD).bg(bg).border_1().border_color(c.foreground.opacity(0.34)).flex().flex_col().gap(px(3.)).p(px(6.)).child(line(18., 0.9)).child(line(30., 0.5)).child(line(24., 0.5))
     };
     let chosen = gallery.demo.tile;
     let tiles = div().flex().gap(px(8.)).w(px(360.)).children(pages.into_iter().enumerate().map(|(index, (label, bg, ink))| {
@@ -387,10 +388,12 @@ pub fn choice_row(cx: &App) -> Div {
         .child(row("Rest", [one("cr-rest", false, None, false)], cx))
         .child(row("Hover", [one("cr-hover", false, Some(Interaction::Hover), false)], cx))
         .child(row("Pressed", [one("cr-pressed", false, Some(Interaction::Pressed), false)], cx))
+        .child(row("Focus", [one("cr-focus", false, Some(Interaction::FocusVisible), false)], cx))
         .child(row("Chosen", [one("cr-chosen", true, None, false)], cx))
+        .child(row("Chosen, focus", [one("cr-chosen-f", true, Some(Interaction::FocusVisible), false)], cx))
         .child(row("Disabled", [one("cr-dis", false, None, true)], cx));
     page(cx)
-        .child(page_header("Choice row", "One answer in a list of choices: a chat question's options. Chosen rows show a check; the rest their number key.", "ui::ChoiceRow", cx))
+        .child(page_header("Choice row", "One answer in a list of choices: a chat question's options. Chosen rows show a check; the rest their number key. Tab focuses a row; Space or Return chooses it.", "ui::ChoiceRow", cx))
         .child(section("Example", None, list, cx))
         .child(section("States", None, states, cx))
         .child(section("Usage", None, code("ChoiceRow::new(\"tone-0\", \"Formal\").description(\"For sharing\").shortcut(1).selected(true)", cx), cx))

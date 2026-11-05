@@ -118,6 +118,11 @@ impl RenderOnce for MonthGrid {
         let corner = if self.round { radius::FULL } else { radius::LG };
         let height = self.cell_height;
         let header = div().flex().pb(px(4.)).children(self.weekdays.iter().map(|name| div().flex_1().flex().justify_center().text_style(Type::Caption).text_color(c.muted_foreground).child(name.clone())));
+        // Days around the month sit at 3.2:1 on the surface and dim days at
+        // 4.5:1, measured, rather than the theme's muted colour (which in
+        // some themes is nearly the text colour).
+        let outside = crate::components::checkbox::dim_to(c.foreground, c.surface, 3.2);
+        let dim = crate::components::checkbox::dim_to(c.foreground, c.surface, 4.6);
         let mut rows = div().flex().flex_col().gap(px(2.));
         for (week, cells) in self.days.chunks(7).enumerate() {
             let mut row = div().flex().gap(px(2.));
@@ -129,9 +134,9 @@ impl RenderOnce for MonthGrid {
                 } else if day.today {
                     c.foreground
                 } else if day.outside {
-                    c.muted_foreground.opacity(0.85)
+                    outside
                 } else if day.dim {
-                    c.muted_foreground
+                    dim
                 } else {
                     c.foreground
                 };
@@ -139,7 +144,7 @@ impl RenderOnce for MonthGrid {
                 let marker_color = if day.selected { ink } else { c.accent };
                 let today_dot = if day.selected { ink } else { self.today_color.unwrap_or(c.accent) };
                 let handler = self.on_choose.clone();
-                let hover = c.foreground.opacity(0.08);
+                let hover = c.foreground.opacity(0.1);
                 let cell = div()
                     .id(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), day.key.clone()))
                     .relative()
@@ -156,14 +161,19 @@ impl RenderOnce for MonthGrid {
 
                     .when(day.selected, |d| d.bg(selected_fill))
                     .when(day.hovered && !day.selected && !day.disabled, |d| d.bg(hover))
-                    .when(day.disabled, |d| d.opacity(0.45).line_through())
+                    .when(day.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY).line_through())
                     .when(!day.disabled && !day.selected, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .when(!day.disabled && day.selected, |d| d.cursor_pointer())
                     .when(day.focused, |d| d.child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).bottom(px(-1.)).rounded(corner).border_2().border_color(c.ring)))
                     .when_some(day.tooltip.clone(), |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
                     .child(day.label.clone())
-                    .when(day.marker, |d| d.child(div().absolute().bottom(px(if day.today { 6. } else { 3. })).size(px(4.)).rounded_full().bg(marker_color)))
-                    .when(day.today, |d| d.child(div().absolute().bottom(px(2.)).w(px(12.)).h(px(2.)).rounded_full().bg(today_dot)))
+                    // Today's bar; a marked today puts its dot beside a shorter
+                    // bar on the same line, so the two never stack.
+                    .when(day.marker && !day.today, |d| d.child(div().absolute().bottom(px(3.)).size(px(4.)).rounded_full().bg(marker_color)))
+                    .when(day.today, |d| {
+                        let bar = div().w(px(if day.marker { 8. } else { 12. })).h(px(2.)).rounded_full().bg(today_dot);
+                        d.child(div().absolute().bottom(px(2.)).left_0().right_0().h(px(4.)).flex().items_center().justify_center().gap(px(3.)).child(bar).when(day.marker, |d| d.child(div().size(px(4.)).rounded_full().bg(marker_color))))
+                    })
                     .when_some(handler.filter(|_| !day.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&index, window, cx)));
                 row = row.child(cell);
             }

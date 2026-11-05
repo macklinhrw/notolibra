@@ -147,7 +147,7 @@ impl RenderOnce for TextField {
             .h(size.height())
             .px(if size == Size::Xs { px(5.) } else { size.padding_x() - px(2.) })
             .rounded(size.radius())
-            .when(!self.bare, |d| d.border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).bg(look.fill).when(!self.disabled, |d| d.shadow(look.shadow.clone())))
+            .when(!self.bare, |d| d.border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).when(!self.disabled, |d| d.bg(look.fill).shadow(look.shadow.clone())))
             .font_family(FONT)
             .text_style(size.text())
             .text_color(c.foreground)
@@ -196,25 +196,32 @@ pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
     let inset = |color: Hsla, y: f32, spread: f32| BoxShadow { color, offset: point(px(0.), px(y)), blur_radius: px(0.), spread_radius: px(spread), inset: true };
     let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
     let rim = inset(c.foreground.opacity(0.05), 1., 0.);
+    let alpha_for = crate::components::checkbox::alpha_for;
+    // Pass 2 (November 4, 2026): edges are sized by measured contrast on
+    // the surface, so faint themes (Solarized's teal) keep a visible frame:
+    // rest at least 1.8:1, hover 2.6:1 with a lifted fill; an invalid edge
+    // reads 3:1 at rest. A light ring colour (Gruvbox's yellow) gets a
+    // quieter wash, so focus isn't the loudest thing on a form.
+    let wash = if crate::tint::relative_luminance(c.ring.opacity(1.)) > 0.35 { 0.12 } else { 0.2 };
     match state {
         Shell { invalid: true, focused, .. } => ShellLook {
-            border: c.danger.opacity(if focused { 0.85 } else if state.hovered { 0.5 } else { 0.4 }),
-            fill: c.foreground.opacity(0.03),
-            shadow: if focused { vec![inset(c.danger.opacity(0.26), 0., 3.)] } else { vec![drop, rim] },
+            border: if focused { crate::components::checkbox::danger_edge(c) } else { alpha_for(crate::components::checkbox::danger_edge(c), c.surface, if state.hovered { 0.8 } else { 0.66 }, 3.) },
+            fill: c.foreground.opacity(if state.hovered && !focused { 0.06 } else { 0.03 }),
+            shadow: if focused { vec![inset(crate::components::checkbox::danger_edge(c).opacity(0.22), 0., 3.)] } else { vec![drop, rim] },
         },
         Shell { focused: true, filled, .. } => ShellLook {
             border: c.ring,
             fill: c.foreground.opacity(if filled { 0.05 } else { 0.03 }),
-            shadow: vec![inset(c.ring.opacity(0.2), 0., 3.)],
+            shadow: vec![inset(c.ring.opacity(wash), 0., 3.)],
         },
         Shell { filled: true, hovered, .. } => ShellLook {
             border: gpui_kit::transparent_black(),
-            fill: c.foreground.opacity(if hovered { 0.1 } else { 0.07 }),
+            fill: c.foreground.opacity(if hovered { 0.12 } else { 0.07 }),
             shadow: Vec::new(),
         },
         Shell { hovered, .. } => ShellLook {
-            border: c.foreground.opacity(if hovered { 0.28 } else { 0.18 }),
-            fill: c.foreground.opacity(0.03),
+            border: if hovered { alpha_for(c.foreground, c.surface, 0.32, 2.6) } else { alpha_for(c.foreground, c.surface, 0.18, 1.8) },
+            fill: c.foreground.opacity(if hovered { 0.06 } else { 0.03 }),
             shadow: vec![drop, rim],
         },
     }

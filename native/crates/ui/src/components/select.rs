@@ -175,8 +175,11 @@ impl RenderOnce for Trigger {
         let hovered = !self.disabled && (self.open || matches!(self.force, Some(Interaction::Hover | Interaction::Pressed)));
         let shell = |hovered| shell(&c, Shell { focused, invalid: self.invalid, hovered, filled: false });
         let look = shell(hovered);
-        let (hover_border, hover_fill) = (c.foreground.opacity(0.32), c.foreground.opacity(0.08));
-        let pressed_fill = c.foreground.opacity(0.05);
+        // Hover is the shell's (an edge sized by contrast and a lifted fill);
+        // pressing sinks: no lift, a dark top line.
+        let lifted = shell(true);
+        let (hover_border, hover_fill) = (lifted.border, c.foreground.opacity(0.11));
+        let pressed_fill = crate::theme::mix(c.surface, gpui_kit::black(), 0.24);
         let look = ShellLook { fill: if hovered && !focused { hover_fill } else { look.fill }, border: if hovered && !focused && !self.invalid { hover_border } else { look.border }, ..look };
         let trigger = self
             .base
@@ -195,7 +198,7 @@ impl RenderOnce for Trigger {
             .border_1()
             .border_color(look.border)
             .bg(if self.force == Some(Interaction::Pressed) && !self.disabled { pressed_fill } else { look.fill })
-            .shadow(if self.force == Some(Interaction::Pressed) && !self.disabled { vec![BoxShadow { color: gpui_kit::black().opacity(0.28), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true }] } else { look.shadow })
+            .shadow(if self.force == Some(Interaction::Pressed) && !self.disabled { vec![BoxShadow { color: gpui_kit::black().opacity(0.42), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true }] } else { look.shadow })
             .font_family(FONT)
             .text_style(size.text())
             .text_color(if self.placeholder { c.muted_foreground } else { c.foreground })

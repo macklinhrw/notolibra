@@ -168,18 +168,23 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
     let size = f32::from(look.size);
     let check = (size * 0.75).round();
     let shape = if look.round { radius::FULL } else { radius::SM };
-    let edge = |strength: f32| if mark.invalid { c.danger.opacity(0.75) } else { c.foreground.opacity(strength) };
-    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.7) } else { edge(0.45) };
+    // Edges are sized by measured contrast on the surface (3:1 at rest, as
+    // WCAG asks of control edges), so faint themes get a stronger hairline.
+    let edge = |base: f32, min: f32| if mark.invalid { alpha_for(danger_edge(&c), c.surface, base, min) } else { alpha_for(c.foreground, c.surface, base, min) };
+    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.7, 4.5) } else { edge(0.45, 3.) };
     let rest_fill = if tinted {
         fill.opacity(if mark.hovered { 0.18 } else { 0.1 })
     } else if mark.pressed {
-        c.foreground.opacity(0.16)
+        c.foreground.opacity(0.2)
     } else if mark.hovered {
-        c.foreground.opacity(0.12)
+        c.foreground.opacity(0.1)
     } else {
         c.foreground.opacity(0.04)
     };
-    let on_fill = if mark.hovered || mark.pressed { fill_hover } else { fill };
+    // Hover lifts the accent toward the text; pressing sinks it toward the
+    // window, so the two read apart.
+    let fill_pressed = crate::theme::mix(fill, c.background, 0.24);
+    let on_fill = if mark.pressed { fill_pressed } else if mark.hovered { fill_hover } else { fill };
     let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
     div()
         .size(look.size)
@@ -198,8 +203,8 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
             if on {
                 return d.group_hover(group.clone(), move |s| s.border_color(fill_hover).bg(fill_hover));
             }
-            let hover_border = if tinted { fill } else { edge(0.7) };
-            let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.12) };
+            let hover_border = if tinted { fill } else { edge(0.7, 4.5) };
+            let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.1) };
             d.group_hover(group.clone(), move |s| s.border_color(hover_border).bg(hover_fill))
                 // A faint check shows what a click will do.
                 .when(tinted, |d| d.child(div().invisible().group_hover(group, |s| s.visible()).child(svg().path("bold-icons/check.svg").size(px(check)).text_color(fill))))
@@ -215,7 +220,7 @@ impl RenderOnce for Checkbox {
         let mark = Mark { hovered: self.force == Some(Interaction::Hover), pressed: self.force == Some(Interaction::Pressed), invalid: self.invalid };
         let group: SharedString = "ui-checkbox".into();
         let shape = if self.look.round { radius::FULL } else { radius::SM };
-        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(crate::components::focus::ring(shape, if self.invalid { c.danger } else { c.ring })));
+        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(crate::components::focus::ring(shape, if self.invalid { danger_edge(&c) } else { c.ring })));
         let accessible = self.accessibility_label.clone().or_else(|| self.label.clone());
         let text = self.label.map(|label| {
             div()
@@ -255,4 +260,38 @@ pub(crate) fn ink_on(fill: Hsla, c: &crate::theme::Colors) -> Hsla {
         return c.accent_foreground;
     }
     crate::tint::best_ink(fill, &[c.accent_foreground, c.background, c.foreground])
+}
+
+/// `color` at the least opacity, from `base` up, that reads `min`:1 over
+/// `on`: an edge or mark that stays legible on a faint theme without
+/// getting louder on a crisp one.
+pub(crate) fn alpha_for(color: Hsla, on: Hsla, base: f32, min: f32) -> Hsla {
+    let mut alpha = base;
+    while alpha < 1. && crate::tint::contrast(color.opacity(alpha), on) < min {
+        alpha += 0.02;
+    }
+    color.opacity(alpha.min(1.))
+}
+
+/// `color` mixed toward `on` until it reads only `target`:1 there: a
+/// dimmed text that keeps its hue and a fixed distance from full text in
+/// every theme (a theme's muted colour can sit close to its text).
+pub(crate) fn dim_to(color: Hsla, on: Hsla, target: f32) -> Hsla {
+    let mut out = color;
+    let mut amount = 0.;
+    while amount < 1. && crate::tint::contrast(out, on) > target {
+        amount += 0.02;
+        out = crate::theme::mix(color, on.opacity(1.), amount);
+    }
+    out
+}
+
+/// The theme's danger hue as an edge colour: saturated to at least 70%
+/// at a mid lightness, so an invalid edge reads red even where the theme's
+/// danger text colour was lifted toward pink for contrast (Solarized).
+pub(crate) fn danger_edge(c: &crate::theme::Colors) -> Hsla {
+    let mut red = c.danger.opacity(1.);
+    red.s = red.s.max(0.7);
+    red.l = red.l.clamp(0.5, 0.62);
+    red
 }
