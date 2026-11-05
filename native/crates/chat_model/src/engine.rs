@@ -88,6 +88,9 @@ pub struct ThreadState {
     /// When the prompt cache of the last reply expires, and its lifetime
     /// (memory only: after a restart no chat compacts by itself, as in T3).
     pub prompt_cache: Option<(Millis, Millis)>,
+    /// Questions whose agent request is gone (a restart, the session
+    /// ended): answering sends the answers as a message (`questions`).
+    pub by_message: Vec<String>,
 }
 
 /// A title run under way for a chat.
@@ -601,7 +604,7 @@ impl ChatEngine {
             extra: Default::default(),
         };
         let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
         self.changed(ThreadChange::Meta(id));
         self.take()
     }
@@ -615,7 +618,11 @@ impl ChatEngine {
         let needs_note = record.meta.note.is_none() && !record.messages.is_empty();
         // A queue saved before the app closed comes back to the composer; it never sends by itself.
         let held = !record.meta.queued.is_empty();
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
+        // Questions asked before the app closed come back, answered by your next message.
+        let questions = record.meta.pending_questions();
+        let by_message = questions.iter().map(|q| q.request_id.clone()).collect();
+        let approvals = questions.iter().map(crate::questions::StoredQuestion::approval).collect();
+        self.threads.insert(id.clone(), ThreadState { record, approvals, compacting: false, version: 1, held, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message });
         if let Some(mut entries) = recovered {
             entries.push(JournalEntry::Meta { meta: self.threads[&id].record.meta.clone() });
             self.journal(&id, entries, true);
@@ -954,7 +961,9 @@ impl ChatEngine {
             && !state.approvals.is_empty()
         {
             state.approvals.clear();
+            state.by_message.clear();
             self.changed(ThreadChange::Requests(thread.to_owned()));
+            self.questions_changed(thread);
         }
         let id = self.unique("notice");
         let turn = running.last().map(|(_, t)| t.clone());
@@ -1004,11 +1013,59 @@ impl ChatEngine {
     }
 
     fn respond(&mut self, thread: &str, request: String, decision: ApprovalDecision, answers: Option<QuestionAnswers>) -> Outcome {
+        if self.threads.get(thread).is_some_and(|t| t.by_message.contains(&request)) {
+            return self.answer_by_message(thread, &request, decision, answers);
+        }
         let Some(book) = self.sessions.get(thread) else { return Outcome::fail("This request is no longer waiting for an answer.") };
         let generation = book.generation;
         let id = self.effect_id(Pending::Respond { thread: thread.to_owned() });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Respond { request, decision, answers }, id });
         self.take()
+    }
+
+    /// A question whose agent request is gone: the answers go as your next
+    /// message (T3 `867112cda`); dismissed, the card just goes.
+    fn answer_by_message(&mut self, thread: &str, request: &str, decision: ApprovalDecision, answers: Option<QuestionAnswers>) -> Outcome {
+        let Some(state) = self.threads.get(thread) else { return self.take() };
+        let questions = state.approvals.iter().find(|a| a.request_id == request).and_then(|a| a.questions.clone()).unwrap_or_default();
+        let text = crate::questions::answer_text(&questions, &answers.unwrap_or_default());
+        if decision == ApprovalDecision::Accept && text.is_none() {
+            return Outcome::fail("Answer the question before sending.");
+        }
+        let state = self.threads.get_mut(thread).unwrap();
+        state.approvals.retain(|a| a.request_id != request);
+        state.by_message.retain(|r| r != request);
+        state.version += 1;
+        self.changed(ThreadChange::Requests(thread.to_owned()));
+        self.questions_changed(thread);
+        if let Some(text) = text.filter(|_| decision == ApprovalDecision::Accept) {
+            self.wake_parent(thread, format!("async-answer:{request}"), text);
+        }
+        self.take()
+    }
+
+    /// The chat's stored questions follow its cards.
+    fn questions_changed(&mut self, thread: &str) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        let now: Vec<crate::questions::StoredQuestion> = state.approvals.iter().filter_map(crate::questions::StoredQuestion::of).collect();
+        if state.record.meta.pending_questions() != now {
+            state.record.meta.set_pending_questions(now);
+            self.meta_changed(thread, true);
+        }
+    }
+
+    /// The session is gone: cards for its requests go, but questions stay,
+    /// answered by your next message.
+    fn requests_lost(&mut self, thread: &str) {
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        let before = state.approvals.len();
+        state.approvals.retain(|a| crate::questions::StoredQuestion::of(a).is_some());
+        state.by_message = state.approvals.iter().map(|a| a.request_id.clone()).collect();
+        if state.approvals.len() != before {
+            state.version += 1;
+            self.changed(ThreadChange::Requests(thread.to_owned()));
+        }
+        self.questions_changed(thread);
     }
 
     fn configure(&mut self, thread: &str, patch: SettingsPatch) -> Outcome {
@@ -1199,7 +1256,9 @@ impl ChatEngine {
         }
         record.meta.status = ThreadStatus::Idle;
         record.meta.error = None;
+        record.meta.set_pending_questions(Vec::new());
         state.approvals.clear();
+        state.by_message.clear();
         // The conversation note loses the same messages: cut at that message's heading.
         let mut cut_note = None;
         if let Some(note) = record.meta.note.as_mut()
@@ -1264,7 +1323,7 @@ impl ChatEngine {
             turns,
         };
         let entries = vec![JournalEntry::Meta { meta: record.meta.clone() }];
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
         // Its first journal line stores it whole; its note is written now, from the conversation it starts with.
         self.journal(&id, entries, true);
         self.write_note(&id);
@@ -1523,12 +1582,16 @@ impl ChatEngine {
                 });
                 self.meta_changed(thread, false);
                 self.changed(ThreadChange::Requests(thread.to_owned()));
+                // A question is stored with the chat, to outlive a restart.
+                self.questions_changed(thread);
             }
             RuntimeEvent::RequestResolved { request, .. } => {
                 let state = self.threads.get_mut(thread).unwrap();
                 state.approvals.retain(|a| a.request_id != request);
+                state.by_message.retain(|r| *r != request);
                 state.version += 1;
                 self.changed(ThreadChange::Requests(thread.to_owned()));
+                self.questions_changed(thread);
             }
             RuntimeEvent::TurnCompleted { turn, state: outcome, error, anchor } => self.turn_completed(thread, &turn, outcome, error, anchor),
             RuntimeEvent::Anchor { turn, anchor } => {
@@ -1620,13 +1683,9 @@ impl ChatEngine {
                 if self.threads[thread].record.meta.status.busy() {
                     self.fail_thread(thread, &message);
                 } else {
-                    // Nothing waits on a session that's gone; a compaction asked for never starts.
-                    let state = self.threads.get_mut(thread).unwrap();
-                    let had = !state.approvals.is_empty();
-                    state.approvals.clear();
-                    if had {
-                        self.changed(ThreadChange::Requests(thread.to_owned()));
-                    }
+                    // Nothing waits on a session that's gone (questions are
+                    // answered by message); a compaction asked for never starts.
+                    self.requests_lost(thread);
                     if self.reset_compaction(thread) {
                         self.drain(thread);
                     }
@@ -1767,7 +1826,9 @@ impl ChatEngine {
             agent.result = Some(summary);
         }
         let (child, id) = (agent.child.clone(), agent.id.clone());
+        let ended = agent.clone();
         self.meta_changed(thread, true);
+        self.wake_codex_parent(thread, &ended);
         let Some(child) = child.filter(|c| self.threads.contains_key(c)) else { return };
         let state = self.threads.get_mut(&child).unwrap();
         state.record.meta.status = if status == SubagentStatus::Failed { ThreadStatus::Error } else { ThreadStatus::Idle };
@@ -1793,6 +1854,33 @@ impl ChatEngine {
         self.journal(&child, entries, true);
         self.changed(ThreadChange::Meta(child.clone()));
         self.changed(ThreadChange::Timeline(child));
+    }
+
+    /// A Codex subagent of the chat finished after the reply that started it
+    /// ended: Codex doesn't wake the chat, so its result goes to it as a
+    /// message (T3 `11adcb0e2`, "resume Codex parents after native children
+    /// finish"). Only the chat's direct agents; not after you stopped it,
+    /// nor while a reply runs.
+    fn wake_codex_parent(&mut self, thread: &str, agent: &Subagent) {
+        let Some(state) = self.threads.get(thread) else { return };
+        let record = &state.record;
+        if record.provider() != ProviderId::Codex || agent.is_chat() || agent.depth.is_some_and(|d| d > 1) || !matches!(agent.status, SubagentStatus::Completed | SubagentStatus::Failed) || record.meta.status.busy() {
+            return;
+        }
+        let Some(started) = agent.turn.as_ref().and_then(|t| record.turns.iter().find(|turn| &turn.id == t)) else { return };
+        let stopped = record.turns.last().is_some_and(|t| t.state == TurnState::Interrupted);
+        if started.state == TurnState::Running || stopped {
+            return;
+        }
+        // Its result: what it reported, else its chat's last reply.
+        let reply = agent.result.clone().or_else(|| {
+            let child = agent.child.as_ref().and_then(|c| self.threads.get(c))?;
+            child.record.messages.iter().rev().find(|m| m.role == Role::Assistant && !m.text.trim().is_empty()).map(|m| m.text.clone())
+        });
+        let word = if agent.status == SubagentStatus::Failed { "failed" } else { "completed" };
+        let text = format!("Subagent {word}: {} ({})\n\nResult:\n{}", agent.title, agent.id, reply.as_deref().unwrap_or("(no result)"));
+        let id = format!("subagent-wake:{}:{}", agent.id, agent.completed_at.unwrap_or(0));
+        self.wake_parent(thread, id, text);
     }
 
     /// The chat of a subagent: made when it starts, its prompt first.
@@ -1832,7 +1920,7 @@ impl ChatEngine {
                         extra: Default::default(),
                     };
                     let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-                    self.threads.insert(child.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None });
+                    self.threads.insert(child.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
                 }
                 if let Some(a) = self.agent_mut(thread, &agent.id) {
                     a.child = Some(child.clone());
@@ -2254,11 +2342,9 @@ impl ChatEngine {
         let Some(state) = self.threads.get_mut(thread) else { return };
         state.record.meta.status = ThreadStatus::Error;
         state.record.meta.error = Some(message.to_owned());
-        // Nothing waits on you in a reply that failed: its cards go.
-        if !state.approvals.is_empty() {
-            state.approvals.clear();
-            self.out.changes.push(ThreadChange::Requests(thread.to_owned()));
-        }
+        // Nothing waits on you in a reply that failed: its cards go, but
+        // questions stay, answered by your next message.
+        self.requests_lost(thread);
         let Some(state) = self.threads.get_mut(thread) else { return };
         if !state.record.meta.queued.is_empty() {
             state.held = true;

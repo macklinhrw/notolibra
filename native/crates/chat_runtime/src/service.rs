@@ -110,7 +110,14 @@ enum Message {
 struct SessionHandle {
     generation: u64,
     tx: Sender<Message>,
+    /// Disconnects when the session's thread has ended (its process stopped).
+    ended: Receiver<()>,
 }
+
+/// How long a new session of a chat waits for its old one to end: Codex
+/// keeps a thread's writer lock while any app server has it loaded (T3
+/// `a445272c7`), and Claude's session file has one writer too.
+const PREVIOUS_SESSION_WAIT: Duration = Duration::from_secs(6);
 
 /// A started session of either provider.
 enum Live {
@@ -149,12 +156,18 @@ impl Live {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools, owner: u64) -> SessionHandle {
+fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools, owner: u64, previous: Option<Receiver<()>>) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
+    let (alive, ended) = mpsc::channel::<()>();
     let name = format!("chat-session-{generation}");
     let _ = std::thread::Builder::new().name(name).spawn(move || {
+        let _alive = alive;
         // Its processes are the service's, stopped with it at quit.
         process::set_owner(owner);
+        // The chat's previous session ends first (it resumes the same thread).
+        if let Some(previous) = previous {
+            let _ = previous.recv_timeout(PREVIOUS_SESSION_WAIT);
+        }
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
         let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
@@ -188,7 +201,7 @@ fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: Ef
         // The process stops last, after every call has been answered.
         session.shutdown(Duration::from_secs(2));
     });
-    SessionHandle { generation, tx }
+    SessionHandle { generation, tx, ended }
 }
 
 fn resolve(provider: ProviderId) -> Result<Launch, String> {
@@ -369,6 +382,8 @@ pub struct ChatService {
     unsaved: std::collections::HashSet<ThreadId>,
     /// Owns the processes its sessions spawn (`process::stop_all`).
     owner: u64,
+    /// Sessions told to end, until the chat's next one starts after them.
+    ending: HashMap<ThreadId, Receiver<()>>,
 }
 
 /// The chosen text generation model (saved or the default), read when
@@ -406,6 +421,7 @@ impl ChatService {
             text_model: None,
             unsaved: Default::default(),
             owner: process::new_owner(),
+            ending: HashMap::new(),
         })
     }
 
@@ -660,16 +676,22 @@ impl ChatService {
                     }
                     let launch = resolve(spec.provider);
                     let tools = Tools::new(self.tools.clone(), thread.clone());
-                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner);
-                    if let Some(old) = self.sessions.insert(thread, handle) {
+                    if let Some(old) = self.sessions.remove(&thread) {
                         let _ = old.tx.send(Message::Shutdown);
+                        self.ending.insert(thread.clone(), old.ended);
                     }
+                    let previous = self.ending.remove(&thread);
+                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner, previous);
+                    self.sessions.insert(thread, handle);
                 }
                 Effect::RetireSession { thread, generation } => {
                     if self.sessions.get(&thread).is_some_and(|h| h.generation == generation)
                         && let Some(handle) = self.sessions.remove(&thread)
                     {
                         let _ = handle.tx.send(Message::Shutdown);
+                        // Those that have ended need no waiting.
+                        self.ending.retain(|_, ended| !matches!(ended.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+                        self.ending.insert(thread, handle.ended);
                     }
                 }
                 Effect::Provider { thread, generation, mut call, id } => {

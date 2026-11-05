@@ -278,9 +278,9 @@ Full prioritized list with files: §5.
 | P2 | Usage-limit resume: 24 h overdue cap **Fixed November 4, 2026.** | S | `chat_model/src/limits.rs:191` |
 | P2 | `Pending::Send` with an already-finished turn leaves `Starting`; pass `clientUserMessageId` **Fixed November 4, 2026.** | S | `engine.rs:1251-1276`, `codex.rs:626-648` |
 | P2 | Codex items map: keep only file changes, clear per turn **Fixed November 4, 2026.** | S | `codex.rs:809` |
-| P2 | Codex "active writer" message; wait for the old app-server before resuming the same thread; `thread/unarchive` retry | S | `codex.rs:600-615`, `service.rs:620-631` |
-| P2 | Hook stop reasons (`hook/completed`), `thread/closed` terminalizing command rows | S | `codex.rs` |
-| P2 | Live plan (`turn/plan/updated`), goals, image items, auto-review rows, MCP startup status, capacity retry, parent wake after Codex children | M–L | `codex.rs`, `chat_model` types/timeline, pane |
-| P2 | Questions survive restart (persist; answer by next message, as T3) | M | `engine.rs`, `chat_model/src/types.rs`, store |
+| P2 | Codex "active writer" message; wait for the old app-server before resuming the same thread; `thread/unarchive` retry **Fixed November 4, 2026.** | S | `codex.rs:600-615`, `service.rs:620-631` |
+| P2 | Hook stop reasons (`hook/completed`), `thread/closed` terminalizing command rows **Hook reasons fixed November 4, 2026; `thread/closed` not needed (the engine ends a turn's running rows with it).** | S | `codex.rs` |
+| P2 | Live plan (`turn/plan/updated`), goals, image items, auto-review rows, MCP startup status, capacity retry, parent wake after Codex children **Live plan, image items, MCP startup status and parent wake fixed November 4, 2026; goals, auto-review rows and capacity retry left.** | M–L | `codex.rs`, `chat_model` types/timeline, pane |
+| P2 | Questions survive restart (persist; answer by next message, as T3) **Fixed November 4, 2026** (approvals not kept, as in T3). | M | `engine.rs`, `chat_model/src/types.rs`, store |
 | P2 | Surface persistence failures once per chat; cap incoming line size (128 MB) **Fixed November 4, 2026.** | S | `service.rs:255-300`, `transport.rs:85`, `claude.rs:95` |
 | P2 | Bump `TESTED` to 2.1.318 after a live smoke run; D2 → 0.166 (not done November 4, 2026: it needs the installed CLI against a model) | S | `claude.rs:47`, `docs/native-chat.md` |

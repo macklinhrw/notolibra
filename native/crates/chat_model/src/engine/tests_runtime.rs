@@ -275,3 +275,90 @@ fn a_resume_days_after_the_reset_doesnt_send() {
     assert!(calls(&h.drain()).is_empty(), "no “Continue where you left off.” days later");
     assert!(h.record("t").meta.usage_limit().is_none(), "the schedule is over");
 }
+
+fn question(id: &str) -> PendingRequest {
+    let mut request = PendingRequest::new(id, "turn-1", ApprovalKind::Question);
+    request.questions = Some(vec![ChatQuestion { id: "tone".into(), header: "Tone".into(), question: "Which tone?".into(), options: Vec::new(), multi_select: false, other: true, secret: None }]);
+    request
+}
+
+#[test]
+fn a_question_outlives_a_restart_and_is_answered_by_message() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "ASK ME");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::RequestOpened(question("q1"))]);
+    // Stored with the chat, as the journal has it.
+    assert_eq!(h.stored["t"].meta.pending_questions().len(), 1);
+    // The app quits mid-question; the chat loads back with its card.
+    let stored = h.stored["t"].clone();
+    let mut h = Harness::new();
+    h.command(Command::Insert(Box::new(stored)));
+    let state = h.engine.thread("t").unwrap();
+    assert_eq!(state.approvals.len(), 1);
+    assert!(state.summary().waiting);
+    h.drain();
+    // Answering sends the answers as the next message, not to a request that is gone.
+    let answers = QuestionAnswers::from([("tone".into(), vec!["Formal".into()])]);
+    h.command(Command::Respond { thread: "t".into(), request: "q1".into(), decision: ApprovalDecision::Accept, answers: Some(answers) });
+    let effects = h.drain();
+    assert!(!calls(&effects).iter().any(|c| matches!(c, ProviderCall::Respond { .. })));
+    assert!(sent_turn(&effects).text.contains("Which tone?\nFormal"));
+    let record = h.record("t");
+    assert_eq!(record.messages.last().unwrap().id, "async-answer:q1");
+    assert!(record.meta.pending_questions().is_empty());
+    assert!(h.engine.thread("t").unwrap().approvals.is_empty());
+}
+
+#[test]
+fn a_session_that_ends_keeps_its_questions_but_not_its_approvals() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "ASK ME");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![
+        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+        RuntimeEvent::RequestOpened(question("q1")),
+        RuntimeEvent::RequestOpened(PendingRequest::new("a1", "turn-1", ApprovalKind::Command)),
+        RuntimeEvent::Exited { message: "Codex stopped.".into() },
+    ]);
+    let state = h.engine.thread("t").unwrap();
+    assert_eq!(state.approvals.iter().map(|a| a.request_id.as_str()).collect::<Vec<_>>(), ["q1"]);
+    // Dismissed, it just goes.
+    h.drain();
+    h.command(Command::Respond { thread: "t".into(), request: "q1".into(), decision: ApprovalDecision::Decline, answers: None });
+    assert!(calls(&h.drain()).is_empty());
+    assert!(h.engine.thread("t").unwrap().approvals.is_empty());
+    assert!(h.record("t").meta.pending_questions().is_empty());
+}
+
+/// A Codex chat whose reply started agent `a1` and ended.
+fn codex_with_agent(h: &mut Harness, ended: TurnState) {
+    h.start("t");
+    let turn = h.send("t", "u1", "LATE AGENT");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![
+        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+        RuntimeEvent::Task(TaskEvent::Started { task: "a1".into(), tool_use: None, kind: TaskKind::Agent, title: "Darwin".into(), agent_type: None, prompt: Some("Check links".into()), model: None, background: true, depth: Some(1) }),
+        RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: ended, error: None, anchor: None },
+    ]);
+    h.drain();
+}
+
+#[test]
+fn a_codex_agent_that_finishes_after_the_reply_wakes_its_chat() {
+    let mut h = Harness::new();
+    codex_with_agent(&mut h, TurnState::Completed);
+    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("No broken links.".into()), tool_uses: None, tokens: None })]);
+    let text = sent_turn(&h.drain()).text;
+    assert!(text.contains("Subagent completed: Darwin (a1)\n\nResult:\nNo broken links."), "{text}");
+    // Once only.
+    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Updated { task: "a1".into(), status: Some(SubagentStatus::Completed), background: None, title: None })]);
+    assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+    // Not after you stopped the reply.
+    let mut h = Harness::new();
+    codex_with_agent(&mut h, TurnState::Interrupted);
+    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("Done.".into()), tool_uses: None, tokens: None })]);
+    assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+}

@@ -73,7 +73,8 @@ fn titles_are_generated_name_the_note_and_regenerate() {
         assert!(args.iter().any(|a| a == flag), "{flag} in {args:?}");
     }
     assert_eq!((arg_after(&args, "--model"), arg_after(&args, "--tools"), arg_after(&args, "--output-format")), (Some("haiku"), Some(""), Some("json")));
-    assert!(!args.iter().any(|a| a == "--effort"), "Haiku's default takes no effort: {args:?}");
+    // Haiku at low effort by default (November 3, 2026: it thinks even for a one-shot answer).
+    assert_eq!(arg_after(&args, "--effort"), Some(chat_model::text_generation::CLAUDE_TEXT_EFFORT), "{args:?}");
     // The chat's own session isn't the title run.
     assert!(log_of(&root.join("claude.jsonl")).iter().any(|e| e["type"] == "launch"));
 
