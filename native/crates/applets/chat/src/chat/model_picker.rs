@@ -95,7 +95,10 @@ pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std
 
 /// What the chat's provider needs from the user, above the composer: not
 /// installed, signed out, unavailable, or (quietly) a CLI outside the tested range.
-pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) -> Option<AnyElement> {
+/// Not ready (and not being checked), it has "Check again", which probes the
+/// provider at once (T3 Code `e27e12d9b`'s Refresh on provider banners);
+/// before, only opening the `/` menu checked again.
+pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Entity<ChatHub>, cx: &App) -> Option<AnyElement> {
     let c = crate::appearance::colors(cx);
     let name = provider.name();
     let (title, body) = match (status.state, provider) {
@@ -122,8 +125,35 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, cx: &App) 
             .text_size(px(13.))
             .child(div().flex().items_center().gap(px(6.)).font_weight(FontWeight::SEMIBOLD).text_color(c[Var::NoteText]).child(provider_icon(provider, 14., c[Var::NoteText])).child(title))
             .child(div().mt(px(4.)).text_color(c[Var::NoteMuted]).child(body))
+            .when(status.state != ProviderState::Checking, |d| {
+                let hub = hub.clone();
+                d.child(
+                    div().mt(px(8.)).flex().child(
+                        ::ui::Button::new(SharedString::from(format!("chat-provider-check-{}", provider.key())))
+                            .icon("refresh-cw")
+                            .label("Check again")
+                            .outline()
+                            .small()
+                            .on_click(move |_, _, cx| check_again(&hub, provider, cx)),
+                    ),
+                )
+            })
             .into_any_element(),
     )
+}
+
+/// "Check again": the provider shows as being checked, and is probed now.
+pub fn check_again(hub: &Entity<ChatHub>, provider: ProviderId, cx: &mut App) {
+    hub.update(cx, |hub, cx| {
+        let checking = ProviderStatus::checking();
+        match provider {
+            ProviderId::Codex => hub.service.codex = checking,
+            ProviderId::Claude => hub.service.claude = checking,
+        }
+        hub.service.probe_provider(provider);
+        cx.notify();
+    });
+    cx.refresh_windows();
 }
 
 // ---- the dropup ----

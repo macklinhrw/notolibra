@@ -29,21 +29,41 @@ pub(super) struct QueueView {
     pub dragging: Option<String>,
 }
 
+/// A queued message being edited in place (T3's `queuedMessageEdit`,
+/// `7561c2e63`, `dd2842f23`, `07066c040`): it stays queued, marked, while
+/// the composer holds its text; Save puts the text back in its place,
+/// Cancel leaves it as it was, and the draft the composer held comes back
+/// either way. If it is sent first, editing ends and what was typed stays.
+#[derive(Clone, Debug)]
+pub(super) struct QueueEdit {
+    pub id: String,
+    /// The text it had when editing began.
+    original: String,
+    /// The composer's draft, put aside.
+    draft: String,
+}
+
 impl ChatPane {
-    /// Enter while a reply runs: the composer's text is queued behind it.
-    pub(super) fn queue_composer(&mut self, cx: &mut Context<Self>) {
+    /// The composer's message as a queued item: chips captured and images
+    /// stored now, as they would be on sending. `None` (with the error
+    /// shown) when it can't be.
+    pub(super) fn composer_item(&mut self, cx: &mut Context<Self>) -> Option<QueuedMessage> {
         let text = self.composer.read(cx).text().trim().to_owned();
-        let Some(thread) = self.thread.clone() else { return };
+        let thread = self.thread.clone()?;
         if text.is_empty() && !self.has_images() {
-            return;
+            return None;
         }
-        // Chips are captured and images stored now, as they would be on sending.
+        if let Err(error) = super::paste::check_length(&text) {
+            self.error = Some(error);
+            cx.notify();
+            return None;
+        }
         let (context, images) = match self.take_context(&thread, &text, cx) {
             Ok(taken) => taken,
             Err(error) => {
                 self.error = Some(error);
                 cx.notify();
-                return;
+                return None;
             }
         };
         let files = match self.take_files(&thread, cx) {
@@ -51,17 +71,29 @@ impl ChatPane {
             Err(error) => {
                 self.error = Some(error);
                 cx.notify();
-                return;
+                return None;
             }
         };
         let workspace = self.workspace_state(cx);
-        let item = QueuedMessage { id: uuid::Uuid::new_v4().to_string(), text, context, workspace, images, files, compact: false };
+        Some(QueuedMessage { id: uuid::Uuid::new_v4().to_string(), text, context, workspace, images, files, compact: false })
+    }
+
+    /// The composer's message went (queued or steered): it empties.
+    pub(super) fn composer_sent(&mut self, cx: &mut Context<Self>) {
+        self.clear_context();
+        self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
+        self.draft_changed(cx);
+    }
+
+    /// Enter while a reply runs (follow-ups on Queue): the composer's text
+    /// is queued behind it.
+    pub(super) fn queue_composer(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.composer_item(cx) else { return };
+        let Some(thread) = self.thread.clone() else { return };
         let update = self.hub.update(cx, |hub, cx| hub.command(Command::Queue { thread, item }, cx));
         self.error = update.errors.last().cloned();
         if self.error.is_none() {
-            self.clear_context();
-            self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
-            self.draft_changed(cx);
+            self.composer_sent(cx);
         }
         cx.notify();
     }
@@ -70,18 +102,104 @@ impl ChatPane {
         self.record(cx).map(|r| r.meta.queued.clone()).unwrap_or_default()
     }
 
-    /// Edit: the queued message goes back to the composer.
+    /// Whether a queued message is being edited in the composer.
+    pub(super) fn queue_editing(&self) -> bool {
+        self.queue_edit.is_some()
+    }
+
+    /// The queued message being edited (for the checks and the queue's rows).
+    pub fn queue_edit_for_test(&self) -> Option<String> {
+        self.queue_edit.as_ref().map(|e| e.id.clone())
+    }
+
+    /// Edit: the queued message's text comes into the composer to change
+    /// in place; it stays queued meanwhile. Not while the composer holds a
+    /// question's answer (T3 `fe507c5a1`).
     pub fn edit_queued(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(thread) = self.thread.clone() else { return };
-        if let Some(item) = self.queued(cx).into_iter().find(|q| q.id == id)
-            && !item.compact
-        {
-            self.restore_draft(&item.text, &item.context, &item.images, cx);
-            self.restore_files(&item.files, cx);
+        if self.answering() {
+            return;
         }
-        let id = id.to_owned();
-        self.hub.update(cx, |hub, cx| hub.command(Command::Unqueue { thread, id }, cx));
+        let Some(item) = self.queued(cx).into_iter().find(|q| q.id == id).filter(|q| !q.compact) else { return };
+        // Another edit ends first, saved.
+        if self.queue_edit.as_ref().is_some_and(|e| e.id != id) {
+            self.save_queue_edit(cx);
+        }
+        if self.queue_edit.is_some() {
+            return;
+        }
+        let draft = self.composer.read(cx).text().to_owned();
+        self.add_records(item.context.clone());
+        self.queue_edit = Some(QueueEdit { id: item.id.clone(), original: item.text.clone(), draft });
+        self.composer.update(cx, |editor, cx| editor.set_text(item.text.clone(), cx));
         cx.notify();
+    }
+
+    /// ✓ Save: the queued message takes the composer's text, keeping its
+    /// place, images and files; the draft comes back.
+    pub fn save_queue_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.queue_edit.clone() else { return };
+        let text = self.composer.read(cx).text().trim().to_owned();
+        let Some(thread) = self.thread.clone() else { return };
+        let queued = self.queued(cx);
+        let Some(at) = queued.iter().position(|q| q.id == edit.id) else { return self.end_queue_edit(cx) };
+        if text.is_empty() {
+            // Emptied: it leaves the queue, as T3's Save of nothing does.
+            let id = edit.id.clone();
+            self.hub.update(cx, |hub, cx| hub.command(Command::Unqueue { thread, id }, cx));
+            return self.end_queue_edit_with(None, cx);
+        }
+        if let Err(error) = super::paste::check_length(&text) {
+            self.error = Some(error);
+            cx.notify();
+            return;
+        }
+        if text != edit.original.trim() {
+            let mut item = queued[at].clone();
+            item.context = self.capture_records(&text, cx);
+            item.text = text;
+            let before = queued.get(at + 1).map(|q| q.id.clone());
+            let id = item.id.clone();
+            self.hub.update(cx, |hub, cx| {
+                hub.command(Command::Unqueue { thread: thread.clone(), id: id.clone() }, cx);
+                hub.command(Command::Queue { thread: thread.clone(), item }, cx);
+                hub.command(Command::Requeue { thread, id, before }, cx);
+            });
+        }
+        self.end_queue_edit_with(None, cx);
+    }
+
+    /// Cancel: the queued message stays as it was; the draft comes back.
+    pub fn cancel_queue_edit(&mut self, cx: &mut Context<Self>) {
+        self.end_queue_edit_with(None, cx);
+    }
+
+    /// The message being edited was sent (or removed) meanwhile: editing
+    /// ends, and what was typed into it stays in the composer after the draft.
+    fn end_queue_edit(&mut self, cx: &mut Context<Self>) {
+        let typed = self.queue_edit.as_ref().map(|e| e.original.trim().to_owned());
+        let text = self.composer.read(cx).text().trim().to_owned();
+        let kept = (Some(&text) != typed.as_ref() && !text.is_empty()).then_some(text);
+        self.end_queue_edit_with(kept, cx);
+    }
+
+    fn end_queue_edit_with(&mut self, kept: Option<String>, cx: &mut Context<Self>) {
+        let Some(edit) = self.queue_edit.take() else { return };
+        let text = match kept {
+            Some(kept) if !edit.draft.trim().is_empty() => format!("{}\n\n{kept}", edit.draft.trim_end()),
+            Some(kept) => kept,
+            None => edit.draft,
+        };
+        self.composer.update(cx, |editor, cx| editor.set_text(text, cx));
+        self.draft_changed(cx);
+        cx.notify();
+    }
+
+    /// Ends an edit whose message left the queue (each update).
+    pub(super) fn sync_queue_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.queue_edit.as_ref() else { return };
+        if !self.queued(cx).iter().any(|q| q.id == edit.id) {
+            self.end_queue_edit(cx);
+        }
     }
 
     /// Steer: the queued message goes now, into the reply under way.
@@ -96,10 +214,15 @@ impl ChatPane {
     /// A held queue (after Stop, a failure or a restart) comes back to the composer.
     pub(super) fn restore_held(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.thread.clone() else { return };
+        // Not into a question's answer (T3 `fe507c5a1`): it waits until the question ends.
+        if self.answering() {
+            return;
+        }
         let held = self.hub.read(cx).service.engine().thread(&thread).is_some_and(|t| t.held && !t.record.meta.queued.is_empty());
         if !held {
             return;
         }
+        self.save_queue_edit(cx);
         for item in self.queued(cx) {
             if !item.compact {
                 self.restore_draft(&item.text, &item.context, &item.images, cx);
@@ -136,6 +259,9 @@ impl ChatPane {
     /// ⇧⌘↩ in the composer: Steer with the first queued message (T3's
     /// key; elsewhere, and with nothing queued, it stays Keep open).
     pub(super) fn steer_first(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.queue_editing() {
+            return false;
+        }
         let Some(first) = self.queued(cx).into_iter().find(|q| !q.compact) else { return false };
         if self.can_steer(cx) {
             self.steer_queued(&first.id, cx);
@@ -155,7 +281,7 @@ impl ChatPane {
     pub(super) fn queue_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let (key, m) = (event.keystroke.key.as_str(), &event.keystroke.modifiers);
         let queued = self.queued(cx);
-        if key == "up" && m.alt && !m.platform && !m.shift && !m.control {
+        if key == "up" && m.alt && !m.platform && !m.shift && !m.control && !self.answering() && !self.queue_editing() {
             let at_start = self.composer.read(cx).selection().head == 0;
             let Some(last) = queued.iter().rev().find(|q| !q.compact).filter(|_| at_start) else { return false };
             let id = last.id.clone();
@@ -169,6 +295,20 @@ impl ChatPane {
     /// the reply, or past the compaction, which stops; T3 ad068d7c9).
     fn can_steer(&self, cx: &App) -> bool {
         self.record(cx).is_some_and(|r| r.meta.status.busy())
+    }
+
+    /// Cancel and Save in place of Send while a queued message is edited.
+    pub(super) fn render_queue_edit_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.queue_edit.as_ref()?;
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(::ui::Button::new("chat-queue-edit-cancel").label("Cancel").outline().small().tooltip("Keep the queued message as it was (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_queue_edit(cx))))
+                .child(::ui::Button::new("chat-queue-edit-save").icon("check").label("Save").primary().small().tooltip("Save the queued message (↩)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_queue_edit(cx))))
+                .into_any_element(),
+        )
     }
 
     /// Send, Queue (while a reply runs and there's text) and Stop.

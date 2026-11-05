@@ -29,6 +29,7 @@ use ::ui::StyledExt as _;
 mod agents;
 mod attach;
 mod block_actions;
+mod chat_actions;
 mod chat_list;
 mod chat_search;
 mod cite;
@@ -39,12 +40,14 @@ mod context;
 mod delegates;
 mod drafts;
 mod find_bar;
+pub mod follow_up;
 mod keys;
 mod limits;
 mod mention_chats;
 mod message_menu;
 mod meter;
 mod minimap;
+mod paste;
 mod pictures;
 mod position;
 pub mod probe;
@@ -56,8 +59,11 @@ mod share;
 mod status;
 mod tab_requests;
 mod timeline_keys;
+mod typing_guard;
 mod visuals;
 mod work_log;
+pub use chat_actions::ChatAction;
+pub use follow_up::SendAction;
 pub use position::forget_positions_for_test;
 pub use status::pending_count;
 
@@ -105,6 +111,8 @@ enum Row {
     /// What the chat is doing now, at the end (`status`): background work
     /// and the queue, with a version of them.
     Foot(u64),
+    /// A model or effort change (`chat_model::engine::Switch`), with a version.
+    Divider(String, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +162,22 @@ pub fn agent_report(id: &str, text: &str) -> Option<(String, String)> {
     let title = text.split_once('“').and_then(|(_, rest)| rest.split_once('”')).map_or("A chat it started", |(t, _)| t).to_owned();
     let status = text.split_once("ended [").and_then(|(_, rest)| rest.split_once(']')).map_or("ended", |(s, _)| s).to_owned();
     Some((title, status))
+}
+
+/// The mark above a message the app sent on someone's behalf: its icon,
+/// label and tooltip. None for what you typed.
+fn origin_mark(message: &ChatMessage) -> Option<(&'static str, String, &'static str)> {
+    use chat_model::origin::MessageOrigin;
+    match message.origin() {
+        MessageOrigin::User | MessageOrigin::App => None,
+        MessageOrigin::Wake => {
+            let (title, status) = agent_report(&message.id, &message.text).unwrap_or(("A chat it started".into(), "ended".into()));
+            Some(("bot", format!("Report · {title} {status}"), "Sent by Notolibra when a chat this one started ended, so its agent can read the result"))
+        }
+        MessageOrigin::Schedule => Some(("calendar-clock", "Scheduled run".into(), "Sent by Notolibra on the chat’s schedule")),
+        MessageOrigin::Resume => Some(("rotate-ccw", "Resumed".into(), "Sent by Notolibra to pick up a reply that was cut off")),
+        MessageOrigin::Agent => Some(("bot", "From an agent".into(), "Sent by the agent of another chat")),
+    }
 }
 
 fn now_ms() -> Millis {
@@ -231,6 +255,13 @@ pub struct ChatPane {
     /// The visuals drawn in the chat's replies, by visual id (`visuals`).
     visuals: visuals::Visuals,
     answering: questions::Answering,
+    /// Requests held back while you type (`typing_guard`), and its timer.
+    typing_guard: typing_guard::TypingGuard,
+    guard_timer: Option<Task<()>>,
+    /// A queued message being edited in place (`queue`).
+    queue_edit: Option<queue::QueueEdit>,
+    /// Enter while the chat was still loading: it sends once it has loaded.
+    send_when_loaded: bool,
     drafts: drafts::Drafts,
     /// The chats viewed before and after this one (⌘[ ⌘], Vim's `H` `L`
     /// and ⌃O ⌃I in the timeline; `timeline_keys`).
@@ -307,7 +338,12 @@ impl ChatPane {
         let tab_control = crate::chat::tab_control::TabControl::entity(cx);
         subscriptions.push(cx.observe(&tab_control, |_, _, cx| cx.notify()));
         let composer_focus = composer.focus_handle(cx);
-        subscriptions.push(cx.on_focus_in(&composer_focus, window, |this, _, cx| this.prestart(cx)));
+        subscriptions.push(cx.on_focus_in(&composer_focus, window, |this, _, cx| {
+            this.typing_guard.focus();
+            this.prestart(cx);
+        }));
+        // Requests held while you typed show once the composer loses focus (`typing_guard`).
+        subscriptions.push(cx.on_blur(&composer_focus, window, |this, _, cx| this.release_requests(true, cx)));
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             this.theme = Rc::new(Theme::current(cx));
             this.docs.clear();
@@ -373,6 +409,10 @@ impl ChatPane {
             work: Default::default(),
             visuals: Default::default(),
             answering: Default::default(),
+            typing_guard: Default::default(),
+            guard_timer: None,
+            queue_edit: None,
+            send_when_loaded: false,
             drafts: Default::default(),
             nav: Default::default(),
             key_scroll: Default::default(),
@@ -444,13 +484,18 @@ impl ChatPane {
     pub fn open_thread(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         // Each chat keeps its own unsent draft (unless the draft moves into
         // the new chat being made for it).
-        if !self.drafts.carry {
+        // An edit of a queued message ends, kept as it was.
+        self.cancel_queue_edit(cx);
+        if !self.drafts.carry && !std::mem::take(&mut self.drafts.skip_leave) {
             self.leave_draft(cx);
             self.forget_question();
         }
         if self.thread != id {
             self.forget_find();
             self.nav.left(self.thread.clone());
+            self.typing_guard.rescope();
+            self.send_when_loaded = false;
+            self.chats_left(cx);
         }
         self.leave_position();
         self.thread = id.clone();
@@ -483,6 +528,7 @@ impl ChatPane {
         cx.emit(ChatEvent::State(state));
         self.rebuild(cx);
         self.load_draft(cx);
+        self.guard_requests(cx);
         self.sync_question(cx);
         self.mark_visited(cx);
         cx.notify();
@@ -497,8 +543,14 @@ impl ChatPane {
         self.record(cx).map(|r| r.meta.settings.clone()).unwrap_or_else(|| self.draft.clone())
     }
 
-    fn hub_update(&mut self, update: &HubUpdate, _window: &mut Window, cx: &mut Context<Self>) {
+    fn hub_update(&mut self, update: &HubUpdate, window: &mut Window, cx: &mut Context<Self>) {
         let update = &update.0;
+        // A deleted chat leaves nothing behind: its draft, place, order and visit (T3 1c0cc439f).
+        for change in &update.changes {
+            if let ThreadChange::Removed(id) = change {
+                self.forget_deleted_chat(id, cx);
+            }
+        }
         if let Some(thread) = self.thread.clone() {
             let thread = &thread;
             if update.loaded.iter().any(|(id, _)| id == thread) {
@@ -521,6 +573,14 @@ impl ChatPane {
                         }
                     }
                     ThreadChange::Removed(id) if id == thread => {
+                        // Its draft and place went with it: nothing of it is kept on leaving.
+                        self.cancel_queue_edit(cx);
+                        self.forget_question();
+                        self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
+                        self.clear_context();
+                        self.thread = None;
+                        self.drafts.carry = false;
+                        self.drafts.skip_leave = true;
                         self.open_thread(None, cx);
                         return;
                     }
@@ -534,9 +594,16 @@ impl ChatPane {
         if !update.errors.is_empty() {
             self.error = update.errors.last().cloned();
         }
+        self.guard_requests(cx);
         self.sync_question(cx);
+        self.sync_queue_edit(cx);
         if !update.loaded.is_empty() {
             self.run_pending(cx);
+            // Enter pressed while it loaded: the message goes now.
+            if self.send_when_loaded && self.record(cx).is_some() {
+                self.send_when_loaded = false;
+                self.send(window, cx);
+            }
         }
         if self.record(cx).is_some_and(|r| !r.meta.status.busy()) && update.changes.iter().any(|c| matches!(c, ThreadChange::Meta(id) if Some(id) == self.thread.as_ref())) {
             self.mark_visited(cx);
@@ -619,14 +686,45 @@ impl ChatPane {
         if self.answering() {
             return self.advance_question(cx);
         }
+        // Editing a queued message: Enter saves it (`queue`).
+        if self.queue_editing() {
+            return self.save_queue_edit(cx);
+        }
+        self.send_message(window, cx);
+        // Sending shows what was held while you typed (`typing_guard`).
+        self.release_requests(false, cx);
+    }
+
+    /// A chat being loaded (shown at launch, or back after the 5-minute
+    /// unload) isn't a new chat: its messages, settings and session aren't
+    /// in memory yet, so nothing can go to it until they are.
+    fn loading(&self, cx: &App) -> bool {
+        self.thread.is_some() && self.record(cx).is_none()
+    }
+
+    fn send_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text().trim().to_owned();
         if text.is_empty() && !self.has_images() {
             return;
         }
-        // While a reply runs, the message waits behind it; during the app's
-        // own compaction it goes now, past it (`engine::idle`).
-        if self.record(cx).is_some_and(|r| r.meta.status.busy()) && !self.quiet_compaction(cx) {
-            return self.queue_composer(cx);
+        // Enter before the chat has loaded: it goes once it has (it used to
+        // start a new chat and move the message there).
+        if self.loading(cx) {
+            self.send_when_loaded = true;
+            return;
+        }
+        if let Err(error) = paste::check_length(&text) {
+            self.error = Some(error);
+            cx.notify();
+            return;
+        }
+        // While a reply runs, the message goes into it or waits behind it
+        // (Settings → Chat, `follow_up`); during the app's own compaction it
+        // goes now, past it (`engine::idle`).
+        match self.busy_send_action(cx) {
+            SendAction::Queue => return self.queue_composer(cx),
+            SendAction::Steer => return self.steer_composer(cx),
+            SendAction::Send => {}
         }
         // A chat idle past its cache compacts first, unless kept (`meter`).
         if self.compacts_first(cx) {
@@ -764,6 +862,11 @@ impl ChatPane {
 
     fn configure(&mut self, patch: SettingsPatch, cx: &mut Context<Self>) {
         self.menu = None;
+        // A chat still loading keeps its settings: they'd go to the new-chat draft.
+        if self.loading(cx) {
+            cx.notify();
+            return;
+        }
         match self.thread.clone().filter(|id| self.hub.read(cx).service.engine().thread(id).is_some()) {
             Some(thread) => {
                 let update = self.hub.update(cx, |hub, cx| hub.command(Command::Configure { thread, patch }, cx));
@@ -1009,12 +1112,28 @@ impl ChatPane {
                         .child("Steer")
                         .tooltip(move |window, cx| ::ui::Tip::new(format!("Sent into the reply {agent} was writing")).build(window, cx))
                 });
+                // A message the app sent for someone else says whose it is
+                // (`chat_model::origin`; a wake no longer reads as yours).
+                let origin = origin_mark(&message).map(|(icon, label, tip)| {
+                    div()
+                        .id(SharedString::from(format!("chat-origin-{}", message.id)))
+                        .mr(px(4.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(12.))
+                        .text_color(pal.muted_foreground)
+                        .child(::ui::Icon::new(icon).size_px(px(12.)).color(pal.muted_foreground))
+                        .child(label)
+                        .tooltip(move |window, cx| ::ui::Tip::new(tip).build(window, cx))
+                });
                 div()
                     .group(group.clone())
                     .flex()
                     .flex_col()
                     .items_end()
                     .gap(px(2.))
+                    .children(origin)
                     .children(steer)
                     .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(bubble(&pal)).children(images).children(files).children(text))
                     // `.chat-meta`: time and actions on hover.
@@ -1048,6 +1167,7 @@ impl ChatPane {
             Row::Changes(turn, _) => self.render_changes(&turn, pal, cx),
             Row::Visual { visual, .. } => self.render_visual(&visual, cx),
             Row::Foot(_) => self.render_foot(pal, cx),
+            Row::Divider(id, _) => self.render_divider(&id, pal, cx),
         };
         // `.chat-timeline { max-width: 720px; padding: 12px 20px 20px; gap: 14px }`
         let top = if ix == 0 { 12. } else { 0. };
@@ -1082,7 +1202,8 @@ impl ChatPane {
             .flex_none()
             .px(px(8.))
             .child(button("chat-list", "panel-left", list_tip).selected(self.chat_list_shown()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_chat_list(cx))))
-            .child(div().flex_1().min_w_0().pl(px(4.)).text_style(::ui::Type::BodyStrong).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
+            // The title opens the chat's menu (T3's header title menu, `chat_actions`).
+            .child(self.render_title(title.into(), pal, cx))
             .when_some(note, |d, note| d.child(button("chat-note", "file-text", "Open the conversation note").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenNote(note.path.clone()))))))
             .child(button("chat-details-toggle", "bot", "Agents and related chats").selected(self.details_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_details(cx))))
             .child(::ui::Button::new("chat-new").icon("message-square-plus").ghost().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("New chat"), "chat::NewChat", cx)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_chat(window, cx))))
@@ -1107,7 +1228,7 @@ impl ChatPane {
 
     fn render_provider(&self, cx: &App) -> Option<AnyElement> {
         let provider = self.settings(cx).provider();
-        model_picker::provider_notice(provider, self.hub.read(cx).service.status(provider), cx)
+        model_picker::provider_notice(provider, self.hub.read(cx).service.status(provider), &self.hub, cx)
     }
 
     /// The first request waiting on the user, in a warning banner on the
@@ -1266,7 +1387,7 @@ impl ChatPane {
         let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
         let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
         let ready = status.state == ProviderState::Ready;
-        let send_button = match self.render_question_actions(cx) {
+        let send_button = match self.render_question_actions(cx).or_else(|| self.render_queue_edit_actions(cx)) {
             Some(actions) => div().flex().items_center().gap(px(6.)).when(busy, |d| d.child(self.render_send_buttons(pal, busy, true, ready, cx))).child(actions),
             None => div().flex().items_center().gap(px(2.)).children(self.render_compact_choice(pal, cx)).children(self.render_limit_indicator(pal, cx)).children(self.render_meter(pal, cx)).child(self.render_send_buttons(pal, busy, empty, ready, cx)),
         };
@@ -1277,20 +1398,35 @@ impl ChatPane {
             .capture_action(cx.listener(|this, _: &crate::editor::view::Enter, window, cx| {
                 if this.menu_key(context::MenuKey::Choose, window, cx) {
                     cx.stop_propagation();
-                } else if !this.composer.read(cx).menu_open() {
+                } else if !this.composer.read(cx).menu_open() && this.enter_sends(cx) {
+                    // Otherwise a new line: in a code block, or where ⌘↩ sends (`follow_up`).
                     cx.stop_propagation();
                     this.send(window, cx);
                 }
             }))
-            .capture_action(cx.listener(|this, _: &crate::host::KeepOpen, _, cx| {
-                if this.steer_first(cx) {
+            // ⌘↩: send where it is the send key, else the other follow-up while a reply runs.
+            .capture_action(cx.listener(|this, _: &crate::editor::view::InsertBlankLine, window, cx| {
+                if this.command_enter(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &crate::host::KeepOpen, window, cx| {
+                if this.shift_command_enter(window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                // A key into the composer is typing (`typing_guard`).
+                if !event.keystroke.modifiers.platform && !event.keystroke.modifiers.control {
+                    this.guard_typed(cx);
+                }
                 if this.queue_key(event, cx) {
                     cx.stop_propagation();
                 }
+            }))
+            .capture_action(cx.listener(|this, _: &keys::PasteAsText, _, cx| {
+                cx.stop_propagation();
+                this.paste_as_text(cx);
             }))
             .capture_action(cx.listener(|this, _: &crate::editor::view::ShiftEnter, _, cx| {
                 cx.stop_propagation();
@@ -1414,7 +1550,8 @@ impl ChatPane {
             self.render_empty(pal, cx).into_any_element()
         };
         let agent = record.as_ref().map(|r| r.provider().name()).unwrap_or("Codex");
-        let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.clone()).unwrap_or_default();
+        // Requests that came while you typed wait for you to stop (`typing_guard`).
+        let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.iter().filter(|a| !self.request_held(&a.request_id)).cloned().collect()).unwrap_or_default();
         let mut bottom = div().relative().flex_none().px(px(16.)).pb(px(14.)).flex().justify_center();
         let mut shell = div().relative().w_full().max_w(px(720.));
         if let Some(notice) = self.render_provider(cx) {
@@ -1584,6 +1721,7 @@ impl ChatPane {
             }
         }
         root = root.children(self.render_quote_button(cx));
+        root = root.children(self.render_chat_actions(cx));
         // A message to go to, once its chat's rows exist (`reveal`).
         if self.reveal_due(cx) {
             cx.defer_in(window, |this, window, cx| this.apply_reveal(window, cx));

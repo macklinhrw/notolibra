@@ -601,9 +601,10 @@ impl ChatPane {
             self.add_images(pasted.images, cx);
             return true;
         }
-        // Copied files (Finder's ⌘C) attach, whatever they are (`attach`).
+        // Copied files (Finder's ⌘C) attach, whatever they are (`attach`);
+        // long text attaches as a text file (`paste`).
         if pasted.files.is_empty() {
-            return false;
+            return self.paste_long_text(&pasted.text, cx);
         }
         self.attach_paths(&pasted.files, cx);
         true
@@ -674,6 +675,22 @@ impl ChatPane {
     /// What goes with the message: the records its chips still reference,
     /// captured now, and its images, written to the chat's image folder.
     pub(super) fn take_context(&mut self, thread: &str, text: &str, cx: &mut Context<Self>) -> Result<(Vec<ContextRecord>, Vec<ChatImage>), String> {
+        let captured = self.capture_records(text, cx);
+        let folder = self.hub.read(cx).service.store().images_dir(thread);
+        let mut images = Vec::new();
+        if !self.composing.images.is_empty() {
+            std::fs::create_dir_all(&folder).map_err(|e| format!("The images could not be saved: {e}"))?;
+        }
+        for draft in &self.composing.images {
+            let file = format!("{}.{}", draft.id, extension(draft.mime));
+            std::fs::write(folder.join(&file), &*draft.bytes).map_err(|e| format!("{} could not be saved: {e}", draft.name))?;
+            images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
+        }
+        Ok((captured, images))
+    }
+
+    /// The records of the chips in `text`, captured now (a note's text as it is).
+    pub(super) fn capture_records(&mut self, text: &str, cx: &mut Context<Self>) -> Vec<ContextRecord> {
         let referenced: Vec<ContextRecord> = {
             let records = self.composing.records.borrow();
             let mut seen = Vec::new();
@@ -698,17 +715,7 @@ impl ChatPane {
             let text = crate::organize::agent::describe(&from, &to, project.as_deref(), cx);
             crate::chat::records::capture_tasks(record, text);
         }
-        let folder = self.hub.read(cx).service.store().images_dir(thread);
-        let mut images = Vec::new();
-        if !self.composing.images.is_empty() {
-            std::fs::create_dir_all(&folder).map_err(|e| format!("The images could not be saved: {e}"))?;
-        }
-        for draft in &self.composing.images {
-            let file = format!("{}.{}", draft.id, extension(draft.mime));
-            std::fs::write(folder.join(&file), &*draft.bytes).map_err(|e| format!("{} could not be saved: {e}", draft.name))?;
-            images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
-        }
-        Ok((captured, images))
+        captured
     }
 
     /// A queued or rewound message back in the composer: its text after
@@ -943,6 +950,10 @@ impl ChatPane {
             };
             if this.menu_key(key, window, cx) || recalled().is_some_and(|direction| this.recall(direction, cx)) {
                 cx.stop_propagation();
+            } else if matches!(key, MenuKey::Dismiss) && this.queue_editing() {
+                // Escape leaves a queued message's edit, keeping it as it was.
+                cx.stop_propagation();
+                this.cancel_queue_edit(cx);
             }
         }
         editor

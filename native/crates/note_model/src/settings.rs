@@ -81,6 +81,77 @@ impl ResponseStreaming {
     }
 }
 
+/// What Enter does while a reply runs (`chatFollowUp`, T3 Code's
+/// `followUpBehavior`, whose default is the same): the message waits for
+/// the reply to end, or goes into it now. ⌘↩ does the other for one message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FollowUp {
+    Queue,
+    #[default]
+    Steer,
+}
+
+impl FollowUp {
+    pub fn id(self) -> &'static str {
+        match self {
+            FollowUp::Queue => "queue",
+            FollowUp::Steer => "steer",
+        }
+    }
+}
+
+/// Which key sends from the chat composer (`chatSendShortcut`, T3 Code's
+/// `sendShortcut`): Enter, ⌘↩ once the prompt has more than one line, or ⌘↩ always.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SendShortcut {
+    #[default]
+    Enter,
+    ModEnterMultiline,
+    ModEnter,
+}
+
+impl SendShortcut {
+    pub fn id(self) -> &'static str {
+        match self {
+            SendShortcut::Enter => "enter",
+            SendShortcut::ModEnterMultiline => "mod-enter-multiline",
+            SendShortcut::ModEnter => "mod-enter",
+        }
+    }
+
+    /// Whether sending `prompt` needs ⌘ (T3's `composerRequiresModifier`).
+    pub fn requires_modifier(self, prompt: &str) -> bool {
+        match self {
+            SendShortcut::Enter => false,
+            SendShortcut::ModEnterMultiline => prompt.contains('\n'),
+            SendShortcut::ModEnter => true,
+        }
+    }
+}
+
+/// How the chat writes times (`chatTimestampFormat`, T3 Code's
+/// `timestampFormat`): the system's choice, or 12 or 24 hours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimestampFormat {
+    #[default]
+    Locale,
+    Hours12,
+    Hours24,
+}
+
+impl TimestampFormat {
+    pub fn id(self) -> &'static str {
+        match self {
+            TimestampFormat::Locale => "locale",
+            TimestampFormat::Hours12 => "12-hour",
+            TimestampFormat::Hours24 => "24-hour",
+        }
+    }
+}
+
+/// `chatSettleAfterDays`' choices; 0 is never.
+pub const SETTLE_CHOICES: [u32; 6] = [0, 1, 3, 7, 14, 30];
+
 /// The math switches (`math*` in `src/shared/settings.ts`), all on by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathSwitches {
@@ -201,6 +272,18 @@ pub struct Settings {
     /// `idleCompaction`): `onReturn`, `beforeCacheExpires` or `off`; `None`
     /// when unset (the app's default, `chat::idle_compact`).
     pub chat_idle_compaction: Option<&'static str>,
+    /// Settings → Chat, "While a reply runs, Enter" (`chatFollowUp`).
+    pub chat_follow_up: FollowUp,
+    /// Settings → Chat, "Send with" (`chatSendShortcut`).
+    pub chat_send_shortcut: SendShortcut,
+    /// Settings → Chat, "Skills in the / menu" (`chatShowSkillsInSlashMenu`,
+    /// T3's `showSkillsInSlashMenu`); `$` lists them either way.
+    pub chat_slash_skills: bool,
+    /// Settings → Chat, "Settle idle chats after" (`chatSettleAfterDays`,
+    /// T3's `sidebarAutoSettleAfterDays`): one of [`SETTLE_CHOICES`], 0 never.
+    pub chat_settle_after_days: u32,
+    /// Settings → Chat, "Time format" (`chatTimestampFormat`).
+    pub chat_timestamps: TimestampFormat,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -291,6 +374,11 @@ impl Default for Settings {
             chat_auto_compact: 0,
             chat_response_streaming: ResponseStreaming::Paragraph,
             chat_idle_compaction: None,
+            chat_follow_up: FollowUp::Steer,
+            chat_send_shortcut: SendShortcut::Enter,
+            chat_slash_skills: true,
+            chat_settle_after_days: 3,
+            chat_timestamps: TimestampFormat::Locale,
             chat_notify: true,
             chat_generated_titles: true,
             pomodoro_pause_between: false,
@@ -364,6 +452,7 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("tasksSync", |s| &mut s.tasks_sync),
     ("chatNotify", |s| &mut s.chat_notify),
     ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
+    ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
 ];
 
 impl Settings {
@@ -628,6 +717,35 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     _ => return Err("chatIdleCompaction must be onReturn, beforeCacheExpires or off.".into()),
                 }
             }
+            "chatFollowUp" => {
+                settings.chat_follow_up = match text_value(node) {
+                    Some("queue") => FollowUp::Queue,
+                    Some("steer") => FollowUp::Steer,
+                    _ => return Err("chatFollowUp must be queue or steer.".into()),
+                }
+            }
+            "chatSendShortcut" => {
+                settings.chat_send_shortcut = match text_value(node) {
+                    Some("enter") => SendShortcut::Enter,
+                    Some("mod-enter-multiline") => SendShortcut::ModEnterMultiline,
+                    Some("mod-enter") => SendShortcut::ModEnter,
+                    _ => return Err("chatSendShortcut must be enter, mod-enter-multiline or mod-enter.".into()),
+                }
+            }
+            "chatTimestampFormat" => {
+                settings.chat_timestamps = match text_value(node) {
+                    Some("locale") => TimestampFormat::Locale,
+                    Some("12-hour") => TimestampFormat::Hours12,
+                    Some("24-hour") => TimestampFormat::Hours24,
+                    _ => return Err("chatTimestampFormat must be locale, 12-hour or 24-hour.".into()),
+                }
+            }
+            "chatSettleAfterDays" => {
+                settings.chat_settle_after_days = match scalar(node) {
+                    Some(Value::Num(value)) if SETTLE_CHOICES.iter().any(|c| *c as f64 == *value) => *value as u32,
+                    _ => return Err("chatSettleAfterDays must be 0 (never), 1, 3, 7, 14 or 30 days.".into()),
+                }
+            }
             "chatAutoCompact" => {
                 settings.chat_auto_compact = match scalar(node) {
                     Some(Value::Num(value)) if *value == 0. || (*value >= 100_000. && *value <= 1_000_000. && value.fract() == 0.) => *value as u32,
@@ -880,6 +998,17 @@ mod tests {
         assert_eq!(Settings::default().chat_response_streaming, ResponseStreaming::Paragraph);
         assert_eq!(read_settings("---\nchatResponseStreaming: turn\n---\n").unwrap().chat_response_streaming, ResponseStreaming::Turn);
         assert!(read_settings("---\nchatResponseStreaming: tokens\n---\n").unwrap_err().contains("chatResponseStreaming"));
+    }
+
+    #[test]
+    fn reads_the_chat_composer_and_list_settings() {
+        let d = Settings::default();
+        assert_eq!((d.chat_follow_up, d.chat_send_shortcut, d.chat_slash_skills, d.chat_settle_after_days, d.chat_timestamps), (FollowUp::Steer, SendShortcut::Enter, true, 3, TimestampFormat::Locale));
+        let s = read_settings("---\nchatFollowUp: queue\nchatSendShortcut: mod-enter-multiline\nchatShowSkillsInSlashMenu: false\nchatSettleAfterDays: 0\nchatTimestampFormat: 24-hour\n---\n").unwrap();
+        assert_eq!((s.chat_follow_up, s.chat_send_shortcut, s.chat_slash_skills, s.chat_settle_after_days, s.chat_timestamps), (FollowUp::Queue, SendShortcut::ModEnterMultiline, false, 0, TimestampFormat::Hours24));
+        assert!(read_settings("---\nchatFollowUp: later\n---\n").unwrap_err().contains("chatFollowUp"));
+        assert!(read_settings("---\nchatSettleAfterDays: 2\n---\n").unwrap_err().contains("chatSettleAfterDays"));
+        assert!(SendShortcut::ModEnterMultiline.requires_modifier("a\nb") && !SendShortcut::ModEnterMultiline.requires_modifier("a"));
     }
 
     #[test]
