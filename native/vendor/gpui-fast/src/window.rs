@@ -1327,6 +1327,8 @@ pub struct Window {
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: ElementIdStack,
     pub(crate) global_ids: crate::fast::global_id::GlobalIdCache,
+    /// Notolibra patch: element state of views alive but not drawn (`fast::parked_states`).
+    pub(crate) parked_states: crate::fast::parked_states::ParkedStates,
     pub(crate) retained_state: crate::fast::retained::RetainedState,
     pub(crate) text_style_stack: crate::fast::text_style::TextStyleStack,
     pub(crate) fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache,
@@ -2256,6 +2258,7 @@ impl Window {
             root: None,
             element_id_stack: ElementIdStack::default(),
             global_ids: crate::fast::global_id::GlobalIdCache::default(),
+            parked_states: Default::default(),
             retained_state: crate::fast::retained::RetainedState::new(cx),
             text_style_stack: crate::fast::text_style::TextStyleStack::default(),
             fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache::default(),
@@ -3735,6 +3738,10 @@ impl Window {
         crate::fast::global_id::GlobalIdCache::finish_frame(&mut self.global_ids);
         crate::fast::retained::finish_retained_frame(self);
         self.next_frame.finish(&mut self.rendered_frame);
+        // Notolibra patch: hidden views keep their element state.
+        if !cx.mode.skip_drawing() {
+            crate::fast::parked_states::park_after_frame(self, cx);
+        }
 
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
@@ -7896,7 +7903,9 @@ impl Window {
             .next_frame
             .element_states
             .remove(&key)
-            .or_else(|| self.rendered_frame.element_states.remove(&key));
+            .or_else(|| self.rendered_frame.element_states.remove(&key))
+            // Notolibra patch: a hidden view's state, kept while it wasn't drawn.
+            .or_else(|| self.parked_states.take(&key));
         (key, state)
     }
 

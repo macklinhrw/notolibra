@@ -240,9 +240,37 @@ async fn practice(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesson
     );
     escape(d);
     d.frames(120, cx).await;
+    d.shot("course-skill-top", None, cx).await;
     scroll_down(d, 700., cx);
     d.frames(80, cx).await;
     d.shot("course-study-practice-missed", None, cx).await;
+    // A skill page keeps its place across a workspace switch. Its pane isn't
+    // drawn meanwhile, and gpui used to drop a hidden view's element state
+    // (its scroll among them), so the page came back at its top (gpui-fast's
+    // parked element state, native/vendor/README.md).
+    let home = d.read(cx, |ws, _| ws.active_workspace().id.clone());
+    let other = d.act(cx, |ws, window, cx| ws.create_workspace("Elsewhere", "", window, cx)).flatten();
+    d.frames(30, cx).await;
+    d.act(cx, |ws, window, cx| {
+        ws.switch_workspace(&home, window, cx);
+    });
+    d.frames(30, cx).await;
+    d.shot("course-skill-after-switch", None, cx).await;
+    let picture = |name: &str| image::open(d.dir.join(format!("native-{}-window-{name}.png", d.tag))).ok().map(|i| i.to_rgba8());
+    // The share of pixels that differ between two pictures (1 when either is missing).
+    let differ = |a: &Option<image::RgbaImage>, b: &Option<image::RgbaImage>| match (a, b) {
+        (Some(a), Some(b)) if a.dimensions() == b.dimensions() => a.pixels().zip(b.pixels()).filter(|(p, q)| p != q).count() as f64 / (a.width() * a.height()).max(1) as f64,
+        _ => 1.,
+    };
+    let (top, scrolled, after) = (picture("course-skill-top"), picture("course-study-practice-missed"), picture("course-skill-after-switch"));
+    let (moved, kept) = (differ(&top, &scrolled), differ(&scrolled, &after));
+    d.ok("course: a skill page keeps its scroll across a workspace switch", moved > 0.01 && kept < 0.001, format!("scrolling changed {:.1}% of the window, the switch {:.2}%", moved * 100., kept * 100.));
+    if let Some(other) = other {
+        d.act(cx, |ws, window, cx| {
+            ws.delete_workspace(&other, window, cx);
+        });
+        d.frames(10, cx).await;
+    }
     with(d, view, cx, |p, _, cx| p.close_skill(cx));
     d.frames(60, cx).await;
 
