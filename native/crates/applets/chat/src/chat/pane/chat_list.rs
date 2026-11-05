@@ -74,7 +74,6 @@ pub(super) struct ChatList {
     unread_hold: Option<String>,
     visited_writing: Option<Task<()>>,
     /// The Working section: on (Settings → Chat) and open.
-    working_shelf: bool,
     working_open: bool,
     /// ⌥⌘ held: the first nine rows show their ⌥⌘1–9 (T3's ⌘-held jump hints).
     pub(super) hints: bool,
@@ -209,7 +208,6 @@ impl ChatList {
             unread_hold: None,
             visited_writing: None,
             hints: false,
-            working_shelf: true,
             working_open: false,
             hint_ids: Vec::new(),
             visited,
@@ -416,7 +414,7 @@ impl ChatPane {
         let groups = self.chat_groups(cx);
         let searching = !self.chats.query.trim().is_empty();
         let settled = self.chats.settled_open || searching;
-        let (rest, working) = if searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active) };
+        let (rest, working) = if searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
         let working = working.into_iter().filter(|_| self.chats.working_open);
         groups.pinned.iter().cloned().chain(rest).chain(working).chain(groups.settled.iter().filter(|_| settled).cloned()).map(|s| s.id).collect()
     }
@@ -424,8 +422,8 @@ impl ChatPane {
     /// The active chats, and those at work when Settings → Chat folds them
     /// into Working (T3's `sidebarWorkingShelfEnabled`): busy, or waiting on
     /// agents or commands, and not on you.
-    fn split_working(&self, active: &[ThreadSummary]) -> (Vec<ThreadSummary>, Vec<ThreadSummary>) {
-        if !self.chats.working_shelf {
+    fn split_working(&self, active: &[ThreadSummary], cx: &App) -> (Vec<ThreadSummary>, Vec<ThreadSummary>) {
+        if !crate::appearance::settings(cx).chat_working_shelf {
             return (active.to_vec(), Vec::new());
         }
         let at_work = |s: &ThreadSummary| !s.waiting && (s.status.busy() || s.background > 0 || s.agents_running > 0);
@@ -462,7 +460,7 @@ impl ChatPane {
 
     /// The chats in Working (for the checks).
     pub fn working_for_test(&self, cx: &App) -> Vec<String> {
-        self.split_working(&self.chat_groups(cx).active).1.into_iter().map(|s| s.title).collect()
+        self.split_working(&self.chat_groups(cx).active, cx).1.into_iter().map(|s| s.title).collect()
     }
 
     /// The list's sections as titles, and the statuses shown (for the checks).
@@ -618,6 +616,7 @@ impl ChatPane {
         let hints = modifiers.alt && modifiers.platform && !modifiers.shift && !modifiers.control;
         if hints != self.chats.hints {
             self.chats.hints = hints;
+            self.chats.hint_ids = if hints { self.visible_chat_ids(cx).into_iter().take(9).collect() } else { Vec::new() };
             cx.notify();
         }
     }
@@ -847,7 +846,7 @@ impl ChatPane {
     /// The list's entries: Pinned, then the active chats, then the shelf.
     /// While a chat is dragged it leaves its place, the section labels show,
     /// and (with `slot`) the room it would fill opens at its target.
-    fn entries(&self, groups: &lifecycle::Groups, slot: bool) -> Vec<Entry> {
+    fn entries(&self, groups: &lifecycle::Groups, slot: bool, cx: &App) -> Vec<Entry> {
         let drag = self.chats.drag.as_ref().filter(|d| d.moved);
         let dragging = drag.is_some();
         let without = |list: &[ThreadSummary]| list.iter().filter(|s| drag.is_none_or(|d| d.id != s.id)).cloned().collect::<Vec<_>>();
@@ -878,7 +877,7 @@ impl ChatPane {
         }
         let searching = !self.chats.query.trim().is_empty();
         // Chats at work fold into Working below the rest (T3), unless a drag or a search is under way.
-        let (rest, working) = if dragging || searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active) };
+        let (rest, working) = if dragging || searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
         section(&mut entries, Section::Active, without(&rest));
         if !working.is_empty() {
             let open = self.chats.working_open;
@@ -900,8 +899,8 @@ impl ChatPane {
 
     /// Where the dragged chat would land: the section its middle is over,
     /// and the place among that section's chats (their middles above it).
-    fn drag_target(&self, groups: &lifecycle::Groups, centre: f32, viewport: f32) -> Option<(Section, usize)> {
-        let (placed, _) = lay_out(self.entries(groups, false), 0., viewport);
+    fn drag_target(&self, groups: &lifecycle::Groups, centre: f32, viewport: f32, cx: &App) -> Option<(Section, usize)> {
+        let (placed, _) = lay_out(self.entries(groups, false, cx), 0., viewport);
         let top_of = |key: &str| placed.iter().find(|(e, _)| e.key() == key).map(|(_, y)| *y);
         let active_label = top_of("label:Active").unwrap_or(0.);
         let shelf = top_of("shelf").unwrap_or(f32::MAX);
@@ -980,7 +979,6 @@ impl ChatPane {
         let now = Instant::now();
         let summaries = self.listed_chats(cx);
         let groups = self.chat_groups(cx);
-        self.chats.working_shelf = crate::appearance::settings(cx).chat_working_shelf;
         self.chats.hint_ids = if self.chats.hints { self.visible_chat_ids(cx).into_iter().take(9).collect() } else { Vec::new() };
         self.tick_chat_list(summaries.iter().any(|s| s.status.busy()), cx);
         // Messages across chats (`chat_search`), below the chats the query names.
@@ -1010,7 +1008,7 @@ impl ChatPane {
                     moving = true;
                 }
                 let centre = drag.pointer - top - scroll_y - drag.grab + (CARD + 2. * BAND) / 2.;
-                let target = self.drag_target(&groups, centre, viewport_height);
+                let target = self.drag_target(&groups, centre, viewport_height, cx);
                 if let Some(d) = self.chats.drag.as_mut() {
                     d.target = target;
                 }
@@ -1018,7 +1016,7 @@ impl ChatPane {
         }
         let target = self.chats.drag.as_ref().and_then(|d| d.target);
         let slot_height = if dragged.is_some() { CARD + 2. * BAND } else { 0. };
-        let (placed, content_height) = lay_out(self.entries(&groups, true), slot_height, if messages { 0. } else { viewport_height });
+        let (placed, content_height) = lay_out(self.entries(&groups, true, cx), slot_height, if messages { 0. } else { viewport_height });
         let full_height = if messages { content_height } else { content_height.max(viewport_height) };
 
         let dragging = dragged.is_some();

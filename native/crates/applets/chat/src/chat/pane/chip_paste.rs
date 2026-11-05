@@ -40,6 +40,18 @@ pub fn pasted_chat(text: &str) -> Option<(String, String)> {
 }
 
 impl ChatPane {
+    /// The composer's bounds as last drawn (for the checks' drags).
+    pub fn composer_bounds_for_test(&self) -> Option<Bounds<Pixels>> {
+        Some(self.composer_bounds.get()).filter(|b| b.size.width > px(0.))
+    }
+
+    /// The composer's chips and whether each has its record here (for the checks).
+    pub fn composer_chips_for_test(&self, cx: &App) -> Vec<(String, String, bool)> {
+        let text = self.composer.read(cx).text();
+        let have = self.records_for(text);
+        chat_model::context::context_references(text).into_iter().map(|r| (r.kind.clone(), r.id.clone(), have.iter().any(|h| h.id == r.id))).collect()
+    }
+
     /// After a paste: chips in the composer with no record here take theirs
     /// from the app-wide table.
     pub(super) fn adopt_pasted_chips(&mut self, cx: &App) {

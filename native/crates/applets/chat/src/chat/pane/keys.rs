@@ -124,6 +124,10 @@ impl ChatPane {
     /// them (bindings run before key listeners, so the composer's ↑↓↵ Esc
     /// arrive as actions).
     fn controls_menu_step(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        // The prompt stash's menu (`stash`) takes them first.
+        if self.stash_menu_key(key, cx) {
+            return true;
+        }
         let Some(menu) = self.menu else { return false };
         let count = self.menu_choices(menu, cx).len();
         let at = self.composing.menu_highlight;

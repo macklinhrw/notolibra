@@ -174,6 +174,11 @@ impl ChatPane {
         true
     }
 
+    /// How many prompts the stash holds (for the checks).
+    pub fn stash_len_for_test(&self) -> usize {
+        read_stash().len()
+    }
+
     /// The stash's menu (for the checks): its rows and current row.
     pub fn stash_menu_for_test(&self) -> Option<(Vec<String>, usize)> {
         self.stash_menu.map(|m| (read_stash().iter().map(stash_label).collect(), m.highlight))

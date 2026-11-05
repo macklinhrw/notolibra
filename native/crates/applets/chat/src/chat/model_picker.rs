@@ -373,6 +373,8 @@ pub struct ModelPicker {
     provider: ProviderId,
     model: Option<String>,
     locked: bool,
+    /// ⌘1–9 while open, before the workspace's keys take them (`jump`).
+    _keys: Subscription,
 }
 
 impl EventEmitter<PickerEvent> for ModelPicker {}
@@ -394,7 +396,22 @@ impl ModelPicker {
             field.set_color(::ui::colors(cx).document_foreground);
             field
         });
-        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false }
+        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false, _keys: {
+            let picker = cx.entity().downgrade();
+            cx.intercept_keystrokes(move |event, _, cx| {
+                let k = &event.keystroke;
+                let Some(digit) = k.key.parse::<usize>().ok().filter(|d| (1..=9).contains(d)) else { return };
+                if !k.modifiers.platform || k.modifiers.alt || k.modifiers.shift || k.modifiers.control {
+                    return;
+                }
+                let _ = picker.update(cx, |this, cx| {
+                    if this.open {
+                        this.jump(digit - 1, cx);
+                        cx.stop_propagation();
+                    }
+                });
+            })
+        } }
     }
 
     pub fn is_open(&self) -> bool {
