@@ -36,6 +36,8 @@ fn work(pane: &Entity<ChatPane>, id: &str, cx: &mut AsyncApp) -> (usize, Option<
 }
 
 pub async fn status_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    // These steps queue with Enter (Settings → Chat, "While a reply runs, send": Queue; the default steers).
+    let _ = cx.update(|cx| crate::appearance::save("chatFollowUp", note_model::settings::SettingValue::Id("queue"), cx));
     // SAFETY: before the session these steps start.
     unsafe {
         std::env::set_var("FAKE_CLAUDE_BACKGROUND_MS", "60000");

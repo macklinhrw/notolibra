@@ -31,6 +31,10 @@ impl ChatPane {
     pub(super) fn pending_question(&self, cx: &App) -> Option<ChatApproval> {
         let thread = self.hub.read(cx).service.engine().thread(self.thread.as_ref()?)?;
         let first = thread.approvals.first()?;
+        // One that came while you typed waits until you stop (`typing_guard`).
+        if self.request_held(&first.request_id) {
+            return None;
+        }
         (first.kind == ApprovalKind::Question && first.questions.as_ref().is_some_and(|q| !q.is_empty())).then(|| first.clone())
     }
 
@@ -273,8 +277,8 @@ impl ChatPane {
         let picks = self.answering.picks.get(&question.id).cloned().unwrap_or_default();
         let disabled = self.answering.responding;
         let key = format!("question:{}:{}", approval.request_id, question.id);
-        let doc = self.docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(&question.question, false)))).clone();
-        let shell = (self.content_width() - 32.).min(720.);
+        let doc = self.docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::chat(&question.question, false)))).clone();
+        let shell = (self.content_width() - 2. * super::gutter(self.content_width())).min(self.lane_max(cx));
         let text_width = px((shell - 70.).max(120.));
         let mut options = div().mt(px(8.)).flex().flex_col().gap(px(2.));
         for (i, option) in question.options.iter().enumerate() {

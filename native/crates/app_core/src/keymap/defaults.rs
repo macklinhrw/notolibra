@@ -792,10 +792,41 @@ pub fn actions() -> Vec<Action> {
         a("chat::Show8", "chat_keys::JumpToChat8", "Show chat 8", Chat, CHAT).keys(&["alt-cmd-8"]).vim(&["space a 8"]),
         a("chat::Show9", "chat_keys::JumpToChat9", "Show chat 9", Chat, CHAT).keys(&["alt-cmd-9"]).vim(&["space a 9"]),
         a("chat::PasteIntoComposer", "chat_keys::PasteIntoComposer", "Paste into the composer", Chat, CHAT).keys(&["cmd-v"]).quiet(),
+        // T3 Code `67eebaca2` (`keybindings.ts`), decided November 4, 2026:
+        // ⇧⌘V pastes long text inline instead of as a file; ⇧⌘C Copy link and
+        // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
+        // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
+        a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        // ⌘S stashes the prompt (T3's `composer.stash`); notes' ⌘S is NotePane's only.
+        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT).keys(&["cmd-s"]).vim(&["space a k"]),
+        // ⌘Z off the text fields undoes the list's last action (T3's `thread.undo`).
+        a("chat::Undo", "chat_keys::UndoListAction", "Undo the chat list’s last action", Chat, Some("ChatPane && !NotolibraEditor && !Input")).keys(&["cmd-z"]),
+        // Inside the open model picker, ⌘1–9 choose the listed model (T3's
+        // `modelPicker.jump`); everywhere else they stay the workspaces' (Nov 4).
+        a("chat::PickModel1", "chat_model_picker::PickModel1", "Choose model 1 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-1"]),
+        a("chat::PickModel2", "chat_model_picker::PickModel2", "Choose model 2 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-2"]),
+        a("chat::PickModel3", "chat_model_picker::PickModel3", "Choose model 3 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-3"]),
+        a("chat::PickModel4", "chat_model_picker::PickModel4", "Choose model 4 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-4"]),
+        a("chat::PickModel5", "chat_model_picker::PickModel5", "Choose model 5 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-5"]),
+        a("chat::PickModel6", "chat_model_picker::PickModel6", "Choose model 6 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-6"]),
+        a("chat::PickModel7", "chat_model_picker::PickModel7", "Choose model 7 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-7"]),
+        a("chat::PickModel8", "chat_model_picker::PickModel8", "Choose model 8 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-8"]),
+        a("chat::PickModel9", "chat_model_picker::PickModel9", "Choose model 9 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-9"]),
+        a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
+        a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
+        a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),
+        a("chat::RenameChat", "chat_keys::RenameChat", "Rename the chat", Chat, CHAT).keys(&["f2"]).vim(&["space a r"]),
+        a("chat::MarkChatUnread", "chat_keys::MarkChatUnread", "Mark the chat unread", Chat, CHAT).vim(&["space a u"]),
+        a("chat::ToggleChatList", "chat_keys::ToggleChatList", "Show or hide the chats", Chat, CHAT).keys(&["alt-cmd-b"]).vim(&["space a l"]),
+        a("chat::FocusChatList", "chat_keys::FocusChatList", "Search the chats", Chat, CHAT).vim(&["space a /"]),
         // §5.6: ⌘. (HIG), and ⌃C in the timeline or the composer's normal
         // mode (the composer passes it on there, `editor::view::vim`).
         a("chat::Stop", "chat_pane::StopReply", "Stop the reply", Chat, CHAT).keys(&["cmd-."]).vim(&["ctrl-c"]),
         // T3's ⌥↑ at the composer's start stays the composer's own key.
+        // From the palette only (features audit P2 33).
+        a("chat::RestartSession", "chat_pane::RestartSession", "Restart the agent's session", Chat, CHAT),
+        // The Usage page, from anywhere (T3's ⌘U is Undo selection here; ⌥⌘U is free).
+        a("chat::ShowUsage", "chat_pane::ShowUsage", "Show usage", Chat, WORKSPACE).keys(&["alt-cmd-u"]).vim(&["space a shift-u"]),
         a("chat::EditQueued", "chat_pane::EditLastQueued", "Edit the last queued message", Chat, CHAT).vim(&["space e q"]),
         // The timeline in Vim mode (`chat::pane::timeline_keys`), §5.6.
         a("chat::ScrollDown", "chat_pane::ScrollChatDown", "Scroll down", Chat, Some(CHAT_TIMELINE)).vim(&["j", "ctrl-e"]).quiet(),

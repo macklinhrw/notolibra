@@ -57,6 +57,8 @@ pub(super) struct Drafts {
     /// The next chat takes the composer's text as it is (a new chat being
     /// created for the message you're writing).
     pub carry: bool,
+    /// The chat being left was deleted: nothing of it is kept.
+    pub skip_leave: bool,
 }
 
 /// Writes wait this long after the last keystroke.
@@ -112,6 +114,12 @@ fn read_images(key: &str, images: &[DraftImage]) -> Vec<ImageDraft> {
 const NEW_CHAT: &str = "new";
 
 impl ChatPane {
+    /// Whether chat `id` has an unsent draft this pane knows of (written or
+    /// read here): the chat list tints its row.
+    pub(super) fn has_draft(&self, id: &str) -> bool {
+        self.drafts.dirty.get(id).or_else(|| self.drafts.saved.get(id)).and_then(|d| d.as_ref()).is_some_and(|d| !d.text.trim().is_empty())
+    }
+
     fn draft_key(&self) -> String {
         self.thread.clone().unwrap_or_else(|| NEW_CHAT.to_owned())
     }
@@ -122,6 +130,8 @@ impl ChatPane {
     fn current_draft(&mut self, cx: &App) -> Draft {
         let text = self.answering_stash().unwrap_or_else(|| self.composer.read(cx).text().to_owned());
         let records = self.records_for(&text);
+        // Kept app-wide too, for a paste into another chat's composer (`chip_paste`).
+        super::chip_paste::remember(&records);
         let key = self.draft_key();
         if self.composing.images.is_empty() {
             self.drafts.images.remove(&key);
@@ -133,7 +143,8 @@ impl ChatPane {
 
     /// The composer or its images changed: its draft is kept.
     pub(super) fn draft_changed(&mut self, cx: &mut Context<Self>) {
-        if self.answering() {
+        // While the composer holds an answer or a queued message's edit, the draft is put aside.
+        if self.answering() || self.queue_editing() {
             return;
         }
         let draft = self.current_draft(cx);
@@ -199,6 +210,12 @@ impl ChatPane {
                 }
             }
         }
+    }
+
+    /// A deleted chat's draft and its pictures go (T3 `1c0cc439f`).
+    pub(super) fn forget_draft(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.drafts.images.remove(id);
+        self.keep_draft(id.to_owned(), Draft::default(), cx);
     }
 
     /// Leaving the chat shown: its draft is kept.

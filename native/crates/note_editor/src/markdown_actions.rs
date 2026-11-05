@@ -28,6 +28,8 @@ use std::collections::{HashMap, HashSet};
 pub enum ActionKind {
     Code,
     Table,
+    /// A `<details>` block: its summary row opens and closes it.
+    Details,
 }
 
 /// A code block or table in a message, by source offsets.
@@ -38,6 +40,9 @@ pub struct ActionBlock {
     pub kind: ActionKind,
     /// A code block's code, without its fences.
     pub body: Range<u32>,
+    /// A code block's language, as its fence names it (`rust` in
+    /// ```` ```rust ````), for its header; a details block's summary.
+    pub language: Option<String>,
 }
 
 /// What a block's toolbar shows.
@@ -45,6 +50,10 @@ pub struct ActionBlock {
 pub struct ToolbarState {
     pub wrapped: bool,
     pub copied: bool,
+    /// The block's width: a code block's header spans it.
+    pub width: Pixels,
+    /// A details block is open.
+    pub open: bool,
 }
 
 /// What a reply's element needs to offer block actions: the toolbar's
@@ -57,9 +66,12 @@ pub struct BlockActions {
 /// The doc's block-action state.
 #[derive(Default)]
 pub(super) struct Actions {
-    blocks: Vec<ActionBlock>,
-    /// Code blocks whose lines don't wrap (by their start).
+    pub(super) blocks: Vec<ActionBlock>,
+    /// Code blocks toggled away from the default (by their start): with
+    /// wrapping on by default, those that don't wrap.
     unwrapped: HashSet<u32>,
+    /// Code lines don't wrap unless toggled (Settings → Chat, "Wrap code").
+    no_wrap_default: bool,
     /// How far each unwrapped block is scrolled sideways.
     scroll: HashMap<u32, Pixels>,
     /// The block under the mouse, per element drawing part of the message
@@ -86,17 +98,23 @@ impl MessageDoc {
             if !node.is(markdown::NodeKind::FencedCode) || node.ancestors().any(|a| a.is(markdown::NodeKind::Blockquote)) {
                 continue;
             }
+            // A Mermaid fence drawn as its diagram has no code header.
+            let line = chunk[..node.from() as usize].matches('\n').count();
+            if split.get(line).and_then(|d| d.block.as_ref()).is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. })) {
+                continue;
+            }
             let (from, to) = (node.from() as usize, node.to() as usize);
             let closed = node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1;
             let body_start = chunk[from..to].find('\n').map(|i| from + i + 1).unwrap_or(to);
             let body_end = if closed { chunk[..to].rfind('\n').unwrap_or(from).max(body_start) } else { to };
-            blocks.push(ActionBlock { from: from as u32 + start, to: to as u32 + start, kind: ActionKind::Code, body: body_start as u32 + start..body_end as u32 + start });
+            let language = node.child(markdown::NodeKind::CodeInfo).map(|info| chunk[info.from() as usize..info.to() as usize].split_whitespace().next().unwrap_or("").to_owned()).filter(|l| !l.is_empty());
+            blocks.push(ActionBlock { from: from as u32 + start, to: to as u32 + start, kind: ActionKind::Code, body: body_start as u32 + start..body_end as u32 + start, language });
         }
         for decorations in split {
             if let Some(block) = &decorations.block
                 && matches!(block.kind, BlockKind::Table(_))
             {
-                blocks.push(ActionBlock { from: block.from, to: block.to, kind: ActionKind::Table, body: block.from..block.to });
+                blocks.push(ActionBlock { from: block.from, to: block.to, kind: ActionKind::Table, body: block.from..block.to, language: None });
             }
         }
         blocks.sort_by_key(|b| b.from);
@@ -137,7 +155,17 @@ impl MessageDoc {
     }
 
     pub fn is_wrapped(&self, from: u32) -> bool {
-        !self.actions.unwrapped.contains(&from)
+        self.actions.no_wrap_default == self.actions.unwrapped.contains(&from)
+    }
+
+    /// Each code block's wrap, in order (for the checks).
+    pub fn code_wraps(&self) -> Vec<bool> {
+        self.actions.blocks.iter().filter(|b| b.kind == ActionKind::Code).map(|b| self.is_wrapped(b.from)).collect()
+    }
+
+    /// Whether code blocks wrap unless toggled (set before the doc is drawn).
+    pub fn set_wrap_default(&mut self, wrap: bool) {
+        self.actions.no_wrap_default = !wrap;
     }
 
     /// Wrap on or off for a code block; its lines are laid out again.
@@ -184,10 +212,10 @@ impl MessageDoc {
 
     /// The unwrapped code block a line belongs to (a code line inside it).
     pub(super) fn unwrapped_block_of(&self, line: &Line) -> Option<u32> {
-        if self.actions.unwrapped.is_empty() || line.decorations.style.code != Some(live_preview::CodeLine::Code) {
+        if (self.actions.unwrapped.is_empty() && !self.actions.no_wrap_default) || line.decorations.style.code != Some(live_preview::CodeLine::Code) {
             return None;
         }
-        self.actions.blocks.iter().find(|b| b.kind == ActionKind::Code && self.actions.unwrapped.contains(&b.from) && line.range.start >= b.from && line.range.end <= b.to).map(|b| b.from)
+        self.actions.blocks.iter().find(|b| b.kind == ActionKind::Code && !self.is_wrapped(b.from) && line.range.start >= b.from && line.range.end <= b.to).map(|b| b.from)
     }
 
     /// The width a line is laid out at: unwrapped code runs on.
@@ -278,7 +306,7 @@ impl MessageDoc {
                 ActionKind::Table => {
                     self.lines.get(first).and_then(|l| l.layout.as_ref()).and_then(|l| l.block.as_ref()).map(|laid| table_width(laid)).filter(|w| *w > px(0.)).map_or(self.width, |w| w.min(self.width))
                 }
-                ActionKind::Code => self.width,
+                ActionKind::Code | ActionKind::Details => self.width,
             };
             if bottom > top {
                 rects.push((block.clone(), Bounds::new(point(origin.x, top), size(width, bottom - top)), a == first));
@@ -357,10 +385,14 @@ impl MarkdownElement {
         let (rects, shown) = {
             let doc = self.doc.borrow();
             let rects = doc.block_rects(bounds.origin, lines);
+            // Every block's actions show, as T3 Code's do: a code block's
+            // header over its top strip, a table's copy button under it.
+            // (Before November 4, 2026, only the hovered block's, over its
+            // top right.) A table is drawn whole on its first line.
             let shown: Vec<(ActionBlock, Bounds<Pixels>, ToolbarState)> = rects
                 .iter()
-                .filter(|(block, _, top)| *top && [doc.hovered_block(), doc.actions.held, doc.actions.copied].contains(&Some(block.from)))
-                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from) }))
+                .filter(|(_, _, top)| *top)
+                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width, open: doc.details_open(block.from) }))
                 .collect();
             (rects.into_iter().map(|(block, rect, _)| (block, rect)).collect::<Vec<_>>(), shown)
         };
@@ -369,11 +401,19 @@ impl MarkdownElement {
         for (block, rect, state) in shown {
             let mut toolbar = (actions.toolbar)(&block, state, window, cx);
             let measured = toolbar.layout_as_root(AvailableSpace::min_size(), window, cx);
-            let inset = px(6.);
-            let origin = point(rect.right() - measured.width - inset, rect.top() + inset);
+            let origin = match block.kind {
+                // The header spans the block's top strip.
+                ActionKind::Code | ActionKind::Details => rect.origin,
+                // Under the table, at its right edge (`MarkdownTable`).
+                ActionKind::Table => point(rect.right() - measured.width, rect.bottom() - measured.height),
+            };
             toolbar.prepaint_at(origin, window, cx);
             toolbars.push(toolbar);
-            laid_out = Some((block.from, Bounds::new(origin, measured)));
+            // For the checks: the hovered block's, else the first's.
+            let hovered = self.doc.borrow().hovered_block() == Some(block.from);
+            if laid_out.is_none() || hovered {
+                laid_out = Some((block.from, Bounds::new(origin, measured)));
+            }
         }
         if laid_out.is_some() {
             self.doc.borrow_mut().actions.toolbar_at = laid_out;

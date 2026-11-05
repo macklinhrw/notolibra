@@ -38,6 +38,12 @@ enum Item {
     Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
     Status(ProviderId, ProviderStatus),
     Limits(ProviderId, Result<UsageLimits, String>),
+    /// The Usage page's reading of a provider's limits (no /usage banner).
+    PageLimits(ProviderId, Result<UsageLimits, String>),
+    /// A Codex reset credit's outcome.
+    ResetCredit(Result<String, String>),
+    /// A chat's changes couldn't be saved.
+    Unsaved { thread: ThreadId, error: String },
 }
 
 /// /usage: the account's rate-limit windows, as they arrive.
@@ -46,6 +52,14 @@ pub enum LimitsState {
     Loading(ProviderId),
     Ready(ProviderId, UsageLimits),
     Failed(ProviderId, String),
+}
+
+/// The Usage page's Limits: how a provider's reading went.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LimitRead {
+    Loading,
+    Done,
+    Failed(String),
 }
 
 /// What sessions and threads hand back to the UI thread.
@@ -108,7 +122,14 @@ enum Message {
 struct SessionHandle {
     generation: u64,
     tx: Sender<Message>,
+    /// Disconnects when the session's thread has ended (its process stopped).
+    ended: Receiver<()>,
 }
+
+/// How long a new session of a chat waits for its old one to end: Codex
+/// keeps a thread's writer lock while any app server has it loaded (T3
+/// `a445272c7`), and Claude's session file has one writer too.
+const PREVIOUS_SESSION_WAIT: Duration = Duration::from_secs(6);
 
 /// A started session of either provider.
 enum Live {
@@ -146,10 +167,19 @@ impl Live {
     }
 }
 
-fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools) -> SessionHandle {
+#[allow(clippy::too_many_arguments)]
+fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools, owner: u64, previous: Option<Receiver<()>>) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
+    let (alive, ended) = mpsc::channel::<()>();
     let name = format!("chat-session-{generation}");
     let _ = std::thread::Builder::new().name(name).spawn(move || {
+        let _alive = alive;
+        // Its processes are the service's, stopped with it at quit.
+        process::set_owner(owner);
+        // The chat's previous session ends first (it resumes the same thread).
+        if let Some(previous) = previous {
+            let _ = previous.recv_timeout(PREVIOUS_SESSION_WAIT);
+        }
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
         let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
@@ -183,7 +213,7 @@ fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: Ef
         // The process stops last, after every call has been answered.
         session.shutdown(Duration::from_secs(2));
     });
-    SessionHandle { generation, tx }
+    SessionHandle { generation, tx, ended }
 }
 
 fn resolve(provider: ProviderId) -> Result<Launch, String> {
@@ -222,6 +252,7 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             let entries = journal::coalesce(entries);
             if let Err(error) = store.append(&thread, &entries, sync) {
                 log::error!("chat store: could not append to {thread}: {error}");
+                inbox.push(Item::Unsaved { thread, error: error.to_string() });
             }
         }
     };
@@ -260,6 +291,7 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
                 buffered.retain(|(t, _)| *t != record.meta.id);
                 if let Err(error) = store.snapshot(&record) {
                     log::error!("chat store: could not write {}: {error}", record.meta.id);
+                    inbox.push(Item::Unsaved { thread: record.meta.id.clone(), error: error.to_string() });
                 }
             }
             Job::Note { id, record } => {
@@ -303,6 +335,10 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             }
             Job::Load(thread) => {
                 flush(&mut buffered, false);
+                // The chat checks' slow disk (`NOTOLIBRA_CHAT_TEST=composer2`): a chat still loading.
+                if let Some(ms) = std::env::var("NOTOLIBRA_CHAT_LOAD_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 let started = Instant::now();
                 let result = store.load(&thread).map_err(|e| e.to_string());
                 inbox.push(Item::Loaded { id: thread, result, ms: started.elapsed().as_secs_f64() * 1000. });
@@ -351,6 +387,10 @@ pub struct ChatService {
     checked: HashMap<ProviderId, Instant>,
     /// /usage's answer, for the banner.
     pub limits: Option<LimitsState>,
+    /// The Usage page's readings of each provider's limits.
+    pub limit_reads: HashMap<ProviderId, LimitRead>,
+    /// A reset credit being used (`None` inside), then its outcome.
+    pub reset_credit: Option<Option<Result<String, String>>>,
     /// The app tools sessions are offered.
     tools: Option<Arc<dyn ToolHost>>,
     /// Search and usage-limit recovery (`extras`).
@@ -358,6 +398,12 @@ pub struct ChatService {
     /// Settings → Text generation's model, asked before a title run
     /// ([`ChatService::set_text_model`]); `None`: each chat's own provider's.
     text_model: Option<TextModelSource>,
+    /// Chats told they stopped saving (once each, until a write works again… or the app restarts).
+    unsaved: std::collections::HashSet<ThreadId>,
+    /// Owns the processes its sessions spawn (`process::stop_all`).
+    owner: u64,
+    /// Sessions told to end, until the chat's next one starts after them.
+    ending: HashMap<ThreadId, Receiver<()>>,
 }
 
 /// The chosen text generation model (saved or the default), read when
@@ -390,9 +436,14 @@ impl ChatService {
             claude: ProviderStatus::checking(),
             checked: HashMap::new(),
             limits: None,
+            limit_reads: HashMap::new(),
+            reset_credit: None,
             tools: None,
             extras: Default::default(),
             text_model: None,
+            unsaved: Default::default(),
+            owner: process::new_owner(),
+            ending: HashMap::new(),
         })
     }
 
@@ -528,6 +579,40 @@ impl ChatService {
         });
     }
 
+    /// The Usage page's Limits: reads a provider's windows without the
+    /// /usage banner; they become the engine's picture of the account.
+    pub fn read_limits(&mut self, provider: ProviderId) {
+        if self.limit_reads.get(&provider) == Some(&LimitRead::Loading) {
+            return;
+        }
+        self.limit_reads.insert(provider, LimitRead::Loading);
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let now = SystemClock.now();
+        let _ = std::thread::Builder::new().name("chat-limits".into()).spawn(move || {
+            let result = resolve(provider).and_then(|launch| match provider {
+                ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
+                ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
+            });
+            inbox.push(Item::PageLimits(provider, result));
+        });
+    }
+
+    /// Uses one of the Codex account's reset credits (T3's `consumeResetCredit`),
+    /// then reads the limits again.
+    pub fn use_reset_credit(&mut self) {
+        if matches!(self.reset_credit, Some(None)) {
+            return;
+        }
+        self.reset_credit = Some(None);
+        let inbox = self.inbox.clone();
+        let cwd = self.vault.clone();
+        let _ = std::thread::Builder::new().name("chat-reset-credit".into()).spawn(move || {
+            let result = resolve(ProviderId::Codex).and_then(|launch| crate::codex::consume_reset_credit(&launch, &cwd));
+            inbox.push(Item::ResetCredit(result));
+        });
+    }
+
     pub fn dismiss_limits(&mut self) {
         self.limits = None;
     }
@@ -569,7 +654,10 @@ impl ChatService {
         let mut update = Update::default();
         for item in self.inbox.drain() {
             let outcome = match item {
-                Item::Events { thread, generation, events } => self.engine.ingest(&thread, generation, events),
+                Item::Events { thread, generation, mut events } => {
+                    self.keep_generated_images(&thread, &mut events);
+                    self.engine.ingest(&thread, generation, events)
+                }
                 Item::Completed { id, result } => self.engine.completed(id, result),
                 Item::Loaded { id, result, ms } => {
                     self.loading.remove(&id);
@@ -590,6 +678,36 @@ impl ChatService {
                         ProviderId::Claude => self.claude = status,
                     }
                     update.status = true;
+                    continue;
+                }
+                // Said once per chat: a full disk would otherwise repeat it every write.
+                Item::Unsaved { thread, error } => {
+                    if self.unsaved.insert(thread.clone()) {
+                        let title = self.engine.thread(&thread).map(|t| t.record.meta.title.clone()).unwrap_or_else(|| "A chat".into());
+                        update.errors.push(format!("“{title}” couldn’t be saved: {error}. New messages in it may be lost if the app quits."));
+                    }
+                    continue;
+                }
+                Item::PageLimits(provider, result) => {
+                    match result {
+                        Ok(limits) => {
+                            self.engine.set_limits(provider, chat_model::limits::AccountLimits::from_probe(&limits, provider));
+                            self.limit_reads.insert(provider, LimitRead::Done);
+                        }
+                        Err(message) => {
+                            self.limit_reads.insert(provider, LimitRead::Failed(message));
+                        }
+                    }
+                    update.limits = true;
+                    continue;
+                }
+                Item::ResetCredit(result) => {
+                    let reset = result.is_ok();
+                    self.reset_credit = Some(Some(result));
+                    if reset {
+                        self.read_limits(ProviderId::Codex);
+                    }
+                    update.limits = true;
                     continue;
                 }
                 Item::Limits(provider, result) => {
@@ -639,16 +757,22 @@ impl ChatService {
                     }
                     let launch = resolve(spec.provider);
                     let tools = Tools::new(self.tools.clone(), thread.clone());
-                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools);
-                    if let Some(old) = self.sessions.insert(thread, handle) {
+                    if let Some(old) = self.sessions.remove(&thread) {
                         let _ = old.tx.send(Message::Shutdown);
+                        self.ending.insert(thread.clone(), old.ended);
                     }
+                    let previous = self.ending.remove(&thread);
+                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner, previous);
+                    self.sessions.insert(thread, handle);
                 }
                 Effect::RetireSession { thread, generation } => {
                     if self.sessions.get(&thread).is_some_and(|h| h.generation == generation)
                         && let Some(handle) = self.sessions.remove(&thread)
                     {
                         let _ = handle.tx.send(Message::Shutdown);
+                        // Those that have ended need no waiting.
+                        self.ending.retain(|_, ended| !matches!(ended.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+                        self.ending.insert(thread, handle.ended);
                     }
                 }
                 Effect::Provider { thread, generation, mut call, id } => {
@@ -721,6 +845,14 @@ impl ChatService {
                         inbox.push(Item::Completed { id, result: EffectResult::Title(result) });
                     });
                 }
+                // Stop's deadline: reported back after the time, from a thread of its own.
+                Effect::Timer { id, after_ms, .. } => {
+                    let inbox = self.inbox.clone();
+                    let _ = std::thread::Builder::new().name("chat-timer".into()).spawn(move || {
+                        std::thread::sleep(Duration::from_millis(after_ms));
+                        inbox.push(Item::Completed { id, result: EffectResult::Done(Ok(())) });
+                    });
+                }
                 Effect::Delete { thread } => {
                     self.stored.remove(&thread);
                     self.list.retain(|s| s.id != thread);
@@ -732,6 +864,27 @@ impl ChatService {
         self.note_search_changes(&outcome.changes);
         self.note_delegations(&outcome.changes);
         update.changes.extend(outcome.changes);
+    }
+
+    /// A picture Codex generated lives in its own folder: it is copied into
+    /// the chat's image folder, where a reply's pictures are drawn from, and
+    /// the reply names the copy (left as text if the copy fails).
+    fn keep_generated_images(&self, thread: &str, events: &mut [RuntimeEvent]) {
+        for event in events.iter_mut() {
+            let RuntimeEvent::Item { item, .. } = event else { continue };
+            if item.kind.is_some() || !item.id.starts_with(crate::codex::GENERATED_IMAGE) {
+                continue;
+            }
+            let Some(text) = item.text.as_mut() else { continue };
+            let Some(source) = text.rsplit_once("](<").and_then(|(_, rest)| rest.strip_suffix(">)")).map(PathBuf::from) else { continue };
+            let folder = self.store.images_dir(thread);
+            let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "generated.png".into());
+            let target = folder.join(format!("{}-{name}", item.id.trim_start_matches(crate::codex::GENERATED_IMAGE).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()));
+            match std::fs::create_dir_all(&folder).and_then(|_| std::fs::copy(&source, &target)) {
+                Ok(_) => *text = text.replace(&source.to_string_lossy().into_owned(), &target.to_string_lossy()),
+                Err(error) => log::warn!("chat {thread}: couldn't keep the generated image {}: {error}", source.display()),
+            }
+        }
     }
 
     /// Writes everything still buffered and snapshots chats with journals;
@@ -752,11 +905,16 @@ impl ChatService {
         let _ = rx.recv_timeout(Duration::from_secs(10));
     }
 
-    /// Ends every session (the app quits).
+    /// Ends every session (the app quits). Their process groups are
+    /// stopped now, not after each session's grace: the app may exit before
+    /// those threads run, and an agent outliving it would go on with its
+    /// turn and write the session the next launch resumes (T3 `5ffe04593`;
+    /// the group watchdog covers a crash).
     pub fn shutdown(&mut self) {
         for (_, handle) in self.sessions.drain() {
             let _ = handle.tx.send(Message::Shutdown);
         }
+        process::stop_all(self.owner, Duration::from_secs(1));
         self.flush();
     }
 }

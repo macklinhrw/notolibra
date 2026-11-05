@@ -67,10 +67,13 @@ pub enum Page {
     Popover,
     Scope,
     FilterTabs,
+    Composer,
+    ChatParts,
+    Charts,
 }
 
 impl Page {
-    pub const ALL: [Page; 42] = [
+    pub const ALL: [Page; 45] = [
         Page::Colour,
         Page::Typography,
         Page::Sizing,
@@ -82,6 +85,7 @@ impl Page {
         Page::Segmented,
         Page::FilterTabs,
         Page::Toolbar,
+        Page::Composer,
         Page::Checkbox,
         Page::Switch,
         Page::Radio,
@@ -104,12 +108,14 @@ impl Page {
         Page::Tooltip,
         Page::Card,
         Page::Progress,
+        Page::Charts,
         Page::EmptyState,
         Page::Callout,
         Page::Banner,
         Page::ChoiceRow,
         Page::Toast,
         Page::IconTile,
+        Page::ChatParts,
         Page::Dialog,
         Page::Menu,
         Page::Popover,
@@ -140,6 +146,7 @@ impl Page {
             Page::Tooltip => "Tooltip",
             Page::Card => "Card",
             Page::Progress => "Progress & spinner",
+            Page::Charts => "Charts",
             Page::EmptyState => "Empty state",
             Page::Dialog => "Dialog",
             Page::Menu => "Menu",
@@ -159,6 +166,8 @@ impl Page {
             Page::TextArea => "Text area",
             Page::Stepper => "Stepper",
             Page::Slider => "Slider",
+            Page::Composer => "Composer controls",
+            Page::ChatParts => "Chat parts",
         }
     }
 
@@ -188,6 +197,7 @@ impl Page {
             Page::Tooltip => "tooltip",
             Page::Card => "card",
             Page::Progress => "progress",
+            Page::Charts => "charts",
             Page::EmptyState => "empty-state",
             Page::Dialog => "dialog",
             Page::Menu => "menu",
@@ -207,6 +217,8 @@ impl Page {
             Page::TextArea => "text-area",
             Page::Stepper => "stepper",
             Page::Slider => "slider",
+            Page::Composer => "composer",
+            Page::ChatParts => "chat-parts",
         }
     }
 
@@ -217,10 +229,10 @@ impl Page {
     pub fn group(self) -> &'static str {
         match self {
             Page::Colour | Page::Typography | Page::Sizing | Page::Elevation | Page::Icons | Page::Scope => "Foundations",
-            Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar => "Actions",
+            Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar | Page::Composer => "Actions",
             Page::Checkbox | Page::Switch | Page::Radio | Page::TextField | Page::TextArea | Page::Select | Page::Field | Page::Slider | Page::Stepper | Page::ChoiceTile | Page::ChoiceRow | Page::Swatch | Page::Calendar => "Inputs",
             Page::Tabs | Page::ListItem | Page::Disclosure | Page::Pager => "Navigation",
-            Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile => "Display",
+            Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::Charts | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile | Page::ChatParts => "Display",
             Page::Dialog | Page::Menu | Page::Popover => "Overlays",
         }
     }
@@ -250,6 +262,7 @@ impl Page {
             Page::Tooltip => "message-square",
             Page::Card => "square",
             Page::Progress => "loader",
+            Page::Charts => "chart-area",
             Page::EmptyState => "inbox",
             Page::Dialog => "app-window",
             Page::Menu => "menu",
@@ -269,6 +282,8 @@ impl Page {
             Page::IconTile => "square-dashed",
             Page::Popover => "panel-bottom",
             Page::Scope => "swatch-book",
+            Page::Composer => "send-horizontal",
+            Page::ChatParts => "messages-square",
         }
     }
 
@@ -298,6 +313,7 @@ impl Page {
             Page::Tooltip => "nav-tooltip",
             Page::Card => "nav-card",
             Page::Progress => "nav-progress",
+            Page::Charts => "nav-charts",
             Page::EmptyState => "nav-empty-state",
             Page::Dialog => "nav-dialog",
             Page::Menu => "nav-menu",
@@ -317,6 +333,8 @@ impl Page {
             Page::TextArea => "nav-text-area",
             Page::Stepper => "nav-stepper",
             Page::Slider => "nav-slider",
+            Page::Composer => "nav-composer",
+            Page::ChatParts => "nav-chat-parts",
         }
     }
 
@@ -382,6 +400,8 @@ pub struct Demo {
     pub day: Option<(i32, u32, u32)>,
     pub disclosure: bool,
     pub pager: usize,
+    /// The charts page's hovered day.
+    pub chart_hover: Option<usize>,
 }
 
 impl Gallery {
@@ -428,6 +448,7 @@ impl Gallery {
             day: Some((2026, 10, 24)),
             disclosure: false,
             pager: 1,
+            chart_hover: None,
         };
         Gallery { page: Page::Button, scroll: ScrollHandle::new(), nav_scroll: ScrollHandle::new(), focus_handle: cx.focus_handle(), themes: Vec::new(), previewing: None, preview: None, demo }
     }
@@ -627,6 +648,7 @@ impl Render for Gallery {
             Page::Tooltip => display::tooltip(cx).into_any_element(),
             Page::Card => display::card(self, cx).into_any_element(),
             Page::Progress => display::progress(cx).into_any_element(),
+            Page::Charts => display::charts(self, cx).into_any_element(),
             Page::EmptyState => display::empty_state(self, cx).into_any_element(),
             Page::Dialog => overlays::dialog(self, window, cx).into_any_element(),
             Page::Menu => overlays::menu(self, window, cx).into_any_element(),
@@ -646,6 +668,8 @@ impl Render for Gallery {
             Page::TextArea => more::text_area(self, cx).into_any_element(),
             Page::Stepper => more::stepper(self, cx).into_any_element(),
             Page::Slider => more::slider(self, cx).into_any_element(),
+            Page::Composer => more::composer(self, cx).into_any_element(),
+            Page::ChatParts => more::chat_parts(self, cx).into_any_element(),
         };
         div()
             .id("gallery")

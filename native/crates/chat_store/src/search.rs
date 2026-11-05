@@ -59,6 +59,42 @@ pub fn fold(text: &str) -> String {
     out
 }
 
+/// Curly apostrophes match a straight one (T3 `31564dece`: iOS keyboards
+/// type ’). Byte offsets can't survive folding them (‘ ’ are three bytes,
+/// ' one), so matching maps the offsets back instead.
+fn apostrophe(c: char) -> bool {
+    matches!(c, '‘' | '’')
+}
+
+/// `text` with curly apostrophes made straight, and each of its bytes'
+/// offset in `text` (with the end's last).
+fn straighten(text: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(text.len());
+    let mut offsets = Vec::with_capacity(text.len() + 1);
+    for (at, c) in text.char_indices() {
+        let c = if apostrophe(c) { '\'' } else { c };
+        offsets.extend(std::iter::repeat_n(at, c.len_utf8()));
+        out.push(c);
+    }
+    offsets.push(text.len());
+    (out, offsets)
+}
+
+/// Where `query` occurs in `text` (both folded with [`fold`]), without
+/// overlaps, as byte ranges of `text`; a straight apostrophe and a curly
+/// one match each other.
+pub fn find_folded(text: &str, query: &str) -> Vec<Range<usize>> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    if !text.contains(apostrophe) && !query.contains(apostrophe) {
+        return text.match_indices(query).map(|(at, m)| at..at + m.len()).collect();
+    }
+    let (text_straight, offsets) = straighten(text);
+    let (query_straight, _) = straighten(query);
+    text_straight.match_indices(&query_straight).map(|(at, m)| offsets[at]..offsets[at + m.len()]).collect()
+}
+
 /// A message as searched: links by their labels, chips by theirs.
 pub fn plain_text(text: &str) -> String {
     static WIKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]").unwrap());
@@ -400,8 +436,9 @@ fn quality(text: &str, at: usize, len: usize) -> u8 {
 /// The best match in `folded`: its quality and offset.
 fn best_match(folded: &str, query: &str) -> Option<(u8, usize)> {
     let mut best: Option<(u8, usize)> = None;
-    for (at, _) in folded.match_indices(query) {
-        let q = quality(folded, at, query.len());
+    for found in find_folded(folded, query) {
+        let at = found.start;
+        let q = quality(folded, at, found.len());
         if best.is_none_or(|(b, _)| q > b) {
             best = Some((q, at));
             if q == 3 {
@@ -504,7 +541,7 @@ pub fn snippet(text: &str, at: usize, folded_query: &str) -> (String, Vec<Range<
     let lead = if start > 0 { "…" } else { "" };
     let out = format!("{lead}{body}{}", if cut { "…" } else { "" });
     let folded = fold(&out);
-    let highlights = if folded_query.is_empty() { Vec::new() } else { folded.match_indices(folded_query).map(|(i, m)| i..i + m.len()).collect() };
+    let highlights = if folded_query.is_empty() { Vec::new() } else { find_folded(&folded, folded_query) };
     (out, highlights)
 }
 
@@ -658,5 +695,13 @@ mod tests {
             println!("{query:?}: {} chats in {:.1} ms over {} messages", found.hits.len(), found.millis, found.messages);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn straight_and_curly_apostrophes_match() {
+        assert_eq!(find_folded("don't don’t", "don’t"), vec![0..5, 6..13]);
+        assert_eq!(find_folded(&fold("İ don‘t"), "don't"), vec![3..10]);
+        assert_eq!(find_folded("garden garden", "den"), vec![3..6, 10..13]);
+        assert!(find_folded("abc", "").is_empty());
     }
 }

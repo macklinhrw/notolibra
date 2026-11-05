@@ -20,7 +20,9 @@ impl ChatPane {
     pub fn continue_closed(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.closed_thread(cx) else { return };
         let text = super::super::resume_text(self.hub.read(cx).space);
-        let command = Command::Send { thread, client_id: uuid::Uuid::new_v4().to_string(), text, context: Vec::new(), workspace: None };
+        // `resume:` marks it the app's (`chat_model::origin`), not yours.
+        let client_id = format!("resume:{thread}:{}", uuid::Uuid::new_v4());
+        let command = Command::Send { thread, client_id, text, context: Vec::new(), workspace: None };
         let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
         self.error = update.errors.last().cloned();
         self.list.set_follow_mode(FollowMode::Tail);

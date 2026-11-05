@@ -67,16 +67,31 @@ impl ToolResult {
     }
 }
 
-/// Answers one call, once.
-pub struct ToolReply(Box<dyn FnOnce(ToolResult) + Send>);
+/// Answers one call, once. Dropped without an answer (a cancelled task, a
+/// path that forgot), it answers that the tool stopped, so the agent's call
+/// never waits forever.
+pub struct ToolReply(Option<Box<dyn FnOnce(ToolResult) + Send>>);
+
+/// What a [`ToolReply`] dropped unanswered tells the agent.
+pub const DROPPED_REPLY: &str = "The tool stopped without answering.";
 
 impl ToolReply {
     pub fn new(answer: impl FnOnce(ToolResult) + Send + 'static) -> ToolReply {
-        ToolReply(Box::new(answer))
+        ToolReply(Some(Box::new(answer)))
     }
 
-    pub fn send(self, result: ToolResult) {
-        (self.0)(result)
+    pub fn send(mut self, result: ToolResult) {
+        if let Some(answer) = self.0.take() {
+            answer(result)
+        }
+    }
+}
+
+impl Drop for ToolReply {
+    fn drop(&mut self) {
+        if let Some(answer) = self.0.take() {
+            answer(ToolResult::failed(DROPPED_REPLY));
+        }
     }
 }
 
@@ -224,6 +239,18 @@ mod tests {
         let reply = ToolReply::new(move |result| *slot.lock().unwrap() = Some(result));
         std::thread::spawn(move || echo().call("tasks_find", json!({}), reply)).join().unwrap();
         assert_eq!(got.lock().unwrap().clone().unwrap().text, "chat-1 tasks_find {}");
+    }
+
+    #[test]
+    fn a_reply_dropped_unanswered_says_the_tool_stopped() {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let slot = got.clone();
+        drop(ToolReply::new(move |result| slot.lock().unwrap().push(result)));
+        assert_eq!(*got.lock().unwrap(), vec![ToolResult::failed(DROPPED_REPLY)]);
+        // A reply sent is answered once, not again as it drops.
+        let slot = got.clone();
+        ToolReply::new(move |result| slot.lock().unwrap().push(result)).send(ToolResult::ok("done"));
+        assert_eq!(got.lock().unwrap().len(), 2);
     }
 
     #[test]

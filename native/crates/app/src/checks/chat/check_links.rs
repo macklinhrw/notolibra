@@ -93,7 +93,8 @@ pub async fn link_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     if let Some(row) = row {
         right_click(r, row.center(), cx).await;
         r.d.shot("links-row-menu", r.bounds(pane, cx), cx).await;
-        for _ in 0..5 {
+        // Copy link is the menu's third row (`chat_actions`: Rename, Regenerate title, Copy link).
+        for _ in 0..3 {
             r.d.key(DOWN, "\u{F701}", 0);
             r.d.frames(40, cx).await;
         }

@@ -24,9 +24,15 @@ fn window_line(window: &LimitWindow, now: Millis) -> String {
 }
 
 /// "15:42", or "Tue 15:42" past today.
-fn clock(at: Millis, now: Millis) -> String {
+/// The reset's time, as Settings → Chat's Time format writes it, with the
+/// time zone (T3 `689bdb82e`, `a27b24616`).
+fn clock(at: Millis, now: Millis, hours24: bool) -> String {
+    use chrono::TimeZone as _;
     let same_day = chat_model::note::local_date(at) == chat_model::note::local_date(now);
-    let time = chat_model::note::local_time(at);
+    let zone = chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%Z").to_string()).unwrap_or_default();
+    // chrono names a local zone by its offset: "UTC-08:00".
+    let zone = if zone.is_empty() { String::new() } else if zone.starts_with(['+', '-']) { format!(" UTC{zone}") } else { format!(" {zone}") };
+    let time = format!("{}{zone}", super::select::clock(at, hours24));
     if same_day {
         time
     } else {
@@ -138,7 +144,7 @@ impl ChatPane {
         let now = now_ms();
         let passed = stop.resets_at.is_some_and(|at| at <= now);
         let description = match stop.resets_at {
-            Some(at) if at > now => format!("Resets at {} ({}).", clock(at, now), chat_model::limits::resets_in(at, now).to_lowercase()),
+            Some(at) if at > now => format!("Resets at {} ({}).", clock(at, now, super::select::hours24(cx)), chat_model::limits::resets_in(at, now).to_lowercase()),
             Some(_) => "It has reset. Send again to carry on.".to_owned(),
             None => "Reset time unavailable; send again once it resets.".to_owned(),
         };

@@ -87,6 +87,8 @@ pub struct AccountLimits {
     pub reached: bool,
     pub plan: Option<String>,
     pub checked_at: Millis,
+    /// Codex's banked reset credits, as last read.
+    pub reset_credits: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,7 +128,7 @@ impl AccountLimits {
             .enumerate()
             .map(|(i, w)| LimitWindow { id: probe_id(provider, i, w.minutes), used_percent: w.used_percent, minutes: w.minutes, resets_at: w.resets_at })
             .collect();
-        AccountLimits { windows, warning: false, reached: limits.reached, plan: limits.plan.clone(), checked_at: limits.checked_at }
+        AccountLimits { windows, warning: false, reached: limits.reached, plan: limits.plan.clone(), checked_at: limits.checked_at, reset_credits: limits.reset_credits }
     }
 
     /// The fullest window now.
@@ -159,6 +161,9 @@ fn probe_id(provider: ProviderId, index: usize, minutes: Option<i64>) -> String 
     }
 }
 
+/// How long after its reset a resume still goes out (T3's `MAX_OVERDUE_ARM_MS`).
+pub const MAX_OVERDUE_RESUME_MS: Millis = 24 * 60 * 60_000;
+
 /// A chat whose turn a usage limit stopped.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +195,13 @@ impl UsageLimitStop {
     /// Something should happen at reset, and the reset has passed.
     pub fn due(&self, now: Millis) -> bool {
         (self.resume || self.snooze) && self.resets_at.is_some_and(|at| at <= now)
+    }
+
+    /// The reset passed more than [`MAX_OVERDUE_RESUME_MS`] ago (the app
+    /// was closed meanwhile): too late to carry on by itself (T3
+    /// `63b0e3d82`); a snoozed chat still wakes.
+    pub fn overdue(&self, now: Millis) -> bool {
+        self.resets_at.is_some_and(|at| now - at > MAX_OVERDUE_RESUME_MS)
     }
 }
 

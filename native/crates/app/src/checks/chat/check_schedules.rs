@@ -210,6 +210,37 @@ pub async fn schedule_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Async
         plants.as_ref().is_some_and(|s| s.target == ScheduleTarget::Chat { id: here_id.clone() } && s.created_by.chat.as_deref() == Some(here_id.as_str()) && s.settings.mode == here.meta.settings.mode) && strict.is_some() && refused && listed,
         format!("{plants:?} refused {refused} listed {listed}"),
     );
+    // The dialog again, for a run once.
+    if dialog().is_none() {
+        let pane2 = pane.clone();
+        r.d.with_window(cx, |window, cx| pane2.update(cx, |pane, cx| pane.open_schedules(window, cx)));
+        r.d.frames(300, cx).await;
+    }
+    // Once, at a date and time (features audit P2 21): it runs then, and never again.
+    let date = (chrono::Local::now() + chrono::Duration::days(2)).format("%Y-%m-%d").to_string();
+    let had_dialog = dialog().is_some();
+    let made_once = new_schedule(r, "Seed order", "Order the seeds", "08:15", "60", false, false, cx).await;
+    if let Some(view) = dialog() {
+        let date = date.clone();
+        r.d.with_window(cx, |window, cx| view.update(cx, |d, cx| d.set_once_for_test(&date, window, cx)));
+        r.d.frames(100, cx).await;
+    }
+    r.d.shot("schedules-once", None, cx).await;
+    press(r, "chat-schedule-save", cx).await;
+    let once = by_title(pane, "Seed order", cx);
+    let at = chat_model::schedules::local_moment(&date, 8, 15);
+    let ran_once = match (&once, at) {
+        (Some(s), Some(at)) => {
+            sweep(pane, at, cx);
+            r.d.frames(100, cx).await;
+            let after = by_title(pane, "Seed order", cx);
+            sweep(pane, at + 2 * 86_400_000, cx);
+            let later = by_title(pane, "Seed order", cx);
+            s.next_run_at == Some(at) && after.as_ref().is_some_and(|a| a.run_count == 1 && a.next_run_at.is_none()) && later.is_some_and(|l| l.run_count == 1)
+        }
+        _ => false,
+    };
+    r.d.ok("…and once, at a date and time: it runs then, and never again", once.as_ref().is_some_and(|s| s.kind.describe().starts_with("Once on ")) && ran_once, format!("dialog {had_dialog} form {made_once}: {once:?}"));
     if cx.update(|cx| pane.read(cx).chat_list_shown()) {
         pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
     }

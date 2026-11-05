@@ -16,7 +16,8 @@
 //!   last run with its outcome, the last run's chat (a click opens it), a
 //!   switch, Run now, Edit and Delete.
 //! - **The form:** Name, Prompt, When (T3's "At a time": HH:MM and days;
-//!   "Every interval": minutes), Runs in (a new chat each run, or this
+//!   "Every interval": minutes; "Once": a date and a time, features audit
+//!   P2 21), Runs in (a new chat each run, or this
 //!   chat), Model and Permissions for new chats (the user's new-chat
 //!   defaults to start with), Enabled. T3's third kind, "On webhook", isn't
 //!   offered: nothing here can receive a request.
@@ -61,6 +62,9 @@ struct Form {
     at: Entity<InputState>,
     every: Entity<InputState>,
     interval: bool,
+    /// Once, on `date` at `at` (features audit P2 21).
+    once: bool,
+    date: Entity<InputState>,
     weekdays: Vec<u32>,
     in_chat: bool,
     model: usize,
@@ -102,10 +106,16 @@ impl SchedulesDialog {
     pub fn edit(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let existing = id.as_ref().and_then(|id| self.hub.update(cx, |hub, _| hub.service.schedule(id)));
         let (title, prompt) = existing.as_ref().map(|s| (s.title.clone(), s.prompt.clone())).unwrap_or_default();
+        let tomorrow = (chrono::Local::now() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
         let (interval, at, every, weekdays) = match existing.as_ref().map(|s| &s.kind) {
             Some(ScheduleKind::Interval { every_ms }) => (true, "09:00".to_owned(), (every_ms / 60_000).to_string(), Vec::new()),
             Some(ScheduleKind::FixedTime { hour, minute, weekdays }) => (false, format!("{hour:02}:{minute:02}"), "60".to_owned(), weekdays.clone()),
+            Some(ScheduleKind::Once { at }) => (false, chrono::TimeZone::timestamp_millis_opt(&chrono::Local, *at).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_else(|| "09:00".into()), "60".to_owned(), Vec::new()),
             None => (false, "09:00".to_owned(), "60".to_owned(), Vec::new()),
+        };
+        let (once, date) = match existing.as_ref().map(|s| &s.kind) {
+            Some(ScheduleKind::Once { at }) => (true, chrono::TimeZone::timestamp_millis_opt(&chrono::Local, *at).single().map(|t| t.format("%Y-%m-%d").to_string()).unwrap_or(tomorrow)),
+            _ => (false, tomorrow),
         };
         let settings = existing.as_ref().map(|s| s.settings.clone());
         let model = settings.as_ref().and_then(|s| self.models.iter().position(|(c, _)| c.as_ref().is_some_and(|(p, m)| *p == s.provider() && Some(m) == s.model.as_ref()))).unwrap_or(0);
@@ -116,6 +126,8 @@ impl SchedulesDialog {
             at: cx.new(|cx| InputState::new(window, cx).placeholder("09:00").default_value(at)),
             every: cx.new(|cx| InputState::new(window, cx).placeholder("60").default_value(every)),
             interval,
+            once,
+            date: cx.new(|cx| InputState::new(window, cx).placeholder("2026-11-05").default_value(date)),
             weekdays,
             in_chat: match existing.as_ref() {
                 Some(s) => s.bound_chat().is_some(),
@@ -142,6 +154,17 @@ impl SchedulesDialog {
         cx.notify();
     }
 
+    /// Chooses Once on `date` (the checks).
+    pub fn set_once_for_test(&mut self, date: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = self.form.as_mut() {
+            form.once = true;
+            form.interval = false;
+            let field = form.date.clone();
+            field.update(cx, |s, cx| s.set_value(date.to_owned(), window, cx));
+        }
+        cx.notify();
+    }
+
     /// Types into the open form's prompt and times (the checks; the title is typed for real).
     pub fn fill_for_test(&mut self, prompt: &str, at: &str, every: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(form) = self.form.as_ref() {
@@ -154,6 +177,14 @@ impl SchedulesDialog {
     }
 
     fn kind(form: &Form, cx: &App) -> Result<ScheduleKind, String> {
+        if form.once {
+            let (hour, minute) = sched::parse_time(&form.at.read(cx).value()).ok_or("Run at: a time as HH:MM, like 09:30.")?;
+            let at = sched::local_moment(&form.date.read(cx).value(), hour, minute).ok_or("On: a date as YYYY-MM-DD, like 2026-11-05.")?;
+            if at <= now_ms() {
+                return Err("Run once: a date and time still to come.".into());
+            }
+            return Ok(ScheduleKind::Once { at });
+        }
         if form.interval {
             let minutes: i64 = form.every.read(cx).value().trim().parse().map_err(|_| "Run every: a number of minutes.".to_owned())?;
             if minutes < 1 {
@@ -365,7 +396,17 @@ impl SchedulesDialog {
         let form = self.form.as_ref().unwrap();
         let label = |text: &'static str| div().w(px(110.)).flex_none().pt(px(6.)).text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(text);
         let row = |l: AnyElement, body: AnyElement| div().flex().items_start().gap(px(12.)).child(l).child(div().flex_1().min_w_0().child(body));
-        let when: AnyElement = if form.interval {
+        let when: AnyElement = if form.once {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .child(::ui::TextField::new(&form.date).w(px(120.)))
+                .child(div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("at"))
+                .child(::ui::TextField::new(&form.at).w(px(80.)))
+                .into_any_element()
+        } else if form.interval {
             div().flex().items_center().gap(px(8.)).child(::ui::TextField::new(&form.every).w(px(90.))).child(div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("minutes")).into_any_element()
         } else {
             let mut days = div().flex().items_center().gap(px(3.));
@@ -415,9 +456,10 @@ impl SchedulesDialog {
                 }
                 cx.notify();
             }));
-        let kinds = ::ui::Segmented::new("chat-schedule-kind").segments(["At a time", "Every interval"]).selected(if form.interval { 1 } else { 0 }).on_change(cx.listener(|this, index: &usize, _, cx| {
+        let kinds = ::ui::Segmented::new("chat-schedule-kind").segments(["At a time", "Every interval", "Once"]).selected(if form.once { 2 } else if form.interval { 1 } else { 0 }).on_change(cx.listener(|this, index: &usize, _, cx| {
             if let Some(form) = this.form.as_mut() {
                 form.interval = *index == 1;
+                form.once = *index == 2;
             }
             cx.notify();
         }));

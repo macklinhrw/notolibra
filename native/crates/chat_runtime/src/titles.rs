@@ -21,14 +21,13 @@
 //! (its whole process group) and reported as failed; the engine then keeps
 //! the provisional title.
 
-use crate::process::{Launch, login_path};
+use crate::process::Launch;
 use chat_model::text_generation::TextModel;
 use chat_model::{ProviderId, TitleRequest};
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -250,21 +249,17 @@ impl Output {
 /// Runs `launch args` in `cwd` in its own process group with `input` on
 /// stdin; stops the group after `limit`.
 fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: &str, limit: Duration) -> Result<Output, String> {
-    let mut command = Command::new(&launch.program);
-    command
-        .args(&launch.args)
-        .args(args)
-        .current_dir(cwd)
-        .env("PATH", login_path())
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+    // Under the group watchdog, as sessions are: a run the app quits during stops with it.
+    let all: Vec<String> = launch.args.iter().cloned().chain(args.iter().map(|a| (*a).to_owned())).collect();
+    let crate::process::Watched { mut command, read, write: _watch } = crate::process::watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    command.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::process::clean_env(&mut command);
     for (key, value) in env {
         command.env(key, value);
     }
-    let mut child = command.spawn().map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    let spawned = command.spawn();
+    drop(read);
+    let mut child = spawned.map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
     let pid = child.id() as i32;
     let mut stdin = child.stdin.take();
     let input = input.to_owned();
@@ -276,11 +271,12 @@ fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: 
     });
     let read = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
-            let mut text = String::new();
+            // Read whole and lossily: a byte that isn't UTF-8 never cuts the output short.
+            let mut bytes = Vec::new();
             if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_string(&mut text);
+                let _ = pipe.read_to_end(&mut bytes);
             }
-            text
+            String::from_utf8_lossy(&bytes).into_owned()
         })
     };
     let stdout = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));

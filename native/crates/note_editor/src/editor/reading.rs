@@ -73,6 +73,41 @@ fn loose(text: &str, list: Node<'_>) -> bool {
         })
 }
 
+/// T3 Code's `.chat-markdown` block margin (`0.65rem`, upstream 67eebaca2),
+/// on the pixel grid.
+const CHAT_BLOCK: f32 = 10.;
+
+/// Chat's rules for one block (T3 Code's `.chat-markdown`, `index.css`
+/// at 67eebaca2): paragraphs, lists, quotes, code, tables and display math
+/// 10 px above and below, headings 20 above and 8 below, rules 16; a
+/// tight list item's text and a nested list none.
+fn chat_edges(text: &str, node: Node<'_>) -> BoxEdges {
+    let kind = node.kind();
+    let parent = node.parent().map(|p| p.kind());
+    let margins = |top: f32, bottom: f32| BoxEdges { margin_top: top, margin_bottom: bottom, ..Default::default() };
+    if heading(kind) {
+        return margins(20., 8.);
+    }
+    match kind {
+        NodeKind::Paragraph | NodeKind::Task => {
+            let tight = node
+                .parent()
+                .filter(|p| p.is(NodeKind::ListItem))
+                .and_then(|item| item.parent())
+                .is_some_and(|list| !loose(text, list));
+            if tight { margins(0., 0.) } else { margins(CHAT_BLOCK, CHAT_BLOCK) }
+        }
+        NodeKind::BulletList | NodeKind::OrderedList => {
+            if parent == Some(NodeKind::ListItem) { margins(0., 0.) } else { margins(CHAT_BLOCK, CHAT_BLOCK) }
+        }
+        // `li + li { margin-top: 0.25rem }`, as 2 + 2.
+        NodeKind::ListItem => BoxEdges { padding_top: 2., padding_bottom: 2., ..Default::default() },
+        NodeKind::Blockquote | NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::MathBlock | NodeKind::Table => margins(CHAT_BLOCK, CHAT_BLOCK),
+        NodeKind::HorizontalRule => margins(16., 16.),
+        _ => BoxEdges::default(),
+    }
+}
+
 /// The `.markdown` rules for one block.
 fn edges(text: &str, node: Node<'_>) -> BoxEdges {
     let kind = node.kind();
@@ -121,8 +156,9 @@ pub struct Rhythm {
     pub shown: bool,
 }
 
-/// Per line: its [`Rhythm`].
-pub fn rhythm(text: &str, tree: &Tree, lines: &[Range<u32>]) -> Vec<Rhythm> {
+/// Per line: its [`Rhythm`], by Reading view's rules or (`chat`) a chat
+/// reply's denser ones.
+pub fn rhythm(text: &str, tree: &Tree, lines: &[Range<u32>], chat: bool) -> Vec<Rhythm> {
     let line_of = |pos: u32| lines.partition_point(|line| line.start <= pos).saturating_sub(1);
     let mut covered = vec![false; lines.len()];
     // Per line: blocks opening there (outer first) and closing there (inner first).
@@ -141,7 +177,7 @@ pub fn rhythm(text: &str, tree: &Tree, lines: &[Range<u32>]) -> Vec<Rhythm> {
         }
         let first = line_of(node.from());
         let last = line_of(node.to().saturating_sub(1).max(node.from()));
-        let mut box_edges = edges(text, node);
+        let mut box_edges = if chat { chat_edges(text, node) } else { edges(text, node) };
         // `.markdown > :first-child { margin-top: 0 }`
         if node.parent().is_some_and(|p| p.is(NodeKind::Document)) && Some(node.from()) == first_block {
             box_edges.margin_top = 0.;
@@ -201,13 +237,17 @@ mod tests {
     use super::*;
 
     fn gaps(text: &str) -> Vec<(f32, bool)> {
+        gaps_in(text, false)
+    }
+
+    fn gaps_in(text: &str, chat: bool) -> Vec<(f32, bool)> {
         let mut lines = Vec::new();
         let mut start = 0u32;
         for line in text.split('\n') {
             lines.push(start..start + line.len() as u32);
             start += line.len() as u32 + 1;
         }
-        rhythm(text, &markdown::parse(text), &lines).iter().map(|r| (r.gap, r.shown)).collect()
+        rhythm(text, &markdown::parse(text), &lines, chat).iter().map(|r| (r.gap, r.shown)).collect()
     }
 
     #[test]
@@ -231,5 +271,17 @@ mod tests {
         let g = gaps("Text\n\n```\na\n\nb\n```");
         assert_eq!(g[2], (16., true));
         assert!(g[4].1); // the blank line inside the fence shows
+    }
+
+    #[test]
+    fn chat_rhythm_is_denser() {
+        let g = gaps_in("# Title\n\nPara one\n\nPara two\n\n- a\n- b\n\n```\ncode\n```\n\n## Next\n\nText", true);
+        assert_eq!(g[0], (0., true)); // first child
+        assert_eq!(g[2], (10., true)); // h1 bottom 8 vs p top 10
+        assert_eq!(g[4], (10., true)); // p to p
+        assert_eq!(g[6], (10. + 2., true)); // p 10 vs ul 10, then li padding
+        assert_eq!(g[9], (2. + 10., true)); // li closes, ul 10 vs pre 10
+        assert_eq!(g[13], (20., true)); // pre 10 vs h2 20
+        assert_eq!(g[15], (10., true)); // h2 8 vs p 10
     }
 }

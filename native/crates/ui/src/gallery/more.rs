@@ -607,3 +607,66 @@ pub fn scope(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(section("The same controls, three scopes", Some("The window's theme, a reader's Sepia page and the media viewer's dark stage: one set of controls, each scope's colours."), specimen(cx).child(div().flex().flex_wrap().gap(px(16.)).child(labelled("Window theme", app.into_any_element())).child(labelled("Sepia page", probe("scoped", scoped).into_any_element())).child(labelled("Media stage (Colors::media)", stage.into_any_element()))), cx))
         .child(section("Usage", None, code("// The reader's controls take its page's colours.\nui::themed(self.colors.ui(*ui::colors(cx)), root)\n// A lightbox: graphite neutrals with the theme's accent.\nui::themed(ui::colors(cx).media(), viewer)", cx), cx))
 }
+
+pub fn composer(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let c = *crate::colors(cx);
+    let bar = |size: Size, prefix: &'static str, cx: &mut Context<Gallery>| {
+        let id = |name: &str| SharedString::from(format!("{prefix}-{name}"));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(ComposerControl::new(id("at")).with_size(size).icon("at-sign").tooltip("Attach a note").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Attach a note", cx))))
+            .child(ComposerControl::new(id("clip")).with_size(size).icon("paperclip").tooltip("Attach files"))
+            .child(ComposerControl::new(id("model")).with_size(size).icon("sparkles").label("GPT-5.5").chevron().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Model", cx))))
+            .child(ComposerControl::new(id("effort")).with_size(size).label("High").chevron())
+            .child(ComposerControl::new(id("mode")).with_size(size).icon("shield-off").label("Full access"))
+    };
+    // The composer's raised surface, as the chat draws it.
+    let surface = |content: Div| div().w(px(560.)).p(px(8.)).rounded(px(16.)).bg(c.surface).border_1().border_color(c.foreground.opacity(0.06)).shadow(vec![crate::Elevation::rim_flush(c.foreground, 0.03)]).child(content);
+    let state = |name: &str, control: ComposerControl| div().flex().flex_col().items_center().gap(px(8.)).w(px(96.)).child(control).child(caption(name.to_owned(), cx)).into_any_element();
+    let states = div().flex().gap(px(8.)).children([
+        state("Rest", ComposerControl::new("cc-rest").label("High").chevron()),
+        state("Open", ComposerControl::new("cc-open").label("High").chevron().open(true)),
+        state("Disabled", ComposerControl::new("cc-dis").label("High").chevron().disabled(true)),
+        state("Icon only", ComposerControl::new("cc-icon").icon("paperclip")),
+        state("Small", ComposerControl::new("cc-small").label("High").chevron().small()),
+    ]);
+    let live = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(div().flex().items_center().gap(px(6.)).child(Spinner::new("cc-spin").size(IconSize::Sm)).child(div().text_style(Type::Large).text_color(c.muted_foreground).child("Running")))
+        .child(div().flex().items_center().gap(px(6.)).child(Icon::new("brain").size(IconSize::Md)).child(div().text_style(Type::Large).child(Shimmer::new("cc-thinking", "Thinking"))))
+        .child(div().flex().items_center().gap(px(6.)).child(Icon::new("terminal").size(IconSize::Md)).child(div().text_style(Type::Large).child(Shimmer::new("cc-tool", "Ran rg -n \"garden\" Notes/"))));
+    page(cx)
+        .child(page_header("Composer controls", "The toolbar beside a chat's Send button: model, effort, permissions and attach triggers (T3 Code's ComposerControl). 28 px, 14 px medium at 80 % ink, muted 16 px icons; 24 px and 12 px in narrow panes. A press keeps the composer focused. Spinner and Shimmer mark live work.", "ui::ComposerControl", cx))
+        .child(section("Toolbar", None, specimen(cx).child(probe("composer-bar", surface(bar(Size::Md, "cc-md", cx)))).child(surface(bar(Size::Sm, "cc-sm", cx))).child(readout(gallery, cx)), cx))
+        .child(section("States", None, specimen(cx).child(states), cx))
+        .child(section("Live work", Some("ui::Spinner for a step that runs; ui::Shimmer sweeps a light across a live label every 2.2 s, in 30 steps (plain text with reduced motion)."), specimen(cx).child(live), cx))
+        .child(section("Usage", None, code("ComposerControl::new(\"chat-model\")\n    .leading(provider_icon)\n    .label(model)\n    .chevron()\n    .open(picker_open)\n    .on_click(cx.listener(|this, _, window, cx| ..))\n\nShimmer::new(\"step-label\", \"Thinking\").color(c.muted_foreground)", cx), cx))
+}
+
+pub fn chat_parts(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
+    let c = *crate::colors(cx);
+    let inline = div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .text_style(Type::Small)
+        .child(div().flex().items_center().gap(px(4.)).text_color(c.warning).child(Icon::new("shield").size(IconSize::Xs).color(c.warning)).child("Waiting for approval"))
+        .child(InlineButton::new("cp-allow").label("Allow once").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Allow once", cx))))
+        .child(InlineButton::new("cp-session").label("Allow for this chat"))
+        .child(InlineButton::new("cp-deny").label("Deny").muted().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Deny", cx))));
+    let diff = "@@ -3,4 +3,5 @@\n # Garden\n-Water weekly.\n+Water the roots weekly,\n+not the leaves.\n Shade for ferns.\n Sun for cacti.";
+    let bars = div().flex().items_end().gap(px(16.)).children((1..=5).map(|n| div().flex().flex_col().items_center().gap(px(6.)).child(EffortBars::new(n, 5)).child(caption(["Low", "Medium", "High", "Extra", "Max"][n - 1], cx)).into_any_element()));
+    let live = div().flex().items_center().gap(px(16.)).child(div().flex().items_center().gap(px(6.)).child(Pulse::new("cp-pulse", Icon::new("circle-dot-dashed").size(IconSize::Md).color(c.info))).child(div().text_color(c.info).child("Working 1m 20s")));
+    page(cx)
+        .child(page_header("Chat parts", "Pieces of a chat's timeline after T3 Code: inline text buttons for an approval on its step, a diff with tinted lines and numbers, effort bars, a file card, a pulsing live status. MediaGrid shows a message's pictures above its bubble (one 192 px tall, or a 320 px collage).", "ui::InlineButton · DiffView · EffortBars · FileCard · Pulse · MediaGrid", cx))
+        .child(section("Inline buttons", Some("Text buttons in a line: the default tone for the main answer, muted for the quieter one; underlined under the pointer."), specimen(cx).child(probe("chat-parts-inline", inline)).child(readout(gallery, cx)), cx))
+        .child(section("Diff", Some("Additions and removals on 10 % tints of success and danger, old and new line numbers, a sign column; mono 12 / 18."), specimen(cx).child(div().w(px(520.)).child(DiffView::new("cp-diff", diff))), cx))
+        .child(section("Effort", None, specimen(cx).child(bars), cx))
+        .child(section("File card", None, specimen(cx).child(FileCard::new("cp-file", "Garden survey.pdf").detail("2.4 MB · PDF").icon("file-text")), cx))
+        .child(section("Live status", Some("Pulse steps its child between full and half opacity over 2 s."), specimen(cx).child(live), cx))
+        .child(section("Usage", None, code("InlineButton::new(\"approve\").label(\"Approve\").on_click(..)\nDiffView::new(\"diff\", &diff).max_height(px(256.))\nEffortBars::new(3, 5)\nFileCard::new(\"file\", name).detail(size).icon(\"file-text\")\nPulse::new(\"working\", Icon::new(\"circle-dot-dashed\"))\nMediaGrid::new(\"images\", paths).on_open(|index, window, cx| ..)", cx), cx))
+}

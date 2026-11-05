@@ -53,3 +53,17 @@ impl<T: Styled> StyledExt for T {}
 pub fn tabular() -> gpui_kit::FontFeatures {
     gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
+
+/// Actions that show while their row is hovered (T3 Code's `opacity-0
+/// group-hover:opacity-100`): hidden until the pointer is over the gpui
+/// group `group`. A style, so the pointer is read by gpui's own hover
+/// pass, never while drawing (docs/design-system.md, Hover and cursor
+/// performance). It snaps: a fade would need the group's hover state at
+/// draw time.
+pub trait Reveal: gpui_kit::InteractiveElement + Styled + Sized {
+    fn reveal_on_hover(self, group: impl Into<gpui_kit::SharedString>) -> Self {
+        self.opacity(0.).group_hover(group, |s| s.opacity(1.))
+    }
+}
+
+impl<T: gpui_kit::InteractiveElement + Styled> Reveal for T {}

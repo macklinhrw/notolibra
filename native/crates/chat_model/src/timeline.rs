@@ -50,6 +50,8 @@ pub enum Entry {
     /// visual's (`crate::visuals`). It stays in view when its turn folds,
     /// above the reply, as T3 keeps its HTML renders out of folds.
     Visual { step: String, visual: String },
+    /// A model or effort change, by its step's id (`engine::Switch`): a divider.
+    Divider(String),
 }
 
 /// A file a turn changed: its last kind of change, and the lines added and
@@ -162,6 +164,10 @@ impl Item<'_> {
     }
 }
 
+/// The id prefix of a reply that is a picture the agent generated (Codex's
+/// `imageGeneration`, `chat_runtime::codex::GENERATED_IMAGE` as a message id).
+pub const GENERATED_PICTURE: &str = "assistant:generated-image:";
+
 /// `timelineEntries`: messages and steps in time order, consecutive steps
 /// forming one work group. Finished turns fold unless their id is in
 /// `expanded`; a running chat gets a "Working" header after its last message
@@ -216,6 +222,10 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
         let folded = |i: usize| {
             let item = group[i];
             if Some(i) == terminal || item.activity().is_some_and(|a| a.kind == ActivityKind::Error) || item.compaction() {
+                return false;
+            }
+            // A picture the agent made stays in view, as a visual does.
+            if matches!(item, Item::Message(m) if m.id.starts_with(GENERATED_PICTURE)) {
                 return false;
             }
             i < end || item.reasoning() || (trailing.len() == 1 && trailing[0] == i && !item.failed())
@@ -304,6 +314,12 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
                 Item::Message(m) => entries.push(Entry::Message(m.id.clone())),
                 Item::Activity(a) if a.kind == ActivityKind::Compaction && compacting && a.status == ActivityStatus::Running => {}
                 Item::Activity(a) if a.kind == ActivityKind::Compaction => entries.push(Entry::Compaction(a.id.clone())),
+                // A change that came back to where it started leaves nothing.
+                Item::Activity(a) if crate::engine::Switch::of(a).is_some() => {
+                    if crate::engine::Switch::of(a).is_some_and(|s| !s.unchanged()) {
+                        entries.push(Entry::Divider(a.id.clone()));
+                    }
+                }
                 Item::Activity(a) => match entries.last_mut() {
                     Some(Entry::Work(ids)) => ids.push(a.id.clone()),
                     _ => entries.push(Entry::Work(vec![a.id.clone()])),
@@ -357,10 +373,27 @@ pub fn one_line(text: &str) -> String {
 /// `relativePath`: a vault path for display and opening, vault-relative inside the vault.
 pub fn relative_path(vault: &str, file: &str) -> String {
     let vault = vault.trim_end_matches('/');
-    match file.strip_prefix(vault).and_then(|rest| rest.strip_prefix('/')) {
-        Some(rest) if !vault.is_empty() => rest.to_owned(),
-        _ => file.to_owned(),
+    if vault.is_empty() {
+        return file.to_owned();
     }
+    let within = |root: &str, path: &str| path.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')).map(str::to_owned);
+    // macOS's /var, /tmp and /etc are links into /private, and an agent may
+    // report either spelling of a file in a vault there.
+    within(vault, file).or_else(|| within(unprivate(vault), unprivate(file))).unwrap_or_else(|| file.to_owned())
+}
+
+fn unprivate(path: &str) -> &str {
+    path.strip_prefix("/private").filter(|rest| rest.starts_with('/')).unwrap_or(path)
+}
+
+#[cfg(test)]
+#[test]
+fn relative_path_sees_through_private() {
+    assert_eq!(relative_path("/var/folders/x/Vault", "/private/var/folders/x/Vault/Ideas/Videos.md"), "Ideas/Videos.md");
+    assert_eq!(relative_path("/private/tmp/Vault", "/tmp/Vault/a.md"), "a.md");
+    assert_eq!(relative_path("/Users/me/Vault", "/Users/me/Vault/a.md"), "a.md");
+    assert_eq!(relative_path("/Users/me/Vault", "/Users/me/Other/a.md"), "/Users/me/Other/a.md");
+    assert_eq!(relative_path("/privatefoo", "/privatefoo/a.md"), "a.md");
 }
 
 /// A path without a file extension of one to six letters or digits is a folder.
@@ -397,6 +430,123 @@ pub fn path_title(title: &str, paths: &[String]) -> String {
         return format!("{title} in");
     }
     title.to_owned()
+}
+
+/// What a step did, for its icon and its group's summary (T3 Code's
+/// `toolGroupAction`, upstream 67eebaca2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StepClass {
+    Read,
+    Edit,
+    Command,
+    WebSearch,
+    CodeSearch,
+    /// A tool from an MCP server or an app.
+    Tool,
+    Reasoning,
+    Other,
+}
+
+/// A step's [`StepClass`]: by kind, and for tools by what the title says
+/// they did ("Read …", "Searched for …").
+pub fn step_class(activity: &ChatActivity) -> StepClass {
+    let title = activity.title.trim_start();
+    let starts = |words: &[&str]| words.iter().any(|w| title.starts_with(w));
+    match activity.kind {
+        // Codex names the commands it reads or searches with ("Read Garden.md").
+        ActivityKind::Command if starts(&["Read", "Listed"]) => StepClass::Read,
+        ActivityKind::Command if starts(&["Searched"]) => StepClass::CodeSearch,
+        ActivityKind::Command => StepClass::Command,
+        ActivityKind::FileChange => StepClass::Edit,
+        ActivityKind::WebSearch => StepClass::WebSearch,
+        ActivityKind::Reasoning => StepClass::Reasoning,
+        ActivityKind::Tool if starts(&["Read", "Listed", "Opened", "Viewed"]) => StepClass::Read,
+        ActivityKind::Tool if starts(&["Searched", "Grep", "Glob", "Found"]) => StepClass::CodeSearch,
+        ActivityKind::Tool if starts(&["Edited", "Wrote", "Created", "Changed", "Updated"]) => StepClass::Edit,
+        ActivityKind::Tool => StepClass::Tool,
+        ActivityKind::Plan | ActivityKind::Error | ActivityKind::Notice | ActivityKind::Compaction => StepClass::Other,
+    }
+}
+
+/// A finished group of steps in a sentence (T3's `summarizeToolGroup`):
+/// "Read 5 files and ran 2 commands"; at most two kinds of action, the
+/// rest "performed N other actions"; thinking alone is "Thought (×3)".
+/// Also the kind whose icon the summary takes, and whether a step failed.
+pub fn summarize_steps(steps: &[&ChatActivity]) -> (String, StepClass, bool) {
+    let failed = steps.iter().any(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined));
+    let tools: Vec<&ChatActivity> = steps.iter().copied().filter(|a| a.kind != ActivityKind::Reasoning).collect();
+    if tools.is_empty() {
+        let label = if steps.len() == 1 { "Thought".to_owned() } else { format!("Thought (×{})", steps.len()) };
+        return (label, StepClass::Reasoning, false);
+    }
+    // Each kind of action in the order it first came, with its steps.
+    let mut groups: Vec<(StepClass, Vec<&ChatActivity>)> = Vec::new();
+    for step in &tools {
+        let class = step_class(step);
+        match groups.iter_mut().find(|(c, _)| *c == class) {
+            Some((_, list)) => list.push(step),
+            None => groups.push((class, vec![step])),
+        }
+    }
+    let priority = |class: StepClass| match class {
+        StepClass::Command | StepClass::Edit => 0,
+        StepClass::Tool | StepClass::Other => 2,
+        _ => 1,
+    };
+    let mut chosen: Vec<usize> = (0..groups.len()).collect();
+    chosen.sort_by_key(|&i| (priority(groups[i].0), i));
+    chosen.truncate(2);
+    chosen.sort();
+    let plural = |n: usize, one: &str, many: &str| if n == 1 { one.to_owned() } else { many.to_owned() };
+    let mut labels: Vec<String> = chosen
+        .iter()
+        .map(|&i| {
+            let (class, list) = &groups[i];
+            let n = list.len();
+            match class {
+                StepClass::Read => format!("Read {n} {}", plural(n, "file", "files")),
+                StepClass::Edit => {
+                    // Files changed, each once, and edits that name none.
+                    let mut files: HashSet<&str> = HashSet::new();
+                    let mut bare = 0;
+                    for step in list {
+                        match step.files.as_ref().filter(|f| !f.is_empty()) {
+                            Some(changed) => files.extend(changed.iter().map(|f| f.path.as_str())),
+                            None => bare += 1,
+                        }
+                    }
+                    let n = files.len() + bare;
+                    format!("Changed {n} {}", plural(n, "file", "files"))
+                }
+                StepClass::Command => format!("Ran {n} {}", plural(n, "command", "commands")),
+                StepClass::WebSearch => format!("Searched the web {n} {}", plural(n, "time", "times")),
+                StepClass::CodeSearch => format!("Searched code {n} {}", plural(n, "time", "times")),
+                StepClass::Tool => format!("Used {n} {}", plural(n, "tool", "tools")),
+                StepClass::Reasoning | StepClass::Other => format!("Received {n} {}", plural(n, "update", "updates")),
+            }
+        })
+        .collect();
+    let covered: usize = chosen.iter().map(|&i| groups[i].1.len()).sum();
+    let rest = tools.len() - covered;
+    if rest > 0 {
+        labels.push(format!("Performed {rest} other {}", plural(rest, "action", "actions")));
+    }
+    let lower = |label: &str| {
+        let mut chars = label.chars();
+        chars.next().map(|c| c.to_lowercase().chain(chars).collect::<String>()).unwrap_or_default()
+    };
+    let words: Vec<String> = labels.iter().enumerate().map(|(i, l)| if i == 0 { l.clone() } else { lower(l) }).collect();
+    let summary = if words.len() < 3 { words.join(" and ") } else { format!("{}, and {}", words[..words.len() - 1].join(", "), words[words.len() - 1]) };
+    (summary, groups[chosen[0]].0, failed)
+}
+
+/// A thought's first line as words (its Markdown marks dropped), for a
+/// reasoning step's row (T3 shows the thought's first line).
+pub fn thought_line(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = line.trim_start_matches('#').trim().replace("**", "").replace("__", "").replace('`', "");
+    let line = line.trim().trim_end_matches(':').trim().to_owned();
+    (!line.is_empty()).then_some(line)
 }
 
 #[cfg(test)]
@@ -450,6 +600,7 @@ mod tests {
                 Entry::Compaction(_) => "compaction".into(),
                 Entry::Changes { .. } => "changes".into(),
                 Entry::Visual { visual, .. } => format!("visual:{visual}"),
+                Entry::Divider(id) => format!("divider:{id}"),
             })
             .collect()
     }
@@ -493,6 +644,13 @@ mod tests {
         // Nothing worked on after the steer but the answer: no second fold.
         record.activities.retain(|a| a.id != "b");
         assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "r"]);
+    }
+
+    #[test]
+    fn a_generated_picture_stays_in_view_when_its_turn_folds() {
+        let mut record = thread(vec![activity("a", 3_000)], TurnState::Completed, ThreadStatus::Idle);
+        record.messages.insert(2, message("assistant:generated-image:img1", Role::Assistant, "![Fox](<fox.png>)", 4_000, Some("t")));
+        assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "assistant:generated-image:img1", "r"]);
     }
 
     #[test]
@@ -625,5 +783,43 @@ mod tests {
         assert_eq!(relative_path("/v", "/v/Ideas/Garden.md"), "Ideas/Garden.md");
         assert_eq!(relative_path("/v", "/elsewhere/x.md"), "/elsewhere/x.md");
         assert!(is_folder("Ideas") && is_folder("/v/Ideas/") && !is_folder("Ideas/Garden.md") && !is_folder("a.epub"));
+    }
+
+    #[test]
+    fn step_groups_summarize() {
+        let step = |kind: ActivityKind, title: &str, status: ActivityStatus| ChatActivity { id: title.into(), turn_id: None, kind, status, title: title.into(), detail: None, output: None, exit_code: None, files: None, created_at: 0, updated_at: 0, paths: None, tokens_before: None, tokens_after: None, site: None };
+        let done = ActivityStatus::Completed;
+        let steps = [
+            step(ActivityKind::Tool, "Read Garden", done),
+            step(ActivityKind::Command, "Ran ls", done),
+            step(ActivityKind::Tool, "Read Ideas", done),
+            step(ActivityKind::Command, "Ran git status", done),
+            step(ActivityKind::Reasoning, "Thinking", done),
+        ];
+        let refs: Vec<&ChatActivity> = steps.iter().collect();
+        let (summary, class, failed) = summarize_steps(&refs);
+        assert_eq!(summary, "Read 2 files and ran 2 commands");
+        assert_eq!((class, failed), (StepClass::Read, false));
+        let more = [step(ActivityKind::Command, "Ran a", done), step(ActivityKind::Tool, "Searched for x", done), step(ActivityKind::WebSearch, "w", done), step(ActivityKind::Tool, "Notion", ActivityStatus::Failed)];
+        let refs: Vec<&ChatActivity> = more.iter().collect();
+        assert_eq!(summarize_steps(&refs), ("Ran 1 command, searched code 1 time, and performed 2 other actions".to_owned(), StepClass::Command, true));
+        let thoughts = [step(ActivityKind::Reasoning, "a", done), step(ActivityKind::Reasoning, "b", done)];
+        let refs: Vec<&ChatActivity> = thoughts.iter().collect();
+        assert_eq!(summarize_steps(&refs).0, "Thought (×2)");
+        assert_eq!(thought_line("\n**Planning the reply**\nmore"), Some("Planning the reply".to_owned()));
+    }
+
+    #[test]
+    fn a_model_switch_is_a_divider_between_turns() {
+        let switch = |id: &str, at: Millis, detail: &str| with(id, at, |a| {
+            a.turn_id = None;
+            a.kind = ActivityKind::Notice;
+            a.detail = Some(detail.into());
+        });
+        let record = thread(vec![switch("switch:1", 10_000, "fake-model\t\tfake-large\thigh"), switch("switch:2", 11_000, "a\t\ta\t")], TurnState::Completed, ThreadStatus::Idle);
+        let shown = entries(&record);
+        assert!(shown.contains(&"divider:switch:1".to_owned()), "{shown:?}");
+        // Changed and changed back: no divider.
+        assert!(!shown.iter().any(|e| e.contains("switch:2")), "{shown:?}");
     }
 }

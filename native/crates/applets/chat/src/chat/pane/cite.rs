@@ -71,11 +71,16 @@ impl ChatPane {
     /// The comment kept (`Some`) or skipped; the composer takes the focus back.
     pub fn save_comment(&mut self, comment: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((citation, _)) = self.citing.editing.take() else { return };
-        let comment: String = comment.map(|c| c.trim().chars().take(COMMENT_LIMIT).collect()).unwrap_or_default();
-        if !comment.is_empty() {
+        let comment: Option<String> = comment.map(|c| c.trim().chars().take(COMMENT_LIMIT).collect());
+        // Kept, changed, or (editing one saved before) cleared.
+        if let Some(comment) = comment.filter(|c| Some(c.as_str()) != citation.text("comment") && (!c.is_empty() || citation.text("comment").is_some())) {
             let old = chat_model::context::context_link(&citation.kind, &citation.id, &chat_model::context::record_label(&citation));
             let mut updated = citation.clone();
-            updated.fields.insert("comment".into(), comment.into());
+            if comment.is_empty() {
+                updated.fields.remove("comment");
+            } else {
+                updated.fields.insert("comment".into(), comment.into());
+            }
             let new = chat_model::context::context_link(&updated.kind, &updated.id, &chat_model::context::record_label(&updated));
             self.add_records(vec![updated]);
             // The chip's label is the comment now.
@@ -104,6 +109,29 @@ impl ChatPane {
                     this.save_comment(Some(text), window, cx);
                 })))),
         )
+    }
+
+    /// A double click on a citation chip in the composer edits its comment
+    /// again (T3's pencil on `AssistantCitationChip`): the chip selected
+    /// whole is a citation's.
+    pub(super) fn edit_cite_at_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let editor = self.composer.read(cx);
+        let selection = editor.selection();
+        let (from, to) = (selection.anchor.min(selection.head) as usize, selection.anchor.max(selection.head) as usize);
+        let text = editor.text().to_owned();
+        let Some(chip) = chat_model::context::context_references(&text).into_iter().find(|r| r.kind == "chat-quote" && r.start <= from && to <= r.end && (from < to || (from > r.start && from < r.end))) else { return false };
+        let Some(record) = self.records_for(&text).into_iter().find(|r| r.id == chip.id) else { return false };
+        self.open_comment(record, window, cx);
+        cx.notify();
+        true
+    }
+
+    /// Opens citation chip `id`'s comment field (for the checks; a double click does the same).
+    pub fn edit_citation_for_test(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).text().to_owned();
+        if let Some(record) = self.records_for(&text).into_iter().find(|r| r.id == id) {
+            self.open_comment(record, window, cx);
+        }
     }
 
     /// Whether a citation's comment field is open (for the checks).

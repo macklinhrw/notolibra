@@ -4374,6 +4374,23 @@ pub fn paint_line_chrome(
             theme.code_background,
         ));
     }
+    paint_line_marks(origin, layout, hovered_guide, theme, window);
+}
+
+/// Quote bars and indent guides: a line's chrome other than its code
+/// background (a chat reply paints its code blocks' own).
+pub fn paint_line_marks(
+    origin: Point<Pixels>,
+    layout: &LineLayout,
+    hovered_guide: Option<u32>,
+    theme: &Theme,
+    window: &mut Window,
+) {
+    if layout.block.is_some() {
+        return;
+    }
+    let style = &layout.style;
+    let (top, height) = (origin.y + layout.chrome_top, layout.height - layout.chrome_top);
     if style.quote {
         window.paint_quad(fill(
             Bounds::new(point(origin.x, top), size(px(2.), height)),

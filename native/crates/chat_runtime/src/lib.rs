@@ -8,6 +8,7 @@
 //! - [`service`]: `ChatService`, the engine, store and sessions together.
 //! - [`tools`]: the app tools both drivers serve (`ToolHost`).
 //! - [`titles`]: generated chat titles, one short CLI run each.
+//! - [`usage`]: the Usage page's reading of the CLIs' transcripts.
 //!
 //! The `fake-codex` binary is a Rust port of `archive/electron/scripts/fake-codex.mjs`, and
 //! `fake-claude` plays Claude Code's protocol, for tests and the hidden chat
@@ -22,5 +23,6 @@ pub mod service;
 pub mod titles;
 pub mod tools;
 pub mod transport;
+pub mod usage;
 
 pub use service::{ChatService, LimitsState, TextModelSource, Update, Waker};

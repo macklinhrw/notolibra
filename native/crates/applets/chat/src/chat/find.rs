@@ -71,10 +71,14 @@ pub fn fold(text: &str) -> String {
 /// Where each match of `query` starts in `text`, both folded, without
 /// overlaps.
 pub fn occurrences(folded_text: &str, folded_query: &str) -> Vec<usize> {
-    if folded_query.is_empty() {
-        return Vec::new();
-    }
-    folded_text.match_indices(folded_query).map(|(at, _)| at).collect()
+    matches_in(folded_text, folded_query).into_iter().map(|r| r.start).collect()
+}
+
+/// Each match of `query` in `text`, both folded, without overlaps; a
+/// straight apostrophe finds a curly one (T3 `31564dece`), so a match can
+/// be longer than the query.
+pub fn matches_in(folded_text: &str, folded_query: &str) -> Vec<Range<usize>> {
+    chat_store::search::find_folded(folded_text, folded_query)
 }
 
 /// Which text of an item a match is in.
@@ -306,7 +310,7 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                     push(item, &fold, &mut kept);
                 }
             }
-            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } => {}
+            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } | Entry::Divider(_) => {}
         }
     }
     *cache = kept;
@@ -340,10 +344,10 @@ pub fn search(index: &FindIndex, query: &str) -> (Vec<Match>, usize) {
     }
     for (item, text) in index.items.iter().enumerate() {
         for segment in &text.segments {
-            for at in occurrences(&segment.text, &query) {
+            for found in matches_in(&segment.text, &query) {
                 total += 1;
                 if matches.len() < MATCH_LIMIT {
-                    matches.push(Match { item: item as u32, field: segment.field, range: segment.source(at..at + query.len()) });
+                    matches.push(Match { item: item as u32, field: segment.field, range: segment.source(found) });
                 }
             }
         }
@@ -358,7 +362,7 @@ pub fn ranges_in(text: &str, query: &str) -> Vec<Range<usize>> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    occurrences(&fold(text), &query).into_iter().map(|at| at..at + query.len()).collect()
+    matches_in(&fold(text), &query)
 }
 
 /// "3 of 12" (T3's `formatThreadFindCount`, as the code find words it).
@@ -410,6 +414,9 @@ mod tests {
         assert_eq!(occurrences(&fold("Garden, garden GARDEN"), &fold("GaRdEn")), vec![0, 8, 15]);
         assert_eq!(occurrences("aaaa", "aa"), vec![0, 2]);
         assert!(occurrences("abc", "").is_empty());
+        // A straight apostrophe finds a curly one, and the other way round.
+        assert_eq!(matches_in(&fold("Don’t stop, don't"), &fold("don't")), vec![0..7, 14..19]);
+        assert_eq!(ranges_in("I don't know", "don’t"), vec![2..7]);
         assert_eq!(ranges_in("One ONE one", "one"), vec![0..3, 4..7, 8..11]);
     }
 

@@ -41,6 +41,14 @@
 //! fails as the CLI does ("No conversation found"). `FAKE_CLAUDE_REJECT=<flag>`
 //! makes it reject a flag; `FAKE_CLAUDE_VERSION` sets its version.
 //!
+//! `IGNORE STOP` streams for a minute ignoring interrupts; `OUTLIVE` keeps
+//! the process 30 s after its input closes; `SURROGATE` sends a tool result
+//! with a lone UTF-16 surrogate escape; `NOISY STDERR` writes bytes that
+//! aren't UTF-8 and 200 KB to stderr; `API RETRY` and `REFUSAL` send
+//! `api_retry` and `model_refusal_fallback`; `HOLD STEER` streams without
+//! reading a steer and answers it as its own turn after a Stop. Launches
+//! log their `pid`.
+//!
 //! With `--json-schema` it is a title run (generated chat titles): it reads
 //! the prompt from stdin and answers with the prompt's last `TITLE[words]`
 //! (`TITLEDELAY` waits 3 s first, `TITLEBROKEN` fails), logged as `title`.
@@ -90,6 +98,9 @@ impl Options {
         self.switches.iter().any(|s| s == flag)
     }
 }
+
+/// `OUTLIVE` was asked: the process stays 30 s after its input closes.
+static OUTLIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Default)]
 struct State {
@@ -389,6 +400,55 @@ impl Fake {
             self.result(false, "", &["The fake model failed on purpose."]);
             return;
         }
+        // `OUTLIVE`: like the real CLI, it goes on after its input closes (for 30 s).
+        if prompt.contains("OUTLIVE") {
+            OUTLIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        // `IGNORE STOP` streams for a minute and never takes an interrupt
+        // (answered, then ignored): only ending the process ends it.
+        if prompt.contains("IGNORE STOP") {
+            let id = format!("msg_{}", short());
+            self.stream(json!({ "type": "message_start", "message": { "id": id } }));
+            self.stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }));
+            for _ in 0..1200 {
+                sleep(50);
+                self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": ". " } }));
+            }
+            self.result(true, "", &[]);
+            return;
+        }
+        // `SURROGATE`: a tool's output cut inside an emoji, as JavaScript cuts
+        // strings: the line carries a lone `\ud83d` escape.
+        if prompt.contains("SURROGATE") {
+            let tool = format!("toolu_{}", short());
+            self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": tool, "name": "Bash", "input": { "command": "cat emoji.txt" } }] } }));
+            let line = format!(r#"{{"type":"user","session_id":"{}","parent_tool_use_id":null,"uuid":"{}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{tool}","content":"cut here \ud83d"}}]}}}}"#, self.session, uuid());
+            {
+                let mut out = self.out.lock().unwrap();
+                let _ = writeln!(out, "{line}");
+                let _ = out.flush();
+            }
+        }
+        // `NOISY STDERR`: a line that isn't UTF-8, then 200 KB more on stderr
+        // (more than its pipe holds) before replying.
+        if prompt.contains("NOISY STDERR") {
+            let mut err = std::io::stderr();
+            let _ = err.write_all(b"\xff\xfe not utf-8\n");
+            for _ in 0..2000 {
+                let _ = err.write_all(&[b'x'; 100]);
+                let _ = err.write_all(b"\n");
+            }
+            let _ = err.flush();
+        }
+        // `API RETRY`: Claude retrying a failed API request by itself first.
+        if prompt.contains("API RETRY") {
+            self.emit(json!({ "type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 2000, "error_status": 529, "error": "Overloaded" }));
+            sleep(30);
+        }
+        // `REFUSAL`: Claude switching model after a refusal.
+        if prompt.contains("REFUSAL") {
+            self.emit(json!({ "type": "system", "subtype": "model_refusal_fallback", "content": "Switched to Sonnet 5.5 after Opus declined." }));
+        }
         // Usage limits as Claude Code 2.1.311 reports them (`SDKRateLimitEvent`):
         // `LIMITWARN` nears the 5-hour limit; `LIMITHIT=<s>` reaches it, resetting in s seconds.
         let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -481,6 +541,27 @@ impl Fake {
             }
             self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }] } }));
             return self.finish(&prompt, &sent);
+        }
+        // `HOLD STEER`: streams until interrupted without taking a steer; a
+        // steer still waiting is then answered as a turn of its own, as the
+        // CLI does with a `priority: "next"` message the stopped reply never read.
+        if prompt.contains("HOLD STEER") {
+            let id = format!("msg_{}", short());
+            self.stream(json!({ "type": "message_start", "message": { "id": id } }));
+            self.stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }));
+            for _ in 0..400 {
+                if self.interrupted() {
+                    break;
+                }
+                sleep(25);
+                self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": ". " } }));
+            }
+            self.finish(&prompt, ". ");
+            let held = self.state.lock().unwrap().steered.take();
+            if let Some(text) = held {
+                self.run(json!({ "message": { "content": text }, "uuid": uuid() }));
+            }
+            return;
         }
         let slow = prompt.contains("SLOW");
         let mut said = self.say(&reply, if slow { 25 } else { 5 }, slow, true);
@@ -690,7 +771,7 @@ impl Fake {
                         { "value": "haiku", "resolvedModel": "claude-haiku-4-5", "displayName": "Haiku 4.5", "description": "Fastest" }
                     ],
                     "account": { "email": "test@example.com", "subscriptionType": "Claude Max", "tokenSource": "claude.ai", "apiProvider": "firstParty" },
-                    "claude_code_version": std::env::var("FAKE_CLAUDE_VERSION").unwrap_or_else(|_| "2.1.302".into()),
+                    "claude_code_version": std::env::var("FAKE_CLAUDE_VERSION").unwrap_or_else(|_| "2.1.318".into()),
                     "current_permission_mode": state.mode,
                     "pid": std::process::id(),
                     "sdk_mcp_manifests_parked": parked,
@@ -723,7 +804,8 @@ impl Fake {
             }
             "get_usage" => {
                 self.reply(request_id, json!({ "session": { "total_cost_usd": 0 }, "subscription_type": "max", "rate_limits_available": true,
-                    "rate_limits": { "five_hour": { "utilization": 12, "resets_at": "2099-01-01T05:00:00Z" }, "seven_day": { "utilization": 35, "resets_at": "2099-01-03T00:00:00Z" } } }));
+                    // Resets a little ahead, so the Usage page shows a pace.
+                    "rate_limits": { "five_hour": { "utilization": 12, "resets_at": (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339() }, "seven_day": { "utilization": 35, "resets_at": (chrono::Utc::now() + chrono::Duration::days(3)).to_rfc3339() } } }));
             }
             "reload_skills" => {
                 self.reply(request_id, json!({ "skills": [{ "name": "brain", "description": "Works with the vault's notes" }, { "name": "dataviz", "description": "Charts and graphs" }] }));
@@ -856,7 +938,7 @@ fn main() {
         (Some(_), true) | (None, _) => options.get("--session-id").map(str::to_owned).unwrap_or_else(uuid),
         (Some(resume), false) => resume.to_owned(),
     };
-    log(json!({ "type": "launch", "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"), "addDir": options.get("--add-dir"),
+    log(json!({ "type": "launch", "pid": std::process::id(), "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"), "addDir": options.get("--add-dir"),
         "settings": options.get("--settings"), "resume": options.get("--resume"), "resumeSessionAt": options.get("--resume-session-at"), "forkSession": fork,
         "append": options.get("--append-system-prompt").is_some(), "cwd": std::env::current_dir().ok() }));
     let mut turns = Vec::new();
@@ -921,5 +1003,8 @@ fn main() {
             _ => {}
         }
     }
-    // Stdin closed: the CLI exits.
+    // Stdin closed: the CLI exits (unless asked to outlive it, as the real one does mid-turn).
+    if OUTLIVE.load(std::sync::atomic::Ordering::SeqCst) {
+        sleep(30_000);
+    }
 }
