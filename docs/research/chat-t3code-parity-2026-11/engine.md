@@ -14,18 +14,18 @@ Installed CLIs: **codex-cli 0.166.0** (docs say 0.163.0) and **Claude Code 2.1.3
 
 | # | Pri | Finding | Size |
 |---|---|---|---|
-| 1 | P0 | **Stop can leave a chat Working forever.** Interrupt only sends `interrupt`/`turn/interrupt`; the turn ends only if the provider later sends `result`/`turn/completed`. No timeout, no local finish, no force stop. T3 fixed this three times (`7195b6995`, `6b1245cce`, `5f2c27e70`). | M |
-| 2 | P0 | **Approvals of background agents / subagents are wiped when the parent turn ends** (`engine.rs:1989` clears all approvals). The provider still waits on them → agent hangs forever, card gone. | S–M |
-| 3 | P0 | **Codex `serverRequest/resolved` is not handled.** Cards Codex settled itself stay; worse, each one leaks a slot of the 32-request cap (`transport.rs:150,181`), so after enough stopped/failed turns **every** server request (approvals *and* `item/tool/call` app tools) is answered `-32001` (T3 `13c7de296`, same bug). | S |
-| 4 | P1 | **Orphaned agents on quit/crash.** Claude finishes its turn after stdin closes (T3 `5ffe04593`); our quit never stops processes (`service.rs:756`, `mod.rs:130`), so an orphan keeps writing the session we `--resume` next launch. | M |
-| 5 | P1 | **The idle-session cap (and Claude effort/thinking restarts) kill sessions running background agents/commands** and leave those agents "Running" in the record forever (`engine.rs:856`, `retire` never calls `end_tasks`). | S |
-| 6 | P1 | **`fail_thread` and `Exited` never clear approvals or `compacting`** → dead cards, and a queue that never drains after a compaction whose session died. | S |
-| 7 | P1 | **Claude `send_message` overwrites a running self-started (wake) turn** (`claude.rs:749`) → orphan Running turn → `turn_completed` sees "others running" → status stuck Running. | S |
-| 8 | P1 | **Lone UTF-16 surrogates** (`"\ud83d"`) in Claude's JSON lines make `serde_json` reject the whole line (`claude.rs:106`); a dropped `task_notification`/`tool_result`/`result` leaves agents, rows or the turn running. | S |
-| 9 | P1 | **stderr drain stops at the first non-UTF-8 byte** (`process.rs:178-179`); the CLI then blocks once the 64 KB pipe fills → session hangs. | S |
-| 10 | P1 | **Journal data loss after a torn write or a stale journal**: appends go after the torn fragment / after a stale-generation header, so everything appended later is discarded on the next load (`chat_store/src/lib.rs:175-199, 230-262`). | S |
-| 11 | P1 | **Host Claude session env leaks into chats**: a dev build launched from Claude Code passes `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, messaging socket etc. to every chat's `claude` (T3 `47f2c8d29`). | S |
-| 12 | P1 | **`ToolReply` has no drop fallback** (`tools.rs:71`): any path that drops it leaves Codex/Claude waiting on the tool call forever. | S |
+| 1 | P0 | **Stop can leave a chat Working forever.** Interrupt only sends `interrupt`/`turn/interrupt`; the turn ends only if the provider later sends `result`/`turn/completed`. No timeout, no local finish, no force stop. T3 fixed this three times (`7195b6995`, `6b1245cce`, `5f2c27e70`). **Fixed November 4, 2026** (Force stop not added). | M |
+| 2 | P0 | **Approvals of background agents / subagents are wiped when the parent turn ends** (`engine.rs:1989` clears all approvals). The provider still waits on them → agent hangs forever, card gone. **Fixed November 4, 2026.** | S–M |
+| 3 | P0 | **Codex `serverRequest/resolved` is not handled.** Cards Codex settled itself stay; worse, each one leaks a slot of the 32-request cap (`transport.rs:150,181`), so after enough stopped/failed turns **every** server request (approvals *and* `item/tool/call` app tools) is answered `-32001` (T3 `13c7de296`, same bug). **Fixed November 4, 2026.** | S |
+| 4 | P1 | **Orphaned agents on quit/crash.** Claude finishes its turn after stdin closes (T3 `5ffe04593`); our quit never stops processes (`service.rs:756`, `mod.rs:130`), so an orphan keeps writing the session we `--resume` next launch. **Fixed November 4, 2026.** | M |
+| 5 | P1 | **The idle-session cap (and Claude effort/thinking restarts) kill sessions running background agents/commands** and leave those agents "Running" in the record forever (`engine.rs:856`, `retire` never calls `end_tasks`). **Fixed November 4, 2026.** | S |
+| 6 | P1 | **`fail_thread` and `Exited` never clear approvals or `compacting`** → dead cards, and a queue that never drains after a compaction whose session died. **Fixed November 4, 2026.** | S |
+| 7 | P1 | **Claude `send_message` overwrites a running self-started (wake) turn** (`claude.rs:749`) → orphan Running turn → `turn_completed` sees "others running" → status stuck Running. **Fixed November 4, 2026.** | S |
+| 8 | P1 | **Lone UTF-16 surrogates** (`"\ud83d"`) in Claude's JSON lines make `serde_json` reject the whole line (`claude.rs:106`); a dropped `task_notification`/`tool_result`/`result` leaves agents, rows or the turn running. **Fixed November 4, 2026.** | S |
+| 9 | P1 | **stderr drain stops at the first non-UTF-8 byte** (`process.rs:178-179`); the CLI then blocks once the 64 KB pipe fills → session hangs. **Fixed November 4, 2026.** | S |
+| 10 | P1 | **Journal data loss after a torn write or a stale journal**: appends go after the torn fragment / after a stale-generation header, so everything appended later is discarded on the next load (`chat_store/src/lib.rs:175-199, 230-262`). **Fixed November 4, 2026.** | S |
+| 11 | P1 | **Host Claude session env leaks into chats**: a dev build launched from Claude Code passes `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, messaging socket etc. to every chat's `claude` (T3 `47f2c8d29`). **Fixed November 4, 2026.** | S |
+| 12 | P1 | **`ToolReply` has no drop fallback** (`tools.rs:71`): any path that drops it leaves Codex/Claude waiting on the tool call forever. **Fixed November 4, 2026.** | S |
 
 Full prioritized list with files: §5.
 
@@ -261,26 +261,26 @@ Full prioritized list with files: §5.
 
 | Pri | Item | Size | Files |
 |---|---|---|---|
-| **P0** | Stop deadline: after Interrupt, if no `TurnCompleted` in ~10 s, finish the turn locally (Interrupted) and retire the session; Claude `interrupt` request with a 10 s timeout instead of 60 s; optional Force stop | M | `chat_model/src/engine.rs` (`interrupt`, new `Pending::Stop`, timer command), `chat_runtime/src/claude.rs:812-817`, `codex.rs:664-672`, app timer (`applets/chat/src/chat/limits.rs`-style), tests in `engine/tests.rs` + fakes (`bin/fake_claude.rs`: ignore interrupt) |
-| **P0** | Don't blanket-clear approvals at turn end; clear only the completed turn's, keep agents'/children's | S–M | `engine.rs:1989`, `codex.rs:869-874` (record child thread), `claude.rs:1402` |
-| **P0** | Handle Codex `serverRequest/resolved` (remove waiting, release the request slot, `RequestResolved`); drop a turn's waiting entries at `turn/completed` | S | `codex.rs` `handle`, `transport.rs` (add `release(id)`), `bin/fake_codex.rs` |
-| P1 | Process-group watchdog (group dies with the app) + kill groups on quit; signal the group even when the leader exited | M | `chat_runtime/src/process.rs`, `service.rs:756` (`shutdown` waits/kills), `titles.rs` |
-| P1 | Idle cap and restarts must not kill background work; `retire` ends tasks it kills | S | `engine.rs:842-899`, `engine.rs:937-977` |
-| P1 | `fail_thread`/`Exited` clear approvals and `compacting`/`auto`/`skipping`; `Cancelled` handled per pending kind | S | `engine.rs:1228`, `1508-1515`, `2105-2165` |
-| P1 | Claude `send_message`/`/compact` never orphan an active turn; engine "others running" ignores older orphans | S | `claude.rs:745-760`, `819-822`; `engine.rs:1980` |
-| P1 | Tolerate lone surrogate escapes in NDJSON (sanitize and retry) | S | `claude.rs:105`, `transport.rs:97` (shared helper) |
-| P1 | stderr: lossy line reading, never stop draining | S | `process.rs:175-189`, `titles.rs` |
-| P1 | Journal: truncate after a torn line; rewrite a stale-generation journal before appending | S | `chat_store/src/lib.rs:175-262`, `chat_store/src/tests.rs` |
-| P1 | Scrub Claude host-session env (T3's list) | S | `process.rs:151-165`, `titles.rs:250-260` |
-| P1 | `ToolReply` answers on drop | S | `chat_runtime/src/tools.rs:71-81` |
-| P2 | Codex retry notice gets its turn id (stale "Retrying" row) | S | `engine.rs:1446` |
-| P2 | Claude `api_retry`, `model_refusal_fallback`, `informational`; Codex `warning`/`guardianWarning`/`configWarning`/`deprecationNotice`/`model/rerouted` as notices | S | `claude.rs:1165`, `codex.rs:740-866` |
-| P2 | Usage-limit resume: 24 h overdue cap | S | `chat_model/src/limits.rs:191` |
-| P2 | `Pending::Send` with an already-finished turn leaves `Starting`; pass `clientUserMessageId` | S | `engine.rs:1251-1276`, `codex.rs:626-648` |
-| P2 | Codex items map: keep only file changes, clear per turn | S | `codex.rs:809` |
+| **P0** | Stop deadline: after Interrupt, if no `TurnCompleted` in ~10 s, finish the turn locally (Interrupted) and retire the session; Claude `interrupt` request with a 10 s timeout instead of 60 s; optional Force stop **Fixed November 4, 2026** (no Force stop button). | M | `chat_model/src/engine.rs` (`interrupt`, new `Pending::Stop`, timer command), `chat_runtime/src/claude.rs:812-817`, `codex.rs:664-672`, app timer (`applets/chat/src/chat/limits.rs`-style), tests in `engine/tests.rs` + fakes (`bin/fake_claude.rs`: ignore interrupt) |
+| **P0** | Don't blanket-clear approvals at turn end; clear only the completed turn's, keep agents'/children's **Fixed November 4, 2026.** | S–M | `engine.rs:1989`, `codex.rs:869-874` (record child thread), `claude.rs:1402` |
+| **P0** | Handle Codex `serverRequest/resolved` (remove waiting, release the request slot, `RequestResolved`); drop a turn's waiting entries at `turn/completed` **Fixed November 4, 2026.** | S | `codex.rs` `handle`, `transport.rs` (add `release(id)`), `bin/fake_codex.rs` |
+| P1 | Process-group watchdog (group dies with the app) + kill groups on quit; signal the group even when the leader exited **Fixed November 4, 2026.** | M | `chat_runtime/src/process.rs`, `service.rs:756` (`shutdown` waits/kills), `titles.rs` |
+| P1 | Idle cap and restarts must not kill background work; `retire` ends tasks it kills **Fixed November 4, 2026.** | S | `engine.rs:842-899`, `engine.rs:937-977` |
+| P1 | `fail_thread`/`Exited` clear approvals and `compacting`/`auto`/`skipping`; `Cancelled` handled per pending kind **Fixed November 4, 2026.** | S | `engine.rs:1228`, `1508-1515`, `2105-2165` |
+| P1 | Claude `send_message`/`/compact` never orphan an active turn; engine "others running" ignores older orphans **Fixed November 4, 2026.** | S | `claude.rs:745-760`, `819-822`; `engine.rs:1980` |
+| P1 | Tolerate lone surrogate escapes in NDJSON (sanitize and retry) **Fixed November 4, 2026.** | S | `claude.rs:105`, `transport.rs:97` (shared helper) |
+| P1 | stderr: lossy line reading, never stop draining **Fixed November 4, 2026.** | S | `process.rs:175-189`, `titles.rs` |
+| P1 | Journal: truncate after a torn line; rewrite a stale-generation journal before appending **Fixed November 4, 2026.** | S | `chat_store/src/lib.rs:175-262`, `chat_store/src/tests.rs` |
+| P1 | Scrub Claude host-session env (T3's list) **Fixed November 4, 2026.** | S | `process.rs:151-165`, `titles.rs:250-260` |
+| P1 | `ToolReply` answers on drop **Fixed November 4, 2026.** | S | `chat_runtime/src/tools.rs:71-81` |
+| P2 | Codex retry notice gets its turn id (stale "Retrying" row) **Fixed November 4, 2026.** | S | `engine.rs:1446` |
+| P2 | Claude `api_retry`, `model_refusal_fallback`, `informational`; Codex `warning`/`guardianWarning`/`configWarning`/`deprecationNotice`/`model/rerouted` as notices **Fixed November 4, 2026.** | S | `claude.rs:1165`, `codex.rs:740-866` |
+| P2 | Usage-limit resume: 24 h overdue cap **Fixed November 4, 2026.** | S | `chat_model/src/limits.rs:191` |
+| P2 | `Pending::Send` with an already-finished turn leaves `Starting`; pass `clientUserMessageId` **Fixed November 4, 2026.** | S | `engine.rs:1251-1276`, `codex.rs:626-648` |
+| P2 | Codex items map: keep only file changes, clear per turn **Fixed November 4, 2026.** | S | `codex.rs:809` |
 | P2 | Codex "active writer" message; wait for the old app-server before resuming the same thread; `thread/unarchive` retry | S | `codex.rs:600-615`, `service.rs:620-631` |
 | P2 | Hook stop reasons (`hook/completed`), `thread/closed` terminalizing command rows | S | `codex.rs` |
 | P2 | Live plan (`turn/plan/updated`), goals, image items, auto-review rows, MCP startup status, capacity retry, parent wake after Codex children | M–L | `codex.rs`, `chat_model` types/timeline, pane |
 | P2 | Questions survive restart (persist; answer by next message, as T3) | M | `engine.rs`, `chat_model/src/types.rs`, store |
-| P2 | Surface persistence failures once per chat; cap incoming line size (128 MB) | S | `service.rs:255-300`, `transport.rs:85`, `claude.rs:95` |
-| P2 | Bump `TESTED` to 2.1.318 after a live smoke run; D2 → 0.166 | S | `claude.rs:47`, `docs/native-chat.md` |
+| P2 | Surface persistence failures once per chat; cap incoming line size (128 MB) **Fixed November 4, 2026.** | S | `service.rs:255-300`, `transport.rs:85`, `claude.rs:95` |
+| P2 | Bump `TESTED` to 2.1.318 after a live smoke run; D2 → 0.166 (not done November 4, 2026: it needs the installed CLI against a model) | S | `claude.rs:47`, `docs/native-chat.md` |

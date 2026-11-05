@@ -15,6 +15,19 @@ use std::time::{Duration, Instant};
 const CODEX: &str = "f1c50000-0000-4000-8000-0000000000c1";
 const CLAUDE: &str = "f1c50000-0000-4000-8000-0000000000c2";
 const QUIT: &str = "f1c50000-0000-4000-8000-0000000000c3";
+const UNSAVED: &str = "f1c50000-0000-4000-8000-0000000000c4";
+
+/// Pumps until `done`, collecting the errors shown meanwhile.
+fn errors_until(service: &mut ChatService, mut done: impl FnMut(&ChatService) -> bool) -> Vec<String> {
+    let started = Instant::now();
+    let mut errors = Vec::new();
+    while !done(service) {
+        errors.extend(service.pump().errors);
+        assert!(started.elapsed() < Duration::from_secs(20), "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    errors
+}
 
 fn notices(service: &ChatService, thread: &str) -> Vec<(String, ActivityStatus)> {
     record(service, thread).activities.iter().filter(|a| a.kind == ActivityKind::Notice).map(|a| (a.title.clone(), a.status)).collect()
@@ -95,6 +108,25 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     // Stop with an agent that ignores it.
     send_to(&mut service, CLAUDE, "y2", "IGNORE STOP");
     stop_one_that_ignores_it(&mut service, CLAUDE);
+
+    // ---- A chat that can't be saved says so, once ----
+    command(&mut service, Command::Create { id: UNSAVED.into(), settings: SettingsPatch::default() });
+    send_to(&mut service, UNSAVED, "w1", "Hello");
+    wait(&mut service, "the reply", |s| idle_with(s, UNSAVED, 1));
+    service.flush();
+    let threads = service.store().dir().join("threads");
+    let journal = std::fs::read_dir(&threads).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "journal") && p.file_name().unwrap().to_string_lossy().contains(UNSAVED)).expect("its journal");
+    std::fs::remove_file(&journal).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+    let mut shown = Vec::new();
+    for (i, text) in ["Two", "Three"].iter().enumerate() {
+        let update = service.command(Command::Send { thread: UNSAVED.into(), client_id: format!("w{}", i + 2), text: (*text).into(), context: Vec::new(), workspace: None });
+        shown.extend(update.errors);
+        shown.extend(errors_until(&mut service, |s| idle_with(s, UNSAVED, i + 2)));
+    }
+    service.flush();
+    shown.extend(service.pump().errors);
+    assert_eq!(shown.iter().filter(|e| e.contains("couldn’t be saved")).count(), 1, "{shown:?}");
 
     // ---- Quit: no agent outlives the app (T3 5ffe04593) ----
     command(&mut service, Command::Create { id: QUIT.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
