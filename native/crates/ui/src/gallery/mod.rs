@@ -68,10 +68,11 @@ pub enum Page {
     Scope,
     FilterTabs,
     Composer,
+    ChatParts,
 }
 
 impl Page {
-    pub const ALL: [Page; 43] = [
+    pub const ALL: [Page; 44] = [
         Page::Colour,
         Page::Typography,
         Page::Sizing,
@@ -112,6 +113,7 @@ impl Page {
         Page::ChoiceRow,
         Page::Toast,
         Page::IconTile,
+        Page::ChatParts,
         Page::Dialog,
         Page::Menu,
         Page::Popover,
@@ -162,6 +164,7 @@ impl Page {
             Page::Stepper => "Stepper",
             Page::Slider => "Slider",
             Page::Composer => "Composer controls",
+            Page::ChatParts => "Chat parts",
         }
     }
 
@@ -211,6 +214,7 @@ impl Page {
             Page::Stepper => "stepper",
             Page::Slider => "slider",
             Page::Composer => "composer",
+            Page::ChatParts => "chat-parts",
         }
     }
 
@@ -224,7 +228,7 @@ impl Page {
             Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar | Page::Composer => "Actions",
             Page::Checkbox | Page::Switch | Page::Radio | Page::TextField | Page::TextArea | Page::Select | Page::Field | Page::Slider | Page::Stepper | Page::ChoiceTile | Page::ChoiceRow | Page::Swatch | Page::Calendar => "Inputs",
             Page::Tabs | Page::ListItem | Page::Disclosure | Page::Pager => "Navigation",
-            Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile => "Display",
+            Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile | Page::ChatParts => "Display",
             Page::Dialog | Page::Menu | Page::Popover => "Overlays",
         }
     }
@@ -274,6 +278,7 @@ impl Page {
             Page::Popover => "panel-bottom",
             Page::Scope => "swatch-book",
             Page::Composer => "send-horizontal",
+            Page::ChatParts => "messages-square",
         }
     }
 
@@ -323,6 +328,7 @@ impl Page {
             Page::Stepper => "nav-stepper",
             Page::Slider => "nav-slider",
             Page::Composer => "nav-composer",
+            Page::ChatParts => "nav-chat-parts",
         }
     }
 
@@ -653,6 +659,7 @@ impl Render for Gallery {
             Page::Stepper => more::stepper(self, cx).into_any_element(),
             Page::Slider => more::slider(self, cx).into_any_element(),
             Page::Composer => more::composer(self, cx).into_any_element(),
+            Page::ChatParts => more::chat_parts(self, cx).into_any_element(),
         };
         div()
             .id("gallery")

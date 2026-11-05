@@ -365,10 +365,27 @@ pub fn one_line(text: &str) -> String {
 /// `relativePath`: a vault path for display and opening, vault-relative inside the vault.
 pub fn relative_path(vault: &str, file: &str) -> String {
     let vault = vault.trim_end_matches('/');
-    match file.strip_prefix(vault).and_then(|rest| rest.strip_prefix('/')) {
-        Some(rest) if !vault.is_empty() => rest.to_owned(),
-        _ => file.to_owned(),
+    if vault.is_empty() {
+        return file.to_owned();
     }
+    let within = |root: &str, path: &str| path.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')).map(str::to_owned);
+    // macOS's /var, /tmp and /etc are links into /private, and an agent may
+    // report either spelling of a file in a vault there.
+    within(vault, file).or_else(|| within(unprivate(vault), unprivate(file))).unwrap_or_else(|| file.to_owned())
+}
+
+fn unprivate(path: &str) -> &str {
+    path.strip_prefix("/private").filter(|rest| rest.starts_with('/')).unwrap_or(path)
+}
+
+#[cfg(test)]
+#[test]
+fn relative_path_sees_through_private() {
+    assert_eq!(relative_path("/var/folders/x/Vault", "/private/var/folders/x/Vault/Ideas/Videos.md"), "Ideas/Videos.md");
+    assert_eq!(relative_path("/private/tmp/Vault", "/tmp/Vault/a.md"), "a.md");
+    assert_eq!(relative_path("/Users/me/Vault", "/Users/me/Vault/a.md"), "a.md");
+    assert_eq!(relative_path("/Users/me/Vault", "/Users/me/Other/a.md"), "/Users/me/Other/a.md");
+    assert_eq!(relative_path("/privatefoo", "/privatefoo/a.md"), "a.md");
 }
 
 /// A path without a file extension of one to six letters or digits is a folder.

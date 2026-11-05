@@ -157,6 +157,18 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
             },
         },
     });
+    // `chatWidth` (`chat::pane::lane`, T3 Code's chat width).
+    rows.push(Row {
+        id: "chatWidth",
+        category: Chat,
+        title: "Chat width",
+        description: "How wide a chat's messages and composer run in a wide pane. Comfortable keeps lines easy to read.".into(),
+        control: Control::Select {
+            key: "chatWidth",
+            options: vec![("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")],
+            current: settings.chat_width.id(),
+        },
+    });
     // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
     rows.push(Row {
         id: "chatAutoCompact",
@@ -875,6 +887,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
             (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
             (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
+            (SettingValue::Id(id), "chatWidth") => settings.chat_width.id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,
         };

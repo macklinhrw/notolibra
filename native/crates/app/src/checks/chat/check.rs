@@ -610,7 +610,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let asked = r.d.until(5000, cx, |cx| !r.approvals(&pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(&pane, cx).first().cloned();
     r.d.ok("an approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("approval", r.bounds(&pane, cx), cx).await;
+    // On the step that asked, a pointer on the composer (November 4, 2026; T3 1f8530ec3).
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("the approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -818,6 +822,39 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         loaded && rows.iter().any(|k| k.starts_with("work:")) && inked.is_empty(),
         format!("{rows:?} column {column} of {content}; ink past it at {:?}", inked.iter().take(6).collect::<Vec<_>>()),
     );
+
+    // The same chat in a wide pane (48 px gutters, the 736 px lane) and a
+    // very narrow one (under 400 px: 12 px gutters, the composer's ⋯),
+    // pictured (November 4, 2026).
+    if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+        pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+    }
+    if let Some(chat_pane) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane))) {
+        r.d.act(cx, |ws, window, cx| {
+            ws.activate(&chat_pane, false, window, cx);
+            ws.maximize_active(true, window, cx);
+        });
+        r.d.frames(300, cx).await;
+        if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+            pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+            r.d.frames(150, cx).await;
+        }
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-wide", r.bounds(pane, cx), cx).await;
+        r.d.ok("a wide pane centres the 736 px lane between 48 px gutters", content >= 640. + 96., format!("{content} px"));
+        r.d.act(cx, |ws, window, cx| ws.maximize_active(false, window, cx));
+        r.d.frames(200, cx).await;
+    }
+    let before = r.d.with_window(cx, |window, _| window.bounds().size);
+    if let Some(before) = before {
+        r.d.with_window(cx, |window, _| window.resize(size(px(900.), before.height)));
+        r.d.frames(300, cx).await;
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-narrow", r.bounds(pane, cx), cx).await;
+        r.d.ok("a narrow window gives a chat pane under 400 px", content < 400., format!("{content} px"));
+        r.d.with_window(cx, |window, _| window.resize(before));
+        r.d.frames(300, cx).await;
+    }
 }
 
 async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
@@ -1926,7 +1963,10 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(pane, cx).first().cloned();
     r.d.ok("Claude's approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")), format!("{approval:?}"));
+    r.d.frames(30, cx).await;
     r.d.shot("claude-approval", r.bounds(pane, cx), cx).await;
+    let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
+    r.d.ok("Claude's approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -1979,6 +2019,13 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         format!("{done} {shown:?} {edit:?}"),
     );
     r.d.shot("claude-edit", r.bounds(pane, cx), cx).await;
+    // The changed-files card's Open diff: the turn's diff in a dialog (`ui::DiffView`).
+    let opened = r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.open_last_diff_for_test(window, cx))).unwrap_or(false);
+    r.d.frames(120, cx).await;
+    r.d.shot("claude-diff", None, cx).await;
+    r.d.ok("Open diff shows the turn's changes", opened && r.d.with_window(cx, |window, cx| ::ui::has_dialog(window, cx)).unwrap_or(false), "no dialog");
+    r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
+    r.d.frames(60, cx).await;
 
     // ---- Settings → Chat's model for new chats ----
     let choices: Vec<String> = cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();

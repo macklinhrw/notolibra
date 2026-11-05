@@ -26,7 +26,7 @@ pub mod tokens;
 pub use components::*;
 pub use scope::{Themed, themed};
 pub use state::Interaction;
-pub use styled::{StyledExt, tabular};
+pub use styled::{Reveal, StyledExt, tabular};
 pub use theme::{Colors, Theme, colors, mix, set_theme, theme};
 pub use tokens::{Elevation, FONT, IconSize, MONO, Sizable, Size, Type, motion, radius};
 

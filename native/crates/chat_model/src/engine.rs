@@ -1571,6 +1571,7 @@ impl ChatEngine {
                 state.approvals.push(ChatApproval {
                     request_id: request.request_id,
                     turn_id: Some(request.turn_id).filter(|t| !t.is_empty()),
+                    item: request.item,
                     kind: request.kind,
                     command: request.command,
                     cwd: request.cwd,

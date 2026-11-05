@@ -1100,7 +1100,10 @@ impl ChatPane {
                     ::ui::Tone::Danger => ("circle-alert", pal.danger),
                     _ => ("circle-check", pal.success),
                 };
-                div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(color).child(::ui::Icon::new(icon).size_px(px(14.)).color(color)).child(label).into_any_element()
+                // T3's 16 px status icons; a working chat's breathes (`ui::Pulse`).
+                let mark = ::ui::Icon::new(icon).size(::ui::IconSize::Md).color(color);
+                let mark = if tone == ::ui::Tone::Accent { ::ui::Pulse::new(SharedString::from(format!("chat-list-pulse-{}", summary.id)), mark).into_any_element() } else { mark.into_any_element() };
+                div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(color).child(mark).child(label).into_any_element()
             }
             None => div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(lifecycle::short_time(summary.last_activity_at, now)).into_any_element(),
         }

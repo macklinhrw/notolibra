@@ -37,6 +37,7 @@ impl StoredQuestion {
         ChatApproval {
             request_id: self.request_id.clone(),
             turn_id: self.turn_id.clone(),
+            item: None,
             kind: ApprovalKind::Question,
             command: None,
             cwd: None,

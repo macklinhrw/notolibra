@@ -303,7 +303,12 @@ impl ChatPane {
     /// `.chat-turn-header` with `.chat-fold`.
     pub(super) fn render_fold(&self, turn: &str, label: &str, expanded: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let id = turn.to_owned();
+        // When the turn ended, at the right while the row is hovered (T3's fold timestamp).
+        let base = turn.split(":steer:").next().unwrap_or(turn);
+        let ended = self.record(cx).and_then(|r| r.turns.iter().find(|t| t.id == base).and_then(|t| t.completed_at));
+        let group = SharedString::from(format!("chat-fold-row-{turn}"));
         turn_header(pal)
+            .group(group.clone())
             .child(
                 div()
                     .id(SharedString::from(format!("chat-fold-{turn}")))
@@ -319,6 +324,7 @@ impl ChatPane {
                     .child(::ui::Icon::new(if expanded { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_fold(&id, cx))),
             )
+            .when_some(ended, |d, at| d.child(::ui::Reveal::reveal_on_hover(div().ml_auto().pr(px(4.)).text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(at)), group.clone())))
             .into_any_element()
     }
 
@@ -502,7 +508,10 @@ impl ChatPane {
             ),
             None => trailing,
         };
-        summary = summary.child(trailing.child(chevron(expandable, expanded, pal)));
+        // When the step ran, while the row is hovered (T3's row timestamp; `ui::Reveal`).
+        let group = SharedString::from(format!("chat-step-row-{}", activity.id));
+        let time = ::ui::Reveal::reveal_on_hover(div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(activity.created_at)), group.clone());
+        summary = summary.group(group).child(trailing.child(time).child(chevron(expandable, expanded, pal)));
         if expandable {
             let id = activity.id.clone();
             summary = summary
@@ -511,6 +520,10 @@ impl ChatPane {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_in(row, |w| &mut w.steps, &id, cx)));
         }
         let mut item = div().flex().flex_col().child(summary);
+        // A request this step made waits here (`approvals`).
+        if let Some(approval) = self.pending_approvals(cx).into_iter().find(|a| a.item.as_deref() == Some(activity.id.as_str()) && a.kind != ApprovalKind::Question) {
+            item = item.child(self.inline_approval(&approval, pal, cx));
+        }
         if expanded {
             item = item.child(self.activity_details(activity, pal, cx));
         }
@@ -715,37 +728,45 @@ impl ChatPane {
             .into_any_element()
     }
 
-    /// `ChangedFiles`: the files a turn changed, by folder, each opening on click.
+    /// `ChangedFiles` (T3 Code's `ChangedFilesTree` at 67eebaca2): a
+    /// borderless filled card, a 12 px header with the count, the lines
+    /// added and removed and "Open diff", then 28 px rows by folder, names
+    /// in mono, each opening on click.
     pub(super) fn render_changes(&self, turn: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(record) = self.record(cx) else { return div().into_any_element() };
         let files: Vec<ChangedFile> = timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
         let vault = self.vault_key();
         let (added, removed) = files.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
-        let stat = |added: usize, removed: usize| {
-            div().ml_auto().flex().gap(px(4.)).font_family("Menlo").text_size(px(12.)).child(div().text_color(pal.success).child(format!("+{added}"))).child(div().text_color(pal.danger).child(format!("−{removed}")))
+        let stat = |added: usize, removed: usize, size: f32| {
+            div().flex_none().flex().gap(px(4.)).font_family(::ui::MONO).text_size(px(size)).child(div().text_color(pal.success).child(format!("+{added}"))).child(div().text_color(pal.danger).child(format!("−{removed}")))
         };
         let count = files.len();
+        let has_diffs = files.iter().any(|f| !f.diffs.is_empty());
+        let open = turn.to_owned();
         let mut card = div()
             .mt(px(4.))
             .mb(px(10.))
-            .border_1()
-            .border_color(pal.border.opacity(0.8))
-            .rounded(px(10.))
+            .rounded(::ui::radius::LG)
             .overflow_hidden()
-            .text_size(px(13.))
+            .bg(pal.foreground.opacity(0.04))
             .font_family(::ui::FONT)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .px(px(10.))
-                    .py(px(6.))
-                    .bg(pal.document_code.opacity(0.6))
+                    .pl(px(12.))
+                    .pr(px(6.))
+                    .h(px(36.))
+                    .text_size(px(12.))
+                    .font_weight(::ui::tokens::CONTROL_WEIGHT)
                     .text_color(pal.document_secondary)
-                    .child(::ui::Icon::new("file-diff").size(::ui::IconSize::Sm).color(pal.document_secondary))
-                    .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(format!("{count} changed {}", if count == 1 { "file" } else { "files" })))
-                    .when(added > 0 || removed > 0, |d| d.child(stat(added, removed))),
+                    .child(div().min_w_0().truncate().child(format!("{count} changed {}", if count == 1 { "file" } else { "files" })))
+                    .when(added > 0 || removed > 0, |d| d.child(stat(added, removed, 12.)))
+                    .child(div().flex_1())
+                    .when(has_diffs, |d| {
+                        d.child(::ui::Button::new(SharedString::from(format!("chat-open-diff-{turn}"))).label("Open diff").icon("file-diff").ghost().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_turn_diff(&open, window, cx))))
+                    }),
             );
         let mut folders: Vec<(String, Vec<&ChangedFile>)> = Vec::new();
         for file in &files {
@@ -756,10 +777,10 @@ impl ChatPane {
                 None => folders.push((folder, vec![file])),
             }
         }
-        let mut body = div().px(px(6.)).pt(px(4.)).pb(px(6.)).flex().flex_col();
+        let mut body = div().px(px(4.)).pb(px(4.)).flex().flex_col();
         for (folder, list) in folders {
             if !folder.is_empty() {
-                body = body.child(div().flex().items_center().gap(px(6.)).px(px(4.)).pt(px(4.)).pb(px(2.)).text_size(px(12.)).text_color(pal.document_muted).child(::ui::Icon::new("folder").size(::ui::IconSize::Xs).color(pal.document_muted)).child(div().min_w_0().truncate().child(folder.clone())));
+                body = body.child(div().flex().items_center().gap(px(6.)).px(px(8.)).h(px(28.)).font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted.opacity(0.9)).child(::ui::Icon::new("folder").size(::ui::IconSize::Xs).color(pal.document_muted)).child(div().min_w_0().truncate().child(folder.clone())));
             }
             for file in list {
                 let shown = timeline::relative_path(&vault, file.moved_to.as_deref().unwrap_or(&file.path));
@@ -781,9 +802,11 @@ impl ChatPane {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
+                    .font_family(::ui::MONO)
+                    .text_size(px(12.))
                     .text_color(if deleted { pal.document_muted } else { pal.document_link })
                     .when(deleted, |d| d.line_through())
-                    .child(::ui::Icon::new(file_icon(&shown)).size_px(px(13.)).color(if deleted { pal.document_muted } else { pal.document_link }))
+                    .child(::ui::Icon::new(file_icon(&shown)).size(::ui::IconSize::Sm).color(if deleted { pal.document_muted } else { pal.document_link }))
                     // In its own box, so the name (not the row) is what shrinks and takes the ellipsis.
                     .child(div().min_w_0().overflow_hidden().text_ellipsis().child(name))
                     .when(!deleted, |d| d.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_path(&open, cx))));
@@ -794,17 +817,70 @@ impl ChatPane {
                         .items_center()
                         .gap(px(8.))
                         .min_w_0()
-                        .px(px(4.))
-                        .py(px(2.))
-                        .when(!folder.is_empty(), |d| d.pl(px(18.)))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .rounded(::ui::radius::MD)
+                        .hover(move |s| s.bg(pal.hover.opacity(0.6)))
+                        .when(!folder.is_empty(), |d| d.pl(px(22.)))
                         .child(name_el)
-                        .when_some(label, |d, label| d.child(div().text_size(px(11.)).text_color(pal.document_muted).child(label)))
-                        .when(file.added > 0 || file.removed > 0, |d| d.child(stat(file.added, file.removed))),
+                        .when_some(label, |d, label| d.child(div().flex_none().text_size(px(11.)).text_color(pal.document_muted).child(label)))
+                        .child(div().flex_1())
+                        .when(file.added > 0 || file.removed > 0, |d| d.child(stat(file.added, file.removed, 10.))),
                 );
             }
         }
         card = card.child(body);
         card.into_any_element()
+    }
+
+    /// Opens the last turn's diff, as its "Open diff" does (for the checks):
+    /// whether there was one.
+    pub fn open_last_diff_for_test(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(turn) = self.rows.iter().rev().find_map(|r| match r {
+            Row::Changes(turn, _) => Some(turn.clone()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        self.open_turn_diff(&turn, window, cx);
+        true
+    }
+
+    /// "Open diff": the turn's changes, read only, in a dialog (modal, as
+    /// every overlay here): each file's path, its lines added and removed,
+    /// and its diffs in `ui::DiffView`.
+    pub(super) fn open_turn_diff(&self, turn: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(record) = self.record(cx) else { return };
+        let files: Vec<ChangedFile> = timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
+        let vault = self.vault_key();
+        let files: Vec<(String, ChangedFile)> = files.into_iter().map(|f| (timeline::relative_path(&vault, f.moved_to.as_deref().unwrap_or(&f.path)), f)).collect();
+        let count = files.len();
+        let id = turn.to_owned();
+        ::ui::open_dialog(window, cx, move |_, cx| {
+            let pal = *::ui::colors(cx);
+            let mut body = div().id(SharedString::from(format!("chat-turn-diff-{id}"))).max_h(px(560.)).overflow_y_scroll().flex().flex_col().gap(px(16.));
+            for (index, (path, file)) in files.iter().enumerate() {
+                let mut section = div().flex().flex_col().gap(px(6.)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .font_family(::ui::MONO)
+                        .text_size(px(12.))
+                        .child(div().min_w_0().truncate().text_color(pal.foreground).child(path.clone()))
+                        .child(div().flex_none().text_color(pal.success).child(format!("+{}", file.added)))
+                        .child(div().flex_none().text_color(pal.danger).child(format!("−{}", file.removed))),
+                );
+                if file.diffs.is_empty() {
+                    section = section.child(div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("No diff recorded for this change."));
+                }
+                for (n, diff) in file.diffs.iter().enumerate() {
+                    section = section.child(::ui::DiffView::new(SharedString::from(format!("chat-turn-diff-{index}-{n}")), &clipped(diff)));
+                }
+                body = body.child(section);
+            }
+            ::ui::Dialog::new("chat-turn-diff").title(format!("{count} changed {}", if count == 1 { "file" } else { "files" })).description("This turn's changes, as the agent made them.").width(px(720.)).child(body)
+        });
     }
 }
 
@@ -849,34 +925,10 @@ fn chevron(shown: bool, open: bool, pal: ::ui::Colors) -> Div {
     div().w(px(14.)).flex_none().flex().items_center().when(shown, |d| d.child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted.opacity(0.7))))
 }
 
-/// `.chat-work-diff`: a unified diff, added lines green, removed red.
-fn diff_view(id: String, diff: &str, pal: ::ui::Colors) -> AnyElement {
-    let mut lines = div().flex().flex_col();
-    for line in clipped(diff).lines() {
-        let color = if line.starts_with('+') && !line.starts_with("+++") {
-            pal.success
-        } else if line.starts_with('-') && !line.starts_with("---") {
-            pal.danger
-        } else {
-            pal.document_foreground
-        };
-        lines = lines.child(div().text_color(color).child(if line.is_empty() { " ".to_owned() } else { line.to_owned() }));
-    }
-    div()
-        .id(SharedString::from(id))
-        .max_h(px(240.))
-        .overflow_y_scroll()
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(6.))
-        .bg(pal.document_code)
-        .border_1()
-        .border_color(pal.border)
-        .font_family("Menlo")
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .child(lines)
-        .into_any_element()
+/// A step's diff: `ui::DiffView` (tinted lines, numbers, signs; T3's
+/// diffs at 67eebaca2), scrolling past 256 px.
+fn diff_view(id: String, diff: &str, _pal: ::ui::Colors) -> AnyElement {
+    ::ui::DiffView::new(SharedString::from(id), &clipped(diff)).max_height(px(256.)).into_any_element()
 }
 
 /// A side of a model change: the model's name (as the picker lists it)

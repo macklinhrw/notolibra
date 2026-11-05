@@ -287,9 +287,11 @@ impl ChatPane {
         let tip = format!("Permissions: {}. {}.", mode.label(), mode.description());
         let open = self.menu == Some(Menu::Permissions);
         let placed = self.composing.placed.clone();
-        let control = ::ui::ComposerControl::new("chat-permissions").with_size(self.control_size()).icon(icon).open(open);
-        // Under 400 px, the icon alone (its tooltip names the mode).
-        let control = if self.tight_composer() { control } else { control.label(mode.label()) };
+        // Under 400 px it moves behind the composer's ⋯ (`render_composer`).
+        if self.tight_composer() {
+            return None;
+        }
+        let control = ::ui::ComposerControl::new("chat-permissions").with_size(self.control_size()).icon(icon).open(open).label(mode.label());
         Some(
             div()
                 .relative()

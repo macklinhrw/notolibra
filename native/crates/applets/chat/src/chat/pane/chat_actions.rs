@@ -227,7 +227,11 @@ impl ChatPane {
                             .ghost()
                             .small()
                             .tooltip("Chat actions")
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                // The press that just closed the menu doesn't open it again.
+                                if ::ui::press::reopens_click("chat-actions", event) {
+                                    return;
+                                }
                                 let at = bounds.get().bottom_left();
                                 this.open_chat_actions(id.clone(), at, cx);
                             })),

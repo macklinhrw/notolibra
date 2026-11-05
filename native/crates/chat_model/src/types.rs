@@ -863,6 +863,8 @@ pub type QuestionAnswers = std::collections::BTreeMap<String, Vec<String>>;
 pub struct ChatApproval {
     pub request_id: String,
     pub turn_id: Option<String>,
+    /// The step that asked, when the request names it (`PendingRequest::item`).
+    pub item: Option<String>,
     pub kind: ApprovalKind,
     pub command: Option<String>,
     pub cwd: Option<String>,

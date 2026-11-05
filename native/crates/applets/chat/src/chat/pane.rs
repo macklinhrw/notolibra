@@ -27,6 +27,7 @@ use std::time::Duration;
 use ::ui::StyledExt as _;
 
 mod agents;
+mod approvals;
 mod attach;
 mod block_actions;
 mod chat_actions;
@@ -61,6 +62,7 @@ mod status;
 mod tab_requests;
 mod timeline_keys;
 mod typing_guard;
+mod user_message;
 mod visuals;
 mod work_log;
 pub use chat_actions::ChatAction;
@@ -145,9 +147,10 @@ pub(super) fn gutter(width: f32) -> f32 {
     if width < 640. { 12. } else { 48. }
 }
 
-/// The lane's width in a pane `width` wide.
-pub(super) fn lane(width: f32) -> f32 {
-    (width - 2. * gutter(width)).min(CHAT_LANE).max(120.)
+/// The lane's width in a pane `width` wide, at most `max`
+/// (Settings → Chat, "Chat width": `CHAT_LANE`, wide or the whole pane).
+pub(super) fn lane(width: f32, max: f32) -> f32 {
+    (width - 2. * gutter(width)).min(max).max(120.)
 }
 
 /// The space under a timeline row before the next (T3 Code's
@@ -279,6 +282,8 @@ pub struct ChatPane {
     /// The error last closed; it stays hidden until another comes.
     error_dismissed: Option<String>,
     theme: Rc<Theme>,
+    /// Replies' colours (`markdown::reply_theme`).
+    reply_theme: Rc<Theme>,
     width: Rc<Cell<f32>>,
     /// The pane's bounds in the window, as last drawn.
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -326,6 +331,10 @@ pub struct ChatPane {
     vim_message: Option<String>,
     /// An empty chat's centred composer, and its slide down (`hero`).
     hero: hero::Hero,
+    /// Long messages you sent, shown whole (`user_message`).
+    user_messages: user_message::UserMessages,
+    /// The lane's widest when last drawn: a new "Chat width" measures the rows again.
+    lane_seen: f32,
     /// Frame work for the performance checks: (render ms, rows rebuilt).
     pub renders: usize,
     pub last_pump_rows: usize,
@@ -439,6 +448,7 @@ impl ChatPane {
             error: None,
             error_dismissed: None,
             theme: Rc::new(Theme::current(cx)),
+            reply_theme: Rc::new(super::markdown::reply_theme(&Theme::current(cx))),
             width: Rc::new(Cell::new(600.)),
             bounds: Rc::new(Cell::new(Bounds::default())),
             ticking: None,
@@ -472,6 +482,8 @@ impl ChatPane {
             last_pump_rows: 0,
             vim_message: None,
             hero: Default::default(),
+            user_messages: Default::default(),
+            lane_seen: CHAT_LANE,
             _subscriptions: subscriptions,
         };
         // Vim mode (docs/keymaps.md → Vim mode in editors): the composer
@@ -684,6 +696,7 @@ impl ChatPane {
         let shown: HashMap<String, String> = writing.iter().map(|m| (m.id.clone(), self.shown(m, cx).text)).collect();
         let mut rows = super::perf::time(|| super::perf::timed("derive", || self.record(cx).map(|r| work_log::derive_rows(r, &self.work, &shown)).unwrap_or_default()));
         rows.extend(self.foot_version(cx).map(Row::Foot));
+        Self::mark_asking(&mut rows, &self.pending_approvals(cx));
         let first = self.rows.iter().zip(&rows).position(|(a, b)| a != b).unwrap_or(self.rows.len().min(rows.len()));
         if first < self.rows.len() || rows.len() != self.rows.len() {
             self.list.splice(first..self.rows.len(), rows.len() - first);
@@ -1090,7 +1103,7 @@ impl ChatPane {
         let pal = *::ui::colors(cx);
         let Some(row) = self.rows.get(ix).cloned() else { return div().into_any_element() };
         let width = self.content_width();
-        let column = lane(width);
+        let column = lane(width, self.lane_max(cx));
         let mut finished = true;
         let body = match row {
             Row::User(id) => {
@@ -1145,12 +1158,7 @@ impl ChatPane {
                         .into_any_element();
                 }
                 let doc = self.doc(&message);
-                let max = (column * 0.85).min(560.) - 28.;
-                let group = SharedString::from(format!("chat-row-{}", message.id));
                 self.mark_doc(&message.id, &doc, cx);
-                let text = (!message.text.trim().is_empty()).then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
-                let images = self.message_images(&message, pal, cx);
-                let files = self.message_files(&message, pal, cx);
                 // A message sent into a running reply says so (T3's intent marker).
                 let steer = (message.steer == Some(true)).then(|| {
                     let agent = self.record(cx).map(|r| r.provider().name()).unwrap_or("the agent");
@@ -1165,34 +1173,9 @@ impl ChatPane {
                         .child(::ui::Icon::new("redo-2").size_px(px(12.)).color(pal.muted_foreground))
                         .child("Steer")
                         .tooltip(move |window, cx| ::ui::Tip::new(format!("Sent into the reply {agent} was writing")).build(window, cx))
+                        .into_any_element()
                 });
-                // A message the app sent for someone else says whose it is
-                // (`chat_model::origin`; a wake no longer reads as yours).
-                let origin = origin_mark(&message).map(|(icon, label, tip)| {
-                    div()
-                        .id(SharedString::from(format!("chat-origin-{}", message.id)))
-                        .mr(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .text_size(px(12.))
-                        .text_color(pal.muted_foreground)
-                        .child(::ui::Icon::new(icon).size_px(px(12.)).color(pal.muted_foreground))
-                        .child(label)
-                        .tooltip(move |window, cx| ::ui::Tip::new(tip).build(window, cx))
-                });
-                div()
-                    .group(group.clone())
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(2.))
-                    .children(origin)
-                    .children(steer)
-                    .child(div().max_w(px(max + 28.)).px(px(14.)).py(px(9.)).rounded(px(16.)).bg(bubble(&pal)).children(images).children(files).children(text))
-                    // `.chat-meta`: time and actions on hover.
-                    .child(self.meta_row(&message, group, pal, cx))
-                    .into_any_element()
+                self.user_message(&message, doc, column, steer, pal, cx)
             }
             Row::Assistant(id, chunk) => {
                 let Some(message) = self.record(cx).and_then(|r| r.messages.iter().find(|m| m.id == id)).cloned() else { return div().into_any_element() };
@@ -1504,10 +1487,26 @@ impl ChatPane {
                                     .tooltip_with(crate::keymap::tip(::ui::Tip::new("Effort and chat settings"), "chat::OpenEffortMenu", cx))
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Settings, cx))),
                             )
-                            .children(self.permission_chip(pal, cx)),
+                            .children(self.permission_chip(pal, cx))
+                            // Very narrow panes: permissions behind ⋯ (T3's compact controls menu).
+                            .when(self.tight_composer(), |d| {
+                                d.child(
+                                    ::ui::ComposerControl::new("chat-composer-more")
+                                        .with_size(size)
+                                        .icon("ellipsis")
+                                        .open(self.menu == Some(Menu::Permissions))
+                                        .tooltip_with(crate::keymap::tip(::ui::Tip::new("Permissions"), "chat::OpenPermissionsMenu", cx))
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+                                )
+                            }),
                     )
                     .child(send_button),
             )
+    }
+
+    /// The lane's widest (Settings → Chat, "Chat width").
+    pub(super) fn lane_max(&self, cx: &App) -> f32 {
+        crate::appearance::settings(cx).chat_width.max()
     }
 
     /// The composer controls' size: T3's `xs` (24 px) in panes under 480 px.
@@ -1531,6 +1530,10 @@ impl ChatPane {
     fn render_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         self.renders += 1;
         let pal = *::ui::colors(cx);
+        if self.lane_max(cx) != self.lane_seen {
+            self.lane_seen = self.lane_max(cx);
+            self.list.remeasure();
+        }
         let record = self.record(cx).cloned();
         // The app's own compaction leaves the composer as it is: Send goes past it.
         let busy = record.as_ref().is_some_and(|r| r.meta.status.busy()) && !self.quiet_compaction(cx);
@@ -1569,6 +1572,10 @@ impl ChatPane {
                 // The minimap, in the timeline's left gutter: laid out with the timeline, so it
                 // moves in the same frame when the pane or the chat list changes size.
                 .child(div().absolute().left_0().top_0().bottom_0().child(self.minimap.clone()))
+                // Edges that fade into the page under the header and above the
+                // composer (T3's `topbar-scroll-fade`): drawn once, no per-frame work.
+                .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(linear_gradient(180., linear_color_stop(pal.document, 0.), linear_color_stop(pal.document.opacity(0.), 1.))))
+                .child(div().absolute().bottom_0().left_0().right_0().h(px(12.)).bg(linear_gradient(180., linear_color_stop(pal.document.opacity(0.), 0.), linear_color_stop(pal.document, 1.))))
                 // Files dragged over the timeline (`hero`).
                 .child(self.drop_target(pal, cx))
                 .into_any_element()
@@ -1586,7 +1593,7 @@ impl ChatPane {
         // Requests that came while you typed wait for you to stop (`typing_guard`).
         let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.iter().filter(|a| !self.request_held(&a.request_id)).cloned().collect()).unwrap_or_default();
         let mut bottom = div().relative().flex_none().px(px(gutter(self.content_width()))).pb(px(12.)).flex().justify_center();
-        let mut shell = div().relative().w_full().max_w(px(CHAT_LANE));
+        let mut shell = div().relative().w_full().max_w(px(self.lane_max(cx).min(100_000.)));
         if let Some(notice) = self.render_provider(cx) {
             shell = shell.child(notice);
         }
@@ -1607,7 +1614,11 @@ impl ChatPane {
         banners.extend(self.render_chat_ask(agent, pal, cx));
         // One request at a time, as T3 shows them: an approval, else a question.
         if let Some(approval) = approvals.first().filter(|a| a.kind != ApprovalKind::Question || self.pending_question(cx).is_none()) {
-            banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx));
+            // On its step's row when it has one (`approvals`), with a pointer here.
+            match self.approval_row(approval).filter(|_| approval.kind != ApprovalKind::Question) {
+                Some(row) => banners.push(self.approval_pointer(approval, row, approvals.len(), agent, pal, cx)),
+                None => banners.push(self.render_approval(approval, approvals.len(), agent, pal, cx)),
+            }
         } else if let Some(question) = self.render_question(cx) {
             banners.push(question);
         }
@@ -1755,7 +1766,7 @@ impl ChatPane {
         // The minimap shows without hovering when the timeline's gutter has room.
         {
             let width = self.content_width();
-            let column = lane(width);
+            let column = lane(width, self.lane_max(cx));
             let persistent = (width - column) / 2. >= minimap::PERSISTENT_GUTTER;
             if self.minimap.read(cx).persistent != persistent {
                 self.minimap.update(cx, |map, cx| {

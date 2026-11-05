@@ -29,7 +29,7 @@ type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub struct ComposerControl {
     id: ElementId,
     size: Size,
-    leading: Option<AnyElement>,
+    leading: Vec<AnyElement>,
     icon: Option<SharedString>,
     label: Option<SharedString>,
     label_max: Option<Pixels>,
@@ -44,7 +44,7 @@ pub struct ComposerControl {
 
 impl ComposerControl {
     pub fn new(id: impl Into<ElementId>) -> ComposerControl {
-        ComposerControl { id: id.into(), size: Size::Md, leading: None, icon: None, label: None, label_max: None, chevron: false, open: false, disabled: false, tab_stop: false, tooltip: None, on_click: None, children: Vec::new() }
+        ComposerControl { id: id.into(), size: Size::Md, leading: Vec::new(), icon: None, label: None, label_max: None, chevron: false, open: false, disabled: false, tab_stop: false, tooltip: None, on_click: None, children: Vec::new() }
     }
 
     /// The Lucide icon `name` before the label (alone, the control is square).
@@ -53,9 +53,10 @@ impl ComposerControl {
         self
     }
 
-    /// Any element before the label (a provider's mark).
+    /// Any element before the label (a provider's mark, effort bars); each
+    /// call adds one.
     pub fn leading(mut self, element: impl IntoElement) -> ComposerControl {
-        self.leading = Some(element.into_any_element());
+        self.leading.push(element.into_any_element());
         self
     }
 
@@ -152,7 +153,7 @@ impl RenderOnce for ComposerControl {
             .when(!self.open, |b| b.text_color(ink))
             .when(icon_only, |b| b.w(height).px_0().justify_center())
             .when(!icon_only, |b| b.px(pad))
-            .when_some(self.leading, |b, leading| b.child(leading))
+            .children(self.leading)
             .when_some(self.icon, |b, name| b.child(icon(&name)))
             .when_some(self.label, |b, label| b.child(div().min_w_0().truncate().when_some(self.label_max, |d, max| d.max_w(max)).child(label)))
             .children(self.children)
