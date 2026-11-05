@@ -861,6 +861,9 @@ impl ClaudeSession {
             }
             ProviderCall::SetModel(model) => EffectResult::Done(self.set_model(model)),
             ProviderCall::StopTask { task } => EffectResult::Done(self.channel.request(json!({ "subtype": "stop_task", "task_id": task }), REQUEST_LIMIT).map(|_| ())),
+            // Goals are Codex's (the engine sends none to Claude).
+            ProviderCall::Goal { input: Some(_), .. } => EffectResult::Turn(Err("Goals are a Codex feature.".into())),
+            ProviderCall::Goal { .. } => EffectResult::Done(Err("Goals are a Codex feature.".into())),
         }
     }
 

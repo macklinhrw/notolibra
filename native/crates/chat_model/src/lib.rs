@@ -24,6 +24,7 @@ pub mod context;
 pub mod delegation;
 pub mod engine;
 pub mod events;
+pub mod goals;
 pub mod instructions;
 pub mod journal;
 pub mod lifecycle;

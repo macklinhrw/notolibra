@@ -126,6 +126,8 @@ pub enum RuntimeEvent {
     Background(Vec<BackgroundTask>),
     /// Something in a subagent's own conversation (an item or a delta), for its chat.
     Child { task: String, event: Box<RuntimeEvent> },
+    /// The chat's goal as Codex reports it (`None`: cleared or none).
+    Goal(Option<crate::goals::ThreadGoal>),
 }
 
 /// A task's lifecycle (Claude's `task_started`, `task_progress`,
@@ -235,6 +237,9 @@ pub enum ProviderCall {
     /// Stops a task: an agent or a background command (Claude `stop_task`,
     /// Codex `turn/interrupt` on the agent's thread).
     StopTask { task: String },
+    /// A `/goal` command (Codex). Setting or resuming starts a turn with
+    /// `input`'s settings and answers `Turn`; the others answer `Done`.
+    Goal { call: crate::goals::GoalCall, input: Option<TurnInput> },
 }
 
 /// A one-shot run that names a chat (T3 Code's thread titles): the chat's

@@ -598,7 +598,10 @@ impl ChatService {
         let mut update = Update::default();
         for item in self.inbox.drain() {
             let outcome = match item {
-                Item::Events { thread, generation, events } => self.engine.ingest(&thread, generation, events),
+                Item::Events { thread, generation, mut events } => {
+                    self.keep_generated_images(&thread, &mut events);
+                    self.engine.ingest(&thread, generation, events)
+                }
                 Item::Completed { id, result } => self.engine.completed(id, result),
                 Item::Loaded { id, result, ms } => {
                     self.loading.remove(&id);
@@ -783,6 +786,27 @@ impl ChatService {
         self.note_search_changes(&outcome.changes);
         self.note_delegations(&outcome.changes);
         update.changes.extend(outcome.changes);
+    }
+
+    /// A picture Codex generated lives in its own folder: it is copied into
+    /// the chat's image folder, where a reply's pictures are drawn from, and
+    /// the reply names the copy (left as text if the copy fails).
+    fn keep_generated_images(&self, thread: &str, events: &mut [RuntimeEvent]) {
+        for event in events.iter_mut() {
+            let RuntimeEvent::Item { item, .. } = event else { continue };
+            if item.kind.is_some() || !item.id.starts_with(crate::codex::GENERATED_IMAGE) {
+                continue;
+            }
+            let Some(text) = item.text.as_mut() else { continue };
+            let Some(source) = text.rsplit_once("](<").and_then(|(_, rest)| rest.strip_suffix(">)")).map(PathBuf::from) else { continue };
+            let folder = self.store.images_dir(thread);
+            let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "generated.png".into());
+            let target = folder.join(format!("{}-{name}", item.id.trim_start_matches(crate::codex::GENERATED_IMAGE).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()));
+            match std::fs::create_dir_all(&folder).and_then(|_| std::fs::copy(&source, &target)) {
+                Ok(_) => *text = text.replace(&source.to_string_lossy().into_owned(), &target.to_string_lossy()),
+                Err(error) => log::warn!("chat {thread}: couldn't keep the generated image {}: {error}", source.display()),
+            }
+        }
     }
 
     /// Writes everything still buffered and snapshots chats with journals;

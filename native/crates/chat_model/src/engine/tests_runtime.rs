@@ -362,3 +362,54 @@ fn a_codex_agent_that_finishes_after_the_reply_wakes_its_chat() {
     h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("Done.".into()), tool_uses: None, tokens: None })]);
     assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
 }
+
+#[test]
+fn goal_commands_go_to_codex_and_claude_keeps_its_own() {
+    let mut h = Harness::new();
+    h.start("t");
+    // Setting a goal is a message and a turn; the call is the goal's.
+    h.command(Command::Send { thread: "t".into(), client_id: "g1".into(), text: "/goal tests pass".into(), context: Vec::new(), workspace: None });
+    let effects = h.drain();
+    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::Goal { call: crate::goals::GoalCall::Set(o), input: Some(_) } if o == "tests pass")));
+    assert_eq!(h.record("t").messages.last().unwrap().text, "/goal tests pass");
+    // Resume with no goal known: a notice, nothing sent.
+    let mut h = Harness::new();
+    h.start("t");
+    h.command(Command::Send { thread: "t".into(), client_id: "g2".into(), text: "/goal resume".into(), context: Vec::new(), workspace: None });
+    assert!(calls(&h.drain()).is_empty());
+    assert!(h.record("t").messages.is_empty());
+    assert!(h.record("t").activities.iter().any(|a| a.title == "No goal is set."));
+    // Too long for Codex.
+    h.command(Command::Send { thread: "t".into(), client_id: "g3".into(), text: format!("/goal {}", "x".repeat(4001)), context: Vec::new(), workspace: None });
+    assert!(h.error.as_deref().is_some_and(|e| e.contains("4000")));
+    // Claude: an ordinary message.
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    h.command(Command::Send { thread: "c".into(), client_id: "g4".into(), text: "/goal tests pass".into(), context: Vec::new(), workspace: None });
+    assert!(calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+    // Codex's reports keep the chat's goal.
+    let mut h = Harness::new();
+    h.start("t");
+    h.send("t", "u1", "Hi");
+    let goal = crate::goals::ThreadGoal { objective: "tests pass".into(), status: crate::goals::GoalStatus::Active, tokens_used: 0, token_budget: None, time_used_seconds: 0 };
+    h.ingest("t", vec![RuntimeEvent::Goal(Some(goal.clone()))]);
+    assert_eq!(h.engine.thread("t").unwrap().goal, Some(goal));
+    h.ingest("t", vec![RuntimeEvent::Goal(None)]);
+    assert_eq!(h.engine.thread("t").unwrap().goal, None);
+}
+
+#[test]
+fn restarting_a_session_waits_for_the_reply_then_ends_it() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "Hi");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.command(Command::RestartSession { thread: "t".into() });
+    assert!(h.error.as_deref().is_some_and(|e| e.contains("still replying")));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    let generation = h.engine.session("t").unwrap();
+    h.command(Command::RestartSession { thread: "t".into() });
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
+    assert_eq!(h.engine.session("t"), None);
+    assert!(h.record("t").activities.iter().any(|a| a.title.contains("session was ended")));
+}

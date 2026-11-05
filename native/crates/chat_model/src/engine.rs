@@ -91,6 +91,9 @@ pub struct ThreadState {
     /// Questions whose agent request is gone (a restart, the session
     /// ended): answering sends the answers as a message (`questions`).
     pub by_message: Vec<String>,
+    /// Codex's goal for the chat, as it last reported it (memory only: a
+    /// new session reads it again; `goals`).
+    pub goal: Option<crate::goals::ThreadGoal>,
 }
 
 /// A title run under way for a chat.
@@ -218,6 +221,9 @@ pub enum Command {
     /// A started chat changed: its parent's record follows, and its end
     /// may wake the parent (`engine::delegation`).
     Settle { thread: ThreadId },
+    /// Ends the chat's agent session, so the next message starts a new one
+    /// (with MCP servers as they are now); refused while a reply runs.
+    RestartSession { thread: ThreadId },
 }
 
 /// What views need to redraw.
@@ -575,6 +581,7 @@ impl ChatEngine {
             Command::Delegated { thread, agent } => self.delegated(&thread, *agent),
             Command::SetRole { thread, role } => self.set_role(&thread, role),
             Command::Settle { thread } => self.settle(&thread),
+            Command::RestartSession { thread } => return self.restart_session(&thread),
         }
         self.take()
     }
@@ -604,7 +611,7 @@ impl ChatEngine {
             extra: Default::default(),
         };
         let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new(), goal: None });
         self.changed(ThreadChange::Meta(id));
         self.take()
     }
@@ -622,7 +629,7 @@ impl ChatEngine {
         let questions = record.meta.pending_questions();
         let by_message = questions.iter().map(|q| q.request_id.clone()).collect();
         let approvals = questions.iter().map(crate::questions::StoredQuestion::approval).collect();
-        self.threads.insert(id.clone(), ThreadState { record, approvals, compacting: false, version: 1, held, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message });
+        self.threads.insert(id.clone(), ThreadState { record, approvals, compacting: false, version: 1, held, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message, goal: None });
         if let Some(mut entries) = recovered {
             entries.push(JournalEntry::Meta { meta: self.threads[&id].record.meta.clone() });
             self.journal(&id, entries, true);
@@ -654,6 +661,17 @@ impl ChatEngine {
         if text.trim().is_empty() && images.is_empty() && files.is_empty() {
             return Outcome::fail("Write a message first.");
         }
+        // `/goal …` is a command to Codex, not a prompt (`goals`).
+        let goal = if state.record.provider() == ProviderId::Codex { crate::goals::parse(&text, !images.is_empty() || !files.is_empty()) } else { None };
+        match &goal {
+            Some(crate::goals::GoalCall::Set(objective)) if objective.chars().count() > crate::goals::MAX_OBJECTIVE_CHARS => {
+                return Outcome::fail(format!("A goal can be at most {} characters.", crate::goals::MAX_OBJECTIVE_CHARS));
+            }
+            Some(crate::goals::GoalCall::Resume) if state.goal.is_none() => return self.goal_notice(thread, "No goal is set."),
+            Some(call @ (crate::goals::GoalCall::Show | crate::goals::GoalCall::Clear | crate::goals::GoalCall::Pause)) => return self.goal_command(thread, call.clone()),
+            _ => {}
+        }
+        let Some(state) = self.threads.get_mut(thread) else { return self.take() };
         // Claude reads PDFs as documents while the conversation's budget lasts.
         if state.record.provider() == ProviderId::Claude {
             crate::attachments::plan_documents(state.record.messages.iter().flat_map(|m| m.files.iter().flatten()), &mut files);
@@ -712,7 +730,12 @@ impl ChatEngine {
             client_id: Some(client_id.clone()),
         };
         let id = self.effect_id(Pending::Send { thread: thread.to_owned(), message: client_id, generation });
-        self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SendTurn(input), id });
+        // Setting or resuming a goal starts its first turn with this message's settings.
+        let call = match goal {
+            Some(call) => ProviderCall::Goal { call, input: Some(input) },
+            None => ProviderCall::SendTurn(input),
+        };
+        self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call, id });
         if first {
             self.first_title(thread, &text, &images);
         }
@@ -1323,7 +1346,7 @@ impl ChatEngine {
             turns,
         };
         let entries = vec![JournalEntry::Meta { meta: record.meta.clone() }];
-        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
+        self.threads.insert(id.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new(), goal: None });
         // Its first journal line stores it whole; its note is written now, from the conversation it starts with.
         self.journal(&id, entries, true);
         self.write_note(&id);
@@ -1694,6 +1717,14 @@ impl ChatEngine {
                 self.end_tasks(thread, SubagentStatus::Stopped);
             }
             RuntimeEvent::Task(event) => self.task(thread, event),
+            RuntimeEvent::Goal(goal) => {
+                let state = self.threads.get_mut(thread).unwrap();
+                if state.goal != goal {
+                    state.goal = goal;
+                    state.version += 1;
+                    self.changed(ThreadChange::Meta(thread.to_owned()));
+                }
+            }
             RuntimeEvent::Background(tasks) => {
                 let state = self.threads.get_mut(thread).unwrap();
                 if state.background != tasks {
@@ -1920,7 +1951,7 @@ impl ChatEngine {
                         extra: Default::default(),
                     };
                     let record = ThreadRecord { meta, messages: Vec::new(), activities: Vec::new(), turns: Vec::new() };
-                    self.threads.insert(child.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new() });
+                    self.threads.insert(child.clone(), ThreadState { record, approvals: Vec::new(), compacting: false, version: 1, held: false, background: Vec::new(), titling: None, auto: None, skipping: false, prompt_cache: None, by_message: Vec::new(), goal: None });
                 }
                 if let Some(a) = self.agent_mut(thread, &agent.id) {
                     a.child = Some(child.clone());
@@ -2317,6 +2348,50 @@ impl ChatEngine {
         stored && settled && !agent_running && !effects
     }
 
+    /// `/goal`, `/goal clear` and `/goal pause`: no message, no turn; the
+    /// session answers with the goal (a notice for `/goal`).
+    fn goal_command(&mut self, thread: &str, call: crate::goals::GoalCall) -> Outcome {
+        if call == crate::goals::GoalCall::Pause && self.threads.get(thread).is_some_and(|t| t.goal.is_none()) {
+            return self.goal_notice(thread, "No goal is set.");
+        }
+        if call == crate::goals::GoalCall::Show && self.sessions.get(thread).is_none() {
+            let text = self.threads.get(thread).and_then(|t| t.goal.as_ref()).map_or("No goal is set.".to_owned(), crate::goals::ThreadGoal::describe);
+            return self.goal_notice(thread, &text);
+        }
+        let generation = self.ensure_session(thread);
+        let id = self.effect_id(Pending::Other);
+        self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Goal { call, input: None }, id });
+        self.take()
+    }
+
+    fn goal_notice(&mut self, thread: &str, text: &str) -> Outcome {
+        let id = self.unique("notice");
+        self.upsert_activity(thread, id, None, ActivityKind::Notice, ActivityStatus::Completed, text.to_owned(), |_| {});
+        self.take()
+    }
+
+    /// `Command::RestartSession`: the session ends (its process group with
+    /// it); the next message resumes the conversation in a new one.
+    fn restart_session(&mut self, thread: &str) -> Outcome {
+        let Some(state) = self.threads.get(thread) else { return Outcome::fail("This chat no longer exists.") };
+        let name = state.record.provider().name();
+        if state.record.meta.status.busy() {
+            return Outcome::fail(format!("{name} is still replying. Stop it before restarting its session."));
+        }
+        if self.sessions.get(thread).is_none() {
+            return self.goal_notice(thread, &format!("{name}’s session isn’t running: your next message starts a new one."));
+        }
+        self.retire(thread);
+        // Claude starts in the background, as for a new chat (D3).
+        let restarted = if state_provider(&self.threads[thread]) == ProviderId::Claude && !self.threads[thread].record.turns.is_empty() {
+            self.ensure_session(thread);
+            "restarted"
+        } else {
+            "ended"
+        };
+        self.goal_notice(thread, &format!("{name}’s session was {restarted}: it picks up your MCP servers and settings as they are now."))
+    }
+
     /// The session saved an entry past where a rewind or fork started it:
     /// the next one resumes its latest entry instead of starting there again
     /// (T3 bc8d02ffd). A turn stopped before Claude saved anything keeps the
@@ -2462,6 +2537,10 @@ impl ChatEngine {
     }
 }
 
+
+fn state_provider(state: &ThreadState) -> ProviderId {
+    state.record.provider()
+}
 
 /// The id of the last message you sent (not a steer), which a reply answers.
 fn last_user_message(record: &ThreadRecord) -> Option<String> {
