@@ -64,7 +64,7 @@ mod visuals;
 mod work_log;
 pub use chat_actions::ChatAction;
 pub use follow_up::SendAction;
-pub use position::forget_positions_for_test;
+pub use position::{forget_positions_for_test, position_kept_for_test};
 pub use status::pending_count;
 
 /// What the pane asks of the workspace.
@@ -851,6 +851,16 @@ impl ChatPane {
         }
     }
 
+    /// The error the composer shows (for the checks).
+    pub fn error_for_test(&self) -> Option<String> {
+        self.error.clone()
+    }
+
+    /// The marks above messages the app sent, by message id (for the checks).
+    pub fn origin_labels_for_test(&self, cx: &App) -> Vec<(String, String)> {
+        self.record(cx).map(|r| r.messages.iter().filter(|m| m.role == Role::User).filter_map(|m| origin_mark(m).map(|(_, label, _)| (m.id.clone(), label))).collect()).unwrap_or_default()
+    }
+
     /// The shown chat's settings, or a new chat's.
     pub fn settings_for_test(&self, cx: &App) -> ChatSettings {
         self.settings(cx)
@@ -1424,10 +1434,7 @@ impl ChatPane {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &keys::PasteAsText, _, cx| {
-                cx.stop_propagation();
-                this.paste_as_text(cx);
-            }))
+
             .capture_action(cx.listener(|this, _: &crate::editor::view::ShiftEnter, _, cx| {
                 cx.stop_propagation();
                 this.composer.update(cx, |editor, cx| editor.newline(cx));

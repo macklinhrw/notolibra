@@ -31,6 +31,10 @@ impl ChatPane {
     pub(super) fn pending_question(&self, cx: &App) -> Option<ChatApproval> {
         let thread = self.hub.read(cx).service.engine().thread(self.thread.as_ref()?)?;
         let first = thread.approvals.first()?;
+        // One that came while you typed waits until you stop (`typing_guard`).
+        if self.request_held(&first.request_id) {
+            return None;
+        }
         (first.kind == ApprovalKind::Question && first.questions.as_ref().is_some_and(|q| !q.is_empty())).then(|| first.clone())
     }
 

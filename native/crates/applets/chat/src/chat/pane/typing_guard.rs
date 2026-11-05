@@ -35,8 +35,11 @@ impl TypingGuard {
         }
     }
 
+    /// A key typed into the composer, which therefore has focus (a hidden or
+    /// inactive window gets no focus events).
     pub fn typed(&mut self, now: Instant) {
         self.typed_at = Some(now);
+        self.focused = true;
     }
 
     pub fn focus(&mut self) {
@@ -150,7 +153,6 @@ mod tests {
         guard.requests(["later"], start + Duration::from_secs(5));
         assert!(!guard.is_held("later"));
         guard.release(true);
-        guard.typed(start + Duration::from_secs(6));
         guard.requests(["unfocused"], start + Duration::from_secs(6));
         assert!(!guard.is_held("unfocused"));
         // An answered request leaves the held set.

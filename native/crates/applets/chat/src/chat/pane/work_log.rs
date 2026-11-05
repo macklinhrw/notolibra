@@ -578,6 +578,20 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// The dividers' words, in order (for the checks).
+    pub fn divider_labels_for_test(&self, cx: &App) -> Vec<String> {
+        let Some(record) = self.record(cx) else { return Vec::new() };
+        let models = &self.hub.read(cx).service.status(record.provider()).models;
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Divider(id, _) => record.activities.iter().find(|a| &a.id == id).and_then(|a| chat_model::engine::Switch::of(a)),
+                _ => None,
+            })
+            .map(|s| format!("{} → {}", switch_label(s.from_model.as_deref(), s.from_effort.as_deref(), models), switch_label(s.to_model.as_deref(), s.to_effort.as_deref(), models)))
+            .collect()
+    }
+
     /// A model or effort change (T3 `c65f8d552`): "Opus · High → Sonnet ·
     /// Medium" between rules, as the compaction divider.
     pub(super) fn render_divider(&self, id: &str, pal: ::ui::Colors, cx: &App) -> AnyElement {

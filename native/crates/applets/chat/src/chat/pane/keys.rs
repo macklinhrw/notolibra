@@ -230,6 +230,12 @@ impl ChatPane {
             .on_action(cx.listener(|this, _: &RenameChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Rename, window, cx)))
             .on_action(cx.listener(|this, _: &MarkChatUnread, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::MarkUnread, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleChatList, _, cx| this.toggle_chat_list(cx)))
+            .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
+                if !this.subagent_of(cx) {
+                    window.focus(&this.composer.focus_handle(cx), cx);
+                    this.paste_as_text(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FocusChatList, window, cx| this.focus_chat_list(window, cx)))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // The chat's menu (header or keyboard) has the keys while open.

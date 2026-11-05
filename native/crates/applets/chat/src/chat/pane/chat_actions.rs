@@ -125,6 +125,20 @@ impl ChatPane {
         self.run_chat_action(&id, action, window, cx);
     }
 
+    /// The keyboard's menu: its chat, current row and rows' labels (for the checks).
+    pub fn chat_actions_for_test(&self, cx: &App) -> Option<(String, usize, Vec<String>)> {
+        let menu = self.chats.actions.as_ref()?;
+        Some((menu.chat.clone(), menu.highlight, self.chat_actions(&menu.chat, cx).into_iter().map(|r| r.label.to_owned()).collect()))
+    }
+
+    /// The header title's menu, as its click opens it (for the checks).
+    pub fn open_title_menu_for_test(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.thread.clone() {
+            let at = self.chats.title_bounds.get().bottom_left();
+            self.open_chat_actions(id, at, cx);
+        }
+    }
+
     /// Opens the keyboard's menu for chat `id` at `at` (window coordinates).
     pub(super) fn open_chat_actions(&mut self, id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.chats.actions = Some(ActionsMenu { chat: id, at, highlight: 0 });
@@ -161,7 +175,7 @@ impl ChatPane {
             }
             let chat = menu.chat.clone();
             let action = row.action;
-            let hint = row.key.and_then(|key| crate::keymap::keys_of(key, cx).into_iter().next());
+            let hint = row.key.and_then(|key| crate::keymap::hint(key, cx));
             let mut item = ::ui::MenuRow::new(SharedString::from(format!("chat-action-{index}")), row.label)
                 .icon(row.icon)
                 .active(index == menu.highlight)

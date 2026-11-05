@@ -130,7 +130,7 @@ impl ChatPane {
         let draft = self.composer.read(cx).text().to_owned();
         self.add_records(item.context.clone());
         self.queue_edit = Some(QueueEdit { id: item.id.clone(), original: item.text.clone(), draft });
-        self.composer.update(cx, |editor, cx| editor.set_text(item.text.clone(), cx));
+        self.put_composer(&item.text, cx);
         cx.notify();
     }
 
@@ -189,9 +189,17 @@ impl ChatPane {
             Some(kept) => kept,
             None => edit.draft,
         };
-        self.composer.update(cx, |editor, cx| editor.set_text(text, cx));
+        self.put_composer(&text, cx);
         self.draft_changed(cx);
         cx.notify();
+    }
+
+    /// The composer holds `text`, the caret at its end.
+    fn put_composer(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.composer.update(cx, |editor, cx| {
+            editor.set_text(String::new(), cx);
+            editor.replace_range(0, 0, text, cx);
+        });
     }
 
     /// Ends an edit whose message left the queue (each update).
