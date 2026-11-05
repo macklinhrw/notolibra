@@ -25,7 +25,7 @@ use crate::theme::{Colors, mix};
 use crate::tokens::{FONT, Size};
 
 /// The gpui group every button is, so its icons take its hover colour.
-pub(crate) const GROUP: &str = "ui-button";
+pub const GROUP: &str = "ui-button";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Variant {

@@ -34,35 +34,81 @@ pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
     svg().path(SharedString::from(format!("provider-icons/{}.svg", provider.key()))).size(px(size)).flex_none().text_color(color)
 }
 
-/// The composer's model trigger: the provider's mark, the model and a
-/// chevron, as a `ui::ComposerControl` (T3 Code's at 67eebaca2). `compact`
-/// (very narrow panes) leaves the mark alone, the model in its tooltip.
-pub fn trigger(provider: ProviderId, label: String, size: ::ui::Size, compact: bool, open: bool, cx: &App) -> ::ui::ComposerControl {
-    let c = ::ui::colors(cx);
-    let mark = if size == ::ui::Size::Md { 16. } else { 14. };
-    let control = ::ui::ComposerControl::new("chat-model").with_size(size).open(open).leading(provider_icon(provider, mark, c.foreground));
-    if compact { control } else { control.label(label).label_max(px(160.)).chevron() }
+/// What the model trigger shows after the model's name (T3 Code's
+/// `describeComposerEffort`, upstream 67eebaca2): the effort's name or bars
+/// (Settings → Chat, "Effort shows as"; Max is always named), a bolt for
+/// fast mode, and the context window. `detail` names it for the tooltip.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TriggerTraits {
+    pub word: Option<String>,
+    pub bars: Option<(usize, usize)>,
+    pub fast: bool,
+    pub context_window: Option<String>,
+    pub detail: Option<String>,
 }
 
-/// The traits trigger: the chosen values joined by dots, a bolt for fast
-/// mode; the sliders when the model has no traits.
-pub fn traits_trigger(traits: &[Trait], size: ::ui::Size, open: bool, cx: &App) -> ::ui::ComposerControl {
+pub fn trigger_traits(traits: &[Trait], display: note_model::settings::EffortDisplay) -> TriggerTraits {
+    let (reasoning, _, fast) = column_parts(traits);
+    let glyph = reasoning.filter(|t| t.kind == TraitKind::Effort).and_then(chat_model::models::effort_glyph);
+    let word = match (&glyph, reasoning) {
+        (Some(g), _) => g.special.clone().or_else(|| (display == note_model::settings::EffortDisplay::Label).then(|| g.label.clone())),
+        (None, Some(t)) if t.kind == TraitKind::Thinking => Some(format!("{} {}", t.label, t.value_label())),
+        (None, Some(t)) => Some(t.value_label()),
+        (None, None) => None,
+    };
+    let bars = glyph.as_ref().filter(|_| word.is_none()).map(|g| (g.filled, g.count));
+    let fast = fast.is_some_and(|t| t.value == "on");
+    let context_window = traits.iter().find(|t| t.kind == TraitKind::ContextWindow).map(Trait::value_label);
+    let detail = {
+        let parts: Vec<String> = traits.iter().map(|t| match t.kind {
+            TraitKind::Effort => t.value_label(),
+            TraitKind::Fast => if t.value == "on" { "Fast".into() } else { String::new() },
+            _ => format!("{} {}", t.label, t.value_label()),
+        }).filter(|p| !p.is_empty()).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    };
+    TriggerTraits { word, bars, fast, context_window, detail }
+}
+
+/// The composer's model trigger: the provider's mark, the model, then its
+/// effort, a bolt for fast mode and the context window, in one
+/// `ui::ComposerControl` (T3 Code's at 67eebaca2, which has no chevron).
+/// `compact` (very narrow panes) leaves the mark alone, the rest in its tooltip.
+pub fn trigger(provider: ProviderId, label: String, traits: &TriggerTraits, size: ::ui::Size, compact: bool, open: bool, cx: &App) -> ::ui::ComposerControl {
     let c = ::ui::colors(cx);
-    let label = chat_model::models::traits_label(traits);
-    let fast = traits.iter().any(|t| t.kind == TraitKind::Fast && t.value == "on");
-    let control = ::ui::ComposerControl::new("chat-settings").with_size(size).open(open);
-    if label.is_empty() && !fast {
-        return control.icon("sliders-horizontal");
+    let small = size != ::ui::Size::Md;
+    let mark = if small { 14. } else { 16. };
+    let control = ::ui::ComposerControl::new("chat-model").with_size(size).open(open).leading(provider_icon(provider, mark, c.foreground));
+    if compact {
+        return control;
     }
-    let bolt = if size == ::ui::Size::Md { 14. } else { 12. };
-    // The effort as rising bars (T3's `EffortGlyph`), beside its name.
-    let bars = traits.iter().find(|t| t.kind == TraitKind::Effort && t.options.len() > 1).and_then(|t| t.options.iter().position(|o| o.id == t.value).map(|at| ::ui::EffortBars::new(at + 1, t.options.len()).color(c.muted_foreground)));
-    control
-        .when(fast, |d| d.leading(::ui::Icon::filled("zap").size_px(px(bolt)).color(c.warning)))
-        .when_some(bars, |d, bars| d.leading(bars))
-        .label(if label.is_empty() { "Settings".to_owned() } else { label })
-        .label_max(px(140.))
-        .chevron()
+    let ink = if open { c.foreground } else { c.muted_foreground };
+    let has_suffix = traits.word.is_some() || traits.bars.is_some() || traits.fast || traits.context_window.is_some();
+    let suffix = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .text_color(ink)
+        .group_hover(::ui::button::GROUP, |s| s.text_color(c.hover_foreground))
+        .when_some(traits.word.clone(), |d, word| d.child(div().max_w(px(96.)).truncate().child(word)))
+        .when_some(traits.bars, |d, (filled, count)| {
+            let bars = ::ui::EffortBars::new(filled, count).color(ink);
+            d.child(if small { bars.small() } else { bars })
+        })
+        .when(traits.fast, |d| d.child(::ui::Icon::filled("zap").size_px(px(12.)).color(ink)))
+        .when_some(traits.context_window.clone(), |d, window| d.child(div().max_w(px(96.)).truncate().text_size(px(12.)).child(window)));
+    control.label(label).label_max(px(160.)).when(has_suffix, |d| d.child(suffix))
+}
+
+/// The traits split as the docked column shows them (T3's `columnControls`
+/// and `splitSpeed`): the reasoning control (the effort, else thinking), the
+/// other options, and fast mode, which the footer's Speed control takes.
+pub fn column_parts(traits: &[Trait]) -> (Option<&Trait>, Vec<&Trait>, Option<&Trait>) {
+    let fast = traits.iter().find(|t| t.kind == TraitKind::Fast);
+    let reasoning = traits.iter().find(|t| t.kind == TraitKind::Effort).or_else(|| traits.iter().find(|t| t.kind == TraitKind::Thinking));
+    let others = traits.iter().filter(|t| t.kind != TraitKind::Fast && Some(*t) != reasoning).collect();
+    (reasoning, others, fast)
 }
 
 /// The traits menu's choices (a heading per trait, then its choices, the
@@ -144,9 +190,79 @@ pub fn check_again(hub: &Entity<ChatHub>, provider: ProviderId, cx: &mut App) {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PickerEvent {
     /// A model was chosen (the chat starts its traits over at its defaults).
+    /// Docked, the picker stays open on the new model's levels.
     Choose(ProviderId, String),
-    /// Closed without a choice (Escape).
+    /// The docked column or footer changed a trait or the permissions.
+    Configure(SettingsPatch),
+    /// The docked column's "Share what's open" switch.
+    ShareWorkspace(bool),
+    /// Closed without a choice (Escape, or a press outside it).
     Dismiss,
+}
+
+/// What the docked effort column and footer show (T3 Code's
+/// `ComposerEffortColumn` and `ComposerPickerFooter`, upstream 67eebaca2):
+/// the chat's model, its traits, its permissions, and whether it shares
+/// what's open. The composer's picker reads it from its pane as it draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dock {
+    pub model_label: String,
+    pub traits: Vec<Trait>,
+    pub modes: Vec<RuntimeMode>,
+    pub mode: RuntimeMode,
+    pub share: bool,
+    /// What a message would tell the agent now (the sharing switch's tooltip).
+    pub share_preview: Option<String>,
+    /// The provider's name, for the sharing switch's tooltip.
+    pub agent: &'static str,
+    /// Too narrow for the columns side by side: the effort column goes
+    /// under the list (T3's `max-sm` layout).
+    pub stacked: bool,
+    /// The widest the popup may be (the pane, less its margins).
+    pub max_width: f32,
+}
+
+/// A row of the docked column, in keyboard order.
+#[derive(Clone, Debug, PartialEq)]
+enum ColumnRow {
+    /// A reasoning level (or Thinking's On and Off): the trait's index, the option's.
+    Level(usize, usize),
+    /// A two-state option, toggled in place.
+    Switch(usize),
+    /// A select besides reasoning: its choices open beside the column.
+    Menu(usize),
+    /// "Share what's open".
+    Share,
+}
+
+fn column_rows(dock: &Dock) -> Vec<ColumnRow> {
+    let (reasoning, others, _) = column_parts(&dock.traits);
+    let index = |t: &Trait| dock.traits.iter().position(|x| x == t).unwrap_or(0);
+    let mut rows = Vec::new();
+    if let Some(t) = reasoning {
+        rows.extend((0..t.options.len()).map(|o| ColumnRow::Level(index(t), o)));
+    }
+    for t in others {
+        let on_off = t.options.len() == 2 && t.options.iter().any(|o| o.id == "on") && t.options.iter().any(|o| o.id == "off");
+        rows.push(if on_off { ColumnRow::Switch(index(t)) } else { ColumnRow::Menu(index(t)) });
+    }
+    rows.push(ColumnRow::Share);
+    rows
+}
+
+/// Where keys go while the picker is open (the search field keeps focus).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Column {
+    List,
+    Effort,
+}
+
+/// A small menu open inside the docked picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Submenu {
+    /// A select's choices, beside its row: the trait's index.
+    Option(usize),
+    Permissions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,6 +486,18 @@ pub struct ModelPicker {
     provider: ProviderId,
     model: Option<String>,
     locked: bool,
+    /// The composer's chat, for the docked column and footer; `None` (the
+    /// Settings dialog's picker) closes on a pick, as before.
+    dock: Option<std::rc::Rc<dyn Fn(&App) -> Option<Dock>>>,
+    column: Column,
+    /// The column's keyboard row; `None` follows the chosen level.
+    effort_row: Option<usize>,
+    submenu: Option<(Submenu, usize)>,
+    /// Rows' bounds, to place a submenu beside its row.
+    placed: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Bounds<Pixels>>>>,
+    /// Told when the docked popup's drawn height changes, so its host can
+    /// place it (it slides down over the composer when room above is short).
+    on_resize: Option<std::rc::Rc<dyn Fn(&mut App)>>,
     /// ⌘1–9 while open, before the workspace's keys take them (`jump`).
     _keys: Subscription,
 }
@@ -385,6 +513,9 @@ impl ModelPicker {
                 let _ = changed.update(cx, |this, cx| {
                     this.query = text;
                     this.highlight = 0;
+                    // Typing goes back to the list.
+                    this.column = Column::List;
+                    this.submenu = None;
                     cx.notify();
                 });
             });
@@ -393,7 +524,7 @@ impl ModelPicker {
             field.set_color(::ui::colors(cx).document_foreground);
             field
         });
-        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false, _keys: {
+        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false, dock: None, column: Column::List, effort_row: None, submenu: None, placed: Default::default(), on_resize: None, _keys: {
             let picker = cx.entity().downgrade();
             cx.intercept_keystrokes(move |event, _, cx| {
                 let k = &event.keystroke;
@@ -415,12 +546,136 @@ impl ModelPicker {
         self.open
     }
 
+    /// Docks the effort column and footer beside the list, read from the
+    /// composer's chat as the picker draws.
+    pub fn set_dock(&mut self, dock: impl Fn(&App) -> Option<Dock> + 'static) {
+        self.dock = Some(std::rc::Rc::new(dock));
+    }
+
+    pub fn on_resize(&mut self, f: impl Fn(&mut App) + 'static) {
+        self.on_resize = Some(std::rc::Rc::new(f));
+    }
+
+    /// The docked popup's height as last drawn (0 before it has been).
+    pub fn height(&self) -> f32 {
+        if !self.open {
+            return 0.;
+        }
+        self.placed.borrow().get("root").map(|b| f32::from(b.size.height)).unwrap_or(0.)
+    }
+
+    fn dock(&self, cx: &App) -> Option<Dock> {
+        self.dock.as_ref().and_then(|f| f(cx))
+    }
+
+    /// Whether keys go to the effort column (for the checks).
+    pub fn effort_focused(&self) -> bool {
+        self.open && self.column == Column::Effort
+    }
+
+    /// The effort column's keyboard row while keys are on it (for the checks).
+    pub fn effort_row_for_test(&self, cx: &App) -> Option<usize> {
+        self.effort_focused().then(|| self.dock(cx).map(|dock| self.effort_row(&dock))).flatten()
+    }
+
+    /// Moves keys to the effort column, on the chosen level (⇧⌘E, → in an
+    /// empty search, and after a model is picked).
+    pub fn focus_effort(&mut self, cx: &mut Context<Self>) {
+        if self.dock.is_some() {
+            self.column = Column::Effort;
+            self.effort_row = None;
+            self.submenu = None;
+            cx.notify();
+        }
+    }
+
+    /// The column's keyboard row: the one moved to, else the chosen level,
+    /// else the first.
+    fn effort_row(&self, dock: &Dock) -> usize {
+        let rows = column_rows(dock);
+        self.effort_row.filter(|r| *r < rows.len()).unwrap_or_else(|| {
+            rows.iter().position(|row| matches!(row, ColumnRow::Level(t, o) if dock.traits[*t].options[*o].id == dock.traits[*t].value)).unwrap_or(0)
+        })
+    }
+
+    /// Chooses a column row: a level, a switch's other state, a select's
+    /// choices, or sharing.
+    fn activate(&mut self, row: &ColumnRow, dock: &Dock, cx: &mut Context<Self>) {
+        match *row {
+            ColumnRow::Level(t, o) => {
+                let t = &dock.traits[t];
+                cx.emit(PickerEvent::Configure(t.patch(&t.options[o].id)));
+            }
+            ColumnRow::Switch(t) => {
+                let t = &dock.traits[t];
+                cx.emit(PickerEvent::Configure(t.patch(if t.value == "on" { "off" } else { "on" })));
+            }
+            ColumnRow::Menu(t) => {
+                let at = dock.traits[t].options.iter().position(|o| o.id == dock.traits[t].value).unwrap_or(0);
+                self.submenu = Some((Submenu::Option(t), at));
+            }
+            ColumnRow::Share => cx.emit(PickerEvent::ShareWorkspace(!dock.share)),
+        }
+        cx.notify();
+    }
+
+    /// Opens the footer's permissions menu (from the composer's key for it).
+    pub fn open_permissions(&mut self, cx: &mut Context<Self>) {
+        if let Some(dock) = self.dock(cx) {
+            self.submenu = Some((Submenu::Permissions, dock.modes.iter().position(|m| *m == dock.mode).unwrap_or(0)));
+            cx.notify();
+        }
+    }
+
+    /// A submenu's choices: (label, description, checked, patch).
+    fn submenu_rows(&self, menu: Submenu, dock: &Dock) -> Vec<(String, Option<String>, bool, SettingsPatch)> {
+        match menu {
+            Submenu::Option(t) => {
+                let t = &dock.traits[t];
+                t.options.iter().map(|o| (o.label.clone(), o.description.clone(), o.id == t.value, t.patch(&o.id))).collect()
+            }
+            Submenu::Permissions => dock.modes.iter().map(|m| (m.label().to_owned(), Some(m.description().to_owned()), *m == dock.mode, SettingsPatch { mode: Some(*m), ..Default::default() })).collect(),
+        }
+    }
+
+    /// → from the search: into the effort column when the search is empty.
+    fn right(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.column == Column::List && self.query.is_empty() && self.dock.is_some() {
+            self.focus_effort(cx);
+            return true;
+        }
+        if self.column == Column::Effort
+            && let Some(dock) = self.dock(cx)
+            && let Some(row @ ColumnRow::Menu(_)) = column_rows(&dock).get(self.effort_row(&dock)).cloned()
+        {
+            self.activate(&row, &dock, cx);
+            return true;
+        }
+        false
+    }
+
+    /// ← from the column (or a submenu): back a step.
+    fn left(&mut self, cx: &mut Context<Self>) -> bool {
+        if matches!(self.submenu, Some((Submenu::Option(_), _))) {
+            self.submenu = None;
+        } else if self.column == Column::Effort && self.submenu.is_none() {
+            self.column = Column::List;
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
     /// Opens on the chat's provider with its model highlighted.
     pub fn open(&mut self, provider: ProviderId, model: Option<String>, locked: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
         self.provider = provider;
         self.model = model;
         self.locked = locked;
+        self.column = Column::List;
+        self.effort_row = None;
+        self.submenu = None;
         self.section = Section::Provider(provider);
         self.query.clear();
         self.search.update(cx, |field, cx| field.set_text("", window, cx));
@@ -492,7 +747,16 @@ impl ModelPicker {
         if self.blocked(*provider).is_some() {
             return false;
         }
-        self.open = false;
+        // Docked, it stays open and keys move to the new model's levels (T3).
+        if self.dock.is_some() {
+            self.model = Some(model.id.clone());
+            self.provider = *provider;
+            self.column = Column::Effort;
+            self.effort_row = None;
+            self.submenu = None;
+        } else {
+            self.open = false;
+        }
         cx.emit(PickerEvent::Choose(*provider, model.id.clone()));
         cx.notify();
         true
@@ -571,6 +835,17 @@ impl ModelPicker {
     }
 
     fn key(&mut self, key: ui::InputKey, cx: &mut Context<Self>) -> bool {
+        // → from an empty search moves into the effort column, ← back (T3).
+        match key {
+            ui::InputKey::Right => return self.right(cx),
+            ui::InputKey::Left => return self.left(cx),
+            _ => {}
+        }
+        if (self.submenu.is_some() || self.column == Column::Effort)
+            && let Some(dock) = self.dock(cx)
+        {
+            return self.column_key(key, &dock, cx);
+        }
         let count = self.rows(cx).len();
         match key {
             ui::InputKey::Down | ui::InputKey::Up if count > 0 => {
@@ -588,6 +863,294 @@ impl ModelPicker {
         }
         cx.notify();
         true
+    }
+
+    /// ↑↓ ↵ Esc in the effort column or a submenu. Up and Down stop at the
+    /// ends, as T3's column does.
+    fn column_key(&mut self, key: ui::InputKey, dock: &Dock, cx: &mut Context<Self>) -> bool {
+        if let Some((menu, at)) = self.submenu {
+            let rows = self.submenu_rows(menu, dock);
+            match key {
+                ui::InputKey::Up => self.submenu = Some((menu, at.saturating_sub(1))),
+                ui::InputKey::Down => self.submenu = Some((menu, (at + 1).min(rows.len().saturating_sub(1)))),
+                ui::InputKey::Enter { .. } => {
+                    if let Some((_, _, _, patch)) = rows.into_iter().nth(at) {
+                        cx.emit(PickerEvent::Configure(patch));
+                    }
+                    self.submenu = None;
+                }
+                ui::InputKey::Escape => self.submenu = None,
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        let rows = column_rows(dock);
+        let at = self.effort_row(dock);
+        match key {
+            ui::InputKey::Up => self.effort_row = Some(at.saturating_sub(1)),
+            ui::InputKey::Down => self.effort_row = Some((at + 1).min(rows.len().saturating_sub(1))),
+            ui::InputKey::Enter { .. } => {
+                if let Some(row) = rows.get(at).cloned() {
+                    self.effort_row = Some(at);
+                    self.activate(&row, dock, cx);
+                }
+            }
+            ui::InputKey::Escape => {
+                self.open = false;
+                cx.emit(PickerEvent::Dismiss);
+            }
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// The docked effort column (T3's `ComposerEffortColumn`): a header
+    /// naming the control and the model, then the levels, each other option
+    /// on a row of its own, and "Share what's open".
+    fn render_column(&self, dock: &Dock, cx: &mut Context<Self>) -> Stateful<Div> {
+        let u = *::ui::colors(cx);
+        let (text, muted, edge, hover) = (u.foreground, u.muted_foreground, u.floating_edge(), u.floating_hover());
+        let (reasoning, others, _) = column_parts(&dock.traits);
+        let heading = reasoning.map(|t| t.label).unwrap_or(if others.is_empty() { "Effort" } else { "Options" });
+        let rows = column_rows(dock);
+        let keyed = (self.column == Column::Effort && self.submenu.is_none()).then(|| self.effort_row(dock));
+        let header = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(38.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(edge)
+            .child(div().flex_none().text_size(px(14.)).text_color(muted).child(heading))
+            .child(div().ml_auto().min_w_0().truncate().text_size(px(12.)).text_color(muted).child(dock.model_label.clone()));
+        let row_base = |id: SharedString, keyed: bool| {
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .w_full()
+                .px(px(8.))
+                .rounded(::ui::radius::SM)
+                .cursor_pointer()
+                .text_size(px(14.))
+                .text_color(text)
+                .hover(move |s| s.bg(hover))
+                .when(keyed, move |d| d.bg(hover))
+        };
+        // An option's name over its value (T3's `OptionRowText`).
+        let two_line = |label: &str, value: String| div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_size(px(12.)).text_color(muted).child(label.to_owned())).child(div().truncate().child(value));
+        let picker = cx.entity().downgrade();
+        let mut body = div().id("chat-effort-rows").when(!dock.stacked, |d| d.flex_1()).min_h_0().overflow_y_scroll().flex().flex_col().gap(px(2.)).px(px(8.)).pt(px(8.)).pb(px(6.));
+        if reasoning.is_none() && others.is_empty() {
+            body = body.child(div().flex().items_center().h(px(32.)).px(px(8.)).text_size(px(14.)).text_color(muted).child("No effort levels"));
+        }
+        let mut separated = false;
+        for (index, row) in rows.iter().enumerate() {
+            let is_keyed = keyed == Some(index);
+            let click = {
+                let (picker, row, dock) = (picker.clone(), row.clone(), dock.clone());
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let _ = picker.update(cx, |this, cx| {
+                        this.column = Column::Effort;
+                        this.effort_row = Some(index);
+                        this.activate(&row, &dock, cx);
+                    });
+                }
+            };
+            // A rule between the levels and the other options.
+            if !separated && !matches!(row, ColumnRow::Level(..)) {
+                separated = true;
+                if reasoning.is_some() {
+                    body = body.child(div().flex_none().h(px(1.)).mx(px(-8.)).my(px(4.)).bg(edge));
+                }
+            }
+            let element = match row {
+                ColumnRow::Level(t, o) => {
+                    let t = &dock.traits[*t];
+                    let option = &t.options[*o];
+                    let selected = option.id == t.value;
+                    let is_default = t.default.as_deref() == Some(option.id.as_str());
+                    row_base(SharedString::from(format!("chat-effort-{}", option.id)), is_keyed)
+                        .h(px(32.))
+                        .child(div().flex_1().min_w_0().truncate().child(option.label.clone()))
+                        .when(selected, |d| d.child(::ui::Icon::new("check").size_px(px(14.)).color(text)))
+                        .when(!selected && is_default, |d| d.child(div().flex_none().text_size(px(12.)).text_color(muted.opacity(0.7)).child("Default")))
+                        .on_click(click)
+                        .into_any_element()
+                }
+                ColumnRow::Switch(t) => {
+                    let t = &dock.traits[*t];
+                    let on = t.value == "on";
+                    row_base(SharedString::from(format!("chat-effort-switch-{}", t.label)), is_keyed)
+                        .py(px(4.))
+                        .child(two_line(t.label, if on { "On".into() } else { "Off".into() }))
+                        .child(::ui::Switch::new(SharedString::from(format!("chat-effort-switch-{}-toggle", t.label))).with_size(::ui::Size::Sm).checked(on).on_change({
+                            let click = click.clone();
+                            move |_, window, cx| click(&ClickEvent::default(), window, cx)
+                        }))
+                        .on_click(click)
+                        .into_any_element()
+                }
+                ColumnRow::Menu(t_at) => {
+                    let t = &dock.traits[*t_at];
+                    let open = matches!(self.submenu, Some((Submenu::Option(at), _)) if at == *t_at);
+                    let placed = self.placed.clone();
+                    let key = format!("option-{t_at}");
+                    row_base(SharedString::from(format!("chat-effort-menu-{}", t.label)), is_keyed || open)
+                        .relative()
+                        .py(px(4.))
+                        .child(canvas(move |b, _, _| { placed.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                        .child(two_line(t.label, t.value_label()))
+                        .child(::ui::Icon::new("chevron-right").size_px(px(14.)).color(muted))
+                        .on_click(click)
+                        .into_any_element()
+                }
+                ColumnRow::Share => {
+                    let tip = format!("Each message tells {} which notes, PDFs and books are open, and where you are in them. Contents are only sent for notes you attach.", dock.agent);
+                    row_base("chat-effort-share".into(), is_keyed)
+                        .py(px(4.))
+                        .child(two_line("Share what’s open", if dock.share { "On".into() } else { "Off".into() }))
+                        .child(::ui::Switch::new("chat-share-workspace").with_size(::ui::Size::Sm).checked(dock.share).on_change({
+                            let click = click.clone();
+                            move |_, window, cx| click(&ClickEvent::default(), window, cx)
+                        }))
+                        .tooltip({
+                            let preview = dock.share_preview.clone();
+                            move |window, cx| {
+                                let tip = ::ui::Tip::new(tip.clone());
+                                match &preview {
+                                    Some(preview) => tip.detail(preview.clone()).build(window, cx),
+                                    None => tip.build(window, cx),
+                                }
+                            }
+                        })
+                        .on_click(click)
+                        .into_any_element()
+                }
+            };
+            body = body.child(element);
+        }
+        div()
+            .id("chat-effort-column")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .bg(hover.opacity(0.45))
+            // Stacked, only as tall as its rows, up to 200 px (it scrolls past that).
+            .when(dock.stacked, |d| d.w_full().max_h(px(200.)).border_t_1())
+            .when(!dock.stacked, |d| d.flex_none().w(px(192.)).h_full().border_l_1())
+            .border_color(edge)
+            .child(header)
+            .child(body)
+    }
+
+    /// The footer under both columns (T3's `ComposerPickerFooter`): fast
+    /// mode one click away, permissions one menu deeper.
+    fn render_footer(&self, dock: &Dock, cx: &mut Context<Self>) -> Div {
+        let u = *::ui::colors(cx);
+        let (_, _, fast) = column_parts(&dock.traits);
+        let picker = cx.entity().downgrade();
+        let speed = fast.map(|t| {
+            let (picker, t) = (picker.clone(), t.clone());
+            ::ui::Segmented::new("chat-speed")
+                .with_size(::ui::Size::Sm)
+                .segment("Standard")
+                .segment(::ui::Segment::new("Fast").icon("zap"))
+                .selected(if t.value == "on" { 1 } else { 0 })
+                .on_change(move |index, _, cx| {
+                    let patch = t.patch(if *index == 1 { "on" } else { "off" });
+                    let _ = picker.update(cx, |_, cx| cx.emit(PickerEvent::Configure(patch)));
+                })
+        });
+        let open = matches!(self.submenu, Some((Submenu::Permissions, _)));
+        let icon = match dock.mode {
+            RuntimeMode::ApprovalRequired => "lock",
+            RuntimeMode::AutoAcceptEdits => "pen-line",
+            RuntimeMode::Auto => "sparkles",
+            RuntimeMode::FullAccess => "shield-off",
+        };
+        let permissions = ::ui::Button::new("chat-picker-permissions")
+            .ghost()
+            .xsmall()
+            .icon(icon)
+            .label(dock.mode.label())
+            .trailing_icon("chevron-up")
+            .open(open)
+            .tab_stop(false)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if matches!(this.submenu, Some((Submenu::Permissions, _))) {
+                    this.submenu = None;
+                    cx.notify();
+                } else {
+                    this.open_permissions(cx);
+                }
+            }));
+        let placed = self.placed.clone();
+        div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(u.floating_edge())
+            .bg(u.floating_hover().opacity(0.45))
+            .children(speed)
+            .child(div().ml_auto().relative().child(canvas(move |b, _, _| { placed.borrow_mut().insert("permissions".into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()).child(permissions))
+    }
+
+    /// The open submenu, inside the picker so a press in it isn't outside
+    /// the picker: a select's choices over the list beside its row, or the
+    /// permissions above the footer's button.
+    fn render_submenu(&self, dock: &Dock, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (menu, highlight) = self.submenu?;
+        let rows = self.submenu_rows(menu, dock);
+        let placed = self.placed.borrow();
+        let root = *placed.get("root")?;
+        let picker = cx.entity().downgrade();
+        let mut list = ::ui::Panel::popover().w(px(if menu == Submenu::Permissions { 264. } else { 224. }));
+        if menu == Submenu::Permissions {
+            list = list.child(::ui::menu_label("Permissions", cx));
+        }
+        for (index, (label, description, checked, patch)) in rows.into_iter().enumerate() {
+            let picker = picker.clone();
+            let row = ::ui::MenuRow::new(SharedString::from(format!("chat-picker-submenu-{index}")), label).checked(checked).active(index == highlight).on_click(move |_, _, cx| {
+                let patch = patch.clone();
+                let _ = picker.update(cx, |this, cx| {
+                    this.submenu = None;
+                    cx.emit(PickerEvent::Configure(patch));
+                    cx.notify();
+                });
+            });
+            list = list.child(match description {
+                Some(description) => row.description(description).into_any_element(),
+                None => row.into_any_element(),
+            });
+        }
+        // A press inside it stays inside: the picker's own press closes submenus.
+        let at = div().absolute().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let at = match menu {
+            // Beside its row, over the list (T3 opens it on the column's
+            // right, outside the popup; here it must stay inside).
+            Submenu::Option(t) => {
+                let row = placed.get(&format!("option-{t}"))?;
+                at.top(row.top() - root.top()).right(root.right() - row.left() + px(6.))
+            }
+            // Above the footer's button, its right edges lined up (T3: side top, align end).
+            Submenu::Permissions => {
+                let button = placed.get("permissions")?;
+                at.bottom(root.bottom() - button.top() + px(4.)).right(root.right() - button.right())
+            }
+        };
+        Some(at.child(list).into_any_element())
     }
 }
 
@@ -742,13 +1305,12 @@ impl Render for ModelPicker {
         // surface with a soft shadow): `ui::Panel`'s fill, edge, radius and
         // dark depth shadow, faded and blurred where it floats.
         let _ = (border, surface);
-        ::ui::Panel::popover()
-            .p_0()
-            .w(px(360.))
-            .h(px(346.))
-            .flex_row()
-            .text_size(px(13.))
-            .child(div().id("chat-model-picker").key_context("ChatModelPicker").size_full().flex().flex_row()
+        let dock = self.dock(cx);
+        let stacked = dock.as_ref().is_some_and(|d| d.stacked);
+        let lists = div().id("chat-model-picker").key_context("ChatModelPicker").flex().flex_row()
+            .when(dock.is_none(), |d| d.size_full())
+            .when(dock.is_some() && !stacked, |d| d.flex_none().w(px(360.)).h_full())
+            .when(stacked, |d| d.w_full().h(px(224.)))
             .on_action(cx.listener(|this, _: &PickModel1, _, cx| { this.jump(0, cx); }))
             .on_action(cx.listener(|this, _: &PickModel2, _, cx| { this.jump(1, cx); }))
             .on_action(cx.listener(|this, _: &PickModel3, _, cx| { this.jump(2, cx); }))
@@ -759,7 +1321,73 @@ impl Render for ModelPicker {
             .on_action(cx.listener(|this, _: &PickModel8, _, cx| { this.jump(7, cx); }))
             .on_action(cx.listener(|this, _: &PickModel9, _, cx| { this.jump(8, cx); }))
             .child(rail)
-            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list)))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list));
+        let Some(dock) = dock else {
+            return ::ui::Panel::popover().p_0().w(px(360.)).h(px(346.)).flex_row().text_size(px(13.)).child(lists).into_any_element();
+        };
+        // Docked (T3's `ProviderModelPicker` with `effortColumn` and
+        // `footer`): one fixed height, so a model with more options never
+        // resizes it; it stays open until Escape or a press outside.
+        let column = self.render_column(&dock, cx);
+        let footer = self.render_footer(&dock, cx);
+        let submenu = self.render_submenu(&dock, cx);
+        let placed = self.placed.clone();
+        let resized = self.on_resize.clone();
+        let picker = cx.entity().downgrade();
+        let width = if stacked { dock.max_width.min(360.) } else { 552. };
+        use ::ui::press::PressOutside as _;
+        div()
+            .id("chat-model-picker-docked")
+            .relative()
+            .close_on_press_outside("chat-model-picker", move |_, _, cx| {
+                let _ = picker.update(cx, |this, cx| {
+                    if this.open {
+                        this.open = false;
+                        cx.emit(PickerEvent::Dismiss);
+                        cx.notify();
+                    }
+                });
+            })
+            // A press anywhere else in the picker closes an open submenu
+            // (not one on the row or button that opened it: that toggles).
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                let Some((menu, _)) = this.submenu else { return };
+                let opener = match menu {
+                    Submenu::Option(t) => format!("option-{t}"),
+                    Submenu::Permissions => "permissions".into(),
+                };
+                if !this.placed.borrow().get(&opener).is_some_and(|b| b.contains(&event.position)) {
+                    this.submenu = None;
+                    cx.notify();
+                }
+            }))
+            .child(
+                ::ui::Panel::popover()
+                    .p_0()
+                    .w(px(width))
+                    .flex_col()
+                    .text_size(px(13.))
+                    .child(
+                        canvas(
+                            move |b, _, cx| {
+                                let before = placed.borrow_mut().insert("root".into(), b);
+                                if before.map(|o| o.size.height) != Some(b.size.height)
+                                    && let Some(resized) = resized.clone()
+                                {
+                                    cx.defer(move |cx| resized(cx));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .child(div().flex().when(stacked, |d| d.flex_col()).when(!stacked, |d| d.flex_row().h(px(346.))).child(lists).child(column))
+                    .child(footer),
+            )
+            .children(submenu)
             .into_any_element()
     }
 }

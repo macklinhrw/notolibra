@@ -97,6 +97,7 @@ pub fn traits(choice: &TextModel, models: &[ModelOption]) -> Vec<Trait> {
                 label: if choice.provider == ProviderId::Claude { "Effort" } else { "Reasoning" },
                 value: effort.clone(),
                 options: vec![crate::models::TraitOption { id: effort.clone(), label: crate::models::effort_label(effort), description: None }],
+                default: None,
             })
             .collect(),
     }

@@ -181,6 +181,25 @@ impl TimestampFormat {
     }
 }
 
+/// How the composer's model button shows the effort
+/// (`chatEffortDisplay`, T3 Code's Appearance → `effortDisplay`): the
+/// level's name, or rising bars. Max is named either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EffortDisplay {
+    #[default]
+    Label,
+    Bars,
+}
+
+impl EffortDisplay {
+    pub fn id(self) -> &'static str {
+        match self {
+            EffortDisplay::Label => "label",
+            EffortDisplay::Bars => "bars",
+        }
+    }
+}
+
 /// `chatSettleAfterDays`' choices; 0 is never.
 pub const SETTLE_CHOICES: [u32; 6] = [0, 1, 3, 7, 14, 30];
 
@@ -353,6 +372,8 @@ pub struct Settings {
     pub chat_settle_after_days: u32,
     /// Settings → Chat, "Time format" (`chatTimestampFormat`).
     pub chat_timestamps: TimestampFormat,
+    /// Settings → Chat, "Effort shows as" (`chatEffortDisplay`).
+    pub chat_effort_display: EffortDisplay,
     /// Settings → Chat, at a usage limit: resume at reset by default
     /// (`chatResumeLimited`, T3's `autoResumeLimitedThreads`), and snooze
     /// until then (`chatSnoozeLimited`, T3's `snoozeLimitedThreads`). Off.
@@ -463,6 +484,7 @@ impl Default for Settings {
             chat_slash_skills: true,
             chat_settle_after_days: 3,
             chat_timestamps: TimestampFormat::Locale,
+            chat_effort_display: EffortDisplay::Label,
             chat_resume_limited: false,
             chat_code_wrap: true,
             chat_working_shelf: true,
@@ -849,6 +871,13 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     _ => return Err("chatSendShortcut must be enter, mod-enter-multiline or mod-enter.".into()),
                 }
             }
+            "chatEffortDisplay" => {
+                settings.chat_effort_display = match text_value(node) {
+                    Some("label") => EffortDisplay::Label,
+                    Some("bars") => EffortDisplay::Bars,
+                    _ => return Err("chatEffortDisplay must be label or bars.".into()),
+                }
+            }
             "chatTimestampFormat" => {
                 settings.chat_timestamps = match text_value(node) {
                     Some("locale") => TimestampFormat::Locale,
@@ -1108,6 +1137,13 @@ mod tests {
         // CRLF files and quoted strings.
         let crlf = read_settings("---\r\ntheme: \"gruvbox\"\r\nfontSize: 12\r\n---\r\nbody\r\n").unwrap();
         assert_eq!((crlf.theme, crlf.font_size), (ThemeId::Gruvbox, 12.));
+    }
+
+    #[test]
+    fn reads_chat_effort_display() {
+        assert_eq!(Settings::default().chat_effort_display, EffortDisplay::Label);
+        assert_eq!(read_settings("---\nchatEffortDisplay: bars\n---\n").unwrap().chat_effort_display, EffortDisplay::Bars);
+        assert!(read_settings("---\nchatEffortDisplay: dots\n---\n").unwrap_err().contains("chatEffortDisplay"));
     }
 
     #[test]

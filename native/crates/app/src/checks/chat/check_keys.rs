@@ -128,13 +128,22 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.ok("⌥⌘/ opens the model dropup and closes it", opened && closed, format!("opened {opened} closed {closed}"));
     r.focus(pane, cx);
     press(r, E, "e", CMD | SHIFT, cx).await;
-    let effort = menu(pane, cx);
-    let at_effort = effort.as_ref().is_some_and(|(kind, rows, at)| kind == "Settings" && at.and_then(|i| rows.get(i)).is_some_and(|row| row.starts_with("Reasoning") || row.starts_with("Effort")));
+    // T3 67eebaca2: ⇧⌘E opens the model picker with keys on its effort column, on the chosen level.
+    let effort_before = cx.update(|cx| pane.read(cx).settings_for_test(cx).effort);
+    let row = cx.update(|cx| pane.read(cx).picker_effort_row_for_test(cx));
     press(r, DOWN, "\u{F701}", 0, cx).await;
-    let moved = menu(pane, cx).and_then(|m| m.2) != effort.as_ref().and_then(|m| m.2);
+    let moved = cx.update(|cx| pane.read(cx).picker_effort_row_for_test(cx));
     r.d.shot("keys-effort", r.bounds(pane, cx), cx).await;
+    press(r, RETURN, "\r", 0, cx).await;
+    let effort_after = cx.update(|cx| pane.read(cx).settings_for_test(cx).effort);
+    let still_open = cx.update(|cx| pane.read(cx).picker_open_for_test(cx));
     press(r, ESCAPE, "\u{1b}", 0, cx).await;
-    r.d.ok("⇧⌘E opens the traits menu at the effort, ↓ moves, Esc closes", at_effort && moved && menu(pane, cx).is_none(), format!("{effort:?}"));
+    let closed = !cx.update(|cx| pane.read(cx).picker_open_for_test(cx));
+    r.d.ok(
+        "⇧⌘E opens the model picker on the effort, ↓ moves, ↵ sets it and stays open, Esc closes",
+        row.is_some() && moved.is_some() && moved != row && effort_after.is_some() && effort_after != effort_before && still_open && closed,
+        format!("row {row:?} → {moved:?}, effort {effort_before:?} → {effort_after:?}, open {still_open}, closed {closed}"),
+    );
 
     // ---- ⇧⌘A: Auto, the chip, the turn ----
     press(r, A, "a", CMD | SHIFT, cx).await;
