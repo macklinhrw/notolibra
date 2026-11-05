@@ -1,0 +1,277 @@
+# Learn: language courses and memory at scale
+
+Status: designed November 4, 2026; not built. Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
+
+## What stays and what changes
+
+Learn's teaching model already fits a language: grammar and usage are skill atoms (study, practices, checks, assignments, placement), and words and kanji are memories reviewed with FSRS-7 under the existing daily limits, not interleaved ([course design](learn-course-design.md#question-types-follow)).
+
+What doesn't fit is the memory layer, built for a few dozen hand-written cards per lesson ([Learn](learn.md#storage)):
+
+| Today | A Japanese course needs |
+|---|---|
+| A memory atom is one question and one answer, one schedule | One item (a word, a kanji) with several reviews, each with its own schedule |
+| One way to review: show the answer, rate it | Review kinds: stroke order, pitch accent, listening, typed reading |
+| One Markdown note per memory, FSRS fields in its frontmatter, found by walking folders | 2,136 jōyō kanji and 6–10k words, 2–4 reviews each: 20–40k reviews |
+| A memory is queued once its skill is begun, all of a skill's memories at once | Cards appear as each word is taught, a few at a time |
+| Every memory drawn on the map as a moon of its skill | Hundreds of cards per skill or unit |
+| Atoms belong to one lesson (`same_as:` parsed, not shared) | One word shared by every course that teaches it ("the remlang problem", [Learn](learn.md#engineering-defaults-the-notes-open-questions)) |
+
+The rest of this note covers each change. The teaching model, FSRS, the queue's order and the limits are unchanged.
+
+## 1. Decks: many cards in one note
+
+Macklin: cards "ideally … stay in the vault as notes, but maybe not one note per card as before; the idea is that the state is markdown and you dont need to export any database info if you want to move to a different computer or back things up". And: "cards should be flexible and could be quite long, and carry extra metadata".
+
+**A deck note** (`type: memory-deck`) holds one unit's cards, in the lesson's `Atoms/Decks` folder. A Japanese course is a couple of hundred deck notes, not tens of thousands of files.
+
+```markdown
+---
+type: memory-deck
+lesson: "[[Tobira]]"
+pack: japanese
+taught_in: "[[Tobira 1.pdf#page=74]]"
+fields: [word, reading, meaning, pitch, examples, mnemonic]
+reviews:
+  recognition: { front: word, back: [reading, meaning, examples] }
+  production:  { front: meaning, back: [word, reading] }
+  pitch:       { kind: pitch, front: word, back: pitch }
+  stroke:      { kind: stroke, front: meaning, back: word, kanji_only: true }
+---
+
+## 食べる
+id: jmdict-1358280
+reading: たべる
+pitch: 2
+taught_in: "[[Tobira 1.pdf#page=74]]"
+tags: [verb, ichidan]
+
+### Meaning
+to eat; (figuratively) to live on, make a living
+
+### Examples
+- 朝ご飯を**食べ**ましたか。 Did you eat breakfast?
+
+![[taberu.mp3]]
+
+### Mnemonic
+…
+```
+
+- **A card** is a `##` section. Its first lines, up to the first blank line, are its properties (any keys, YAML values). The rest is Markdown of any length: lists, images, audio, math, links.
+- **Fields** are the deck's named properties and `###` subsections, continuing memory atoms' `## Question` and `## Answer`. A card may leave fields out or add subsections the deck doesn't list.
+- **Reviews** are declared once per deck, as fronts and backs drawn from fields, after Anki's note types (fields plus card templates). A review without `kind` is a flip card.
+- **`id`** names the card: a pack's dictionary entry (`jmdict-1358280`) or a slug. Schedules and the log key on it, so renaming the heading or fixing a field keeps the history. Learn writes one when a card has none.
+- **A card can move to its own note:** the deck keeps `## [[食べる]]` in its place, and Learn reads both the same way.
+- **Today's memory atoms are migrated** (Macklin: "you could migrate these"), so decks are the one format for cards. Once, per lesson, each skill's memories become a deck (`Atoms/Decks/<skill>.md`), one flip card each, with `id` from the note's title, `taught_in` the skill's first study item (today's "waits for its skill"), and its FSRS fields written to the schedule note unchanged. Links to a memory (`sequence`, `requires`, test and log entries) are rewritten to the card (`[[<deck>#<card>]]`). The old notes are moved to `Archive/Memory` in the lesson's folder, not deleted, and the migration reports each lesson's count before and after. `write_atoms` stops making memories; `write_deck` does.
+
+Property lines under a heading are a new convention in this vault. The note editor shows them as plain text until it learns to show them as a property block.
+
+### Schedules
+
+Each deck has a schedule note beside it, `Tobira L3 vocabulary.schedule.md`, written only by the app, one line per review:
+
+```markdown
+jmdict-1358280 · recognition · s=12.4 d=4.1 sf=10.2 last=2026-11-04T09:00Z due=2026-11-20T09:00Z reps=5 lapses=0
+jmdict-1358280 · pitch       · s=2.1  d=5.6 sf=1.8  last=2026-11-04T09:02Z due=2026-11-06T18:30Z reps=2 lapses=1
+```
+
+Kept apart from the deck so the learner and the tutor edit cards without the app rewriting them on every review, and a sync conflict lands on a schedule line, never on content. A review rewrites one small file. A review not yet started has no line.
+
+### The review log
+
+Reviews are appended to Markdown logs, split by month (`Review log 2026-11.md`), since 300 reviews a day is ~100k lines a year. FSRS can replay a log, so a damaged or missing schedule note can be rebuilt from it.
+
+### The cache
+
+On start, Learn reads deck and schedule notes into an index (cards by id, reviews by due time, counts by unit, review kind and state), updated as notes change. The queue, the review screen, the Cards tab and the tutor's tools read it. It is a cache in the app's support folder, rebuilt from the vault whenever it's missing or stale, like `vault_index`: the vault alone is the backup.
+
+## 2. When cards first appear
+
+Macklin: "when do the flash cards first appear? ideally after they are first taught, and not all at once".
+
+- **Gated on where the card is taught.** A card's `taught_in` (or its deck's) names the place it is introduced: an explainer section, a page range of a PDF or book, a passage, a video's time. It is the same idea as a practice's `after:` ([practice inside study](learn-course-design.md#practice-inside-study)), pointing at a place inside a content item. A card is *taught* once the learner is past that place: from explainers' reading records today, and from PDF, book and video positions once those are tracked (open in the [course design](learn-course-design.md#12-engineering-defaults-open-for-review)); until then, Mark done on the content item. This replaces "every memory has a skill" for deck cards.
+- **Paced by the existing limits.** Taught cards start in the order they were taught, within `new_per_day`. The rest wait as *taught, not started*: a count on the dashboard and a filter in the Cards tab.
+- **A first look, then the first review.** A card's first appearance teaches: every field (for a word: reading, pitch, stroke animation, an example, its audio), then Continue. It isn't an FSRS review. The first review comes at the end of the session or the next day.
+- **Reviews arrive in steps.** A card's reviews start one stage at a time:
+  - recognition first;
+  - production and pitch once recognition has a stability of 3 days or more;
+  - stroke for kanji once production has, or when a deck says writing is taught (`stroke: { …, after: "[[Tobira 1.pdf#page=80]]" }`).
+
+  A deck can change the stages (`stages:` in its frontmatter). Reviews of one card are never shown the same day as each other, except a miss coming back.
+
+### Limits are settings, the defaults a guide
+
+Macklin: limits "should be able to be manually set by the user or set for them by the tutor on request; the defaults are just a guide".
+
+Today a lesson's `new_per_day` and `reviews_per_day` are in its note, editable only by hand, and the limits across lessons are constants (`learn::library::DAILY_NEW`, 30; `DAILY_REVIEWS`, 300). Instead, every limit and threshold is a setting with a default:
+
+| Setting | Where it's kept | Default |
+|---|---|---|
+| New cards and reviews a day, across lessons | `Learning/Settings.md` (frontmatter), so it moves with the vault | 30 and 300 |
+| New cards and reviews a day, per lesson | the lesson note, as now | from its minutes a day (one new per three minutes, ten reviews per new), else 10 and 100 |
+| Per review kind, optional (`new_per_day: { stroke: 5 }`) | the lesson note or a deck | none |
+| The stages (when production, pitch, stroke and new senses start) | a deck's `stages:`, or the lesson's | recognition at 3 days' stability |
+
+- **The learner sets them** in Learn: the course page's settings (the lesson's limits, its stages) and Learn's settings (the limits across lessons). Each shows its value and where it came from: *default*, *set by you*, *set by the tutor*.
+- **The tutor sets them when asked**, with `set_limits` (any of the settings above, with a one-line reason in the lesson's log). It never changes them on its own. When the queue shows a strain, such as taught cards piling up unstarted or reviews past the limit for days, the tutor says so and proposes a change, which the learner accepts or not.
+- **A value set by the learner or the tutor stays** until changed. The lesson's limits are worked out again from its minutes a day only while they are still the default.
+
+### Senses: a word grows as it is taught
+
+Macklin: "the important information here is what entries/senses of the words definitions to cover and when … only use those defs as they appear and gradually grow knowledge of a singular word in a guided way helpful to the learner (rather than assualting them with the full dictioanry defintion at the beginning)".
+
+- **A card teaches senses, not an entry.** A dictionary card lists the senses taught so far, each with where it was taught:
+
+  ```markdown
+  ## する
+  id: jmdict-1157170
+  senses:
+    - { sense: 0, taught_in: "[[Tobira 1.pdf#page=40]]" }   # to do
+    - { sense: 3, taught_in: "[[Tobira 1.pdf#page=118]]" }  # to put on (a tie)
+  ```
+
+  The card shows only those senses, in the dictionary's own wording, in the order they were taught. The rest of the entry stays folded on the card's page and is never on a review.
+- **A later lesson adds a sense, not a card.** A deck that teaches a known word in a new sense references the card (`## [[jmdict-1157170]]`) and adds `{ sense: N, taught_in: … }`. When that place is reached, the new sense gets a first look of its own, shown beside the senses already known, since the contrast is what's being taught.
+- **A new sense has its own review until it holds.** Its front is an example sentence for that sense (JMdict's sense-linked examples, else Tatoeba), with the word marked; the answer is that sense. Once its stability reaches the recognition stage's (3 days), it joins the word's recognition review, whose back then lists every taught sense, newest marked. Production is per sense from the start: "to put on (a tie)" asks for する just as "to do" does. The word's existing schedules are untouched; nothing resets.
+- **Any course or the tutor grows a word the same way.** `lookup_word` returns an entry's senses with ids; `write_deck` adds the sense a reading or explainer actually uses. A word met in a novel adds that sense to the card from TOBIRA.
+- **Matches to check, never the whole entry.** remlang's TOBIRA import (1,527 rows) linked 1,094 rows to exact senses (976 to one sense), fell back to "all senses" for 121, and matched nothing for 312 (counting words, expressions, conjugation drills among them). Some exact links look wrong: L11's "to run a shop" is linked to する's sense 0, "to do". So an import never falls back to every sense: an unmatched or all-senses row becomes a card marked *Needs a sense*, a filter in the Cards tab, which the tutor proposes a sense for and the learner confirms. Until then the card shows the learner's own gloss from the list.
+- **The list's own gloss is kept, not shown.** An imported row keeps its source gloss as `list_gloss`, used to check and redo the match. It stays in the learner's vault, like the list.
+
+### Macklin's TOBIRA lists
+
+The source for his TOBIRA decks is his vault, `books/Textbooks/Japanese/Tobira Study Lists` (made October 26, 2026; Macklin: "updated and more accurate"), not remlang's decklists. Each list is a note and a CSV beside it:
+
+| List | Rows | Where each is taught |
+|---|---|---|
+| `Tobira Vocabulary` (Beginning I & II) | 1,481 | lessons (`lessons`, `first_lesson`); the index's page, not the lesson's |
+| `Tobira Intermediate Vocabulary` | 741 | lesson, section and `pdf_page` |
+| `Tobira Kanji`, `Tobira Kanji Words` | 329 kanji, 2,105 words | lesson, `pdf_page` |
+| `Tobira Intermediate Kanji`, `… Kanji Words` | 283, 442 | lesson, `pdf_page` |
+| `Tobira Grammar`, `Tobira Intermediate Grammar` | 232, 124 | lessons, `pdf_pages` (229 of 232; all of Intermediate's) |
+
+The vocabulary was taken exactly from the publisher's index PDFs, not by OCR, and checked against them. remlang's lists (1,527 rows, transcribed by lesson in `~/Programming/anki-japanese-deck`) cover Beginning vocabulary only, with counting words.
+
+**Which senses each lesson teaches.** The Beginning index gives one entry per word with every lesson it appears in, its glosses merged. The vault note says the index "does not say which sense belongs to which lesson". Two sources narrow it:
+- **The index's ＊.** The note keeps it as unexplained. All 9 marks are on words taught in two lessons, and each marks a gloss of the later lesson: 出す's "to serve; to pay; to emit" (L16), 前's "before" (L16), どちら's "where; which way" (L19), かける's "to sit down" (L19), 受ける's "to undergo (a medical procedure)" (L19). So an unmarked gloss belongs to the first lesson and a marked one to the later.
+- **remlang's per-lesson lists** split the 13 two-lesson words the marks don't cover: する L2 "to do", L6 "to put on (a tie)"; よく L2 "often", L10 "well"; 一番 L1 "number one", L10 "the first; the best; the most".
+
+Where the index prints a word twice (出す, 受ける, どちら, 取る), the second entry repeats the first with the later lesson's glosses added, so the two entries are one card. そば, つける, 〜度 and はく are printed twice because they are different words, so they are separate cards.
+
+**Matching.** The vault lists aren't linked to JMdict. The import matches them again, carrying over a remlang link when its reading, kanji and gloss agree. Grammar items become skill atoms, not cards. The kanji lists give `stroke` reviews their kanji and lessons.
+
+**When each is taught.** Intermediate rows and kanji have their page, so each card's `taught_in` is that page of the textbook PDF in the vault. A Beginning word has only its lesson, so its `taught_in` is the start of that lesson's vocabulary in `Tobira I and II - Beginning Japanese.pdf`, a page found once per lesson.
+
+## 3. Review kinds and packs
+
+Macklin: the Japanese data comes over "as a sort of japanese language datapack, including stroke order + pitch recall, etc review types that are extensions to the flashcard learn applet system".
+
+### Review kinds (Learn core)
+
+A review kind is defined as question types are (`learn::question::Kind`): its fields, how it shows the front, what it takes as an answer, who grades it, and how a result becomes Again, Hard, Good or Easy. Learn's core ships:
+
+- `flip`: show the back, rate it (today's review);
+- `type`: type the answer, compared with the field and then rated by the learner, a near miss shown;
+- `cloze`: a field with `{{c1::…}}` gaps, as Anki writes them.
+
+A deck naming a kind the app doesn't have shows that review as `flip` with every field, and says which pack it needs. A kind a pack adds is unavailable, never an error.
+
+### Packs
+
+A pack is a crate (`native/crates/packs/japanese`) that registers, for decks with `pack: japanese`:
+
+- **review kinds:**
+  - `stroke`: draw the character on a canvas, each stroke checked against its path as remlang's `stroke-canvas` does (direction, order, shape), with a hint after a wrong stroke; the app grades it (no mistakes Good, quick and clean Easy, hints Hard, given up Again), the learner can override; built on the `drawing` crate;
+  - `pitch`: see the word and its reading, mark the accent (the mora where pitch drops, or heiban), shown against the right pattern after;
+  - `pitch-listen`: hear two or more readings, choose the right accent; audio from the pack, else the `tts` crate;
+  - `reading`: type the kana (romaji converted as typed), graded by the app;
+- **field renderers:** furigana, the pitch-accent graph, stroke-order animation and stroke count, so cards look right in the review, the Cards tab, and when the deck note is read;
+- **lookup:** given a word or a kanji, its entries (readings, meanings, part of speech, pitch accents, kanji, examples), to fill a card's fields;
+- **a tutor tool**, `lookup_word`, so the cards the tutor writes come from the dictionary, not its memory. It takes a word and returns entries shaped as JMdict's (`kanji`, `kana`, `sense`), the format agents know from jmdict-simplified, with pitch and frequency added.
+
+### The pack's data
+
+Reference data isn't the learner's, so it lives in the app's support folder, not the vault: built once from pinned upstream sources into one compact file, reinstalled on a new computer. Cards point into it by `id`; a card keeps the fields it shows, so a deck reads without the pack.
+
+A Rust pack builder in this repo makes it, porting remlang's Japanese seed logic (`scripts/seed/languages/ja/`: the UniDic and Kanjium pitch merge, its hardening and the OJAD audit). Nothing depends on remlang or Node; remlang is the reference.
+
+Sources, from remlang's `assets/resources` and `docs/licenses` (to confirm before shipping; the app is proprietary, so share-alike data ships as separate data files under its own terms, credited in About, never merged into code):
+
+| Source | Use | Terms | Size in remlang |
+|---|---|---|---|
+| JMdict, JMnedict, KANJIDIC2, KRADFILE (EDRDG, via jmdict-simplified 3.6.2) | dictionary, kanji, radicals | CC BY-SA 4.0 | 421 MB of JSON |
+| UniDic CWJ 3.1.1 | main pitch source | BSD | 223 MB (only accents used) |
+| Kanjium | pitch fallback | CC BY-SA 4.0 | 3 MB |
+| animCJK `svgsJa` (credits KanjiVG) | stroke order, 5,753 characters | Arphic Public License (kanji SVGs), LGPL (kana) | 43 MB with its other files |
+| Tatoeba | example sentences | CC BY 2.0 FR | |
+| TUBELEX `tubelex-ja-310.tsv` | word frequency | not recorded in remlang; check | 22 MB |
+
+remlang's Tobira decklists (`assets/decklists/tobira-1`, `tobira-2`) come from *TOBIRA Beginning Japanese* 1 and 2 (Kurosio Publishers, 2021–; lessons 1–10 and 11–20), transcribed into `~/Programming/anki-japanese-deck` and linked to JMdict entries. Each row has the word, the book's English gloss (`english`, `sourceDefinitions`), its part-of-speech heading (`sourceTag`), and its lesson. Whether they can ship (checked November 4, 2026; not legal advice):
+
+- **The words themselves are free to use.** Single words and short phrases aren't protected by copyright (US: 37 CFR 202.1(a)).
+- **The list as a whole may be protected.** A compilation's original selection and arrangement can be (US: *Feist v. Rural*, 1991, and 17 U.S.C. §103; Japan: Copyright Act Article 12). For a vocabulary list that protection is thin, but a full per-lesson copy is the case it covers.
+- **The book's English glosses are the publisher's wording.** That is the part closest to copying the book.
+- **Kurosio's terms weren't found.** No official vocabulary download or terms page turned up; the TOBIRA site offers workbook answer sheets.
+- **What's known in practice:** AnkiWeb takes down shared decks on copyright holders' reports. Community opinion, not a ruling, puts the risk in copied explanations, examples and the textbook's order, not in the words.
+
+So the pack ships the **matcher**, not the book's lists: given a learner's own list (pasted, a TSV, an Anki export), it links each row to a dictionary entry and the senses it teaches ([Senses](#senses-a-word-grows-as-it-is-taught)) and makes a deck. Macklin's Tobira decks are imported into his vault this way. A shipped lesson-by-lesson mapping (JMdict ids per lesson, JMdict's glosses, no book wording) is lower risk but still copies the selection; it waits on Kurosio's permission, which would also allow the book's glosses.
+
+## 4. The UI at scale
+
+- **The map:** a skill's or unit's cards become one moon showing a count and a recall ring (the share of ready cards above the threshold), opened into single cards when the skill is focused and zoomed in past 1.2; a deck past 40 cards never opens on the map and links to the Cards tab instead.
+- **The Cards tab** on the course page, beside Practice: a virtualized list of every card (`uniform_list`), searchable by any field, filtered by unit, deck, review kind and state (taught not started, new, learning, due, mastered, leech, suspended), sorted by due, unit, recall or lapses. Selecting a card shows it as the review does, with its reviews' schedules; bulk actions suspend, reset or move. A review past 8 lapses is a leech, suggested for the tutor to rework.
+- **The dashboard:** counts only, as now (due, taught not started, this week), plus missed and leeches capped at five.
+- **The review screen:** picks each review from the cache's due index when it's reached (`Library::next_memory`, unchanged in behaviour), never from a list.
+- **The tutor:** `lesson_status` summarizes memory (counts by state and kind, the weakest units, leeches), never lists cards. `write_deck` writes or updates cards in bulk, by id, refusing duplicates of a card already in the vault and pointing to it.
+
+## 5. Shared cards
+
+A card's `id` from a pack is its identity across the vault. A word taught in two lessons is one card: the second deck lists it as `## [[jmdict-1358280]]` (a reference, not a copy), and the card counts in both lessons' memory. Its schedules stay with the deck that has its content; it is taught when either lesson teaches it. `write_deck` makes references, not copies, so Tobira, a reading course and the tutor's own additions share one 食べる.
+
+## 6. How the tutor makes a course from lists
+
+Macklin: "one missing element in this plan i think is ho the japanese course gets made, and the answer is it gets made by the tutor, so how does it use our deck lists? and the making of courses remain general without overindexing on japanese".
+
+The [lesson pipeline](learn-pipeline.md) stays as it is: the same roles, stages and gates for every course. Lists are a kind of source, a deck builder joins the roles as the assignment builder did, and what is particular to a language comes from its pack, never from the pipeline.
+
+**Lists are sources.** A list is any table of items the course should make memorable: vocabulary, kanji, anatomy terms, a history course's dates, chord names, an API's functions. It comes as a CSV, a Markdown table, a note or an Anki export.
+- In `research`, the learner's own materials come first. A course that follows a textbook records it in `Research/Sources.md` as the course's spine (`follows: "[[Tobira I and II - Beginning Japanese.pdf]]"`), and each list beside it with its columns, row count and what each row is (`kind: list`).
+- In `sources`, the learner is asked for lists the course would use and doesn't have, as for paid books today.
+- A course with no list is unchanged: the curriculum writes its few cards itself, with `write_deck`.
+
+**The curriculum plans from the spine.** Units follow the followed book's lessons, and each unit's content is its pages. A list whose rows are skills, not facts (a grammar index), becomes skill atoms through `write_atoms`, each with its pages as its reading. The curriculum also decides which lists become decks, split by unit, and hands each to the deck builder.
+
+**The deck builder** (new role, `deck-builder`) turns one list into decks. It works in four steps, and never writes cards one by one through the model:
+1. **Read the list.** `inspect_list` returns its columns, row count, sample rows, and anything odd: duplicate keys, empty cells, markers that recur in one column (the index's ＊), rows that look like a different kind.
+2. **Clean, if needed.** Where a list needs fixing before import (rows that repeat, glosses that belong to different units), the deck builder writes a derived table under `Research/Lists/`, with a note saying what changed and why (for TOBIRA: the ＊ rule, the four repeated entries), and never edits the learner's file.
+3. **Import.** `import_deck` maps columns to fields, the way Anki's CSV import does (and its file headers: `#columns`, `#deck column`, `#tags column`, `#separator`): which column is the front, which the unit (one deck per unit), which the page (`taught_in`), which the tags, and the deck's reviews. The app does the rows. `dry_run: true` reports what it would make (decks, cards, the vault's cards it would reference instead of copying, rows it couldn't read) before anything is written.
+4. **Link, through the deck's pack.** With `pack:` set, the import calls the pack's linker for each row: candidates from the pack's data, a sure match taken. Uncertain rows come back in batches with their candidates; the deck builder picks one with a reason (remlang's LLM candidate selection, as in its TOBIRA import), or marks the card *Needs a sense*. A deck with no pack skips this step.
+
+The gate: every list the curriculum assigned is imported, and the learner has seen the report (cards per unit, what is shared with other courses, what is marked *Needs a sense*) and a sample of cards from the first unit. The learner's comments go back to the deck builder.
+
+**What a pack adds to the pipeline.** A pack registers, besides its review kinds and renderers:
+- a **linker** for `import_deck`, and a **lookup** tool for the tutor and the deck builder (`lookup_word` in the Japanese pack);
+- a **guide** given to the deck builder and the tutor when a deck uses the pack: for Japanese, which reviews a word or a kanji gets, that each lesson's senses are taught, not the entry, how readings and pitch are written, how kanji lists feed `stroke`. The pipeline's instructions say nothing about any language.
+
+**In the teaching loop.** The tutor keeps decks current with `write_deck`: a reading or explainer that uses a known word in a new sense adds that sense; a word the learner looks up while reading can become a card if the learner says so; a leech is reworded, given an example or a mnemonic, or split.
+
+**The same path for another subject.** An anatomy course that follows a textbook with a terms list gets units from its chapters, a deck per chapter imported with `taught_in` from its pages, and flip and cloze reviews, with no pack. A Chinese pack would bring its own linker, guide and tone reviews, through the same `import_deck`.
+
+## Open questions
+
+- Who sets `taught_in`: the tutor when it imports a deck against the learner's materials (the default), or the learner marking where each list starts.
+- The stages: production and pitch at 3 days of recognition stability, stroke after production. Automatic, or switched on per course.
+- The leech threshold (8 lapses) and the map's limits (40 cards a deck, opened from zoom 1.2).
+- The default limits across lessons (30 new, 300 reviews a day) for a language with several reviews per card; they are now only defaults ([Limits are settings](#limits-are-settings-the-defaults-a-guide)).
+- Whether a shared card's schedule should move to a vault-level deck once more than one lesson uses it.
+- Asking Kurosio whether TOBIRA lesson mappings may ship in the pack.
+- The sense stages: a new sense joining recognition at 3 days' stability, and whether an all-senses match ever stands (a word whose taught gloss really covers the entry).
+- The licence table's TUBELEX row, and whether animCJK's Arphic terms suit the product, or KanjiVG (CC BY-SA 3.0) directly instead.
+
+## Build order
+
+1. Decks, schedule notes, the monthly log and the cache; `flip`, `type`, `cloze`; the migration of today's memory atoms, with `write_deck` replacing memories in `write_atoms`.
+2. `taught_in`, the first look, stages and senses; limits and stages as settings (Learn's and the course page's settings, `set_limits`); the Cards tab; the map's aggregated moons; `lesson_status`'s memory summary.
+3. Lists in the pipeline: lists as sources and a course's spine, the `deck-builder` role, `inspect_list` and `import_deck` (with `dry_run`), and the gate's report. Tested on a course with no pack first.
+4. The Japanese pack: the pack builder and its data, lookup and the linker, renderers, the guide, `reading`, `pitch`, `stroke`, `pitch-listen`; `lookup_word`.
+5. Macklin's Japanese course, made by the tutor from his vault's study lists ([Macklin's TOBIRA lists](#macklins-tobira-lists)) and his TOBIRA PDFs.

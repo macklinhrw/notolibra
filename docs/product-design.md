@@ -1498,3 +1498,11 @@ Engineering defaults open for Macklin's review:
 - the spacing and pulls: 190 between columns, 78 between rows, 260 between lessons; 0.5 toward the column, 0.08 toward the row; moons 34 from their skill;
 - lessons stacked in the library's order in the whole map, the map button's place in the bar, and opening near the current skill with its prerequisites and dependents in view.
 
+Learn: language courses and memory at scale, November 4, 2026 (designed; not built). Macklin asked how a Japanese course would fit, given remlang's stroke-order and pitch reviews and a far larger number of flashcards, with a UI that doesn't overload lists. Decided:
+- **Cards stay Markdown in the vault, not one note per card:** "the idea is that the state is markdown and you dont need to export any database info if you want to move to a different computer or back things up". Deck notes hold many cards; an app-written schedule note sits beside each; any database is a cache rebuilt from the vault.
+- **Cards are flexible:** "cards should be flexible and could be quite long, and carry extra metadata". A card is a `##` section with properties and free Markdown fields; a deck declares its reviews as fronts and backs of fields, after Anki's note types.
+- **Cards appear as they are taught, not all at once:** "ideally after they are first taught, and not all at once". A card is gated on `taught_in`, the place in the content that introduces it, and paced by the daily limits.
+- **Japanese is a pack:** "a sort of japanese language datapack, including stroke order + pitch recall, etc review types that are extensions to the flashcard learn applet system". Learn's core defines review kinds; the pack adds stroke, pitch, listening and reading kinds, renderers, dictionary lookup and a tutor tool, with its reference data in the support folder.
+
+See [Learn: language courses and memory at scale](learn-language-courses.md), which lists the defaults open for review (stages, limits, who sets `taught_in`, licences).
+
