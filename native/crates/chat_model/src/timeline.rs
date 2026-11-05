@@ -50,6 +50,8 @@ pub enum Entry {
     /// visual's (`crate::visuals`). It stays in view when its turn folds,
     /// above the reply, as T3 keeps its HTML renders out of folds.
     Visual { step: String, visual: String },
+    /// A model or effort change, by its step's id (`engine::Switch`): a divider.
+    Divider(String),
 }
 
 /// A file a turn changed: its last kind of change, and the lines added and
@@ -304,6 +306,12 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
                 Item::Message(m) => entries.push(Entry::Message(m.id.clone())),
                 Item::Activity(a) if a.kind == ActivityKind::Compaction && compacting && a.status == ActivityStatus::Running => {}
                 Item::Activity(a) if a.kind == ActivityKind::Compaction => entries.push(Entry::Compaction(a.id.clone())),
+                // A change that came back to where it started leaves nothing.
+                Item::Activity(a) if crate::engine::Switch::of(a).is_some() => {
+                    if crate::engine::Switch::of(a).is_some_and(|s| !s.unchanged()) {
+                        entries.push(Entry::Divider(a.id.clone()));
+                    }
+                }
                 Item::Activity(a) => match entries.last_mut() {
                     Some(Entry::Work(ids)) => ids.push(a.id.clone()),
                     _ => entries.push(Entry::Work(vec![a.id.clone()])),
@@ -567,6 +575,7 @@ mod tests {
                 Entry::Compaction(_) => "compaction".into(),
                 Entry::Changes { .. } => "changes".into(),
                 Entry::Visual { visual, .. } => format!("visual:{visual}"),
+                Entry::Divider(id) => format!("divider:{id}"),
             })
             .collect()
     }
@@ -766,5 +775,19 @@ mod tests {
         let refs: Vec<&ChatActivity> = thoughts.iter().collect();
         assert_eq!(summarize_steps(&refs).0, "Thought (×2)");
         assert_eq!(thought_line("\n**Planning the reply**\nmore"), Some("Planning the reply".to_owned()));
+    }
+
+    #[test]
+    fn a_model_switch_is_a_divider_between_turns() {
+        let switch = |id: &str, at: Millis, detail: &str| with(id, at, |a| {
+            a.turn_id = None;
+            a.kind = ActivityKind::Notice;
+            a.detail = Some(detail.into());
+        });
+        let record = thread(vec![switch("switch:1", 10_000, "fake-model\t\tfake-large\thigh"), switch("switch:2", 11_000, "a\t\ta\t")], TurnState::Completed, ThreadStatus::Idle);
+        let shown = entries(&record);
+        assert!(shown.contains(&"divider:switch:1".to_owned()), "{shown:?}");
+        // Changed and changed back: no divider.
+        assert!(!shown.iter().any(|e| e.contains("switch:2")), "{shown:?}");
     }
 }

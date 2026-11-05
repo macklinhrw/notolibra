@@ -64,6 +64,8 @@ mod status;
 mod visuals;
 #[path = "check_vim.rs"]
 mod vim;
+#[path = "check_composer2.rs"]
+mod composer2;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -364,6 +366,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         if steps == "links" {
             let _ = store.snapshot(&links::link_thread(&vault_key));
         }
+        if steps == "composer2" {
+            composer2::seed(&store, &vault_key);
+        }
     }
     // Copies go to an in-process clipboard, never the system's.
     crate::app_clipboard::use_test_clipboard();
@@ -386,6 +391,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         std::env::set_var("NOTOLIBRA_CLAUDE_PATH", &claude);
         std::env::set_var("FAKE_CLAUDE_LOG", scratch.join("claude.jsonl"));
         std::env::set_var("FAKE_CLAUDE_HOME", scratch.join("claude-sessions"));
+        // A chat still loading (the composer2 steps' slow disk).
+        if steps == "composer2" {
+            std::env::set_var("NOTOLIBRA_CHAT_LOAD_DELAY_MS", "1500");
+        }
         // The keys check's Auto needs a Codex that has it.
         if steps == "keys" {
             std::env::set_var("FAKE_CODEX_VERSION", "0.164.0");
@@ -514,6 +523,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "status" {
         status::status_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "composer2" {
+        composer2::composer2_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -2009,6 +2023,8 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 /// meter and /compact, /usage, the resume banner and Claude's auto-compact
 /// size, "Edit from here" and "Fork from here".
 async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    // These steps queue with Enter (Settings → Chat, "While a reply runs, send": Queue; the default steers).
+    let _ = cx.update(|cx| crate::appearance::save("chatFollowUp", note_model::settings::SettingValue::Id("queue"), cx));
     use crate::checks::code::check::CMD;
     let up = |r: &Run| r.d.key(126, "\u{F700}", 0);
     let down = |r: &Run| r.d.key(125, "\u{F701}", 0);
@@ -2098,8 +2114,10 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.focus(pane, cx);
     r.d.key(126, "\u{F700}", crate::checks::code::check::ALT);
     r.d.frames(100, cx).await;
-    let edited = r.composer_text(pane, cx) == "Edit me later" && order(r, cx).is_empty();
-    r.d.ok("⌥↑ in the composer takes the last queued message back to edit", edited, r.composer_text(pane, cx));
+    // Edited in place since November 4, 2026 (T3 7561c2e63): it stays queued meanwhile.
+    let editing = cx.update(|cx| pane.read(cx).queue_edit_for_test());
+    let edited = r.composer_text(pane, cx) == "Edit me later" && order(r, cx) == ["Edit me later"] && editing.is_some();
+    r.d.ok("⌥↑ in the composer takes the last queued message to edit in place", edited, format!("{:?} {:?} {editing:?}", r.composer_text(pane, cx), order(r, cx)));
     pane.update(cx, |pane, cx| pane.stop(cx));
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
     r.focus(pane, cx);

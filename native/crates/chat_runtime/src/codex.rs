@@ -1152,6 +1152,7 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
             message: requires_auth.then(|| "Codex is not signed in. Run `codex login` in a terminal, then check again.".to_owned()),
             models,
             skills,
+            commands: Vec::new(),
         })
     })();
     connection.close();

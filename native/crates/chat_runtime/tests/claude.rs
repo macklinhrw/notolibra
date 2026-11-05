@@ -179,7 +179,8 @@ fn a_claude_chat_end_to_end() {
     wait(&mut service, "the resumed reply", |s| idle(s, 9));
     let reply = last_reply(&service);
     assert!(reply.contains("Remembered: Hello garden | RUN BASH please | ASK ME about tone | USE APP now | RUN BASH again | SLOW."), "{reply}");
-    assert!(!record(&service, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Notice));
+    // No notice but the effort change's divider.
+    assert!(!record(&service, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Notice && Switch::of(a).is_none()));
 
     // The conversation note names Claude.
     wait(&mut service, "the note", |s| {

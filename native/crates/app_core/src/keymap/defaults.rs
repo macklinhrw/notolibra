@@ -792,6 +792,18 @@ pub fn actions() -> Vec<Action> {
         a("chat::Show8", "chat_keys::JumpToChat8", "Show chat 8", Chat, CHAT).keys(&["alt-cmd-8"]).vim(&["space a 8"]),
         a("chat::Show9", "chat_keys::JumpToChat9", "Show chat 9", Chat, CHAT).keys(&["alt-cmd-9"]).vim(&["space a 9"]),
         a("chat::PasteIntoComposer", "chat_keys::PasteIntoComposer", "Paste into the composer", Chat, CHAT).keys(&["cmd-v"]).quiet(),
+        // T3 Code `67eebaca2` (`keybindings.ts`), decided November 4, 2026:
+        // ⇧⌘V pastes long text inline instead of as a file; ⇧⌘C Copy link and
+        // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
+        // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
+        a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
+        a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
+        a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),
+        a("chat::RenameChat", "chat_keys::RenameChat", "Rename the chat", Chat, CHAT).keys(&["f2"]).vim(&["space a r"]),
+        a("chat::MarkChatUnread", "chat_keys::MarkChatUnread", "Mark the chat unread", Chat, CHAT).vim(&["space a u"]),
+        a("chat::ToggleChatList", "chat_keys::ToggleChatList", "Show or hide the chats", Chat, CHAT).keys(&["alt-cmd-b"]).vim(&["space a l"]),
+        a("chat::FocusChatList", "chat_keys::FocusChatList", "Search the chats", Chat, CHAT).vim(&["space a /"]),
         // §5.6: ⌘. (HIG), and ⌃C in the timeline or the composer's normal
         // mode (the composer passes it on there, `editor::view::vim`).
         a("chat::Stop", "chat_pane::StopReply", "Stop the reply", Chat, CHAT).keys(&["cmd-."]).vim(&["ctrl-c"]),

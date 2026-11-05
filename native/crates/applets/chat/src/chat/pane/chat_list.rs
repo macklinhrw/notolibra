@@ -8,9 +8,15 @@
 //!   the title, and the latest message. Settled chats are 36 px rows on the
 //!   Settled shelf, whose header ("Settled (21)", a rule and a chevron) sits
 //!   at the foot of the list. Hovering a card puts Settle where its status
-//!   was; hovering a settled row, Un-settle. A right click: Pin, Settle,
-//!   Rename…, Regenerate title and Delete chat; a double click renames in
-//!   place.
+//!   was; hovering a settled row, Un-settle. A right click opens the
+//!   chat's menu (`chat_actions`); a double click renames in place.
+//! - **Keys** (T3's `docs/user/keyboard-focus.md`): ↓ from the search goes
+//!   to the rows (Enter there opens the first); ↑↓ move, Enter opens, F2
+//!   renames, ⇧F10 or the menu key opens the row's menu, Escape goes back
+//!   to the search.
+//! - **Settling** follows Settings → Chat, "Settle idle chats after"
+//!   (`lifecycle::set_settle_after_days`); a chat can be kept from
+//!   settling by itself; Mark unread brings back Done.
 //! - **Dragging** (dnd-kit's sortable list): pressing a chat and moving it
 //!   6 px lifts it. The row then follows the pointer, and the others slide
 //!   (250 ms) to open a slot where it would land. Labels for Pinned and
@@ -54,7 +60,17 @@ pub(super) struct ChatList {
     search: Entity<::ui::TextInput>,
     query: String,
     settled_open: bool,
-    renaming: Option<(String, Entity<::ui::TextInput>)>,
+    renaming: Option<(String, Entity<::ui::TextInput>, super::chat_actions::RenameAt)>,
+    /// The keyboard's row, and the rows' focus (`ChatList` key context).
+    cursor: Option<String>,
+    pub(super) focus: FocusHandle,
+    /// The chat's menu opened from the keyboard or the header.
+    pub(super) actions: Option<super::chat_actions::ActionsMenu>,
+    /// The header title's bounds (the menu opens below it).
+    pub(super) title_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// A chat marked unread while shown stays so until it is opened again.
+    unread_hold: Option<String>,
+    visited_writing: Option<Task<()>>,
     /// When each chat was last looked at on this device (for Done).
     visited: HashMap<String, Millis>,
     /// Commands for chats still loading, run once they're in memory.
@@ -140,6 +156,30 @@ impl ChatList {
             })
         });
         let visited = std::fs::read(visited_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // ↓ from the search goes to the rows; Enter opens the first.
+        let keys = cx.entity().downgrade();
+        search.update(cx, |input, _| {
+            input.on_key(move |key, window, cx| {
+                let down = matches!(key, ::ui::InputKey::Down);
+                let enter = matches!(key, ::ui::InputKey::Enter { secondary: false, shift: false });
+                if !down && !enter {
+                    return false;
+                }
+                keys.update(cx, |this, cx| {
+                    let first = this.visible_chat_ids(cx).into_iter().next();
+                    match (first, enter) {
+                        (Some(id), true) => this.choose_chat(id, window, cx),
+                        (Some(id), false) => {
+                            this.chats.cursor = Some(id);
+                            window.focus(&this.chats.focus, cx);
+                            cx.notify();
+                        }
+                        (None, _) => {}
+                    }
+                })
+                .is_ok()
+            });
+        });
         ChatList {
             docked_open: state.get("chatListOpen").and_then(Value::as_bool).unwrap_or(true),
             drawer_open: false,
@@ -147,6 +187,12 @@ impl ChatList {
             query: String::new(),
             settled_open: false,
             renaming: None,
+            cursor: None,
+            focus: cx.focus_handle(),
+            actions: None,
+            title_bounds: Default::default(),
+            unread_hold: None,
+            visited_writing: None,
             visited,
             pending: Vec::new(),
             ticking: None,
@@ -329,6 +375,8 @@ impl ChatPane {
     /// The sections as shown: Pinned and the active chats in the order
     /// you dragged them into.
     fn chat_groups(&self, cx: &App) -> lifecycle::Groups {
+        // Settings → Chat, "Settle idle chats after" (every lifecycle rule reads it).
+        lifecycle::set_settle_after_days(crate::appearance::settings(cx).chat_settle_after_days);
         lifecycle::group_threads_ordered(&self.listed_chats(cx), now_ms(), &self.chats.query, &self.chats.order)
     }
 
@@ -345,7 +393,7 @@ impl ChatPane {
         let now = now_ms();
         let groups = self.chat_groups(cx);
         let titles = |list: &[ThreadSummary]| list.iter().map(|s| s.title.clone()).collect::<Vec<_>>();
-        let statuses = groups.pinned.iter().chain(&groups.active).filter_map(|s| status(s, self.chats.visited.get(&s.id).copied(), self.thread.as_deref() == Some(s.id.as_str()), now).map(|(label, _)| format!("{}: {label}", s.title))).collect();
+        let statuses = groups.pinned.iter().chain(&groups.active).filter_map(|s| status(s, self.chats.visited.get(&s.id).copied(), self.shown_read(&s.id), now).map(|(label, _)| format!("{}: {label}", s.title))).collect();
         (titles(&groups.pinned), titles(&groups.active), titles(&groups.settled), statuses)
     }
 
@@ -364,6 +412,15 @@ impl ChatPane {
         !self.chats.slides.is_empty() || self.chats.drag.is_some()
     }
 
+    /// The list's search, shown first if it was hidden (`chat::FocusChatList`).
+    pub fn focus_chat_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chat_list_shown() {
+            self.toggle_chat_list(cx);
+        }
+        ::ui::focus_input(&self.chats.search, window, cx);
+        cx.notify();
+    }
+
     /// The header's panel button.
     pub fn toggle_chat_list(&mut self, cx: &mut Context<Self>) {
         if self.docks() {
@@ -377,17 +434,170 @@ impl ChatPane {
         cx.notify();
     }
 
-    /// This chat was looked at now (Done clears).
-    pub(super) fn mark_visited(&mut self, _: &mut Context<Self>) {
+    /// This chat was looked at now (Done clears); not one you marked
+    /// unread while it shows. The file is written off the UI thread, at
+    /// most every 300 ms (it was rewritten on every idle change).
+    pub(super) fn mark_visited(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.thread.clone() else { return };
+        if self.chats.unread_hold.as_ref() == Some(&id) {
+            return;
+        }
         self.chats.visited.insert(id, now_ms());
-        let file = visited_file();
-        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-        let _ = std::fs::write(file, serde_json::to_vec(&self.chats.visited).unwrap_or_default());
+        self.write_visited(cx);
+    }
+
+    fn write_visited(&mut self, cx: &mut Context<Self>) {
+        if self.chats.visited_writing.is_some() {
+            return;
+        }
+        self.chats.visited_writing = Some(cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let Ok(bytes) = this.update(cx, |this, _| {
+                this.chats.visited_writing = None;
+                serde_json::to_vec(&this.chats.visited).unwrap_or_default()
+            }) else {
+                return;
+            };
+            cx.background_executor()
+                .spawn(async move {
+                    let file = visited_file();
+                    let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+                    let _ = std::fs::write(file, bytes);
+                })
+                .await;
+        }));
+    }
+
+    /// The visits as written (for the checks).
+    pub fn visited_for_test(&self, id: &str) -> Option<Millis> {
+        self.chats.visited.get(id).copied()
+    }
+
+    /// Whether the shown chat counts as read in the list: shown, and not marked unread.
+    fn shown_read(&self, id: &str) -> bool {
+        self.thread.as_deref() == Some(id) && self.chats.unread_hold.as_deref() != Some(id)
+    }
+
+    /// Mark unread (T3's): Done comes back until the chat is opened again.
+    pub fn mark_unread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.chats.visited.insert(id.to_owned(), 0);
+        if self.thread.as_deref() == Some(id) {
+            self.chats.unread_hold = Some(id.to_owned());
+        }
+        self.write_visited(cx);
+        cx.notify();
+    }
+
+    /// Whether chat `id` shows as unread (Done).
+    pub(super) fn chat_unread(&self, id: &str, cx: &App) -> bool {
+        let Some(summary) = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id) else { return false };
+        summary.completed_at.is_some_and(|at| !self.shown_read(id) && self.chats.visited.get(id).is_some_and(|v| *v < at))
+    }
+
+    /// The chat shown changes: one held unread is opened again.
+    pub(super) fn chats_left(&mut self, _: &mut Context<Self>) {
+        self.chats.unread_hold = None;
+        self.chats.actions = None;
+    }
+
+    /// A deleted chat leaves nothing: its draft and pictures, its place,
+    /// its spot in the order and its visit (T3 `1c0cc439f`).
+    pub(super) fn forget_deleted_chat(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.forget_draft(id, cx);
+        super::position::forget_position(id);
+        let order = &mut self.chats.order;
+        if order.pinned.iter().chain(&order.active).any(|o| o == id) {
+            order.pinned.retain(|o| o != id);
+            order.active.retain(|o| o != id);
+            let file = order_file();
+            let _ = std::fs::write(&file, serde_json::to_vec_pretty(&self.chats.order).unwrap_or_default());
+        }
+        if self.chats.visited.remove(id).is_some() {
+            self.write_visited(cx);
+        }
+        if self.chats.cursor.as_deref() == Some(id) {
+            self.chats.cursor = None;
+        }
+    }
+
+    /// The order as kept (for the checks).
+    pub fn chat_order_for_test(&self) -> (Vec<String>, Vec<String>) {
+        (self.chats.order.pinned.clone(), self.chats.order.active.clone())
+    }
+
+    /// The keyboard's row while the rows have focus.
+    pub(super) fn list_cursor_focused(&self, window: &Window) -> Option<String> {
+        self.chats.focus.is_focused(window).then(|| self.chats.cursor.clone()).flatten()
+    }
+
+    /// The keyboard's row (for the checks).
+    pub fn list_cursor_for_test(&self) -> Option<String> {
+        self.chats.cursor.clone()
+    }
+
+    /// The rows' keys: ↑↓, Enter, F2, ⇧F10 or the menu key, Escape.
+    fn list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat_actions_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        let (key, m) = (event.keystroke.key.as_str(), event.keystroke.modifiers);
+        if m.platform || m.control || m.alt {
+            return;
+        }
+        let ids = self.visible_chat_ids(cx);
+        let at = self.chats.cursor.as_ref().and_then(|c| ids.iter().position(|id| id == c));
+        match (key, m.shift) {
+            ("down", false) => self.chats.cursor = ids.get(at.map_or(0, |a| (a + 1).min(ids.len().saturating_sub(1)))).cloned(),
+            ("up", false) => match at {
+                Some(0) | None => {
+                    self.chats.cursor = None;
+                    ::ui::focus_input(&self.chats.search, window, cx);
+                }
+                Some(a) => self.chats.cursor = ids.get(a - 1).cloned(),
+            },
+            ("enter", false) => {
+                if let Some(id) = at.and_then(|a| ids.get(a)).cloned() {
+                    self.choose_chat(id, window, cx);
+                }
+            }
+            ("f2", false) => {
+                if let Some(id) = at.and_then(|a| ids.get(a)).cloned() {
+                    let title = self.listed_chats(cx).into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_default();
+                    self.start_rename_at(id, title, super::chat_actions::RenameAt::List, window, cx);
+                }
+            }
+            ("f10", true) | ("menu", _) | ("contextmenu", _) => {
+                if let Some(id) = at.and_then(|a| ids.get(a)).cloned() {
+                    let bounds = self.chats.rows.borrow().get(&id).copied().unwrap_or_default();
+                    self.open_chat_actions(id, bounds.bottom_left() + point(px(12.), px(-8.)), cx);
+                }
+            }
+            ("escape", false) => {
+                self.chats.cursor = None;
+                ::ui::focus_input(&self.chats.search, window, cx);
+            }
+            _ => return,
+        }
+        self.scroll_cursor_into_view();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The keyboard's row stays in view.
+    fn scroll_cursor_into_view(&mut self) {
+        let Some(id) = &self.chats.cursor else { return };
+        let Some(&top) = self.chats.shown.get(&format!("row:{id}")) else { return };
+        let height = f32::from(self.chats.viewport.get().size.height);
+        let offset = -f32::from(self.chats.scroll.offset().y);
+        let row = CARD + 2. * BAND;
+        let next = if top < offset { top } else if top + row > offset + height { top + row - height } else { return };
+        let x = self.chats.scroll.offset().x;
+        self.chats.scroll.set_offset(point(x, px(-next.max(0.))));
     }
 
     /// A chat chosen in the list; the drawer closes.
-    fn choose_chat(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_chat(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.chats.drawer_open = false;
         self.open_thread(Some(id), cx);
         self.focus(window, cx);
@@ -432,7 +642,7 @@ impl ChatPane {
     }
 
     /// Delete chat, after asking; its conversation note stays.
-    fn delete_chat(&mut self, id: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn delete_chat(&mut self, id: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.entity().downgrade();
         let question = ::ui::Confirm::new("chat-delete", format!("Delete “{title}”?")).description("The chat leaves the list. Its conversation note stays in the vault.").confirm("Delete chat").danger();
         ::ui::confirm(window, cx, question, move |_, cx| {
@@ -443,6 +653,11 @@ impl ChatPane {
 
     /// Rename in place: the title becomes a field; Enter keeps it, Escape doesn't.
     fn start_rename(&mut self, id: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_rename_at(id, title, super::chat_actions::RenameAt::List, window, cx);
+    }
+
+    /// Rename, in the list's row or the header's title (T3 `f9dd7216c`).
+    pub(super) fn start_rename_at(&mut self, id: String, title: String, at: super::chat_actions::RenameAt, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| ::ui::TextInput::sized("Chat name", &title, 14., window, cx, |_, _, _| {}));
         let pane = cx.entity().downgrade();
         let target = id.clone();
@@ -469,8 +684,18 @@ impl ChatPane {
             });
         });
         ::ui::focus_input(&input, window, cx);
-        self.chats.renaming = Some((id, input));
+        self.chats.renaming = Some((id, input, at));
         cx.notify();
+    }
+
+    /// The header's rename field, while the shown chat is renamed there.
+    pub(super) fn header_rename(&self) -> Option<Entity<::ui::TextInput>> {
+        self.chats.renaming.as_ref().filter(|(id, _, at)| *at == super::chat_actions::RenameAt::Header && self.thread.as_deref() == Some(id.as_str())).map(|(_, input, _)| input.clone())
+    }
+
+    /// The chat being renamed and where (for the checks).
+    pub fn renaming_for_test(&self) -> Option<(String, bool)> {
+        self.chats.renaming.as_ref().map(|(id, _, at)| (id.clone(), *at == super::chat_actions::RenameAt::Header))
     }
 
     /// Working chats count up while the list shows them.
@@ -736,6 +961,9 @@ impl ChatPane {
         let search_hover = pal.foreground.opacity(0.08);
         div()
             .id("chat-list")
+            .key_context("ChatList")
+            .track_focus(&self.chats.focus)
+            .on_key_down(cx.listener(Self::list_key))
             .w(px(LIST_WIDTH))
             .h_full()
             .flex_none()
@@ -912,7 +1140,7 @@ impl ChatPane {
         let shown = self.thread.as_deref() == Some(id.as_str());
         let is_lifted = lifted.is_some();
         let hovered = !is_lifted && self.chats.drag.is_none() && self.chats.hovered.as_deref() == Some(id.as_str());
-        let renaming = self.chats.renaming.as_ref().filter(|(r, _)| *r == id).map(|(_, input)| input.clone());
+        let renaming = self.chats.renaming.as_ref().filter(|(r, _, at)| *r == id && *at == super::chat_actions::RenameAt::List).map(|(_, input, _)| input.clone());
         let title: AnyElement = match renaming {
             Some(input) => ::ui::TextField::input(&input).xsmall().w_full().into_any_element(),
             None => div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child(summary.title.clone()).into_any_element(),
@@ -934,9 +1162,10 @@ impl ChatPane {
                     }))
                     .into_any_element()
             }
-            _ => self.status_slot(summary, shown, pal, now),
+            _ => self.status_slot(summary, self.shown_read(&id), pal, now),
         };
         let agent = summary.provider;
+        let cursored = !is_lifted && self.chats.cursor.as_deref() == Some(id.as_str());
         let surface = if is_lifted {
             super::mix(pal.foreground, pal.surface, 0.11)
         } else if shown {
@@ -955,6 +1184,8 @@ impl ChatPane {
             .py(px(8.))
             .rounded(px(8.))
             .bg(surface)
+            // The keyboard's row (`list_key`).
+            .when(cursored, |d| d.border_1().border_color(pal.ring))
             .when(is_lifted, |d| d.shadow_lg().cursor_grabbing())
             .when(!is_lifted, |d| d.cursor_pointer())
             .child(
@@ -1043,6 +1274,7 @@ impl ChatPane {
             .cursor_pointer()
             .when(shown, |d| d.bg(pal.foreground.opacity(0.11)))
             .when(!shown && hovered, |d| d.bg(pal.foreground.opacity(0.08)))
+            .when(self.chats.cursor.as_deref() == Some(id.as_str()), |d| d.border_1().border_color(pal.ring))
             .child(div().flex_none().opacity(if hovered || shown { 1. } else { 0.4 }).child(super::model_picker::provider_icon(summary.provider, 14., pal.muted_foreground)))
             .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).text_color(if hovered || shown { pal.foreground } else { pal.muted_foreground }).child(summary.title.clone()))
             .child(div().flex_none().flex().items_center().child(end))
@@ -1076,42 +1308,23 @@ impl ChatPane {
         self.list_command(id, Command::RegenerateTitle { thread: id.to_owned() }, cx);
     }
 
-    /// Pin or Unpin, Settle or Un-settle, Rename…, Regenerate title, Delete chat.
-    fn chat_menu(&self, summary: &ThreadSummary, settled: bool, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
+    /// The row's right-click menu: the chat's actions (`chat_actions`).
+    fn chat_menu(&self, summary: &ThreadSummary, _settled: bool, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
         let pane = cx.entity().downgrade();
-        let (id, title, pinned) = (summary.id.clone(), summary.title.clone(), summary.lifecycle.pinned_at.is_some());
-        move |menu, _, cx| {
-            let act = |action: OrganizeAction| {
-                let (pane, id) = (pane.clone(), id.clone());
-                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    let _ = pane.update(cx, |this, cx| this.organize_chat(&id, action, cx));
+        let id = summary.id.clone();
+        move |mut menu, _, cx| {
+            let Some(this) = pane.upgrade() else { return menu };
+            let rows = this.read(cx).chat_actions(&id, cx);
+            for (index, row) in rows.into_iter().enumerate() {
+                if row.group && index > 0 {
+                    menu = menu.separator();
                 }
-            };
-            let (rename, delete) = ((pane.clone(), id.clone(), title.clone()), (pane.clone(), id.clone(), title.clone()));
-            let retitle = (pane.clone(), id.clone());
-            // "Regenerating title…" while a title run is under way.
-            let titling = pane.upgrade().is_some_and(|this| this.read(cx).hub.read(cx).service.engine().thread(&id).is_some_and(|t| t.titling.is_some()));
-            menu.item(PopupMenuItem::new(if pinned { "Unpin" } else { "Pin" }).icon(::ui::menu::icon(if pinned { "pin-off" } else { "pin" })).on_click(act(if pinned { OrganizeAction::Unpin } else { OrganizeAction::Pin })))
-                .item(PopupMenuItem::new(if settled { "Un-settle" } else { "Settle" }).icon(::ui::menu::icon(if settled { "undo-2" } else { "check" })).on_click(act(if settled { OrganizeAction::Unsettle } else { OrganizeAction::Settle })))
-                .item(PopupMenuItem::new("Rename…").icon(::ui::menu::icon("pencil")).on_click(move |_, window, cx| {
-                    let (pane, id, title) = rename.clone();
-                    let _ = pane.update(cx, |this, cx| this.start_rename(id, title, window, cx));
-                }))
-                .item(PopupMenuItem::new(if titling { "Regenerating title…" } else { "Regenerate title" }).icon(::ui::menu::icon("sparkles")).disabled(titling).on_click(move |_, _, cx| {
-                    let (pane, id) = retitle.clone();
-                    let _ = pane.update(cx, |this, cx| this.regenerate_title(&id, cx));
-                }))
-                .item(PopupMenuItem::new("Copy link").icon(::ui::menu::icon("link")).on_click({
-                    let (id, title) = (id.clone(), title.clone());
-                    move |_, _, cx| {
-                        crate::chat::links::copy_chat_link(&id, &title, cx);
-                    }
-                }))
-                .separator()
-                .item(PopupMenuItem::new("Delete chat").icon(::ui::menu::icon("trash")).on_click(move |_, window, cx| {
-                    let (pane, id, title) = delete.clone();
-                    let _ = pane.update(cx, |this, cx| this.delete_chat(id, title, window, cx));
-                }))
+                let (pane, id, action) = (pane.clone(), id.clone(), row.action);
+                menu = menu.item(PopupMenuItem::new(row.label).icon(::ui::menu::icon(row.icon)).disabled(row.disabled).on_click(move |_, window, cx| {
+                    let _ = pane.update(cx, |this, cx| this.run_chat_action(&id, action, window, cx));
+                }));
+            }
+            menu
         }
     }
 }

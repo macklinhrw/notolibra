@@ -57,6 +57,8 @@ pub(super) struct Drafts {
     /// The next chat takes the composer's text as it is (a new chat being
     /// created for the message you're writing).
     pub carry: bool,
+    /// The chat being left was deleted: nothing of it is kept.
+    pub skip_leave: bool,
 }
 
 /// Writes wait this long after the last keystroke.
@@ -133,7 +135,8 @@ impl ChatPane {
 
     /// The composer or its images changed: its draft is kept.
     pub(super) fn draft_changed(&mut self, cx: &mut Context<Self>) {
-        if self.answering() {
+        // While the composer holds an answer or a queued message's edit, the draft is put aside.
+        if self.answering() || self.queue_editing() {
             return;
         }
         let draft = self.current_draft(cx);
@@ -199,6 +202,12 @@ impl ChatPane {
                 }
             }
         }
+    }
+
+    /// A deleted chat's draft and its pictures go (T3 `1c0cc439f`).
+    pub(super) fn forget_draft(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.drafts.images.remove(id);
+        self.keep_draft(id.to_owned(), Draft::default(), cx);
     }
 
     /// Leaving the chat shown: its draft is kept.

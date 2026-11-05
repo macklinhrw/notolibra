@@ -15,6 +15,15 @@
 //! | `composer.effort` | ⇧⌘E | the same: the traits menu, at the effort |
 //! | `composer.mode` | ⇧⌘A | the same: the permissions menu |
 //! | `thread.jump.1`–`9` | ⌘1–9 | ⌥⌘1–9 (⌘1–9 show the workspace's tabs) |
+//! | `thread.copyReference` | ⇧⌘C | the same: Copy link |
+//! | `thread.settle` | ⇧⌘S | the same: Settle or Un-settle |
+//! | `thread.pin` | ⇧⌘P | ⌥⌘P (⇧⌘P opens Commands) |
+//! | `sidebar.toggle` | ⌘B | ⌥⌘B (⌘B is bold in the composer) |
+//! | rename (F2 in the sidebar) | F2 | F2: the list's row, or the shown chat in the header |
+//! | `composer.sendAlternate` | ⌘↩ | the same (`follow_up`) |
+//! | paste as text | ⇧⌘V | the same (`paste`) |
+//!
+//! (November 4, 2026; T3 Code `67eebaca2`, `packages/shared/src/keybindings.ts`.)
 //!
 //! T3 has no effort up/down keys. In the traits and permissions menus ↑↓
 //! move, ↵ chooses and Esc closes. Typing or pasting while the chat itself
@@ -24,7 +33,7 @@
 use super::*;
 use gpui_kit::actions;
 
-actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer]);
+actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer, PasteAsText, CopyChatLink, SettleChat, PinChat, RenameChat, MarkChatUnread, ToggleChatList, FocusChatList]);
 
 
 /// A row of the traits or permissions menu.
@@ -215,7 +224,25 @@ impl ChatPane {
             .on_action(cx.listener(move |this, _: &JumpToChat8, window, cx| j8(this, window, cx)))
             .on_action(cx.listener(move |this, _: &JumpToChat9, window, cx| j9(this, window, cx)))
             .on_action(cx.listener(|this, _: &PasteIntoComposer, window, cx| this.paste_into_composer(window, cx)))
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_action(cx.listener(|this, _: &CopyChatLink, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::CopyLink, window, cx)))
+            .on_action(cx.listener(|this, _: &SettleChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Settle, window, cx)))
+            .on_action(cx.listener(|this, _: &PinChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Pin, window, cx)))
+            .on_action(cx.listener(|this, _: &RenameChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Rename, window, cx)))
+            .on_action(cx.listener(|this, _: &MarkChatUnread, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::MarkUnread, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleChatList, _, cx| this.toggle_chat_list(cx)))
+            .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
+                if !this.subagent_of(cx) {
+                    window.focus(&this.composer.focus_handle(cx), cx);
+                    this.paste_as_text(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FocusChatList, window, cx| this.focus_chat_list(window, cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                // The chat's menu (header or keyboard) has the keys while open.
+                if this.chats.actions.is_some() && !this.chats.focus.is_focused(window) && this.chat_actions_key(event, window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.controls_menu_key(event, cx) {
                     cx.stop_propagation();
                 }

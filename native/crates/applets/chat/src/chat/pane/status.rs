@@ -228,6 +228,8 @@ impl ChatPane {
                 if plain.is_empty() && !item.images.is_empty() { format!("{} {}", item.images.len(), if item.images.len() == 1 { "image" } else { "images" }) } else { plain }
             };
             let dragging = self.queue_view.dragging.as_deref() == Some(id.as_str());
+            // Being edited in the composer (`queue`): marked, still in its place.
+            let editing = self.queue_edit.as_ref().is_some_and(|e| e.id == id);
             let thumbnails = (!item.images.is_empty()).then(|| {
                 div().flex().flex_wrap().gap(px(4.)).children(item.images.iter().map(|image| {
                     div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().border_1().border_color(pal.border).bg(pal.document).child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
@@ -247,7 +249,7 @@ impl ChatPane {
                 .rounded(px(16.))
                 .border_1()
                 .border_dashed()
-                .border_color(pal.muted_foreground.opacity(0.45))
+                .border_color(if editing { pal.accent } else { pal.muted_foreground.opacity(0.45) })
                 .text_size(px(14.))
                 .line_height(px(21.))
                 .text_color(pal.document_foreground.opacity(0.72))
@@ -271,7 +273,7 @@ impl ChatPane {
                     .on_drag(QueuedDrag { id: id.clone() }, move |_, _, _, cx| cx.new(|_| ::ui::DragGhost::new("clock-3", ghost.clone())))
             });
             let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Caption).text_color(pal.muted_foreground);
-            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).child(::ui::Icon::new("clock-3").size_px(px(12.)).color(pal.muted_foreground)).child(if item.compact { "Waiting for the reply" } else { "Queued" }));
+            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size_px(px(12.)).color(pal.muted_foreground)).child(if item.compact { "Waiting for the reply" } else if editing { "Editing in the composer" } else { "Queued" }));
             if !item.compact {
                 let steer_id = id.clone();
                 let keys = if Some(index) == first_message { " (⌘⇧↩)" } else { "" };
@@ -293,7 +295,9 @@ impl ChatPane {
                         .icon("pencil")
                         .ghost()
                         .xsmall()
-                        .tooltip(format!("Edit in the composer{keys}"))
+                        // Not into a question's answer (T3 `fe507c5a1`).
+                        .disabled(self.answering() || editing)
+                        .tooltip(if self.answering() { "Answer the question first, then edit".to_owned() } else { format!("Edit in the composer{keys}") })
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_queued(&edit_id, cx))),
                 );
             }

@@ -80,6 +80,8 @@ async fn chat_with(r: &mut Run, pane: &Entity<ChatPane>, provider: ProviderId, c
 }
 
 pub async fn idle_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
+    // These steps queue with Enter (Settings → Chat, "While a reply runs, send": Queue; the default steers).
+    let _ = cx.update(|cx| crate::appearance::save("chatFollowUp", note_model::settings::SettingValue::Id("queue"), cx));
     // SAFETY: before the sessions these steps start; the fakes read them as they launch.
     unsafe {
         std::env::set_var("FAKE_CLAUDE_COMPACT_MS", "3000");

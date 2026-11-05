@@ -104,6 +104,59 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
             current: settings.chat_response_streaming.id(),
         },
     });
+    // `chatFollowUp` and `chatSendShortcut` (`chat::pane::follow_up`; T3 Code
+    // `followUpBehavior`, default steer, and `sendShortcut`).
+    let opposite = match settings.chat_send_shortcut {
+        note_model::settings::SendShortcut::Enter => "⌘↩ does the other for one message.",
+        note_model::settings::SendShortcut::ModEnterMultiline => "⌘↩ does the other for a one-line message, ⇧⌘↩ for a longer one.",
+        note_model::settings::SendShortcut::ModEnter => "⇧⌘↩ does the other for one message.",
+    };
+    rows.push(Row {
+        id: "chatFollowUp",
+        category: Chat,
+        title: "While a reply runs, send",
+        description: format!(
+            "{} {opposite}",
+            match settings.chat_follow_up {
+                note_model::settings::FollowUp::Steer => "A message goes into the reply under way, which takes it into account (Steer).",
+                note_model::settings::FollowUp::Queue => "A message waits at the end of the chat and goes once the reply ends (Queue).",
+            }
+        )
+        .into(),
+        control: Control::Select { key: "chatFollowUp", options: vec![("steer", "Steer"), ("queue", "Queue")], current: settings.chat_follow_up.id() },
+    });
+    rows.push(Row {
+        id: "chatSendShortcut",
+        category: Chat,
+        title: "Send with",
+        description: "Which key sends from the chat’s composer; the other key starts a new line. Enter inside a code block always starts a new line.".into(),
+        control: Control::Select {
+            key: "chatSendShortcut",
+            options: vec![("enter", "Enter"), ("mod-enter-multiline", "⌘↩ for longer messages"), ("mod-enter", "⌘↩ always")],
+            current: settings.chat_send_shortcut.id(),
+        },
+    });
+    // `chatShowSkillsInSlashMenu` (T3's `showSkillsInSlashMenu`).
+    rows.push(toggle("chatShowSkillsInSlashMenu", Chat, "chatShowSkillsInSlashMenu", "Skills in the / menu", "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.", settings));
+    // `chatSettleAfterDays` (`chat_model::lifecycle`; T3's `sidebarAutoSettleAfterDays`).
+    rows.push(Row {
+        id: "chatSettleAfterDays",
+        category: Chat,
+        title: "Settle idle chats after",
+        description: "A chat you haven’t touched for this long moves to the Settled shelf at the foot of the chat list. Pinned chats, chats at work or waiting for you, and chats set to never settle stay.".into(),
+        control: Control::Select {
+            key: "chatSettleAfterDays",
+            options: vec![("1", "1 day"), ("3", "3 days"), ("7", "1 week"), ("14", "2 weeks"), ("30", "30 days"), ("0", "Never")],
+            current: match settings.chat_settle_after_days {
+                1 => "1",
+                7 => "7",
+                14 => "14",
+                30 => "30",
+                0 => "0",
+                _ => "3",
+            },
+        },
+    });
     // `chatAutoCompact` (the chat runtime reads it when a Claude session starts).
     rows.push(Row {
         id: "chatAutoCompact",
@@ -820,6 +873,8 @@ impl SettingsDialog {
             (SettingValue::Id(id), "fontFamily") => settings.font_family.id() == *id,
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
+            (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
+            (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,
         };

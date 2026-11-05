@@ -33,7 +33,9 @@ pub mod unload;
 
 pub use note_editor::message_perf as perf;
 
-pub use pane::{ChatEvent, ChatPane};
+pub use pane::{ChatAction, ChatEvent, ChatPane, SendAction};
+/// Whether a chat's place in its timeline is kept (for the checks).
+pub use pane::position_kept_for_test as pane_position_kept_for_test;
 
 pub use crate::host::AddToChat;
 

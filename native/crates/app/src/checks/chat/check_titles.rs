@@ -99,7 +99,8 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     if let Some(row) = row {
         // The row menu's Rename… (a double click in the drawer would open the chat first).
         right_click(r, row.center(), cx).await;
-        for _ in 0..3 {
+        // Rename… is the chat menu's first row (`chat_actions`, November 4, 2026).
+        for _ in 0..1 {
             r.d.key(DOWN, "\u{F701}", 0);
             r.d.frames(40, cx).await;
         }
@@ -138,8 +139,8 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     if let Some(row) = row {
         right_click(r, row.center(), cx).await;
         r.d.shot("title-menu", r.bounds(pane, cx), cx).await;
-        // Pin, Settle, Rename…, Regenerate title.
-        for _ in 0..4 {
+        // Rename…, Regenerate title.
+        for _ in 0..2 {
             r.d.key(DOWN, "\u{F701}", 0);
             r.d.frames(40, cx).await;
         }

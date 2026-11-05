@@ -281,6 +281,17 @@ impl ChatPane {
 
     /// The composer's files (for the checks): name, staged path, pages.
     /// Where a chip was last drawn (for the checks): a file's key, or "permissions".
+    /// The draft's chips, images and files go (for the checks).
+    pub fn clear_attachments_for_test(&mut self, cx: &mut Context<Self>) {
+        self.clear_context();
+        cx.notify();
+    }
+
+    /// The files waiting to go with the message, by name (for the checks).
+    pub fn attached_files_for_test(&self) -> Vec<(String, u64)> {
+        self.composing.files.iter().map(|f| (f.name.clone(), f.size)).collect()
+    }
+
     pub fn placed_for_test(&self, key: &str) -> Option<Bounds<Pixels>> {
         self.composing.placed.borrow().get(key).copied()
     }

@@ -78,6 +78,10 @@ pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog, shown: &HashMap
             }
             Entry::Changes { turn, files } => rows.push(Row::Changes(turn, hash(files.iter().map(|f| (&f.path, f.added, f.removed)).collect::<Vec<_>>()))),
             Entry::Visual { step, visual } => rows.push(Row::Visual { step, visual }),
+            Entry::Divider(id) => {
+                let version = activity(&id).map(|a| hash((activity_version(a), &a.detail))).unwrap_or(0);
+                rows.push(Row::Divider(id, version));
+            }
         }
     }
     // A live "Thinking" row while the agent works with nothing else to
@@ -255,6 +259,7 @@ impl ChatPane {
                 Row::Compaction(..) => Some("compaction".to_owned()),
                 Row::Changes(..) => Some("changes".to_owned()),
                 Row::Visual { visual, .. } => Some(format!("visual:{visual}")),
+                Row::Divider(..) => Some("divider".to_owned()),
                 // The foot is the chat's state, not its content (`foot_shown`).
                 Row::Foot(_) => None,
             })
@@ -671,6 +676,45 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// The dividers' words, in order (for the checks).
+    pub fn divider_labels_for_test(&self, cx: &App) -> Vec<String> {
+        let Some(record) = self.record(cx) else { return Vec::new() };
+        let models = &self.hub.read(cx).service.status(record.provider()).models;
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Divider(id, _) => record.activities.iter().find(|a| &a.id == id).and_then(|a| chat_model::engine::Switch::of(a)),
+                _ => None,
+            })
+            .map(|s| format!("{} → {}", switch_label(s.from_model.as_deref(), s.from_effort.as_deref(), models), switch_label(s.to_model.as_deref(), s.to_effort.as_deref(), models)))
+            .collect()
+    }
+
+    /// A model or effort change (T3 `c65f8d552`): "Opus · High → Sonnet ·
+    /// Medium" between rules, as the compaction divider.
+    pub(super) fn render_divider(&self, id: &str, pal: ::ui::Colors, cx: &App) -> AnyElement {
+        let Some(switch) = self.record(cx).and_then(|r| r.activities.iter().find(|a| a.id == id)).and_then(|a| chat_model::engine::Switch::of(a)) else { return div().into_any_element() };
+        let provider = self.record(cx).map(|r| r.provider()).unwrap_or(ProviderId::Codex);
+        let models = &self.hub.read(cx).service.status(provider).models;
+        let label = |model: &Option<String>, effort: &Option<String>| switch_label(model.as_deref(), effort.as_deref(), models);
+        let text = format!("{} → {}", label(&switch.from_model, &switch.from_effort), label(&switch.to_model, &switch.to_effort));
+        let rule = || div().flex_1().h(px(1.)).bg(pal.border.opacity(0.7));
+        div()
+            .id(SharedString::from(format!("chat-divider-{id}")))
+            .my(px(6.))
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(pal.document_muted)
+            .child(rule())
+            .child(::ui::Icon::new("cpu").size_px(px(12.)).color(pal.document_muted))
+            .child(text)
+            .child(rule())
+            .into_any_element()
+    }
+
     /// `ChangedFiles`: the files a turn changed, by folder, each opening on click.
     pub(super) fn render_changes(&self, turn: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(record) = self.record(cx) else { return div().into_any_element() };
@@ -833,4 +877,21 @@ fn diff_view(id: String, diff: &str, pal: ::ui::Colors) -> AnyElement {
         .line_height(px(18.))
         .child(lines)
         .into_any_element()
+}
+
+/// A side of a model change: the model's name (as the picker lists it)
+/// and its effort, "Default" for either left to the provider.
+pub(super) fn switch_label(model: Option<&str>, effort: Option<&str>, models: &[chat_model::ModelOption]) -> String {
+    let name = match model {
+        Some(id) => models.iter().find(|m| m.id == id).map(|m| m.label.clone()).unwrap_or_else(|| id.to_owned()),
+        None => "Default model".to_owned(),
+    };
+    match effort {
+        Some(effort) => {
+            let mut chars = effort.chars();
+            let word = chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default();
+            format!("{name} · {word}")
+        }
+        None => name,
+    }
 }

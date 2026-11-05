@@ -323,6 +323,10 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             }
             Job::Load(thread) => {
                 flush(&mut buffered, false);
+                // The chat checks' slow disk (`NOTOLIBRA_CHAT_TEST=composer2`): a chat still loading.
+                if let Some(ms) = std::env::var("NOTOLIBRA_CHAT_LOAD_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 let started = Instant::now();
                 let result = store.load(&thread).map_err(|e| e.to_string());
                 inbox.push(Item::Loaded { id: thread, result, ms: started.elapsed().as_secs_f64() * 1000. });

@@ -85,6 +85,23 @@ fn write() {
     let _ = std::fs::write(&file, json);
 }
 
+/// A deleted chat's place goes (T3 `1c0cc439f`).
+pub(super) fn forget_position(thread: &str) {
+    let had = with_positions(|all| {
+        let before = all.len();
+        all.retain(|(id, _)| id != thread);
+        all.len() != before
+    });
+    if had {
+        write();
+    }
+}
+
+/// Whether a place is kept for `thread` (for the checks).
+pub fn position_kept_for_test(thread: &str) -> bool {
+    remembered(thread).is_some()
+}
+
 /// Forgets the positions held in memory, so the next read comes from the
 /// file (the checks' app restart).
 pub fn forget_positions_for_test() {
@@ -101,6 +118,7 @@ fn row_key(row: &Row) -> String {
         Row::Thinking => "thinking".into(),
         Row::Fold { turn, .. } => format!("fold:{turn}"),
         Row::Compaction(id, _) => format!("compaction:{id}"),
+        Row::Divider(id, _) => format!("divider:{id}"),
         Row::Changes(turn, _) => format!("changes:{turn}"),
         Row::Visual { visual, .. } => format!("visual:{visual}"),
         Row::Foot(_) => "foot".into(),

@@ -4,11 +4,18 @@
 //! share the `@` menu's popup and keys (`context`):
 //!
 //! - `/` as a line's first word lists the built-in commands (at the
-//!   prompt's start only: /model, /new, /compact, /usage) and the
-//!   provider's skills; `$` anywhere lists skills. Choosing a skill writes
-//!   `$name ` (Claude gets it as `/name`, `chat_model::skills`).
-//! - ↑ in an empty composer walks back through this chat's prompts; ↓
-//!   walks forward, then restores what was being written.
+//!   prompt's start only: /model, /new, /compact, /usage), then Claude
+//!   Code's own commands (its `initialize` list, at the prompt's start;
+//!   November 4, 2026, T3 `useComposerMenuItems.ts`), then the provider's
+//!   skills unless Settings → Chat turns them off there
+//!   (`chatShowSkillsInSlashMenu`); `$` anywhere lists skills. Choosing a
+//!   skill or a Claude command writes `$name ` (Claude gets it as
+//!   `/name`, `chat_model::skills`). A path (`/tmp/x`) or a price (`$5`)
+//!   opens no menu.
+//! - ↑ in an empty composer walks back through the prompts you typed in
+//!   this chat (not wakes, scheduled runs, resumes or applets' messages:
+//!   `chat_model::origin`, T3 `5569a42bf`); ↓ walks forward, then restores
+//!   what was being written.
 
 use super::context::{MenuItem, TriggerKind};
 use super::*;
@@ -56,12 +63,26 @@ impl ChatPane {
 
     /// The `/` and `$` menu's rows: commands (opening a prompt only), then skills.
     pub(super) fn slash_items(&self, kind: TriggerKind, from: usize, query: &str, cx: &App) -> Vec<MenuItem> {
-        let skills = &self.hub.read(cx).service.status(self.provider_now(cx)).skills;
+        let status = self.hub.read(cx).service.status(self.provider_now(cx));
+        let skills = &status.skills;
         let found = chat_model::skills::search_skills(skills, query).into_iter().take(40).cloned().map(MenuItem::Skill);
+        let with_skills = crate::appearance::settings(cx).chat_slash_skills;
         match kind {
-            TriggerKind::Command if from == 0 => {
-                let query = query.to_lowercase();
-                self.slash_commands(cx).into_iter().filter(|c| c.name.starts_with(&query)).map(MenuItem::Command).chain(found).collect()
+            TriggerKind::Command => {
+                let builtins = if from == 0 { self.slash_commands(cx) } else { Vec::new() };
+                let lowered = query.to_lowercase();
+                // The provider's own commands at the prompt's start: not the
+                // ones built in here (ours run /compact), nor skills listed below.
+                let own: Vec<ChatSkill> = if from == 0 {
+                    let taken = |name: &str| builtins.iter().any(|b| b.name == name) || skills.iter().any(|s| s.name == name);
+                    let commands: Vec<ChatSkill> = status.commands.iter().filter(|c| !taken(&c.name)).cloned().collect();
+                    chat_model::skills::search_skills(&commands, query).into_iter().take(40).cloned().collect()
+                } else {
+                    Vec::new()
+                };
+                let builtins = builtins.into_iter().filter(|c| c.name.starts_with(&lowered)).map(MenuItem::Command);
+                let own = own.into_iter().map(MenuItem::Skill);
+                if with_skills { builtins.chain(own).chain(found).collect() } else { builtins.chain(own).collect() }
             }
             _ => found.collect(),
         }
@@ -84,11 +105,11 @@ impl ChatPane {
         }
     }
 
-    /// This chat's sent prompts, oldest first, repeats folded.
+    /// The prompts you typed in this chat, oldest first, repeats folded.
     pub fn prompt_history(&self, cx: &App) -> Vec<String> {
         let mut entries: Vec<String> = Vec::new();
         for message in self.record(cx).map(|r| r.messages.as_slice()).unwrap_or(&[]) {
-            if message.role == Role::User && !message.text.trim().is_empty() && entries.last() != Some(&message.text) {
+            if message.role == Role::User && message.typed_by_user() && !message.text.trim().is_empty() && entries.last() != Some(&message.text) {
                 entries.push(message.text.clone());
             }
         }
