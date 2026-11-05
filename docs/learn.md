@@ -52,6 +52,8 @@ The aim, in the note's words: enable the LLM in teaching "through deterministic 
 
    It changed several rules below (mastery, `MIN_EVIDENCE`, diagnostics adding nothing, the 0.9 default threshold, when a lesson is done), each marked where it stands; its [What this replaces](learn-course-design.md#9-what-this-replaces) lists them. The screens are under [Lessons shaped like courses](#lessons-shaped-like-courses-november-2-2026).
 
+5. **Language courses and memory at scale** (designed November 4, 2026; not built; [Learn: language courses and memory at scale](learn-language-courses.md)). For a Japanese course from remlang: deck notes of many cards with per-review schedules beside them, cards that appear as they are taught, review kinds that packs extend (a Japanese pack with stroke order and pitch accent), a Cards tab and an aggregated map for thousands of cards, and cards shared across lessons.
+
 ## Storage
 
 An example lesson, `Learning/Backpropagation in micrograd/`, was in Macklin's vault from October 29, 2026 (six skills, five memories, a diagnostic and two quizzes). It was deleted at his request on October 30, 2026 (moved to the macOS Trash). The hidden check's `NOTOLIBRA_LEARN_EXAMPLE` takes any lesson folder.
