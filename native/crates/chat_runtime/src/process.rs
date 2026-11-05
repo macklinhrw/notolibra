@@ -138,6 +138,124 @@ pub struct Process {
     pub pid: u32,
     /// The latest error lines from stderr (Codex logs there).
     pub recent_errors: Arc<Mutex<Vec<String>>>,
+    /// Our end of the group's watchdog pipe: when it closes (this
+    /// process stopped, or the app quit or crashed) the group is stopped.
+    watch: Mutex<Option<std::os::fd::OwnedFd>>,
+}
+
+/// Variables a Claude Code session exports to what it runs (T3 `47f2c8d29`,
+/// `ClaudeHome.ts`): a `claude` started with them acts as part of that
+/// session (its id, messaging socket and token, effort). The app may be
+/// launched from a Claude Code terminal, so they never reach a chat.
+pub const CLAUDE_HOST_SESSION_VARIABLES: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_HOST_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_DESKTOP_APP_VERSION",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+    "CLAUDE_AGENT_SDK_VERSION",
+];
+
+/// The environment every agent CLI starts with: the login PATH, without
+/// Electron's run-as-Node switch or a host Claude session's variables.
+pub fn clean_env(command: &mut Command) {
+    command.env("PATH", login_path()).env_remove("ELECTRON_RUN_AS_NODE");
+    for name in CLAUDE_HOST_SESSION_VARIABLES {
+        command.env_remove(name);
+    }
+}
+
+/// The group's watchdog (T3 `5ffe04593`, `CLAUDE_GROUP_WATCH_SCRIPT`): a
+/// shell starts a watcher in the background, then becomes the CLI. The
+/// watcher reads fd 3, a pipe only the app holds; at its end (the app
+/// stopped the process, quit or crashed) it stops the whole group, TERM
+/// then KILL. The CLI finishes its turn after its pipes close, so without
+/// this an agent outlives the app and writes the session it resumes next.
+const WATCH_SCRIPT: &str = "{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\nexec \"$@\" 3<&-";
+
+/// A command under the group watchdog: spawn it, then drop `read`
+/// (the child has its own copy); keep `write` while the group may run.
+pub struct Watched {
+    pub command: Command,
+    pub read: std::os::fd::OwnedFd,
+    pub write: std::os::fd::OwnedFd,
+}
+
+/// `program args` under the group watchdog, in a group of its own.
+pub fn watched(program: &Path, args: &[String]) -> std::io::Result<Watched> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let mut fds = [0; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    // Neither end leaks into other children; the read end becomes fd 3 in this one only.
+    for fd in [&read, &write] {
+        unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(WATCH_SCRIPT).arg("notolibra-agent").arg(program).args(args).process_group(0);
+    let raw = read.as_raw_fd();
+    unsafe {
+        command.pre_exec(move || {
+            // dup2 clears close-on-exec on the copy (and does nothing when it is fd 3 already).
+            if raw == 3 {
+                libc::fcntl(3, libc::F_SETFD, 0);
+            } else if libc::dup2(raw, 3) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(Watched { command, read, write })
+}
+
+/// Groups of agent processes still running: leader pid and owner.
+static LIVE: Mutex<Vec<(u32, u64)>> = Mutex::new(Vec::new());
+
+std::thread_local! {
+    /// Who processes spawned on this thread belong to (a `ChatService`'s
+    /// session threads set it; 0: nobody in particular).
+    static OWNER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Processes spawned on this thread from now on belong to `owner`.
+pub fn set_owner(owner: u64) {
+    OWNER.with(|o| o.set(owner));
+}
+
+/// A new owner id for [`set_owner`] and [`stop_all`].
+pub fn new_owner() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Stops every agent group of `owner` still running (the app quits): TERM
+/// at once, then waits up to `grace` for their owners to see them exit,
+/// then KILL.
+pub fn stop_all(owner: u64, grace: Duration) {
+    let groups: Vec<u32> = LIVE.lock().unwrap().iter().filter(|(_, o)| *o == owner).map(|(pid, _)| *pid).collect();
+    for pid in &groups {
+        unsafe { libc::kill(-(*pid as i32), libc::SIGTERM) };
+    }
+    let started = Instant::now();
+    while started.elapsed() < grace && groups.iter().any(|pid| is_live(*pid)) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for pid in groups.iter().filter(|pid| is_live(**pid)) {
+        unsafe { libc::kill(-(*pid as i32), libc::SIGKILL) };
+    }
+}
+
+/// Whether a group is still registered as running.
+pub fn is_live(pid: u32) -> bool {
+    LIVE.lock().unwrap().iter().any(|(p, _)| *p == pid)
 }
 
 pub struct Spawned {
@@ -149,21 +267,20 @@ pub struct Spawned {
 /// Spawns `launch` with `args` in `cwd`. Stderr is drained on its own
 /// thread; `classify` keeps the lines worth showing.
 pub fn spawn(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], classify: fn(&str) -> Option<String>) -> Result<Spawned, String> {
-    let mut command = Command::new(&launch.program);
-    command
-        .args(&launch.args)
-        .args(args)
-        .current_dir(cwd)
-        .env("PATH", login_path())
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+    // The shell would report a missing program only by its exit; say so as before.
+    if launch.program.components().count() > 1 && !launch.program.exists() {
+        return Err(format!("{} isn’t installed or can’t be found.", launch.program.display()));
+    }
+    let all: Vec<String> = launch.args.iter().cloned().chain(args.iter().map(|a| (*a).to_owned())).collect();
+    let Watched { mut command, read, write: watch } = watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    command.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    clean_env(&mut command);
     for (key, value) in env {
         command.env(key, value);
     }
-    let mut child = command.spawn().map_err(|error| match error.kind() {
+    let result = command.spawn();
+    drop(read);
+    let mut child = result.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => format!("{} isn’t installed or can’t be found.", launch.program.display()),
         _ => format!("Could not start {}: {error}", launch.program.display()),
     })?;
@@ -174,21 +291,36 @@ pub fn spawn(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], c
     let sink = recent.clone();
     std::thread::Builder::new()
         .name("chat-stderr".into())
-        .spawn(move || {
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
-                if let Some(error) = classify(&line) {
-                    let mut recent = sink.lock().unwrap();
-                    recent.push(error);
-                    if recent.len() > 5 {
-                        recent.remove(0);
-                    }
-                }
-            }
-        })
+        .spawn(move || drain_stderr(stderr, classify, &sink))
         .map_err(|e| e.to_string())?;
     let pid = child.id();
-    Ok(Spawned { process: Arc::new(Process { child: Mutex::new(Some(child)), pid, recent_errors: recent }), stdin, stdout })
+    LIVE.lock().unwrap().push((pid, OWNER.with(|o| o.get())));
+    Ok(Spawned { process: Arc::new(Process { child: Mutex::new(Some(child)), pid, recent_errors: recent, watch: Mutex::new(Some(watch)) }), stdin, stdout })
+}
+
+/// Reads stderr to its end, line by line and lossily: a byte that isn't
+/// UTF-8 (an MCP server's or a hook's output) never stops the reading, so
+/// the CLI never blocks on a full pipe. Keeps the last 5 lines worth showing.
+pub fn drain_stderr(stderr: impl std::io::Read, classify: fn(&str) -> Option<String>, recent: &Mutex<Vec<String>>) {
+    let mut reader = BufReader::new(stderr);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+        let text = String::from_utf8_lossy(&line);
+        if let Some(error) = classify(text.trim_end_matches(['\n', '\r'])) {
+            let mut recent = recent.lock().unwrap();
+            recent.push(error);
+            if recent.len() > 5 {
+                recent.remove(0);
+            }
+        }
+    }
 }
 
 impl Process {
@@ -201,6 +333,9 @@ impl Process {
 
     /// Stops the group: (stdin is already closed by the caller) a grace
     /// period, then SIGTERM, then SIGKILL 2 s later. Runs on the caller's thread.
+    /// The group is signalled even when the leader exits within the grace:
+    /// background shells and MCP servers it left behind stop too (T3
+    /// `1aa717967`).
     pub fn stop(&self, grace: Duration) {
         let Some(mut child) = self.child.lock().unwrap().take() else { return };
         let wait = |child: &mut Child, limit: Duration| {
@@ -213,15 +348,23 @@ impl Process {
             }
             false
         };
-        if wait(&mut child, grace) {
-            return;
-        }
         let group = -(self.pid as i32);
-        unsafe { libc::kill(group, libc::SIGTERM) };
-        if !wait(&mut child, Duration::from_secs(2)) {
-            unsafe { libc::kill(group, libc::SIGKILL) };
-            let _ = child.wait();
+        if !wait(&mut child, grace) {
+            unsafe { libc::kill(group, libc::SIGTERM) };
+            if !wait(&mut child, Duration::from_secs(2)) {
+                unsafe { libc::kill(group, libc::SIGKILL) };
+                let _ = child.wait();
+            }
         }
+        // What is left of the group (the leader has exited, so its id can't be reused while members remain).
+        unsafe { libc::kill(group, libc::SIGTERM) };
+        self.watch.lock().unwrap().take();
+        LIVE.lock().unwrap().retain(|(pid, _)| *pid != self.pid);
+    }
+
+    /// Closes our end of the watchdog pipe, as quitting or crashing would.
+    pub fn release_watch(&self) {
+        self.watch.lock().unwrap().take();
     }
 }
 
@@ -233,6 +376,7 @@ impl Drop for Process {
             unsafe { libc::kill(-(self.pid as i32), libc::SIGKILL) };
             let _ = child.wait();
         }
+        LIVE.lock().unwrap().retain(|(pid, _)| *pid != self.pid);
     }
 }
 
@@ -291,6 +435,86 @@ fn strip_ansi(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn alive(pid: i32) -> bool {
+        // A zombie still answers kill(0); `ps` says whether it runs.
+        let out = Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+    }
+
+    fn wait_for(limit: Duration, done: impl Fn() -> bool) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < limit {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        done()
+    }
+
+    #[test]
+    fn the_group_stops_when_the_app_lets_go_of_its_watchdog() {
+        // A CLI that ignores its closed stdin and leaves a grandchild behind.
+        let launch = Launch { program: "/bin/sh".into(), args: Vec::new(), notice: None };
+        let pidfile = std::env::temp_dir().join(format!("watchdog-{}.pid", std::process::id()));
+        let script = format!("sleep 60 & echo $! > {}; trap '' HUP; while true; do sleep 1; done", pidfile.display());
+        let spawned = spawn(&launch, &["-c", &script], Path::new("/"), &[], claude_stderr).unwrap();
+        let leader = spawned.process.pid as i32;
+        assert!(wait_for(Duration::from_secs(5), || std::fs::read_to_string(&pidfile).is_ok_and(|p| !p.trim().is_empty())));
+        let grandchild: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        drop(spawned.stdin);
+        assert!(alive(leader) && alive(grandchild));
+        // The app quits or crashes: its end of the pipe closes.
+        spawned.process.release_watch();
+        assert!(wait_for(Duration::from_secs(5), || !alive(grandchild)), "the grandchild outlived the app");
+        assert!(wait_for(Duration::from_secs(5), || spawned.process.exit_code().is_some()), "the CLI outlived the app");
+        let _ = std::fs::remove_file(pidfile);
+    }
+
+    #[test]
+    fn stop_all_ends_every_group_at_once() {
+        let launch = Launch { program: "/bin/sh".into(), args: Vec::new(), notice: None };
+        // Ignores TERM's usual meaning for a while: only the group signal ends it.
+        let owner = new_owner();
+        set_owner(owner);
+        let spawned = spawn(&launch, &["-c", "while true; do sleep 1; done"], Path::new("/"), &[], claude_stderr).unwrap();
+        set_owner(0);
+        let process = spawned.process.clone();
+        let started = Instant::now();
+        // Its owner is waiting in `stop` with a long grace, as a session does at quit.
+        let session = std::thread::spawn(move || process.stop(Duration::from_secs(30)));
+        std::thread::sleep(Duration::from_millis(100));
+        stop_all(owner, Duration::from_secs(2));
+        session.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(!is_live(spawned.process.pid));
+    }
+
+    #[test]
+    fn host_claude_session_variables_never_reach_an_agent() {
+        let launch = Launch { program: "/usr/bin/env".into(), args: Vec::new(), notice: None };
+        // SAFETY: only this test reads CLAUDE_CODE_SESSION_ID.
+        unsafe { std::env::set_var("CLAUDE_CODE_SESSION_ID", "host-session") };
+        let spawned = spawn(&launch, &[], Path::new("/"), &[], claude_stderr).unwrap();
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut { spawned.stdout }, &mut out).unwrap();
+        assert!(out.contains("PATH="));
+        assert!(!out.contains("CLAUDE_CODE_SESSION_ID"), "{out}");
+    }
+
+    #[test]
+    fn stderr_that_isnt_utf8_is_still_drained() {
+        let mut bytes = b"first\n\xff\xfe broken\n".to_vec();
+        bytes.extend(std::iter::repeat_n(b'x', 200_000));
+        bytes.extend(b"\nlast line\n");
+        let recent = Mutex::new(Vec::new());
+        drain_stderr(&bytes[..], claude_stderr, &recent);
+        let lines = recent.lock().unwrap().clone();
+        assert_eq!(lines.last().map(String::as_str), Some("last line"));
+        assert!(lines.iter().any(|l| l.contains("broken")));
+    }
 
     #[test]
     fn keeps_only_unexpected_stderr_errors() {

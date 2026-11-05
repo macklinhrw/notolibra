@@ -38,6 +38,8 @@ enum Item {
     Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
     Status(ProviderId, ProviderStatus),
     Limits(ProviderId, Result<UsageLimits, String>),
+    /// A chat's changes couldn't be saved.
+    Unsaved { thread: ThreadId, error: String },
 }
 
 /// /usage: the account's rate-limit windows, as they arrive.
@@ -146,10 +148,13 @@ impl Live {
     }
 }
 
-fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools) -> SessionHandle {
+#[allow(clippy::too_many_arguments)]
+fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools, owner: u64) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
     let name = format!("chat-session-{generation}");
     let _ = std::thread::Builder::new().name(name).spawn(move || {
+        // Its processes are the service's, stopped with it at quit.
+        process::set_owner(owner);
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
         let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
@@ -222,6 +227,7 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             let entries = journal::coalesce(entries);
             if let Err(error) = store.append(&thread, &entries, sync) {
                 log::error!("chat store: could not append to {thread}: {error}");
+                inbox.push(Item::Unsaved { thread, error: error.to_string() });
             }
         }
     };
@@ -260,6 +266,7 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
                 buffered.retain(|(t, _)| *t != record.meta.id);
                 if let Err(error) = store.snapshot(&record) {
                     log::error!("chat store: could not write {}: {error}", record.meta.id);
+                    inbox.push(Item::Unsaved { thread: record.meta.id.clone(), error: error.to_string() });
                 }
             }
             Job::Note { id, record } => {
@@ -358,6 +365,10 @@ pub struct ChatService {
     /// Settings → Text generation's model, asked before a title run
     /// ([`ChatService::set_text_model`]); `None`: each chat's own provider's.
     text_model: Option<TextModelSource>,
+    /// Chats told they stopped saving (once each, until a write works again… or the app restarts).
+    unsaved: std::collections::HashSet<ThreadId>,
+    /// Owns the processes its sessions spawn (`process::stop_all`).
+    owner: u64,
 }
 
 /// The chosen text generation model (saved or the default), read when
@@ -393,6 +404,8 @@ impl ChatService {
             tools: None,
             extras: Default::default(),
             text_model: None,
+            unsaved: Default::default(),
+            owner: process::new_owner(),
         })
     }
 
@@ -592,6 +605,14 @@ impl ChatService {
                     update.status = true;
                     continue;
                 }
+                // Said once per chat: a full disk would otherwise repeat it every write.
+                Item::Unsaved { thread, error } => {
+                    if self.unsaved.insert(thread.clone()) {
+                        let title = self.engine.thread(&thread).map(|t| t.record.meta.title.clone()).unwrap_or_else(|| "A chat".into());
+                        update.errors.push(format!("“{title}” couldn’t be saved: {error}. New messages in it may be lost if the app quits."));
+                    }
+                    continue;
+                }
                 Item::Limits(provider, result) => {
                     // The reading becomes the engine's picture of the account too.
                     if let Ok(limits) = &result {
@@ -639,7 +660,7 @@ impl ChatService {
                     }
                     let launch = resolve(spec.provider);
                     let tools = Tools::new(self.tools.clone(), thread.clone());
-                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools);
+                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner);
                     if let Some(old) = self.sessions.insert(thread, handle) {
                         let _ = old.tx.send(Message::Shutdown);
                     }
@@ -721,6 +742,14 @@ impl ChatService {
                         inbox.push(Item::Completed { id, result: EffectResult::Title(result) });
                     });
                 }
+                // Stop's deadline: reported back after the time, from a thread of its own.
+                Effect::Timer { id, after_ms, .. } => {
+                    let inbox = self.inbox.clone();
+                    let _ = std::thread::Builder::new().name("chat-timer".into()).spawn(move || {
+                        std::thread::sleep(Duration::from_millis(after_ms));
+                        inbox.push(Item::Completed { id, result: EffectResult::Done(Ok(())) });
+                    });
+                }
                 Effect::Delete { thread } => {
                     self.stored.remove(&thread);
                     self.list.retain(|s| s.id != thread);
@@ -752,11 +781,16 @@ impl ChatService {
         let _ = rx.recv_timeout(Duration::from_secs(10));
     }
 
-    /// Ends every session (the app quits).
+    /// Ends every session (the app quits). Their process groups are
+    /// stopped now, not after each session's grace: the app may exit before
+    /// those threads run, and an agent outliving it would go on with its
+    /// turn and write the session the next launch resumes (T3 `5ffe04593`;
+    /// the group watchdog covers a crash).
     pub fn shutdown(&mut self) {
         for (_, handle) in self.sessions.drain() {
             let _ = handle.tx.send(Message::Shutdown);
         }
+        process::stop_all(self.owner, Duration::from_secs(1));
         self.flush();
     }
 }

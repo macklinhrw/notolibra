@@ -112,6 +112,14 @@ fn version_numbers(version: &str) -> Option<Vec<u32>> {
     version.split_whitespace().next()?.split(['.', '-', '+']).take(3).map(|p| p.parse().ok()).collect()
 }
 
+/// Whether a CLI reported `version` or later; an unknown version doesn't.
+pub fn version_at_least(version: Option<&str>, since: &str) -> bool {
+    match (version.and_then(version_numbers), version_numbers(since)) {
+        (Some(found), Some(since)) => found >= since,
+        _ => false,
+    }
+}
+
 /// Whether `provider`'s CLI at `version` takes Auto. An unknown version
 /// (not probed yet) counts as yes: the provider is asked and reports.
 pub fn auto_supported(provider: ProviderId, version: Option<&str>) -> bool {

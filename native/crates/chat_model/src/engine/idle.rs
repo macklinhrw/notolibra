@@ -169,8 +169,7 @@ impl ChatEngine {
 
     pub(super) fn interrupt_compaction(&mut self, thread: &str) {
         if let Some(generation) = self.sessions.get(thread).map(|b| b.generation) {
-            let id = self.effect_id(Pending::Other);
-            self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Interrupt, id });
+            self.send_interrupt(thread, generation);
         }
     }
 }

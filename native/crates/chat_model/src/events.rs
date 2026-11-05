@@ -194,6 +194,9 @@ pub struct TurnInput {
     /// paths are known), and PDFs marked `document` also as Claude
     /// document blocks.
     pub files: Vec<TurnFile>,
+    /// The user message's id (Codex's `clientUserMessageId`), when the turn
+    /// starts with one.
+    pub client_id: Option<String>,
 }
 
 /// A file attached to a turn ([`crate::ChatFile`] as sent).

@@ -105,6 +105,9 @@ pub struct Titling {
 pub const FIRST_TITLE_TIMEOUT_MS: u64 = 20_000;
 /// How long Regenerate title may take.
 pub const RETITLE_TIMEOUT_MS: u64 = 60_000;
+/// How long a reply may take to stop after Stop before the chat ends it
+/// itself (T3 `6b1245cce`'s `CLAUDE_STOP_CONFIRM_TIMEOUT_MS`).
+pub const STOP_DEADLINE_MS: u64 = 10_000;
 
 impl ThreadState {
     pub fn summary(&self) -> ThreadSummary {
@@ -243,6 +246,8 @@ pub enum Effect {
     Delete { thread: ThreadId },
     /// Generates a title with the chat's provider; reports [`EffectResult::Title`].
     GenerateTitle { thread: ThreadId, id: EffectId, request: TitleRequest },
+    /// Reports `Done(Ok)` after `after_ms` (Stop's deadline).
+    Timer { thread: ThreadId, id: EffectId, after_ms: u64 },
 }
 
 #[derive(Debug, Default)]
@@ -267,7 +272,10 @@ struct SessionBook {
 
 enum Pending {
     Start { thread: ThreadId, generation: u64 },
-    Send { thread: ThreadId, message: String },
+    Send { thread: ThreadId, message: String, generation: u64 },
+    /// Stop's deadline: the reply stopped then (the last message you sent)
+    /// must have ended by now.
+    Stop { thread: ThreadId, last_user: Option<String> },
     Respond { thread: ThreadId },
     Compact { thread: ThreadId },
     Other,
@@ -694,8 +702,9 @@ impl ChatEngine {
             // File names in the chat's image folder; the service makes them paths.
             images: images.iter().map(|image| image.file.clone()).collect(),
             files: files.iter().map(crate::attachments::turn_file).collect(),
+            client_id: Some(client_id.clone()),
         };
-        let id = self.effect_id(Pending::Send { thread: thread.to_owned(), message: client_id });
+        let id = self.effect_id(Pending::Send { thread: thread.to_owned(), message: client_id, generation });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::SendTurn(input), id });
         if first {
             self.first_title(thread, &text, &images);
@@ -843,8 +852,11 @@ impl ChatEngine {
         let now = self.now();
         let state = &self.threads[thread];
         let key = self.key_of(&state.record.meta.settings);
+        // A session running background work keeps going with what it was
+        // started with: a restart would end that work (T3 `6049196c5`).
+        let background = self.background_work(thread);
         if let Some(book) = self.sessions.get_mut(thread) {
-            if book.key == key {
+            if book.key == key || background {
                 book.used = now;
                 return book.generation;
             }
@@ -853,7 +865,7 @@ impl ChatEngine {
         let mut idle: Vec<(ThreadId, Millis)> = self
             .sessions
             .iter()
-            .filter(|(id, _)| self.threads.get(*id).is_none_or(|t| !t.record.meta.status.busy() && t.approvals.is_empty()))
+            .filter(|(id, _)| self.threads.get(*id).is_none_or(|t| !t.record.meta.status.busy() && t.approvals.is_empty()) && !self.background_work(id))
             .map(|(id, book)| (id.clone(), book.used))
             .collect();
         idle.sort_by_key(|(_, used)| *used);
@@ -892,9 +904,75 @@ impl ChatEngine {
         generation
     }
 
+    /// Ends a chat's session; its background work and agents end with it.
     fn retire(&mut self, thread: &str) {
         if let Some(book) = self.sessions.remove(thread) {
             self.out.effects.push(Effect::RetireSession { thread: thread.to_owned(), generation: book.generation });
+            if self.background_work(thread) {
+                self.end_tasks(thread, SubagentStatus::Stopped);
+            }
+        }
+    }
+
+    /// The chat's session runs background commands or agents of its own
+    /// (not chats its agent started, which have sessions of their own).
+    fn background_work(&self, thread: &str) -> bool {
+        self.threads.get(thread).is_some_and(|t| !t.background.is_empty() || t.record.meta.subagents.iter().any(|a| a.status.active() && !a.is_chat()))
+    }
+
+    /// Asks the session to stop the reply, and arms Stop's deadline: a reply
+    /// that hasn't ended [`STOP_DEADLINE_MS`] later is ended here (T3
+    /// `6b1245cce`, `5f2c27e70`).
+    fn send_interrupt(&mut self, thread: &str, generation: u64) {
+        let id = self.effect_id(Pending::Other);
+        self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Interrupt, id });
+        let Some(state) = self.threads.get(thread) else { return };
+        let replying = state.record.meta.status.busy() || state.record.running_turn().is_some();
+        let armed = self.pending.values().any(|p| matches!(p, Pending::Stop { thread: t, .. } if t == thread));
+        if replying && !armed {
+            let last_user = last_user_message(&state.record);
+            let id = self.effect_id(Pending::Stop { thread: thread.to_owned(), last_user });
+            self.out.effects.push(Effect::Timer { thread: thread.to_owned(), id, after_ms: STOP_DEADLINE_MS });
+        }
+    }
+
+    /// Stop's deadline passed. If the reply stopped then still runs (the
+    /// agent ignored or lost the interrupt, or its turn already ended and
+    /// we missed it), it ends here as stopped and the session is ended
+    /// (its process group stopped), so the next message starts afresh.
+    fn stop_overdue(&mut self, thread: &str, last_user: Option<String>) {
+        let Some(state) = self.threads.get(thread) else { return };
+        let record = &state.record;
+        if !(record.meta.status.busy() || record.running_turn().is_some()) || last_user_message(record) != last_user {
+            return;
+        }
+        let name = record.provider().name();
+        let mut running: Vec<(Millis, String)> = record.turns.iter().filter(|t| t.state == TurnState::Running).map(|t| (t.started_at, t.id.clone())).collect();
+        running.sort();
+        self.retire(thread);
+        if let Some(state) = self.threads.get_mut(thread)
+            && !state.approvals.is_empty()
+        {
+            state.approvals.clear();
+            self.changed(ThreadChange::Requests(thread.to_owned()));
+        }
+        let id = self.unique("notice");
+        let turn = running.last().map(|(_, t)| t.clone());
+        self.upsert_activity(thread, id, turn, ActivityKind::Notice, ActivityStatus::Completed, format!("{name} didn’t stop within {} seconds, so its session was ended. Your next message starts it again.", STOP_DEADLINE_MS / 1000), |_| {});
+        match running.pop() {
+            // The latest ends the older ones with it.
+            Some((_, turn)) => self.turn_completed(thread, &turn, TurnState::Interrupted, None, None),
+            None => {
+                // Stopped before its turn started: nothing more to wait for.
+                if let Some(state) = self.threads.get_mut(thread) {
+                    state.record.meta.status = ThreadStatus::Idle;
+                    if let Some(entries) = recover(&mut state.record) {
+                        self.journal(thread, entries, true);
+                    }
+                }
+                self.meta_changed(thread, true);
+                self.changed(ThreadChange::Timeline(thread.to_owned()));
+            }
         }
     }
 
@@ -919,8 +997,7 @@ impl ChatEngine {
             }
             Some(book) => {
                 let generation = book.generation;
-                let id = self.effect_id(Pending::Other);
-                self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Interrupt, id });
+                self.send_interrupt(thread, generation);
             }
         }
         self.take()
@@ -1042,6 +1119,7 @@ impl ChatEngine {
             images: item.images.iter().map(|image| image.file.clone()).collect(),
             // A steered message's PDFs go by path (no document budget is planned for it).
             files: item.files.iter().map(|f| crate::events::TurnFile { document: false, ..crate::attachments::turn_file(f) }).collect(),
+            client_id: Some(item.id.clone()),
         };
         let id = self.effect_id(Pending::Steer { thread: thread.to_owned(), item, turn: turn.id });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Steer(input), id });
@@ -1222,8 +1300,32 @@ impl ChatEngine {
         let Some(pending) = self.pending.remove(&effect) else { return self.take() };
         match (pending, result) {
             (Pending::Title { thread }, result) => self.title_done(&thread, effect, result),
+            (Pending::Stop { thread, last_user }, _) => self.stop_overdue(&thread, last_user),
             (Pending::Note { thread }, EffectResult::Cancelled) => {
                 self.notes.remove(&thread);
+            }
+            // The session went before the call ran: what it was for doesn't stay half done.
+            (Pending::Send { thread, .. }, EffectResult::Cancelled) => {
+                if self.threads.get(&thread).is_some_and(|t| t.record.meta.status == ThreadStatus::Starting) {
+                    let name = self.threads[&thread].record.provider().name();
+                    self.fail_thread(&thread, &format!("{name} stopped before it took your message. Send it again."));
+                }
+            }
+            (Pending::Steer { thread, item, .. }, EffectResult::Cancelled) => {
+                if let Some(state) = self.threads.get_mut(&thread) {
+                    state.record.meta.queued.insert(0, item);
+                    self.meta_changed(&thread, true);
+                    self.changed(ThreadChange::Queue(thread.clone()));
+                    self.drain(&thread);
+                }
+            }
+            (Pending::Compact { thread }, EffectResult::Cancelled) => {
+                self.reset_compaction(&thread);
+                self.drain(&thread);
+            }
+            (Pending::Rewind { thread, .. }, EffectResult::Cancelled) => {
+                let name = self.threads.get(&thread).map(|t| t.record.provider().name()).unwrap_or("The agent");
+                self.out.error = Some(format!("{name} stopped before it could rewind. Try again."));
             }
             (_, EffectResult::Cancelled) => {}
             (Pending::Start { thread, generation }, EffectResult::Started(result)) => {
@@ -1249,12 +1351,21 @@ impl ChatEngine {
                     }
                 }
             }
-            (Pending::Send { thread, message }, EffectResult::Turn(result)) => match result {
+            // An answer from a session since ended (Stop's deadline retired it) is of no use.
+            (Pending::Send { thread, generation, .. }, EffectResult::Turn(_)) if self.sessions.get(&thread).map(|b| b.generation) != Some(generation) => {}
+            (Pending::Send { thread, message, .. }, EffectResult::Turn(result)) => match result {
                 Ok(turn) => {
                     let now = self.now();
                     let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
                     // turn/started (or even turn/completed) may already have arrived.
                     let finished = state.record.turns.iter().any(|t| t.id == turn && t.state != TurnState::Running);
+                    // A turn that had ended before this message (Codex answering with an
+                    // earlier run's turn, T3 `54d0a161b`): the message started nothing.
+                    if finished && state.record.meta.status == ThreadStatus::Starting {
+                        let name = state.record.provider().name();
+                        self.fail_thread(&thread, &format!("{name} answered with a reply that had already finished, so your message wasn’t sent. Send it again."));
+                        return self.take();
+                    }
                     if !finished {
                         state.record.meta.status = ThreadStatus::Running;
                     }
@@ -1327,11 +1438,7 @@ impl ChatEngine {
                 self.out.error = Some("This request is no longer waiting for an answer.".into());
             }
             (Pending::Compact { thread }, EffectResult::Done(Err(error))) => {
-                if let Some(state) = self.threads.get_mut(&thread) {
-                    state.compacting = false;
-                    state.auto = None;
-                    state.skipping = false;
-                }
+                self.reset_compaction(&thread);
                 self.fail_thread(&thread, &error);
                 self.drain(&thread);
             }
@@ -1442,8 +1549,11 @@ impl ChatEngine {
             }
             RuntimeEvent::Error { message, will_retry } => {
                 if will_retry {
-                    let last = self.threads[thread].record.turns.last().map(|t| t.id.clone()).unwrap_or_default();
-                    self.upsert_activity(thread, format!("retry:{last}"), None, ActivityKind::Notice, ActivityStatus::Running, format!("Retrying: {message}"), |_| {});
+                    // The turn's own notice: it ends when the turn does.
+                    let record = &self.threads[thread].record;
+                    let last = record.running_turn().or(record.turns.last()).map(|t| t.id.clone()).unwrap_or_default();
+                    let turn = Some(last.clone()).filter(|t| !t.is_empty());
+                    self.upsert_activity(thread, format!("retry:{last}"), turn, ActivityKind::Notice, ActivityStatus::Running, format!("Retrying: {message}"), |_| {});
                 } else {
                     let id = self.unique("error");
                     self.upsert_activity(thread, id, None, ActivityKind::Error, ActivityStatus::Failed, message, |_| {});
@@ -1509,6 +1619,17 @@ impl ChatEngine {
                 self.sessions.remove(thread);
                 if self.threads[thread].record.meta.status.busy() {
                     self.fail_thread(thread, &message);
+                } else {
+                    // Nothing waits on a session that's gone; a compaction asked for never starts.
+                    let state = self.threads.get_mut(thread).unwrap();
+                    let had = !state.approvals.is_empty();
+                    state.approvals.clear();
+                    if had {
+                        self.changed(ThreadChange::Requests(thread.to_owned()));
+                    }
+                    if self.reset_compaction(thread) {
+                        self.drain(thread);
+                    }
                 }
                 // The session's background work and agents end with it.
                 self.end_tasks(thread, SubagentStatus::Stopped);
@@ -1977,7 +2098,12 @@ impl ChatEngine {
         let now = self.now();
         let state = self.threads.get_mut(thread).unwrap();
         let agent = state.record.provider().name();
-        let others = state.record.turns.iter().any(|t| t.state == TurnState::Running && t.id != turn);
+        // A chat's turns run one after another: one still running that started
+        // before this one was left behind (a reply the agent started by
+        // itself as you sent), and it ends here as stopped.
+        let started = state.record.turns.iter().find(|t| t.id == turn).map(|t| t.started_at);
+        let orphans: Vec<String> = state.record.turns.iter().filter(|t| t.state == TurnState::Running && t.id != turn && started.is_some_and(|s| t.started_at <= s)).map(|t| t.id.clone()).collect();
+        let others = state.record.turns.iter().any(|t| t.state == TurnState::Running && t.id != turn && !orphans.contains(&t.id));
         state.record.meta.status = if others {
             ThreadStatus::Running
         } else if outcome == TurnState::Failed {
@@ -1986,7 +2112,9 @@ impl ChatEngine {
             ThreadStatus::Idle
         };
         state.record.meta.error = (outcome == TurnState::Failed).then(|| error.clone().unwrap_or_else(|| format!("{agent} could not finish this reply.")));
-        state.approvals.clear();
+        // Requests aren't cleared here: a background agent's or a subagent's
+        // may still wait on you after the reply ends (T3 `b7e802bde`); the
+        // driver settles the turn's own (`RequestResolved`).
         let skipped = std::mem::take(&mut state.skipping);
         let kind = state.record.turns.iter().find(|t| t.id == turn).and_then(|t| t.kind);
         // Idle compaction's clock (`engine::idle`): Claude said how long its
@@ -2018,18 +2146,24 @@ impl ChatEngine {
                     t.anchor = anchor.clone();
                 }
                 entries.push(JournalEntry::Turn { turn: t.clone() });
+            } else if orphans.contains(&t.id) {
+                t.state = TurnState::Interrupted;
+                t.completed_at = Some(now);
+                entries.push(JournalEntry::Turn { turn: t.clone() });
             }
         }
+        let ended = |id: Option<&str>| id.is_some_and(|id| id == turn || orphans.iter().any(|o| o == id));
         for m in &mut state.record.messages {
-            if m.turn_id.as_deref() == Some(turn) && m.is_streaming() {
+            if ended(m.turn_id.as_deref()) && m.is_streaming() {
                 Arc::make_mut(m).streaming = Some(false);
                 entries.push(JournalEntry::Message { message: (**m).clone() });
             }
         }
         for a in &mut state.record.activities {
-            if a.turn_id.as_deref() == Some(turn) && a.status == ActivityStatus::Running {
+            if ended(a.turn_id.as_deref()) && a.status == ActivityStatus::Running {
+                let own = a.turn_id.as_deref() == Some(turn);
                 let activity = Arc::make_mut(a);
-                activity.status = if outcome == TurnState::Completed { ActivityStatus::Completed } else { ActivityStatus::Failed };
+                activity.status = if outcome == TurnState::Completed && own { ActivityStatus::Completed } else { ActivityStatus::Failed };
                 // A compaction stopped part way says so, not "Compacting" (T3).
                 if activity.kind == ActivityKind::Compaction && outcome != TurnState::Completed {
                     activity.title = match outcome {
@@ -2083,6 +2217,7 @@ impl ChatEngine {
             || self.pending.values().any(|p| match p {
                 Pending::Start { thread: t, .. }
                 | Pending::Send { thread: t, .. }
+                | Pending::Stop { thread: t, .. }
                 | Pending::Respond { thread: t }
                 | Pending::Compact { thread: t }
                 | Pending::Note { thread: t }
@@ -2102,12 +2237,29 @@ impl ChatEngine {
         self.threads.get_mut(thread).is_some_and(|state| state.record.meta.start.take().is_some())
     }
 
+    /// A compaction asked for is no longer coming; whether one was.
+    fn reset_compaction(&mut self, thread: &str) -> bool {
+        let Some(state) = self.threads.get_mut(thread) else { return false };
+        let was = state.compacting;
+        state.compacting = false;
+        state.auto = None;
+        state.skipping = false;
+        was
+    }
+
     fn fail_thread(&mut self, thread: &str, message: &str) {
         let now = self.now();
         let error_id = self.unique("error");
+        self.reset_compaction(thread);
         let Some(state) = self.threads.get_mut(thread) else { return };
         state.record.meta.status = ThreadStatus::Error;
         state.record.meta.error = Some(message.to_owned());
+        // Nothing waits on you in a reply that failed: its cards go.
+        if !state.approvals.is_empty() {
+            state.approvals.clear();
+            self.out.changes.push(ThreadChange::Requests(thread.to_owned()));
+        }
+        let Some(state) = self.threads.get_mut(thread) else { return };
         if !state.record.meta.queued.is_empty() {
             state.held = true;
             self.out.changes.push(ThreadChange::Queue(thread.to_owned()));
@@ -2209,7 +2361,8 @@ impl ChatEngine {
         let busy = state.record.meta.status.busy();
         state.record.meta.set_usage_limit(None);
         self.meta_changed(thread, true);
-        if stop.resume && !busy {
+        // Days after the reset (the app was closed), it doesn't carry on by itself.
+        if stop.resume && !busy && !stop.overdue(now) {
             // One resume per stop: the id makes a second delivery a no-op.
             let client_id = format!("limit-resume:{}:{}", stop.turn.as_deref().unwrap_or("turn"), stop.resets_at.unwrap_or(0));
             let outcome = self.command(Command::Send { thread: thread.to_owned(), client_id, text: crate::limits::RESUME_TEXT.into(), context: Vec::new(), workspace: None });
@@ -2223,6 +2376,11 @@ impl ChatEngine {
     }
 }
 
+
+/// The id of the last message you sent (not a steer), which a reply answers.
+fn last_user_message(record: &ThreadRecord) -> Option<String> {
+    record.messages.iter().rev().find(|m| m.role == Role::User && m.steer != Some(true)).map(|m| m.id.clone())
+}
 
 /// `turnsBefore`: the turns a rewind keeps, those before `turn` (all of them
 /// for a message that never started one).
