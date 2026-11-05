@@ -510,6 +510,9 @@ pub struct Lifecycle {
     /// "Auto-settle behavior: Disabled"); settling by hand still works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_settle: Option<bool>,
+    /// Snoozed: hidden on the Settled shelf until then (T3's Snooze).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<Millis>,
 }
 
 /// `ChatThreadMeta`.

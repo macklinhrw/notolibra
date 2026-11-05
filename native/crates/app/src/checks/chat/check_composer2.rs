@@ -405,7 +405,7 @@ pub async fn composer2_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Asyn
     let dollar = cx.update(|cx| pane.read(cx).menu_rows()).unwrap_or_default();
     clear(r);
     let _ = cx.update(|cx| crate::appearance::save("chatShowSkillsInSlashMenu", note_model::settings::SettingValue::Bool(true), cx));
-    r.d.ok("with skills off in /, it lists commands only; $ still lists skills", without == ["/model", "/new", "/compact", "/usage", "/goal"] && dollar.contains(&"$brain".to_owned()), format!("{without:?} {dollar:?}"));
+    r.d.ok("with skills off in /, it lists commands only; $ still lists skills", without == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "/goal"] && dollar.contains(&"$brain".to_owned()), format!("{without:?} {dollar:?}"));
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
         pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Claude), model: None, ..Default::default() }, cx);

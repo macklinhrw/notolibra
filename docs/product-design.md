@@ -924,6 +924,17 @@ Chat parity with T3 Code, wave 1, November 4, 2026 (native app; from the client-
 
 Engineering defaults open for review: the header's title is a menu button (Rename there edits in the header only when the list is hidden); the keyboard's chat menu is a popover of menu rows rather than the right-click menu; messages the app sends for someone else (a started chat's report, a scheduled run, a resume) are marked above their bubble. See [native chat](native-chat.md) → Parity with T3 Code, wave 1.
 
+Chat parity with T3 Code, wave 2, November 5, 2026 (native app; the rest of the client-features audit, against T3 Code `67eebaca2`). Defaults and keys, adopting T3's unless an earlier decision says otherwise:
+- **⌘S stashes the prompt** in the chat (T3's `composer.stash`); notes keep ⌘S for Save, which is only theirs.
+- **⌘Z undoes the chat list's last action** while no text field has the keys; in the composer ⌘Z stays the editor's Undo.
+- **⌘1–9 choose a model while the model picker is open** (T3's `modelPicker.jump`); elsewhere they stay the workspaces' keys (November 4).
+- **Snooze** offers in 1 hour, in 3 hours, this evening 18:00, tomorrow 9:00, next Monday 9:00 and Custom…; at a usage limit, resuming and snoozing by themselves stay off by default (T3's).
+- **Time format** follows macOS by default (System Settings → Date & Time); conversation notes keep 24-hour times.
+- **Working section** on by default (T3's); **sort by last activity** off, so the list keeps its creation order and your drags.
+- **Code in replies wraps** by default (T3's `wordWrap`).
+
+Engineering defaults open for review: side chats open in the chat's own pane with a banner (T3 opens a panel tab); a chat at work shows as a card inside the folded Working section; Mermaid fences and `<details>` in replies wait for the reply renderer's redesign. See [native chat](native-chat.md) → Parity with T3 Code, wave 2.
+
 3D graph selection (0.2.211), requested September 28, 2026: Macklin asked that a note be selectable only within a certain distance, that aiming not dim the graph until a click, that a double-click open the note, and for a smaller crosshair. Aiming now lights only the aimed note (within about three link lengths, a little further for larger notes); a click selects it and dims the rest around its connections until another selection or a click on empty space; a double-click opens it. This supersedes click-to-open and aim-driven dimming from the previous entry. See [3D view](vault-graph.md#3d-view-02211).
 
 3D note windows and a looser layout (0.2.211), requested September 29, 2026: Macklin asked for longer distances between notes in the 3D graph, and for double-click to open a window in the 3D world in front of him, VR-style, rather than a tab: one he can hover, scroll and edit, and close from its window decoration. The 3D layout's links now rest at 150 units (65 in 2D) with stronger repulsion; aiming reach scales with it. Double-click (or Enter) opens the aimed note as a floating window running the app's normal editor on the shared draft, frees the mouse, stays anchored where it opened and faces the viewer; its title bar offers Open in a tab and Close. Links clicked in a window open further windows beside it. This supersedes double-click opening a tab. See [3D view](vault-graph.md#3d-view-02211).

@@ -23,6 +23,28 @@ fn now_ms() -> Millis {
 }
 
 impl ChatHub {
+    /// A chat newly stopped at a usage limit takes Settings → Chat's
+    /// defaults: resume at reset, snooze until then (T3's
+    /// `autoResumeLimitedThreads`, `snoozeLimitedThreads`). Once per stop,
+    /// so cancelling it from the banner sticks.
+    pub fn apply_limit_defaults(&mut self, update: &chat_runtime::Update, cx: &mut Context<Self>) {
+        let settings = crate::appearance::settings(cx);
+        let (resume, snooze) = (settings.chat_resume_limited, settings.chat_snooze_limited);
+        if !resume && !snooze {
+            return;
+        }
+        let threads: Vec<String> = update.changes.iter().filter_map(|c| if let chat_model::ThreadChange::Meta(id) = c { Some(id.clone()) } else { None }).collect();
+        for thread in threads {
+            let Some(stop) = self.service.engine().limit_stop(&thread) else { continue };
+            if !stop.schedulable() || stop.resume || stop.snooze || !self.limit_defaults.insert((thread.clone(), stop.at)) {
+                continue;
+            }
+            let command = chat_model::Command::LimitRecovery { thread, resume: resume.then_some(true), snooze: snooze.then_some(true) };
+            let update = self.service.command(command);
+            cx.emit(HubUpdate(Rc::new(update)));
+        }
+    }
+
     /// Hands every chat whose reset has passed its `LimitReset`; returns when
     /// the next waits.
     pub fn sweep_limits(&mut self, now: Millis, cx: &mut Context<Self>) -> Option<Millis> {

@@ -797,6 +797,21 @@ pub fn actions() -> Vec<Action> {
         // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
         // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
         a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        // ⌘S stashes the prompt (T3's `composer.stash`); notes' ⌘S is NotePane's only.
+        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT).keys(&["cmd-s"]).vim(&["space a k"]),
+        // ⌘Z off the text fields undoes the list's last action (T3's `thread.undo`).
+        a("chat::Undo", "chat_keys::UndoListAction", "Undo the chat list’s last action", Chat, Some("ChatPane && !NotolibraEditor && !Input")).keys(&["cmd-z"]),
+        // Inside the open model picker, ⌘1–9 choose the listed model (T3's
+        // `modelPicker.jump`); everywhere else they stay the workspaces' (Nov 4).
+        a("chat::PickModel1", "chat_model_picker::PickModel1", "Choose model 1 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-1"]),
+        a("chat::PickModel2", "chat_model_picker::PickModel2", "Choose model 2 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-2"]),
+        a("chat::PickModel3", "chat_model_picker::PickModel3", "Choose model 3 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-3"]),
+        a("chat::PickModel4", "chat_model_picker::PickModel4", "Choose model 4 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-4"]),
+        a("chat::PickModel5", "chat_model_picker::PickModel5", "Choose model 5 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-5"]),
+        a("chat::PickModel6", "chat_model_picker::PickModel6", "Choose model 6 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-6"]),
+        a("chat::PickModel7", "chat_model_picker::PickModel7", "Choose model 7 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-7"]),
+        a("chat::PickModel8", "chat_model_picker::PickModel8", "Choose model 8 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-8"]),
+        a("chat::PickModel9", "chat_model_picker::PickModel9", "Choose model 9 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-9"]),
         a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
         a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
         a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),

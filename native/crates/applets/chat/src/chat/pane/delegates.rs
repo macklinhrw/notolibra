@@ -7,6 +7,10 @@
 //!   title, the message and Allow / Deny.
 //! - **The Schedules dialog** opens from the chat list's header, offering
 //!   the chat shown as a run's target.
+//! - **A started chat's approvals, answered here** (November 4, 2026; T3
+//!   Code `70f475f51`, `ChildThreadApprovals.tsx`): while a chat this one
+//!   started waits on an approval, a warning banner on this composer names
+//!   it and offers its answers, which go to that chat; a question opens it.
 //! - **The details card** (`agents.rs`): a chat an agent started names the
 //!   chat that started it (Lineage, "Started by"); a chat's own schedules
 //!   follow (T3's Automations). The chats a chat started are among its
@@ -16,6 +20,66 @@ use super::*;
 use crate::chat::chat_tools::ChatAsks;
 
 impl ChatPane {
+    /// The first request of each chat this one started that waits on you:
+    /// the chat, its title and the request.
+    pub fn child_approvals(&self, cx: &App) -> Vec<(String, String, ChatApproval)> {
+        let Some(record) = self.record(cx) else { return Vec::new() };
+        let engine = self.hub.read(cx).service.engine();
+        record
+            .meta
+            .subagents
+            .iter()
+            .filter(|a| a.is_chat())
+            .filter_map(|a| {
+                let child = a.child.as_ref()?;
+                let state = engine.thread(child)?;
+                let first = state.approvals.first()?.clone();
+                Some((child.clone(), state.record.meta.title.clone(), first))
+            })
+            .collect()
+    }
+
+    /// Answers request `request` of chat `thread` (a chat this one started).
+    pub fn respond_in(&mut self, thread: String, request: String, decision: ApprovalDecision, cx: &mut Context<Self>) {
+        let update = self.hub.update(cx, |hub, cx| hub.command(Command::Respond { thread, request, decision, answers: None }, cx));
+        self.error = update.errors.last().cloned();
+        cx.notify();
+    }
+
+    /// The banner for a started chat's request: what it asks, and its answers.
+    pub(super) fn render_child_approval(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
+        let (child, title, approval) = self.child_approvals(cx).into_iter().next()?;
+        let question = approval.kind == ApprovalKind::Question;
+        let what = approval
+            .command
+            .as_deref()
+            .map(chat_model::timeline::display_command)
+            .or_else(|| approval.message.clone())
+            .or_else(|| approval.files.as_ref().map(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>().join(", ")))
+            .or_else(|| approval.questions.as_ref().and_then(|q| q.first()).map(|q| q.question.clone()))
+            .unwrap_or_default();
+        let content = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(2.))
+            .w_full()
+            .min_w_0()
+            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(if question { format!("A question from “{title}”") } else { format!("Approval needed in “{title}”") }))
+            .child(div().w_full().min_w_0().font_family(::ui::MONO).text_size(px(12.)).text_color(pal.document_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(what));
+        let mut banner = ::ui::Banner::new(SharedString::from(format!("child-approval-{}", approval.request_id))).tone(::ui::Tone::Warning).spacious().icon(::ui::Icon::new("shield").size_px(px(16.)).color(pal.warning)).content(content);
+        let open = child.clone();
+        banner = banner.action(::ui::Button::new("child-approval-open").label("Open chat").xsmall().ghost().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&open, cx))));
+        if !question {
+            for (index, choice) in approval.offered().into_iter().enumerate() {
+                let (thread, request) = (child.clone(), approval.request_id.clone());
+                let button = ::ui::Button::new(SharedString::from(format!("child-approval-{index}"))).label(choice.label()).xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond_in(thread.clone(), request.clone(), choice, cx)));
+                banner = banner.action(if choice == ApprovalDecision::Accept { button.primary() } else { button.outline() });
+            }
+        }
+        Some(banner)
+    }
+
     /// The first message this chat's agent asks to send to another chat.
     pub(super) fn render_chat_ask(&self, agent: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
         let thread = self.thread.as_ref()?;

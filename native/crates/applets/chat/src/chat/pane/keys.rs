@@ -33,7 +33,7 @@
 use super::*;
 use gpui_kit::actions;
 
-actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer, PasteAsText, CopyChatLink, SettleChat, PinChat, RenameChat, MarkChatUnread, ToggleChatList, FocusChatList]);
+actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer, PasteAsText, StashPrompt, UndoListAction, CopyChatLink, SettleChat, PinChat, RenameChat, MarkChatUnread, ToggleChatList, FocusChatList]);
 
 
 /// A row of the traits or permissions menu.
@@ -124,6 +124,10 @@ impl ChatPane {
     /// them (bindings run before key listeners, so the composer's ↑↓↵ Esc
     /// arrive as actions).
     fn controls_menu_step(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        // The prompt stash's menu (`stash`) takes them first.
+        if self.stash_menu_key(key, cx) {
+            return true;
+        }
         let Some(menu) = self.menu else { return false };
         let count = self.menu_choices(menu, cx).len();
         let at = self.composing.menu_highlight;
@@ -200,7 +204,7 @@ impl ChatPane {
     }
 
     /// An agent's chat has no composer (its bar takes the place).
-    fn subagent_of(&self, cx: &App) -> bool {
+    pub(super) fn subagent_of(&self, cx: &App) -> bool {
         self.record(cx).is_some_and(|r| r.meta.subagent_of.is_some())
     }
 
@@ -230,6 +234,8 @@ impl ChatPane {
             .on_action(cx.listener(|this, _: &RenameChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Rename, window, cx)))
             .on_action(cx.listener(|this, _: &MarkChatUnread, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::MarkUnread, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleChatList, _, cx| this.toggle_chat_list(cx)))
+            .on_action(cx.listener(|this, _: &StashPrompt, window, cx| this.stash_key(window, cx)))
+            .on_action(cx.listener(|this, _: &UndoListAction, _, cx| this.undo_last(cx)))
             .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
                 if !this.subagent_of(cx) {
                     window.focus(&this.composer.focus_handle(cx), cx);
@@ -240,6 +246,12 @@ impl ChatPane {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // The chat's menu (header or keyboard) has the keys while open.
                 if this.chats.actions.is_some() && !this.chats.focus.is_focused(window) && this.chat_actions_key(event, window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // The prompt stash's menu (`stash`).
+                let m = event.keystroke.modifiers;
+                if !m.platform && !m.control && !m.alt && this.stash_menu_key(event.keystroke.key.as_str(), cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -268,6 +280,7 @@ impl ChatPane {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.type_into_composer(event, window, cx)))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| this.chat_modifiers(&event.modifiers, cx)))
     }
 
     /// T3's permissions chip (`bd84b1781`): on the composer only while the

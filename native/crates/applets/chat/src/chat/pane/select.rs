@@ -47,19 +47,40 @@ pub fn quoted(text: &str) -> String {
     format!("{}\n\n", lines.join("\n"))
 }
 
-/// `time.format`: 3:04 PM.
-pub(super) fn clock(at: Millis) -> String {
-    use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%-I:%M %p").to_string()).unwrap_or_default()
+/// Whether times are written with 24 hours: Settings → Chat, "Time format"
+/// (`chatTimestampFormat`, T3's `timestampFormat`), System following macOS.
+pub(super) fn hours24(cx: &App) -> bool {
+    use note_model::settings::TimestampFormat;
+    match crate::appearance::settings(cx).chat_timestamps {
+        TimestampFormat::Hours24 => true,
+        TimestampFormat::Hours12 => false,
+        TimestampFormat::Locale => app_core::clock_format::system_24_hour(),
+    }
 }
 
-/// `fullTime`: Mon, Oct 19, 2026, 3:04 PM.
-pub(super) fn full_clock(at: Millis) -> String {
+/// `time.format`: 3:04 PM, or 15:04.
+pub(super) fn clock(at: Millis, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%a, %b %-d, %Y, %-I:%M %p").to_string()).unwrap_or_default()
+    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string()).unwrap_or_default()
+}
+
+/// `fullTime`: Mon, Oct 19, 2026, 3:04 PM (or 15:04).
+fn full_clock(at: Millis, hours24: bool) -> String {
+    use chrono::TimeZone as _;
+    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%a, %b %-d, %Y, %H:%M" } else { "%a, %b %-d, %Y, %-I:%M %p" }).to_string()).unwrap_or_default()
 }
 
 impl ChatPane {
+    /// A drawn message's code blocks' wrap, in order (for the checks).
+    pub fn code_wraps_for_test(&self, id: &str) -> Vec<bool> {
+        self.docs.get(id).map(|d| d.borrow().code_wraps()).unwrap_or_default()
+    }
+
+    /// A message's time as its row writes it (for the checks).
+    pub fn message_time_for_test(&self, id: &str, cx: &App) -> Option<String> {
+        self.record(cx)?.messages.iter().find(|m| m.id == id).map(|m| clock(m.created_at, hours24(cx)))
+    }
+
     /// The rows a message is drawn in.
     pub(super) fn message_rows(&self, message: &str) -> Range<usize> {
         let is = |row: &Row| matches!(row, Row::User(id) | Row::Assistant(id, _) if id == message);
@@ -345,8 +366,8 @@ impl ChatPane {
             .text_color(pal.document_muted)
             .font_family(::ui::FONT);
         let row = if copied { row } else { ::ui::Reveal::reveal_on_hover(row, group) };
-        row.child(div().id(SharedString::from(format!("chat-time-{}", message.id))).px(px(4.)).tabular_nums().child(clock(message.created_at)).tooltip({
-                let full = full_clock(message.created_at);
+        row.child(div().id(SharedString::from(format!("chat-time-{}", message.id))).px(px(4.)).tabular_nums().child(clock(message.created_at, hours24(cx))).tooltip({
+                let full = full_clock(message.created_at, hours24(cx));
                 move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)
             }))
             .child(copy)

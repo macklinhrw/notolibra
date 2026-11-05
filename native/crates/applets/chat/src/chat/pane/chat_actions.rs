@@ -8,6 +8,13 @@
 //! The keyboard's menu (⇧F10 or the menu key on a list row, Enter on the
 //! header's title) is a popover of `ui::MenuRow`s: ↑↓ move, Enter runs,
 //! Escape closes.
+//!
+//! Snooze… (T3's Snooze, `docs/user/thread-sidebar.md` "Snooze until
+//! later") opens the same popover on its choices (`lifecycle::snooze_presets`)
+//! and a field for Custom… (`lifecycle::parse_snooze`: `90m`, `3h`, `2d`,
+//! `tomorrow 9:00`, `2026-11-06 14:30`); a snoozed chat waits on the
+//! Settled shelf ("until 9:00") and comes back on top, or early when it
+//! needs you or you send to it; Wake now brings it back.
 
 use super::*;
 use chat_model::lifecycle::OrganizeAction;
@@ -25,7 +32,16 @@ pub enum ChatAction {
     AutoSettleOff,
     AutoSettleOn,
     MarkUnread,
+    Snooze,
+    Wake,
     Delete,
+}
+
+/// When a snooze ends, as its row says it: a time today, else a day and time.
+pub fn wake_label(at: Millis) -> String {
+    use chrono::{Local, TimeZone};
+    let Some(when) = Local.timestamp_millis_opt(at).single() else { return String::new() };
+    if when.date_naive() == Local::now().date_naive() { when.format("%H:%M").to_string() } else { when.format("%a %H:%M").to_string() }
 }
 
 /// One row of a chat's menu.
@@ -47,6 +63,10 @@ pub(super) struct ActionsMenu {
     pub chat: String,
     pub at: Point<Pixels>,
     pub highlight: usize,
+    /// Showing Snooze's choices, with Custom…'s field.
+    pub snooze: Option<Entity<::ui::TextInput>>,
+    /// Custom… couldn't be read.
+    pub snooze_error: bool,
 }
 
 /// Where a rename's field shows: in the list's row, or in the header.
@@ -80,13 +100,15 @@ impl ChatPane {
         if unread_ok {
             rows.push(row(ChatAction::MarkUnread, "Mark unread", "circle-dot", Some("chat::MarkChatUnread")));
         }
+        let snoozed = summary.as_ref().is_some_and(|s| s.lifecycle.snoozed_until.is_some_and(|u| u > now_ms()));
+        rows.push(if snoozed { row(ChatAction::Wake, "Wake now", "alarm-clock-off", None) } else { row(ChatAction::Snooze, "Snooze…", "alarm-clock", None) });
         rows.push(ActionRow { group: true, ..row(ChatAction::Delete, "Delete chat", "trash", None) });
         rows
     }
 
     /// Runs `action` on chat `id`.
     pub fn run_chat_action(&mut self, id: &str, action: ChatAction, window: &mut Window, cx: &mut Context<Self>) {
-        self.chats.actions = None;
+        self.chats.last_menu_at = self.chats.actions.take().map(|m| m.at);
         let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).or_else(|| self.record(cx).filter(|r| r.meta.id == id).map(|r| r.meta.title.clone())).unwrap_or_default();
         match action {
             ChatAction::Rename => {
@@ -106,6 +128,8 @@ impl ChatPane {
             ChatAction::AutoSettleOff => self.organize_chat(id, OrganizeAction::AutoSettleOff, cx),
             ChatAction::AutoSettleOn => self.organize_chat(id, OrganizeAction::AutoSettleOn, cx),
             ChatAction::MarkUnread => self.mark_unread(id, cx),
+            ChatAction::Snooze => self.open_snooze(id.to_owned(), window, cx),
+            ChatAction::Wake => self.organize_chat(id, OrganizeAction::Unsettle, cx),
             ChatAction::Delete => self.delete_chat(id.to_owned(), title, window, cx),
         }
         cx.notify();
@@ -141,13 +165,84 @@ impl ChatPane {
 
     /// Opens the keyboard's menu for chat `id` at `at` (window coordinates).
     pub(super) fn open_chat_actions(&mut self, id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.chats.actions = Some(ActionsMenu { chat: id, at, highlight: 0 });
+        self.chats.actions = Some(ActionsMenu { chat: id, at, highlight: 0, snooze: None, snooze_error: false });
         cx.notify();
+    }
+
+    /// Snooze…: the menu shows the choices, where the chat's menu was (or
+    /// below its row, or the header's title).
+    pub(super) fn open_snooze(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.chats.last_menu_at.take().or_else(|| self.chats_row_bounds(&id).map(|b| b.bottom_left() + point(px(12.), px(-8.)))).unwrap_or_else(|| self.chats.title_bounds.get().bottom_left());
+        let pane = cx.entity().downgrade();
+        let chat = id.clone();
+        let input = cx.new(|cx| ::ui::TextInput::sized("Custom: 90m, 3h, 2d, tomorrow 9:00", "", 13., window, cx, |_, _, _| {}));
+        let field = input.clone();
+        input.update(cx, |input, _| {
+            input.on_key(move |key, _, cx| match key {
+                ::ui::InputKey::Enter { .. } => {
+                    let text = field.read(cx).text(cx);
+                    let chat = chat.clone();
+                    let _ = pane.update(cx, |this, cx| this.snooze_custom(&chat, &text, cx));
+                    true
+                }
+                ::ui::InputKey::Escape => {
+                    let _ = pane.update(cx, |this, cx| {
+                        this.chats.actions = None;
+                        cx.notify();
+                    });
+                    true
+                }
+                _ => false,
+            });
+        });
+        self.chats.actions = Some(ActionsMenu { chat: id, at, highlight: 0, snooze: Some(input), snooze_error: false });
+        cx.notify();
+    }
+
+    /// Snoozes chat `id` until `until`.
+    pub fn snooze_chat(&mut self, id: &str, until: Millis, cx: &mut Context<Self>) {
+        self.chats.actions = None;
+        self.organize_chat(id, OrganizeAction::Snooze(until), cx);
+        cx.notify();
+    }
+
+    /// Custom…'s field: a duration or a time, else it says it can't read it.
+    pub fn snooze_custom(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        match chat_model::lifecycle::parse_snooze(text, now_ms()) {
+            Some(until) => self.snooze_chat(id, until, cx),
+            None => {
+                if let Some(menu) = self.chats.actions.as_mut() {
+                    menu.snooze_error = true;
+                }
+                cx.notify();
+            }
+        }
     }
 
     /// ↑↓ Enter Escape while the keyboard's menu is open.
     pub(super) fn chat_actions_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(menu) = self.chats.actions.clone() else { return false };
+        if menu.snooze.is_some() {
+            let presets = chat_model::lifecycle::snooze_presets(now_ms());
+            let count = presets.len();
+            match event.keystroke.key.as_str() {
+                "up" => self.chats.actions.as_mut().unwrap().highlight = (menu.highlight + count - 1) % count.max(1),
+                "down" => self.chats.actions.as_mut().unwrap().highlight = (menu.highlight + 1) % count.max(1),
+                "enter" => {
+                    // Custom…'s text when there is some, else the current choice.
+                    let typed = menu.snooze.as_ref().map(|i| i.read(cx).text(cx)).unwrap_or_default();
+                    if !typed.trim().is_empty() {
+                        self.snooze_custom(&menu.chat, &typed, cx);
+                    } else if let Some((_, until)) = presets.get(menu.highlight) {
+                        self.snooze_chat(&menu.chat, *until, cx);
+                    }
+                }
+                "escape" => self.chats.actions = None,
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
         let rows = self.chat_actions(&menu.chat, cx);
         let count = rows.len();
         match event.keystroke.key.as_str() {
@@ -169,6 +264,34 @@ impl ChatPane {
     pub(super) fn render_chat_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.chats.actions.clone()?;
         let mut panel = ::ui::Panel::popover().min_w(px(220.)).p(px(4.));
+        if let Some(input) = menu.snooze.clone() {
+            panel = panel.child(::ui::menu_label("Snooze until", cx));
+            for (index, (label, until)) in chat_model::lifecycle::snooze_presets(now_ms()).into_iter().enumerate() {
+                let chat = menu.chat.clone();
+                panel = panel.child(
+                    ::ui::MenuRow::new(SharedString::from(format!("chat-snooze-{index}")), label)
+                        .icon("alarm-clock")
+                        .hint(div().child(wake_label(until)))
+                        .active(index == menu.highlight)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.snooze_chat(&chat, until, cx))),
+                );
+            }
+            panel = panel.child(::ui::menu_separator(cx)).child(::ui::menu_label("Custom…", cx)).child(div().px(px(6.)).pb(px(4.)).child(::ui::TextField::input(&input).xsmall().w_full()));
+            if menu.snooze_error {
+                panel = panel.child(div().px(px(8.)).pb(px(4.)).text_style(::ui::Type::Caption).text_color(::ui::colors(cx).danger).child("Write a duration (90m, 3h, 2d) or a later time (tomorrow 9:00, 2026-11-06 14:30)."));
+            }
+            let pane = cx.entity().downgrade();
+            return Some(
+                // press-outside: a row of the chat menu opens it; the menu is gone by then.
+                ::ui::popover_at("chat-snooze", menu.at, panel, move |_, cx| {
+                    let _ = pane.update(cx, |this, cx| {
+                        this.chats.actions = None;
+                        cx.notify();
+                    });
+                })
+                .into_any_element(),
+            );
+        }
         for (index, row) in self.chat_actions(&menu.chat, cx).into_iter().enumerate() {
             if row.group && index > 0 {
                 panel = panel.child(::ui::menu_separator(cx));

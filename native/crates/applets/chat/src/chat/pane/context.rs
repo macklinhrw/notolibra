@@ -212,6 +212,8 @@ impl ChatPane {
 
     /// The composer's text or caret changed: `@` opens, follows or closes its menu.
     pub(super) fn composer_changed(&mut self, cx: &mut Context<Self>) {
+        // Pasted chips find their records (`chip_paste`).
+        self.adopt_pasted_chips(cx);
         let editor = self.composer.read(cx);
         let selection = editor.selection();
         let next = if selection.anchor == selection.head { any_trigger(editor.text(), selection.head as usize) } else { None };
@@ -793,7 +795,7 @@ impl ChatPane {
                     .group(group.clone())
                     .cursor(CursorStyle::PointingHand)
                     .on_click(move |_, window, cx| {
-                        ::ui::open_lightbox(items.clone(), index, window, cx);
+                        ::ui::open_lightbox_with(items.clone(), index, super::picture_actions::picture_actions(), window, cx);
                     })
                     .relative()
                     .size(px(56.))
@@ -962,13 +964,21 @@ impl ChatPane {
             .capture_action(cx.listener(|this, _: &LineDown, window, cx| on(this, MenuKey::Down, window, cx)))
             .capture_action(cx.listener(|this, _: &Tab, window, cx| on(this, MenuKey::Choose, window, cx)))
             .capture_action(cx.listener(|this, _: &SimplifySelection, window, cx| on(this, MenuKey::Dismiss, window, cx)))
-            .capture_action(cx.listener(|this, _: &Paste, _, cx| {
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.paste_images(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // A chat link alone becomes a chat chip (`chip_paste`).
+                let text = crate::app_clipboard::read(cx).map(|item| crate::app_clipboard::pasted(&item).text).unwrap_or_default();
+                if this.paste_chat_link(&text, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             // Pictures, vault chips, and every other file or folder (`attach`); nothing is ignored.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.attach_paths(paths.paths(), cx)))
+            // A chat dragged from the list: a chat chip (T3's `threadContextDrag.ts`).
+            .on_drop(cx.listener(|this, drag: &super::chat_list::ChatDrag, window, cx| this.drop_chat_on_composer(&drag.id(), window, cx)))
     }
 
     /// A sent message's images (`.chat-user-images`).
@@ -978,7 +988,7 @@ impl ChatPane {
         let images = self.record(cx)?.messages.iter().find(|m| m.id == message)?.images.clone()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let items = images.iter().map(|image| ::ui::LightboxItem::new(folder.join(&image.file), image.name.clone())).collect();
-        Some(::ui::open_lightbox(items, index, window, cx))
+        Some(::ui::open_lightbox_with(items, index, super::picture_actions::picture_actions(), window, cx))
     }
 
     /// A sent message's pictures, above its bubble (`ui::MediaGrid`); a

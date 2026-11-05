@@ -1,6 +1,7 @@
 //! app_core: modules split out of the app crate (native/README.md → Crates).
 
 pub mod app_theme;
+pub mod clock_format;
 pub mod appearance;
 pub mod look;
 pub mod backdrop;

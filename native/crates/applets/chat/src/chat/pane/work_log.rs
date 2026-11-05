@@ -343,7 +343,7 @@ impl ChatPane {
                     .child(::ui::Icon::new(if expanded { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_fold(&id, cx))),
             )
-            .when_some(ended, |d, at| d.child(::ui::Reveal::reveal_on_hover(div().ml_auto().pr(px(4.)).text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(at)), group.clone())))
+            .when_some(ended, |d, at| d.child(::ui::Reveal::reveal_on_hover(div().ml_auto().pr(px(4.)).text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(at, super::select::hours24(cx))), group.clone())))
             .into_any_element()
     }
 
@@ -543,7 +543,7 @@ impl ChatPane {
         };
         // When the step ran, while the row is hovered (T3's row timestamp; `ui::Reveal`).
         let group = SharedString::from(format!("chat-step-row-{}", activity.id));
-        let time = ::ui::Reveal::reveal_on_hover(div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(activity.created_at)), group.clone());
+        let time = ::ui::Reveal::reveal_on_hover(div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(activity.created_at, super::select::hours24(cx))), group.clone());
         summary = summary.group(group).child(trailing.child(time).child(chevron(expandable, expanded, pal)));
         if expandable {
             let id = activity.id.clone();

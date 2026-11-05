@@ -14,6 +14,7 @@ use super::ChatHub;
 use chat_model::models::{Trait, TraitKind};
 use chat_model::*;
 use gpui_kit::{prelude::FluentBuilder as _, *};
+use ::ui::menu::ContextMenuExt as _;
 use note_model::palette::Var;
 use std::path::Path;
 
@@ -150,6 +151,42 @@ enum Section {
 
 fn favorite_key(provider: ProviderId, id: &str) -> String {
     format!("{}:{id}", provider.key())
+}
+
+gpui_kit::actions!(chat_model_picker, [PickModel1, PickModel2, PickModel3, PickModel4, PickModel5, PickModel6, PickModel7, PickModel8, PickModel9]);
+
+/// Models hidden from the picker and the order chosen, by `provider:id`
+/// (`<chat store>/chat-model-prefs.json`; T3's `providerModelPreferences`).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct ModelPrefs {
+    #[serde(default)]
+    pub hidden: Vec<String>,
+    #[serde(default)]
+    pub order: Vec<String>,
+}
+
+impl ModelPrefs {
+    fn file() -> std::path::PathBuf {
+        super::store_root().join("chat-model-prefs.json")
+    }
+
+    pub fn read() -> ModelPrefs {
+        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn write(&self) {
+        let file = Self::file();
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        let _ = std::fs::write(file, serde_json::to_vec_pretty(self).unwrap_or_default());
+    }
+
+    /// A provider's models in the order chosen; those never moved keep theirs, after.
+    pub fn arrange(&self, provider: ProviderId, models: &[ModelOption]) -> Vec<ModelOption> {
+        let rank = |m: &ModelOption| self.order.iter().position(|k| *k == favorite_key(provider, &m.id)).unwrap_or(usize::MAX);
+        let mut list = models.to_vec();
+        list.sort_by_key(|m| rank(m));
+        list
+    }
 }
 
 /// Favourites are a device convenience (Electron kept them in
@@ -321,10 +358,14 @@ pub struct ModelPicker {
     section: Section,
     highlight: usize,
     favorites: Vec<String>,
+    /// Hidden models and the order chosen (`ModelPrefs`, T3's `providerModelPreferences`).
+    prefs: ModelPrefs,
     /// The chat's provider and model, and whether its provider is fixed.
     provider: ProviderId,
     model: Option<String>,
     locked: bool,
+    /// ⌘1–9 while open, before the workspace's keys take them (`jump`).
+    _keys: Subscription,
 }
 
 impl EventEmitter<PickerEvent> for ModelPicker {}
@@ -346,7 +387,22 @@ impl ModelPicker {
             field.set_color(::ui::colors(cx).document_foreground);
             field
         });
-        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), provider: ProviderId::Codex, model: None, locked: false }
+        ModelPicker { hub, search, open: false, query: String::new(), section: Section::Provider(ProviderId::Codex), highlight: 0, favorites: read_favorites(), prefs: ModelPrefs::read(), provider: ProviderId::Codex, model: None, locked: false, _keys: {
+            let picker = cx.entity().downgrade();
+            cx.intercept_keystrokes(move |event, _, cx| {
+                let k = &event.keystroke;
+                let Some(digit) = k.key.parse::<usize>().ok().filter(|d| (1..=9).contains(d)) else { return };
+                if !k.modifiers.platform || k.modifiers.alt || k.modifiers.shift || k.modifiers.control {
+                    return;
+                }
+                let _ = picker.update(cx, |this, cx| {
+                    if this.open {
+                        this.jump(digit - 1, cx);
+                        cx.stop_propagation();
+                    }
+                });
+            })
+        } }
     }
 
     pub fn is_open(&self) -> bool {
@@ -401,9 +457,12 @@ impl ModelPicker {
     pub fn rows(&self, cx: &App) -> Vec<(ProviderId, ModelOption)> {
         let service = &self.hub.read(cx).service;
         let terms: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        // Hidden models only in a search; each provider's in the order chosen.
+        let prefs = &self.prefs;
         ProviderId::ALL
             .into_iter()
-            .flat_map(|provider| service.status(provider).models.iter().map(move |m| (provider, m.clone())))
+            .flat_map(|provider| prefs.arrange(provider, &service.status(provider).models).into_iter().map(move |m| (provider, m)))
+            .filter(|(provider, model)| !terms.is_empty() || !prefs.hidden.contains(&favorite_key(*provider, &model.id)))
             .filter(|(provider, model)| match (terms.is_empty(), self.section) {
                 (false, _) => true,
                 (true, Section::Favorites) => self.favorites.contains(&favorite_key(*provider, &model.id)),
@@ -451,6 +510,58 @@ impl ModelPicker {
 
     pub fn favorites(&self) -> &[String] {
         &self.favorites
+    }
+
+    /// Hide (or show again) a model: hidden ones show only in a search.
+    pub fn toggle_hidden(&mut self, provider: ProviderId, id: &str, cx: &mut Context<Self>) {
+        let key = favorite_key(provider, id);
+        match self.prefs.hidden.iter().position(|h| *h == key) {
+            Some(at) => {
+                self.prefs.hidden.remove(at);
+            }
+            None => self.prefs.hidden.push(key),
+        }
+        self.prefs.write();
+        self.highlight = 0;
+        cx.notify();
+    }
+
+    /// Moves a model up (`by` < 0) or down among its provider's.
+    pub fn move_model(&mut self, provider: ProviderId, id: &str, by: isize, cx: &mut Context<Self>) {
+        let models = self.hub.read(cx).service.status(provider).models.clone();
+        let mut keys: Vec<String> = self.prefs.arrange(provider, &models).iter().map(|m| favorite_key(provider, &m.id)).collect();
+        let key = favorite_key(provider, id);
+        let Some(at) = keys.iter().position(|k| *k == key) else { return };
+        let to = (at as isize + by).clamp(0, keys.len() as isize - 1) as usize;
+        let moved = keys.remove(at);
+        keys.insert(to, moved);
+        self.prefs.order.retain(|k| !k.starts_with(&format!("{}:", provider.key())));
+        self.prefs.order.extend(keys);
+        self.prefs.write();
+        cx.notify();
+    }
+
+    /// ⌘1–9 while the picker is open: the listed model at that place (T3's `modelPicker.jump`).
+    pub fn jump(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        self.pick(index, cx)
+    }
+
+    /// A row's right-click menu: Move up, Move down, Hide (or Show).
+    fn row_menu(&self, provider: ProviderId, id: String, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
+        let picker = cx.entity().downgrade();
+        let hidden = self.prefs.hidden.contains(&favorite_key(provider, &id));
+        move |menu, _, _| {
+            let act = |f: fn(&mut ModelPicker, ProviderId, &str, &mut Context<ModelPicker>)| {
+                let (picker, id) = (picker.clone(), id.clone());
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let _ = picker.update(cx, |this, cx| f(this, provider, &id, cx));
+                }
+            };
+            menu.item(::ui::menu::PopupMenuItem::new("Move up").on_click(act(|this, p, id, cx| this.move_model(p, id, -1, cx))))
+                .item(::ui::menu::PopupMenuItem::new("Move down").on_click(act(|this, p, id, cx| this.move_model(p, id, 1, cx))))
+                .separator()
+                .item(::ui::menu::PopupMenuItem::new(if hidden { "Show in the list" } else { "Hide from the list" }).on_click(act(|this, p, id, cx| this.toggle_hidden(p, id, cx))))
+        }
     }
 
     fn key(&mut self, key: ui::InputKey, cx: &mut Context<Self>) -> bool {
@@ -584,6 +695,7 @@ impl Render for ModelPicker {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.pick(index, cx);
                     }))
+                    .context_menu(self.row_menu(provider, model.id.clone(), cx))
                     // One line (T3's `ModelListRow`, 67eebaca2): the mark, the
                     // name at 14 px, "Default" muted after it.
                     .child(provider_icon(provider, 16., text))
@@ -628,7 +740,16 @@ impl Render for ModelPicker {
             .h(px(346.))
             .flex_row()
             .text_size(px(13.))
-            .child(div().id("chat-model-picker").size_full().flex().flex_row()
+            .child(div().id("chat-model-picker").key_context("ChatModelPicker").size_full().flex().flex_row()
+            .on_action(cx.listener(|this, _: &PickModel1, _, cx| { this.jump(0, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel2, _, cx| { this.jump(1, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel3, _, cx| { this.jump(2, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel4, _, cx| { this.jump(3, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel5, _, cx| { this.jump(4, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel6, _, cx| { this.jump(5, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel7, _, cx| { this.jump(6, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel8, _, cx| { this.jump(7, cx); }))
+            .on_action(cx.listener(|this, _: &PickModel9, _, cx| { this.jump(8, cx); }))
             .child(rail)
             .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list)))
             .into_any_element()

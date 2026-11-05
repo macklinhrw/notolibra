@@ -68,6 +68,8 @@ mod visuals;
 mod vim;
 #[path = "check_composer2.rs"]
 mod composer2;
+#[path = "check_composer3.rs"]
+mod composer3;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -376,6 +378,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         if steps == "composer2" {
             composer2::seed(&store, &vault_key);
         }
+        if steps == "composer3" {
+            composer3::seed(&store, &vault_key);
+        }
     }
     // Copies go to an in-process clipboard, never the system's.
     crate::app_clipboard::use_test_clipboard();
@@ -540,6 +545,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "composer2" {
         composer2::composer2_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "composer3" {
+        composer3::composer3_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -2123,7 +2133,7 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.type_text("/");
     r.d.frames(150, cx).await;
     let shown = rows(cx).unwrap_or_default();
-    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/goal", "$brain"], format!("{shown:?}"));
+    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "/goal", "$brain"], format!("{shown:?}"));
     r.d.shot("slash", r.bounds(pane, cx), cx).await;
     clear(r);
     r.d.type_text("Use $br");

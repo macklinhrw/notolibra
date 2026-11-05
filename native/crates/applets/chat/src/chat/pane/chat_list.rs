@@ -68,9 +68,16 @@ pub(super) struct ChatList {
     pub(super) actions: Option<super::chat_actions::ActionsMenu>,
     /// The header title's bounds (the menu opens below it).
     pub(super) title_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the last chat menu opened (Snooze… opens its choices there).
+    pub(super) last_menu_at: Option<Point<Pixels>>,
     /// A chat marked unread while shown stays so until it is opened again.
     unread_hold: Option<String>,
     visited_writing: Option<Task<()>>,
+    /// The Working section: on (Settings → Chat) and open.
+    working_open: bool,
+    /// ⌥⌘ held: the first nine rows show their ⌥⌘1–9 (T3's ⌘-held jump hints).
+    pub(super) hints: bool,
+    hint_ids: Vec<String>,
     /// When each chat was last looked at on this device (for Done).
     visited: HashMap<String, Millis>,
     /// Commands for chats still loading, run once they're in memory.
@@ -92,10 +99,16 @@ pub(super) struct ChatList {
     rows: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
 }
 
-/// A chat being dragged in the list.
+/// A chat being dragged in the list (or into the composer, `context`).
 #[derive(Clone, Debug)]
 pub(super) struct ChatDrag {
     id: String,
+}
+
+impl ChatDrag {
+    pub(super) fn id(&self) -> String {
+        self.id.clone()
+    }
 }
 
 /// The dragged row moves within the list itself; nothing follows the pointer.
@@ -191,8 +204,12 @@ impl ChatList {
             focus: cx.focus_handle(),
             actions: None,
             title_bounds: Default::default(),
+            last_menu_at: None,
             unread_hold: None,
             visited_writing: None,
+            hints: false,
+            working_open: false,
+            hint_ids: Vec::new(),
             visited,
             pending: Vec::new(),
             ticking: None,
@@ -291,6 +308,8 @@ enum Entry {
     Hint(Section),
     /// The Settled shelf's header.
     Shelf(usize, bool),
+    /// The Working section's header (T3's "Fold working threads").
+    Working(usize, bool),
     /// The room a drop would fill.
     Slot,
 }
@@ -302,6 +321,7 @@ impl Entry {
             Entry::Label(section) => format!("label:{section:?}"),
             Entry::Hint(section) => format!("hint:{section:?}"),
             Entry::Shelf(..) => "shelf".into(),
+            Entry::Working(..) => "working".into(),
             Entry::Slot => "slot".into(),
         }
     }
@@ -312,7 +332,7 @@ impl Entry {
             Entry::Slim(_) => SLIM,
             Entry::Label(_) => LABEL,
             Entry::Hint(_) => HINT + 2. * BAND,
-            Entry::Shelf(..) => SHELF,
+            Entry::Shelf(..) | Entry::Working(..) => SHELF,
             Entry::Slot => slot,
         }
     }
@@ -349,6 +369,9 @@ impl ChatPane {
     /// The chats the list shows: the space's, or the embedding applet's scope.
     fn listed_chats(&self, cx: &App) -> Vec<ThreadSummary> {
         let mut list = listed(&self.hub.read(cx).service.summaries());
+        // Side chats are found from their chat's details card (`side_chats`).
+        let sides = super::side_chats::side_chats();
+        list.retain(|s| !sides.contains_key(&s.id));
         if let Some(scope) = &self.scope {
             list.retain(|s| scope.contains(&s.id));
         }
@@ -377,15 +400,67 @@ impl ChatPane {
     fn chat_groups(&self, cx: &App) -> lifecycle::Groups {
         // Settings → Chat, "Settle idle chats after" (every lifecycle rule reads it).
         lifecycle::set_settle_after_days(crate::appearance::settings(cx).chat_settle_after_days);
-        lifecycle::group_threads_ordered(&self.listed_chats(cx), now_ms(), &self.chats.query, &self.chats.order)
+        let mut groups = lifecycle::group_threads_ordered(&self.listed_chats(cx), now_ms(), &self.chats.query, &self.chats.order);
+        // Settings → Chat, "Sort chats by": the last activity (T3's `updated`), over the order dragged.
+        if crate::appearance::settings(cx).chat_sort_updated {
+            groups.active.sort_by_key(|s| std::cmp::Reverse(s.last_activity_at));
+        }
+        groups
     }
 
     /// The chats in the list's order: pinned, the rest, then the Settled
     /// shelf's while it is open or searched (the chat keys, `keys`).
     pub(super) fn visible_chat_ids(&self, cx: &App) -> Vec<String> {
         let groups = self.chat_groups(cx);
-        let settled = self.chats.settled_open || !self.chats.query.trim().is_empty();
-        groups.pinned.iter().chain(&groups.active).chain(groups.settled.iter().filter(|_| settled)).map(|s| s.id.clone()).collect()
+        let searching = !self.chats.query.trim().is_empty();
+        let settled = self.chats.settled_open || searching;
+        let (rest, working) = if searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
+        let working = working.into_iter().filter(|_| self.chats.working_open);
+        groups.pinned.iter().cloned().chain(rest).chain(working).chain(groups.settled.iter().filter(|_| settled).cloned()).map(|s| s.id).collect()
+    }
+
+    /// The active chats, and those at work when Settings → Chat folds them
+    /// into Working (T3's `sidebarWorkingShelfEnabled`): busy, or waiting on
+    /// agents or commands, and not on you.
+    fn split_working(&self, active: &[ThreadSummary], cx: &App) -> (Vec<ThreadSummary>, Vec<ThreadSummary>) {
+        if !crate::appearance::settings(cx).chat_working_shelf {
+            return (active.to_vec(), Vec::new());
+        }
+        let at_work = |s: &ThreadSummary| !s.waiting && (s.status.busy() || s.background > 0 || s.agents_running > 0);
+        let (mut working, rest): (Vec<_>, Vec<_>) = active.iter().cloned().partition(at_work);
+        // The one you last sent work to first.
+        working.sort_by_key(|s| std::cmp::Reverse(s.running_since.unwrap_or(s.last_activity_at)));
+        (rest, working)
+    }
+
+    /// The Working section's header: its count, a rule and a chevron.
+    fn working_header(&self, count: usize, open: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("chat-list-working")
+            .mx(px(2.))
+            .h(px(SHELF))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_style(::ui::Type::Small)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(pal.muted_foreground)
+            .child(format!("Working ({count})"))
+            .child(div().flex_1().min_w(px(8.)).h(px(1.)).bg(pal.border.opacity(0.6)))
+            .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(12.)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.chats.working_open = !open;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// The chats in Working (for the checks).
+    pub fn working_for_test(&self, cx: &App) -> Vec<String> {
+        self.split_working(&self.chat_groups(cx).active, cx).1.into_iter().map(|s| s.title).collect()
     }
 
     /// The list's sections as titles, and the statuses shown (for the checks).
@@ -504,6 +579,7 @@ impl ChatPane {
     /// its spot in the order and its visit (T3 `1c0cc439f`).
     pub(super) fn forget_deleted_chat(&mut self, id: &str, cx: &mut Context<Self>) {
         self.forget_draft(id, cx);
+        self.forget_side_chats(id, cx);
         super::position::forget_position(id);
         let order = &mut self.chats.order;
         if order.pinned.iter().chain(&order.active).any(|o| o == id) {
@@ -525,9 +601,29 @@ impl ChatPane {
         (self.chats.order.pinned.clone(), self.chats.order.active.clone())
     }
 
+    /// Where row `id` was last drawn.
+    pub(super) fn chats_row_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+        self.chats.rows.borrow().get(id).copied().filter(|b| b.size.width > px(0.))
+    }
+
     /// The keyboard's row while the rows have focus.
     pub(super) fn list_cursor_focused(&self, window: &Window) -> Option<String> {
         self.chats.focus.is_focused(window).then(|| self.chats.cursor.clone()).flatten()
+    }
+
+    /// ⌥⌘ pressed or released: the rows' jump hints show or go.
+    pub(super) fn chat_modifiers(&mut self, modifiers: &Modifiers, cx: &mut Context<Self>) {
+        let hints = modifiers.alt && modifiers.platform && !modifiers.shift && !modifiers.control;
+        if hints != self.chats.hints {
+            self.chats.hints = hints;
+            self.chats.hint_ids = if hints { self.visible_chat_ids(cx).into_iter().take(9).collect() } else { Vec::new() };
+            cx.notify();
+        }
+    }
+
+    /// The rows showing jump hints, in order (for the checks).
+    pub fn jump_hints_for_test(&self) -> Vec<String> {
+        self.chats.hint_ids.clone()
     }
 
     /// The keyboard's row (for the checks).
@@ -605,7 +701,7 @@ impl ChatPane {
 
     /// Runs `command` on chat `id`, loading it first if needed (the engine
     /// only acts on chats in memory).
-    fn list_command(&mut self, id: &str, command: Command, cx: &mut Context<Self>) {
+    pub(super) fn list_command(&mut self, id: &str, command: Command, cx: &mut Context<Self>) {
         let loaded = self.hub.read(cx).service.engine().thread(id).is_some();
         if loaded {
             let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
@@ -632,6 +728,8 @@ impl ChatPane {
 
     pub fn organize_chat(&mut self, id: &str, action: OrganizeAction, cx: &mut Context<Self>) {
         self.list_command(id, Command::Organize { thread: id.to_owned(), action }, cx);
+        // Undo for it (`undo`).
+        self.note_undo(id, action, cx);
     }
 
     pub fn rename_chat(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
@@ -748,7 +846,7 @@ impl ChatPane {
     /// The list's entries: Pinned, then the active chats, then the shelf.
     /// While a chat is dragged it leaves its place, the section labels show,
     /// and (with `slot`) the room it would fill opens at its target.
-    fn entries(&self, groups: &lifecycle::Groups, slot: bool) -> Vec<Entry> {
+    fn entries(&self, groups: &lifecycle::Groups, slot: bool, cx: &App) -> Vec<Entry> {
         let drag = self.chats.drag.as_ref().filter(|d| d.moved);
         let dragging = drag.is_some();
         let without = |list: &[ThreadSummary]| list.iter().filter(|s| drag.is_none_or(|d| d.id != s.id)).cloned().collect::<Vec<_>>();
@@ -777,9 +875,18 @@ impl ChatPane {
         if !pinned.is_empty() || dragging {
             section(&mut entries, Section::Pinned, pinned);
         }
-        section(&mut entries, Section::Active, without(&groups.active));
-        let settled = without(&groups.settled);
         let searching = !self.chats.query.trim().is_empty();
+        // Chats at work fold into Working below the rest (T3), unless a drag or a search is under way.
+        let (rest, working) = if dragging || searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
+        section(&mut entries, Section::Active, without(&rest));
+        if !working.is_empty() {
+            let open = self.chats.working_open;
+            entries.push(Entry::Working(working.len(), open));
+            if open {
+                entries.extend(working.into_iter().map(|s| Entry::Card(s, Section::Active)));
+            }
+        }
+        let settled = without(&groups.settled);
         if !groups.settled.is_empty() || dragging {
             let open = (self.chats.settled_open || searching) && !settled.is_empty();
             entries.push(Entry::Shelf(groups.settled.len(), open));
@@ -792,8 +899,8 @@ impl ChatPane {
 
     /// Where the dragged chat would land: the section its middle is over,
     /// and the place among that section's chats (their middles above it).
-    fn drag_target(&self, groups: &lifecycle::Groups, centre: f32, viewport: f32) -> Option<(Section, usize)> {
-        let (placed, _) = lay_out(self.entries(groups, false), 0., viewport);
+    fn drag_target(&self, groups: &lifecycle::Groups, centre: f32, viewport: f32, cx: &App) -> Option<(Section, usize)> {
+        let (placed, _) = lay_out(self.entries(groups, false, cx), 0., viewport);
         let top_of = |key: &str| placed.iter().find(|(e, _)| e.key() == key).map(|(_, y)| *y);
         let active_label = top_of("label:Active").unwrap_or(0.);
         let shelf = top_of("shelf").unwrap_or(f32::MAX);
@@ -831,6 +938,28 @@ impl ChatPane {
         cx.notify();
     }
 
+    /// A chat dropped on the composer: its chip at the caret; the list's drag ends.
+    pub(super) fn drop_chat_on_composer(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.drag = None;
+        if self.thread.as_deref() == Some(id) {
+            return;
+        }
+        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "Chat".into());
+        let record = self.chat_record(id, &title, cx);
+        self.insert_records(vec![record], window, cx);
+    }
+
+    /// Files dropped on a chat's row: that chat opens with them attached
+    /// (T3's thread-sidebar.md "drop files on a thread").
+    pub fn drop_files_on_chat(&mut self, id: &str, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.drawer_open = false;
+        if self.thread.as_deref() != Some(id) {
+            self.open_thread(Some(id.to_owned()), cx);
+        }
+        self.attach_paths(paths, cx);
+        self.focus(window, cx);
+    }
+
     /// Released: a press that never lifted is a click; a drag glides into its slot.
     fn drag_dropped(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.chats.drag.as_mut() {
@@ -849,7 +978,8 @@ impl ChatPane {
         let now_wall = now_ms();
         let now = Instant::now();
         let summaries = self.listed_chats(cx);
-        let groups = lifecycle::group_threads_ordered(&summaries, now_wall, &self.chats.query, &self.chats.order);
+        let groups = self.chat_groups(cx);
+        self.chats.hint_ids = if self.chats.hints { self.visible_chat_ids(cx).into_iter().take(9).collect() } else { Vec::new() };
         self.tick_chat_list(summaries.iter().any(|s| s.status.busy()), cx);
         // Messages across chats (`chat_search`), below the chats the query names.
         let query = self.chats.query.clone();
@@ -878,7 +1008,7 @@ impl ChatPane {
                     moving = true;
                 }
                 let centre = drag.pointer - top - scroll_y - drag.grab + (CARD + 2. * BAND) / 2.;
-                let target = self.drag_target(&groups, centre, viewport_height);
+                let target = self.drag_target(&groups, centre, viewport_height, cx);
                 if let Some(d) = self.chats.drag.as_mut() {
                     d.target = target;
                 }
@@ -886,7 +1016,7 @@ impl ChatPane {
         }
         let target = self.chats.drag.as_ref().and_then(|d| d.target);
         let slot_height = if dragged.is_some() { CARD + 2. * BAND } else { 0. };
-        let (placed, content_height) = lay_out(self.entries(&groups, true), slot_height, if messages { 0. } else { viewport_height });
+        let (placed, content_height) = lay_out(self.entries(&groups, true, cx), slot_height, if messages { 0. } else { viewport_height });
         let full_height = if messages { content_height } else { content_height.max(viewport_height) };
 
         let dragging = dragged.is_some();
@@ -900,6 +1030,7 @@ impl ChatPane {
                 Entry::Label(section) => self.drag_label(*section, target.is_some_and(|(s, _)| s == *section), pal),
                 Entry::Hint(section) => self.drop_hint(*section, pal),
                 Entry::Shelf(count, open) => self.shelf_header(*count, *open, dragging, target.is_some_and(|(s, _)| s == Section::Settled), pal, cx),
+                Entry::Working(count, open) => self.working_header(*count, *open, pal, cx),
                 Entry::Slot => div().into_any_element(),
             };
             inner = inner.child(div().absolute().left_0().right_0().top(px(y)).child(element));
@@ -1149,8 +1280,11 @@ impl ChatPane {
             None => div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child(summary.title.clone()).into_any_element(),
         };
         // Hovering swaps the status for Settle in the line's flow: the name gives way.
+        let hint = self.chats.hint_ids.iter().position(|h| *h == id);
         let end: AnyElement = match lifted {
             Some(Some(verb)) => Self::verb_badge(verb, pal),
+            // ⌥⌘ held: the key that shows it.
+            _ if hint.is_some() => ::ui::Kbd::new(format!("⌥⌘{}", hint.unwrap_or(0) + 1)).into_any_element(),
             _ if hovered => {
                 let settle_id = id.clone();
                 ::ui::Button::new(SharedString::from(format!("chat-list-settle-{id}")))
@@ -1230,6 +1364,11 @@ impl ChatPane {
                     }
                 }))
                 .on_drag(ChatDrag { id: id.clone() }, |_, _, _, cx| cx.new(|_| NoGhost))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(pal.foreground.opacity(0.11)))
+                .on_drop(cx.listener({
+                    let id = id.clone();
+                    move |this, paths: &ExternalPaths, window, cx| this.drop_files_on_chat(&id, paths.paths(), window, cx)
+                }))
                 .context_menu(self.chat_menu(summary, false, cx)),
         )
         .into_any_element()
@@ -1268,7 +1407,12 @@ impl ChatPane {
                 }))
                 .into_any_element()
         } else {
-            div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(lifecycle::short_time(lifecycle::settled_time(summary), now_ms())).into_any_element()
+            // A snoozed chat says when it wakes (`chat_actions`).
+            let label = match summary.lifecycle.snoozed_until.filter(|until| *until > now_ms()) {
+                Some(until) => format!("until {}", super::chat_actions::wake_label(until)),
+                None => lifecycle::short_time(lifecycle::settled_time(summary), now_ms()),
+            };
+            div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(label).into_any_element()
         };
         let (open_id, press_id, hover_id) = (id.clone(), id.clone(), id.clone());
         div()

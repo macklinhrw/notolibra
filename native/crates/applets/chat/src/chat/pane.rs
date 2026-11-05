@@ -32,6 +32,7 @@ mod attach;
 mod block_actions;
 mod chat_actions;
 mod chat_list;
+mod chip_paste;
 mod chat_search;
 mod cite;
 mod closed;
@@ -52,6 +53,7 @@ mod meter;
 mod minimap;
 mod paste;
 mod pictures;
+pub mod picture_actions;
 mod position;
 pub mod probe;
 mod queue;
@@ -60,11 +62,14 @@ mod reveal;
 mod select;
 pub mod session;
 mod share;
+mod side_chats;
+mod stash;
 mod status;
 mod tab_requests;
 mod timeline_keys;
 mod typing_guard;
 mod user_message;
+mod undo;
 mod visuals;
 mod work_log;
 pub use chat_actions::ChatAction;
@@ -309,6 +314,16 @@ pub struct ChatPane {
     queue_edit: Option<queue::QueueEdit>,
     /// Enter while the chat was still loading: it sends once it has loaded.
     send_when_loaded: bool,
+    /// The prompt stash's menu (`stash`), and the composer's bounds it opens above.
+    stash_menu: Option<stash::StashMenu>,
+    /// A visual shown full screen (`visuals`).
+    full_visual: Option<WeakEntity<crate::learn::LearnPane>>,
+    /// Settings → Chat, "Wrap code in replies", as the docs were made with.
+    code_wrap: bool,
+    /// The list action's Undo (`undo`), and its expiry.
+    undo: Option<undo::UndoNotice>,
+    undo_timer: Option<Task<()>>,
+    composer_bounds: Rc<Cell<Bounds<Pixels>>>,
     drafts: drafts::Drafts,
     /// The chats viewed before and after this one (⌘[ ⌘], Vim's `H` `L`
     /// and ⌃O ⌃I in the timeline; `timeline_keys`).
@@ -399,6 +414,7 @@ impl ChatPane {
         subscriptions.push(cx.on_blur(&composer_focus, window, |this, _, cx| this.release_requests(true, cx)));
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             this.theme = Rc::new(Theme::current(cx));
+            this.code_wrap = crate::appearance::settings(cx).chat_code_wrap;
             this.docs.clear();
             this.list.reset(this.rows.len());
             cx.notify();
@@ -467,6 +483,12 @@ impl ChatPane {
             guard_timer: None,
             queue_edit: None,
             send_when_loaded: false,
+            stash_menu: None,
+            full_visual: None,
+            code_wrap: crate::appearance::settings(cx).chat_code_wrap,
+            undo: None,
+            undo_timer: None,
+            composer_bounds: Default::default(),
             drafts: Default::default(),
             nav: Default::default(),
             key_scroll: Default::default(),
@@ -775,6 +797,10 @@ impl ChatPane {
             self.error = Some(error);
             cx.notify();
             return;
+        }
+        // `/side` or `/btw`: the question goes to a side chat (`side_chats`).
+        if let Some(question) = side_chats::side_question(&text).map(str::to_owned).filter(|_| self.record(cx).is_some_and(|r| !r.messages.is_empty())) {
+            return self.start_side_chat(&question, window, cx);
         }
         // While a reply runs, the message goes into it or waits behind it
         // (Settings → Chat, `follow_up`); during the app's own compaction it
@@ -1091,10 +1117,13 @@ impl ChatPane {
             .docs
             .entry(message.id.clone())
             .or_insert_with(|| {
-                Rc::new(RefCell::new(match message.context.as_ref().filter(|c| !c.is_empty()) {
+                let mut doc = match message.context.as_ref().filter(|c| !c.is_empty()) {
                     Some(records) => MessageDoc::with_chips(&message.text, super::chips::from_records(records.clone())),
                     None => MessageDoc::chat(&message.text, message.is_streaming()),
-                }))
+                };
+                // Settings → Chat, "Wrap code in replies" (T3's `wordWrap`).
+                doc.set_wrap_default(self.code_wrap);
+                Rc::new(RefCell::new(doc))
             })
             .clone();
         super::perf::timed("update", || doc.borrow_mut().update(&message.text, message.is_streaming()));
@@ -1408,6 +1437,12 @@ impl ChatPane {
                     cx.stop_propagation();
                 }
             }))
+            // A double click on a citation chip edits its comment (`cite`).
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                if event.click_count == 2 {
+                    this.edit_cite_at_selection(window, cx);
+                }
+            }))
             .capture_action(cx.listener(|this, _: &crate::host::KeepOpen, window, cx| {
                 if this.shift_command_enter(window, cx) {
                     cx.stop_propagation();
@@ -1456,6 +1491,7 @@ impl ChatPane {
             .shadow(vec![::ui::Elevation::rim_flush(pal.foreground, 0.03), ::ui::Elevation::contact(0.05)])
             // Files dragged over it: a hover fill and a primary edge.
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(pal.hover).border_color(pal.primary.opacity(0.7)))
+            .child(::ui::measure(self.composer_bounds.clone()))
             .children(self.mention_menu(pal, cx))
             .children(self.draft_strip(pal, cx))
             .child(div().relative().child(editor).children(placeholder))
@@ -1605,6 +1641,8 @@ impl ChatPane {
         let mut banners: Vec<::ui::Banner> = Vec::new();
         // The provider's state first (not installed, signed out, checking).
         banners.extend(self.render_provider(cx));
+        banners.extend(self.render_undo(pal, cx));
+        banners.extend(self.render_side_banner(pal, cx));
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
         banners.extend(self.render_closed_banner(pal, cx));
@@ -1613,6 +1651,8 @@ impl ChatPane {
         banners.extend(self.render_rewind_card(pal, cx));
         banners.extend(self.render_tab_request(agent, pal, cx));
         banners.extend(self.render_chat_ask(agent, pal, cx));
+        // A chat this one started waits on an approval (`delegates`).
+        banners.extend(self.render_child_approval(pal, cx));
         // One request at a time, as T3 shows them: an approval, else a question.
         if let Some(approval) = approvals.first().filter(|a| a.kind != ApprovalKind::Question || self.pending_question(cx).is_none()) {
             // On its step's row when it has one (`approvals`), with a pointer here.
@@ -1778,6 +1818,7 @@ impl ChatPane {
         }
         root = root.children(self.render_quote_button(cx));
         root = root.children(self.render_chat_actions(cx));
+        root = root.children(self.render_stash_menu(cx));
         // A message to go to, once its chat's rows exist (`reveal`).
         if self.reveal_due(cx) {
             cx.defer_in(window, |this, window, cx| this.apply_reveal(window, cx));

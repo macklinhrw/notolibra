@@ -149,6 +149,23 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     });
     // `chatShowSkillsInSlashMenu` (T3's `showSkillsInSlashMenu`).
     rows.push(toggle("chatShowSkillsInSlashMenu", Chat, "chatShowSkillsInSlashMenu", "Skills in the / menu", "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.", settings));
+    // `chatResumeLimited`, `chatSnoozeLimited` (`chat::limits`; T3's
+    // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
+    rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
+    rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
+    // `chatWorkingShelf`, `chatSortUpdated` (`chat::pane::chat_list`; T3's sidebar settings).
+    rows.push(toggle("chatWorkingShelf", Chat, "chatWorkingShelf", "Fold chats at work into Working", "Chats replying, or waiting on their agents or commands, move into a folded Working section below the others, and come back when they finish or need you.", settings));
+    rows.push(toggle("chatSortUpdated", Chat, "chatSortUpdated", "Sort chats by last activity", "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.", settings));
+    // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
+    rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
+    // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
+    rows.push(Row {
+        id: "chatTimestampFormat",
+        category: Chat,
+        title: "Time format",
+        description: "How the chat writes times: beside messages and when a usage limit resets. System follows macOS (System Settings → General → Date & Time). Conversation notes keep 24-hour times.".into(),
+        control: Control::Select { key: "chatTimestampFormat", options: vec![("locale", "System"), ("12-hour", "12-hour"), ("24-hour", "24-hour")], current: settings.chat_timestamps.id() },
+    });
     // `chatSettleAfterDays` (`chat_model::lifecycle`; T3's `sidebarAutoSettleAfterDays`).
     rows.push(Row {
         id: "chatSettleAfterDays",
@@ -897,6 +914,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
             (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
+            (SettingValue::Id(id), "chatTimestampFormat") => settings.chat_timestamps.id() == *id,
             (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
             (SettingValue::Id(id), "chatWidth") => settings.chat_width.id() == *id,
             (SettingValue::Id(id), "chatNotifyMode") => settings.chat_notify_mode().id() == *id,

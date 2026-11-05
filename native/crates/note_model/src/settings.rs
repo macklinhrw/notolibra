@@ -353,6 +353,20 @@ pub struct Settings {
     pub chat_settle_after_days: u32,
     /// Settings → Chat, "Time format" (`chatTimestampFormat`).
     pub chat_timestamps: TimestampFormat,
+    /// Settings → Chat, at a usage limit: resume at reset by default
+    /// (`chatResumeLimited`, T3's `autoResumeLimitedThreads`), and snooze
+    /// until then (`chatSnoozeLimited`, T3's `snoozeLimitedThreads`). Off.
+    pub chat_resume_limited: bool,
+    /// Settings → Chat, "Wrap code in replies" (`chatCodeWrap`, T3's
+    /// `wordWrap`, on): a block's Wrap button still toggles it.
+    pub chat_code_wrap: bool,
+    /// Settings → Chat, "Fold chats at work into Working" (`chatWorkingShelf`,
+    /// T3's `sidebarWorkingShelfEnabled`, on).
+    pub chat_working_shelf: bool,
+    /// Settings → Chat, "Sort chats by" last activity (`chatSortUpdated`,
+    /// T3's `sidebarThreadSortOrder: updated`); off sorts by creation as before.
+    pub chat_sort_updated: bool,
+    pub chat_snooze_limited: bool,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
     pub pomodoro_widget: bool,
@@ -449,6 +463,11 @@ impl Default for Settings {
             chat_slash_skills: true,
             chat_settle_after_days: 3,
             chat_timestamps: TimestampFormat::Locale,
+            chat_resume_limited: false,
+            chat_code_wrap: true,
+            chat_working_shelf: true,
+            chat_sort_updated: false,
+            chat_snooze_limited: false,
             chat_notify: true,
             chat_notify_mode: None,
             chat_generated_titles: true,
@@ -524,6 +543,11 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("chatNotify", |s| &mut s.chat_notify),
     ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
     ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
+    ("chatResumeLimited", |s| &mut s.chat_resume_limited),
+    ("chatCodeWrap", |s| &mut s.chat_code_wrap),
+    ("chatWorkingShelf", |s| &mut s.chat_working_shelf),
+    ("chatSortUpdated", |s| &mut s.chat_sort_updated),
+    ("chatSnoozeLimited", |s| &mut s.chat_snooze_limited),
 ];
 
 impl Settings {

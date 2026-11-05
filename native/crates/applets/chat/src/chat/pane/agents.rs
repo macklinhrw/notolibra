@@ -311,7 +311,9 @@ impl ChatPane {
         }
         // A chat an agent started runs on its own provider.
         let provider_of = |agent: &Subagent| if agent.is_chat() { agent.child.as_ref().and_then(|c| summaries.iter().find(|s| &s.id == c)).map_or(provider, |s| s.provider) } else { provider };
-        for fork in summaries.iter().filter(|s| s.forked_from.as_deref() == Some(record.meta.id.as_str())) {
+        // Its forks; its side chats have their own section (`side_chats`).
+        let sides = super::side_chats::side_chats();
+        for fork in summaries.iter().filter(|s| s.forked_from.as_deref() == Some(record.meta.id.as_str()) && !sides.contains_key(&s.id)) {
             lineage = lineage.child(self.relation_row(SharedString::from(format!("chat-details-fork-{}", fork.id)), "git-fork", fork.title.clone(), "Fork", fork.id.clone(), pal, cx));
         }
         for agent in &active {
@@ -356,8 +358,26 @@ impl ChatPane {
                 .child(div().flex().items_center().min_h(px(32.)).px(px(6.)).mb(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(title))
                 .child(body)
         };
-        let mut card = div().flex().flex_col();
+        // Which sections show (T3 `d7935f135`'s item chooser): the card's ⋯ menu.
+        let hidden = details_hidden();
+        let shows = |item: &str| !hidden.iter().any(|h| h == item);
+        use ::ui::menu::DropdownMenu as _;
+        let chooser = div().flex().justify_end().px(px(8.)).pt(px(6.)).child(
+            ::ui::Button::new("chat-details-items").icon("ellipsis").ghost().xsmall().tooltip("Choose what the card shows").dropdown_menu(move |mut menu, _, _| {
+                let hidden = details_hidden();
+                for (item, label) in DETAILS_ITEMS {
+                    let on = !hidden.iter().any(|h| h == item);
+                    menu = menu.item(::ui::menu::PopupMenuItem::new(label).checked(on).on_click(move |_, _, cx| {
+                        toggle_details_item(item);
+                        cx.refresh_windows();
+                    }));
+                }
+                menu
+            }),
+        );
+        let mut card = div().flex().flex_col().child(chooser);
         let lineage_title = if running > 0 { format!("Lineage · {running} running") } else { "Lineage".to_owned() };
+        if shows("lineage") {
         card = card.child(section(
             lineage_title,
             if has_lineage {
@@ -366,7 +386,17 @@ impl ChatPane {
                 div().px(px(10.)).pb(px(4.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("No agents or related chats yet. Agents this chat launches, and its forks, show here.").into_any_element()
             },
         ));
-        if !others.is_empty() {
+        }
+        // Its side chats (`side_chats`).
+        let side = self.side_chats_of_shown(cx);
+        if shows("side") && !side.is_empty() {
+            let mut rows = div().flex().flex_col();
+            for (id, title) in side {
+                rows = rows.child(self.relation_row(SharedString::from(format!("chat-details-side-{id}")), "messages-square", title, "Side chat", id.clone(), pal, cx));
+            }
+            card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section("Side chats".into(), rows.into_any_element()));
+        }
+        if shows("background") && !others.is_empty() {
             let mut rows = div().flex().flex_col();
             for item in others {
                 let task = item.id.clone();
@@ -402,13 +432,13 @@ impl ChatPane {
             // foot reached into the card's rounded corners (corner guard).
             card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section("Background".into(), rows.into_any_element()));
         }
-        // Its schedules (T3's Automations; `delegates`).
-        // A rule, not a bordered box: the section ends at the card's rounded foot.
         // Restart agent session (`session`).
         if let Some(section) = self.session_section(pal, cx) {
             card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section);
         }
-        if let Some(rows) = self.schedules_section(pal, cx) {
+        // Its schedules (T3's Automations; `delegates`).
+        // A rule, not a bordered box: the section ends at the card's rounded foot.
+        if let Some(rows) = self.schedules_section(pal, cx).filter(|_| shows("schedules")) {
             card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section("Schedules".into(), rows));
         }
         Some(
@@ -560,4 +590,30 @@ fn agent_tip(agent: &Subagent, hide_result: bool) -> ::ui::Tip {
         detail = format!("{detail}\n{}", text.chars().take(280).collect::<String>());
     }
     ::ui::Tip::new(agent.title.clone()).detail(detail)
+}
+
+/// The details card's sections the chooser lists: id and label.
+pub const DETAILS_ITEMS: [(&str, &str); 4] = [("lineage", "Lineage"), ("side", "Side chats"), ("background", "Background"), ("schedules", "Schedules")];
+
+fn details_file() -> PathBuf {
+    super::super::store_root().join("chat-details.json")
+}
+
+/// The sections hidden from the details card (app-wide).
+pub fn details_hidden() -> Vec<String> {
+    std::fs::read(details_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Shows or hides section `item`.
+pub fn toggle_details_item(item: &str) {
+    let mut hidden = details_hidden();
+    match hidden.iter().position(|h| h == item) {
+        Some(at) => {
+            hidden.remove(at);
+        }
+        None => hidden.push(item.to_owned()),
+    }
+    let file = details_file();
+    let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+    let _ = std::fs::write(file, serde_json::to_vec(&hidden).unwrap_or_default());
 }
