@@ -2005,6 +2005,13 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         format!("{done} {shown:?} {edit:?}"),
     );
     r.d.shot("claude-edit", r.bounds(pane, cx), cx).await;
+    // The changed-files card's Open diff: the turn's diff in a dialog (`ui::DiffView`).
+    let opened = r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.open_last_diff_for_test(window, cx))).unwrap_or(false);
+    r.d.frames(120, cx).await;
+    r.d.shot("claude-diff", None, cx).await;
+    r.d.ok("Open diff shows the turn's changes", opened && r.d.with_window(cx, |window, cx| ::ui::has_dialog(window, cx)).unwrap_or(false), "no dialog");
+    r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
+    r.d.frames(60, cx).await;
 
     // ---- Settings → Chat's model for new chats ----
     let choices: Vec<String> = cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();

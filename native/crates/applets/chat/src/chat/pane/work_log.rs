@@ -789,6 +789,19 @@ impl ChatPane {
         card.into_any_element()
     }
 
+    /// Opens the last turn's diff, as its "Open diff" does (for the checks):
+    /// whether there was one.
+    pub fn open_last_diff_for_test(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(turn) = self.rows.iter().rev().find_map(|r| match r {
+            Row::Changes(turn, _) => Some(turn.clone()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        self.open_turn_diff(&turn, window, cx);
+        true
+    }
+
     /// "Open diff": the turn's changes, read only, in a dialog (modal, as
     /// every overlay here): each file's path, its lines added and removed,
     /// and its diffs in `ui::DiffView`.

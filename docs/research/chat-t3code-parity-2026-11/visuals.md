@@ -275,7 +275,7 @@ Differences:
 
 ## 9. Prioritised changes
 
-November 4, 2026: the first wave is done (branch `chat-parity-visuals`; docs/native-chat.md → "The chat's look against T3 Code"). `ui::Reveal` was not built: a hover fade needs the row's hover at draw time, which the hover rules forbid.
+November 4, 2026: the first wave is done, then P1 12–15 and 20 and most of P2 in a second (docs/native-chat.md → "wave 2"; not done: the settle cross-fade and draft tint, queue actions at 12 px, the compaction arrow, banner tints, the 288 px group cap) (branch `chat-parity-visuals`; docs/native-chat.md → "The chat's look against T3 Code"). `ui::Reveal` is a style (hidden until the row is hovered) without a fade: a fade needs the row's hover at draw time, which the hover rules forbid.
 
 ### P0: parity blockers (visible on every chat)
 
@@ -307,10 +307,10 @@ November 4, 2026: the first wave is done (branch `chat-parity-visuals`; docs/nat
 9. **`ui::Shimmer`** (new). Apply it to live tool labels, a new live "Thinking" row, "Compacting for…" and the compaction divider. **Done November 4, 2026.**
 10. **Work log rows** at T3's metrics: 24 px min, 14 px, a 24 px icon slot with 16 px icons, gap 6, a reserved chevron slot, faded-red failed icon with an `x`, a hover timestamp. **Done November 4, 2026 (no hover timestamp yet).**
 11. **Tool-group summaries** ("Read 5 files and ran 2 commands"), with icons eye, square-pen, terminal, globe, search, hammer. The expanded list is capped at 288 px with fades (`chat_model::timeline` + `work_log.rs:305-336`). **Done November 4, 2026 (the opened list isn't capped at 288 px: find scrolls inside steps).**
-12. **Approvals inline** on the step row. *Needs:* a new `ui::InlineButton` (text button, tones default and muted). Keep a slim composer pointer banner.
-13. **`ui::DiffView`** (new): tinted line backgrounds, a line-number gutter, a sign column (`work_log.rs:686-713`; our own D9 asks for it).
-14. **Changed-files card**: borderless filled, radius 8, 12 px header with stats and "Open diff", 28 px mono rows, collapsible folders.
-15. **User message**:
+12. **Approvals inline** on the step row. *Needs:* a new `ui::InlineButton` (text button, tones default and muted). Keep a slim composer pointer banner. **Done November 4, 2026.**
+13. **`ui::DiffView`** (new): tinted line backgrounds, a line-number gutter, a sign column (`work_log.rs:686-713`; our own D9 asks for it). **Done November 4, 2026.**
+14. **Changed-files card**: borderless filled, radius 8, 12 px header with stats and "Open diff", 28 px mono rows, collapsible folders. **Done November 4, 2026 (Open diff opens a read-only dialog).**
+15. **User message**: **Done November 4, 2026 (a collage shows four pictures at most).**
     - padding 12, max 80 %;
     - media above the bubble (lone image h 192 / collage 320), on a new `ui::MediaGrid`;
     - long-message collapse at 176 px with a fade and "Show full message";
@@ -319,7 +319,7 @@ November 4, 2026: the first wave is done (branch `chat-parity-visuals`; docs/nat
 17. **Streaming fade-in** of new lines over 600 ms. **Done November 4, 2026.**
 18. **Reasoning rows** show the thought's first line; "Thinking" / "Thought (×N)". **Done November 4, 2026.**
 19. **Tables in chat**: separators only, no header fill, flush outer columns, 7 / 12 cell padding, copy under the table (`NE/editor/blocks.rs`). **Done November 4, 2026.**
-20. **Model picker rows** on one line at 14 px; **effort bars** in the model trigger, with the traits folded into the picker. *Needs:* a new `ui::EffortBars`.
+20. **Model picker rows** on one line at 14 px; **effort bars** in the model trigger, with the traits folded into the picker. *Needs:* a new `ui::EffortBars`. **Done November 4, 2026.**
 21. **Narrow composer**: `ComposerControl::Sm` under about 480 px, icon-only plus an overflow menu under about 400 px. **Done November 4, 2026 (icon-only model and permission under 400 px; no overflow menu).**
 22. **Empty chat**: a centred composer under a 24 px normal-weight headline; animate it down on first send. **Done November 4, 2026.**
 23. **Drop overlay**: a pane-wide dashed frame and pill; on the composer, a hover fill plus a primary ring. **Done November 4, 2026.**
