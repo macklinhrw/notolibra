@@ -329,10 +329,15 @@ impl Default for Measure {
 }
 
 impl Measure {
-    /// No evidence: the uniform prior.
+    /// No evidence: the uniform prior. Worked out once: the scan gives one
+    /// to every memory, and 30,000 of them took 300 ms (November 5, 2026).
     pub fn none() -> Measure {
-        let prior = estimate(std::iter::empty());
-        Measure { estimate: prior.mean as f32, low: prior.low as f32, high: prior.high as f32, items: 0., inferred: 0., occasions: Vec::new(), direct_failed: false, newest_direct: None }
+        static NONE: std::sync::OnceLock<Measure> = std::sync::OnceLock::new();
+        NONE.get_or_init(|| {
+            let prior = estimate(std::iter::empty());
+            Measure { estimate: prior.mean as f32, low: prior.low as f32, high: prior.high as f32, items: 0., inferred: 0., occasions: Vec::new(), direct_failed: false, newest_direct: None }
+        })
+        .clone()
     }
 
     /// The measure from `occasions`, newest first, each its pieces on the

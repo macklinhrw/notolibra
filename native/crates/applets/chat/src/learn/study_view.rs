@@ -266,6 +266,8 @@ impl LearnPane {
                 if !atom.content_marked(i) {
                     atom.studied.push(item.key());
                 }
+                // Cards taught in what was just studied join the reviews.
+                self.library.refresh_taught();
                 self.save(vec![(path, text)], cx);
                 // Its practice next, if one follows it; else on to the next item not studied.
                 let data = &self.library.lessons[li];

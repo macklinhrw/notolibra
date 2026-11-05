@@ -455,6 +455,7 @@ impl LearnPane {
                 .action(ui::Button::new("learn-review-back").label("Done").primary().on_click(cx.listener(|this, _, _, cx| this.end_session(cx))))
                 .into_any_element()
             }
+            Some((li, ai)) if self.library.lessons[li].needs_first_look(ai) => self.render_first_look(li, ai, c, cx),
             Some((li, ai)) => {
                 let data = &self.library.lessons[li];
                 let atom = &data.atoms[ai];
@@ -486,6 +487,10 @@ impl LearnPane {
                 let width = (self.content_width() - 48. - 48.).min(640. - 48.);
                 let question = if atom.question.is_empty() { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { atom.question.clone() };
                 card = card.child(self.text(format!("{}#question", atom.path), &question, width, cx));
+                let typing = self.typing().is_some();
+                if let Some(answer_box) = self.render_answer_box(c, cx) {
+                    card = card.child(answer_box);
+                }
                 if session.revealed {
                     let answer = if atom.answer.is_empty() { "(No answer written yet.)".to_owned() } else { atom.answer.clone() };
                     card = card.child(ui::separator(cx)).child(self.text(format!("{}#answer", atom.path), &answer, width, cx));
@@ -500,6 +505,9 @@ impl LearnPane {
                         row = row.child(button.on_click(cx.listener(move |this, _, _, cx| this.rate(rating, cx))));
                     }
                     row.into_any_element()
+                } else if typing {
+                    // A `type` review: the answer box's Check comes first.
+                    div().into_any_element()
                 } else {
                     ui::Button::new("learn-reveal").label("Show answer").primary().shortcut("Space").on_click(cx.listener(|this, _, _, cx| this.reveal(cx))).into_any_element()
                 };
@@ -596,6 +604,10 @@ impl LearnPane {
             cx.stop_propagation();
             return;
         }
+        // Typing a `type` review's answer: the keys are the box's (Return checks, Escape leaves it).
+        if self.session.is_some() && self.answer_focused(window, cx) {
+            return;
+        }
         let Some(session) = &self.session else {
             // On a lesson: Escape closes the Progress panel, then the node's card.
             if key == "escape" && matches!(self.page, Page::Lesson(_)) && (self.progress_open || self.selected.is_some()) {
@@ -611,8 +623,15 @@ impl LearnPane {
         };
         let memory = self.current().map(|(li, ai)| self.library.lessons[li].atoms[ai].kind == Kind::Memory);
         let answering = memory.is_some_and(|m| !m || session.revealed);
+        let (looking, typing) = (self.first_look_shown(), self.typing().is_some());
         match key {
             "escape" => self.end_session(cx),
+            "space" | "enter" if looking => self.continue_first_look(cx),
+            "space" | "enter" if typing && !session.revealed => {
+                if let Some(answer) = session.answer.clone() {
+                    ui::focus_input(&answer, window, cx);
+                }
+            }
             "space" | "enter" if memory == Some(true) && !session.revealed => self.reveal(cx),
             key @ ("1" | "2" | "3" | "4") if answering => {
                 let rating = Rating::ALL[key.parse::<usize>().unwrap_or(1) - 1];
@@ -657,6 +676,7 @@ impl Render for LearnPane {
         } else if self.assignment_run.is_some() {
             self.render_assignment(c, window, cx)
         } else if self.session.is_some() {
+            self.ensure_answer_box(window, cx);
             self.render_review(c, cx)
         } else {
             match self.page.clone() {

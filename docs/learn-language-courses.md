@@ -1,6 +1,6 @@
 # Learn: language courses and memory at scale
 
-Status: designed November 4, 2026; phase 1 built the same day ([Built](#built)). Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
+Status: designed November 4, 2026; phase 1 built the same day, phase 2's model, tools and review screen November 5 ([Built](#built)). Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
 
 ## What stays and what changes
 
@@ -207,16 +207,18 @@ Reference data isn't the learner's, so it lives in the app's support folder, not
 
 A Rust pack builder in this repo makes it, porting remlang's Japanese seed logic (`scripts/seed/languages/ja/`: the UniDic and Kanjium pitch merge, its hardening and the OJAD audit). Nothing depends on remlang or Node; remlang is the reference.
 
-Sources, from remlang's `assets/resources` and `docs/licenses` (to confirm before shipping; the app is proprietary, so share-alike data ships as separate data files under its own terms, credited in About, never merged into code):
+Sources, from remlang's `assets/resources` and `docs/licenses`, with terms checked November 5, 2026 against each source's own files and sites (not legal advice; details and what each asks in `native/crates/packs/japanese/CREDITS.md`). The app is proprietary, so share-alike data ships as separate data files under its own terms, credited in About, never merged into code:
 
 | Source | Use | Terms | Size in remlang |
 |---|---|---|---|
-| JMdict, JMnedict, KANJIDIC2, KRADFILE (EDRDG, via jmdict-simplified 3.6.2) | dictionary, kanji, radicals | CC BY-SA 4.0 | 421 MB of JSON |
-| UniDic CWJ 3.1.1 | main pitch source | BSD | 223 MB (only accents used) |
-| Kanjium | pitch fallback | CC BY-SA 4.0 | 3 MB |
-| animCJK `svgsJa` (credits KanjiVG) | stroke order, 5,753 characters | Arphic Public License (kanji SVGs), LGPL (kana) | 43 MB with its other files |
-| Tatoeba | example sentences | CC BY 2.0 FR | |
-| TUBELEX `tubelex-ja-310.tsv` | word frequency | not recorded in remlang; check | 22 MB |
+| JMdict, KANJIDIC2, KRADFILE (EDRDG, via jmdict-simplified 3.6.2; JMnedict not used) | dictionary, kanji, radicals | CC BY-SA 4.0 under the EDRDG licence: commercial use allowed, the app needn't be open source; acknowledged on an About screen with links to the licence | 421 MB of JSON |
+| UniDic CWJ 3.1.1 | main pitch source | BSD-3-Clause (offered as GPL, LGPL or BSD) | 223 MB (only accents used) |
+| Kanjium | pitch fallback | CC BY-SA 4.0, with the attribution text its README asks for | 3 MB |
+| animCJK `svgsJa`, `svgsJaKana` (credits KanjiVG) | stroke order, 5,753 characters and 177 kana | Arphic Public License (kanji SVGs: ship the licence text, note the change, keep the derived strokes freely available), LGPL-3.0 (kana) | 43 MB with its other files |
+| Tatoeba (JMdict's sense-linked examples) | example sentences | CC BY 2.0 FR | in JMdict's examples file |
+| TUBELEX `tubelex-ja-310.tsv` | word frequency | BSD-3-Clause (the repository's LICENSE covers its frequency lists; its Hugging Face models say the same) | 22 MB |
+
+The pack built from them is 48.3 MB (`native/crates/packs/japanese/PROVENANCE.md`).
 
 remlang's Tobira decklists (`assets/decklists/tobira-1`, `tobira-2`) come from *TOBIRA Beginning Japanese* 1 and 2 (Kurosio Publishers, 2021–; lessons 1–10 and 11–20), transcribed into `~/Programming/anki-japanese-deck` and linked to JMdict entries. Each row has the word, the book's English gloss (`english`, `sourceDefinitions`), its part-of-speech heading (`sourceTag`), and its lesson. Whether they can ship (checked November 4, 2026; not legal advice):
 
@@ -277,10 +279,56 @@ The gate: every list the curriculum assigned is imported, and the learner has se
 - `write_deck` (the tutor's tool, after Anki's note types), and `write_atoms` sending new memories to it. The prompts' templates say memories are deck cards.
 - `lesson_tool migrate-memories <vault> [--apply]`: a dry run, then the migration, then the vault read again to check every memory kept its title, question, answer, requirements and schedule. On a copy of Macklin's vault: 61 memories in three lessons into 19 decks, every one read back unchanged, and `lesson_tool check` reporting the same problems before and after.
 
-**Not yet, from this phase's plan:**
-- the `type` review's answer box: it shows as a flip card;
-- the monthly review logs: the lesson's `Review log.md` is kept, which is small at today's sizes;
-- the cache in the support folder: the scan reads the decks themselves, and a persistent index waits until a measured vault needs it.
+**Not yet, from this phase's plan** (each done in phase 2, below): the `type` review's answer box, the monthly review logs, and a decision on the cache.
+
+**Phase 2, November 5, 2026** (same branch), everything but three screens, which come next: the Cards tab, the map's moons and the settings screens. Their model is built (the APIs below).
+
+- **Phase 1's rest.**
+  - **The `type` review's answer box:** the learner types the answer and presses Return. It is compared with the back's first field, ignoring case, spacing, full-width ASCII and Markdown's emphasis (`learn::typed`). A near miss (at most one character in five off) shows its difference: missing letters underlined, extra ones struck out. Then the learner rates it as any card.
+  - **Monthly logs:** new lines go to `Review log 2026-11.md`. The old `Review log.md` is still read and never written, so the day's counts and the history are unchanged.
+  - **The cache, measured, not built.** A test vault of 30,000 reviews (100 decks of 150 cards, two reviews each, every one scheduled) scans in 131 ms in the development build the daily app runs. The first measurement was 433 ms: 300 ms of it was the measure's prior, worked out again for each of 30,000 memories, so it is now worked out once. The queue takes 50 ms the first time (the lesson's order) and 3 ms after; counts by state take 2 ms. That is well under 300 ms, so there is no index in the support folder. `cargo test -p learn thirty_thousand -- --nocapture` prints the times.
+- **`taught_in`** (`learn::taught`): a card's place or its deck's: an explainer's section (`[[Page.html#id]]`), a PDF's page (`[[Book.pdf#page=74]]`), a video's time (`&t=754`).
+  - **An explainer** is past once its reading record's furthest line reaches the section's end, counted as a share of the page's reading time, or once the page is read.
+  - **Anything else** is past once a content item for that file is marked done and its range reaches the page or time. The PDF viewer keeps no reading position Learn can see (its page is its tab's state), and the epub reader keeps a fraction and a chapter, not a page, so Mark done stands in for both.
+  - A card with no place waits for its skill, as before. A card not yet taught isn't queued.
+  - Taught cards start in taught order (page, time or section), after the lesson's other new items, within `new_per_day`.
+- **The first look:** a taught card's first appearance shows every field (the hidden keys aside: `id`, `requires`, `taught_in`, `senses`, `needs_sense`, `list_gloss`, `tags`, `stages`), then Continue.
+  - It writes `seen=` on the schedule line, with no FSRS state, and a `first look` line in the log, which counts as new.
+  - The first review follows ten minutes later, last in the queue, or the next day. Its log line isn't a "first review", so a card counts as new once.
+- **Stages:** the first review starts at once, `stroke` after `production`, and the rest once the first review has 3 days' stability. `stages:`, a deck's or the lesson's, overrides them: `- { review: production, after: recognition, stability: 3 }`, where `after` is `start`, a review of the card, or a place.
+  - Two reviews of one card are never shown the same day, except a miss coming back.
+- **Senses:** `senses:` on a card, `{ sense, gloss, example, taught_in }`, one per line under the key.
+  - Senses taught with the card are on its first review's back. A later one has its own review, `sense <key>` (the example on its front, the word marked, else the word), which waits for the word's first review. Once its stability reaches the `sense` stage's (3 days), it joins the first review's back, the newest marked *(new)*. Nothing resets.
+  - A later deck adds a sense by a reference, `## [[id]]` with `senses:` under it. A reference with senses teaches those senses at its place; one without senses teaches the card itself (a decision made here: a reference that adds a sense presumes the word is known).
+  - `list_gloss` is kept and not shown, except on a card marked `needs_sense: true` with no sense yet.
+- **Shared cards:** a reference counts in both lessons (`LessonData::shared`, `Library::cards`). The schedules stay with the deck that has the content, and the card is taught when either deck's place is reached.
+- **Limits as settings** (`learn::settings`):
+  - `Learning/Settings.md` holds the limits across lessons (30 and 300 by default; `DAILY_NEW` and `DAILY_REVIEWS` are now those defaults).
+  - The lesson note holds its own limits, which follow its minutes a day while they are the default, plus `review_limits:` (a review's own caps) and `stages:`.
+  - `set_by: { new_per_day: you }` records who set what. New lessons write `set_by: {}`. In an older note, a number that isn't what its minutes a day give counts as set by you.
+- **`set_limits`** (tutor only, after Anki's deck options): it sets any of these for the lesson, all lessons, or a deck, with a one-line `reason` in the lesson's log (`- … · settings · new_per_day 15 · set by the tutor · reason`, never counted as a review). Its description and the tutor's prompt say it is used only when the learner asks. `lesson_status` names a strain (taught cards over three days of the new limit, reviews due over the day's), and the tutor proposes a change.
+- **`lesson_status`'s memory** is counts, never a list of cards: by state (new, taught not started, learning, due, mastered, suspended, leeches, needing a sense) and by review, the three weakest decks, at most five leeches, and shared cards. It still lists memories in notes of their own (from before decks), up to 30.
+- **`write_deck`** takes `taught_in` (a deck's, a card's), `senses`, `needs_sense`, and `ref` (a reference to another deck's card, with the senses this deck teaches). A new card whose id is another deck's is refused, pointing to that card. A card needs a skill or a place.
+- **Suspend, reset, move** (`LessonData::suspend_card`, `reset_card`, `move_card`; each returns the notes to write). Suspended is `suspended=yes` on every review's line. Reset removes the card's lines (the log keeps its history). Move takes the section and its lines to another deck.
+- **Leeches:** more than 8 lapses (`learn::cards::LEECH_LAPSES`).
+
+**For the screens to come** (all in `crates/learn`):
+- **The Cards tab:** `Library::cards(li, &Scheduler, now, &CardQuery) -> CardList`, where `CardQuery { text, deck, unit, review, filter: Option<CardFilter>, sort: CardSort }`, `CardFilter::{State(CardState), Leech, NeedsSense}` and `CardSort::{Due, Unit, Recall, Lapses}`. A `CardList` has `rows: Vec<CardRow>` (lesson, deck, id, heading, shared, needs_sense, `reviews: Vec<ReviewRow>` with atom, review, state, due, recall, lapses and reps) and `counts: StateCounts`. Also `LessonData::card_state(&Scheduler, ai, now) -> CardState`, `card_counts(..) -> StateCounts`, `Deck::first_look(&Card, sense)` (a card shown as Markdown), and the bulk actions above.
+- **The map's moons:** `LessonData::card_groups(&Scheduler, now) -> Vec<CardGroup>`, one group per skill the cards require (`GroupKey::Skill(atom)`), else per deck (`GroupKey::Deck(path)`). Each has its card and review counts, `ready`, `above` (at the lesson's threshold) and `ring()`, and `counts`.
+- **The settings screens:** read `Library::settings` (`Settings { new_per_day, reviews_per_day }`, each a `Setting { value, set_by }`), `Lesson::{new_per_day, reviews_per_day, review_limits, stages}` with `Lesson::set_by(name) -> SetBy` (`label()`: default, set by you, set by the tutor) and `Lesson::default_limits()`, and a deck's `stages` and `review_limits`. Write with `settings::apply(text, &[Change], SetBy::You, defaults)` on the lesson note, the deck, or `settings::path()` (`settings::new_note()` when it doesn't exist yet). `Change::{NewPerDay, ReviewsPerDay, ReviewLimit, Stage}`, where `None` puts a value back to its default. When the learner changes a lesson's minutes a day, its default limits follow by themselves.
+- **The dashboard:** `MemorySummary` gains `taught_not_started` and `leeches` (at most five), not drawn yet.
+
+**Not in phase 2:**
+- The three screens above.
+- Reading positions in PDFs, books and videos: Mark done stands in until the viewers keep them.
+- The first look shows fields as Markdown; a pack's renderers (furigana, pitch, stroke order) come with the pack.
+- `review_limits` count a review as new on its first rating today (or its first look). A card reviewed twice today counts once.
+
+**Phase 4, the Japanese pack's data, November 5, 2026** (`native/crates/packs/japanese`, package `pack_japanese`, no gpui and nothing from the app):
+- The pack builder (`cargo run --release -p pack_japanese --example build_pack -- <remlang resources> [out]`), a port of remlang's Japanese seed with its pitch merge, hardening and audit; it reads only the source files it is given. One 48.3 MB file in the support folder (`<support>/packs/japanese/japanese.pack`, `pack_japanese::default_path()`), built in 8.3 s, recording every source's version and SHA-256. Two fixes to remlang's merge: UniDic's quoted multi-accent rows (about 150,000) are read, and Kanjium's accents written with a part of speech kept.
+- `Pack`: opened in under half a millisecond (mapped), `lookup` by kanji, kana or romaji (jmdict-simplified's shape with `pitch` and `frequencyRank`; 0.3 ms from disk, 4 µs again), `kanji` (KANJIDIC2, KRADFILE, animCJK strokes for kanji and kana), `examples` (JMdict's for the sense, else sentences with the word), `link` (the list linker: `Sure` with senses, `Uncertain` with candidates and a reason, `NoMatch`; never every sense of a many-sense entry), and kana and pitch helpers (morae, romaji as typed, patterns and levels).
+- On Macklin's TOBIRA lists, 81–84% of glossed rows link sure; against remlang's links, the same entry for 99.4% of sure links and the same senses for 88% of rows where remlang named senses (`examples/evaluate_links.rs`; numbers in PROVENANCE.md).
+- Not yet: review kinds, renderers, `lookup_word`, the guide and the import's use of the linker (they come next, on this API); Japanese Tatoeba beyond JMdict's examples (remlang has none; `--tatoeba` takes an export); deinflection in `lookup` (食べました finds nothing).
 
 ## Open questions
 
@@ -291,7 +339,8 @@ The gate: every list the curriculum assigned is imported, and the learner has se
 - Whether a shared card's schedule should move to a vault-level deck once more than one lesson uses it.
 - Asking Kurosio whether TOBIRA lesson mappings may ship in the pack.
 - The sense stages: a new sense joining recognition at 3 days' stability, and whether an all-senses match ever stands (a word whose taught gloss really covers the entry).
-- The licence table's TUBELEX row, and whether animCJK's Arphic terms suit the product, or KanjiVG (CC BY-SA 3.0) directly instead.
+- animCJK's Arphic terms: the kanji strokes can ship as data, with the licence text, a note of the change and the derived strokes freely available (November 5, 2026). Whether that suits the product, or KanjiVG (CC BY-SA 3.0) directly instead. (TUBELEX is BSD-3-Clause.)
+- The linker's rule that a gloss matching every sense of a many-sense entry is uncertain, never sure (61 rows across the TOBIRA lists, such as お客さん "guest; customer"); and whether the deck builder should join a gloss-less list (Intermediate Kanji Words) to the vocabulary list's glosses before linking.
 
 ## Build order
 

@@ -118,7 +118,6 @@ pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at
         return Err(format!("{} has answers still waiting for grades.", test.title));
     }
     let mut data = data.clone();
-    let log_path = format!("{}/{}", data.lesson.folder, log::FILE);
     // Closed first, so its evidence is in the measures credit is decided by.
     let score = test.score_now();
     let taken = test.taken.unwrap_or(at);
@@ -156,7 +155,7 @@ pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at
         && !shown.is_empty()
         && !test.is_practice()
     {
-        files.push((log_path, log_text.clone()));
+        files.push((data.log_path(), log_text.clone()));
     }
     let mut closed = closed_text(text, Status::Taken, taken, score)?;
     // A practice with a miss, or a review of one: the practice's own
@@ -198,7 +197,7 @@ pub(crate) fn review(data: &mut LessonData, ai: usize, occasion: &str, grade: &G
     let text = props::set(&read(&path)?, &atom::memory_properties(&memory))?;
     // Kept for the cards' "last quiz"; the measure doesn't use them.
     let text = props::set(&text, &atom::result_properties(grade.score, evidence))?;
-    data.log = Some(log::append(data.log.as_deref(), &data.lesson.title, &line));
+    data.append_log(local, &line);
     let atom = &mut data.atoms[ai];
     atom.memory = memory;
     atom.last_score = Some(grade.score);
@@ -252,7 +251,7 @@ pub(crate) fn credit(data: &mut LessonData, credited: &[(usize, Rating, Vec<Stri
         let line = log::credit_line(local, &atom.title, rating, first, &data.atoms[from].title, occasion, &next);
         let path = atom.path.clone();
         let text = props::set(&read(&path)?, &atom::memory_properties(&memory))?;
-        data.log = Some(log::append(data.log.as_deref(), &data.lesson.title, &line));
+        data.append_log(local, &line);
         data.atoms[ti].memory = memory;
         files.push((path, text));
     }

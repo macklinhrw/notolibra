@@ -64,7 +64,7 @@ Everything is Markdown in the vault's `Learning` folder (`learn::FOLDER`), so le
 Learning/
   Calculus starting from limits/
     Calculus starting from limits.md   ← the lesson
-    Review log.md
+    Review log 2026-11.md   (one a month; an older Review log.md is still read)
     Content/                           ← explainers and other content
       New skill.html
     Atoms/                             ← the atoms, one folder per type
@@ -161,7 +161,7 @@ Learning/
   ```
 
   A question with no `objective` tests the test's only skill. A `type` the app doesn't know yet is kept, shown as unsupported and left out of grading, so new types can be added without breaking older tests.
-- **The review log** (`Review log.md`) has one line per review, newest last, in local time:
+- **The review log** (`Review log 2026-11.md`, one file a month since November 5, 2026; the single `Review log.md` from before is still read, never written) has one line per review, newest last, in local time:
 
   ```
   - 2026-10-29 14:03 · [[New skill]] · Good · first review · next in 5d

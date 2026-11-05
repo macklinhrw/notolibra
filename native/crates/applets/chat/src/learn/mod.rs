@@ -30,6 +30,8 @@
 //!   page, a skill's study step and its page (estimate, range, evidence),
 //!   and the tutor's course events (an idle assignment, a return, a
 //!   finished lesson).
+//! - `review_view`: a deck card's first look, and a `type` review's
+//!   answer box (docs/learn-language-courses.md).
 //! - `practice_view`: practices (`learn::practice`): the card after the
 //!   content item a practice follows, a missed practice's review, and the
 //!   course page's Practice tab.
@@ -50,6 +52,7 @@ mod lesson_view;
 pub mod pane;
 pub mod practice_view;
 mod render;
+mod review_view;
 mod skill_view;
 mod study_view;
 mod test_run;

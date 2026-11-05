@@ -195,6 +195,8 @@ pub fn scan_library(vault: &Path) -> learn::library::Library {
     let mut library = learn::library::Library::scan(vault, chrono::Local::now().date_naive());
     let records = load_records(vault);
     library.set_reading(|page| records.get(page).is_some_and(started));
+    // Cards taught in an explainer's section are taught once it is read past.
+    library.set_explainer_progress(|page| records.get(page).map(|r| (r.furthest, r.read)), |page| std::fs::read_to_string(vault.join(page)).ok());
     library
 }
 
@@ -594,6 +596,8 @@ impl LearnPane {
             }
         }
         self.reading_records.insert(state.path.clone(), progress);
+        // A card taught in a section just read past joins the reviews.
+        self.refresh_card_places();
     }
 
     /// Scrolls back to where the page was left, once it is laid out.

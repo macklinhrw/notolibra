@@ -109,6 +109,11 @@ pub struct Session {
     _clock: Option<Task<()>>,
     /// The answer (a memory) is showing.
     pub revealed: bool,
+    /// A `type` review's answer box (`review_view`), what was typed, and
+    /// how it compared once checked.
+    pub answer: Option<Entity<ui::TextInput>>,
+    pub typed: String,
+    pub checked: Option<learn::typed::Checked>,
     pub reviewed: usize,
     /// The lesson it was started from, to go back to.
     pub from: Page,
@@ -407,6 +412,7 @@ impl LearnPane {
                 }
                 let records = &this.reading_records;
                 this.library.set_reading(|page| records.get(page).is_some_and(super::explainer::reading::started));
+                this.refresh_card_places();
                 this.test_scanned();
                 this.loaded = true;
                 this.scanning = false;
@@ -1039,7 +1045,7 @@ impl LearnPane {
     /// Starts a review of today's queue, of one lesson or all.
     pub fn start_review(&mut self, lesson: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let only = lesson.map(|li| self.library.lessons[li].lesson.path.clone());
-        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, reviewed: 0, from: self.page.clone() };
+        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, reviewed: 0, from: self.page.clone() };
         self.pick_next(&mut session);
         self.start_session(session, window, cx);
     }
@@ -1052,13 +1058,15 @@ impl LearnPane {
             return;
         }
         let shown = Some((self.library.lessons[lesson].lesson.path.clone(), a.path.clone()));
-        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, reviewed: 0, from: self.page.clone() }, window, cx);
+        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, reviewed: 0, from: self.page.clone() }, window, cx);
     }
 
     /// Shows the memory to recall next, from what's due now; with none,
     /// waits for the next to come due.
-    fn pick_next(&self, session: &mut Session) {
+    pub(super) fn pick_next(&self, session: &mut Session) {
         (session.shown, session.left, session.waiting) = (None, 0, None);
+        (session.answer, session.checked) = (None, None);
+        session.typed.clear();
         if session.one {
             return;
         }
@@ -1174,8 +1182,10 @@ impl LearnPane {
         let memory = self.scheduler.review(&atom.memory, rating, at)?;
         let next = memory.due.map(|due| short_interval(due - at)).unwrap_or_default();
         let atom_path = atom.path.clone();
-        let log_path = format!("{}/{}", data.lesson.folder, log::FILE);
         let local = chrono::Local::now().naive_local();
+        // A card's first review after its first look isn't new: the look was.
+        let looked = atom.card.as_ref().is_some_and(|c| c.seen.is_some());
+        let first = first && !looked;
         // How it went: a memory's recall (`LessonData::mastery`). A skill
         // marked known is `skipped`, which adds no evidence to its measure.
         let skill_known = matches!(source, Source::Known) && atom.kind == learn::atom::Kind::Skill;
@@ -1183,7 +1193,6 @@ impl LearnPane {
             Source::Recall => (log::line(local, &atom.title, rating, first, &next), if rating == Rating::Again { 0. } else { 1. }, atom.evidence),
             Source::Known => (log::line(local, &atom.title, rating, first, &next), 1., atom.evidence),
         };
-        let log_text = log::append(data.log.as_deref(), &data.lesson.title, &line);
         // A deck card's review goes to its deck's schedule note; an atom
         // with a note of its own keeps it in its properties.
         let (atom_path, text) = match &atom.card {
@@ -1191,7 +1200,7 @@ impl LearnPane {
                 let path = learn::deck::schedule_path(&card.deck);
                 let existing = std::fs::read_to_string(vault.join(&path)).ok();
                 let deck = card.deck.rsplit('/').next().unwrap_or(&card.deck).trim_end_matches(".md");
-                let entry = learn::deck::Entry { memory, score: Some(score) };
+                let entry = learn::deck::Entry { memory, score: Some(score), seen: card.seen, suspended: card.suspended };
                 let text = learn::deck::with_entry(existing.as_deref(), deck, &card.id, &card.review, &entry);
                 (path, text)
             }
@@ -1210,14 +1219,23 @@ impl LearnPane {
             data.atoms[ai].last_score = Some(score);
             data.atoms[ai].evidence = evidence;
         }
-        data.log = Some(log_text.clone());
+        data.append_log(local, &line);
         if first {
             data.done_today.0 += 1;
         } else {
             data.done_today.1 += 1;
         }
-        self.save(vec![(atom_path, text), (log_path, log_text)], cx);
+        let log = (data.log_path(), data.log.clone().unwrap_or_default());
+        self.save(vec![(atom_path, text), log], cx);
         Ok(())
+    }
+
+    /// Which cards are taught, from the explainers' reading records (each
+    /// card's section read past) and the content marked done.
+    pub(super) fn refresh_card_places(&mut self) {
+        let Some(vault) = self.vault.clone() else { return };
+        let records = &self.reading_records;
+        self.library.set_explainer_progress(|page| records.get(page).map(|r| (r.furthest, r.read)), |page| std::fs::read_to_string(vault.join(page)).ok());
     }
 
     /// Writes notes, in order, and tells the vault index. Learn reads a

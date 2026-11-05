@@ -31,8 +31,13 @@
 //!   Successes credit what a skill builds on; diagnosed gaps name failures.
 //! - **Content** ([`CONTENT`]): explainers and other material the atoms
 //!   are learned from, in the lesson's `Content` folder.
-//! - **The review log** ([`log`]): `Learning/<Lesson>/Review log.md`, one
-//!   line per review, which also counts the day's reviews for the limits.
+//! - **The review log** ([`log`]): `Learning/<Lesson>/Review log <month>.md`,
+//!   one line per review, which also counts the day's reviews for the
+//!   limits (the older `Review log.md` is still read).
+//! - **Decks of cards** ([`deck`], [`cards`], [`taught`]): many flashcards
+//!   to a note, taught where `taught_in` says, in stages; their states and
+//!   listing. **Settings** ([`settings`]): the limits and stages, with who
+//!   set each.
 //! - **Scheduling** ([`schedule`]): FSRS-7 (fsrs-rs) at 90% retention. A
 //!   memory atom is reviewed by recall; a skill atom by each occasion that
 //!   covers it (a test, an assignment attempt), and by credit from harder
@@ -50,6 +55,7 @@
 
 pub mod assignment;
 pub mod atom;
+pub mod cards;
 pub mod code;
 pub mod decision;
 pub mod deck;
@@ -71,7 +77,10 @@ pub mod practice;
 pub mod props;
 pub mod question;
 pub mod schedule;
+pub mod settings;
+pub mod taught;
 pub mod test_atom;
+pub mod typed;
 
 /// The vault folder the applet keeps everything in.
 pub const FOLDER: &str = "Learning";

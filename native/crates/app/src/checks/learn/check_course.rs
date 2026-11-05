@@ -385,7 +385,7 @@ pub async fn run(d: &mut Driver, vault: &Path, log: &Path, tutor: &str, cx: &mut
     let regraded = Assignment::parse(&a_path, &read(vault, &a_path)).and_then(|a| a.attempts.first().and_then(|t| t.score));
     d.ok("grade_assignment re-grades a disputed criterion of a scored attempt, recomputing its score", !failed && text.contains("Re-graded criteria 2") && regraded.is_some_and(|s| (s - 0.6).abs() < 1e-3), format!("{text} / {regraded:?}"));
     let focus = format!("the lesson's graph, with [[{folder}/Atoms/Skills/Topological order|Topological order]] selected");
-    let context = crate::learn::agents::lesson_context(&learn::library::Library { lessons: vec![data.clone()] }, &lesson_path, &learn::schedule::Scheduler::default(), Some(&focus)).unwrap_or_default();
+    let context = crate::learn::agents::lesson_context(&learn::library::Library { lessons: vec![data.clone()], ..Default::default() }, &lesson_path, &learn::schedule::Scheduler::default(), Some(&focus)).unwrap_or_default();
     d.ok("the lesson context carries the next step and the measure of the skill being looked at", context.contains("lesson next step: ") && context.contains("measure of [[") && context.contains("Topological order]]: estimate"), &context);
 
     // Leave the vault as the checks after this one expect it.

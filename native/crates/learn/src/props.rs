@@ -25,6 +25,11 @@ impl Props {
         self.1.get(name).map(|raw| objects(raw)).unwrap_or_default()
     }
 
+    /// Whether the note has the property at all (any value, `{}` too).
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     pub fn bool(&self, name: &str) -> Option<bool> {
         match self.0.get(name)? {
             PropertyValue::Bool(value) => Some(*value),
@@ -135,8 +140,9 @@ pub fn object_list(items: &[Vec<(&str, String)>]) -> String {
     out
 }
 
-/// A raw YAML value's objects ([`Props::objects`]).
-fn objects(raw: &str) -> Vec<Vec<(String, String)>> {
+/// A raw YAML value's objects ([`Props::objects`]): a card's multi-line
+/// property (`senses:`) is read the same way.
+pub fn objects(raw: &str) -> Vec<Vec<(String, String)>> {
     let raw = raw.trim();
     if raw.starts_with('[') || raw.starts_with('{') {
         return flow_objects(raw);

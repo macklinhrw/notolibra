@@ -8,8 +8,11 @@
 //! created: 2026-10-29
 //! minutes_per_day: 30
 //! finish_by: 2026-12-10      # when the learner wants it done; none: no end
-//! new_per_day: 10
+//! new_per_day: 10            # default: from minutes_per_day (`limits_for_minutes`)
 //! reviews_per_day: 100
+//! set_by: { new_per_day: you } # who set a limit (`crate::settings`); else the default
+//! review_limits: [{ review: stroke, new: 5 }]   # a review's own caps (optional)
+//! stages: [{ review: production, after: recognition, stability: 3 }]   # cards' stages
 //! mastery_threshold: 0.8        # the low end a skill must reach (0.8 since November 2, 2026)
 //! grading:                      # the grade's parts (crate::lesson_grade); absent: the default
 //!   - part: assignments         # assignments, checks, memory, capstone
@@ -142,8 +145,17 @@ pub struct Lesson {
     pub minutes_per_day: Option<u32>,
     /// When the learner wants to have learned it (`finish_by`); `None`: no end.
     pub finish_by: Option<NaiveDate>,
+    /// Its limits: as written, else from its minutes a day (a value still
+    /// the default follows `minutes_per_day`).
     pub new_per_day: u32,
     pub reviews_per_day: u32,
+    /// Who set each setting (`set_by`; `crate::settings`): `new_per_day`,
+    /// `reviews_per_day`, `review_limits`, `stages`.
+    pub set_by: Vec<(String, crate::settings::SetBy)>,
+    /// Each review's own caps (`review_limits`).
+    pub review_limits: Vec<crate::settings::ReviewLimit>,
+    /// When its cards' reviews start (`stages`), unless a deck says.
+    pub stages: Vec<crate::settings::StageRule>,
     pub mastery_threshold: f32,
     /// The planned order of its atoms, by name.
     pub sequence: Vec<String>,
@@ -187,7 +199,26 @@ impl Lesson {
         }
         let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned();
         let folder = path.rsplit_once('/').map(|(f, _)| f.to_owned()).unwrap_or_default();
-        let count = |name: &str, default: u32| props.number(name).map_or(default, |n| n.max(0.) as u32);
+        let minutes_per_day = props.number("minutes_per_day").map(|n| n.max(0.) as u32);
+        let rule = limits_for_minutes(minutes_per_day);
+        // A limit set by the learner or the tutor stays; a default one follows the minutes a day.
+        // A note with `set_by` (every new one) says which are set; in one from before it, a
+        // number that isn't what the minutes a day give was written by hand.
+        let strict = props.has("set_by");
+        let mut set_by = crate::settings::set_by_of(&props);
+        let mut limit = |name: &str, default: u32| -> u32 {
+            let by = crate::settings::who(&set_by, name);
+            match props.number(name).map(|n| n.max(0.) as u32) {
+                Some(n) if by != crate::settings::SetBy::Default => n,
+                // Written by hand before `set_by`: the learner's.
+                Some(n) if n != default && !strict => {
+                    set_by.push((name.to_owned(), crate::settings::SetBy::You));
+                    n
+                }
+                _ => default,
+            }
+        };
+        let (new_per_day, reviews_per_day) = (limit("new_per_day", rule.0), limit("reviews_per_day", rule.1));
         Some(Lesson {
             path: path.to_owned(),
             folder,
@@ -195,10 +226,13 @@ impl Lesson {
             goal: props.text("goal").unwrap_or("").to_owned(),
             status: props.text("status").and_then(Status::parse).unwrap_or(Status::Planning),
             created: props.text("created").and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
-            minutes_per_day: props.number("minutes_per_day").map(|n| n.max(0.) as u32),
+            minutes_per_day,
             finish_by: props.text("finish_by").and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
-            new_per_day: count("new_per_day", DEFAULT_NEW_PER_DAY),
-            reviews_per_day: count("reviews_per_day", DEFAULT_REVIEWS_PER_DAY),
+            new_per_day,
+            reviews_per_day,
+            set_by,
+            review_limits: crate::settings::review_limits(&props),
+            stages: crate::settings::stages(&props),
             mastery_threshold: props.number("mastery_threshold").map_or(DEFAULT_MASTERY_THRESHOLD, |n| n.clamp(0.5, 0.99) as f32),
             sequence: props.list("sequence").iter().map(|s| link_name(s)).filter(|s| !s.is_empty()).collect(),
             stage: props.text("stage").and_then(Stage::parse).unwrap_or(Stage::Goal),
@@ -221,6 +255,17 @@ impl Lesson {
                 })
                 .collect(),
         })
+    }
+
+    /// Who set a setting (`new_per_day`, `reviews_per_day`,
+    /// `review_limits`, `stages`).
+    pub fn set_by(&self, name: &str) -> crate::settings::SetBy {
+        crate::settings::who(&self.set_by, name)
+    }
+
+    /// What its limits are by default: from its minutes a day.
+    pub fn default_limits(&self) -> (u32, u32) {
+        limits_for_minutes(self.minutes_per_day)
     }
 
     /// Whether `chat` is this lesson's: its tutor or one of its other chats.
@@ -458,7 +503,8 @@ pub fn new_note(title: &str, goal: &str, pace: Pace, model: Option<(&str, &str)>
     if let Some(finish) = pace.finish_by {
         out.push_str(&format!("finish_by: {}\n", finish.format("%Y-%m-%d")));
     }
-    out.push_str(&format!("new_per_day: {new}\nreviews_per_day: {reviews}\nmastery_threshold: {DEFAULT_MASTERY_THRESHOLD}\nsequence: []\nstage: {}\n", Stage::Goal.id()));
+    // The limits written are the defaults (`set_by` names none): they follow the minutes a day.
+    out.push_str(&format!("new_per_day: {new}\nreviews_per_day: {reviews}\nset_by: {{}}\nmastery_threshold: {DEFAULT_MASTERY_THRESHOLD}\nsequence: []\nstage: {}\n", Stage::Goal.id()));
     match model {
         Some((provider, model)) => out.push_str(&format!("provider: {}\nmodel: {}\n", json_string(provider), json_string(model))),
         None => out.push_str("provider: null\nmodel: null\n"),

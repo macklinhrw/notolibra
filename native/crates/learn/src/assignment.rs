@@ -1370,7 +1370,7 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
     if !shown.is_empty()
         && let Some(log_text) = &data.log
     {
-        files.push((format!("{}/{}", data.lesson.folder, crate::log::FILE), log_text.clone()));
+        files.push((data.log_path(), log_text.clone()));
     }
     files.push((a.path.clone(), written(text, &a)?));
     Ok(Graded { files, complete: true, score: attempt.score, grades: shown, redo: a.redo.clone(), waiting: Vec::new(), data })

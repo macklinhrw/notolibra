@@ -85,9 +85,10 @@ use std::path::Path;
 /// A lesson's folder of notes moved aside, which the scan skips.
 pub const ARCHIVE: &str = "Archive";
 
-/// Limits over every lesson, as Anki's global limits.
-pub const DAILY_NEW: u32 = 30;
-pub const DAILY_REVIEWS: u32 = 300;
+/// Limits over every lesson by default, as Anki's global limits; the
+/// learner or the tutor sets them in `Learning/Settings.md` (`crate::settings`).
+pub const DAILY_NEW: u32 = crate::settings::DEFAULT_NEW;
+pub const DAILY_REVIEWS: u32 = crate::settings::DEFAULT_REVIEWS;
 /// The shortest interval a mastered memory has.
 pub const MASTERED_INTERVAL: chrono::Duration = chrono::Duration::days(1);
 /// The FSRS stability (days) at which a skill counts as fully held.
@@ -128,6 +129,38 @@ pub struct LessonData {
     pub videos: std::collections::HashMap<String, String>,
     /// Its memory decks (`crate::deck`); their cards are among `atoms`.
     pub decks: Vec<crate::deck::Deck>,
+    /// Cards of other lessons its decks reference (`## [[id]]`): they count
+    /// in this lesson too; their schedules stay with their own deck.
+    pub shared: Vec<SharedCard>,
+    /// The reading records of the explainers its cards are taught in, by
+    /// vault path ([`Library::set_explainer_progress`]).
+    pub explainer_progress: std::collections::HashMap<String, crate::taught::ExplainerProgress>,
+    /// The month `log` is (`2026-11`): new lines go to that month's file.
+    pub log_month: String,
+    /// The limits across lessons (`Learning/Settings.md`), for the next step.
+    pub across: Across,
+}
+
+/// A card of another lesson a deck of this one references.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedCard {
+    /// The lesson whose deck has the card, by its note's path.
+    pub lesson: String,
+    pub deck: String,
+    pub id: String,
+}
+
+/// New atoms and reviews a day across every lesson (`crate::settings`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Across {
+    pub new_per_day: u32,
+    pub reviews_per_day: u32,
+}
+
+impl Default for Across {
+    fn default() -> Self {
+        Across { new_per_day: crate::settings::DEFAULT_NEW, reviews_per_day: crate::settings::DEFAULT_REVIEWS }
+    }
 }
 
 /// A YouTube address's video id (`watch?v=…`, `youtu.be/…`, `embed/…`).
@@ -173,6 +206,8 @@ impl Default for Lesson {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
     pub lessons: Vec<LessonData>,
+    /// The limits across lessons (`Learning/Settings.md`).
+    pub settings: crate::settings::Settings,
 }
 
 /// What one thing in the queue is.
@@ -447,8 +482,56 @@ impl LessonData {
     /// mastered them, or skipped that skill"). Every memory has a skill
     /// (`write_atoms` refuses one without); one that somehow has none is
     /// never queued, and `lesson_status` names it for the tutor to fix.
+    ///
+    /// A deck card with a place (`taught_in`) waits for that place instead
+    /// (`crate::cards`), and for its stage.
     pub fn memory_ready(&self, scheduler: &Scheduler, memory: usize, now: DateTime<Utc>) -> bool {
+        if self.atoms.get(memory).is_some_and(|a| a.card.is_some()) {
+            return self.card_ready(scheduler, memory, now);
+        }
         self.skills_of_memory(memory).into_iter().any(|s| self.skill_begun(scheduler, s, now))
+    }
+
+    /// Adds a deck's cards (one memory atom per card and review, their
+    /// memory from `schedule`) and the deck.
+    pub fn add_deck(&mut self, deck: crate::deck::Deck, schedule: &crate::deck::Schedule) {
+        let start = self.atoms.len();
+        let mut atoms = deck.atoms(schedule, &self.lesson.stages);
+        // Each card's reviews sit together: note where, for its siblings.
+        let mut i = 0;
+        while i < atoms.len() {
+            let id = atoms[i].card.as_ref().map(|c| c.id.clone());
+            let mut end = i;
+            while end < atoms.len() && atoms[end].card.as_ref().map(|c| &c.id) == id.as_ref() {
+                end += 1;
+            }
+            for atom in &mut atoms[i..end] {
+                if let Some(card) = &mut atom.card {
+                    card.siblings = (start + i, start + end);
+                }
+            }
+            i = end.max(i + 1);
+        }
+        self.atoms.extend(atoms);
+        self.decks.push(deck);
+    }
+
+    /// The review log's path for new lines: its month's file
+    /// (`Review log 2026-11.md`).
+    pub fn log_path(&self) -> String {
+        let month = if self.log_month.is_empty() { chrono::Local::now().format("%Y-%m").to_string() } else { self.log_month.clone() };
+        format!("{}/{}", self.lesson.folder, log::month_file(&month))
+    }
+
+    /// Appends a line to the review log, its month's file: a line in a new
+    /// month starts that month's.
+    pub fn append_log(&mut self, local: chrono::NaiveDateTime, line: &str) {
+        let month = local.format("%Y-%m").to_string();
+        if !self.log_month.is_empty() && self.log_month != month {
+            self.log = None;
+        }
+        self.log_month = month;
+        self.log = Some(log::append(self.log.as_deref(), &self.lesson.title, line));
     }
 
     /// A memory's skills: the skill atoms of this lesson it `requires`.
@@ -699,6 +782,12 @@ impl LessonData {
         }
         missed.sort_by(|a, b| b.0.cmp(&a.0));
         summary.missed = missed.into_iter().map(|(_, i)| i).collect();
+        let counts = self.card_counts(scheduler, now);
+        summary.taught_not_started = counts.taught_not_started;
+        let mut leeches: Vec<usize> = (0..self.atoms.len()).filter(|&i| self.atoms[i].kind == Kind::Memory && self.is_leech(i)).collect();
+        leeches.sort_by_key(|&i| std::cmp::Reverse(self.atoms[i].memory.lapses));
+        leeches.truncate(5);
+        summary.leeches = leeches;
         summary
     }
 
@@ -797,7 +886,7 @@ impl LessonData {
     /// re-check, the memories due, the next study step, a quiz, an
     /// assignment to start, a skill to learn; else waiting for grades.
     pub fn next_step(&self, scheduler: &Scheduler, now: DateTime<Utc>) -> Option<Step> {
-        let (mut new_all, mut reviews_all) = (DAILY_NEW.saturating_sub(self.done_today.0), DAILY_REVIEWS.saturating_sub(self.done_today.1));
+        let (mut new_all, mut reviews_all) = (self.across.new_per_day.saturating_sub(self.done_today.0), self.across.reviews_per_day.saturating_sub(self.done_today.1));
         let queue = if self.lesson.status == crate::lesson::Status::Done { Vec::new() } else { self.queue(0, scheduler, now, &mut new_all, &mut reviews_all) };
         let today = now.with_timezone(&chrono::Local).date_naive();
         let step = |q: &Queued| -> Step {
@@ -862,9 +951,17 @@ impl LessonData {
         let set_aside = |s: usize| data.is_set_aside(scheduler, s, now);
         let mut due: Vec<(DateTime<Utc>, usize)> = data.atoms.iter().enumerate().filter(|(_, a)| a.memory.is_due(now)).map(|(i, a)| (a.memory.due.unwrap_or(now), i)).collect();
         due.sort_by_key(|(when, _)| *when);
+        // A review's own caps (`review_limits`), counted from today's reviews.
+        let mut caps = Caps::of(data, today);
+        // Two reviews of one card aren't shown the same day (but a miss coming back).
+        let card_free = |plan: &Plan, ai: usize| -> bool {
+            let Some(card) = data.atoms[ai].card.as_ref() else { return true };
+            !card.suspended && !card.joined && !data.card_reviewed_today(ai, today) && !data.siblings_of(ai).any(|s| plan.has(Item::Memory(s)))
+        };
         // 1. Memories due.
         for &(_, ai) in &due {
-            if data.atoms[ai].kind == Kind::Memory && take_review() {
+            if data.atoms[ai].kind == Kind::Memory && card_free(&plan, ai) && caps.allows(data, ai, false) && take_review() {
+                caps.take(data, ai, false);
                 plan.add(Item::Memory(ai), false, 0);
             }
         }
@@ -929,7 +1026,9 @@ impl LessonData {
                 plan.add(Item::Assignment(ai), false, data.assignments[ai].next_minutes());
             }
         }
-        // 5. New atoms.
+        // 5. New atoms. Cards taught in a place come after, in the order
+        //    they were taught.
+        let mut taught: Vec<(u32, usize)> = Vec::new();
         for ai in data.order() {
             let atom = &data.atoms[ai];
             // A skill with evidence but not passed (a placement's miss, a
@@ -940,6 +1039,16 @@ impl LessonData {
             }
             if atom.kind == Kind::Memory && !data.memory_ready(scheduler, ai, now) {
                 continue;
+            }
+            if let Some(card) = &atom.card {
+                // Seen (a first look) and waiting for its first review (6), or another review of it today.
+                if card.seen.is_some() || !card_free(&plan, ai) {
+                    continue;
+                }
+                if let crate::deck::Taught::Yes(order) = card.taught {
+                    taught.push((order, ai));
+                    continue;
+                }
             }
             if atom.kind == Kind::Skill && set_aside(ai) {
                 continue;
@@ -963,10 +1072,31 @@ impl LessonData {
             if new_left == 0 || *new_all == 0 {
                 break;
             }
-            if !plan.fits(minutes) || !take(true, &mut new_left, new_all) {
+            if !plan.fits(minutes) || !caps.allows(data, ai, true) || !take(true, &mut new_left, new_all) {
                 continue;
             }
+            caps.take(data, ai, true);
             plan.add(item, true, minutes);
+        }
+        taught.sort();
+        for (_, ai) in taught {
+            if new_left == 0 || *new_all == 0 {
+                break;
+            }
+            if !card_free(&plan, ai) || !caps.allows(data, ai, true) || !take(true, &mut new_left, new_all) {
+                continue;
+            }
+            caps.take(data, ai, true);
+            plan.add(Item::Memory(ai), true, 0);
+        }
+        // 6. First reviews after a first look, at the end (the session's, or the next day).
+        let mut looked: Vec<(DateTime<Utc>, usize)> = (0..data.atoms.len()).filter_map(|ai| data.first_review_at(ai).filter(|&at| at <= now).map(|at| (at, ai))).collect();
+        looked.sort();
+        for (_, ai) in looked {
+            if card_free(&plan, ai) && caps.allows(data, ai, false) && take_review() {
+                caps.take(data, ai, false);
+                plan.add(Item::Memory(ai), false, 0);
+            }
         }
         plan.out
     }
@@ -1026,6 +1156,10 @@ pub struct MemorySummary {
     pub next_due: Option<DateTime<Utc>>,
     /// Missed at their last recall, the latest first.
     pub missed: Vec<usize>,
+    /// Cards taught (or ready) but not started: waiting for the day's new limit.
+    pub taught_not_started: usize,
+    /// Leeches (`crate::cards::LEECH_LAPSES`), most lapses first, at most five.
+    pub leeches: Vec<usize>,
 }
 
 impl Library {
@@ -1071,8 +1205,18 @@ impl Library {
             } else if let Some(objective) = crate::pool::objective_of(text) {
                 lessons[index].pools.push(crate::pool::Pool { path: path.clone(), objective, questions: crate::pool::questions(text) });
             } else if in_folder(log::FILE) {
-                lessons[index].done_today = log::counts(text, today);
-                lessons[index].log = Some(text.clone());
+                // The log before monthly files: still read, never written.
+                let (n, r) = log::counts(text, today);
+                lessons[index].done_today.0 += n;
+                lessons[index].done_today.1 += r;
+            } else if let Some(month) = path.rsplit('/').next().and_then(log::month_of).filter(|_| path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str())) {
+                // This month's file is the one new lines go to.
+                if month == today.format("%Y-%m").to_string() {
+                    let (n, r) = log::counts(text, today);
+                    lessons[index].done_today.0 += n;
+                    lessons[index].done_today.1 += r;
+                    lessons[index].log = Some(text.clone());
+                }
             } else if text.lines().take(12).any(|l| l.trim() == "type: source") {
                 // A source note: the videos it points to, named by the note.
                 let name = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned();
@@ -1087,10 +1231,57 @@ impl Library {
                 }
             }
         }
+        // References (`## [[id]]`): the card they name, in any lesson, is
+        // taught where they say too, and gains their senses.
+        let mut by_id: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for (d, (_, deck)) in decks.iter().enumerate() {
+            for card in &deck.cards {
+                by_id.entry(card.id.clone()).or_insert(d);
+            }
+        }
+        let mut additions: Vec<(usize, String, Vec<crate::deck::Sense>, Option<(String, Option<String>)>)> = Vec::new();
+        for (index, deck) in &decks {
+            for reference in &deck.references {
+                let Some(&d) = by_id.get(&reference.id) else { continue };
+                let (owner, content) = (&decks[d].0, &decks[d].1);
+                let other = owner != index;
+                let lesson = other.then(|| lessons[*index].lesson.path.clone());
+                let place = reference.taught_in().map(str::to_owned).or_else(|| deck.taught_in.clone());
+                let mut senses = reference.senses();
+                for sense in &mut senses {
+                    sense.lesson = lesson.clone();
+                    if sense.taught_in.is_none() {
+                        sense.taught_in = place.clone();
+                    }
+                    // A sense from another deck of the same lesson is a later sense too.
+                    if sense.lesson.is_none() {
+                        sense.lesson = Some(lessons[*index].lesson.path.clone());
+                    }
+                }
+                // A reference that adds senses teaches those; one that adds none teaches the card.
+                let teaches = if senses.is_empty() { place.map(|p| (p, lesson.clone())) } else { None };
+                additions.push((d, reference.id.clone(), senses, teaches));
+                if other {
+                    let shared = SharedCard { lesson: lessons[*owner].lesson.path.clone(), deck: content.path.clone(), id: reference.id.clone() };
+                    lessons[*index].shared.push(shared);
+                }
+            }
+        }
+        for (d, id, senses, place) in additions {
+            if let Some(card) = decks[d].1.cards.iter_mut().find(|c| c.id == id) {
+                card.extra_senses.extend(senses);
+                card.extra_places.extend(place);
+            }
+        }
         for (index, deck) in decks {
             let schedule = schedules.get(crate::deck::schedule_path(&deck.path).as_str()).map(|t| crate::deck::Schedule::parse(t)).unwrap_or_default();
-            lessons[index].atoms.extend(deck.atoms(&schedule));
-            lessons[index].decks.push(deck);
+            lessons[index].add_deck(deck, &schedule);
+        }
+        let settings = files.iter().find(|(p, _)| *p == crate::settings::path()).map(|(_, t)| crate::settings::Settings::parse(t)).unwrap_or_default();
+        let month = today.format("%Y-%m").to_string();
+        for data in &mut lessons {
+            data.log_month = month.clone();
+            data.across = Across { new_per_day: settings.new_per_day.value, reviews_per_day: settings.reviews_per_day.value };
         }
         for page in pages {
             if let Some(index) = owner(&lessons, &page) {
@@ -1102,7 +1293,92 @@ impl Library {
         }
         // Newest first, then by title.
         lessons.sort_by(|a, b| b.lesson.created.cmp(&a.lesson.created).then_with(|| a.lesson.title.to_lowercase().cmp(&b.lesson.title.to_lowercase())));
-        Library { lessons }
+        let mut library = Library { lessons, settings };
+        library.refresh_taught();
+        library
+    }
+
+    /// Works out which cards are taught (`crate::taught`): each card review
+    /// with a place is taught once any of its places is reached, each in
+    /// the lesson that names it. Call after the reading records or a
+    /// content item's mark change.
+    pub fn refresh_taught(&mut self) {
+        let mut results: Vec<(usize, usize, crate::deck::Taught, bool)> = Vec::new();
+        // A deck's cards share a few places: each is worked out once.
+        let mut known: std::collections::HashMap<(usize, &str), Option<u32>> = std::collections::HashMap::new();
+        for (li, data) in self.lessons.iter().enumerate() {
+            for (ai, atom) in data.atoms.iter().enumerate() {
+                let Some(card) = &atom.card else { continue };
+                // A stage that starts at a place: reached in the card's own lesson.
+                let after = match &card.after {
+                    crate::settings::After::Place(raw) => known.entry((li, raw.as_str())).or_insert_with(|| crate::taught::Place::parse(raw).filter(|p| data.place_reached(p)).map(|p| p.order())).is_some(),
+                    _ => false,
+                };
+                if card.places.is_empty() {
+                    results.push((li, ai, crate::deck::Taught::Ungated, after));
+                    continue;
+                }
+                let mut taught = crate::deck::Taught::No;
+                for (raw, lesson) in &card.places {
+                    let context = match lesson {
+                        Some(path) => match self.lesson_at(path) {
+                            Some(l) => l,
+                            None => continue,
+                        },
+                        None => li,
+                    };
+                    let reached = *known.entry((context, raw.as_str())).or_insert_with(|| crate::taught::Place::parse(raw).filter(|p| self.lessons[context].place_reached(p)).map(|p| p.order()));
+                    if let Some(order) = reached {
+                        taught = crate::deck::Taught::Yes(order);
+                        break;
+                    }
+                }
+                results.push((li, ai, taught, after));
+            }
+        }
+        for (li, ai, taught, after) in results {
+            if let Some(card) = &mut self.lessons[li].atoms[ai].card {
+                card.taught = taught;
+                card.after_reached = after;
+            }
+        }
+    }
+
+    /// Notes how far the explainers cards are taught in have been read
+    /// (`progress`: a vault path's furthest reading line, 0 to 1, and
+    /// whether it was read through), with each one's sections from its
+    /// HTML (`html`: a vault path's text), then which cards are taught.
+    pub fn set_explainer_progress(&mut self, progress: impl Fn(&str) -> Option<(f32, bool)>, html: impl Fn(&str) -> Option<String>) {
+        for data in &mut self.lessons {
+            let mut pages: Vec<String> = Vec::new();
+            for atom in &data.atoms {
+                let Some(card) = &atom.card else { continue };
+                let rules = std::iter::once(match &card.after {
+                    crate::settings::After::Place(p) => Some(p.as_str()),
+                    _ => None,
+                })
+                .flatten();
+                for raw in card.places.iter().map(|(p, _)| p.as_str()).chain(rules) {
+                    let Some(place) = crate::taught::Place::parse(raw) else { continue };
+                    let lower = place.target.to_lowercase();
+                    if !(lower.ends_with(".html") || lower.ends_with(".htm")) {
+                        continue;
+                    }
+                    let path = if place.target.contains('/') { Some(place.target.clone()) } else { data.pages.iter().find(|p| p.rsplit('/').next().is_some_and(|f| same_name(f, &place.target))).cloned() };
+                    if let Some(path) = path.filter(|p| !pages.contains(p)) {
+                        pages.push(path);
+                    }
+                }
+            }
+            let mut found = std::collections::HashMap::new();
+            for page in pages {
+                let Some((furthest, read)) = progress(&page) else { continue };
+                let sections = data.explainer_progress.get(&page).map(|p| p.sections.clone()).filter(|s| !s.is_empty()).or_else(|| html(&page).map(|h| crate::taught::section_ends(&h))).unwrap_or_default();
+                found.insert(page, crate::taught::ExplainerProgress { furthest, read, sections });
+            }
+            data.explainer_progress = found;
+        }
+        self.refresh_taught();
     }
 
     /// Notes which explainers the learner has started reading, by vault
@@ -1126,8 +1402,8 @@ impl Library {
     pub fn queue(&self, scheduler: &Scheduler, now: DateTime<Utc>, only: Option<usize>) -> Vec<Queued> {
         let mut out = Vec::new();
         let (mut new_left_all, mut reviews_left_all) = (
-            DAILY_NEW.saturating_sub(self.lessons.iter().map(|l| l.done_today.0).sum()),
-            DAILY_REVIEWS.saturating_sub(self.lessons.iter().map(|l| l.done_today.1).sum()),
+            self.settings.new_per_day.value.saturating_sub(self.lessons.iter().map(|l| l.done_today.0).sum()),
+            self.settings.reviews_per_day.value.saturating_sub(self.lessons.iter().map(|l| l.done_today.1).sum()),
         );
         for (li, data) in self.lessons.iter().enumerate() {
             if only.is_some_and(|o| o != li) || data.lesson.status == crate::lesson::Status::Done {
@@ -1159,9 +1435,10 @@ impl Library {
             .iter()
             .enumerate()
             .filter(|(li, data)| only.is_none_or(|o| o == *li) && data.lesson.status != crate::lesson::Status::Done)
-            .flat_map(|(_, data)| data.atoms.iter())
-            .filter(|a| a.kind == Kind::Memory && !a.memory.is_new())
-            .filter_map(|a| a.memory.due.filter(|&due| due > now))
+            .flat_map(|(_, data)| (0..data.atoms.len()).map(move |i| (data, i)))
+            .filter(|(data, i)| data.atoms[*i].kind == Kind::Memory && !data.atoms[*i].card.as_ref().is_some_and(|c| c.suspended || c.joined))
+            .filter_map(|(data, i)| if data.atoms[i].memory.is_new() { data.first_review_at(i) } else { data.atoms[i].memory.due })
+            .filter(|&due| due > now)
             .min()
     }
 }
@@ -1178,6 +1455,61 @@ fn take(new: bool, left: &mut u32, all: &mut u32) -> bool {
     *left -= 1;
     *all -= 1;
     true
+}
+
+/// A lesson's per-review caps (`review_limits`, the deck's over the
+/// lesson's), with what today has used: each card review's first review
+/// today (or first look) counts as new, any later one as a review.
+struct Caps {
+    /// By (deck path or "", review name or kind): the caps.
+    limits: Vec<(String, String, Option<u32>, Option<u32>)>,
+    used: std::collections::HashMap<(String, String), (u32, u32)>,
+}
+
+impl Caps {
+    fn of(data: &LessonData, today: NaiveDate) -> Caps {
+        let mut limits: Vec<(String, String, Option<u32>, Option<u32>)> = data.lesson.review_limits.iter().map(|l| (String::new(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)).collect();
+        for deck in &data.decks {
+            limits.extend(deck.review_limits.iter().map(|l| (deck.path.clone(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)));
+        }
+        let mut caps = Caps { limits, used: std::collections::HashMap::new() };
+        if caps.limits.is_empty() {
+            return caps;
+        }
+        for (ai, atom) in data.atoms.iter().enumerate() {
+            let Some(card) = &atom.card else { continue };
+            let looked = card.seen.is_some_and(|t| t.with_timezone(&chrono::Local).date_naive() == today);
+            let reviewed = atom.memory.last_review.is_some_and(|t| t.with_timezone(&chrono::Local).date_naive() == today);
+            if looked || reviewed {
+                let new = looked || atom.memory.reps == 1 && card.seen.is_none();
+                caps.take(data, ai, new);
+            }
+        }
+        caps
+    }
+
+    /// The cap a card review counts against: its deck's, else the lesson's.
+    fn key(&self, data: &LessonData, ai: usize) -> Option<(usize, (String, String))> {
+        let card = data.atoms[ai].card.as_ref()?;
+        let names = [card.review.to_lowercase(), card.kind.id().to_lowercase()];
+        let found = self.limits.iter().position(|(d, r, _, _)| *d == card.deck && names.contains(r)).or_else(|| self.limits.iter().position(|(d, r, _, _)| d.is_empty() && names.contains(r)))?;
+        let (deck, review, _, _) = &self.limits[found];
+        Some((found, (deck.clone(), review.clone())))
+    }
+
+    fn allows(&self, data: &LessonData, ai: usize, new: bool) -> bool {
+        let Some((at, key)) = self.key(data, ai) else { return true };
+        let used = self.used.get(&key).copied().unwrap_or((0, 0));
+        let (_, _, new_cap, reviews_cap) = &self.limits[at];
+        if new { new_cap.is_none_or(|c| used.0 < c) } else { reviews_cap.is_none_or(|c| used.1 < c) }
+    }
+
+    fn take(&mut self, data: &LessonData, ai: usize, new: bool) {
+        if let Some((_, key)) = self.key(data, ai) {
+            let used = self.used.entry(key).or_insert((0, 0));
+            if new { used.0 += 1 } else { used.1 += 1 }
+        }
+    }
 }
 
 /// A lesson's queue as it fills: items with minutes go in while the day's
@@ -1578,7 +1910,7 @@ mod tests {
         data.atoms[tanh].memory = s.review(&data.atoms[tanh].memory, Rating::Good, now).unwrap();
         data.tests.push(quiz("Quiz Tanh old", "Tanh neuron", 2, 0, "2026-10-31T08:30:00Z"));
         data.refresh_measures();
-        let library = Library { lessons: vec![data] };
+        let library = Library { lessons: vec![data], ..Default::default() };
         let data = &library.lessons[0];
         let names = |q: &[Queued]| q.iter().map(|q| title(data, q)).collect::<Vec<_>>();
         // The re-check is offered now, and the new skill's first quiz in its turn.

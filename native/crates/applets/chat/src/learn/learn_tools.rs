@@ -6,7 +6,7 @@
 //!   lesson whose `tutor` is the chat, or the chat that started it. A
 //!   `lesson` argument (a path or title) names one explicitly (the
 //!   developer screen's calls have no chat).
-//! - **Tutor only:** `set_stage`, `start_agent`, `grade_answers`,
+//! - **Tutor only:** `set_stage`, `start_agent`, `set_limits`, `grade_answers`,
 //!   `grade_assignment`, `record_evidence`, `record_help` and
 //!   `record_decision` (the tutor orchestrates, grades and talks with the
 //!   learner; agents start no agents).
@@ -318,7 +318,23 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
         let time = l.minutes_per_day.map(learn::lesson::minutes_label).unwrap_or_else(|| "not given".into());
         let end = l.finish_by.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_else(|| "none".into());
         out.push_str(&format!("Time a day: {time}; finish by: {end}\n"));
-        out.push_str(&format!("Limits: {} new and {} reviews a day; today {} new, {} reviews\n", l.new_per_day, l.reviews_per_day, data.done_today.0, data.done_today.1));
+        out.push_str(&format!(
+            "Limits: {} new ({}) and {} reviews ({}) a day; across lessons {} new and {} reviews; today {} new, {} reviews\n",
+            l.new_per_day,
+            l.set_by("new_per_day").label(),
+            l.reviews_per_day,
+            l.set_by("reviews_per_day").label(),
+            data.across.new_per_day,
+            data.across.reviews_per_day,
+            data.done_today.0,
+            data.done_today.1
+        ));
+        for limit in &l.review_limits {
+            out.push_str(&format!("- review {}: {} new, {} reviews a day ({})\n", limit.review, limit.new_per_day.map_or("-".into(), |n| n.to_string()), limit.reviews_per_day.map_or("-".into(), |n| n.to_string()), l.set_by("review_limits").label()));
+        }
+        for rule in &l.stages {
+            out.push_str(&format!("- stage: {} ({})\n", learn::settings::Change::Stage { review: rule.review.clone(), rule: Some((rule.after.clone(), rule.stability)) }.describe(), l.set_by("stages").label()));
+        }
         out.push_str(&format!("Bars: passed at a low end of {}, mastered at {} and held a week (FSRS stability {} days)\n", learn::measure::PASS_BAR, l.mastery_threshold, learn::library::HELD_STABILITY));
 
         // The grade.
@@ -395,13 +411,7 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
             }
             out.push('\n');
         }
-        let memories: Vec<usize> = order.iter().copied().filter(|&i| data.atoms[i].kind == Kind::Memory).collect();
-        out.push_str(&format!("\nMemories ({}):\n", memories.len()));
-        for &ai in &memories {
-            let a = &data.atoms[ai];
-            let requires = if a.requires.is_empty() { String::new() } else { format!(" · requires {}", a.requires.join(", ")) };
-            out.push_str(&format!("- [[{}]]{requires} · {}\n", a.title, atom_state(data, &scheduler, ai)));
-        }
+        out.push_str(&memory_summary(data, &scheduler, at));
 
         // Assignments and tests.
         out.push_str(&format!("\nAssignments ({}):\n", data.assignments.len()));
@@ -449,7 +459,7 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
         }
 
         // Today's queue.
-        let library = Library { lessons: vec![data.clone()] };
+        let library = Library { lessons: vec![data.clone()], ..Default::default() };
         let queue = library.queue(&scheduler, at, Some(0));
         out.push_str(&format!("\nToday's queue ({}):\n", queue.len()));
         for q in queue.iter().take(20) {
@@ -472,6 +482,163 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
             out.push_str(&format!("- {} · {} · moves: {}{state}\n", d.when, d.title, if d.moves.is_empty() { "-".to_owned() } else { d.moves.join(", ") }));
         }
         Ok(out)
+    })
+}
+
+/// The lesson's memory for `lesson_status`: counts, never a list of every
+/// card (docs/learn-language-courses.md, section 4): by state and review,
+/// the weakest decks, leeches capped, and a strain on the limits if any.
+fn memory_summary(data: &LessonData, scheduler: &Scheduler, at: chrono::DateTime<chrono::Utc>) -> String {
+    let report = data.memory_report(scheduler, at, 5);
+    let c = report.counts;
+    let cards: std::collections::HashSet<(&str, &str)> = data.atoms.iter().filter_map(|a| a.card.as_ref()).map(|c| (c.deck.as_str(), c.id.as_str())).collect();
+    let mut out = format!("\nMemory: {} in {} ({} reviews), counts only (find a card with find_atoms):\n", plural(cards.len(), "card", "cards"), plural(data.decks.len(), "deck", "decks"), c.total());
+    let states = |c: &learn::cards::StateCounts| format!("{} new (not taught yet, or waiting for its skill or stage) · {} taught, not started · {} learning · {} due · {} mastered · {} suspended · {} leeches (more than {} lapses) · {} need a sense", c.new, c.taught_not_started, c.learning, c.due, c.mastered, c.suspended, c.leeches, learn::cards::LEECH_LAPSES, c.needs_sense);
+    out.push_str(&format!("- by state: {}\n", states(&c)));
+    for (review, counts) in &report.by_review {
+        out.push_str(&format!("- {review}: {}\n", states(counts)));
+    }
+    if !report.weakest.is_empty() {
+        let weakest: Vec<String> = report.weakest.iter().map(|(deck, recall, n)| format!("{} recall {} over {}", link(deck.rsplit('/').next().unwrap_or(deck).trim_end_matches(".md")), percent(*recall), plural(*n, "started review", "started reviews"))).collect();
+        out.push_str(&format!("- weakest decks: {}\n", weakest.join("; ")));
+    }
+    if !report.leeches.is_empty() {
+        let leeches: Vec<String> = report.leeches.iter().map(|&(ai, lapses)| format!("[[{}]] {lapses} lapses", data.atoms[ai].title)).collect();
+        out.push_str(&format!("- leeches, to rework (reword, an example or a mnemonic, or split; write_deck): {}{}\n", leeches.join("; "), if c.leeches > leeches.len() { format!(" (and {} more)", c.leeches - leeches.len()) } else { String::new() }));
+    }
+    if report.shared > 0 {
+        out.push_str(&format!("- {} of other lessons, referenced by this one's decks\n", plural(report.shared, "card", "cards")));
+    }
+    // A strain on the limits: say so and propose a change; never change them unasked.
+    let l = &data.lesson;
+    let mut strain = Vec::new();
+    if c.taught_not_started > 3 * l.new_per_day.max(1) as usize {
+        strain.push(format!("{} cards taught and waiting, over three days of new_per_day ({})", c.taught_not_started, l.new_per_day));
+    }
+    if c.due > l.reviews_per_day as usize {
+        strain.push(format!("{} reviews due, over reviews_per_day ({})", c.due, l.reviews_per_day));
+    }
+    if !strain.is_empty() {
+        out.push_str(&format!("- strain: {}. Tell the learner and propose a change; change limits with set_limits only if they agree.\n", strain.join("; ")));
+    }
+    // Memories in notes of their own (from before decks): few, so each is listed.
+    let notes: Vec<usize> = data.order().into_iter().filter(|&i| data.atoms[i].kind == Kind::Memory && data.atoms[i].card.is_none()).collect();
+    if !notes.is_empty() {
+        out.push_str(&format!("Memories in notes of their own ({}):\n", notes.len()));
+        for &ai in notes.iter().take(30) {
+            let a = &data.atoms[ai];
+            let requires = if a.requires.is_empty() { String::new() } else { format!(" · requires {}", a.requires.join(", ")) };
+            out.push_str(&format!("- [[{}]]{requires} · {}\n", a.title, atom_state(data, scheduler, ai)));
+        }
+        if notes.len() > 30 {
+            out.push_str(&format!("- and {} more\n", notes.len() - 30));
+        }
+    }
+    out
+}
+
+// ---- set_limits ----
+
+const LIMITS_DOC: &str = "docs/learn-language-courses.md, \"Limits are settings, the defaults a guide\"";
+
+/// A count from a JSON value: a whole number, or null for the default.
+fn limit_value(value: &Value, what: &str) -> Result<Option<u32>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Number(n) => n.as_u64().filter(|&n| n <= 10_000).map(|n| Some(n as u32)).ok_or_else(|| format!("`{what}` is a whole number from 0 to 10000, or null for the default.")),
+        _ => Err(format!("`{what}` is a whole number, or null for the default.")),
+    }
+}
+
+/// The settings changes `set_limits` asks for, and the note they go in.
+fn limit_changes(data: &LessonData, args: &Value) -> Result<(String, Vec<learn::settings::Change>, (u32, u32)), String> {
+    use learn::settings::{After, Change};
+    unknown_keys(args, &["scope", "new_per_day", "reviews_per_day", "review_limits", "stages", "reason", "lesson"], "set_limits", LIMITS_DOC)?;
+    let scope = args.get("scope").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("lesson");
+    let mut changes = Vec::new();
+    for key in ["new_per_day", "reviews_per_day"] {
+        if let Some(v) = args.get(key) {
+            let v = limit_value(v, key)?;
+            changes.push(if key == "new_per_day" { Change::NewPerDay(v) } else { Change::ReviewsPerDay(v) });
+        }
+    }
+    if let Some(items) = args.get("review_limits") {
+        let items = items.as_array().ok_or("`review_limits` is a list of {review, new_per_day, reviews_per_day}.")?;
+        for item in items {
+            unknown_keys(item, &["review", "new_per_day", "reviews_per_day"], "A review limit", LIMITS_DOC)?;
+            let review = item.get("review").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Each review limit names its `review` (its name or kind: recognition, stroke).")?;
+            let new = item.get("new_per_day").map(|v| limit_value(v, "new_per_day")).transpose()?.flatten();
+            let reviews = item.get("reviews_per_day").map(|v| limit_value(v, "reviews_per_day")).transpose()?.flatten();
+            changes.push(Change::ReviewLimit { review: review.to_owned(), new_per_day: new, reviews_per_day: reviews });
+        }
+    }
+    if let Some(items) = args.get("stages") {
+        let items = items.as_array().ok_or("`stages` is a list of {review, after, stability}.")?;
+        for item in items {
+            unknown_keys(item, &["review", "after", "stability"], "A stage", LIMITS_DOC)?;
+            let review = item.get("review").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Each stage names its `review` (production, pitch, stroke, or sense for new senses).")?;
+            let rule = match item.get("after") {
+                Some(Value::Null) => None,
+                Some(Value::String(after)) => {
+                    let stability = match item.get("stability") {
+                        Some(v) => v.as_f64().filter(|s| s.is_finite() && *s >= 0. && *s <= 365.).ok_or("`stability` is days, 0 to 365.")? as f32,
+                        None => learn::settings::STAGE_STABILITY,
+                    };
+                    Some((After::parse(after), stability))
+                }
+                _ => return Err(format!("Stage {review}: `after` is \"start\", another review of the card (\"recognition\"), a place (\"[[Book.pdf#page=80]]\"), or null for the default.")),
+            };
+            changes.push(Change::Stage { review: review.to_owned(), rule });
+        }
+    }
+    if changes.is_empty() {
+        return Err("Give a setting to change: new_per_day, reviews_per_day, review_limits or stages.".into());
+    }
+    match scope.to_lowercase().as_str() {
+        "lesson" => Ok((data.lesson.path.clone(), changes, data.lesson.default_limits())),
+        "all" | "all lessons" | "across lessons" => {
+            if changes.iter().any(|c| !matches!(c, Change::NewPerDay(_) | Change::ReviewsPerDay(_))) {
+                return Err("Across lessons, only new_per_day and reviews_per_day are set; review_limits and stages belong to a lesson or a deck.".into());
+            }
+            Ok((learn::settings::path(), changes, (learn::settings::DEFAULT_NEW, learn::settings::DEFAULT_REVIEWS)))
+        }
+        _ => {
+            let name = link_name(scope);
+            let deck = data.decks.iter().find(|d| same_name(&d.title, &name)).ok_or_else(|| format!("`scope` is lesson, all lessons, or a deck of this lesson by name; {name} isn't one."))?;
+            if changes.iter().any(|c| matches!(c, Change::NewPerDay(_) | Change::ReviewsPerDay(_))) {
+                return Err("A deck has review_limits and stages; new_per_day and reviews_per_day are the lesson's (scope lesson) or across lessons (scope all lessons).".into());
+            }
+            Ok((deck.path.clone(), changes, (0, 0)))
+        }
+    }
+}
+
+fn set_limits(call: Call, cx: &mut App) -> Task<ToolResult> {
+    let args = call.args.value().clone();
+    with_lesson(&call, cx, move |vault, data, t| {
+        if !t.is_tutor {
+            return Err("Only the tutor changes the learner's limits, and only when the learner asks.".into());
+        }
+        let reason = args.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).ok_or("Give a one-line `reason` (what the learner asked for): it goes in the lesson's log.")?;
+        if reason.contains('\n') {
+            return Err("`reason` is one line.".into());
+        }
+        let (path, changes, defaults) = limit_changes(data, &args)?;
+        let current = match std::fs::read_to_string(vault.join(&path)) {
+            Ok(text) => text,
+            Err(_) if path == learn::settings::path() => learn::settings::new_note(),
+            Err(e) => return Err(format!("Couldn't read {path}: {e}")),
+        };
+        let text = learn::settings::apply(&current, &changes, learn::settings::SetBy::Tutor, defaults)?;
+        let said: Vec<String> = changes.iter().map(learn::settings::Change::describe).collect();
+        let local = chrono::Local::now().naive_local();
+        let mut data = data.clone();
+        let line = learn::log::settings_line(local, &format!("{} ({})", said.join("; "), path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md")), learn::settings::SetBy::Tutor.label(), reason);
+        let existing = std::fs::read_to_string(vault.join(data.log_path())).ok();
+        data.log = existing;
+        data.append_log(local, &line);
+        write(vault, vec![(path.clone(), text), (data.log_path(), data.log.clone().unwrap_or_default())])?;
+        Ok(format!("Set {} in [[{}]]; the reason is in the lesson's log. The learner sees each as set by the tutor.", said.join("; "), path.trim_end_matches(".md")))
     })
 }
 
@@ -789,8 +956,8 @@ const DECK_DOC: &str = "docs/learn-language-courses.md, section 1";
 
 /// The notes `write_deck` would write: the deck note (made, or changed),
 /// and what it did, in words.
-fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(String, String)>, Vec<String>), String> {
-    unknown_keys(args, &["deck", "requires", "fields", "reviews", "cards", "lesson"], "write_deck", DECK_DOC)?;
+fn deck_files(vault: &Path, library: &Library, data: &LessonData, args: &Value) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    unknown_keys(args, &["deck", "requires", "fields", "reviews", "cards", "taught_in", "lesson"], "write_deck", DECK_DOC)?;
     let name = args.get("deck").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Name the `deck` (its note's title, \"Unit 3 vocabulary\").")?;
     let name = link_name(name);
     if props::file_title(&name) != name {
@@ -843,6 +1010,16 @@ fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(Str
         Some(d) => read(vault, &d.path)?,
         None => learn::deck::new_note(&data.lesson.title, requires.as_deref().unwrap_or(&[]), fields.as_deref().unwrap_or(&[]), reviews.as_deref().unwrap_or(&[])),
     };
+    // Where its cards are taught (docs/learn-language-courses.md, section 2).
+    match args.get("taught_in") {
+        Some(Value::String(place)) if !place.trim().is_empty() => {
+            learn::taught::Place::parse(place).ok_or_else(|| format!("`taught_in` is a place: [[Book.pdf#page=74]], [[Explainer.html#section]], a video address with &t=; not {place}."))?;
+            text = props::set(&text, &[("taught_in", PropertyValue::Text(place.trim().to_owned()))])?;
+        }
+        Some(Value::Null) | Some(Value::String(_)) => text = props::set(&text, &[("taught_in", PropertyValue::Null)])?,
+        Some(_) => return Err("`taught_in` is a place, as text.".into()),
+        None => {}
+    }
     if existing.is_some() {
         let mut changes: Vec<(&str, PropertyValue)> = Vec::new();
         if let Some(r) = &requires {
@@ -869,11 +1046,56 @@ fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(Str
     }
     let deck = learn::deck::Deck::parse(&path, &text).ok_or("The deck note couldn't be read back.")?;
     let deck_requires = deck.requires.clone();
+    let deck_taught = deck.taught_in.is_some();
     let mut taken: Vec<String> = deck.cards.iter().map(|c| c.id.clone()).collect();
-    let (mut added, mut updated) = (0, 0);
+    let (mut added, mut updated, mut referenced) = (0, 0, 0);
+    // A card's deck anywhere in the vault, by its id.
+    let elsewhere = |id: &str| -> Option<(String, String)> {
+        library.lessons.iter().flat_map(|l| l.decks.iter().map(move |d| (l, d))).filter(|(_, d)| d.path != path).find(|(_, d)| d.card(id).is_some()).map(|(l, d)| (d.title.clone(), l.lesson.title.clone()))
+    };
+    let senses_of = |heading: &str, value: &Value| -> Result<Vec<learn::deck::Sense>, String> {
+        let items = value.as_array().ok_or_else(|| format!("{heading}: `senses` is a list of {{sense, gloss, example, taught_in}}."))?;
+        items
+            .iter()
+            .map(|item| {
+                unknown_keys(item, &["sense", "gloss", "example", "taught_in"], "A sense", DECK_DOC)?;
+                let text = |k: &str| item.get(k).map(|v| match v {
+                    Value::String(s) => s.trim().to_owned(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                }).filter(|v| !v.is_empty());
+                let gloss = text("gloss").unwrap_or_default();
+                let key = text("sense").or_else(|| (!gloss.is_empty()).then(|| learn::deck::slug(&gloss))).ok_or_else(|| format!("{heading}: each sense has its `sense` (the dictionary's number) or its `gloss`."))?;
+                Ok(learn::deck::Sense { key, gloss, example: text("example"), taught_in: text("taught_in"), lesson: None })
+            })
+            .collect()
+    };
     for spec in &cards {
-        unknown_keys(spec, &["id", "heading", "fields", "requires", "text"], "A card", DECK_DOC)?;
+        unknown_keys(spec, &["id", "heading", "fields", "requires", "text", "taught_in", "senses", "needs_sense", "ref"], "A card", DECK_DOC)?;
         let field = |k: &str| spec.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        // A reference to a card in another deck (section 5): it counts here too, and may add senses.
+        if let Some(target) = field("ref") {
+            let target = link_name(&target);
+            if deck.card(&target).is_some() {
+                return Err(format!("{target} is a card of this deck: update it by its `id`."));
+            }
+            if elsewhere(&target).is_none() {
+                return Err(format!("No card has the id {target}: `ref` names a card of another deck by its `id` (find_atoms finds it)."));
+            }
+            let current = learn::deck::Deck::parse(&path, &text).ok_or("The deck note couldn't be read back.")?;
+            let mut properties = current.references.iter().find(|r| r.id == target).map(|r| r.properties.clone()).unwrap_or_default();
+            if let Some(place) = field("taught_in") {
+                properties.retain(|(k, _)| k != "taught_in");
+                properties.push(("taught_in".into(), note_model::frontmatter::json_string(&place)));
+            }
+            if let Some(v) = spec.get("senses") {
+                properties.retain(|(k, _)| k != "senses");
+                properties.push(("senses".into(), learn::deck::senses_value(&senses_of(&target, v)?)));
+            }
+            text = learn::deck::with_reference(&text, &target, &properties);
+            referenced += 1;
+            continue;
+        }
         let id = field("id");
         let current = learn::deck::Deck::parse(&path, &text).ok_or("The deck note couldn't be read back.")?;
         let old = id.as_deref().and_then(|i| current.card(i)).or_else(|| field("heading").and_then(|h| current.cards.iter().find(|c| same_name(&c.heading, &h)))).cloned();
@@ -884,6 +1106,13 @@ fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(Str
         // A heading names the card as atoms are named: none elsewhere in the lesson may share it.
         if let Some(other) = data.atoms.iter().find(|a| same_name(&a.title, &heading) && a.card.as_ref().is_none_or(|c| c.deck != path || Some(&c.id) != old.as_ref().map(|o| &o.id))) {
             return Err(format!("{heading} is already {} in this lesson; give the card another heading (\"{heading} (noun)\"), or update that one.", if other.card.is_some() { "a card" } else { "an atom" }));
+        }
+        // One card for one word across the vault: a new card whose id is another deck's is a reference.
+        if old.is_none()
+            && let Some((other, lesson)) = id.as_deref().and_then(elsewhere)
+        {
+            let id = id.unwrap_or_default();
+            return Err(format!("{id} is already a card in [[{other}]] ({lesson}): reference it with {{\"ref\": \"{id}\"}} (adding `senses` or `taught_in`), not a copy."));
         }
         let mut card = old.clone().unwrap_or_else(|| learn::deck::Card { id: id.clone().unwrap_or_else(|| learn::deck::unique_id(&heading, &taken)), heading: heading.clone(), ..Default::default() });
         card.heading = heading.clone();
@@ -930,9 +1159,30 @@ fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(Str
             Some(_) => return Err(format!("{heading}: `fields` is an object of field names and their text.")),
             None => {}
         }
-        let card_requires = card.properties.iter().find(|(k, _)| k == "requires").is_some();
-        if !card_requires && deck_requires.is_empty() {
-            return Err(format!("{heading}: a card needs its skill, in its `requires` or the deck's: it joins the reviews once that skill is begun."));
+        if let Some(place) = spec.get("taught_in") {
+            card.properties.retain(|(k, _)| k != "taught_in");
+            if let Some(place) = place.as_str().map(str::trim).filter(|p| !p.is_empty()) {
+                learn::taught::Place::parse(place).ok_or_else(|| format!("{heading}: `taught_in` is a place: [[Book.pdf#page=74]], [[Explainer.html#section]], a video address with &t=."))?;
+                card.properties.push(("taught_in".into(), note_model::frontmatter::json_string(place)));
+            }
+        }
+        if let Some(v) = spec.get("senses") {
+            let senses = senses_of(&heading, v)?;
+            card.properties.retain(|(k, _)| k != "senses");
+            if !senses.is_empty() {
+                card.properties.push(("senses".into(), learn::deck::senses_value(&senses)));
+            }
+        }
+        if let Some(v) = spec.get("needs_sense") {
+            card.properties.retain(|(k, _)| k != "needs_sense");
+            if v.as_bool() == Some(true) {
+                card.properties.push(("needs_sense".into(), "true".into()));
+            }
+        }
+        let card_requires = card.properties.iter().any(|(k, _)| k == "requires");
+        let card_taught = card.properties.iter().any(|(k, _)| k == "taught_in");
+        if !card_requires && deck_requires.is_empty() && !card_taught && !deck_taught {
+            return Err(format!("{heading}: a card needs its skill (in its `requires` or the deck's), or where it is taught (`taught_in`, its own or the deck's): it joins the reviews once that skill is begun, or that place is reached."));
         }
         if old.is_none() {
             taken.push(card.id.clone());
@@ -949,6 +1199,9 @@ fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(Str
     if updated > 0 {
         done.push(format!("updated {}", plural(updated, "card", "cards")));
     }
+    if referenced > 0 {
+        done.push(format!("referenced {} of other decks", plural(referenced, "card", "cards")));
+    }
     Ok((vec![(path, text)], done))
 }
 
@@ -959,8 +1212,8 @@ fn capitalised(text: &str) -> String {
 
 fn write_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
     let args = call.args.value().clone();
-    with_lesson(&call, cx, move |vault, data, _| {
-        let (files, done) = deck_files(vault, data, &args)?;
+    with_library(&call, cx, move |vault, library, data, _| {
+        let (files, done) = deck_files(vault, library, data, &args)?;
         write(vault, files)?;
         Ok(format!("Done: {}.", done.join("; ")))
     })
@@ -2461,7 +2714,7 @@ pub fn tools() -> Vec<Tool> {
             name: "write_deck",
             category: Category::Learn,
             effect: Effect::Changes,
-            description: "Creates or updates a memory deck (Atoms/Decks/<deck>.md): flashcards, many to a note, after Anki's note types (docs/learn-language-courses.md, section 1). A deck has `fields`, and `reviews`, each a way its cards are reviewed: `front` and `back` name fields, `kind` is flip (default), type (the learner types the answer) or cloze (Anki's {{c1::…}} gaps in the front field). With no `reviews` a deck has one, recall: the `question` field (else the heading) on the front, `answer` (else the card's text) on the back. Each review of each card is scheduled on its own. A card has a `heading` (its name, unique in the lesson), `fields` ({name: text}: short one-line values become properties, longer ones `###` sections; Markdown and math allowed), optional `text`, and its skill in `requires` unless the deck's `requires` names it: a card joins the reviews once its skill is begun. A card named by its `id` or `heading` is updated (only the fields given change). Search with find_atoms first.",
+            description: "Creates or updates a memory deck (Atoms/Decks/<deck>.md): flashcards, many to a note, after Anki's note types (docs/learn-language-courses.md, section 1). A deck has `fields`, and `reviews`, each a way its cards are reviewed: `front` and `back` name fields, `kind` is flip (default), type (the learner types the answer) or cloze (Anki's {{c1::…}} gaps in the front field). With no `reviews` a deck has one, recall: the `question` field (else the heading) on the front, `answer` (else the card's text) on the back. Each review of each card is scheduled on its own, one stage at a time (the first review, then the rest once it has 3 days' stability; `stroke` after `production`). A card has a `heading` (its name, unique in the lesson), `fields` ({name: text}: short one-line values become properties, longer ones `###` sections; Markdown and math allowed), optional `text`, and its skill in `requires` unless the deck's `requires` names it (a card joins the reviews once its skill is begun), or where it is taught, `taught_in`, its own or the deck's (it joins once the learner is past that place, with a first look). A word's `senses` list the senses taught so far; a later deck adds one by referencing the card (`ref`, its id) with that sense: one card per word in the vault, never a copy. A card named by its `id` or `heading` is updated (only the fields given change). Search with find_atoms first.",
             schema: || {
                 let review = json!({ "type": "object", "properties": {
                     "name": string("The review's name: recognition, production, recall."),
@@ -2474,7 +2727,11 @@ pub fn tools() -> Vec<Tool> {
                     "heading": string("The card's name: the word, term or fact (unique in the lesson)."),
                     "fields": { "type": "object", "description": "Field name → text (\"question\", \"answer\", \"reading\", \"meaning\"); an empty text removes the field." },
                     "text": string("Text under the heading, before its fields (a note on the card)."),
-                    "requires": { "type": "array", "items": { "type": "string" }, "description": "The skills it belongs to (replaces the list); the deck's when left out." }
+                    "requires": { "type": "array", "items": { "type": "string" }, "description": "The skills it belongs to (replaces the list); the deck's when left out." },
+                    "taught_in": string("Where it is taught, if not the deck's place: [[Book.pdf#page=74]], [[Explainer.html#section-id]], a video address with &t=."),
+                    "senses": { "type": "array", "items": { "type": "object", "properties": { "sense": { "type": ["string", "integer"] }, "gloss": { "type": "string" }, "example": { "type": "string" }, "taught_in": { "type": "string" } }, "additionalProperties": false }, "description": "The senses taught so far, in the order taught (replaces the list): the dictionary's sense number, its gloss, an example sentence, and where it is taught (a later place than the card's gets its own review first)." },
+                    "needs_sense": { "type": "boolean", "description": "Marks a card whose sense isn't matched yet (Needs a sense)." },
+                    "ref": string("Instead of a card: a card of another deck by its id, referenced here (## [[id]]): it counts in this lesson too, and `senses` and `taught_in` add the senses this deck teaches.")
                 }, "additionalProperties": false });
                 (json!({
                     "deck": string("The deck's name (its note's title): \"Unit 3 memories\", \"Lesson 4 vocabulary\"."),
@@ -2482,6 +2739,7 @@ pub fn tools() -> Vec<Tool> {
                     "fields": { "type": "array", "items": { "type": "string" }, "description": "The deck's field names (replaces the list)." },
                     "reviews": { "type": "array", "items": review, "description": "How its cards are reviewed (replaces the list)." },
                     "cards": { "type": "array", "items": card, "description": "Cards to add or update." },
+                    "taught_in": string("Where its cards are taught (a card's own overrides): [[Book.pdf#page=74]], [[Explainer.html#section-id]], a video address with &t=. A card with a place joins the reviews once the learner is past it (an explainer read past that section, else the content item marked done)."),
                     "lesson": lesson_arg()
                 }), &["deck"])
             },
@@ -2490,6 +2748,28 @@ pub fn tools() -> Vec<Tool> {
                 format!("{} {n} card{} in {}", if running { "Writing" } else { "Wrote" }, if n == 1 { "" } else { "s" }, args.show("deck"))
             },
             run: write_deck,
+        },
+        Tool {
+            name: "set_limits",
+            category: Category::Learn,
+            effect: Effect::Changes,
+            description: "Tutor only, and only when the learner asks (never on your own; when the queue shows a strain, propose a change and let them decide): sets the learner's daily limits and card stages, after Anki's deck options (New cards/day, Maximum reviews/day, per deck). `scope` is lesson (default: the lesson's new_per_day and reviews_per_day, its review_limits and stages), all lessons (new_per_day and reviews_per_day across every lesson, in Learning/Settings.md), or a deck by name (its review_limits and stages). `review_limits` caps one review a day by its name or kind ({review: \"stroke\", new_per_day: 5}); `stages` says when a card's review starts: after: \"start\", another review (\"recognition\", at `stability` days, 3 by default), or a place (\"[[Book.pdf#page=80]]\"); review \"sense\" sets when a new sense joins. null puts a value back to its default. `reason` (one line: what the learner asked) goes in the lesson's log; the learner sees each value as set by the tutor. docs/learn-language-courses.md, \"Limits are settings\".",
+            schema: || {
+                let count = || json!({ "type": ["integer", "null"], "minimum": 0, "description": "A whole number, or null for the default." });
+                let review_limit = json!({ "type": "object", "properties": { "review": string("The review's name or kind: recognition, production, stroke."), "new_per_day": count(), "reviews_per_day": count() }, "required": ["review"], "additionalProperties": false });
+                let stage = json!({ "type": "object", "properties": { "review": string("The review: production, pitch, stroke, or sense (new senses)."), "after": { "type": ["string", "null"], "description": "start; a review of the card (recognition); a place ([[Book.pdf#page=80]]); null for the default." }, "stability": { "type": "number", "minimum": 0, "description": "Days of the `after` review's stability (default 3)." } }, "required": ["review", "after"], "additionalProperties": false });
+                (json!({
+                    "scope": string("lesson (default), all lessons, or a deck's name."),
+                    "new_per_day": count(),
+                    "reviews_per_day": count(),
+                    "review_limits": { "type": "array", "items": review_limit, "description": "Per-review caps (each replaces that review's)." },
+                    "stages": { "type": "array", "items": stage, "description": "When a review starts (each replaces that review's)." },
+                    "reason": string("One line: what the learner asked for."),
+                    "lesson": lesson_arg()
+                }), &["reason"])
+            },
+            title: |args, running| format!("{} limits{}", if running { "Setting" } else { "Set" }, args.text("scope").map(|s| format!(" for {s}")).unwrap_or_default()),
+            run: set_limits,
         },
         Tool {
             name: "find_atoms",

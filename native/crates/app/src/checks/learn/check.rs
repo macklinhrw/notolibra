@@ -66,6 +66,18 @@ fn read(vault: &Path, path: &str) -> String {
     std::fs::read_to_string(vault.join(path)).unwrap_or_default()
 }
 
+/// A lesson's review log, every month's file and the single one from
+/// before them, oldest first.
+fn review_log(vault: &Path, folder: &str) -> String {
+    let mut months: Vec<String> = std::fs::read_dir(vault.join(folder)).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str().and_then(learn::log::month_of)).collect();
+    months.sort();
+    let mut out = read(vault, &format!("{folder}/{}", learn::log::FILE));
+    for month in months {
+        out.push_str(&read(vault, &format!("{folder}/{}", learn::log::month_file(&month))));
+    }
+    out
+}
+
 pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path: &Path, cx: &mut AsyncApp) {
     // Lessons start tutors: they run on the fake Codex and fake Claude in a
     // scratch chat store, so a check never calls a model or touches real chats.
@@ -430,7 +442,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let skill = data.atom_named("New skill").map(|i| data.atoms[i].memory);
     d.ok("the skill gets one FSRS review from the quiz", skill.is_some_and(|m| m.reps == 1 && m.due.is_some()), format!("{skill:?}"));
     let closed = d.until(3000, cx, |_| read(&vault, &quiz).contains("status: \"taken\"") || read(&vault, &quiz).contains("status: taken")).await.is_some();
-    let log = read(&vault, &format!("Learning/{title}/Review log.md"));
+    let log = review_log(&vault, &format!("Learning/{title}"));
     d.ok("the test is closed and the log names it", closed && log.contains("[[New skill]] · Good · first review · [[Quiz New skill]] 2/3"), &log);
     // Reviewing: Left from the results shows the last question, its answer fixed.
     d.key(123, "\u{F702}", 0);
@@ -488,7 +500,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(18, "1", 0);
     d.frames(60, cx).await;
     d.key(36, "\r", 0);
-    let logged = d.until(3000, cx, |_| read(&vault, &format!("Learning/{title}/Review log.md")).contains("[[New skill 2]] · Again · first review · [[Diagnostic")).await.is_some();
+    let logged = d.until(3000, cx, |_| review_log(&vault, &format!("Learning/{title}")).contains("[[New skill 2]] · Again · first review · [[Diagnostic")).await.is_some();
     d.frames(100, cx).await;
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
@@ -529,7 +541,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let same_second = waiting.zip(due).is_some_and(|(w, d)| w.timestamp() == d.timestamp());
     d.ok("a missed memory isn't shown before it's due; the review waits for it", review.is_none() && same_second, format!("{review:?}, waiting {waiting:?}, due {due:?}"));
     d.shot("review-waiting", None, cx).await;
-    let log = read(&vault, &format!("Learning/{title}/Review log.md"));
+    let log = review_log(&vault, &format!("Learning/{title}"));
     d.ok("the log has every review, three of them first reviews", log.matches("first review").count() == 3, &log);
     d.key(53, "\u{1b}", 0);
     d.frames(100, cx).await;
@@ -598,6 +610,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("the card's review is in the library at once", reviewed == Some(1), format!("{reviewed:?}"));
     with(&d, &view, cx, |p, _, cx| p.end_session(cx));
     d.frames(60, cx).await;
+
+    deck_stages(&mut d, &view, &vault, title, cx).await;
 
     // A real lesson, when given (`NOTOLIBRA_LEARN_EXAMPLE=<a lesson's folder>`): copied into the
     // scratch vault and pictured, with its memories gathered in their own colour.
@@ -767,6 +781,198 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 /// The lesson's dashboard with what the run has done so far: its skills
 /// (the one worked on, the one last worked on), its explainers with how far
 /// each was read, five a page, and its memories matching the queue.
+/// The atoms a lesson's queue holds now, by title.
+fn queued(view: &Entity<LearnPane>, li: usize, cx: &mut AsyncApp) -> Vec<String> {
+    look(view, cx, |p, _| {
+        let library = p.library_for_test();
+        let data = &library.lessons[li];
+        library.queue(&p.scheduler, chrono::Utc::now(), Some(li)).into_iter().filter_map(|q| if let learn::library::Item::Memory(i) = q.item { Some(data.atoms[i].title.clone()) } else { None }).collect()
+    })
+}
+
+/// Rates what the review shows (a memory: Space, then Good; a `type` review: Return, then
+/// Good) until `stop` holds, at most `n` times.
+async fn review_until(d: &mut Driver, view: &Entity<LearnPane>, n: usize, cx: &mut AsyncApp, stop: impl Fn(&LearnPane) -> bool) -> bool {
+    for _ in 0..n {
+        if look(view, cx, |p, _| stop(p)) {
+            return true;
+        }
+        let (_, _, _, shown) = look(view, cx, |p, _| p.shown_for_test());
+        if shown.is_none() {
+            return false;
+        }
+        if look(view, cx, |p, _| p.first_look_for_test()) {
+            d.key(49, " ", 0);
+        } else if look(view, cx, |p, _| p.typed_for_test().is_some()) {
+            d.key(36, "\r", 0);
+            d.frames(60, cx).await;
+            d.key(20, "3", 0);
+        } else {
+            d.key(49, " ", 0);
+            d.frames(60, cx).await;
+            d.key(20, "3", 0);
+        }
+        d.frames(120, cx).await;
+    }
+    look(view, cx, |p, _| stop(p))
+}
+
+/// Decks, phase 2 (docs/learn-language-courses.md, section 2): cards wait for where they are
+/// taught (Mark done on the content item), a first look then Continue, stages, a sense added
+/// by a second deck, and a `type` review's answer box typed into with real keys.
+async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title: &str, cx: &mut AsyncApp) {
+    let folder = format!("Learning/{title}");
+    let skill_path = format!("{folder}/Atoms/Skills/Read the check book.md");
+    let skill = format!("---\ntype: skill-atom\nlesson: \"[[{title}]]\"\nbloom: remember\nrequires: [\"[[New skill]]\"]\ncontent:\n  - kind: reading\n    source: \"[[Check book.pdf]]\"\n    range: \"pp. 1–20\"\n  - kind: reading\n    source: \"[[Check novel.pdf]]\"\n    range: \"pp. 1–5\"\n---\n# Read the check book\n\nRead its first chapter.\n");
+    let deck_path = format!("{folder}/Atoms/Decks/Taught deck.md");
+    let deck = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check book.pdf#page=12]]\"\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## 書く\nid: kaku\nword: 書く\nreading: かく\nmeaning: to write\n\n### Examples\n- 手紙を**書き**ました。 I wrote a letter.\n\n## する\nid: suru\nword: する\nreading: する\nsenses:\n  - {{ sense: 0, gloss: \"to do\" }}\n");
+    let novel_path = format!("{folder}/Atoms/Decks/Novel deck.md");
+    let novel = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check novel.pdf#page=3]]\"\n---\n\n## [[suru]]\nsenses:\n  - {{ sense: 3, gloss: \"to put on (a tie)\", example: \"ネクタイをする。\" }}\n");
+    let scans = look(view, cx, |p, _| p.scans);
+    for (path, text) in [(&skill_path, &skill), (&deck_path, &deck), (&novel_path, &novel)] {
+        let _ = std::fs::create_dir_all(vault.join(path).parent().unwrap_or(vault));
+        let _ = std::fs::write(vault.join(path), text);
+    }
+    crate::index::of(vault).touched([skill_path.clone(), deck_path.clone(), novel_path.clone()]);
+    scanned(d, view, scans, cx).await;
+    let li = look(view, cx, |p, _| p.library_for_test().lessons.iter().position(|l| l.lesson.title == title)).unwrap_or(0);
+    let state = |name: &str| {
+        let name = name.to_owned();
+        move |p: &LearnPane, _: &App| {
+            let data = &p.library_for_test().lessons[li];
+            data.atom_named(&name).map(|i| (data.is_taught(i), data.card_state(&p.scheduler, i, chrono::Utc::now())))
+        }
+    };
+    let before = queued(view, li, cx);
+    let kaku = look(view, cx, state("書く"));
+    d.ok(
+        "a card taught in a place isn't queued before the learner is past it",
+        !before.iter().any(|t| t.starts_with("書く") || t.starts_with("する")) && kaku == Some((false, learn::cards::CardState::New)),
+        format!("{before:?} {kaku:?}"),
+    );
+    let sense = look(view, cx, |p, _| {
+        let data = &p.library_for_test().lessons[li];
+        data.atom_named("する · sense 3").map(|i| (data.atoms[i].question.clone(), data.atoms[i].answer.clone(), data.is_taught(i)))
+    });
+    d.ok(
+        "a second deck's reference adds a sense to the card, with its own review, not taught until that deck's place",
+        sense.as_ref().is_some_and(|(q, a, taught)| q.contains("ネクタイを**する**") && a == "to put on (a tie)" && !taught),
+        format!("{sense:?}"),
+    );
+
+    // Mark done on the content item: pages 1–20 reach page 12.
+    with(d, view, cx, |p, window, cx| p.open_skill(&skill_path, window, cx));
+    d.frames(150, cx).await;
+    with(d, view, cx, |p, _, cx| p.mark_content_done(0, cx));
+    d.frames(60, cx).await;
+    let taught = look(view, cx, state("書く"));
+    let marked = d.until(3000, cx, |_| read(vault, &skill_path).contains("studied")).await.is_some();
+    let after = queued(view, li, cx);
+    d.ok(
+        "Mark done on its content item teaches the card: queued, its later stage not yet",
+        marked && taught == Some((true, learn::cards::CardState::TaughtNotStarted)) && after.iter().any(|t| t == "書く") && !after.iter().any(|t| t.contains("production")),
+        format!("{taught:?} {after:?}"),
+    );
+
+    // The review: its first look shows every field, then Continue (Space).
+    with(d, view, cx, |p, window, cx| p.start_review(Some(li), window, cx));
+    d.frames(150, cx).await;
+    let looking = review_until(d, view, 8, cx, |p| p.first_look_for_test()).await;
+    let (_, _, _, shown) = look(view, cx, |p, _| p.shown_for_test());
+    // Its text is every field: the reading and the meaning (the word is the heading above).
+    let fields = look(view, cx, |p, _| p.docs.borrow().keys().any(|k| k.contains("#first-look\u{0}") && (k.contains("かく") && k.contains("to write") || k.contains("to do"))));
+    d.ok("a taught card's first look shows every field, then Continue", looking && fields && shown.as_ref().is_some_and(|s| s.0 == "書く" || s.0 == "する"), format!("{shown:?}"));
+    d.shot("review-first-look", None, cx).await;
+    let first = shown.map(|s| s.0).unwrap_or_default();
+    d.key(49, " ", 0);
+    d.frames(150, cx).await;
+    let schedule_path = learn::deck::schedule_path(&deck_path);
+    let id = if first == "書く" { "kaku" } else { "suru" };
+    let seen = d.until(5000, cx, |_| read(vault, &schedule_path).lines().any(|l| l.contains(&format!("{id} · recognition")) && l.contains("seen=") && l.contains("s=-") && l.contains("reps=0"))).await.is_some();
+    let logged = d.until(3000, cx, |_| review_log(vault, &folder).contains(&format!("[[{first}]] · first look"))).await.is_some();
+    d.ok("Continue records the first look (seen=, no FSRS review) and logs it", seen && logged, read(vault, &schedule_path));
+    // The other card's look, then the review waits for their first reviews (ten minutes on).
+    let _ = review_until(d, view, 6, cx, |p| p.first_look_for_test()).await;
+    d.key(49, " ", 0);
+    d.frames(150, cx).await;
+    let _ = review_until(d, view, 6, cx, |p| p.session.as_ref().is_some_and(|s| s.shown.is_none())).await;
+    let waiting = look(view, cx, |p, _| p.session.as_ref().and_then(|s| s.waiting));
+    let first_review = look(view, cx, |p, _| {
+        let data = &p.library_for_test().lessons[li];
+        data.atom_named("書く").and_then(|i| data.first_review_at(i))
+    });
+    let later = first_review.is_some_and(|at| (at - chrono::Utc::now()).num_minutes() >= 8 && (at - chrono::Utc::now()).num_minutes() <= 10);
+    let now_queued = queued(view, li, cx);
+    d.ok(
+        "a first review comes ten minutes after the look, not now: the review waits",
+        later && waiting.is_some() && !now_queued.iter().any(|t| t == "書く" || t == "する"),
+        format!("first review {first_review:?}, waiting {waiting:?}, queued {now_queued:?}"),
+    );
+    with(d, view, cx, |p, _, cx| p.end_session(cx));
+    d.frames(60, cx).await;
+
+    // Stages: production waits for recognition's stability (3 days), then starts.
+    let now = chrono::Utc::now();
+    let time = |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    // Its recognition reviewed four days ago, at a given stability (as the schedule note keeps it).
+    let set = |stability: f32| {
+        let line = format!("- kaku · recognition · s={stability} d=5 sf={stability} last={} due={} reps=2 lapses=0 score=1 seen={}", time(now - chrono::Duration::days(4)), time(now + chrono::Duration::days(2)), time(now - chrono::Duration::days(5)));
+        let text = read(vault, &schedule_path);
+        let mut lines: Vec<String> = text.lines().filter(|l| !l.starts_with("- kaku · recognition")).map(str::to_owned).collect();
+        lines.push(line);
+        format!("{}\n", lines.join("\n"))
+    };
+    let scans = look(view, cx, |p, _| p.scans);
+    let _ = std::fs::write(vault.join(&schedule_path), set(1.5));
+    crate::index::of(vault).touched([schedule_path.clone()]);
+    scanned(d, view, scans, cx).await;
+    let early = queued(view, li, cx);
+    let scans = look(view, cx, |p, _| p.scans);
+    let _ = std::fs::write(vault.join(&schedule_path), set(4.));
+    crate::index::of(vault).touched([schedule_path.clone()]);
+    scanned(d, view, scans, cx).await;
+    let later = queued(view, li, cx);
+    d.ok(
+        "a card's second review (production) waits for its first review's stability, then starts",
+        !early.iter().any(|t| t == "書く · production") && later.iter().any(|t| t == "書く · production"),
+        format!("at 1.5 days {early:?}; at 4 days {later:?}"),
+    );
+    // The second deck's place reached: its sense is taught (it waits for the word's first review).
+    with(d, view, cx, |p, window, cx| p.open_skill(&skill_path, window, cx));
+    d.frames(100, cx).await;
+    with(d, view, cx, |p, _, cx| p.mark_content_done(1, cx));
+    d.frames(60, cx).await;
+    let sense = look(view, cx, state("する · sense 3"));
+    d.ok("the sense is taught where the second deck says, and waits for the word's first review", sense == Some((true, learn::cards::CardState::New)), format!("{sense:?}"));
+
+    // A `type` review: the answer typed with real keys, checked with Return, a near miss shown.
+    let typed_path = format!("{folder}/Atoms/Decks/Typed deck.md");
+    let typed = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: spelling\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## taberu\nid: taberu-typed\nword: taberu\nmeaning: to eat, in rōmaji\n");
+    let scans = look(view, cx, |p, _| p.scans);
+    let _ = std::fs::write(vault.join(&typed_path), &typed);
+    crate::index::of(vault).touched([typed_path.clone()]);
+    scanned(d, view, scans, cx).await;
+    with(d, view, cx, |p, window, cx| p.start_review(Some(li), window, cx));
+    d.frames(150, cx).await;
+    let reached = review_until(d, view, 8, cx, |p| p.typed_for_test().is_some() && p.shown_for_test().3.is_some_and(|s| s.0 == "taberu")).await;
+    d.frames(60, cx).await;
+    d.type_text("tabru");
+    d.frames(100, cx).await;
+    let text = look(view, cx, |p, cx| p.session.as_ref().and_then(|s| s.answer.as_ref()).map(|a| a.read(cx).text(cx)));
+    d.ok("a type review's answer box takes typing", reached && text.as_deref() == Some("tabru"), format!("{reached} {text:?}"));
+    d.key(36, "\r", 0);
+    d.frames(150, cx).await;
+    let checked = look(view, cx, |p, _| p.typed_for_test());
+    d.ok("Return checks the answer against the field: a near miss, its difference shown", checked == Some(("tabru".to_owned(), Some(learn::typed::Verdict::Near))), format!("{checked:?}"));
+    d.shot("review-type-answer", None, cx).await;
+    d.key(20, "3", 0);
+    let typed_schedule = learn::deck::schedule_path(&typed_path);
+    let rated = d.until(5000, cx, |_| read(vault, &typed_schedule).contains("taberu-typed · spelling") && read(vault, &typed_schedule).contains("reps=1")).await.is_some();
+    d.ok("the learner rates it as any review, written to its schedule", rated, read(vault, &typed_schedule));
+    with(d, view, cx, |p, _, cx| p.end_session(cx));
+    d.frames(60, cx).await;
+}
+
 async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesson_path: &str, title: &str, cx: &mut AsyncApp) {
     // More explainers than a page holds.
     let scans = look(view, cx, |p, _| p.scans);
@@ -1087,10 +1293,10 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     send(d, vault, tutor, &format!("TOOL grade_answers {grades}"), cx).await;
     let result = tool_result(d, log, skip, "grade_answers", "Graded", cx).await;
     let text = result.as_ref().and_then(|v| v["text"].as_str()).unwrap_or("").to_owned();
-    let lesson_log = format!("{folder}/Review log.md");
+    let lesson_log = folder.to_owned();
     let scored = d.until(5000, cx, |cx| look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).is_some_and(|t| t.status == learn::test_atom::Status::Taken))).await.is_some();
     let score = look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).and_then(|t| t.score));
-    let lines = read(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
+    let lines = review_log(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
     // 2·1 + 3·0.5 + 4·1 of 9.
     d.ok("grade_answers through the tutor scores the test once its last grade lands, recorded once", text.contains("scored") && scored && score.is_some_and(|s| (s - 7.5 / 9.).abs() < 1e-3) && lines == 1, format!("{text} / {score:?} / {lines} log lines"));
     d.frames(200, cx).await;
@@ -1104,7 +1310,7 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let result = tool_result(d, log, skip, "grade_answers", "Graded", cx).await;
     let text = result.as_ref().and_then(|v| v["text"].as_str()).unwrap_or("").to_owned();
     let replaced = d.until(3000, cx, |_| read(vault, &quiz).contains("- grade: 1\n- graded: tutor\n\n#### Answer\n\nThe skill applies it")).await.is_some();
-    let lines = read(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
+    let lines = review_log(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
     d.ok("a later tutor grade replaces the self grade, and the recorded score stands", text.contains("score stands") && replaced && lines == 1, format!("{text} / {lines} log lines"));
     // read_results shows it all.
     let skip = logged(log, "tool-result").len();
@@ -1303,6 +1509,26 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.ok("add_pool_questions adds a question to the objective's pool", text(3).contains("Q1") && read(vault, &pool_path).contains("## Q1"), text(3));
     d.ok("write_test refuses a question that isn't verified", failed(4) && text(4).contains("isn't verified"), text(4));
     d.ok("write_deck refuses a card with no skill in `requires`", failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Decks/Loose.md")).exists(), text(5));
+    // Limits, set by the tutor when the learner asks, with the reason in the lesson's log;
+    // lesson_status sums up memory by state and review, never listing every card.
+    let skip = logged(log, "tool-result").len();
+    let limits = serde_json::json!({ "new_per_day": 15, "review_limits": [{ "review": "recall", "new_per_day": 5 }], "reason": "The learner asked for 15 new cards a day." });
+    send(d, vault, &tutor, &format!("TOOL set_limits {limits} TOOL set_limits {} TOOL lesson_status {{}}", serde_json::json!({ "new_per_day": 15 })), cx).await;
+    let r = results(d, log, skip, 3, cx).await;
+    let text = |i: usize| r.get(i).map(|v| v["text"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
+    let note = read(vault, &lesson_path);
+    let lesson_log = review_log(vault, &format!("Learning/{title}"));
+    d.ok(
+        "set_limits sets the lesson's limits as the tutor's, the reason in the lesson's log",
+        r.first().is_some_and(|v| v["isError"] != true) && note.contains("new_per_day: 15") && note.contains("set_by: { new_per_day: tutor, review_limits: tutor }") && lesson_log.contains("settings · new_per_day 15; recall: 5 new a day") && lesson_log.contains("The learner asked for 15 new cards a day."),
+        format!("{} / {lesson_log}", text(0)),
+    );
+    d.ok("set_limits needs a reason", r.get(1).is_some_and(|v| v["isError"] == true) && text(1).contains("reason"), text(1));
+    d.ok(
+        "lesson_status shows the limits and who set them, and memory as counts",
+        text(2).contains("Limits: 15 new (set by the tutor)") && text(2).contains("- review recall: 5 new") && text(2).contains("Memory: 1 card in 1 deck") && text(2).contains("by state:") && !text(2).contains("- [[Check fact]]"),
+        text(2),
+    );
     // Verified (as the verifier marks it), then written into a quiz.
     let verified = read(vault, &pool_path).replace("- provenance: textbook", "- provenance: textbook\n- verified: 2026-10-29");
     let _ = std::fs::write(vault.join(&pool_path), verified);
