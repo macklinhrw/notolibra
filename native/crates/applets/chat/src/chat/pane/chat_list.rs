@@ -94,10 +94,16 @@ pub(super) struct ChatList {
     rows: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
 }
 
-/// A chat being dragged in the list.
+/// A chat being dragged in the list (or into the composer, `context`).
 #[derive(Clone, Debug)]
 pub(super) struct ChatDrag {
     id: String,
+}
+
+impl ChatDrag {
+    pub(super) fn id(&self) -> String {
+        self.id.clone()
+    }
 }
 
 /// The dragged row moves within the list itself; nothing follows the pointer.
@@ -845,6 +851,28 @@ impl ChatPane {
         cx.notify();
     }
 
+    /// A chat dropped on the composer: its chip at the caret; the list's drag ends.
+    pub(super) fn drop_chat_on_composer(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.drag = None;
+        if self.thread.as_deref() == Some(id) {
+            return;
+        }
+        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "Chat".into());
+        let record = self.chat_record(id, &title, cx);
+        self.insert_records(vec![record], window, cx);
+    }
+
+    /// Files dropped on a chat's row: that chat opens with them attached
+    /// (T3's thread-sidebar.md "drop files on a thread").
+    pub fn drop_files_on_chat(&mut self, id: &str, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.drawer_open = false;
+        if self.thread.as_deref() != Some(id) {
+            self.open_thread(Some(id.to_owned()), cx);
+        }
+        self.attach_paths(paths, cx);
+        self.focus(window, cx);
+    }
+
     /// Released: a press that never lifted is a click; a drag glides into its slot.
     fn drag_dropped(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.chats.drag.as_mut() {
@@ -1235,6 +1263,11 @@ impl ChatPane {
                     }
                 }))
                 .on_drag(ChatDrag { id: id.clone() }, |_, _, _, cx| cx.new(|_| NoGhost))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(pal.foreground.opacity(0.11)))
+                .on_drop(cx.listener({
+                    let id = id.clone();
+                    move |this, paths: &ExternalPaths, window, cx| this.drop_files_on_chat(&id, paths.paths(), window, cx)
+                }))
                 .context_menu(self.chat_menu(summary, false, cx)),
         )
         .into_any_element()

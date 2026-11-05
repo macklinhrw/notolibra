@@ -977,6 +977,8 @@ impl ChatPane {
             }))
             // Pictures, vault chips, and every other file or folder (`attach`); nothing is ignored.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.attach_paths(paths.paths(), cx)))
+            // A chat dragged from the list: a chat chip (T3's `threadContextDrag.ts`).
+            .on_drop(cx.listener(|this, drag: &super::chat_list::ChatDrag, window, cx| this.drop_chat_on_composer(&drag.id(), window, cx)))
     }
 
     /// A sent message's images (`.chat-user-images`).
