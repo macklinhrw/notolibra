@@ -98,6 +98,7 @@ fn row_key(row: &Row) -> String {
         Row::Assistant(id, chunk) => format!("assistant:{id}:{chunk}"),
         Row::Work(ids, _) => format!("work:{}", ids.first().map(String::as_str).unwrap_or("")),
         Row::Working => "working".into(),
+        Row::Thinking => "thinking".into(),
         Row::Fold { turn, .. } => format!("fold:{turn}"),
         Row::Compaction(id, _) => format!("compaction:{id}"),
         Row::Changes(turn, _) => format!("changes:{turn}"),

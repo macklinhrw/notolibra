@@ -38,6 +38,9 @@ pub struct ActionBlock {
     pub kind: ActionKind,
     /// A code block's code, without its fences.
     pub body: Range<u32>,
+    /// A code block's language, as its fence names it (`rust` in
+    /// ```` ```rust ````), for its header.
+    pub language: Option<String>,
 }
 
 /// What a block's toolbar shows.
@@ -45,6 +48,8 @@ pub struct ActionBlock {
 pub struct ToolbarState {
     pub wrapped: bool,
     pub copied: bool,
+    /// The block's width: a code block's header spans it.
+    pub width: Pixels,
 }
 
 /// What a reply's element needs to offer block actions: the toolbar's
@@ -90,13 +95,14 @@ impl MessageDoc {
             let closed = node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1;
             let body_start = chunk[from..to].find('\n').map(|i| from + i + 1).unwrap_or(to);
             let body_end = if closed { chunk[..to].rfind('\n').unwrap_or(from).max(body_start) } else { to };
-            blocks.push(ActionBlock { from: from as u32 + start, to: to as u32 + start, kind: ActionKind::Code, body: body_start as u32 + start..body_end as u32 + start });
+            let language = node.child(markdown::NodeKind::CodeInfo).map(|info| chunk[info.from() as usize..info.to() as usize].split_whitespace().next().unwrap_or("").to_owned()).filter(|l| !l.is_empty());
+            blocks.push(ActionBlock { from: from as u32 + start, to: to as u32 + start, kind: ActionKind::Code, body: body_start as u32 + start..body_end as u32 + start, language });
         }
         for decorations in split {
             if let Some(block) = &decorations.block
                 && matches!(block.kind, BlockKind::Table(_))
             {
-                blocks.push(ActionBlock { from: block.from, to: block.to, kind: ActionKind::Table, body: block.from..block.to });
+                blocks.push(ActionBlock { from: block.from, to: block.to, kind: ActionKind::Table, body: block.from..block.to, language: None });
             }
         }
         blocks.sort_by_key(|b| b.from);
@@ -357,10 +363,14 @@ impl MarkdownElement {
         let (rects, shown) = {
             let doc = self.doc.borrow();
             let rects = doc.block_rects(bounds.origin, lines);
+            // Every block's actions show, as T3 Code's do: a code block's
+            // header over its top strip, a table's copy button under it.
+            // (Before November 4, 2026, only the hovered block's, over its
+            // top right.) A table is drawn whole on its first line.
             let shown: Vec<(ActionBlock, Bounds<Pixels>, ToolbarState)> = rects
                 .iter()
-                .filter(|(block, _, top)| *top && [doc.hovered_block(), doc.actions.held, doc.actions.copied].contains(&Some(block.from)))
-                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from) }))
+                .filter(|(_, _, top)| *top)
+                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width }))
                 .collect();
             (rects.into_iter().map(|(block, rect, _)| (block, rect)).collect::<Vec<_>>(), shown)
         };
@@ -369,8 +379,12 @@ impl MarkdownElement {
         for (block, rect, state) in shown {
             let mut toolbar = (actions.toolbar)(&block, state, window, cx);
             let measured = toolbar.layout_as_root(AvailableSpace::min_size(), window, cx);
-            let inset = px(6.);
-            let origin = point(rect.right() - measured.width - inset, rect.top() + inset);
+            let origin = match block.kind {
+                // The header spans the block's top strip.
+                ActionKind::Code => rect.origin,
+                // Under the table, at its right edge (`MarkdownTable`).
+                ActionKind::Table => point(rect.right() - measured.width, rect.bottom() - measured.height),
+            };
             toolbar.prepaint_at(origin, window, cx);
             toolbars.push(toolbar);
             laid_out = Some((block.from, Bounds::new(origin, measured)));

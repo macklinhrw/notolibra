@@ -345,6 +345,15 @@ enum Piece {
     },
 }
 
+/// A chat code block's side insets.
+pub const CHAT_CODE_INSET: f32 = 14.;
+/// A chat code block's header strip: 6 px, a 24 px row, 6 px.
+pub const CHAT_CODE_HEADER: f32 = 36.;
+/// A chat code block's padding under its last line.
+pub const CHAT_CODE_BOTTOM: f32 = 12.;
+/// A chat code block's corners (`rounded-lg`).
+pub const CHAT_CODE_RADIUS: f32 = 8.;
+
 /// The fixed metrics of the note typography.
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics {
@@ -360,6 +369,10 @@ pub struct Metrics {
     /// Markdown source view: everything in the monospace font (`.cm-editor
     /// { font: 14px/1.95 'SF Mono' }`).
     pub source: bool,
+    /// A chat reply (with `reading`): T3 Code's `.chat-markdown` headings
+    /// (20 / 18 / 16 / 14 px at line height 1.3) and code blocks (14 px
+    /// insets, a header strip above the code; `message_markdown`).
+    pub chat: bool,
 }
 
 impl Default for Metrics {
@@ -371,6 +384,7 @@ impl Default for Metrics {
             code_line_height: px(24.),
             reading: false,
             source: false,
+            chat: false,
         }
     }
 }
@@ -402,6 +416,9 @@ pub struct LineDecorations {
     /// much of that lies outside its box (`super::reading`).
     pub gap: f32,
     pub gap_outside: f32,
+    /// A fenced code block's opening fence line (its other hidden fence
+    /// line closes it): in chat, the block's header strip.
+    pub fence_open: bool,
 }
 
 /// Formulas from the same source, size and colour are the same drawing
@@ -646,7 +663,19 @@ pub fn layout_line(
         };
     }
     let mut metrics = metrics;
-    if metrics.reading {
+    if metrics.reading && metrics.chat {
+        if let Some(level) = style.heading {
+            // `.chat-markdown h1…h6`: 1.25rem, 1.125rem, 1rem, then 0.875rem.
+            let size = match level {
+                1 => 20.,
+                2 => 18.,
+                3 => 16.,
+                _ => 14.,
+            };
+            metrics.font_size = px(size);
+            metrics.line_height = px(size * 1.3);
+        }
+    } else if metrics.reading {
         if let Some(level) = style.heading {
             let (scale, line_height) = match level {
                 1 => (2., 1.38),
@@ -676,8 +705,10 @@ pub fn layout_line(
     let mut content_left = px(0.);
     let mut content_right = px(0.);
     if code {
-        content_left = px(16.);
-        content_right = px(16.);
+        // `.chat-markdown pre { padding: 0.8rem 0.9rem }`.
+        let inset = if metrics.chat { px(CHAT_CODE_INSET) } else { px(16.) };
+        content_left = inset;
+        content_right = inset;
     } else if style.quote && style.list.is_none() {
         content_left = px(2.) + metrics.font_size;
     }
@@ -712,7 +743,15 @@ pub fn layout_line(
             .any(|r| r.from <= source.start && r.to >= source.end && r.widget.is_none());
     if fully_hidden {
         // Reading view: `.markdown pre { padding: 16px }`, below its margin.
-        let (top, strip) = if metrics.reading { (px(line.gap), px(16.)) } else { (px(0.), px(12.)) };
+        // Chat: the opening fence is the block's header (language, Wrap,
+        // Copy), the closing one its bottom padding.
+        let (top, strip) = if metrics.chat {
+            (px(line.gap), px(if line.fence_open { CHAT_CODE_HEADER } else { CHAT_CODE_BOTTOM }))
+        } else if metrics.reading {
+            (px(line.gap), px(16.))
+        } else {
+            (px(0.), px(12.))
+        };
         return LineLayout {
             signature: 0,
             source: source.clone(),
@@ -868,6 +907,8 @@ fn base_style(style: &LineStyle, theme: &Theme, metrics: Metrics) -> TextStyle {
             (Some(CodeLine::Code), _) if metrics.reading => theme.code_text,
             (Some(_), _) => theme.text,
             // `.live-editor .cm-line.lp-h1`, `.markdown h1`…
+            // `.chat-markdown h6` is muted.
+            (None, Some(6)) if metrics.chat => theme.muted,
             (None, Some(level)) => theme.heading(level),
             (None, None) => theme.text,
         },

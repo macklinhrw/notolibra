@@ -463,6 +463,10 @@ pub fn layout_block(
 
 /// A table cell's padding above and below its text.
 const CELL_PAD_Y: f32 = 6.;
+/// A chat table's cell padding above and below (T3's `0.45rem`).
+const CHAT_CELL_PAD_Y: f32 = 7.;
+/// Room under a chat table for its copy button: a 20 px button 4 px below.
+pub const CHAT_TABLE_TOOLS: f32 = 26.;
 /// The narrowest a column of long text gets before the table scrolls
 /// sideways instead: room for a few words a line.
 const MIN_TEXT_COLUMN: f32 = 140.;
@@ -479,11 +483,20 @@ fn layout_table(
     metrics: Metrics,
     window: &mut Window,
 ) -> BlockLayout {
-    let cell_metrics = Metrics {
-        font_size: metrics.font_size * 0.95,
-        line_height: metrics.font_size * 0.95 * 1.5,
-        ..metrics
+    // A chat reply's table (T3 Code's `.chat-markdown table`, upstream
+    // 67eebaca2): body-sized text, rules between rows only, no header fill,
+    // the outer columns flush with the text, its copy button under it.
+    let rules = metrics.chat && table.read_only;
+    let cell_metrics = if rules {
+        Metrics { font_size: metrics.font_size, line_height: metrics.line_height, ..metrics }
+    } else {
+        Metrics {
+            font_size: metrics.font_size * 0.95,
+            line_height: metrics.font_size * 0.95 * 1.5,
+            ..metrics
+        }
     };
+    let pad_y = if rules { CHAT_CELL_PAD_Y } else { CELL_PAD_Y };
     let rows: Vec<Vec<(String, LineDecorations)>> = table
         .rows
         .iter()
@@ -595,7 +608,9 @@ fn layout_table(
     let mut active_cell = None;
     let mut links = Vec::new();
     let mut cell_texts = Vec::new();
-    let top = px(12.);
+    // A chat table keeps 2 px above its header: a press at its very top
+    // selects from the table's start (`MessageDoc::offset_at`).
+    let top = if rules { px(2.) } else { px(12.) };
     let mut y = top;
     let table_width: Pixels = widths.iter().copied().fold(px(0.), |a, b| a + b);
     // In a scrolled grid the cell being edited may reach to the grid's end.
@@ -640,13 +655,13 @@ fn layout_table(
             } else {
                 line.height
             };
-            row_height = row_height.max(measured + px(CELL_PAD_Y * 2.) + px(1.));
+            row_height = row_height.max(measured + px(pad_y * 2.) + px(1.));
             cells.push((line, decorations));
         }
         let mut x = px(0.);
         for (column, (line, decorations)) in cells.into_iter().enumerate() {
             let cell = Bounds::new(point(x, y), size(widths[column], row_height));
-            if row_index == 0 {
+            if row_index == 0 && !rules {
                 items.push(Item::Rect { bounds: cell, color: theme.code_background, radius: px(0.) });
             }
             let content_width = line.rows.iter().map(|r| r.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.))).fold(px(0.), |a, b| a.max(b));
@@ -656,7 +671,8 @@ fn layout_table(
                 Some(TableAlignment::Right) => (inner - content_width).max(px(0.)),
                 _ => px(0.),
             };
-            let text_origin = point(x + px(12.) + offset, y + px(CELL_PAD_Y));
+            let inset = if rules && column == 0 { px(0.) } else { px(12.) };
+            let text_origin = point(x + inset + offset, y + px(pad_y));
             let is_active = table
                 .active
                 .as_ref()
@@ -672,10 +688,10 @@ fn layout_table(
                 let room = (width - x - px(24.)).max(widths[column] - px(24.));
                 let inner = typed_width.max(widths[column] - px(24.)).min(room) + px(1.);
                 let line = Rc::new(layout::layout_line(typed, &plain, inner, theme, cell_metrics, window));
-                let height = (line.height + px(CELL_PAD_Y * 2.)).max(row_height);
+                let height = (line.height + px(pad_y * 2.)).max(row_height);
                 let editor = Bounds::new(point(x, y), size(inner + px(24.), height));
                 let background = if row_index == 0 { theme.code_background } else { theme.surface };
-                active_cell = Some((editor, point(x + px(12.), y + px(CELL_PAD_Y)), line, background));
+                active_cell = Some((editor, point(x + px(12.), y + px(pad_y)), line, background));
                 x += widths[column];
                 targets.push((cell, Target::Cell { row: row_index, column }));
                 continue;
@@ -692,8 +708,20 @@ fn layout_table(
         }
         y += row_height;
     }
-    // The grid: 1px borders around every cell (`border-collapse`).
     let bottom = y;
+    if rules {
+        // A rule under the header and under each row.
+        let rule = theme.border.opacity(0.6);
+        let mut row_y = top;
+        for _ in &table.rows {
+            let next = targets.iter().filter(|(b, t)| b.top() == row_y && matches!(t, Target::Cell { .. })).map(|(b, _)| b.size.height).next().unwrap_or(px(44.));
+            row_y += next;
+            items.push(Item::Rect { bounds: Bounds::new(point(px(0.), row_y - px(1.)), size(table_width, px(1.))), color: rule, radius: px(0.) });
+        }
+        // Room under it for the copy button (the chat's block actions).
+        return BlockLayout { height: bottom + px(CHAT_TABLE_TOOLS), items, targets: Vec::new(), editing: None, links, cells: cell_texts, scroll: None };
+    }
+    // The grid: 1px borders around every cell (`border-collapse`).
     let mut x = px(0.);
     for width in widths.iter().chain(std::iter::once(&px(0.))) {
         items.push(Item::Rect {

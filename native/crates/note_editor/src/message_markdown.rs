@@ -49,6 +49,14 @@ fn syntax_class(color: code_syntax::Color) -> Option<code_highlight::TokenClass>
     })
 }
 
+/// How long a streamed line takes to fade in.
+const FADE_SECONDS: f32 = 0.6;
+
+/// A chat code block's fill: the text's colour at 6 %.
+pub fn code_fill(theme: &Theme) -> gpui::Hsla {
+    theme.text.opacity(0.06)
+}
+
 /// Source lines per list row of a reply.
 pub const CHUNK: usize = 12;
 
@@ -59,12 +67,14 @@ pub fn chunks(text: &str) -> usize {
 
 /// A live-preview note at the palette's size: 14 px text, code at 12.5 px.
 pub fn live_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(20.), reading: false, source: false }
+    Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(20.), reading: false, source: false, chat: false }
 }
 
-/// Chat typography: `.chat-timeline { font: 14px/1.6 }`, code at 12.5px.
+/// Chat typography (T3 Code's `.chat-markdown`, upstream 67eebaca2): 14 px
+/// prose at 1.6, code at 13 px `leading-snug` (18 px), chat headings and
+/// code blocks (`Metrics::chat`). Lay out a [`MessageDoc::chat`] with it.
 pub fn chat_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.4), code_font_size: px(12.5), code_line_height: px(20.), reading: true, source: false }
+    Metrics { font_size: px(14.), line_height: px(22.4), code_font_size: px(13.), code_line_height: px(18.), reading: true, source: false, chat: true }
 }
 
 #[derive(Default)]
@@ -103,6 +113,12 @@ pub struct MessageDoc {
     pub find: FindMarks,
     /// Code blocks and tables, and their actions' state (`actions`).
     actions: actions::Actions,
+    /// A chat message: chat's block rhythm (`reading::rhythm`) and its
+    /// rounded code blocks.
+    chat: bool,
+    /// When each line first showed (by its start), while the reply streams:
+    /// new blocks fade in (`fade`).
+    shown_at: RefCell<HashMap<u32, std::time::Instant>>,
 }
 
 /// Find in chat's matches in a message, as source ranges in order (the
@@ -118,7 +134,21 @@ pub struct FindMarks {
 
 impl MessageDoc {
     pub fn new(text: &str, streaming: bool) -> MessageDoc {
-        let mut doc = MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default() };
+        let mut doc = MessageDoc::empty(streaming);
+        doc.text = text.to_owned();
+        doc.reparse_from(0, false);
+        doc
+    }
+
+    fn empty(streaming: bool) -> MessageDoc {
+        MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default(), chat: false, shown_at: RefCell::new(HashMap::new()) }
+    }
+
+    /// A chat message (lay it out with [`chat_metrics`]): chat's denser
+    /// rhythm and rounded code blocks with a header.
+    pub fn chat(text: &str, streaming: bool) -> MessageDoc {
+        let mut doc = MessageDoc::empty(streaming);
+        doc.chat = true;
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
@@ -127,16 +157,17 @@ impl MessageDoc {
     /// A note as live preview draws it with nothing focused, read-only
     /// (lay it out with [`live_metrics`]).
     pub fn live_preview(text: &str) -> MessageDoc {
-        let mut doc = MessageDoc::new("", false);
+        let mut doc = MessageDoc::empty(false);
         doc.live = true;
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
         doc
     }
 
-    /// A message whose chip links draw as context chips.
+    /// A chat message whose chip links draw as context chips.
     pub fn with_chips(text: &str, chips: crate::chips::Chips) -> MessageDoc {
-        let mut doc = MessageDoc::new("", false);
+        let mut doc = MessageDoc::empty(false);
+        doc.chat = true;
         doc.chips = Some(chips);
         doc.text = text.to_owned();
         doc.reparse_from(0, false);
@@ -152,6 +183,9 @@ impl MessageDoc {
     pub fn update(&mut self, text: &str, streaming: bool) {
         let finished = self.streaming && !streaming;
         self.streaming = streaming;
+        if finished {
+            self.shown_at.borrow_mut().clear();
+        }
         if text == self.text && !finished {
             return;
         }
@@ -178,7 +212,7 @@ impl MessageDoc {
         let decorations = live_preview::preview_decorations(chunk, &tree, &live_preview::PreviewInput { reading: !self.live, ..Default::default() });
         let ranges = crate::editor::view::split_lines(chunk);
         let mut split = layout::split_decorations(&decorations, &ranges);
-        let rhythm = if self.live { Vec::new() } else { crate::editor::reading::rhythm(chunk, &tree, &ranges) };
+        let rhythm = if self.live { Vec::new() } else { crate::editor::reading::rhythm(chunk, &tree, &ranges, self.chat) };
         for (line, rhythm) in split.iter_mut().zip(rhythm) {
             // Guides name their list item by its document offset.
             for guide in &mut line.style.guides {
@@ -187,6 +221,14 @@ impl MessageDoc {
             line.hidden |= !rhythm.shown;
             line.gap = rhythm.gap;
             line.gap_outside = rhythm.outside;
+        }
+        // Opening fences: a chat code block's header strip (`layout`).
+        for node in tree.iter() {
+            if node.is(markdown::NodeKind::FencedCode)
+                && let Some(first) = split.get_mut(ranges.partition_point(|r| r.end < node.from()))
+            {
+                first.fence_open = true;
+            }
         }
         self.colour_code(chunk, &tree, &ranges, &mut split);
         let owners = crate::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
@@ -362,21 +404,70 @@ impl MessageDoc {
             line.origin.set(Some(point(origin.x, y)));
             let bottom = y + layout.height;
             if bottom >= visible.top() && y <= visible.bottom() {
-                crate::editor::view::paint_line_chrome(point(origin.x, y), layout, self.width, None, theme, window);
-                // An unwrapped code line scrolls sideways inside its box (`actions`).
-                let (at, clip) = self.line_paint_origin(line, point(origin.x, y), layout.height);
-                window.with_content_mask(clip, |window| {
-                    if !self.find.ranges.is_empty() {
-                        self.paint_find(first + index, layout, at, window);
+                let fade = self.fade(line, window, cx);
+                window.with_element_opacity(fade, |window| {
+                    if self.chat {
+                        self.paint_code_fill(point(origin.x, y), line, layout, theme, window);
+                        crate::editor::view::paint_line_marks(point(origin.x, y), layout, None, theme, window);
+                    } else {
+                        crate::editor::view::paint_line_chrome(point(origin.x, y), layout, self.width, None, theme, window);
                     }
-                    if let Some(selected) = &selected {
-                        self.paint_selection(line, layout, at, selected, theme, window);
-                    }
-                    crate::editor::view::paint_line_content(at, layout, theme, window, cx);
+                    // An unwrapped code line scrolls sideways inside its box (`actions`).
+                    let (at, clip) = self.line_paint_origin(line, point(origin.x, y), layout.height);
+                    window.with_content_mask(clip, |window| {
+                        if !self.find.ranges.is_empty() {
+                            self.paint_find(first + index, layout, at, window);
+                        }
+                        if let Some(selected) = &selected {
+                            self.paint_selection(line, layout, at, selected, theme, window);
+                        }
+                        crate::editor::view::paint_line_content(at, layout, theme, window, cx);
+                    });
                 });
             }
             y = bottom;
         }
+    }
+
+    /// A chat code block's background: one rounded box (T3 Code's
+    /// `chat-markdown-codeblock`, `rounded-lg`), drawn a line at a time so
+    /// a block split across list rows still joins; its fences round the
+    /// top and bottom corners. The text's colour at 6 %, so it reads on
+    /// every theme's page.
+    fn paint_code_fill(&self, origin: gpui::Point<Pixels>, line: &Line, layout: &LineLayout, theme: &Theme, window: &mut Window) {
+        let style = &layout.style;
+        if layout.block.is_some() || style.code.is_none() {
+            return;
+        }
+        let top = origin.y + layout.chrome_top;
+        let height = layout.height - layout.chrome_top;
+        let radius = px(layout::CHAT_CODE_RADIUS);
+        let open = line.decorations.fence_open;
+        let (round_top, round_bottom) = (style.code_edge && open, style.code_edge && !open);
+        let corners = gpui::Corners {
+            top_left: if round_top { radius } else { px(0.) },
+            top_right: if round_top { radius } else { px(0.) },
+            bottom_left: if round_bottom { radius } else { px(0.) },
+            bottom_right: if round_bottom { radius } else { px(0.) },
+        };
+        window.paint_quad(gpui::quad(Bounds::new(point(origin.x, top), size(self.width, height)), corners, code_fill(theme), px(0.), gpui::transparent_black(), Default::default()));
+    }
+
+    /// While a chat reply streams, a line fades in over 600 ms from when it
+    /// first shows (T3 Code's `chat-markdown-stream-block`, 600 ms ease
+    /// out): the opacity to paint it at, asking for the next frame meanwhile.
+    fn fade(&self, line: &Line, window: &mut Window, cx: &App) -> Option<f32> {
+        if !self.chat || !self.streaming || cx.reduce_motion() {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let since = *self.shown_at.borrow_mut().entry(line.range.start).or_insert(now);
+        let t = now.duration_since(since).as_secs_f32() / FADE_SECONDS;
+        if t >= 1. {
+            return None;
+        }
+        window.request_animation_frame();
+        Some(1. - (1. - t).powi(3))
     }
 
     /// Lines before the tail: final until the text is replaced.

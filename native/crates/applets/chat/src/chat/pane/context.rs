@@ -745,24 +745,26 @@ impl ChatPane {
     // ---- drawing ----
 
     /// The `@` and image buttons at the start of the composer's footer.
-    pub(super) fn context_buttons(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: &'static str, icon: &'static str| {
-            div().id(id).flex().items_center().justify_center().size(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(pal.hover)).child(::ui::Icon::new(icon).color(pal.document_muted))
-        };
+    pub(super) fn context_buttons(&self, _pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = self.control_size();
         div()
             .flex()
             .items_center()
             .gap(px(2.))
             .child(
-                button("chat-attach-note", "at-sign")
-                    .tooltip(|window, cx| ::ui::Tip::new("Attach a note").build(window, cx))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                // A press keeps the composer's caret (`ComposerControl` takes no focus).
+                ::ui::ComposerControl::new("chat-attach-note")
+                    .with_size(size)
+                    .icon("at-sign")
+                    .tooltip("Attach a note")
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.type_at(window, cx))),
             )
             .child(
                 // Any file or folder (`attach`); pictures past the 8 are refused with a reason.
-                button("chat-attach-images", "paperclip")
-                    .tooltip(|window, cx| ::ui::Tip::new("Attach files or images").build(window, cx))
+                ::ui::ComposerControl::new("chat-attach-images")
+                    .with_size(size)
+                    .icon("paperclip")
+                    .tooltip("Attach files or images")
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_images(cx))),
             )
     }
@@ -835,7 +837,7 @@ impl ChatPane {
             (TriggerKind::Command, _) => "Commands and skills".to_owned(),
         };
         let key = |text: &'static str| div().px(px(4.)).rounded(px(4.)).border_1().border_color(pal.border).text_size(px(10.)).child(text);
-        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(264.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
+        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(288.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
             let mut token = None;
@@ -868,9 +870,9 @@ impl ChatPane {
                     .h(px(32.))
                     .flex_none()
                     .px(px(8.))
-                    .rounded(px(7.))
+                    .rounded(::ui::radius::LG)
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(pal.selected))
+                    .when(selected, |d| d.bg(pal.floating_selected()))
                     .when(unavailable, |d| d.opacity(0.55))
                     .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.document_muted))
                     .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.document_foreground).child(name))
@@ -894,23 +896,22 @@ impl ChatPane {
             TriggerKind::Command => "No matching commands or skills.",
         };
         Some(
-            div()
+            // The floating material (November 4, 2026; it was a hand-built
+            // surface): fill, edge and dark depth shadow, as the menus.
+            ::ui::floating_surface(&pal)
                 .id("chat-mention-menu")
-                .occlude()
                 .absolute()
-                .left(px(14.))
-                .right(px(14.))
+                .left(px(16.))
+                .right(px(16.))
                 // On the composer's top edge, as a tab of it: drawn after
                 // the composer's own border, it would cover it if it reached in.
                 .bottom_full()
-                .rounded_t(px(12.))
-                .border_1()
+                .rounded_t(px(16.))
+                .rounded_b(px(0.))
                 .border_b_0()
-                .border_color(pal.input)
-                .bg(pal.surface)
-                .shadow_lg()
+                // No drop shadow: it would fall across the composer it sits on.
+                .shadow(Vec::new())
                 .text_size(px(13.))
-                .font_family(::ui::FONT)
                 .child(
                     div()
                         .flex()
@@ -932,7 +933,7 @@ impl ChatPane {
 
     /// The composer's keys and drops for context: the `@` menu's keys,
     /// pasted and dropped images.
-    pub(super) fn context_handlers(&self, editor: Stateful<Div>, pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn context_handlers(&self, editor: Stateful<Div>, _pal: ::ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::editor::view::{LineDown, LineUp, Paste, SimplifySelection, Tab};
         fn on(this: &mut ChatPane, key: MenuKey, window: &mut Window, cx: &mut Context<ChatPane>) {
             // With no menu open, ↑ and ↓ walk through this chat's sent prompts.
@@ -955,7 +956,6 @@ impl ChatPane {
                     cx.stop_propagation();
                 }
             }))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(pal.accent))
             // Pictures, vault chips, and every other file or folder (`attach`); nothing is ignored.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.attach_paths(paths.paths(), cx)))
     }

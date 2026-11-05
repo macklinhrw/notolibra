@@ -246,7 +246,7 @@ impl ChatPane {
     /// T3's permissions chip (`bd84b1781`): on the composer only while the
     /// chat's permissions differ from Settings → Chat's for new chats; a
     /// click opens the choices.
-    pub(super) fn permission_chip(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn permission_chip(&self, _pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let mode = self.shown_mode(self.settings(cx).mode, cx);
         if mode == self.shown_mode(super::super::model_picker::new_chat_mode(), cx) {
             return None;
@@ -260,27 +260,20 @@ impl ChatPane {
         let tip = format!("Permissions: {}. {}.", mode.label(), mode.description());
         let open = self.menu == Some(Menu::Permissions);
         let placed = self.composing.placed.clone();
+        let control = ::ui::ComposerControl::new("chat-permissions").with_size(self.control_size()).icon(icon).open(open);
+        // Under 400 px, the icon alone (its tooltip names the mode).
+        let control = if self.tight_composer() { control } else { control.label(mode.label()) };
         Some(
             div()
-                .id("chat-permissions")
                 .relative()
+                .flex_none()
                 .child(canvas(move |bounds, _, _| { placed.borrow_mut().insert("permissions".into(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .h(px(28.))
-                .px(px(7.))
-                .rounded(px(7.))
-                .text_size(px(12.))
-                .whitespace_nowrap()
-                .text_color(pal.document_foreground)
-                .cursor_pointer()
-                .when(open, |d| d.bg(pal.hover))
-                .hover(move |s| s.bg(pal.hover))
-                .child(::ui::Icon::new(icon).size_px(px(13.)).color(pal.document_foreground))
-                .child(mode.label())
-                .tooltip(move |window, cx| crate::keymap::tip(::ui::Tip::new(tip.clone()), "chat::OpenPermissionsMenu", cx).build(window, cx))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+                .child(
+                    control
+                        .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "chat::OpenPermissionsMenu", cx))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+                )
+                .into_any_element(),
         )
     }
 

@@ -1,12 +1,14 @@
 //! The toolbars on a reply's code blocks and tables (T3 Code's
 //! `MarkdownCodeBlock` and `MarkdownTable`, read at 125b619; behaviour
-//! only): built from `crates/ui` buttons, menus and tooltips, flat, over the
-//! block's top right while it is hovered (`chat::markdown` draws and places
-//! them; see `markdown_actions.rs`).
+//! only): built from `crates/ui` buttons, menus and tooltips, flat
+//! (`chat::markdown` draws and places them; see `markdown_actions.rs`).
 //!
-//! - Code: Wrap (a toggle; lines wrap by default, as before) and Copy (the
-//!   code, a check for 1.2 s).
-//! - Tables: Copy, with a menu: Copy as Markdown, Copy as CSV.
+//! - Code: a header across the block's top (November 4, 2026, T3 Code at
+//!   67eebaca2): the fence's language, Wrap (a toggle; lines wrap by
+//!   default, as before) and Copy (the code, a check for 1.2 s). Always
+//!   shown.
+//! - Tables: Copy under the table at its right, with a menu: Copy as
+//!   Markdown, Copy as CSV. Always shown.
 //!
 //! "Run in terminal" is left out: the chat's terminals belong to the agent
 //! (`app_tools`), and running a reply's shell block needs its own confirm
@@ -107,16 +109,12 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
         }
     };
     let copy_icon = if state.copied { "check" } else { "copy" };
+    // No box: a code block's header lies on its own fill, a table's button under it.
     let bar = div()
         .id(key("block-tools"))
         .flex()
         .items_center()
         .gap(px(2.))
-        .p(px(2.))
-        .rounded(px(6.))
-        .bg(pal.background)
-        .border_1()
-        .border_color(pal.border)
         // A press here never starts a selection in the reply.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .cursor_default();
@@ -129,11 +127,19 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
                     let _ = pane.update(cx, |this, cx| this.toggle_block_wrap(&message, &doc, from, cx));
                 }
             };
-            bar.child(
-                ::ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap),
-            )
-            .child(::ui::Button::new(key("code-copy")).icon(copy_icon).ghost().xsmall().tooltip(if state.copied { "Copied" } else { "Copy code" }).on_click(copy(Copy::Code)))
-            .into_any_element()
+            // T3 Code's code block header (`MarkdownCodeBlock`, upstream
+            // 67eebaca2): the language in mono 11 px at 72 %, then Wrap and Copy.
+            let language = block.language.clone().unwrap_or_default();
+            bar.w(state.width)
+                .h(px(32.))
+                .pl(px(crate::editor::layout::CHAT_CODE_INSET))
+                .pr(px(6.))
+                .child(div().flex_1().min_w_0().truncate().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_foreground.opacity(0.72)).child(language))
+                .child(
+                    ::ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap),
+                )
+                .child(::ui::Button::new(key("code-copy")).icon(copy_icon).ghost().xsmall().tooltip(if state.copied { "Copied" } else { "Copy code" }).on_click(copy(Copy::Code)))
+                .into_any_element()
         }
         ActionKind::Table => {
             let (markdown, csv) = (copy(Copy::Markdown), copy(Copy::Csv));

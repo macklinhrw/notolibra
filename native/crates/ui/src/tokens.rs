@@ -355,6 +355,17 @@ impl Elevation {
         BoxShadow { offset: point(px(0.), px(1.)), ..Self::rim(ink, strength) }
     }
 
+    /// A dark contact line under a filled control (`shadow-xs`): `alpha`
+    /// black, 1 px down. Never tinted (no glows).
+    pub fn contact(alpha: f32) -> BoxShadow {
+        BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: false }
+    }
+
+    /// A pressed control's dark inner top line (`inset-shadow-control-pressed`).
+    pub fn pressed() -> BoxShadow {
+        BoxShadow { color: hsla(0., 0., 0., 0.18), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Elevation::Sm => "sm",

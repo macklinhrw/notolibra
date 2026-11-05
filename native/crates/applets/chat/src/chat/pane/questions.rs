@@ -273,8 +273,8 @@ impl ChatPane {
         let picks = self.answering.picks.get(&question.id).cloned().unwrap_or_default();
         let disabled = self.answering.responding;
         let key = format!("question:{}:{}", approval.request_id, question.id);
-        let doc = self.docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::new(&question.question, false)))).clone();
-        let shell = (self.content_width() - 32.).min(720.);
+        let doc = self.docs.entry(key).or_insert_with(|| Rc::new(RefCell::new(MessageDoc::chat(&question.question, false)))).clone();
+        let shell = (self.content_width() - 2. * super::gutter(self.content_width())).min(super::CHAT_LANE);
         let text_width = px((shell - 70.).max(120.));
         let mut options = div().mt(px(8.)).flex().flex_col().gap(px(2.));
         for (i, option) in question.options.iter().enumerate() {

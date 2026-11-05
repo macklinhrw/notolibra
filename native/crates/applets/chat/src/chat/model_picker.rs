@@ -27,47 +27,32 @@ pub fn provider_icon(provider: ProviderId, size: f32, color: Hsla) -> Svg {
     svg().path(SharedString::from(format!("provider-icons/{}.svg", provider.key()))).size(px(size)).flex_none().text_color(color)
 }
 
-/// The composer's model trigger (`.chat-model-trigger`): the provider's mark, the model and a chevron.
-pub fn trigger(provider: ProviderId, label: String, cx: &App) -> Stateful<Div> {
-    let c = crate::appearance::colors(cx);
-    let (muted, hover) = (c[Var::NoteMuted], c[Var::Hover]);
-    div()
-        .id("chat-model")
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .h(px(28.))
-        .px(px(7.))
-        .rounded(px(7.))
-        .text_size(px(12.))
-        .text_color(muted)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(provider_icon(provider, 14., c[Var::NoteText]))
-        .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(label))
-        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
+/// The composer's model trigger: the provider's mark, the model and a
+/// chevron, as a `ui::ComposerControl` (T3 Code's at 67eebaca2). `compact`
+/// (very narrow panes) leaves the mark alone, the model in its tooltip.
+pub fn trigger(provider: ProviderId, label: String, size: ::ui::Size, compact: bool, open: bool, cx: &App) -> ::ui::ComposerControl {
+    let c = ::ui::colors(cx);
+    let mark = if size == ::ui::Size::Md { 16. } else { 14. };
+    let control = ::ui::ComposerControl::new("chat-model").with_size(size).open(open).leading(provider_icon(provider, mark, c.foreground));
+    if compact { control } else { control.label(label).label_max(px(160.)).chevron() }
 }
 
-/// The traits trigger (`.chat-traits-trigger`): the chosen values joined by
-/// dots, a bolt for fast mode; the sliders when the model has no traits.
-pub fn traits_trigger(traits: &[Trait], cx: &App) -> Stateful<Div> {
-    let c = crate::appearance::colors(cx);
-    let (muted, hover, warning) = (c[Var::NoteMuted], c[Var::Hover], c[Var::Warning]);
+/// The traits trigger: the chosen values joined by dots, a bolt for fast
+/// mode; the sliders when the model has no traits.
+pub fn traits_trigger(traits: &[Trait], size: ::ui::Size, open: bool, cx: &App) -> ::ui::ComposerControl {
+    let c = ::ui::colors(cx);
     let label = chat_model::models::traits_label(traits);
     let fast = traits.iter().any(|t| t.kind == TraitKind::Fast && t.value == "on");
-    let base = div().id("chat-settings").flex().items_center().h(px(28.)).rounded(px(7.)).cursor_pointer().hover(move |s| s.bg(hover));
+    let control = ::ui::ComposerControl::new("chat-settings").with_size(size).open(open);
     if label.is_empty() && !fast {
-        return base.justify_center().w(px(28.)).child(::ui::Icon::new("sliders-horizontal").color(muted));
+        return control.icon("sliders-horizontal");
     }
-    base.gap(px(4.))
-        .px(px(7.))
-        .text_size(px(12.))
-        .text_color(muted)
-        .whitespace_nowrap()
-        .when(fast, |d| d.child(::ui::Icon::filled("zap").size_px(px(13.)).color(warning)))
-        .child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().child(if label.is_empty() { "Settings".to_owned() } else { label }))
-        .child(::ui::Icon::new("chevron-down").size_px(px(13.)).color(muted))
+    let bolt = if size == ::ui::Size::Md { 14. } else { 12. };
+    control
+        .when(fast, |d| d.leading(::ui::Icon::filled("zap").size_px(px(bolt)).color(c.warning)))
+        .label(if label.is_empty() { "Settings".to_owned() } else { label })
+        .label_max(px(140.))
+        .chevron()
 }
 
 /// The traits menu's choices (a heading per trait, then its choices, the
@@ -471,7 +456,7 @@ impl ModelPicker {
 impl Render for ModelPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.open {
-            return div().id("chat-model-picker");
+            return div().id("chat-model-picker").into_any_element();
         }
         let (text, muted, border, hover, active, accent, warning, surface) = {
             let c = crate::appearance::colors(cx);
@@ -609,22 +594,19 @@ impl Render for ModelPicker {
             }
             list.into_any_element()
         };
-        div()
-            .id("chat-model-picker")
+        // The floating material (November 4, 2026; it was a hand-built
+        // surface with a soft shadow): `ui::Panel`'s fill, edge, radius and
+        // dark depth shadow, faded and blurred where it floats.
+        let _ = (border, surface);
+        ::ui::Panel::popover()
+            .p_0()
             .w(px(360.))
             .h(px(346.))
-            .flex()
             .flex_row()
-            .overflow_hidden()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(border)
-            .bg(surface)
-            .shadow_lg()
             .text_size(px(13.))
-            .font_family(::ui::FONT)
-            .occlude()
+            .child(div().id("chat-model-picker").size_full().flex().flex_row()
             .child(rail)
-            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(search).child(list)))
+            .into_any_element()
     }
 }

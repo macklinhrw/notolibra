@@ -213,7 +213,7 @@ impl ChatPane {
         let shown = if count > QUEUE_VISIBLE && !self.queue_view.show_all { QUEUE_VISIBLE - 1 } else { count };
         let last_message = queued.iter().rposition(|q| !q.compact);
         let first_message = queued.iter().position(|q| !q.compact);
-        let column = (self.content_width() - 40.).min(680.).max(120.);
+        let column = super::lane(self.content_width());
         let max = (column * 0.8).min(560.);
         let mut list = div().id("chat-queue").flex().flex_col().items_end().gap(px(10.));
         for (index, item) in queued.into_iter().enumerate().take(shown) {

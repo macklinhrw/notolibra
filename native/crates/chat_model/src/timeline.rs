@@ -399,6 +399,123 @@ pub fn path_title(title: &str, paths: &[String]) -> String {
     title.to_owned()
 }
 
+/// What a step did, for its icon and its group's summary (T3 Code's
+/// `toolGroupAction`, upstream 67eebaca2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StepClass {
+    Read,
+    Edit,
+    Command,
+    WebSearch,
+    CodeSearch,
+    /// A tool from an MCP server or an app.
+    Tool,
+    Reasoning,
+    Other,
+}
+
+/// A step's [`StepClass`]: by kind, and for tools by what the title says
+/// they did ("Read …", "Searched for …").
+pub fn step_class(activity: &ChatActivity) -> StepClass {
+    let title = activity.title.trim_start();
+    let starts = |words: &[&str]| words.iter().any(|w| title.starts_with(w));
+    match activity.kind {
+        // Codex names the commands it reads or searches with ("Read Garden.md").
+        ActivityKind::Command if starts(&["Read", "Listed"]) => StepClass::Read,
+        ActivityKind::Command if starts(&["Searched"]) => StepClass::CodeSearch,
+        ActivityKind::Command => StepClass::Command,
+        ActivityKind::FileChange => StepClass::Edit,
+        ActivityKind::WebSearch => StepClass::WebSearch,
+        ActivityKind::Reasoning => StepClass::Reasoning,
+        ActivityKind::Tool if starts(&["Read", "Listed", "Opened", "Viewed"]) => StepClass::Read,
+        ActivityKind::Tool if starts(&["Searched", "Grep", "Glob", "Found"]) => StepClass::CodeSearch,
+        ActivityKind::Tool if starts(&["Edited", "Wrote", "Created", "Changed", "Updated"]) => StepClass::Edit,
+        ActivityKind::Tool => StepClass::Tool,
+        ActivityKind::Plan | ActivityKind::Error | ActivityKind::Notice | ActivityKind::Compaction => StepClass::Other,
+    }
+}
+
+/// A finished group of steps in a sentence (T3's `summarizeToolGroup`):
+/// "Read 5 files and ran 2 commands"; at most two kinds of action, the
+/// rest "performed N other actions"; thinking alone is "Thought (×3)".
+/// Also the kind whose icon the summary takes, and whether a step failed.
+pub fn summarize_steps(steps: &[&ChatActivity]) -> (String, StepClass, bool) {
+    let failed = steps.iter().any(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined));
+    let tools: Vec<&ChatActivity> = steps.iter().copied().filter(|a| a.kind != ActivityKind::Reasoning).collect();
+    if tools.is_empty() {
+        let label = if steps.len() == 1 { "Thought".to_owned() } else { format!("Thought (×{})", steps.len()) };
+        return (label, StepClass::Reasoning, false);
+    }
+    // Each kind of action in the order it first came, with its steps.
+    let mut groups: Vec<(StepClass, Vec<&ChatActivity>)> = Vec::new();
+    for step in &tools {
+        let class = step_class(step);
+        match groups.iter_mut().find(|(c, _)| *c == class) {
+            Some((_, list)) => list.push(step),
+            None => groups.push((class, vec![step])),
+        }
+    }
+    let priority = |class: StepClass| match class {
+        StepClass::Command | StepClass::Edit => 0,
+        StepClass::Tool | StepClass::Other => 2,
+        _ => 1,
+    };
+    let mut chosen: Vec<usize> = (0..groups.len()).collect();
+    chosen.sort_by_key(|&i| (priority(groups[i].0), i));
+    chosen.truncate(2);
+    chosen.sort();
+    let plural = |n: usize, one: &str, many: &str| if n == 1 { one.to_owned() } else { many.to_owned() };
+    let mut labels: Vec<String> = chosen
+        .iter()
+        .map(|&i| {
+            let (class, list) = &groups[i];
+            let n = list.len();
+            match class {
+                StepClass::Read => format!("Read {n} {}", plural(n, "file", "files")),
+                StepClass::Edit => {
+                    // Files changed, each once, and edits that name none.
+                    let mut files: HashSet<&str> = HashSet::new();
+                    let mut bare = 0;
+                    for step in list {
+                        match step.files.as_ref().filter(|f| !f.is_empty()) {
+                            Some(changed) => files.extend(changed.iter().map(|f| f.path.as_str())),
+                            None => bare += 1,
+                        }
+                    }
+                    let n = files.len() + bare;
+                    format!("Changed {n} {}", plural(n, "file", "files"))
+                }
+                StepClass::Command => format!("Ran {n} {}", plural(n, "command", "commands")),
+                StepClass::WebSearch => format!("Searched the web {n} {}", plural(n, "time", "times")),
+                StepClass::CodeSearch => format!("Searched code {n} {}", plural(n, "time", "times")),
+                StepClass::Tool => format!("Used {n} {}", plural(n, "tool", "tools")),
+                StepClass::Reasoning | StepClass::Other => format!("Received {n} {}", plural(n, "update", "updates")),
+            }
+        })
+        .collect();
+    let covered: usize = chosen.iter().map(|&i| groups[i].1.len()).sum();
+    let rest = tools.len() - covered;
+    if rest > 0 {
+        labels.push(format!("Performed {rest} other {}", plural(rest, "action", "actions")));
+    }
+    let lower = |label: &str| {
+        let mut chars = label.chars();
+        chars.next().map(|c| c.to_lowercase().chain(chars).collect::<String>()).unwrap_or_default()
+    };
+    let words: Vec<String> = labels.iter().enumerate().map(|(i, l)| if i == 0 { l.clone() } else { lower(l) }).collect();
+    let summary = if words.len() < 3 { words.join(" and ") } else { format!("{}, and {}", words[..words.len() - 1].join(", "), words[words.len() - 1]) };
+    (summary, groups[chosen[0]].0, failed)
+}
+
+/// A thought's first line as words (its Markdown marks dropped), for a
+/// reasoning step's row (T3 shows the thought's first line).
+pub fn thought_line(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = line.trim_start_matches('#').trim().replace("**", "").replace("__", "").replace('`', "");
+    let line = line.trim().trim_end_matches(':').trim().to_owned();
+    (!line.is_empty()).then_some(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,5 +742,29 @@ mod tests {
         assert_eq!(relative_path("/v", "/v/Ideas/Garden.md"), "Ideas/Garden.md");
         assert_eq!(relative_path("/v", "/elsewhere/x.md"), "/elsewhere/x.md");
         assert!(is_folder("Ideas") && is_folder("/v/Ideas/") && !is_folder("Ideas/Garden.md") && !is_folder("a.epub"));
+    }
+
+    #[test]
+    fn step_groups_summarize() {
+        let step = |kind: ActivityKind, title: &str, status: ActivityStatus| ChatActivity { id: title.into(), turn_id: None, kind, status, title: title.into(), detail: None, output: None, exit_code: None, files: None, created_at: 0, updated_at: 0, paths: None, tokens_before: None, tokens_after: None, site: None };
+        let done = ActivityStatus::Completed;
+        let steps = [
+            step(ActivityKind::Tool, "Read Garden", done),
+            step(ActivityKind::Command, "Ran ls", done),
+            step(ActivityKind::Tool, "Read Ideas", done),
+            step(ActivityKind::Command, "Ran git status", done),
+            step(ActivityKind::Reasoning, "Thinking", done),
+        ];
+        let refs: Vec<&ChatActivity> = steps.iter().collect();
+        let (summary, class, failed) = summarize_steps(&refs);
+        assert_eq!(summary, "Read 2 files and ran 2 commands");
+        assert_eq!((class, failed), (StepClass::Read, false));
+        let more = [step(ActivityKind::Command, "Ran a", done), step(ActivityKind::Tool, "Searched for x", done), step(ActivityKind::WebSearch, "w", done), step(ActivityKind::Tool, "Notion", ActivityStatus::Failed)];
+        let refs: Vec<&ChatActivity> = more.iter().collect();
+        assert_eq!(summarize_steps(&refs), ("Ran 1 command, searched code 1 time, and performed 2 other actions".to_owned(), StepClass::Command, true));
+        let thoughts = [step(ActivityKind::Reasoning, "a", done), step(ActivityKind::Reasoning, "b", done)];
+        let refs: Vec<&ChatActivity> = thoughts.iter().collect();
+        assert_eq!(summarize_steps(&refs).0, "Thought (×2)");
+        assert_eq!(thought_line("\n**Planning the reply**\nmore"), Some("Planning the reply".to_owned()));
     }
 }

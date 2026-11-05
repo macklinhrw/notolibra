@@ -11,7 +11,7 @@
 
 use super::{ChatPane};
 use chat_model::*;
-use gpui_kit::{prelude::FluentBuilder as _, *};
+use gpui_kit::*;
 
 /// A queued message being dragged to a new place.
 #[derive(Clone)]
@@ -171,31 +171,82 @@ impl ChatPane {
         self.record(cx).is_some_and(|r| r.meta.status.busy())
     }
 
-    /// Send, Queue (while a reply runs and there's text) and Stop.
+    /// What Send does now: send, or while a reply runs, queue (today's
+    /// behaviour) or steer. One place decides, so a "follow-up" setting
+    /// (steer or queue by default) changes the icon and tooltip with it.
+    pub(super) fn send_action(&self, busy: bool) -> SendAction {
+        if busy { SendAction::Queue } else { SendAction::Send }
+    }
+
+    /// Send, Queue (while a reply runs and there's text) and Stop (T3
+    /// Code's `ComposerPrimaryActions` at 67eebaca2): 32 px circles. Send is
+    /// the primary colour with a lit rim and a dark contact line, lighter
+    /// under the pointer, pushed in when pressed; with nothing to send, a
+    /// neutral 12 % fill and a muted arrow. Stop is the danger colour with a
+    /// white square. Both have tooltips.
     pub(super) fn render_send_buttons(&self, pal: ::ui::Colors, busy: bool, empty: bool, ready: bool, cx: &mut Context<Self>) -> Div {
         let agent = self.settings(cx).provider().name();
-        let round = |id: &'static str| div().id(id).flex().items_center().justify_center().size(px(30.)).rounded_full().cursor_pointer();
+        let contact = ::ui::Elevation::contact(0.24);
+        let pushed = ::ui::Elevation::pressed();
+        let round = |id: &'static str| div().id(id).flex().flex_none().items_center().justify_center().size(px(32.)).rounded_full();
         let mut buttons = div().flex().items_center().gap(px(6.));
         if !busy || !empty {
-            buttons = buttons.child(
-                round("chat-send")
-                    .bg(pal.accent)
-                    .when(empty || !ready, |d| d.opacity(0.35))
-                    .child(::ui::Icon::new("arrow-up").color(pal.accent_foreground))
-                    .when(busy, move |d| d.tooltip(move |window, cx| ::ui::Tip::new(format!("Queue: sends when {agent} finishes this reply")).build(window, cx)))
-                    .when(!busy && self.compacts_first(cx), |d| d.tooltip(|window, cx| ::ui::Tip::new("Compact and send").build(window, cx)))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))),
-            );
+            let action = self.send_action(busy);
+            let off = empty || !ready;
+            let tip = match action {
+                SendAction::Send if self.compacts_first(cx) => "Compact and send".to_owned(),
+                SendAction::Send => "Send".to_owned(),
+                SendAction::Queue => format!("Queue: sends when {agent} finishes this reply"),
+                SendAction::Steer => format!("Steer: sends into the reply {agent} is writing"),
+            };
+            let send = round("chat-send").tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx));
+            let send = if off {
+                send.bg(pal.foreground.opacity(0.12)).child(::ui::Icon::new(action.icon()).size(::ui::IconSize::Md).color(pal.muted_foreground))
+            } else {
+                send.bg(pal.primary)
+                    .shadow(vec![::ui::Elevation::rim_flush(gpui_kit::white(), 0.16), contact.clone()])
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(pal.primary_hover))
+                    .active({ let pushed = pushed.clone(); move |s| s.shadow(vec![pushed.clone()]) })
+                    .child(::ui::Icon::new(action.icon()).size(::ui::IconSize::Md).color(pal.primary_foreground))
+            };
+            buttons = buttons.child(send.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))));
         }
         if busy {
+            let stop_tip = crate::keymap::tip(::ui::Tip::new("Stop"), "chat::Stop", cx);
             buttons = buttons.child(
                 round("chat-stop")
-                    .bg(mix(pal.danger, pal.document, 0.85))
-                    .child(div().size(px(10.)).rounded(px(2.)).bg(pal.document))
+                    .bg(pal.danger.opacity(0.9))
+                    .shadow(vec![::ui::Elevation::rim_flush(gpui_kit::white(), 0.16), contact])
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(pal.danger))
+                    .active(move |s| s.shadow(vec![pushed.clone()]))
+                    .child(div().size(px(10.)).rounded(px(2.)).bg(gpui_kit::white()))
+                    .tooltip(move |window, cx| stop_tip.build(window, cx))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx))),
             );
         }
         buttons
+    }
+}
+
+/// What the Send button does while a reply runs ([`ChatPane::send_action`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SendAction {
+    Send,
+    /// Sends when the reply finishes (T3's `ListPlus`).
+    Queue,
+    /// Sends into the running reply (T3's `CornerUpRight`).
+    Steer,
+}
+
+impl SendAction {
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            SendAction::Send => "arrow-up",
+            SendAction::Queue => "list-plus",
+            SendAction::Steer => "corner-up-right",
+        }
     }
 }
 
