@@ -8,3 +8,5 @@ pub mod check_cards;
 pub mod check_course_ui;
 pub mod check_vim;
 pub mod explainer;
+pub mod perf;
+pub mod big_course;

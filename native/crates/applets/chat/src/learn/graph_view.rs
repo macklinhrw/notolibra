@@ -802,10 +802,13 @@ impl LessonGraph {
             point(bounds.origin.x + px(x), bounds.origin.y + px(y))
         };
         let font = Font { family: ui::FONT.into(), ..Font::default() };
-        // Labels: their size on screen, a little smaller zoomed out.
+        // Labels: their size on screen, a little smaller zoomed out, in
+        // quarter points, so a zoom reuses the last frame's shaped labels
+        // (each new size shaped every label again: 480 a frame on a
+        // language course's map, November 5, 2026).
         let label_size = |i: usize| {
             let base = if self.nodes[i].kind == NodeKind::Skill { LABEL_SIZE } else { SMALL_LABEL_SIZE };
-            (base * scale.powf(0.15)).clamp(base - 1.5, base + 1.)
+            ((base * scale.powf(0.15)).clamp(base - 1.5, base + 1.) * 4.).round() / 4.
         };
         let wants_label = |i: usize| {
             shown[i]

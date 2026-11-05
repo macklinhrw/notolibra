@@ -691,6 +691,15 @@ fn main() -> anyhow::Result<()> {
             })
             .detach();
         } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_LEARN_PERF").is_some()
+        {
+            // A lesson's responsiveness in Learn: see learn::perf.
+            cx.spawn(async move |cx| {
+                checks::learn::perf::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
             && std::env::var_os("NOTOLIBRA_LEARN_TEST").is_some()
         {
             // The Learn applet: see learn::check.

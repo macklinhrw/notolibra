@@ -33,6 +33,7 @@ use learn::atom::Kind;
 use learn::explainer::reading::{Progress, Status};
 use learn::library::{Entry, Item, LessonData, UnitSummary};
 use learn::schedule::short_interval;
+use std::collections::HashMap;
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
 
@@ -327,12 +328,40 @@ impl LearnPane {
     fn render_unit(&self, li: usize, u: usize, unit: &UnitSummary, open: bool, toggles: bool, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
-        let current = data.current_skill(&self.scheduler, now).is_some_and(|s| unit.entries.contains(&Entry::Atom(s)) && !data.is_set_aside(&self.scheduler, s, now));
+        // Once for the unit: every skill row asks which skill is current.
+        let current_skill = data.current_skill(&self.scheduler, now);
+        let current = current_skill.is_some_and(|s| unit.entries.contains(&Entry::Atom(s)) && !data.is_set_aside(&self.scheduler, s, now));
         let complete = unit.complete(data);
-        let memories = unit.entries.iter().filter(|e| matches!(e, Entry::Atom(a) if data.atoms[*a].kind == Kind::Memory)).count();
+        // A deck's cards are one row a skill (or a deck), as on the map: a
+        // card is an atom a review, and a language course's unit had
+        // 11,000 rows, 160 ms a frame to lay out (November 5, 2026).
+        let groups = self.map_card_groups(&[li], now);
+        let (lesson_groups, member): (&[learn::cards::CardGroup], &[usize]) = groups.iter().find(|(l, _, _)| *l == li).map_or((&[], &[]), |(_, g, m)| (g.as_slice(), m.as_slice()));
+        // Each group's row goes where its first card in the unit is.
+        let mut row_of_entry: HashMap<usize, usize> = HashMap::new();
+        let mut placed = vec![false; lesson_groups.len()];
+        let mut memories = 0;
+        for (k, e) in unit.entries.iter().enumerate() {
+            let Entry::Atom(a) = *e else { continue };
+            if data.atoms[a].kind != Kind::Memory {
+                continue;
+            }
+            if data.atoms[a].card.is_none() {
+                memories += 1;
+            } else if let Some(&g) = member.get(a).filter(|&&g| g < placed.len())
+                && !placed[g]
+            {
+                placed[g] = true;
+                row_of_entry.insert(k, g);
+            }
+        }
+        let cards: usize = row_of_entry.values().map(|&g| lesson_groups[g].cards).sum();
         let mut what = vec![count(unit.skills, "skill", "skills")];
         if memories > 0 {
             what.push(count(memories, "memory", "memories"));
+        }
+        if cards > 0 {
+            what.push(count(cards, "card", "cards"));
         }
         what.extend(unit.assignments.iter().map(|&a| {
             let assignment = &data.assignments[a];
@@ -377,9 +406,14 @@ impl LearnPane {
         if open {
             let mut items = div().flex().flex_col().border_t_1().border_color(c.border);
             let mut n = 0usize;
-            for entry in &unit.entries {
+            for (k, entry) in unit.entries.iter().enumerate() {
                 let row = match *entry {
-                    Entry::Atom(a) if data.atoms[a].kind == Kind::Skill => self.skill_row(li, a, u, n, c, cx),
+                    Entry::Atom(a) if data.atoms[a].kind == Kind::Skill => self.skill_row(li, a, u, n, current_skill, c, cx),
+                    Entry::Atom(a) if data.atoms[a].card.is_some() => {
+                        // A group's row where its first card is.
+                        let Some(&g) = row_of_entry.get(&k) else { continue };
+                        self.cards_row(li, &lesson_groups[g], u, n, c, cx)
+                    }
                     Entry::Atom(a) => self.memory_row(li, a, u, n, c, cx),
                     Entry::Assignment(a) => self.assignment_row(li, a, u, n, None, c, cx),
                 };
@@ -393,10 +427,10 @@ impl LearnPane {
 
     /// A skill in a unit: where it stands, what studying it means now, and
     /// its standing on the right. A click opens its page.
-    fn skill_row(&self, li: usize, ai: usize, u: usize, n: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn skill_row(&self, li: usize, ai: usize, u: usize, n: usize, current: Option<usize>, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
-        let (step, meta, badge) = self.skill_standing(li, ai, c);
+        let (step, meta, badge) = self.skill_standing(li, ai, current, c);
         let now = step == ui::Step::Now;
         let path = atom.path.clone();
         div()
@@ -414,6 +448,42 @@ impl LearnPane {
             .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::Body).child(atom.title.clone())).when(!meta.is_empty(), |d| d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))))
             .child(div().flex_none().child(badge))
             .on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx)))
+            .into_any_element()
+    }
+
+    /// A skill's (or a deck's) cards in a unit, as one row: how many, how
+    /// they stand; a click opens the Cards tab filtered to them.
+    fn cards_row(&self, li: usize, group: &learn::cards::CardGroup, u: usize, n: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        let (step, state) = if group.reviews > 0 && group.counts.mastered == group.reviews {
+            (ui::Step::Done, "Mastered".to_owned())
+        } else if group.counts.due > 0 {
+            (ui::Step::Partly, format!("{} due", group.counts.due))
+        } else if group.ready > 0 {
+            (ui::Step::Partly, "Learning".to_owned())
+        } else {
+            (ui::Step::ToDo, "New".to_owned())
+        };
+        let title = match &group.key {
+            learn::cards::GroupKey::Skill(_) => count(group.cards, "card", "cards"),
+            learn::cards::GroupKey::Deck(deck) => format!("{} · {}", deck.rsplit('/').next().unwrap_or(deck).trim_end_matches(".md"), count(group.cards, "card", "cards")),
+        };
+        let key = group.key.clone();
+        div()
+            .id(("learn-unit-cards", u * 100_000 + n))
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .pl(px(44.))
+            .pr_4()
+            .py_1p5()
+            .min_h(px(36.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(c.hover))
+            .child(ui::StepMark::new(step))
+            .child(ui::Icon::new("layers").size(ui::IconSize::Sm).color(c.muted_foreground))
+            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).text_color(c.muted_foreground).child(title))
+            .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).child(state))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_group(li, key.clone(), cx)))
             .into_any_element()
     }
 
@@ -564,7 +634,9 @@ impl LearnPane {
 
     /// Where a skill stands: its mark, a line on what studying it means
     /// now, and its badge (Now, Passed, Placed, Re-check…).
-    pub(super) fn skill_standing(&self, li: usize, ai: usize, c: ui::Colors) -> (ui::Step, String, AnyElement) {
+    /// `current`: the lesson's current skill ([`learn::library::LessonData::current_skill`]),
+    /// worked out once by the caller for all its rows.
+    pub(super) fn skill_standing(&self, li: usize, ai: usize, current: Option<usize>, c: ui::Colors) -> (ui::Step, String, AnyElement) {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
@@ -585,7 +657,7 @@ impl LearnPane {
         };
         let open = data.open_test_of(ai);
         let started = open.is_some_and(|t| data.tests[t].status == learn::test_atom::Status::Started);
-        let is_current = data.current_skill(&self.scheduler, now) == Some(ai) && !data.is_set_aside(&self.scheduler, ai, now);
+        let is_current = current == Some(ai) && !data.is_set_aside(&self.scheduler, ai, now);
         if data.is_mastered(&self.scheduler, ai, now) {
             (ui::Step::Done, content_line(), badge("Mastered", ui::Tone::Success))
         } else if data.is_passed(&self.scheduler, ai, now) {
@@ -1022,6 +1094,7 @@ impl LearnPane {
         let mut groups: Vec<(String, Vec<usize>)> = units.iter().enumerate().map(|(u, unit)| (format!("Unit {} · {}", u + 1, unit.name(data, u)), unit.entries.iter().filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None }).filter(|&a| data.atoms[a].kind == Kind::Skill).collect())).collect();
         let listed: Vec<usize> = groups.iter().flat_map(|(_, s)| s.clone()).collect();
         let rest: Vec<usize> = data.skill_order().into_iter().filter(|s| !listed.contains(s)).collect();
+        let current_skill = data.current_skill(&self.scheduler, now);
         if !rest.is_empty() {
             groups.push((if groups.is_empty() { "Skills".to_owned() } else { "Not in a unit".to_owned() }, rest));
         }
@@ -1033,7 +1106,7 @@ impl LearnPane {
         for (name, skills) in groups.into_iter().filter(|(_, s)| !s.is_empty()) {
             table = table.child(div().pt_5().pb_1p5().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).truncate().child(name));
             for s in skills {
-                let (step, _, badge) = self.skill_standing(li, s, c);
+                let (step, _, badge) = self.skill_standing(li, s, current_skill, c);
                 let m = data.measure(s);
                 let path = data.atoms[s].path.clone();
                 let meter = if m.has_evidence() { ui::RangeMeter::new(m.estimate, m.low, m.high).height(px(4.)).tone(if data.is_set_aside(&self.scheduler, s, now) { ui::Tone::Success } else { ui::Tone::Accent }).mark(learn::measure::PASS_BAR, "pass").mark(data.lesson.mastery_threshold, "mastery").into_any_element() } else { div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("not measured").into_any_element() };

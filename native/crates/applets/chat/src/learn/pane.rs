@@ -197,7 +197,10 @@ pub struct LearnPane {
     pub(super) cards: super::cards_view::CardsTab,
     /// The map's card groups, kept until the library or the minute changes
     /// (`lesson_view`), and the group opened into its cards.
-    pub(super) map_groups: std::cell::RefCell<Option<((u64, Vec<usize>, u32, u64, i64), Rc<Vec<(usize, Vec<learn::cards::CardGroup>)>>)>>,
+    pub(super) map_groups: std::cell::RefCell<Option<((u64, Vec<usize>, u32, u64, i64), Rc<Vec<super::lesson_view::CardGroups>>)>>,
+    /// The map's nodes and edges (`learn::map::build`), kept until the
+    /// library or the lessons shown change (`LessonView::map_of`).
+    pub(super) map_built: std::cell::RefCell<Option<(super::lesson_view::MapKey, Rc<learn::map::Map>)>>,
     pub(super) map_open: std::cell::RefCell<Option<String>>,
     /// Units opened or closed by hand on the Units tab, by lesson and unit
     /// (the current one starts open, the rest closed).
@@ -343,6 +346,7 @@ impl LearnPane {
             practice_order: super::practice_view::BY_DUE,
             cards: Default::default(),
             map_groups: Default::default(),
+            map_built: Default::default(),
             map_open: Default::default(),
             unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),

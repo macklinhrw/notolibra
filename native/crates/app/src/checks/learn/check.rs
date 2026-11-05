@@ -616,6 +616,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     deck_stages(&mut d, &view, &vault, title, cx).await;
     // Phase 2's screens: the Cards tab, the map's moons of cards, the Settings tab (`check_cards`).
     super::check_cards::deck_screens(&mut d, &view, &vault, title, cx).await;
+    // A course the size of a real language course, within frame budgets (`perf::check`).
+    super::perf::check(&mut d, &view, &vault, cx).await;
 
     // A real lesson, when given (`NOTOLIBRA_LEARN_EXAMPLE=<a lesson's folder>`): copied into the
     // scratch vault and pictured, with its memories gathered in their own colour.

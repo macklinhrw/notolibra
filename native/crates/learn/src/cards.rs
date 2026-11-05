@@ -371,6 +371,13 @@ impl LessonData {
     /// The lesson's cards for the map: one group per skill their cards
     /// require (the first of the lesson's skills), else per deck.
     pub fn card_groups(&self, scheduler: &Scheduler, now: DateTime<Utc>) -> Vec<CardGroup> {
+        self.card_groups_by_atom(scheduler, now).0
+    }
+
+    /// [`LessonData::card_groups`], and each atom's group (an index into
+    /// them; `usize::MAX` for an atom that isn't a card's review).
+    pub fn card_groups_by_atom(&self, scheduler: &Scheduler, now: DateTime<Utc>) -> (Vec<CardGroup>, Vec<usize>) {
+        let mut member = vec![usize::MAX; self.atoms.len()];
         let mut groups: Vec<CardGroup> = Vec::new();
         let mut index: HashMap<GroupKey, usize> = HashMap::new();
         let mut cards_seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
@@ -385,6 +392,7 @@ impl LessonData {
                 groups.push(CardGroup { key, cards: 0, reviews: 0, ready: 0, above: 0, counts: StateCounts::default() });
                 groups.len() - 1
             });
+            member[ai] = at;
             let group = &mut groups[at];
             if cards_seen.insert((card.deck.clone(), card.id.clone())) {
                 group.cards += 1;
@@ -399,7 +407,7 @@ impl LessonData {
                 }
             }
         }
-        groups
+        (groups, member)
     }
 
     /// The lesson's own cards as listed ([`CardQuery`]), as lesson `li`.

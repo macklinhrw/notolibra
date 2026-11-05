@@ -1907,7 +1907,8 @@ fn wiki_link(value: &str) -> Option<(String, String)> {
     };
     let path = target.split('#').next().unwrap_or(target);
     let name = path.rsplit('/').next().unwrap_or(path);
-    let name = if name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(".md") { &name[..name.len() - 3] } else { name };
+    // `get`: a name ending in a character wider than a byte ("…ありがとう") has no byte boundary 3 from its end.
+    let name = if name.len() > 3 && name.get(name.len() - 3..).is_some_and(|ext| ext.eq_ignore_ascii_case(".md")) { &name[..name.len() - 3] } else { name };
     let label = alias.filter(|a| !a.is_empty()).map(str::to_owned).unwrap_or_else(|| note_model::rename::decode_uri_component(name).unwrap_or_else(|| name.to_owned()));
     (!label.is_empty()).then(|| (target.to_owned(), label))
 }
@@ -1946,6 +1947,10 @@ mod tests {
         assert_eq!(wiki_link("[[Notes/Idea.md#Part|the idea]]").map(|l| l.1), Some("the idea".into()));
         assert_eq!(wiki_link("[[Notes/Idea#Part]]").map(|l| l.1), Some("Idea".into()));
         assert_eq!(wiki_link("[[/a%20b.pdf]]").map(|l| l.1), Some("a b.pdf".into()));
+        // A name ending in a wide character (no byte boundary 3 from its end) once panicked.
+        assert_eq!(wiki_link("[[ありがとう!]]").map(|l| l.1), Some("ありがとう!".into()));
+        assert_eq!(wiki_link("[[Use 〜です／だ]]").map(|l| l.1), Some("Use 〜です／だ".into()));
+        assert_eq!(wiki_link("[[ありがとう.md]]").map(|l| l.1), Some("ありがとう".into()));
         for plain in ["text", "[[a]] and [[b]]", "[[]]", "see [[a]]", "[[a"] {
             assert_eq!(wiki_link(plain), None, "{plain}");
         }

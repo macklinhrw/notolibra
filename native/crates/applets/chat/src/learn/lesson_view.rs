@@ -38,6 +38,15 @@ use learn::schedule::short_interval;
 use learn::test_atom;
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
+use std::rc::Rc;
+
+/// What [`LearnPane::map_of`] keeps its map for: the scan, and each shown
+/// lesson with its atoms', tests' and assignments' counts.
+pub(super) type MapKey = (u64, Vec<(usize, usize, usize, usize)>);
+
+/// A lesson's card groups ([`learn::library::LessonData::card_groups_by_atom`]):
+/// the lesson, its groups, and each atom's group.
+pub(super) type CardGroups = (usize, Vec<learn::cards::CardGroup>, Vec<usize>);
 
 /// The unit popup's rows scroll past this height.
 const UNIT_ROWS_HEIGHT: f32 = 320.;
@@ -165,7 +174,7 @@ impl LearnPane {
     fn feed_graph(&self, li: usize, now: chrono::DateTime<chrono::Utc>, cx: &mut Context<Self>) {
         let shown: Vec<usize> = if self.map_all { (0..self.library.lessons.len()).collect() } else { vec![li] };
         let lessons: Vec<&learn::library::LessonData> = shown.iter().map(|&l| &self.library.lessons[l]).collect();
-        let map = learn::map::build(&lessons);
+        let map = self.map_of(&shown, &lessons);
         let groups = self.map_card_groups(&shown, now);
         let scale = self.graph.read(cx).scale();
         let open_before = self.map_open.borrow().clone();
@@ -175,7 +184,7 @@ impl LearnPane {
         for (index, n) in map.nodes.iter().enumerate() {
             let data = lessons[n.lesson];
             if let (MapKind::Cards, Some(key)) = (n.kind, n.group.as_ref()) {
-                let group = groups.iter().find(|(l, _)| *l == shown[n.lesson]).and_then(|(_, g)| g.iter().find(|g| &g.key == key));
+                let group = groups.iter().find(|(l, _, _)| *l == shown[n.lesson]).and_then(|(_, g, _)| g.iter().find(|g| &g.key == key));
                 let path = group_path(data, key);
                 let (cards, ring, mastered) = group.map_or((0, 0., false), |g| (g.cards, g.ring(), g.ready > 0 && g.counts.mastered == g.reviews));
                 let title = match key {
@@ -236,13 +245,30 @@ impl LearnPane {
         let current = data.current_skill(&self.scheduler, now).map(|s| data.atoms[s].path.clone());
         // A selected card not drawn one by one: its moon is selected on the map.
         let selected = self.selected.clone().map(|s| if nodes.iter().any(|n| n.path == s) { s } else { self.card_moon(&s).unwrap_or(s) });
-        self.graph.update(cx, |graph, cx| graph.set_data(nodes, map.edges, map_lessons, home, current, selected, cx));
+        self.graph.update(cx, |graph, cx| graph.set_data(nodes, map.edges.clone(), map_lessons, home, current, selected, cx));
+    }
+
+    /// [`learn::map::build`] of the shown lessons, kept until a scan, a
+    /// change of the lessons shown, or of their atoms', tests' or
+    /// assignments' count (the app's own edits between scans). The map is
+    /// fed every frame it moves: a zoom of an 11,000-atom course built it
+    /// each frame, 17 ms of a 33 ms frame (November 5, 2026).
+    fn map_of(&self, shown: &[usize], lessons: &[&learn::library::LessonData]) -> Rc<learn::map::Map> {
+        let key: MapKey = (self.scans, shown.iter().map(|&l| (l, self.library.lessons[l].atoms.len(), self.library.lessons[l].tests.len(), self.library.lessons[l].assignments.len())).collect());
+        if let Some((k, map)) = self.map_built.borrow().as_ref()
+            && *k == key
+        {
+            return map.clone();
+        }
+        let map = Rc::new(learn::map::build(lessons));
+        *self.map_built.borrow_mut() = Some((key, map.clone()));
+        map
     }
 
     /// The shown lessons' card groups, kept until the library, the day's
     /// reviews, the Cards tab's writes or the minute change (a 30,000-review
     /// lesson's take about 10 ms, and the map is fed every frame it moves).
-    fn map_card_groups(&self, shown: &[usize], now: chrono::DateTime<chrono::Utc>) -> std::rc::Rc<Vec<(usize, Vec<learn::cards::CardGroup>)>> {
+    pub(super) fn map_card_groups(&self, shown: &[usize], now: chrono::DateTime<chrono::Utc>) -> std::rc::Rc<Vec<CardGroups>> {
         let done: u32 = self.library.lessons.iter().map(|l| l.done_today.0 + l.done_today.1).sum();
         let key = (self.scans, shown.to_vec(), done, self.cards.generation, now.timestamp() / 60);
         if let Some((k, groups)) = self.map_groups.borrow().as_ref()
@@ -250,7 +276,14 @@ impl LearnPane {
         {
             return groups.clone();
         }
-        let groups: Vec<(usize, Vec<learn::cards::CardGroup>)> = shown.iter().filter(|&&l| !self.library.lessons[l].decks.is_empty()).map(|&l| (l, self.library.lessons[l].card_groups(&self.scheduler, now))).collect();
+        let groups: Vec<CardGroups> = shown
+            .iter()
+            .filter(|&&l| !self.library.lessons[l].decks.is_empty())
+            .map(|&l| {
+                let (groups, member) = self.library.lessons[l].card_groups_by_atom(&self.scheduler, now);
+                (l, groups, member)
+            })
+            .collect();
         let groups = std::rc::Rc::new(groups);
         *self.map_groups.borrow_mut() = Some((key, groups.clone()));
         groups
@@ -496,6 +529,7 @@ impl LearnPane {
             }))
         });
         let mut body = div().flex().flex_col().gap_2();
+        let current_skill = data.current_skill(&self.scheduler, now);
         match current {
             None => {
                 let text = if units.is_empty() { "No units yet: a unit is the skills an assignment needs, then that assignment." } else { "Every unit is done." };
@@ -517,7 +551,7 @@ impl LearnPane {
                 for (k, entry) in unit.entries.iter().enumerate() {
                     match *entry {
                         Entry::Atom(ai) if data.atoms[ai].kind == Kind::Skill => {
-                            let (step, _, badge) = self.skill_standing(li, ai, c);
+                            let (step, _, badge) = self.skill_standing(li, ai, current_skill, c);
                             let color = match step {
                                 ui::Step::Done | ui::Step::Credited => c.success,
                                 ui::Step::Now => c.accent,

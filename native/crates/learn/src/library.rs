@@ -124,6 +124,9 @@ pub struct LessonData {
     /// [`LessonData::order`], kept until the sequence or an atom's title or
     /// `requires` changes.
     pub order_cache: OrderCache,
+    /// [`LessonData::atom_named`]'s index of titles, kept while the atoms
+    /// are as many (as `measures` is).
+    pub names: NameCache,
     /// Its source notes' videos: a YouTube video's id → the note's name
     /// ("Makemore Part 1 video"), so a step names the video, not its address.
     pub videos: std::collections::HashMap<String, String>,
@@ -176,12 +179,54 @@ pub fn youtube_id(url: &str) -> Option<&str> {
 /// some 80 ms on Makemore, November 2, 2026), with the fingerprint of the
 /// sequence and atoms it came from. Clones copy it; it never makes two
 /// lessons unequal.
+///
+/// The fingerprint is the sequence's hash and the atoms' count and the
+/// lengths of their titles and `requires`, not a hash of every title: a
+/// 3,325-card course is some 11,000 atoms (a card is an atom a review), and
+/// hashing them all took about 3 ms a call in a debug build, called once a
+/// skill row: its course page took 250 ms a frame (November 5, 2026).
+/// The scan builds lessons anew; nothing edits a title in place.
 #[derive(Default)]
-pub struct OrderCache(std::sync::Mutex<Option<(u64, Vec<usize>)>>);
+pub struct OrderCache(std::sync::Mutex<Option<(u64, Ordered)>>);
+
+/// The lesson's order, and its skills alone, shared.
+#[derive(Clone, Default)]
+pub struct Ordered {
+    pub all: std::sync::Arc<[usize]>,
+    pub skills: std::sync::Arc<[usize]>,
+}
 
 impl Clone for OrderCache {
     fn clone(&self) -> Self {
         OrderCache(std::sync::Mutex::new(self.0.lock().map(|c| c.clone()).unwrap_or(None)))
+    }
+}
+
+/// Titles, trimmed and lowercased, to the first atom with each: a lookup
+/// by name was a pass over every atom, lowercasing each title (the map of
+/// an 11,000-atom course made millions of those a frame, November 5, 2026).
+/// Kept while the atoms are as many; a hit is checked against the atom,
+/// so a title edited in place is no longer found by its old name, and by
+/// its new one once the atoms change (nothing edits one: the scan builds
+/// lessons anew).
+#[derive(Default)]
+pub struct NameCache(std::sync::Mutex<Option<(usize, std::collections::HashMap<String, usize>)>>);
+
+impl Clone for NameCache {
+    fn clone(&self) -> Self {
+        NameCache(std::sync::Mutex::new(self.0.lock().map(|c| c.clone()).unwrap_or(None)))
+    }
+}
+
+impl std::fmt::Debug for NameCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NameCache")
+    }
+}
+
+impl PartialEq for NameCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
     }
 }
 
@@ -327,6 +372,24 @@ pub enum Step {
 
 impl LessonData {
     pub fn atom_named(&self, name: &str) -> Option<usize> {
+        let key = name.trim().to_lowercase();
+        if let Ok(mut cache) = self.names.0.lock() {
+            if cache.as_ref().is_none_or(|(n, _)| *n != self.atoms.len()) {
+                let mut index = std::collections::HashMap::with_capacity(self.atoms.len());
+                for (i, a) in self.atoms.iter().enumerate() {
+                    index.entry(a.title.trim().to_lowercase()).or_insert(i);
+                }
+                *cache = Some((self.atoms.len(), index));
+            }
+            if let Some((_, index)) = cache.as_ref() {
+                match index.get(&key) {
+                    Some(&i) if same_name(&self.atoms[i].title, name) => return Some(i),
+                    // Renamed in place since: look the slow way.
+                    Some(_) => {}
+                    None => return None,
+                }
+            }
+        }
         self.atoms.iter().position(|a| same_name(&a.title, name))
     }
 
@@ -688,25 +751,34 @@ impl LessonData {
     /// The atoms in the lesson's order: its `sequence`, then the graph's
     /// order (prerequisites first) for the rest.
     pub fn order(&self) -> Vec<usize> {
+        self.ordered().all.to_vec()
+    }
+
+    /// [`LessonData::order`] and its skills, shared from the cache.
+    pub fn ordered(&self) -> Ordered {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.lesson.sequence.hash(&mut hasher);
+        let (mut titles, mut requires) = (0usize, 0usize);
         for atom in &self.atoms {
-            atom.title.hash(&mut hasher);
-            atom.requires.hash(&mut hasher);
+            titles = titles.wrapping_mul(31).wrapping_add(atom.title.len());
+            requires = requires.wrapping_mul(31).wrapping_add(atom.requires.len() + atom.requires.iter().map(String::len).sum::<usize>());
         }
+        (self.atoms.len(), titles, requires).hash(&mut hasher);
         let key = hasher.finish();
         if let Ok(cache) = self.order_cache.0.lock()
-            && let Some((k, order)) = cache.as_ref()
+            && let Some((k, ordered)) = cache.as_ref()
             && *k == key
         {
-            return order.clone();
+            return ordered.clone();
         }
-        let order = self.compute_order();
+        let all = self.compute_order();
+        let skills: Vec<usize> = all.iter().copied().filter(|&i| self.atoms[i].kind == Kind::Skill).collect();
+        let ordered = Ordered { all: all.into(), skills: skills.into() };
         if let Ok(mut cache) = self.order_cache.0.lock() {
-            *cache = Some((key, order.clone()));
+            *cache = Some((key, ordered.clone()));
         }
-        order
+        ordered
     }
 
     fn compute_order(&self) -> Vec<usize> {
@@ -721,14 +793,14 @@ impl LessonData {
 
     /// The skills in the lesson's order.
     pub fn skill_order(&self) -> Vec<usize> {
-        self.order().into_iter().filter(|&i| self.atoms[i].kind == Kind::Skill).collect()
+        self.ordered().skills.to_vec()
     }
 
     /// The skill being worked on: the first in the lesson's order not yet
     /// passed (placed and skipped ones aside); failing that, the first not
     /// mastered.
     pub fn current_skill(&self, scheduler: &Scheduler, now: DateTime<Utc>) -> Option<usize> {
-        let skills = self.skill_order();
+        let skills = self.ordered().skills;
         skills
             .iter()
             .copied()
@@ -1584,6 +1656,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Learning/Calculus")).unwrap();
         dir
+    }
+
+    #[test]
+    fn names_and_order_are_kept_and_follow_changes() {
+        let atom = |name: &str, requires: &[String]| Atom::parse(&format!("Learning/L/Atoms/Skills/{name}.md"), &new_note(Kind::Skill, name, "L", requires, None)).unwrap();
+        let mut data = LessonData::default();
+        data.atoms.push(atom("Limits", &[]));
+        data.atoms.push(atom("Derivatives", &["Limits".to_owned()]));
+        data.atoms.push(atom("limits", &[]));
+        // Trimmed and in any case, the first of two with one name.
+        assert_eq!(data.atom_named(" LIMITS "), Some(0));
+        assert_eq!(data.atom_named("Derivatives"), Some(1));
+        assert_eq!(data.atom_named("Integrals"), None);
+        assert_eq!(data.order(), [0, 2, 1]);
+        // An atom added: found, and in the order.
+        data.atoms.push(atom("Integrals", &["Derivatives".to_owned()]));
+        assert_eq!(data.atom_named("integrals"), Some(3));
+        assert_eq!(data.skill_order(), [0, 2, 1, 3]);
+        // Renamed in place (nothing does: the scan builds atoms anew): the
+        // old name is no longer found; the new one once the atoms change.
+        data.atoms[1].title = "Slopes".into();
+        assert_eq!(data.atom_named("Derivatives"), None);
+        data.atoms.push(atom("Series", &[]));
+        assert_eq!(data.atom_named("Slopes"), Some(1));
+        // The sequence changes the order.
+        data.lesson.sequence = vec!["[[Integrals]]".into()];
+        assert_eq!(data.order().first(), Some(&3));
     }
 
     fn title(data: &LessonData, q: &Queued) -> String {
