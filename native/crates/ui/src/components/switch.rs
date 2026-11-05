@@ -105,24 +105,31 @@ impl RenderOnce for Switch {
         let hovered = matches!(self.force, Some(Interaction::Hover | Interaction::Pressed));
         let pressed = self.force == Some(Interaction::Pressed);
         let group: SharedString = "ui-switch".into();
-        let (track_on, track_on_hover) = (c.accent, crate::theme::mix(c.accent, c.foreground, 0.28));
-        let (track_off, track_off_hover) = (c.foreground.opacity(0.28), c.foreground.opacity(0.46));
+        // Hover lifts the track toward the text; pressing sinks it toward the
+        // window (and stretches the thumb), so the two read apart. The off
+        // track keeps a hairline sized to 3:1 on the surface, so its shape
+        // shows in faint themes.
+        let alpha_for = crate::components::checkbox::alpha_for;
+        let track_on = match (hovered, pressed) {
+            (_, true) => crate::theme::mix(c.accent, c.background, 0.24),
+            (true, false) => crate::theme::mix(c.accent, c.foreground, 0.28),
+            _ => c.accent,
+        };
+        let track_on_hover = crate::theme::mix(c.accent, c.foreground, 0.28);
+        let track_off = c.foreground.opacity(if pressed { 0.14 } else if hovered { 0.34 } else { 0.22 });
+        let track_off_hover = c.foreground.opacity(0.34);
         let checked = self.checked;
         let stretch: f32 = if pressed { (thumb * 0.2_f32).round() } else { 0. };
         let travel = width - thumb - inset * 2.;
-        let edge = BoxShadow { color: c.foreground.opacity(0.06), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
+        let edge_color = alpha_for(c.foreground, c.surface, if hovered { 0.5 } else { 0.3 }, if hovered { 4. } else { 3. });
+        let edge = BoxShadow { color: edge_color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
         let track = div()
             .flex_none()
             .relative()
             .w(px(width))
             .h(px(height))
             .rounded_full()
-            .bg(match (checked, hovered) {
-                (true, false) => track_on,
-                (true, true) => track_on_hover,
-                (false, false) => track_off,
-                (false, true) => track_off_hover,
-            })
+            .bg(if checked { track_on } else { track_off })
             .when(!checked, |d| d.shadow(vec![edge]))
             .when(!self.disabled, |d| d.group_hover(group.clone(), move |s| s.bg(if checked { track_on_hover } else { track_off_hover })))
             .when(ringed, |d| d.child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background)))
@@ -135,6 +142,8 @@ impl RenderOnce for Switch {
                     .w(px(thumb + stretch))
                     .rounded_full()
                     .bg(if checked { gpui_kit::white() } else { crate::theme::mix(c.muted_foreground, c.foreground, 0.25) })
+                    // A dark hairline keeps the white thumb's edge on a light accent.
+                    .when(checked, |d| d.border_1().border_color(gpui_kit::black().opacity(0.2)))
                     .shadow(vec![BoxShadow { color: gpui_kit::black().opacity(0.3), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]),
             );
         let text = self.label.clone().map(|label| {
