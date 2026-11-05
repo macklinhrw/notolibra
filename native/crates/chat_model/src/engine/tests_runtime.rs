@@ -413,3 +413,156 @@ fn restarting_a_session_waits_for_the_reply_then_ends_it() {
     assert_eq!(h.engine.session("t"), None);
     assert!(h.record("t").activities.iter().any(|a| a.title.contains("session was ended")));
 }
+
+// ---- wave 4: steering's edge cases and the features together ----
+
+/// A Codex chat replying in `turn-1`, a steer sent into it; returns the steer's effect.
+fn steering(h: &mut Harness) -> EffectId {
+    h.start("t");
+    let turn = h.send("t", "u1", "SLOW");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
+    h.drain();
+    h.command(Command::Steer { thread: "t".into(), item: queued("s1", "Also this") });
+    provider_id(&h.drain(), |c| matches!(c, ProviderCall::Steer(_)))
+}
+
+#[test]
+fn a_steer_the_reply_missed_goes_next_unless_you_stopped_it() {
+    // The reply finished first: the steer is the next message.
+    let mut h = Harness::new();
+    let steer = steering(&mut h);
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.complete(steer, EffectResult::Steered(Ok(false)));
+    assert_eq!(h.record("t").messages.last().unwrap().id, "s1");
+    assert!(sent_turn(&h.drain()).text.contains("Also this"));
+    // Stopped while the steer was out: it waits in the composer, nothing is sent.
+    let mut h = Harness::new();
+    let steer = steering(&mut h);
+    h.command(Command::Interrupt { thread: "t".into() });
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    h.drain();
+    h.complete(steer, EffectResult::Steered(Ok(false)));
+    assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+    let state = h.engine.thread("t").unwrap();
+    assert!(state.held && state.record.meta.queued.iter().any(|q| q.id == "s1"));
+    // …and when Stop's deadline ended the session before the steer was answered.
+    let mut h = Harness::new();
+    let steer = steering(&mut h);
+    h.command(Command::Interrupt { thread: "t".into() });
+    let (deadline, _) = timer(&h.drain()).unwrap();
+    h.complete(deadline, EffectResult::Done(Ok(())));
+    h.drain();
+    h.complete(steer, EffectResult::Cancelled);
+    assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
+    assert!(h.engine.thread("t").unwrap().held);
+}
+
+#[test]
+fn a_steer_the_agent_refuses_waits_for_the_reply_then_goes() {
+    let mut h = Harness::new();
+    let steer = steering(&mut h);
+    h.complete(steer, EffectResult::Steered(Err("Codex refused the input.".into())));
+    assert_eq!(h.error.as_deref(), Some("Codex refused the input."));
+    // Queued behind the reply still running…
+    assert!(calls(&h.drain()).is_empty());
+    assert_eq!(h.record("t").meta.queued.first().map(|q| q.id.as_str()), Some("s1"));
+    // …and sent when it ends.
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    assert!(sent_turn(&h.drain()).text.contains("Also this"));
+}
+
+#[test]
+fn a_steer_during_a_compaction_stops_it_and_goes_next() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "Hi");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.command(Command::Compact { thread: "t".into() });
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "compact-1".into() }]);
+    h.drain();
+    h.command(Command::Steer { thread: "t".into(), item: queued("s1", "Never mind") });
+    let effects = h.drain();
+    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::Interrupt)), "the compaction stops");
+    assert!(timer(&effects).is_some(), "with Stop's deadline");
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "compact-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    assert!(sent_turn(&h.drain()).text.contains("Never mind"));
+}
+
+#[test]
+fn stop_while_starting_asks_again_once_the_turn_has_an_id() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "Hi");
+    h.command(Command::Interrupt { thread: "t".into() });
+    h.drain();
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    assert!(calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::Interrupt)));
+}
+
+#[test]
+fn a_failed_stop_says_what_failed_and_an_exit_lets_go_of_the_session() {
+    let mut h = Harness::new();
+    let _ = steering(&mut h);
+    h.command(Command::Interrupt { thread: "t".into() });
+    let stop = provider_id(&h.drain(), |c| matches!(c, ProviderCall::Interrupt));
+    h.complete(stop, EffectResult::Done(Err("Claude Code didn't answer interrupt in time.".into())));
+    assert_eq!(h.error.as_deref(), Some("Couldn’t stop the reply: Claude Code didn't answer interrupt in time."));
+    let generation = h.engine.session("t").unwrap();
+    h.ingest("t", vec![RuntimeEvent::Exited { message: "Codex stopped.".into() }]);
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
+}
+
+#[test]
+fn a_held_queue_lets_messages_nobody_reviews_go_once_a_reply_completes() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "SLOW");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
+    h.command(Command::Queue { thread: "t".into(), item: queued("q1", "Mine, for later") });
+    h.command(Command::Queue { thread: "t".into(), item: queued("wake:child:t9", "The chat you started ended") });
+    h.command(Command::Interrupt { thread: "t".into() });
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    assert!(h.engine.thread("t").unwrap().held);
+    h.drain();
+    // You send something else; when that reply completes, the agent's wake goes, yours stays.
+    let turn = h.send("t", "u2", "Something else");
+    h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
+    h.drain();
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-2".into() }, RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    assert!(sent_turn(&h.drain()).text.contains("The chat you started ended"));
+    let state = h.engine.thread("t").unwrap();
+    assert_eq!(state.record.meta.queued.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["q1"]);
+    assert!(state.held);
+}
+
+#[test]
+fn stops_deadline_clears_a_stored_question_with_its_session() {
+    let mut h = Harness::new();
+    let deadline = stopped(&mut h);
+    h.ingest("t", vec![RuntimeEvent::RequestOpened(question("q1"))]);
+    assert_eq!(h.record("t").meta.pending_questions().len(), 1);
+    h.complete(deadline, EffectResult::Done(Ok(())));
+    assert!(h.engine.thread("t").unwrap().approvals.is_empty());
+    assert!(h.record("t").meta.pending_questions().is_empty(), "not back after a restart either");
+    h.check_journal("t");
+}
+
+#[test]
+fn a_reply_stopped_soon_after_another_gets_its_own_deadline() {
+    let mut h = Harness::new();
+    let _first = stopped(&mut h);
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    // The next reply, stopped while the first deadline still waits.
+    let turn = h.send("t", "u2", "IGNORE STOP");
+    h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-2".into() }]);
+    h.drain();
+    h.command(Command::Interrupt { thread: "t".into() });
+    let (second, _) = timer(&h.drain()).expect("its own deadline");
+    h.complete(second, EffectResult::Done(Ok(())));
+    assert_eq!(h.record("t").turns.last().unwrap().state, TurnState::Interrupted);
+    assert_eq!(h.engine.session("t"), None);
+}

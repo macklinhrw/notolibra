@@ -129,6 +129,10 @@ impl Connection {
 
     /// Sends a request; the answer arrives on the returned channel.
     pub fn request_async(&self, method: &str, params: Value) -> Receiver<Result<Value, RpcError>> {
+        self.request_with_id(method, params).1
+    }
+
+    fn request_with_id(&self, method: &str, params: Value) -> (u64, Receiver<Result<Value, RpcError>>) {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.shared.pending.lock().unwrap().insert(id, tx.clone());
@@ -137,14 +141,17 @@ impl Connection {
             self.shared.pending.lock().unwrap().remove(&id);
             let _ = tx.send(Err(error));
         }
-        rx
+        (id, rx)
     }
 
     /// A request, waiting up to `limit` for its answer.
     pub fn request(&self, method: &str, params: Value, limit: Duration) -> Result<Value, RpcError> {
-        self.request_async(method, params)
-            .recv_timeout(limit)
-            .unwrap_or_else(|_| Err(RpcError { code: -32098, message: format!("The agent didn't answer {method} in time.") }))
+        let (id, rx) = self.request_with_id(method, params);
+        rx.recv_timeout(limit).unwrap_or_else(|_| {
+            // Its waiter goes (an answer after this is dropped).
+            self.shared.pending.lock().unwrap().remove(&id);
+            Err(RpcError { code: -32098, message: format!("The agent didn't answer {method} in time.") })
+        })
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<(), RpcError> {

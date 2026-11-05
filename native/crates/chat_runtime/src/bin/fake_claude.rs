@@ -45,7 +45,9 @@
 //! the process 30 s after its input closes; `SURROGATE` sends a tool result
 //! with a lone UTF-16 surrogate escape; `NOISY STDERR` writes bytes that
 //! aren't UTF-8 and 200 KB to stderr; `API RETRY` and `REFUSAL` send
-//! `api_retry` and `model_refusal_fallback`. Launches log their `pid`.
+//! `api_retry` and `model_refusal_fallback`; `HOLD STEER` streams without
+//! reading a steer and answers it as its own turn after a Stop. Launches
+//! log their `pid`.
 //!
 //! With `--json-schema` it is a title run (generated chat titles): it reads
 //! the prompt from stdin and answers with the prompt's last `TITLE[words]`
@@ -539,6 +541,27 @@ impl Fake {
             }
             self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }] } }));
             return self.finish(&prompt, &sent);
+        }
+        // `HOLD STEER`: streams until interrupted without taking a steer; a
+        // steer still waiting is then answered as a turn of its own, as the
+        // CLI does with a `priority: "next"` message the stopped reply never read.
+        if prompt.contains("HOLD STEER") {
+            let id = format!("msg_{}", short());
+            self.stream(json!({ "type": "message_start", "message": { "id": id } }));
+            self.stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }));
+            for _ in 0..400 {
+                if self.interrupted() {
+                    break;
+                }
+                sleep(25);
+                self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": ". " } }));
+            }
+            self.finish(&prompt, ". ");
+            let held = self.state.lock().unwrap().steered.take();
+            if let Some(text) = held {
+                self.run(json!({ "message": { "content": text }, "uuid": uuid() }));
+            }
+            return;
         }
         let slow = prompt.contains("SLOW");
         let mut said = self.say(&reply, if slow { 25 } else { 5 }, slow, true);
