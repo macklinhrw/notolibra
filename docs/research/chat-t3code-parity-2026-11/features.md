@@ -302,26 +302,26 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 
 ### P0 — losing or misrouting what the user typed
 
-1. **Send/configure while a chat is loading makes a new chat.** Hold the message (disable Send with "Loading…" or queue it until `loaded`), and keep `configure` from patching the draft. S. `applets/chat/src/chat/pane.rs` (`send`, `draft_thread`, `configure`, `render_composer`).
-2. **Typing guard for questions** (T3 `composerTypingGuard.ts`): a request that arrives while the composer is focused and was typed into in the last 1.5 s is held (banner hidden, composer untouched) until idle, blur or send. S. `pane/questions.rs` (`sync_question`), `pane.rs` (`composer_changed`, banners).
-3. **No queue edit (or held-queue restore) into a question's answer** (T3 `fe507c5a1`): disable Edit while answering; defer `restore_held` until the question ends. S. `pane/queue.rs`, `pane/status.rs`.
+1. **Send/configure while a chat is loading makes a new chat.** Hold the message (disable Send with "Loading…" or queue it until `loaded`), and keep `configure` from patching the draft. S. `applets/chat/src/chat/pane.rs` (`send`, `draft_thread`, `configure`, `render_composer`). **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+2. **Typing guard for questions** (T3 `composerTypingGuard.ts`): a request that arrives while the composer is focused and was typed into in the last 1.5 s is held (banner hidden, composer untouched) until idle, blur or send. S. `pane/questions.rs` (`sync_question`), `pane.rs` (`composer_changed`, banners). **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+3. **No queue edit (or held-queue restore) into a question's answer** (T3 `fe507c5a1`): disable Edit while answering; defer `restore_held` until the question ends. S. `pane/queue.rs`, `pane/status.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 
 ### P1 — "primary features very similar"
 
-4. **↑ recall only what you typed**: add `origin` (user / schedule / wake / resume) to `ChatMessage`, set it where the app sends; skip non-user in `prompt_history`; the same field marks wakes in the timeline (closes the Oct 28 "wake shows as a message from you"). S. `chat_model/src/types.rs`, `engine/delegation.rs`, `service/schedules.rs`, `chat/limits.rs` / resume text, `pane/composer_menu.rs`, timeline row.
-5. **Follow-up behaviour + send shortcut** (T3 default steer): Settings → Chat "While a reply runs: Queue / Steer" and "Send with: Enter / ⌘↩ for multi-line / ⌘↩"; ⌘↩ = opposite action in the composer while busy (override the note editor's Insert blank line in the chat composer's context); send button shows queue vs steer, tooltip names the key. S–M. `pane.rs` (Enter capture), `pane/queue.rs` (`render_send_buttons`), `app_core/src/keymap/defaults.rs`, `note_model/src/settings.rs`, `app/src/settings_dialog.rs`.
-6. **Enter in an open fenced code block is a newline.** S. `pane.rs:1277` (ask the editor whether the caret is inside a fence; the note model already parses fences).
-7. **Large paste → text-file attachment (≥ 32 KiB) with ⇧⌘V to keep it inline; 120,000-character cap** with a message under the composer. S–M. `pane/attach.rs` (stage a `Pasted text.txt`), `pane/context.rs` (paste path), `pane.rs` (`send`, `queue_composer`), keymap.
-8. **Provider notice "Check again"** button → `probe_provider`. S. `chat/model_picker.rs:98-142`.
-9. **Claude's own `/` commands in the menu** (from `initialize.commands`, start-of-message only, `/compact` hidden when unavailable) and the `showSkillsInSlashMenu` switch. S–M. `chat_runtime/src/claude.rs:721` → `ProviderStatus`, `chat_model/src/skills.rs`, `pane/composer_menu.rs`.
-10. **Model/effort change divider in the timeline** ("Opus · High → Sonnet · Medium"). S–M. `chat_model/src/engine.rs` (`Configure` records an entry on a chat with messages), `chat_model/src/timeline.rs`, `pane.rs` row.
+4. **↑ recall only what you typed**: add `origin` (user / schedule / wake / resume) to `ChatMessage`, set it where the app sends; skip non-user in `prompt_history`; the same field marks wakes in the timeline (closes the Oct 28 "wake shows as a message from you"). S. `chat_model/src/types.rs`, `engine/delegation.rs`, `service/schedules.rs`, `chat/limits.rs` / resume text, `pane/composer_menu.rs`, timeline row. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+5. **Follow-up behaviour + send shortcut** (T3 default steer): Settings → Chat "While a reply runs: Queue / Steer" and "Send with: Enter / ⌘↩ for multi-line / ⌘↩"; ⌘↩ = opposite action in the composer while busy (override the note editor's Insert blank line in the chat composer's context); send button shows queue vs steer, tooltip names the key. S–M. `pane.rs` (Enter capture), `pane/queue.rs` (`render_send_buttons`), `app_core/src/keymap/defaults.rs`, `note_model/src/settings.rs`, `app/src/settings_dialog.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+6. **Enter in an open fenced code block is a newline.** S. `pane.rs:1277` (ask the editor whether the caret is inside a fence; the note model already parses fences). **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+7. **Large paste → text-file attachment (≥ 32 KiB) with ⇧⌘V to keep it inline; 120,000-character cap** with a message under the composer. S–M. `pane/attach.rs` (stage a `Pasted text.txt`), `pane/context.rs` (paste path), `pane.rs` (`send`, `queue_composer`), keymap. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+8. **Provider notice "Check again"** button → `probe_provider`. S. `chat/model_picker.rs:98-142`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+9. **Claude's own `/` commands in the menu** (from `initialize.commands`, start-of-message only, `/compact` hidden when unavailable) and the `showSkillsInSlashMenu` switch. S–M. `chat_runtime/src/claude.rs:721` → `ProviderStatus`, `chat_model/src/skills.rs`, `pane/composer_menu.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+10. **Model/effort change divider in the timeline** ("Opus · High → Sonnet · Medium"). S–M. `chat_model/src/engine.rs` (`Configure` records an entry on a chat with messages), `chat_model/src/timeline.rs`, `pane.rs` row. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 11. **Child approvals in the parent** for `start_chat` children: render the child's first approval as a parent banner ("Approval needed from “Title”") answering into the child. M. `chat_model/src/engine/delegation.rs`, `pane.rs` (`render_approval`), `pane/delegates.rs`.
-12. **Chat list keyboard**: ↓ from the search into rows, ↑↓ move, Enter opens, F2 renames, ⇧F10/menu key opens the row menu, Esc back to search; a key to toggle the list (T3 ⌘B is bold in the composer: use the registry, ChatPane-only). M. `pane/chat_list.rs`, `app_core/src/keymap/defaults.rs`.
-13. **Thread keys**: Copy link ⇧⌘C, Settle ⇧⌘S, Pin (another key, ⇧⌘P is the palette), plus the header title as a menu (Rename, Regenerate title, Copy link, Find, Pin, Settle, Delete). S. `pane/keys.rs`, `defaults.rs`, `pane.rs:1072-1090`.
-14. **Settle rules**: Settings → Chat "Settle idle chats after N days / Never", per-chat "Auto-settle: Disabled" in the row menu, and Mark unread. S–M. `chat_model/src/lifecycle.rs`, `chat_model/src/types.rs` (`Lifecycle`), `pane/chat_list.rs`, settings.
+12. **Chat list keyboard**: ↓ from the search into rows, ↑↓ move, Enter opens, F2 renames, ⇧F10/menu key opens the row menu, Esc back to search; a key to toggle the list (T3 ⌘B is bold in the composer: use the registry, ChatPane-only). M. `pane/chat_list.rs`, `app_core/src/keymap/defaults.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+13. **Thread keys**: Copy link ⇧⌘C, Settle ⇧⌘S, Pin (another key, ⇧⌘P is the palette), plus the header title as a menu (Rename, Regenerate title, Copy link, Find, Pin, Settle, Delete). S. `pane/keys.rs`, `defaults.rs`, `pane.rs:1072-1090`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+14. **Settle rules**: Settings → Chat "Settle idle chats after N days / Never", per-chat "Auto-settle: Disabled" in the row menu, and Mark unread. S–M. `chat_model/src/lifecycle.rs`, `chat_model/src/types.rs` (`Lifecycle`), `pane/chat_list.rs`, settings. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 15. **Diff view** for a turn's changed files and a step's diff (notes edited by the agent are the main case): open a read-only diff in a pane from the changed-files card. M. `pane/work_log.rs`, a diff component in `crates/ui` (design system rule).
-16. **Find folds curly apostrophes** (‘ ’ → '). S. `chat/find.rs:55`, `chat_store/src/search.rs:46` (+ tests).
-17. **Queue Edit in place** (T3's model: original stays queued and highlighted, ✓ saves, Cancel keeps it, the draft comes back after). M. `pane/queue.rs`, `pane/status.rs`, `chat_model/src/engine.rs` (`Requeue`/replace).
+16. **Find folds curly apostrophes** (‘ ’ → '). S. `chat/find.rs:55`, `chat_store/src/search.rs:46` (+ tests). **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+17. **Queue Edit in place** (T3's model: original stays queued and highlighted, ✓ saves, Cancel keeps it, the draft comes back after). M. `pane/queue.rs`, `pane/status.rs`, `chat_model/src/engine.rs` (`Requeue`/replace). **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 
 ### P2 — after the above
 
@@ -343,12 +343,12 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 33. Restart agent session (palette + details card), for changed MCP servers. S. `chat_model/src/engine.rs` (retire session), registry action.
 34. Details card item chooser. S. `pane/agents.rs`.
 35. Notifications: mode (off / notification / sound / both), dock badge with the count of chats needing you. S. `chat/notify.rs`.
-36. Clean up a deleted chat's draft, draft images, position, order and visited entries. S. `pane.rs:523`, `pane/drafts.rs`, `pane/position.rs`, `pane/chat_list.rs`.
-37. `$` needs a letter after it; `/` not for paths with a second `/`. S. `chat_model/src/skills.rs:124-146`.
+36. Clean up a deleted chat's draft, draft images, position, order and visited entries. S. `pane.rs:523`, `pane/drafts.rs`, `pane/position.rs`, `pane/chat_list.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
+37. `$` needs a letter after it; `/` not for paths with a second `/`. S. `chat_model/src/skills.rs:124-146`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 38. ⌥⌘-held jump hints on the first nine rows. S. `chat_list.rs`.
 39. Cite comment editable after Save; double-click selects an inline code span. S each. `pane/cite.rs`, `pane/select.rs`.
 40. Working shelf and a sort setting (updated / created). M. `lifecycle.rs`, `chat_list.rs`.
-41. Move `mark_visited`'s file write off the UI thread / debounce. S. `pane/chat_list.rs:381`.
+41. Move `mark_visited`'s file write off the UI thread / debounce. S. `pane/chat_list.rs:381`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 
 ### Hidden checks to add with the fixes
 
