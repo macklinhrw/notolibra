@@ -275,36 +275,38 @@ Differences:
 
 ## 9. Prioritised changes
 
+November 4, 2026: the first wave is done (branch `chat-parity-visuals`; docs/native-chat.md → "The chat's look against T3 Code"). `ui::Reveal` was not built: a hover fade needs the row's hover at draw time, which the hover rules forbid.
+
 ### P0: parity blockers (visible on every chat)
 
-1. **Floating material** for the model picker, the settings/permissions menu and the `@` drawer. Use `ui::floating_surface` / `ui::Panel` + `ui::MenuRow` (`CH/model_picker.rs:612-625`, `CH/pane.rs:1205-1257`, `CH/pane/context.rs:897-912`). *No new component.*
-2. **Chat Markdown rhythm and headings**:
+1. **Floating material** for the model picker, the settings/permissions menu and the `@` drawer. Use `ui::floating_surface` / `ui::Panel` + `ui::MenuRow` (`CH/model_picker.rs:612-625`, `CH/pane.rs:1205-1257`, `CH/pane/context.rs:897-912`). *No new component.* **Done November 4, 2026.**
+2. **Chat Markdown rhythm and headings**: **Done November 4, 2026.**
    - block margins 10.4;
    - headings 20 / 18 / 16 / 14 at line height 1.3, margins 20 / 8;
    - h5 and h6 no smaller than body.
 
    *Needs:* a `Metrics.rhythm` (or `chat: bool`) switch in `NE/editor/reading.rs:77-106` and `NE/editor/layout.rs:649-661`.
-3. **Code blocks**:
+3. **Code blocks**: **Done November 4, 2026.**
    - one rounded (8) block background instead of square per-line fills;
    - padding 12 / 14;
    - code 13 / 18;
    - an always-visible header with a mono 11 px language label and ghost xs Wrap and Copy.
 
    (`NE/editor/view.rs:4369-4374`, `NE/editor/layout.rs:676-678, 715`, `CH/pane/block_actions.rs`.) *Needs:* block-level chrome painting in `message_markdown`.
-4. **One lane**: 736 max for timeline, composer, foot and banners; gutters 12 below 640 px and 48 from 640 up (`CH/pane.rs:937, 1418-1419, 1577`).
-5. **Composer surface raised, not sunken**: `surface` fill, `foreground` 6 % outline, a 3 % top rim, no tinted focus border (`CH/pane.rs:1313-1321`).
-6. **`ui::ComposerControl`** (new): 28 / 14 medium / 16 icon and 24 / 12 / 14 sizes, with hover, pressed, focus-ring and disabled states. Replace the hand-built model, traits, permission and attach triggers.
-7. **Send and Stop**:
+4. **One lane**: 736 max for timeline, composer, foot and banners; gutters 12 below 640 px and 48 from 640 up (`CH/pane.rs:937, 1418-1419, 1577`). **Done November 4, 2026.**
+5. **Composer surface raised, not sunken**: `surface` fill, `foreground` 6 % outline, a 3 % top rim, no tinted focus border (`CH/pane.rs:1313-1321`). **Done November 4, 2026.**
+6. **`ui::ComposerControl`** (new): 28 / 14 medium / 16 icon and 24 / 12 / 14 sizes, with hover, pressed, focus-ring and disabled states. Replace the hand-built model, traits, permission and attach triggers. **Done November 4, 2026.**
+7. **Send and Stop**: **Done November 4, 2026.**
    - send 32 px primary with the rim; a neutral disabled state (`foreground` 12 % fill + muted icon); steer and queue icons while running; tooltips;
    - stop 32 px danger with a white 12 px square;
    - black contact shadow only (`CH/pane/queue.rs:175-199`).
-8. **Running step**: replace the static `loader-circle` with `ui::Spinner`, as a stopgap until `ui::Shimmer` exists (`CH/pane/work_log.rs:379`).
+8. **Running step**: replace the static `loader-circle` with `ui::Spinner`, as a stopgap until `ui::Shimmer` exists (`CH/pane/work_log.rs:379`). **Done November 4, 2026 (a Spinner in the icon slot and a Shimmer on the title).**
 
 ### P1: structure and states
 
-9. **`ui::Shimmer`** (new). Apply it to live tool labels, a new live "Thinking" row, "Compacting for…" and the compaction divider.
-10. **Work log rows** at T3's metrics: 24 px min, 14 px, a 24 px icon slot with 16 px icons, gap 6, a reserved chevron slot, faded-red failed icon with an `x`, a hover timestamp.
-11. **Tool-group summaries** ("Read 5 files and ran 2 commands"), with icons eye, square-pen, terminal, globe, search, hammer. The expanded list is capped at 288 px with fades (`chat_model::timeline` + `work_log.rs:305-336`).
+9. **`ui::Shimmer`** (new). Apply it to live tool labels, a new live "Thinking" row, "Compacting for…" and the compaction divider. **Done November 4, 2026.**
+10. **Work log rows** at T3's metrics: 24 px min, 14 px, a 24 px icon slot with 16 px icons, gap 6, a reserved chevron slot, faded-red failed icon with an `x`, a hover timestamp. **Done November 4, 2026 (no hover timestamp yet).**
+11. **Tool-group summaries** ("Read 5 files and ran 2 commands"), with icons eye, square-pen, terminal, globe, search, hammer. The expanded list is capped at 288 px with fades (`chat_model::timeline` + `work_log.rs:305-336`). **Done November 4, 2026 (the opened list isn't capped at 288 px: find scrolls inside steps).**
 12. **Approvals inline** on the step row. *Needs:* a new `ui::InlineButton` (text button, tones default and muted). Keep a slim composer pointer banner.
 13. **`ui::DiffView`** (new): tinted line backgrounds, a line-number gutter, a sign column (`work_log.rs:686-713`; our own D9 asks for it).
 14. **Changed-files card**: borderless filled, radius 8, 12 px header with stats and "Open diff", 28 px mono rows, collapsible folders.
@@ -313,14 +315,14 @@ Differences:
     - media above the bubble (lone image h 192 / collage 320), on a new `ui::MediaGrid`;
     - long-message collapse at 176 px with a fade and "Show full message";
     - actions in `Type::Small` with a pencil icon and a 200 ms reveal. The reveal needs a new `ui::Reveal`.
-16. **Row spacing table**: 16 / 8 / 6 / 4 by row kind.
-17. **Streaming fade-in** of new lines over 600 ms.
-18. **Reasoning rows** show the thought's first line; "Thinking" / "Thought (×N)".
-19. **Tables in chat**: separators only, no header fill, flush outer columns, 7 / 12 cell padding, copy under the table (`NE/editor/blocks.rs`).
+16. **Row spacing table**: 16 / 8 / 6 / 4 by row kind. **Done November 4, 2026.**
+17. **Streaming fade-in** of new lines over 600 ms. **Done November 4, 2026.**
+18. **Reasoning rows** show the thought's first line; "Thinking" / "Thought (×N)". **Done November 4, 2026.**
+19. **Tables in chat**: separators only, no header fill, flush outer columns, 7 / 12 cell padding, copy under the table (`NE/editor/blocks.rs`). **Done November 4, 2026.**
 20. **Model picker rows** on one line at 14 px; **effort bars** in the model trigger, with the traits folded into the picker. *Needs:* a new `ui::EffortBars`.
-21. **Narrow composer**: `ComposerControl::Sm` under about 480 px, icon-only plus an overflow menu under about 400 px.
-22. **Empty chat**: a centred composer under a 24 px normal-weight headline; animate it down on first send.
-23. **Drop overlay**: a pane-wide dashed frame and pill; on the composer, a hover fill plus a primary ring.
+21. **Narrow composer**: `ComposerControl::Sm` under about 480 px, icon-only plus an overflow menu under about 400 px. **Done November 4, 2026 (icon-only model and permission under 400 px; no overflow menu).**
+22. **Empty chat**: a centred composer under a 24 px normal-weight headline; animate it down on first send. **Done November 4, 2026.**
+23. **Drop overlay**: a pane-wide dashed frame and pill; on the composer, a hover fill plus a primary ring. **Done November 4, 2026.**
 24. **Context chips** pill-less, with kind-coloured ink and a 1 em icon. This may need Macklin's call: it touches notes' chips.
 
 ### P2: polish

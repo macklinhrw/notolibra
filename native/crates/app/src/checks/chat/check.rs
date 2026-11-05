@@ -773,12 +773,15 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         r.d.ok("long strings stay inside the chat column", false, "no picture");
         return;
     };
-    // `render_row`: the column, centred in the content, 20 px from its edges at this width.
+    // `render_row`: the lane (`pane::lane`), centred in the content, 12 px
+    // from its edges below 640 px and 48 px from there (T3's gutters,
+    // November 4, 2026; it was 20 px).
     let content = cx.update(|cx| pane.read(cx).content_width());
-    let column = (content - 40.).min(680.).max(120.);
+    let gutter = if content < 640. { 12. } else { 48. };
+    let column = (content - 2. * gutter).min(736.).max(120.);
     let scale = image.width() as f32 / f32::from(bounds.size.width);
     let right = (content + column) / 2.;
-    // The margin 2 to 14 px past the column against the pane's background on
+    // The margin 2 px past the column to 2 px short of the pane's edge, against the pane's background on
     // the same line, taken from the empty gutter at its left.
     let mut inked = Vec::new();
     let mut y = 48.;
@@ -786,7 +789,7 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         let iy = (y * scale) as u32;
         let ground = image.get_pixel((6. * scale) as u32, iy).0;
         let mut x = right + 2.;
-        while x < right + 14. {
+        while x < right + gutter - 2. {
             let p = image.get_pixel((x * scale) as u32, iy).0;
             if p.iter().zip(ground).map(|(a, b)| (*a as i32 - b as i32).abs()).sum::<i32>() > 40 {
                 inked.push((x as i32, y as i32));

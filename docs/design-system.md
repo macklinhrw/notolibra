@@ -192,6 +192,12 @@ Every component has its variants, its sizes, and the states rest, hover, pressed
     - `IconTile`: tints at 16–18% with a faint lit rim; edged tiles' rim reaches past the border; the default glyph is 55% of the tile. November 4, 2026: the glyph keeps its hue but is lifted to 4.5:1 on its tile; a tone whose tint lands near the neutral tile (Solarized's danger over teal) takes more of the tone, up to a third. Mixing tints over a grey ground instead of the surface was tried and lost (warm, muddy tiles on Solarized). Residual: Gruvbox's accent and warning are one amber (requests.md C6).
     - `Progress`, `RangeMeter`, `ProgressRing`: a bar's or meter's track is the text colour 25% over the surface, lifted to 2.2:1 against it (November 4, 2026; it was 1.5–1.8:1); the range meter's band at 55%, its marks 1.5 px and 3 px past the lane at both ends, so one under the estimate's dot (ringed in the surface) still shows above and below it; `StepMark::Credited` is a check on a faint success fill inside a fainter ring, apart from Done's filled circle.
 
+- **Composer and live work** (November 4, 2026, for the chat's parity with T3 Code at upstream 67eebaca2; gallery page "Composer controls"):
+  - `ComposerControl`: the toolbar controls beside a composer's Send (model, effort, permissions, attach), as T3's `ComposerControl`. A ghost `Button` at the composer's metrics: `Size::Md` 28 px, 14 px medium at 80 % ink, muted 16 px icons that take the label's colour on hover, 8 px corners; `Size::Sm` (narrow panes) 24 px, 12 px normal at 70 %, 14 px icons. `leading` (a provider's mark), `icon`, `label` with `label_max`, `chevron`, `open`, `disabled`. A press keeps the composer focused (`tab_stop(false)` unless asked).
+  - `Shimmer`: a light sweeping across a live label every 2.2 s in 30 steps (T3's `live-tool-shine` and `live-activity-focus`): a running step's title, "Thinking", "Compacting for 12s". Drawn once with per-character colours between `color` and `highlight`, so a step costs a text run, not a second layer; plain with reduced motion.
+  - `Elevation::contact(alpha)` and `Elevation::pressed()`: the dark contact line under a filled control and the pressed inner line, for controls built outside `Button` (the chat's Send and Stop).
+  - Not built: `Reveal` (a hover fade). gpui's `group_hover` is static, and a tween would need the group's hover state at draw time, which the hover rules forbid (Hover and cursor performance, below); hover-revealed actions still snap.
+
 - **Gallery chrome** (November 4, 2026): a 16 px fade of the sidebar's colour under its pinned title, so a row scrolled half under it dissolves rather than being cut; the current breadcrumb is medium weight.
 
 ### Kind colours
@@ -338,7 +344,7 @@ Same protocol, three more rounds: blind A/B of each change, then two fresh judge
 ## Status
 
 October 22, 2026: step 4 runs across the app.
-- **Code:** the `ui` crate with tokens, 37 components, theme scopes and a gallery of 39 pages; the theme bridge in `app_theme.rs`; the Design system applet.
+- **Code:** the `ui` crate with tokens, 37 components, theme scopes and a gallery of 39 pages (November 4, 2026: 39 components and 43 pages, with `ComposerControl` and `Shimmer`); the theme bridge in `app_theme.rs`; the Design system applet.
 - **Migrated:** the workspace, ribbon and launcher; Settings; Files; note Properties and Linked mentions; the block chooser; the editor's search panel; the dark-mode popover; the browser toolbar and page dialogs; browsing; the Organize applets (Tasks, Schedule, Pomodoro, Timer, date picker, quick add, task dialog); epub (sidebar, settings, menus, bookshelf); PDF; Library; Artboard; Drawing; Code; Feeds; Chat; Graph; Piano; tools.
   - Organize's helper module keeps only its own pieces (priority colours, task text, date chips, flags, a priority checkbox that configures `ui::Checkbox`).
   - `icons::icon` and `icons::button` are gone; icons are `ui::Icon`.

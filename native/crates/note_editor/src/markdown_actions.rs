@@ -387,7 +387,11 @@ impl MarkdownElement {
             };
             toolbar.prepaint_at(origin, window, cx);
             toolbars.push(toolbar);
-            laid_out = Some((block.from, Bounds::new(origin, measured)));
+            // For the checks: the hovered block's, else the first's.
+            let hovered = self.doc.borrow().hovered_block() == Some(block.from);
+            if laid_out.is_none() || hovered {
+                laid_out = Some((block.from, Bounds::new(origin, measured)));
+            }
         }
         if laid_out.is_some() {
             self.doc.borrow_mut().actions.toolbar_at = laid_out;

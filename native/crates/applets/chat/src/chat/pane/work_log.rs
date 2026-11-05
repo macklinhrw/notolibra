@@ -277,9 +277,11 @@ impl ChatPane {
         Some(format!("{} for {}", if compacting { "Compacting" } else { "Working" }, timeline::format_duration(((now_ms() - since) / 1000 * 1000).max(1000))))
     }
 
-    /// Shows every step's details, as clicking each would (for the checks).
+    /// Shows every step's details, and every group's steps, as clicking each would (for the checks).
     pub fn expand_steps_for_test(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<String> = self.record(cx).map(|r| r.activities.iter().map(|a| a.id.clone()).collect()).unwrap_or_default();
+        // Groups folded to their summary open too (keyed by their first step).
+        self.work.groups.extend(ids.iter().cloned());
         self.work.steps.extend(ids);
         self.list.remeasure_items(0..self.rows.len());
         cx.notify();
@@ -384,7 +386,7 @@ impl ChatPane {
                     .hover(move |s| s.bg(pal.hover.opacity(0.5)))
                     .child(icon_slot(icon))
                     .child(div().min_w_0().truncate().child(summary))
-                    .child(chevron(true, all, pal))
+                    .child(div().ml_auto().flex_none().child(chevron(true, all, pal)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_in(row, |w| &mut w.groups, &key, cx))),
             );
             if all {
@@ -573,7 +575,7 @@ impl ChatPane {
                 .text_color(pal.document_foreground)
                 .child(self.find_text(&activity.id, field, text, pal))
         };
-        let mut details = div().ml(px(28.)).mt(px(2.)).mb(px(6.)).flex().flex_col().gap(px(6.)).text_size(px(13.));
+        let mut details = div().ml(px(32.)).mt(px(2.)).mb(px(6.)).flex().flex_col().gap(px(6.)).text_size(px(13.));
         if activity.kind == ActivityKind::Command
             && let Some(command) = &activity.detail
         {
