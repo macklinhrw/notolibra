@@ -16,9 +16,9 @@ use crate::tokens::Size;
 pub static DISABLED_ACTIVATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The state columns every action matrix shows.
-const STATES: [&str; 7] = ["Rest", "Hover", "Pressed", "Focus", "Disabled", "Loading", "Selected"];
+pub(super) const STATES: [&str; 7] = ["Rest", "Hover", "Pressed", "Focus", "Disabled", "Loading", "Selected"];
 
-fn states_of(base: impl Fn(&str) -> Button) -> Vec<AnyElement> {
+pub(super) fn states_of(base: impl Fn(&str) -> Button) -> Vec<AnyElement> {
     vec![
         base("rest").into_any_element(),
         base("hover").force_state(Some(Interaction::Hover)).into_any_element(),

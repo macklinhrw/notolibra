@@ -140,10 +140,25 @@ pub fn kbd(cx: &App) -> Div {
         .child(Button::new("kbd-btn").label("Search").icon("search").shortcut("⌘K").outline())
         .child(tooltip::bubble(&Tip::new("Bold").shortcut("⌘B"), cx))
         .child(Panel::popover().w(px(220.)).child(MenuRow::new("kbd-row", "Copy link").icon("link").hint(Kbd::new("⇧⌘C"))).child(MenuRow::new("kbd-row-2", "Duplicate").icon("copy").hint(Kbd::new("⌘D")).active(true)));
+    // A cap follows its row: on the keyboard's row it keeps its fill over
+    // the highlight; on a disabled row it fades with the label.
+    let rows = Panel::popover()
+        .w(px(240.))
+        .child(MenuRow::new("kbd-st-1", "Rest").icon("copy").hint(Kbd::new("⌘D")))
+        .child(MenuRow::new("kbd-st-2", "Highlighted").icon("copy").hint(Kbd::new("⌘D")).active(true))
+        .child(MenuRow::new("kbd-st-3", "Disabled").icon("copy").hint(Kbd::new("⌘D")).disabled(true));
+    let buttons = div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(Button::new("kbd-st-b1").label("Search").icon("search").shortcut("⌘K").outline())
+        .child(Button::new("kbd-st-b2").label("Search").icon("search").shortcut("⌘K").outline().force_state(Some(crate::Interaction::Hover)))
+        .child(Button::new("kbd-st-b3").label("Search").icon("search").shortcut("⌘K").outline().disabled(true));
     page(cx)
         .child(page_header("Keyboard shortcut", "Keys as keycaps: one cap per key combination, modifiers joined to their key as macOS menus write them. In tooltips, menus, buttons and help.", "ui::Kbd", cx))
         .child(section("Shortcut list", None, specimen(cx).child(list), cx))
-        .child(section("In context", Some("Inline in text, in a button, a tooltip and menu rows (on the keyboard's row too)."), specimen(cx).child(inline).child(contexts), cx))
+        .child(section("In context", Some("Inline in text, in a button, a tooltip and menu rows (on the keyboard's row too). Inside a button the shortcut is plain muted text: the button is already the cap."), specimen(cx).child(inline).child(contexts), cx))
+        .child(section("States", Some("A cap has no states of its own; it follows the row or button it sits in: rest, highlighted or hovered, disabled."), specimen(cx).child(row("Menu rows", [rows.into_any_element()], cx)).child(row("Button", [buttons.into_any_element()], cx)), cx))
         .child(section("Usage", None, code("Kbd::new(\"⇧⌘P\")   // one cap: ⇧⌘P\nKbd::new(\"⌘ Enter\") // two caps: ⌘  Enter", cx), cx))
 }
 
@@ -167,9 +182,34 @@ pub fn tooltip(cx: &App) -> Div {
         .child(anchored("tt-a2", "columns-2", Tip::new("Split right")))
         .child(anchored("tt-a3", "link", Tip::new("Copy the link to this block").shortcut("⌥⌘C")))
         .child(anchored("tt-a4", "refresh-cw", Tip::new("Sync now").detail("Last synced 2 minutes ago")));
+    // The trigger through its states, the tip where it shows: gpui shows
+    // tooltips on hover only, after 500 ms; keyboard focus shows the ring,
+    // and the tip's text is the control's accessible name.
+    let frame = |id: &'static str, what: &'static str, state: Option<crate::Interaction>, shown: bool| {
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(4.))
+            .w(px(150.))
+            .child(super::story::caption(what, cx).mb(px(6.)))
+            .child(Button::new(id).icon("bold").quiet().force_state(state))
+            .child(if shown { tooltip::bubble(&Tip::new("Bold").shortcut("⌘B"), cx) } else { div().h(px(28.)) })
+    };
+    let behaviour = div()
+        .flex()
+        .items_start()
+        .gap(px(16.))
+        .p(px(24.))
+        .rounded(crate::tokens::radius::LG)
+        .bg(c.background)
+        .child(frame("tt-b1", "Rest: no tip", None, false))
+        .child(frame("tt-b2", "Hover, after 500 ms", Some(crate::Interaction::Hover), true))
+        .child(frame("tt-b3", "Keyboard focus: ring only", Some(crate::Interaction::FocusVisible), false));
     page(cx)
         .child(page_header("Tooltip", "Names an action, with its shortcut. Every icon-only control has one; it is also the control's accessible name.", "ui::Tip, ui::tip(..)", cx))
         .child(section("Shown", Some("Under the hovered control, on the window's colour: a name, a shortcut, a muted detail line."), specimen(cx).child(shown), cx))
+        .child(section("Behaviour", Some("Hover shows the tip after 500 ms and leaving hides it. Keyboard focus shows the ring; screen readers read the tip's text as the control's name."), specimen(cx).child(behaviour), cx))
         .child(section("On hover", Some("Hover the buttons: tooltips appear after a short delay and follow gpui's hide rules."), specimen(cx).child(row("Buttons", hover, cx)), cx))
         .child(section("Usage", None, code("Button::new(\"bold\").icon(\"bold\").tooltip_with(Tip::new(\"Bold\").shortcut(\"⌘B\"))\ndiv().id(\"x\").tooltip(ui::tip(\"Copy link\"))", cx), cx))
 }
