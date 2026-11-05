@@ -22,6 +22,8 @@ struct H {
     time: Arc<AtomicI64>,
     effects: Vec<Effect>,
     error: Option<String>,
+    /// Turns sent so far: each gets its own id.
+    sent: usize,
 }
 
 impl H {
@@ -29,7 +31,7 @@ impl H {
         let time = Arc::new(AtomicI64::new(START));
         let mut engine = ChatEngine::new(EngineConfig::new("/vault"), Box::new(SetClock(time.clone())));
         engine.set_idle_compaction(mode);
-        let mut h = H { engine, time, effects: Vec::new(), error: None };
+        let mut h = H { engine, time, effects: Vec::new(), error: None, sent: 0 };
         h.command(Command::Create { id: "t".into(), settings: SettingsPatch { provider: Some(provider), ..Default::default() } });
         h
     }
@@ -66,7 +68,10 @@ impl H {
                 }
                 Effect::Provider { call, id, .. } => {
                     let result = match &call {
-                        ProviderCall::SendTurn(_) => EffectResult::Turn(Ok(format!("turn-{}", calls.len() + 1))),
+                        ProviderCall::SendTurn(_) => {
+                            self.sent += 1;
+                            EffectResult::Turn(Ok(format!("turn-{}", self.sent)))
+                        }
                         _ => EffectResult::Done(Ok(())),
                     };
                     calls.push(call);

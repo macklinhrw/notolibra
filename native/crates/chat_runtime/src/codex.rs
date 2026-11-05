@@ -391,11 +391,15 @@ enum Answer {
 struct Waiting {
     rpc: Value,
     answer: Answer,
+    /// The turn that asked (a subagent's own turn for its requests).
+    turn: String,
 }
 
 struct State {
     thread: Option<String>,
     active_turn: Option<String>,
+    /// File-change items of the turn under way, by id: their approval
+    /// requests name only the item (other items aren't kept).
     items: HashMap<String, RuntimeItem>,
     waiting: HashMap<String, Waiting>,
     /// The chat's subagents (Codex threads whose parent is ours): each one's running turn.
@@ -635,6 +639,10 @@ impl CodexSession {
                 if let Some(effort) = input.effort {
                     params["effort"] = json!(effort);
                 }
+                // Our message id: a turn/start sent twice is one turn (new in Codex 0.166).
+                if let Some(client) = input.client_id.filter(|_| chat_model::models::version_at_least(self.version.as_deref(), "0.166.0")) {
+                    params["clientUserMessageId"] = json!(client);
+                }
                 match self.connection.request("turn/start", params, REQUEST_LIMIT) {
                     Ok(value) => match value.get("turn").and_then(|t| text(t, "id")) {
                         Some(id) => {
@@ -740,6 +748,26 @@ fn new_id() -> String {
 fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Option<&Connection>) {
     match incoming {
         Incoming::Notification { method, params } => {
+            // Codex settled a request itself (its turn ended, a non-blocking
+            // question, Auto's reviewer, a subagent's turn): the card goes and
+            // its slot is freed (T3 `13c7de296`), whichever thread asked.
+            if method == "serverRequest/resolved" {
+                let Some(rpc) = params.get("requestId").cloned() else { return };
+                let request = {
+                    let mut state = state.lock().unwrap();
+                    let found = state.waiting.iter().find(|(_, w)| w.rpc == rpc).map(|(id, _)| id.clone());
+                    found.inspect(|id| {
+                        state.waiting.remove(id);
+                    })
+                };
+                if let Some(connection) = connection {
+                    connection.release(&rpc);
+                }
+                if let Some(request) = request {
+                    sink(RuntimeEvent::RequestResolved { request, decision: ApprovalDecision::Cancel });
+                }
+                return;
+            }
             let (ours, child) = {
                 let mut state = state.lock().unwrap();
                 let thread = params.get("threadId").and_then(Value::as_str).map(str::to_owned);
@@ -780,11 +808,21 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                 "turn/completed" => {
                     let turn = params.get("turn").cloned().unwrap_or(Value::Null);
                     let id = text(&turn, "id").unwrap_or_default();
-                    {
+                    // Requests of the turn still waiting are over with it: their cards go.
+                    let settled: Vec<(String, Value)> = {
                         let mut state = state.lock().unwrap();
                         if state.active_turn.as_deref() == Some(id.as_str()) {
                             state.active_turn = None;
                         }
+                        state.items.clear();
+                        let ids: Vec<String> = state.waiting.iter().filter(|(_, w)| w.turn == id).map(|(request, _)| request.clone()).collect();
+                        ids.into_iter().filter_map(|request| state.waiting.remove(&request).map(|w| (request, w.rpc))).collect()
+                    };
+                    for (request, rpc) in settled {
+                        if let Some(connection) = connection {
+                            connection.release(&rpc);
+                        }
+                        sink(RuntimeEvent::RequestResolved { request, decision: ApprovalDecision::Cancel });
                     }
                     let outcome = match turn.get("status").and_then(Value::as_str) {
                         Some("failed") => TurnState::Failed,
@@ -806,7 +844,10 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     let phase = if method == "item/started" { Phase::Started } else { Phase::Completed };
                     let raw = params.get("item").cloned().unwrap_or(Value::Null);
                     let Some(item) = normalize_item(&raw, phase) else { return };
-                    state.lock().unwrap().items.insert(item.id.clone(), item.clone());
+                    // Only file changes are read back (by their approvals); the rest isn't kept.
+                    if item.files.is_some() {
+                        state.lock().unwrap().items.insert(item.id.clone(), item.clone());
+                    }
                     sink(RuntimeEvent::Item { phase, turn, item });
                     if text(&raw, "type").as_deref() == Some("collabAgentToolCall") {
                         collab_tasks(&raw, phase, sink, state);
@@ -846,6 +887,29 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
                     }
                     sink(RuntimeEvent::Error { message, will_retry });
                 }
+                // Notices for the chat: Codex's warnings, a config problem, a
+                // deprecation, Auto's reviewer, a turn moved to another model.
+                "warning" | "guardianWarning" => {
+                    if let Some(message) = text(&params, "message").filter(|m| !m.trim().is_empty()) {
+                        sink(RuntimeEvent::Warning { message });
+                    }
+                }
+                "configWarning" | "deprecationNotice" => {
+                    let Some(summary) = text(&params, "summary").filter(|m| !m.trim().is_empty()) else { return };
+                    let message = match text(&params, "details").filter(|d| !d.trim().is_empty()) {
+                        Some(details) => format!("{summary} {details}"),
+                        None => summary,
+                    };
+                    sink(RuntimeEvent::Warning { message: format!("Codex: {message}") });
+                }
+                "model/rerouted" => {
+                    let (Some(from), Some(to)) = (text(&params, "fromModel"), text(&params, "toModel")) else { return };
+                    let why = match text(&params, "reason").as_deref() {
+                        Some("highRiskCyberActivity") => " because the request looked like high-risk security work",
+                        _ => "",
+                    };
+                    sink(RuntimeEvent::Warning { message: format!("Codex answered this with {to} instead of {from}{why}.") });
+                }
                 // Live limits (T3's `account/rateLimits/updated` handler).
                 "account/rateLimits/updated" => {
                     let update = params.get("rateLimits").cloned().unwrap_or(Value::Null);
@@ -869,7 +933,7 @@ fn handle(incoming: Incoming, state: &Mutex<State>, sink: &Sink, connection: Opt
             let turn = text(&params, "turnId").unwrap_or_default();
             let reason = text(&params, "reason");
             let wait = |request: PendingRequest, answer: Answer| {
-                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer });
+                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer, turn: request.turn_id.clone() });
                 sink(RuntimeEvent::RequestOpened(request));
             };
             match method.as_str() {

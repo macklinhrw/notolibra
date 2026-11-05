@@ -176,23 +176,30 @@ impl ThreadStore {
         let bytes = fs::read(self.snapshot_path(id))?;
         let snapshot: Snapshot<ThreadRecord> = serde_json::from_slice(&bytes).map_err(|e| StoreError::Damaged(e.to_string()))?;
         let mut record = snapshot.thread;
+        // How much of the journal stands: appends go after it (`append`
+        // cuts what follows), never after a torn line or a stale journal.
         let mut journal_len = 0;
         if let Ok(file) = File::open(self.journal_path(id)) {
-            journal_len = file.metadata().map(|m| m.len()).unwrap_or(0);
-            let mut lines = BufReader::new(file).lines();
-            let header = lines.next().and_then(Result::ok).and_then(|l| serde_json::from_str::<JournalHeader>(&l).ok());
-            if header.is_some_and(|h| h.generation == snapshot.generation) {
-                for line in lines {
-                    let Ok(line) = line else { break };
-                    match serde_json::from_str::<JournalEntry>(&line) {
+            let mut reader = BufReader::new(file);
+            let mut line = Vec::new();
+            let header_len = reader.read_until(b'\n', &mut line).unwrap_or(0) as u64;
+            let header = serde_json::from_slice::<JournalHeader>(line.trim_ascii()).ok();
+            // A header of another generation was written before the snapshot that replaced it.
+            if header.is_some_and(|h| h.generation == snapshot.generation) && line.ends_with(b"\n") {
+                journal_len = header_len;
+                loop {
+                    line.clear();
+                    let read = reader.read_until(b'\n', &mut line).unwrap_or(0) as u64;
+                    // A torn last line (no newline, or not whole): what came before it stands.
+                    if read == 0 || !line.ends_with(b"\n") {
+                        break;
+                    }
+                    match serde_json::from_slice::<JournalEntry>(line.trim_ascii()) {
                         Ok(entry) => journal::apply(&mut record, &entry),
-                        // A torn last line: what came before it stands.
                         Err(_) => break,
                     }
+                    journal_len += read;
                 }
-            } else {
-                // Written before the snapshot that replaced it.
-                journal_len = 0;
             }
         }
         Ok((record, Files { generation: snapshot.generation, snapshot_len: bytes.len() as u64, journal_len }))
@@ -250,7 +257,14 @@ impl ThreadStore {
             text.push_str(&serde_json::to_string(entry).map_err(|e| StoreError::Io(e.into()))?);
             text.push('\n');
         }
-        let mut file = OpenOptions::new().create(true).append(true).open(self.journal_path(id))?;
+        let mut file = OpenOptions::new().create(true).write(true).open(self.journal_path(id))?;
+        // Past what stands is a torn line, or a whole stale journal (a crash
+        // between a snapshot and its fresh journal): cut it, or the next load
+        // stops there and loses everything appended after it.
+        if file.metadata()?.len() != known.journal_len {
+            file.set_len(known.journal_len)?;
+        }
+        io::Seek::seek(&mut file, io::SeekFrom::Start(known.journal_len))?;
         file.write_all(text.as_bytes())?;
         if sync {
             file.sync_data()?;

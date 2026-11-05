@@ -31,7 +31,7 @@ use chat_model::models::claude_permission_mode;
 use chat_model::*;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::Path;
 use std::process::{ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -42,6 +42,9 @@ use std::time::Duration;
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
 /// `initialize` answers in about 250 ms; a cold disk or a slow plugin sync can take longer.
 const START_LIMIT: Duration = Duration::from_secs(30);
+/// How long Stop waits for the CLI to take an interrupt (T3 `7195b6995`):
+/// the session's other calls wait behind it.
+const INTERRUPT_LIMIT: Duration = Duration::from_secs(10);
 
 /// The version the driver and its hidden flags were checked against.
 pub const TESTED: &str = "2.1.302";
@@ -94,16 +97,20 @@ impl Channel {
                 let mut reader = BufReader::with_capacity(64 * 1024, stdout);
                 let mut line = Vec::new();
                 loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
+                    match crate::transport::read_line(&mut reader, &mut line, crate::transport::MAX_LINE_BYTES) {
+                        Ok(crate::transport::Line::End) | Err(_) => break,
+                        Ok(crate::transport::Line::TooLong(bytes)) => {
+                            log::warn!("chat: skipped a line from Claude Code over the size limit ({bytes} bytes)");
+                            continue;
+                        }
+                        Ok(crate::transport::Line::Read) => {}
                     }
                     let text = line.trim_ascii();
                     if text.is_empty() {
                         continue;
                     }
-                    let Ok(mut message) = serde_json::from_slice::<Value>(text) else {
+                    // A lone surrogate escape no longer drops the whole line.
+                    let Some(mut message) = crate::transport::parse_line(text) else {
                         log::warn!("chat: an unreadable line from Claude Code ({} bytes)", text.len());
                         continue;
                     };
@@ -742,17 +749,31 @@ impl ClaudeSession {
     }
 
     /// Sends a user message as the start of a turn; its uuid is the turn's id.
+    /// A reply Claude started by itself may be under way (a wake run the
+    /// chat hadn't seen yet): the message joins it, so that turn ends with
+    /// its own `result` instead of being left running (its id is returned).
     fn send_message(&self, content: Vec<Value>) -> String {
-        let turn = new_id();
-        {
+        let fresh = new_id();
+        let (turn, joined) = {
             let mut state = self.state.lock().unwrap();
-            state.active_turn = Some(turn.clone());
-            state.last_usage = None;
-            state.interrupted = false;
-            state.follow_up = false;
+            match state.active_turn.clone() {
+                Some(running) => (running, true),
+                None => {
+                    state.active_turn = Some(fresh.clone());
+                    state.last_usage = None;
+                    state.interrupted = false;
+                    state.follow_up = false;
+                    (fresh.clone(), false)
+                }
+            }
+        };
+        if joined {
+            // Answered after the running reply, as a turn of its own (it gets an id as it starts).
+            self.state.lock().unwrap().follow_up = true;
+        } else {
+            (self.sink)(RuntimeEvent::TurnStarted { turn: turn.clone() });
         }
-        (self.sink)(RuntimeEvent::TurnStarted { turn: turn.clone() });
-        let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "uuid": turn, "message": { "role": "user", "content": content } });
+        let message = json!({ "type": "user", "session_id": "", "parent_tool_use_id": null, "uuid": fresh, "message": { "role": "user", "content": content } });
         if let Err(error) = self.channel.send(&message) {
             log::warn!("chat: could not send to Claude Code: {error}");
         }
@@ -813,10 +834,13 @@ impl ClaudeSession {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
                 self.state.lock().unwrap().interrupted = true;
-                EffectResult::Done(self.channel.request(json!({ "subtype": "interrupt" }), REQUEST_LIMIT).map(|_| ()))
+                EffectResult::Done(self.channel.request(json!({ "subtype": "interrupt" }), INTERRUPT_LIMIT).map(|_| ()))
             }
             ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
             ProviderCall::Compact => {
+                if self.channel.is_closed() {
+                    return EffectResult::Done(Err(exit_reason(&self.process)));
+                }
                 self.send_message(vec![json!({ "type": "text", "text": "/compact" })]);
                 EffectResult::Done(Ok(()))
             }
@@ -1162,6 +1186,23 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             }
         }
         "system" if task_message(&message, sink) => {}
+        // Claude retries a failed API request by itself: shown while it waits (T3's provider retry).
+        "system" if subtype == Some("api_retry") => {
+            let number = |key: &str| message.get(key).and_then(Value::as_i64);
+            let why = text(&message, "error").filter(|e| !e.trim().is_empty()).or_else(|| number("error_status").map(|s| format!("the API answered {s}"))).unwrap_or_else(|| "the API request failed".into());
+            let attempt = match (number("attempt"), number("max_retries")) {
+                (Some(a), Some(m)) => format!(" (attempt {} of {})", a.max(1), m.max(1)),
+                _ => String::new(),
+            };
+            let delay = number("retry_delay_ms").filter(|d| *d >= 1000).map(|d| format!(" in {} s", (d + 500) / 1000)).unwrap_or_default();
+            sink(RuntimeEvent::Error { message: format!("{why}{attempt}{delay}"), will_retry: true });
+        }
+        // Claude switched model after a refusal, or says something worth seeing (T3's system notices).
+        "system" if subtype == Some("model_refusal_fallback") || (subtype == Some("informational") && text(&message, "level").as_deref() != Some("info")) => {
+            if let Some(content) = text(&message, "content").filter(|c| !c.trim().is_empty()) {
+                sink(RuntimeEvent::Warning { message: content });
+            }
+        }
         "system" => {
             // Compaction, manual or automatic: running from the "compacting" status to its
             // boundary, which reports the context before and after.

@@ -61,6 +61,41 @@ fn journal_replays_over_the_snapshot_and_stops_at_a_torn_line() {
 }
 
 #[test]
+fn appends_after_a_torn_line_or_a_stale_journal_survive_the_next_load() {
+    let root = temp("journal-repair");
+    let store = ThreadStore::open(&root, "/vault").unwrap();
+    let mut record: ThreadRecord = serde_json::from_value(electron_thread("t1", "/vault")).unwrap();
+    store.snapshot(&record).unwrap();
+    let message = |id: &str| ChatMessage { id: id.into(), role: Role::User, text: id.into(), created_at: 9, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
+    let first = vec![JournalEntry::Message { message: message("u2") }];
+    store.append("t1", &first, true).unwrap();
+    // A crash tore the next line.
+    let journal = store.journal_path("t1");
+    let mut bytes = fs::read(&journal).unwrap();
+    bytes.extend_from_slice(b"{\"op\":\"message\",\"mess");
+    fs::write(&journal, &bytes).unwrap();
+    // The app starts again, loads the chat and goes on writing.
+    let reopened = ThreadStore::open(&root, "/vault").unwrap();
+    reopened.load("t1").unwrap();
+    let later = vec![JournalEntry::Message { message: message("u3") }];
+    reopened.append("t1", &later, true).unwrap();
+    for entry in first.iter().chain(&later) {
+        chat_model::journal::apply(&mut record, entry);
+    }
+    assert_eq!(ThreadStore::open(&root, "/vault").unwrap().load("t1").unwrap(), record, "what came after the torn line stands");
+    // A crash between a snapshot and its fresh journal leaves the old journal.
+    let stale = fs::read(&journal).unwrap();
+    reopened.snapshot(&record).unwrap();
+    fs::write(&journal, &stale).unwrap();
+    let again = ThreadStore::open(&root, "/vault").unwrap();
+    assert_eq!(again.load("t1").unwrap(), record);
+    let last = vec![JournalEntry::Message { message: message("u4") }];
+    again.append("t1", &last, true).unwrap();
+    chat_model::journal::apply(&mut record, &last[0]);
+    assert_eq!(ThreadStore::open(&root, "/vault").unwrap().load("t1").unwrap(), record, "what came after the stale journal stands");
+}
+
+#[test]
 fn records_round_trip_losslessly() {
     let value = electron_thread("t1", "/vault");
     let mut with_unknown = value.clone();

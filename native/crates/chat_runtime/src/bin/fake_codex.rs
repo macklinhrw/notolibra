@@ -21,6 +21,12 @@
 //! with `FAKE_CODEX_HOME` set, thread histories are kept there so another
 //! process (a forked chat's) can resume or fork them.
 //!
+//! `IGNORE STOP` streams for a minute ignoring `turn/interrupt`;
+//! `RESOLVE ITSELF=<n>` asks n approvals and settles each with
+//! `serverRequest/resolved`; `WARN ME` sends Codex's notices
+//! (`warning`, `configWarning`, `deprecationNotice`, `model/rerouted`);
+//! `RETRY ONCE` reports a stream error with `willRetry` first.
+//!
 //! `exec` answers a title run (generated chat titles; see [`exec`]).
 
 use serde_json::{Value, json};
@@ -167,6 +173,42 @@ impl Fake {
         }
         if prompt.contains("PAUSE") {
             sleep(1500);
+        }
+        // `IGNORE STOP` streams for a minute and never takes `turn/interrupt`
+        // (an agent that loses the stop): only ending the process ends it.
+        if prompt.contains("IGNORE STOP") {
+            let item = format!("msg-{turn}-a");
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": "" } }));
+            for _ in 0..1200 {
+                sleep(50);
+                self.notify("item/agentMessage/delta", json!({ "threadId": thread, "turnId": turn, "itemId": item, "delta": ". " }));
+            }
+            return self.done(&thread, &turn, "completed");
+        }
+        // `RESOLVE ITSELF=<n>` asks n command approvals and settles each itself
+        // (`serverRequest/resolved`), as Codex does when a turn ends or Auto's
+        // reviewer decides, without waiting for the client's answer.
+        if let Some(count) = keyword_number(&prompt, "RESOLVE ITSELF=") {
+            for n in 0..count {
+                let id = format!("srv-{}", self.next_id());
+                self.send(json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": { "threadId": thread, "turnId": turn, "itemId": format!("cmd-{turn}-{n}"), "command": "ls", "cwd": "/vault" } }));
+                sleep(5);
+                self.notify("serverRequest/resolved", json!({ "threadId": thread, "requestId": id }));
+            }
+            self.agent(&thread, &turn, &format!("msg-{turn}-resolved"), &format!("Resolved {count} requests."), 8);
+            return self.done(&thread, &turn, "completed");
+        }
+        // `WARN ME`: Codex's notices (a warning, a config warning, a deprecation, a reroute).
+        if prompt.contains("WARN ME") {
+            self.notify("warning", json!({ "threadId": thread, "message": "The fake model is warming up." }));
+            self.notify("configWarning", json!({ "summary": "Unknown key in config.toml.", "details": "Remove `fake_key`." }));
+            self.notify("deprecationNotice", json!({ "summary": "The fake flag is deprecated.", "details": null }));
+            self.notify("model/rerouted", json!({ "threadId": thread, "turnId": turn, "fromModel": "fake-large", "toModel": "fake-model", "reason": "highRiskCyberActivity" }));
+        }
+        // `RETRY ONCE`: a stream error Codex retries by itself, then the reply.
+        if prompt.contains("RETRY ONCE") {
+            self.notify("error", json!({ "threadId": thread, "turnId": turn, "willRetry": true, "error": { "message": "stream disconnected before completion", "codexErrorInfo": null, "additionalDetails": null } }));
+            sleep(50);
         }
         if let Some(speed) = keyword_number(&prompt, "SPEED=") {
             let words = keyword_number(&prompt, "WORDS=").unwrap_or(5000);
