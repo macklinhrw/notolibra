@@ -2352,9 +2352,12 @@ impl ChatEngine {
         let effects = self.notes.contains_key(thread)
             || self.deferred_notes.contains(thread)
             || self.pending.values().any(|p| match p {
+                // Stop's deadline outlives the reply it guards: once the
+                // chat has settled it has nothing left to do (its timer
+                // finds the chat gone or not replying), so it keeps nothing.
+                Pending::Stop { .. } => false,
                 Pending::Start { thread: t, .. }
                 | Pending::Send { thread: t, .. }
-                | Pending::Stop { thread: t, .. }
                 | Pending::Respond { thread: t }
                 | Pending::Compact { thread: t }
                 | Pending::Note { thread: t }

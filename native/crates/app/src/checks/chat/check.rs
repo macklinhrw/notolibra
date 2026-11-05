@@ -1433,7 +1433,11 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let browser = r.d.read(cx, |ws, _| ws.browser_for_test(&web.tab));
     r.d.act(cx, |ws, window, cx| ws.activate(&web.tab, true, window, cx));
     r.d.frames(200, cx).await;
-    // The page's place, read while it is live (a frozen page has none).
+    // The page's place, read while it is live (a frozen page has none):
+    // the chat pane shown again above is still moving into place, and the
+    // page stays frozen under that motion until it ends.
+    let live = r.d.until(3000, cx, |cx| browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()).is_some())).await;
+    log::info!("chat: the page was live again after {live:?}");
     let page = browser.as_ref().and_then(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()));
     if let Some(browser) = browser.clone() {
         r.d.with_window(cx, |window, cx| browser.update(cx, |b, cx| b.toggle_annotation(window, cx)));
