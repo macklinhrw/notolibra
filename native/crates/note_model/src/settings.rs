@@ -81,6 +81,38 @@ impl ResponseStreaming {
     }
 }
 
+/// How wide a chat's lane runs (`chatWidth`, T3 Code's chat width setting,
+/// upstream 67eebaca2: `--chat-content-max-width` 46 rem, 72 rem, or the pane).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatWidth {
+    /// 736 px.
+    #[default]
+    Comfortable,
+    /// 1,152 px.
+    Wide,
+    /// The pane, less its gutters.
+    Full,
+}
+
+impl ChatWidth {
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatWidth::Comfortable => "comfortable",
+            ChatWidth::Wide => "wide",
+            ChatWidth::Full => "full",
+        }
+    }
+
+    /// The lane's widest, in pixels.
+    pub fn max(self) -> f32 {
+        match self {
+            ChatWidth::Comfortable => 736.,
+            ChatWidth::Wide => 1152.,
+            ChatWidth::Full => f32::INFINITY,
+        }
+    }
+}
+
 /// The math switches (`math*` in `src/shared/settings.ts`), all on by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathSwitches {
@@ -197,6 +229,8 @@ pub struct Settings {
     pub chat_generated_titles: bool,
     /// Settings → Chat, "While a reply is written" (`chatResponseStreaming`).
     pub chat_response_streaming: ResponseStreaming,
+    /// Settings → Chat, "Chat width" (`chatWidth`).
+    pub chat_width: ChatWidth,
     /// Settings → Chat, "Compact idle chats" (`chatIdleCompaction`, T3 Code's
     /// `idleCompaction`): `onReturn`, `beforeCacheExpires` or `off`; `None`
     /// when unset (the app's default, `chat::idle_compact`).
@@ -290,6 +324,7 @@ impl Default for Settings {
             unload_tabs_after: 30,
             chat_auto_compact: 0,
             chat_response_streaming: ResponseStreaming::Paragraph,
+            chat_width: ChatWidth::Comfortable,
             chat_idle_compaction: None,
             chat_notify: true,
             chat_generated_titles: true,
@@ -613,6 +648,14 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
                     _ => return Err("unloadTabsAfter must be 0, 15, 30, 60 or 240 minutes.".into()),
                 }
             }
+            "chatWidth" => {
+                settings.chat_width = match text_value(node) {
+                    Some("comfortable") => ChatWidth::Comfortable,
+                    Some("wide") => ChatWidth::Wide,
+                    Some("full") => ChatWidth::Full,
+                    _ => return Err("chatWidth must be comfortable, wide or full.".into()),
+                }
+            }
             "chatResponseStreaming" => {
                 settings.chat_response_streaming = match text_value(node) {
                     Some("paragraph") => ResponseStreaming::Paragraph,
@@ -873,6 +916,13 @@ mod tests {
         // CRLF files and quoted strings.
         let crlf = read_settings("---\r\ntheme: \"gruvbox\"\r\nfontSize: 12\r\n---\r\nbody\r\n").unwrap();
         assert_eq!((crlf.theme, crlf.font_size), (ThemeId::Gruvbox, 12.));
+    }
+
+    #[test]
+    fn reads_chat_width() {
+        assert_eq!(Settings::default().chat_width, ChatWidth::Comfortable);
+        assert_eq!(read_settings("---\nchatWidth: wide\n---\n").unwrap().chat_width, ChatWidth::Wide);
+        assert!(read_settings("---\nchatWidth: huge\n---\n").unwrap_err().contains("chatWidth"));
     }
 
     #[test]

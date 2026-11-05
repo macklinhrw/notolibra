@@ -52,6 +52,18 @@ fn syntax_class(color: code_syntax::Color) -> Option<code_highlight::TokenClass>
 /// How long a streamed line takes to fade in.
 const FADE_SECONDS: f32 = 0.6;
 
+/// A chat reply's colours (T3 Code's `.chat-markdown`, upstream
+/// 67eebaca2): prose at 90 % of the text colour; inline code on the text at
+/// 10 %, so it reads on any theme's page; rules and quote bars in the text
+/// at 35 %, readable where the theme's border melts into the page.
+pub fn reply_theme(theme: &Theme) -> Theme {
+    let mut reply = theme.clone();
+    reply.text = theme.text.opacity(0.9);
+    reply.code_background = theme.text.opacity(0.10);
+    reply.border = theme.text.opacity(0.35);
+    reply
+}
+
 /// A chat code block's fill: the text's colour at 6 %.
 pub fn code_fill(theme: &Theme) -> gpui::Hsla {
     theme.text.opacity(0.06)

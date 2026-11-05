@@ -17,19 +17,9 @@ use chat_model::Role;
 use ::ui::StyledExt as _;
 use gpui_kit::*;
 
-fn meta_button(id: SharedString, icon: &'static str, hint: &'static str, pal: ::ui::Colors) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(22.))
-        .rounded(px(5.))
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .hover(move |s| s.bg(pal.hover))
-        .child(::ui::Icon::new(icon).size_px(px(13.)).color(pal.document_muted))
-        .tooltip(move |window, cx| ::ui::Tip::new(hint).build(window, cx))
+/// A message's action: a quiet 20 px icon button (T3's `ghost-muted` xs).
+fn meta_button(id: SharedString, icon: &'static str, hint: &'static str, _pal: ::ui::Colors) -> ::ui::Button {
+    ::ui::Button::new(id).icon(icon).quiet().xsmall().tooltip(hint)
 }
 
 impl ChatPane {
@@ -43,7 +33,7 @@ impl ChatPane {
         if message.role == Role::User && !busy && message.steer != Some(true) {
             let id = message.id.clone();
             actions.push(
-                meta_button(format!("chat-rewind-{}", message.id).into(), "rotate-ccw", "Edit from here: rewind the chat to before this message", pal)
+                meta_button(format!("chat-rewind-{}", message.id).into(), "pencil", "Edit from here: rewind the chat to before this message", pal)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_rewind(&id, cx)))
                     .into_any_element(),
             );

@@ -398,6 +398,29 @@ impl ChatPane {
         }
         Some(strip.into_any_element())
     }
+
+    /// A message of files alone: each a `ui::FileCard` (T3 `1da41f949`),
+    /// opening as its chip does.
+    pub(super) fn message_file_cards(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let files = message.files.as_ref().filter(|f| !f.is_empty())?;
+        let thread = self.thread.as_ref()?;
+        let folder = self.hub.read(cx).service.store().files_dir(thread);
+        let mut cards = div().flex().flex_col().items_end().gap(px(6.));
+        for file in files {
+            let path = file.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&file.file));
+            let is_folder = file.folder.is_some();
+            let detail = Self::detail(&file.name, file.size.max(0) as u64, file.pages, is_folder);
+            let icon = if is_folder { "folder" } else if file.name.to_ascii_lowercase().ends_with(".pdf") { "file-text" } else { "file" };
+            cards = cards.child(
+                ::ui::FileCard::new(SharedString::from(format!("chat-file-card-{}-{}", message.id, file.id)), file.name.clone())
+                    .detail(detail)
+                    .icon(icon)
+                    .fill(super::bubble(&pal))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_attached(path.clone(), is_folder, cx))),
+            );
+        }
+        Some(cards.into_any_element())
+    }
 }
 
 #[cfg(test)]

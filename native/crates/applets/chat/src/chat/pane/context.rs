@@ -970,36 +970,28 @@ impl ChatPane {
         Some(::ui::open_lightbox(items, index, window, cx))
     }
 
-    pub(super) fn message_images(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// A sent message's pictures, above its bubble (`ui::MediaGrid`); a
+    /// click shows them large (T3's expanded image preview).
+    pub(super) fn message_images(&self, message: &ChatMessage, _pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let images = message.images.as_ref().filter(|i| !i.is_empty())?;
         let thread = self.thread.as_ref()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
-        let single = images.len() == 1;
-        let mut grid = div().flex().flex_wrap().gap(px(6.)).mb(px(6.)).when(single, |d| d.max_w(px(240.))).when(!single, |d| d.max_w(px(246.)));
-        // A click shows them large (T3's expanded image preview).
-        for (index, image) in images.iter().enumerate() {
-            let (w, h) = if single { (240., 180.) } else { (120., 90.) };
-            let id = message.id.clone();
-            grid = grid.child(
-                div()
-                    .id(SharedString::from(format!("chat-image-{}-{}", message.id, image.id)))
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(px(10.))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(pal.input)
-                    .bg(pal.surface)
-                    .cursor(CursorStyle::PointingHand)
-                    .child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
+        let id = message.id.clone();
+        let pane = cx.entity().downgrade();
+        let paths: Vec<std::path::PathBuf> = images.iter().take(4).map(|image| folder.join(&image.file)).collect();
+        let max = super::lane(self.content_width(), self.lane_max(cx)) * 0.8;
+        Some(
+            ::ui::MediaGrid::new(SharedString::from(format!("chat-images-{}", message.id)), paths)
+                .max_width(px(max))
+                .on_open(move |index, window, cx| {
+                    let _ = pane.update(cx, |this, cx| {
                         this.show_message_image(&id, index, window, cx);
-                    })),
-            );
-        }
-        Some(grid.into_any_element())
+                    });
+                })
+                .into_any_element(),
+        )
     }
+
 }
 
 #[cfg(test)]

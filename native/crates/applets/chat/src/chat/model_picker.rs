@@ -48,8 +48,11 @@ pub fn traits_trigger(traits: &[Trait], size: ::ui::Size, open: bool, cx: &App) 
         return control.icon("sliders-horizontal");
     }
     let bolt = if size == ::ui::Size::Md { 14. } else { 12. };
+    // The effort as rising bars (T3's `EffortGlyph`), beside its name.
+    let bars = traits.iter().find(|t| t.kind == TraitKind::Effort && t.options.len() > 1).and_then(|t| t.options.iter().position(|o| o.id == t.value).map(|at| ::ui::EffortBars::new(at + 1, t.options.len()).color(c.muted_foreground)));
     control
         .when(fast, |d| d.leading(::ui::Icon::filled("zap").size_px(px(bolt)).color(c.warning)))
+        .when_some(bars, |d, bars| d.leading(bars))
         .label(if label.is_empty() { "Settings".to_owned() } else { label })
         .label_max(px(140.))
         .chevron()
@@ -540,17 +543,17 @@ impl Render for ModelPicker {
                 let selected = provider == self.provider && current.as_deref() == Some(model.id.as_str());
                 let blocked = self.blocked(provider).is_some();
                 let highlighted = index == self.highlight;
-                let detail = format!("{}{}", provider.name(), if model.is_default { " · Default" } else { "" });
                 let id = model.id.clone();
                 let row = div()
                     .id(SharedString::from(format!("chat-model-{index}")))
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .pl(px(10.))
-                    .pr(px(6.))
-                    .py(px(6.))
-                    .rounded(px(7.))
+                    .h(px(32.))
+                    .flex_none()
+                    .pl(px(8.))
+                    .pr(px(4.))
+                    .rounded(::ui::radius::MD)
                     .when(!blocked, |d| d.cursor_pointer())
                     .when(blocked, |d| d.opacity(0.5))
                     .when(highlighted, |d| d.bg(hover))
@@ -563,15 +566,18 @@ impl Render for ModelPicker {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.pick(index, cx);
                     }))
+                    // One line (T3's `ModelListRow`, 67eebaca2): the mark, the
+                    // name at 14 px, "Default" muted after it.
+                    .child(provider_icon(provider, 16., text))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
-                            .child(div().flex().items_center().gap(px(5.)).text_size(px(11.5)).text_color(muted).child(provider_icon(provider, 11., muted)).child(detail)),
+                            .items_baseline()
+                            .gap(px(6.))
+                            .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
+                            .when(model.is_default, |d| d.child(div().flex_none().text_size(px(12.)).text_color(muted).child("Default"))),
                     )
                     .when(selected, |d| d.child(::ui::Icon::new("check").size(::ui::IconSize::Sm).color(accent)))
                     .child(

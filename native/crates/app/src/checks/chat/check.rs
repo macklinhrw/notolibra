@@ -808,6 +808,39 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         loaded && rows.iter().any(|k| k.starts_with("work:")) && inked.is_empty(),
         format!("{rows:?} column {column} of {content}; ink past it at {:?}", inked.iter().take(6).collect::<Vec<_>>()),
     );
+
+    // The same chat in a wide pane (48 px gutters, the 736 px lane) and a
+    // very narrow one (under 400 px: 12 px gutters, the composer's ⋯),
+    // pictured (November 4, 2026).
+    if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+        pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+    }
+    if let Some(chat_pane) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane))) {
+        r.d.act(cx, |ws, window, cx| {
+            ws.activate(&chat_pane, false, window, cx);
+            ws.maximize_active(true, window, cx);
+        });
+        r.d.frames(300, cx).await;
+        if pane.read_with(cx, |pane, _| pane.chat_list_shown()) {
+            pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
+            r.d.frames(150, cx).await;
+        }
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-wide", r.bounds(pane, cx), cx).await;
+        r.d.ok("a wide pane centres the 736 px lane between 48 px gutters", content >= 640. + 96., format!("{content} px"));
+        r.d.act(cx, |ws, window, cx| ws.maximize_active(false, window, cx));
+        r.d.frames(200, cx).await;
+    }
+    let before = r.d.with_window(cx, |window, _| window.bounds().size);
+    if let Some(before) = before {
+        r.d.with_window(cx, |window, _| window.resize(size(px(900.), before.height)));
+        r.d.frames(300, cx).await;
+        let content = cx.update(|cx| pane.read(cx).content_width());
+        r.d.shot("overflow-narrow", r.bounds(pane, cx), cx).await;
+        r.d.ok("a narrow window gives a chat pane under 400 px", content < 400., format!("{content} px"));
+        r.d.with_window(cx, |window, _| window.resize(before));
+        r.d.frames(300, cx).await;
+    }
 }
 
 async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {

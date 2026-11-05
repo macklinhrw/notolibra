@@ -106,6 +106,8 @@ impl ChatPane {
             .gap(px(10.))
             .children(self.render_background_line(pal, cx))
             .children(self.render_queued(pal, cx))
+            // Fades in when it appears (T3's `ThreadNow`, 150 ms).
+            .with_animation("chat-foot-in", Animation::new(std::time::Duration::from_millis(150)), |d, t| d.opacity(t))
             .into_any_element()
     }
 
@@ -213,7 +215,7 @@ impl ChatPane {
         let shown = if count > QUEUE_VISIBLE && !self.queue_view.show_all { QUEUE_VISIBLE - 1 } else { count };
         let last_message = queued.iter().rposition(|q| !q.compact);
         let first_message = queued.iter().position(|q| !q.compact);
-        let column = super::lane(self.content_width());
+        let column = super::lane(self.content_width(), self.lane_max(cx));
         let max = (column * 0.8).min(560.);
         let mut list = div().id("chat-queue").flex().flex_col().items_end().gap(px(10.));
         for (index, item) in queued.into_iter().enumerate().take(shown) {
