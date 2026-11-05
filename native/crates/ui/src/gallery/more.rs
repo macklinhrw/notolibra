@@ -574,6 +574,7 @@ pub fn scope(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
                     .items_center()
                     .gap(px(8.))
                     .pt(px(6.))
+                    .child(Button::new(SharedString::from(format!("{id}-rest"))).label("Rest").outline().small())
                     .child(Button::new(SharedString::from(format!("{id}-focus"))).label("Focus").outline().small().force_state(Some(Interaction::FocusVisible)))
                     .child(Button::new(SharedString::from(format!("{id}-hover"))).label("Hover").outline().small().force_state(Some(Interaction::Hover)))
                     .child(Button::new(SharedString::from(format!("{id}-off"))).label("Disabled").outline().small().disabled(true)),

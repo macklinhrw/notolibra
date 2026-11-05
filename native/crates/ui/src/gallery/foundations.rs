@@ -76,10 +76,41 @@ pub fn colour(cx: &App) -> Div {
     ];
     let floating = [("floating()", c.floating(), "Every menu, popover, tooltip, toast and dialog"), ("floating_edge()", c.floating_edge(), "Their border and separators"), ("floating_hover()", c.floating_hover(), "A row under the pointer"), ("floating_selected()", c.floating_selected(), "The chosen row")];
     let material = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(20.)).children(floating.into_iter().map(|(name, color, what)| {
-        div().flex().flex_col().gap(px(4.)).w(px(164.)).child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.floating_edge()).bg(c.floating()).child(div().size_full().bg(color))).child(story::mono(name, cx)).child(caption(what, cx)).child(caption(hex(color), cx))
+        div().flex().flex_col().gap(px(4.)).w(px(164.)).child(div().h(px(48.)).mb(px(4.)).rounded_clip(radius::LG).border_1().border_color(c.floating_edge()).bg(c.floating()).child(if name == "floating_edge()" { div().size_full().flex().items_center().justify_center().child(div().w(px(96.)).h(px(24.)).rounded(radius::MD).border_1().border_color(color)) } else { div().size_full().bg(color) })).child(story::mono(name, cx)).child(caption(what, cx)).child(caption(hex(color), cx))
     }));
+    // The surfaces nested as the app draws them, and one row through its
+    // states in order of emphasis.
+    let nested = div()
+        .w(px(420.))
+        .p(px(12.))
+        .rounded(radius::LG)
+        .bg(c.background)
+        .border_1()
+        .border_color(c.border)
+        .text_style(Type::Caption)
+        .text_color(c.muted_foreground)
+        .child("background · the window")
+        .child(div().mt(px(8.)).p(px(12.)).rounded(radius::MD).bg(c.surface).border_1().border_color(c.border).child("surface · a pane").child(div().mt(px(8.)).p(px(10.)).rounded(radius::MD).bg(c.surface_sunken).child("surface_sunken · a well")));
+    let ladder_step = |label: &'static str, fill: Option<Hsla>, fg: Hsla, faded: bool| div().w(px(80.)).h(px(28.)).px(px(8.)).flex().items_center().rounded(radius::MD).when_some(fill, |d, f| d.bg(f)).text_style(Type::Body).text_color(fg).when(faded, |d| d.opacity(crate::tokens::DISABLED_OPACITY)).child(label);
+    let ladder = div()
+        .flex()
+        .gap(px(4.))
+        .p(px(4.))
+        .rounded(radius::LG)
+        .bg(c.surface)
+        .border_1()
+        .border_color(c.border)
+        .child(ladder_step("Rest", None, c.foreground, false))
+        .child(ladder_step("Hover", Some(c.hover), c.hover_foreground, false))
+        .child(ladder_step("Pressed", Some(c.pressed()), c.hover_foreground, false))
+        .child(ladder_step("Selected", Some(c.selected), c.selected_foreground, false))
+        .child(ladder_step("Disabled", None, c.foreground, true))
+        .child(ladder_step("Focus", None, c.foreground, false).border_2().border_color(c.ring))
+        .child(ladder_step("Invalid", None, c.foreground, false).border_1().border_color(c.danger));
+    let overview = div().flex().flex_wrap().items_start().gap(px(32.)).child(div().flex().flex_col().gap(px(8.)).child(nested).child(caption("Window, pane, well: each surface one step from the next.", cx))).child(div().flex().flex_col().gap(px(8.)).child(ladder).child(caption("A row through its states, in order of emphasis; disabled is 64% of the whole control.", cx)));
     page(cx)
         .child(page_header("Colour", "Semantic roles: components read these, never a palette. The app maps the vault's theme to them in one place (app_theme.rs), so every theme gets every component right.", "ui::colors(cx)", cx))
+        .child(section("At a glance", None, specimen(cx).child(overview), cx))
         .child(section("Roles", Some("Fills are drawn over the window colour, so translucent roles show as they're used. Text roles show “Aa” on the fill they're read on, with the contrast there; hover and selection fills sit beside the rest they change; edges are lines on a pane."), specimen(cx).gap(px(36.)).children(groups), cx))
         .child(section("The floating material", Some("Four colours, and only these, for every surface that floats over the panes."), specimen(cx).child(material), cx))
         .child(section("Usage", None, code("let c = ui::colors(cx);\ndiv().bg(c.surface).border_1().border_color(c.border).text_color(c.muted_foreground)", cx), cx))
@@ -100,7 +131,10 @@ pub fn typography(cx: &App) -> Div {
     let c = crate::colors(cx);
     let weight = |w: FontWeight| if w == FontWeight::NORMAL { "regular" } else if w == FontWeight::MEDIUM { "medium" } else { "semibold" };
     let last = Type::ALL.len() - 1;
-    let rows = Type::ALL.into_iter().enumerate().map(|(i, style)| {
+    // By size, then weight, so the ramp reads as one progression.
+    let mut ordered = Type::ALL.to_vec();
+    ordered.sort_by(|a, b| f32::from(a.size()).total_cmp(&f32::from(b.size())).then(a.weight().0.total_cmp(&b.weight().0)));
+    let rows = ordered.into_iter().enumerate().map(|(i, style)| {
         div()
             .flex()
             .items_center()
@@ -120,7 +154,7 @@ pub fn typography(cx: &App) -> Div {
         .child(page_header("Typography", "A dense desktop ramp in the system font. Each style fixes size, line height and weight together; set one with .text_style(..). Line heights sit on the 4 px grid.", "ui::Type", cx))
         .child(section("Ramp", None, specimen(cx).gap(px(0.)).py(px(8.)).children(rows), cx))
         .child(section("Weights", Some("Controls take tokens::CONTROL_WEIGHT, so a button's label stands apart from the text beside it."), specimen(cx).child(div().flex().gap(px(24.)).children(weights)).child(in_use), cx))
-        .child(section("Colour of text", None, specimen(cx).gap(px(10.)).child(div().text_color(c.foreground).child("foreground: primary text")).child(div().text_color(c.muted_foreground).child("muted_foreground: descriptions, metadata, placeholders")).child(div().text_color(c.link).child("link: links in interface text")).child(div().text_color(c.danger).child("danger: errors")), cx))
+        .child(section("Colour of text", None, specimen(cx).gap(px(10.)).child(div().text_color(c.foreground).child("foreground: primary text")).child(div().text_color(c.muted_foreground).child("muted_foreground: descriptions, metadata, placeholders")).child(div().text_color(c.link).child("link: links in interface text")).child(div().text_color(c.link_hover).underline().child("link_hover: a link under the pointer")).child(div().text_color(c.danger).child("danger: errors")).child(div().flex().items_center().gap(px(12.)).child(div().text_color(c.foreground).child("Enabled label")).child(div().text_color(c.foreground).opacity(crate::tokens::DISABLED_OPACITY).child("Disabled label: the same text at 64%, with its control")).child(Button::new("type-disabled").label("Disabled").outline().disabled(true))).child(div().flex().child(div().px(px(3.)).rounded(radius::SM).bg(c.selection).text_color(c.selection_foreground).child("selection: selected text"))), cx))
         .child(section("Usage", None, code("div().text_style(Type::Small).text_color(c.muted_foreground)", cx), cx))
 }
 
@@ -128,7 +162,7 @@ pub fn sizing(cx: &App) -> Div {
     let c = crate::colors(cx);
     let control_rows = Size::ALL.into_iter().map(|size| {
         story::row(
-            &format!("{} {}px{}", size.name(), f32::from(size.height()), if size == Size::Md { " (default)" } else { "" }),
+            &format!("{} {}px{}", size.name(), f32::from(size.height()), if size == Size::Md { "" } else { "" }),
             [
                 Button::new(SharedString::from(format!("size-primary-{}", size.name()))).label("Save").primary().with_size(size).into_any_element(),
                 Button::new(SharedString::from(format!("size-outline-{}", size.name()))).label("Options").icon("settings-2").outline().with_size(size).into_any_element(),
@@ -148,6 +182,7 @@ pub fn sizing(cx: &App) -> Div {
             [
                 Button::new(id("rest")).label("Rest").outline().with_size(size).into_any_element(),
                 Button::new(id("hover")).label("Hover").outline().with_size(size).force_state(Some(crate::Interaction::Hover)).into_any_element(),
+                Button::new(id("pressed")).label("Pressed").outline().with_size(size).force_state(Some(crate::Interaction::Pressed)).into_any_element(),
                 Button::new(id("focus")).label("Focus").outline().with_size(size).force_state(Some(crate::Interaction::FocusVisible)).into_any_element(),
                 Button::new(id("primary-focus")).label("Primary focus").primary().with_size(size).force_state(Some(crate::Interaction::FocusVisible)).into_any_element(),
                 Button::new(id("disabled")).label("Disabled").outline().with_size(size).disabled(true).into_any_element(),
@@ -189,22 +224,28 @@ pub fn elevation(cx: &App) -> Div {
             Elevation::Md => ("Menu", radius::LG),
             Elevation::Lg => ("Dialog", radius::XL),
         };
-        let surface = div().w(px(200.)).h(px(96.)).p(px(12.)).rounded(r).bg(c.floating()).border_1().border_color(c.floating_edge()).shadow(shadows).text_style(Type::Small).text_color(c.muted_foreground).child(label);
+        // What each level holds, at one footprint.
+        let body = match elevation {
+            Elevation::Sm => div().flex().items_center().gap(px(8.)).text_color(c.foreground).child("Bold").child(Kbd::new("⌘B")),
+            Elevation::Md => div().flex().flex_col().gap(px(10.)).text_color(c.foreground).child("Rename").child("Copy link").child(div().text_color(c.danger).child("Delete")),
+            Elevation::Lg => div().flex().flex_col().gap(px(10.)).child(div().text_style(Type::BodyStrong).text_color(c.foreground).child("Delete note?")).child(div().flex().justify_end().gap(px(6.)).child(Button::new("elev-cancel").label("Cancel").outline().xsmall()).child(Button::new("elev-delete").label("Delete").danger().xsmall())),
+        };
+        let surface = div().w(px(200.)).h(px(96.)).p(px(12.)).rounded(r).bg(c.floating()).border_1().border_color(c.floating_edge()).shadow(shadows).text_style(Type::Small).text_color(c.muted_foreground).child(body);
+        let _ = label;
         div().flex().flex_col().gap(px(10.)).child(surface).child(div().mt(px(14.)).child(story::mono(&format!("Elevation::{elevation:?}"), cx))).child(caption(what, cx))
     });
-    // A pane under the floating surfaces, as they show.
     let stage = div()
         .relative()
         .p(px(28.))
         .rounded(radius::LG)
-        .bg(c.surface)
+        .bg(c.background)
         .border_1()
         .border_color(c.border)
         .child(div().relative().pt(px(24.)).flex().items_start().gap(px(48.)).children(shadows));
     page(cx)
         .child(page_header("Radius & elevation", "Five corner radii and three shadows. Larger surfaces take larger radii; the further a surface floats, the deeper its shadow.", "ui::radius, ui::Elevation", cx))
         .child(section("Radius", None, specimen(cx).child(div().flex().gap(px(24.)).children(radii)), cx))
-        .child(section("Elevation", Some("Three levels, one size each here so only depth differs. Dark shadows only, falling below and pulled in at the sides, deeper and wider per level, with a lit rim along the top (Elevation::rim). Shown over a pane, where floating surfaces sit."), specimen(cx).p(px(0.)).child(stage), cx))
+        .child(section("Elevation", Some("Three levels, one size each here so only depth differs. Dark shadows only, falling below and pulled in at the sides, deeper and wider per level, with a lit rim along the top (Elevation::rim). Shown on the window's colour, the deepest layer they float over."), specimen(cx).p(px(0.)).child(stage), cx))
         .child(section("Corners", Some("One element owns a surface: fill, edge, corners and shadow. rounded_clip clips the content to the curve, so it can run square to the edge; radius::inside nests a shape's corners inside another's. The corner guard fails a check on a fill past a curve or a shadow cut by a clip."), specimen(cx).p(px(32.)).bg(c.background).child(corners(cx)), cx))
         .child(section("Focus ring", Some("Keyboard focus only. Controls and rows: a 2 px ring on their own edge with a 1 px gap of the window's colour inside (focus::inset_ring), so it reads on any fill and never covers a neighbour. Small parts (a checkbox's box, a switch): a 2 px ring 2 px outside (focus::ring)."), specimen(cx).child(div().flex().items_center().gap(px(24.)).child(Button::new("ring-demo").label("Outline").outline().force_state(Some(crate::Interaction::FocusVisible))).child(Button::new("ring-demo-primary").label("Primary").primary().force_state(Some(crate::Interaction::FocusVisible))).child(Button::new("ring-demo-ghost").icon("settings-2").ghost().force_state(Some(crate::Interaction::FocusVisible))).child(Checkbox::new("ring-check").label("Checkbox").checked(true).force_state(Some(crate::Interaction::FocusVisible)))), cx))
         .child(section("Usage", None, code("div().rounded_clip(radius::XL).bg(c.surface).border_1().border_color(c.border).elevation(Elevation::Md)\n    .child(div().h(px(36.)).bg(c.accent.opacity(0.18)))   // square, flush: the curve clips it\ndiv().p(px(4.)).rounded(radius::XL).child(div().rounded(radius::inside(radius::XL, px(4.))))\nDialog::new(\"popup\").unframed(px(20.))   // content that draws its own 20 px frame", cx), cx))
