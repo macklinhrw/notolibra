@@ -45,7 +45,9 @@
 //! the process 30 s after its input closes; `SURROGATE` sends a tool result
 //! with a lone UTF-16 surrogate escape; `NOISY STDERR` writes bytes that
 //! aren't UTF-8 and 200 KB to stderr; `API RETRY` and `REFUSAL` send
-//! `api_retry` and `model_refusal_fallback`. Launches log their `pid`.
+//! `api_retry` and `model_refusal_fallback`; `HOLD STEER` streams without
+//! reading a steer and answers it as its own turn after a Stop. Launches
+//! log their `pid`.
 //!
 //! With `--json-schema` it is a title run (generated chat titles): it reads
 //! the prompt from stdin and answers with the prompt's last `TITLE[words]`
