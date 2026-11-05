@@ -450,7 +450,9 @@ fn claude_switches_model_and_mode_live_and_restarts_for_launch_flags() {
     assert_eq!(started.len(), 1);
     assert_eq!((started[0].1.resume.as_deref(), started[0].1.settings.effort.as_deref()), (Some("pt-c"), Some("high")));
     h.complete(started[0].0, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt-c".into(), resumed: true, model: None })));
-    assert!(!h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice));
+    // No notice but the changes' divider (`switches`).
+    assert!(!h.record("c").activities.iter().any(|a| a.kind == ActivityKind::Notice && !a.id.starts_with(SWITCH_PREFIX)));
+    assert_eq!(h.record("c").activities.iter().filter_map(|a| Switch::of(a)).count(), 1);
     // Switching the provider of an empty chat retires its prestarted session.
     claude(&mut h, "d");
     h.command(Command::Prestart { thread: "d".into() });

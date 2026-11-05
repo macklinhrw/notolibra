@@ -128,8 +128,10 @@ pub fn composer_trigger(text: &str, caret: usize) -> Option<Trigger> {
     }
     let line_start = text[..caret].rfind('\n').map_or(0, |i| i + 1);
     let before = &text[line_start..caret];
+    // A path (`/tmp/x.sh`) isn't a command (T3 deb5b3941).
     if let Some(query) = before.strip_prefix('/')
         && !query.contains(char::is_whitespace)
+        && !query.contains('/')
         && query.chars().count() <= 60
     {
         return Some(Trigger { kind: TriggerKind::Command, from: line_start, to: caret, query: query.to_owned() });
@@ -137,7 +139,8 @@ pub fn composer_trigger(text: &str, caret: usize) -> Option<Trigger> {
     let dollar = before.rfind('$')?;
     let query = &before[dollar + 1..];
     let preceded = before[..dollar].chars().next_back().is_none_or(char::is_whitespace);
-    if !preceded || query.chars().count() > 60 || !query.chars().all(name_char) {
+    // A price (`$5`) isn't a skill: a name starts with a letter (T3 1ee024173).
+    if !preceded || query.chars().count() > 60 || !query.chars().all(name_char) || query.chars().next().is_some_and(|c| !c.is_alphabetic()) {
         return None;
     }
     let from = line_start + dollar;
@@ -189,5 +192,16 @@ mod tests {
         assert_eq!(composer_trigger("use $bra", 8), Some(Trigger { kind: TriggerKind::Skill, from: 4, to: 8, query: "bra".into() }));
         assert_eq!(composer_trigger("x$bra", 5), None);
         assert_eq!(composer_trigger("[Note](brain-context://v1/note/$a)", 33), None);
+    }
+
+    #[test]
+    fn paths_and_prices_open_no_menu() {
+        assert!(composer_trigger("/tmp/x.sh", 9).is_none());
+        assert!(composer_trigger("/tmp/", 5).is_none());
+        assert_eq!(composer_trigger("/tmp", 4).map(|t| t.kind), Some(TriggerKind::Command));
+        assert!(composer_trigger("It costs $5", 11).is_none());
+        assert!(composer_trigger("It costs $50.", 13).is_none());
+        assert_eq!(composer_trigger("Use $", 5).map(|t| t.kind), Some(TriggerKind::Skill));
+        assert_eq!(composer_trigger("Use $br", 7).map(|t| t.query), Some("br".to_owned()));
     }
 }

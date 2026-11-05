@@ -947,8 +947,11 @@ impl ChatEngine {
         state.record.meta.settings = patch_settings(&state.record.meta.settings, &patch);
         let after = state.record.meta.settings.clone();
         let busy = state.record.meta.status.busy();
+        self.note_switch(thread, &before, &after);
         if patch.provider.is_some_and(|p| p != current) {
-            state.record.meta.provider_thread_id = None;
+            if let Some(state) = self.threads.get_mut(thread) {
+                state.record.meta.provider_thread_id = None;
+            }
             // A prestarted session belongs to the other provider.
             self.retire(thread);
             self.meta_changed(thread, true);
@@ -2280,6 +2283,8 @@ pub fn compaction_title(status: ActivityStatus, before: Option<i64>, after: Opti
 
 mod delegation;
 mod idle;
+mod switches;
+pub use switches::{SWITCH_PREFIX, Switch};
 pub use idle::{CLAUDE_FALLBACK_CACHE_MS, CODEX_CACHE_MS, IDLE_LEAD_MS};
 
 #[cfg(test)]

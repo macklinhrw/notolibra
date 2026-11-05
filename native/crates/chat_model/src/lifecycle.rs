@@ -7,6 +7,24 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 pub const AUTO_SETTLE_AFTER: Millis = 3 * 24 * 60 * 60_000;
+const DAY: Millis = 24 * 60 * 60_000;
+
+/// Settings → Chat, "Settle idle chats after" (T3's
+/// `sidebarAutoSettleAfterDays`): days, 0 for never. The app sets it from
+/// the vault's settings; every rule here reads it.
+static SETTLE_AFTER_DAYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3);
+
+pub fn set_settle_after_days(days: u32) {
+    SETTLE_AFTER_DAYS.store(days, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long a quiet chat waits before it settles, `None` for never.
+pub fn settle_after() -> Option<Millis> {
+    match SETTLE_AFTER_DAYS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        days => Some(days as Millis * DAY),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -21,6 +39,9 @@ pub enum OrganizeAction {
     Unpin,
     Settle,
     Unsettle,
+    /// This chat stops (or starts again) settling by itself.
+    AutoSettleOff,
+    AutoSettleOn,
 }
 
 /// What lifecycle rules read about a chat.
@@ -32,13 +53,18 @@ pub struct Activity {
 }
 
 pub fn is_settled(lifecycle: &Lifecycle, activity: Activity, now: Millis) -> bool {
+    is_settled_after(lifecycle, activity, now, settle_after())
+}
+
+/// [`is_settled`] with the wait given (`None`: quiet chats never settle by themselves).
+pub fn is_settled_after(lifecycle: &Lifecycle, activity: Activity, now: Millis, after: Option<Millis>) -> bool {
     if let Some(settled) = lifecycle.settled {
         return settled == Settled::Settled;
     }
-    if lifecycle.pinned_at.is_some() || activity.status.busy() || activity.waiting {
+    if lifecycle.pinned_at.is_some() || activity.status.busy() || activity.waiting || lifecycle.auto_settle == Some(false) {
         return false;
     }
-    activity.last_activity_at < now - AUTO_SETTLE_AFTER
+    after.is_some_and(|after| activity.last_activity_at < now - after)
 }
 
 fn activity_of(summary: &ThreadSummary) -> Activity {
@@ -63,7 +89,7 @@ pub fn settled_time(summary: &ThreadSummary) -> Millis {
 }
 
 fn unsettle(from: &Lifecycle, now: Millis) -> Lifecycle {
-    Lifecycle { pinned_at: from.pinned_at, settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now) }
+    Lifecycle { pinned_at: from.pinned_at, settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: from.auto_settle }
 }
 
 /// `organize`: the lifecycle after an action from the list.
@@ -76,6 +102,8 @@ pub fn organize(lifecycle: &Lifecycle, activity: Activity, action: OrganizeActio
         OrganizeAction::Unpin => Lifecycle { pinned_at: None, ..lifecycle.clone() },
         OrganizeAction::Settle => Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, ..lifecycle.clone() },
         OrganizeAction::Unsettle => unsettle(lifecycle, now),
+        OrganizeAction::AutoSettleOff => Lifecycle { auto_settle: Some(false), ..lifecycle.clone() },
+        OrganizeAction::AutoSettleOn => Lifecycle { auto_settle: None, ..lifecycle.clone() },
     }
 }
 
@@ -87,6 +115,7 @@ pub fn wake(lifecycle: &Lifecycle, activity: Activity, now: Millis) -> Lifecycle
         settled: None,
         settled_at: None,
         unsettled_at: if was_settled { Some(now) } else { lifecycle.unsettled_at },
+        auto_settle: lifecycle.auto_settle,
     }
 }
 
@@ -349,9 +378,9 @@ mod tests {
         let now = now();
         let pinned = Lifecycle { pinned_at: Some(now - DAY), ..Default::default() };
         let settled = organize(&pinned, act(&chat("a")), OrganizeAction::Settle, now);
-        assert_eq!(settled, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None });
+        assert_eq!(settled, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, auto_settle: None });
         let back = organize(&settled, act(&chat("a")), OrganizeAction::Unsettle, now + 1);
-        assert_eq!(back, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now + 1) });
+        assert_eq!(back, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now + 1), auto_settle: None });
         assert_eq!(section_of(&ThreadSummary { lifecycle: back, ..chat("a") }, now + 1), Section::Pinned);
     }
 
@@ -359,7 +388,7 @@ mod tests {
     fn pinning_is_a_promotion() {
         let now = now();
         let old = ThreadSummary { last_activity_at: now - 5 * DAY, ..chat("old") };
-        assert_eq!(organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now) });
+        assert_eq!(organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: None });
         assert_eq!(organize(&Lifecycle::default(), act(&chat("fresh")), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), ..Default::default() });
         assert_eq!(organize(&Lifecycle { pinned_at: Some(1), ..Default::default() }, act(&chat("p")), OrganizeAction::Unpin, now), Lifecycle::default());
     }
@@ -367,7 +396,7 @@ mod tests {
     #[test]
     fn wakes_on_real_activity() {
         let now = now();
-        let s = Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now - DAY), pinned_at: Some(5), unsettled_at: None };
+        let s = Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now - DAY), pinned_at: Some(5), unsettled_at: None, auto_settle: None };
         assert_eq!(wake(&s, act(&chat("s")), now), Lifecycle { pinned_at: Some(5), unsettled_at: Some(now), ..Default::default() });
         let a = Lifecycle { settled: Some(Settled::Active), unsettled_at: Some(now - DAY), ..Default::default() };
         assert_eq!(wake(&a, act(&chat("a")), now), Lifecycle { unsettled_at: Some(now - DAY), ..Default::default() });
@@ -418,5 +447,22 @@ mod tests {
         assert!(short_time(now - 120 * DAY, now).starts_with("Jun"));
         assert_eq!(preview_text("The **Wenqu Star** is `literature`, see [[Notes/Stars|stars]] and [docs](https://x.y)."), "The Wenqu Star is literature, see stars and docs.");
         assert_eq!(preview_text("## Plan\n- *first* step\n> quoted"), "Plan first step quoted");
+    }
+
+    #[test]
+    fn settle_rules_the_wait_and_a_chat_that_never_settles() {
+        let now = 100 * DAY;
+        let quiet = Activity { status: ThreadStatus::Idle, last_activity_at: now - 5 * DAY, waiting: false };
+        let plain = Lifecycle::default();
+        assert!(is_settled_after(&plain, quiet, now, Some(3 * DAY)));
+        assert!(!is_settled_after(&plain, quiet, now, Some(7 * DAY)));
+        assert!(!is_settled_after(&plain, quiet, now, None), "Never");
+        let off = organize(&plain, quiet, OrganizeAction::AutoSettleOff, now);
+        assert_eq!(off.auto_settle, Some(false));
+        assert!(!is_settled_after(&off, quiet, now, Some(3 * DAY)));
+        // Settling by hand still works, and waking keeps the choice.
+        assert!(is_settled_after(&organize(&off, quiet, OrganizeAction::Settle, now), quiet, now, Some(3 * DAY)));
+        assert_eq!(wake(&off, quiet, now).auto_settle, Some(false));
+        assert_eq!(organize(&off, quiet, OrganizeAction::AutoSettleOn, now).auto_settle, None);
     }
 }

@@ -506,6 +506,10 @@ pub struct Lifecycle {
     pub settled_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsettled_at: Option<Millis>,
+    /// `Some(false)`: this chat never settles by itself (T3's per-thread
+    /// "Auto-settle behavior: Disabled"); settling by hand still works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_settle: Option<bool>,
 }
 
 /// `ChatThreadMeta`.
@@ -1008,6 +1012,9 @@ pub struct ProviderStatus {
     pub message: Option<String>,
     pub models: Vec<ModelOption>,
     pub skills: Vec<ChatSkill>,
+    /// The provider's own `/` commands (Claude Code's `initialize`
+    /// `commands`: built-in, user and plugin commands), for the `/` menu.
+    pub commands: Vec<ChatSkill>,
 }
 
 impl ProviderStatus {
@@ -1017,7 +1024,7 @@ impl ProviderStatus {
 
     /// A status with nothing known but its state and message.
     pub fn failed(state: ProviderState, message: Option<String>) -> Self {
-        ProviderStatus { state, version: None, account: None, message, models: Vec::new(), skills: Vec::new() }
+        ProviderStatus { state, version: None, account: None, message, models: Vec::new(), skills: Vec::new(), commands: Vec::new() }
     }
 }
 

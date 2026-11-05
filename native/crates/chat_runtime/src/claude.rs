@@ -1591,6 +1591,18 @@ fn chrono_millis(at: &str) -> Option<Millis> {
     Some(((days * 86_400 + h * 3600 + min * 60 - offset_minutes * 60) as f64 * 1000. + sec * 1000.) as Millis)
 }
 
+/// Claude Code's own `/` commands from an `initialize` answer
+/// (`commands: [{ name, description, argumentHint }]`), for the `/` menu.
+pub fn commands_of(initialized: &Value) -> Vec<ChatSkill> {
+    list(initialized, "commands")
+        .iter()
+        .filter_map(|c| {
+            let name = text(c, "name").filter(|n| !n.trim().is_empty())?;
+            Some(ChatSkill { name, description: text(c, "description").filter(|d| !d.is_empty()), ..Default::default() })
+        })
+        .collect()
+}
+
 /// A provider status from an `initialize` answer.
 pub fn status_of(initialized: &Value) -> ProviderStatus {
     let version = text(initialized, "claude_code_version");
@@ -1603,6 +1615,7 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
     let name = email.or_else(|| key.map(|_| "API key".to_owned())).or_else(|| (!first_party).then(|| text(&account, "apiProvider")).flatten()).or(token);
     ProviderStatus {
         skills: Vec::new(),
+        commands: commands_of(initialized),
         state: if signed_out { ProviderState::Unauthenticated } else { ProviderState::Ready },
         message: if signed_out { Some("Claude Code is not signed in. Run `claude` in a terminal and sign in, then check again.".into()) } else { version.as_deref().and_then(version_notice) },
         version,
@@ -1712,6 +1725,9 @@ mod tests {
         assert_eq!(signed_in.models[0].id, "claude-opus-5-5");
         let signed_out = status_of(&json!({ "claude_code_version": "2.1.302", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
         assert_eq!(signed_out.state, ProviderState::Unauthenticated);
+        // Its own `/` commands, for the menu (T3's provider commands).
+        let commands = status_of(&json!({ "commands": [{ "name": "review", "description": "Review a pull request", "argumentHint": "" }, { "name": "", "description": "nameless" }, { "name": "init" }] })).commands;
+        assert_eq!(commands.iter().map(|c| (c.name.as_str(), c.description.as_deref())).collect::<Vec<_>>(), [("review", Some("Review a pull request")), ("init", None)]);
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
