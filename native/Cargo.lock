@@ -7164,6 +7164,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pack_japanese"
+version = "0.1.0"
+dependencies = [
+ "memmap2",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

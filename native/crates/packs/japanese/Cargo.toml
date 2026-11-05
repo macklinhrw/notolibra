@@ -1,0 +1,18 @@
+[package]
+name = "pack_japanese"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Learn's Japanese pack, its data layer without gpui: the pack builder (JMdict, KANJIDIC2, KRADFILE, UniDic and Kanjium pitch, animCJK strokes, TUBELEX frequency) and the pack file's reader, lookup, kanji, examples, the list linker, kana and pitch helpers"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Source hashes in the pack's provenance.
+sha2 = "0.10"
+# The pack's chunks are zstd frames (pure Rust, MIT), as note_model's corpora are.
+ruzstd = "0.8"
+# The pack file is mapped, not read, so opening it costs nothing.
+memmap2 = "0.9"
+# Forms are compared NFC, as remlang's seed does.
+unicode-normalization = "0.1"
