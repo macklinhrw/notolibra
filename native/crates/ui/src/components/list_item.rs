@@ -166,9 +166,13 @@ impl RenderOnce for ListItem {
         // The theme's current-row colour, unless it barely differs from the
         // surface (Gruvbox's and Solarized's are their neutral "current line",
         // equal or nearly equal to the pane): then the accent mixed in.
-        let current = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.15) } else { c.accent_soft };
-        let selected_fill = crate::mix(current, c.accent, 0.08);
-        let focus_fill = crate::mix(c.list_hover, selected_fill, 0.5);
+        let selected_fill = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.15) } else { crate::mix(c.accent_soft, c.accent, 0.08) };
+        let mut focus_fill = crate::mix(c.list_hover, selected_fill, 0.5);
+        // Never brighter than the selection (Tokyo Night's hover is lighter
+        // than its current row).
+        while crate::tint::relative_luminance(focus_fill) > crate::tint::relative_luminance(selected_fill) && focus_fill.l > 0.02 {
+            focus_fill.l -= 0.005;
+        }
         let (bg, fg) = if self.selected {
             (selected_fill, c.foreground)
         } else if ringed {

@@ -100,9 +100,7 @@ impl RenderOnce for Pager {
             .justify_center()
             .gap(px(8.))
             .child(previous)
-            // Room for the longest range ("301–342 of 342") so the next
-            // button keeps its place as the reader pages.
-            .child(div().px(px(4.)).min_w(px(100.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
+            .child(div().px(px(4.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
             .child(next);
         gpui_kit::base::StyledExt::refine_style(pager, &self.style)
     }
