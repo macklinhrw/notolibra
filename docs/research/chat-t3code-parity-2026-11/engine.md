@@ -284,3 +284,46 @@ Full prioritized list with files: §5.
 | P2 | Questions survive restart (persist; answer by next message, as T3) **Fixed November 4, 2026** (approvals not kept, as in T3). | M | `engine.rs`, `chat_model/src/types.rs`, store |
 | P2 | Surface persistence failures once per chat; cap incoming line size (128 MB) **Fixed November 4, 2026.** | S | `service.rs:255-300`, `transport.rs:85`, `claude.rs:95` |
 | P2 | Bump `TESTED` to 2.1.318 after a live smoke run; D2 → 0.166 **Fixed November 4, 2026** (the smoke run is initialize only, no model call; every flag and control subtype found in the binary). | S | `claude.rs:47`, `docs/native-chat.md` |
+
+---
+
+## 6. Final pass (November 5, 2026)
+
+An adversarial pass over the merged engine and runtime after the features and visuals waves landed (steering is now the default follow-up, so its edge cases were re-checked). Each §2 item, as it stands:
+
+| §2 item | Status |
+|---|---|
+| 2.1 #1 Stop with no ending; `Pending::Other` hides which call failed | Fixed (Stop's deadline). Failed calls now say what failed ("Couldn’t stop the reply: …", "…stop the task", "…change the goal"). |
+| 2.1 #2 `fail_thread` keeps cards | Fixed November 4 (questions kept, answered by message). |
+| 2.1 #3 `compacting` never reset | Fixed November 4. |
+| 2.1 #4 `Cancelled` swallowed | Fixed November 4; a cancelled steer after Stop now waits in the composer. |
+| 2.1 #5, #6 Claude send / `/compact` orphan a turn | Fixed November 4. |
+| 2.1 #7 Stop while a reply is starting | Fixed: the interrupt is sent again once `turn/start` (or Claude's send) answers with the turn (T3 `6d12bb1e9`); the deadline backs it. A queued `SendTurn` isn't skipped. |
+| 2.1 #8 Steer after Stop (Claude answers an unread steer as a new turn) | Fixed: that turn is stopped as it starts (`stop_follow_up`); a steer the reply missed after Stop waits in the composer for both providers. |
+| 2.1 #9 Child approvals vs parent turn | Fixed November 4. |
+| 2.2 Quit/crash orphans; group signalled after the leader exits | Fixed November 4. |
+| 2.2 Service keeps a dead session's handle | Fixed: `Exited` retires it. |
+| 2.2 Start blocking | Deferred (note only, as the audit says). |
+| 2.3 Codex steer miss matched on "turn" | Deferred: a loose match only sends the message as the next one, which is what a miss needs. |
+| 2.4, 2.5, 2.7 | Fixed November 4. |
+| 2.6 Codex items; transport/Claude waiters of timed-out requests | Fixed (items November 4; waiters now). Claude `child_tools` of agents that never answer and Codex `children` stay: small, deferred. |
+| 2.7 Tool calls in flight at Stop | Deferred: Codex abandons them; Claude's are covered by the deadline. |
+| 2.8 Unknown Codex server requests | Unchanged (`-32601` is the right answer). |
+
+New in this pass: **each reply stopped gets its own deadline** (a reply stopped within 10 s of an earlier stop had none, and could stay Working; found by the scenario test); **Stop on a Codex goal at work pauses the goal** (T3 `cc0b86ddf`).
+
+T3 server fixes since `125b619` not classified above (`git log 125b619..67eebaca2` over `apps/server` and the provider packages, filtered for fixes and the providers, minus commits already named in these audits):
+
+| T3 commit | Case | Ours |
+|---|---|---|
+| `8ab098a4a` held queues release agent and scheduled messages once a run completes | Wakes, scheduled runs, limit resumes and answers by message stuck behind a held queue | Fixed: the first goes once a reply completes. |
+| `c15e49a77` older pending questions stay answerable | Cards outlive a paged history window | ⚪ Our cards aren't paged. |
+| `251834c16` retain measured usage after a steered query exits | Claude usage across a steer | ✅ The meter reads `get_context_usage` after each result. |
+| `737afe24b` retry unstarted runs after recovery | A message sent just before a crash | ⚪ The closed-mid-reply banner offers Continue. |
+| `36dac688a` restart continuations respect a parent's stop | Delegated wakes after Stop | ✅ A wake into a held (stopped) chat waits until a reply completes. |
+| `ce9e01640` interrupted scheduled runs stay busy | Schedule state | ✅ A run is "Ran" once sent. |
+| `a732caa7d` Steer keeps the queued message's model | Per-message model | ⚪ Queued messages carry no model. |
+| `ec9d994f0` changing Claude effort re-sent the model | Launch flags | ✅ An effort change restarts; the model isn't re-sent. |
+| `4ce54d46e` turns started on a provider instance being replaced | Restart race | ✅ A new session waits for the old one (November 4). |
+| `655766566`, `260297b55`, `fd63914c7`, `c0ec87a55`, `90f0158e6` | Deploy waits, managed Codex, running as root, instances, attribution | ⚪ |
+
