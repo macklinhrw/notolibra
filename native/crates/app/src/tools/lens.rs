@@ -619,6 +619,8 @@ impl LensSearch {
 
     fn key(&mut self, key: ui::InputKey, _: &mut Window, cx: &mut Context<Self>) -> bool {
         match key {
+            // The caret keeps ← and →.
+            ui::InputKey::Left | ui::InputKey::Right => return false,
             ui::InputKey::Down => self.step(1, cx),
             ui::InputKey::Up => self.step(-1, cx),
             ui::InputKey::PageDown => self.step(6, cx),

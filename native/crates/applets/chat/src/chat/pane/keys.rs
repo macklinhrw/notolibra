@@ -54,32 +54,52 @@ impl ChatPane {
         RuntimeMode::ALL.into_iter().filter(|m| *m != RuntimeMode::Auto || chat_model::models::auto_supported(provider, version.as_deref())).collect()
     }
 
+    /// What the model picker's docked effort column and footer show.
+    pub(super) fn picker_dock(&self, cx: &App) -> crate::chat::model_picker::Dock {
+        let settings = self.settings(cx);
+        let provider = settings.provider();
+        let status = self.hub.read(cx).service.status(provider);
+        let model = chat_model::models::chosen(&settings, &status.models).cloned();
+        let model_label = model.as_ref().map(|m| m.label.clone()).or(settings.model.clone()).unwrap_or_else(|| "Choose model".into());
+        let width = self.content_width();
+        crate::chat::model_picker::Dock {
+            model_label,
+            traits: chat_model::models::traits(provider, &settings, model.as_ref()),
+            modes: self.offered_modes(cx),
+            mode: self.shown_mode(settings.mode, cx),
+            share: self.shares_workspace(),
+            share_preview: self.workspace_state(cx).map(|state| if state.chars().count() > 600 { format!("{}…", state.chars().take(600).collect::<String>()) } else { state }),
+            agent: provider.name(),
+            // 552 px of popup and the composer's margins.
+            stacked: width < 568.,
+            max_width: (width - 8.).max(240.),
+        }
+    }
+
+    /// ⇧⌘E: the model picker, keys on its effort column (T3's
+    /// `composer.effort`, which opens the docked picker on the levels).
+    pub(super) fn open_effort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.picker.read(cx).is_open() {
+            self.toggle_picker(window, cx);
+        } else if self.picker.read(cx).effort_focused() {
+            self.picker.update(cx, |picker, cx| picker.close(cx));
+            window.focus(&self.composer.focus_handle(cx), cx);
+            return;
+        }
+        self.picker.update(cx, |picker, cx| picker.focus_effort(cx));
+    }
+
     /// The mode the chat runs in (Auto where the CLI lacks it is Edit vault).
     fn shown_mode(&self, mode: RuntimeMode, cx: &App) -> RuntimeMode {
         let provider = self.settings(cx).provider();
         chat_model::models::effective_mode(mode, provider, self.hub.read(cx).service.status(provider).version.as_deref())
     }
 
-    /// The open menu's rows, in order: the model's traits then permissions
-    /// (the traits menu), or permissions alone.
-    pub(super) fn menu_choices(&self, menu: Menu, cx: &App) -> Vec<Choice> {
+    /// The open menu's rows: the permissions. (The model's traits moved
+    /// into the model picker's effort column, after T3 Code 67eebaca2.)
+    pub(super) fn menu_choices(&self, _menu: Menu, cx: &App) -> Vec<Choice> {
         let settings = self.settings(cx);
         let mut choices = Vec::new();
-        if menu == Menu::Settings {
-            let models = &self.hub.read(cx).service.status(settings.provider()).models;
-            for t in chat_model::models::traits(settings.provider(), &settings, chat_model::models::chosen(&settings, models)) {
-                for choice in &t.options {
-                    choices.push(Choice {
-                        heading: t.label.to_string(),
-                        id: SharedString::from(format!("trait-{}-{}", t.label, choice.id)),
-                        label: choice.label.clone(),
-                        detail: choice.description.clone(),
-                        checked: t.value == choice.id,
-                        patch: t.patch(&choice.id),
-                    });
-                }
-            }
-        }
         let current = self.shown_mode(settings.mode, cx);
         for mode in self.offered_modes(cx) {
             choices.push(Choice {
@@ -104,9 +124,7 @@ impl ChatPane {
         }
         self.picker.update(cx, |picker, cx| picker.close(cx));
         let choices = self.menu_choices(menu, cx);
-        let first = choices.first().map(|c| c.heading.clone());
-        let wanted = if menu == Menu::Permissions { Some("Permissions".to_owned()) } else { first };
-        self.composing.menu_highlight = choices.iter().position(|c| c.checked && Some(&c.heading) == wanted.as_ref()).or_else(|| choices.iter().position(|c| Some(&c.heading) == wanted.as_ref()));
+        self.composing.menu_highlight = choices.iter().position(|c| c.checked).or((!choices.is_empty()).then_some(0));
         self.menu = Some(menu);
         cx.notify();
     }
@@ -216,7 +234,7 @@ impl ChatPane {
             .on_action(cx.listener(|this, _: &PreviousChat, window, cx| this.step_chat(false, window, cx)))
             .on_action(cx.listener(|this, _: &NextChat, window, cx| this.step_chat(true, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleModelPicker, window, cx| this.toggle_picker(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenEffortMenu, _, cx| this.open_menu(Menu::Settings, cx)))
+            .on_action(cx.listener(|this, _: &OpenEffortMenu, window, cx| this.open_effort(window, cx)))
             .on_action(cx.listener(|this, _: &OpenPermissionsMenu, _, cx| this.open_menu(Menu::Permissions, cx)))
             .on_action(cx.listener(move |this, _: &JumpToChat1, window, cx| j1(this, window, cx)))
             .on_action(cx.listener(move |this, _: &JumpToChat2, window, cx| j2(this, window, cx)))
@@ -313,7 +331,12 @@ impl ChatPane {
                 .child(
                     control
                         .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "chat::OpenPermissionsMenu", cx))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+                        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                            if ::ui::press::reopens_click("chat-menu", event) {
+                                return;
+                            }
+                            this.open_menu(Menu::Permissions, cx)
+                        })),
                 )
                 .into_any_element(),
         )
@@ -329,6 +352,11 @@ impl ChatPane {
     pub fn permission_chip_for_test(&self, cx: &App) -> Option<RuntimeMode> {
         let mode = self.shown_mode(self.settings(cx).mode, cx);
         (mode != self.shown_mode(super::super::model_picker::new_chat_mode(), cx)).then_some(mode)
+    }
+
+    /// The model picker's effort row while keys are on its effort column.
+    pub fn picker_effort_row_for_test(&self, cx: &App) -> Option<usize> {
+        self.picker.read(cx).effort_row_for_test(cx)
     }
 
     pub fn picker_open_for_test(&self, cx: &App) -> bool {

@@ -1933,6 +1933,8 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     picker.update(cx, |picker, cx| {
         picker.show_section(Some(ProviderId::Claude), cx);
         picker.pick(0, cx);
+        // Docked, a pick leaves the picker open on the model's levels (T3 67eebaca2).
+        picker.close(cx);
     });
     let thread = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
     let started = r

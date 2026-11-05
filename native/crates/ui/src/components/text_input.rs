@@ -16,7 +16,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp};
 use gpui_kit::*;
 
 /// Keys an input's owner can take while it has focus.
@@ -24,6 +24,9 @@ use gpui_kit::*;
 pub enum InputKey {
     Up,
     Down,
+    /// ← and →: the caret's keys, which an owner can take (return true).
+    Left,
+    Right,
     PageUp,
     PageDown,
     /// Enter, with ⌘ (`secondary`) and ⇧.
@@ -120,6 +123,8 @@ impl Render for TextInput {
             .overflow_hidden()
             .capture_action(key_listener::<MoveUp>(handler.clone(), |_| InputKey::Up))
             .capture_action(key_listener::<MoveDown>(handler.clone(), |_| InputKey::Down))
+            .capture_action(key_listener::<MoveLeft>(handler.clone(), |_| InputKey::Left))
+            .capture_action(key_listener::<MoveRight>(handler.clone(), |_| InputKey::Right))
             .capture_action(key_listener::<MovePageUp>(handler.clone(), |_| InputKey::PageUp))
             .capture_action(key_listener::<MovePageDown>(handler.clone(), |_| InputKey::PageDown))
             .capture_action(key_listener::<Enter>(handler.clone(), |a: &Enter| InputKey::Enter { secondary: a.secondary, shift: a.shift }))

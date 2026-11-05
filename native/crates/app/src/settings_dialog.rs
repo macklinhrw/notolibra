@@ -158,6 +158,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     rows.push(toggle("chatSortUpdated", Chat, "chatSortUpdated", "Sort chats by last activity", "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.", settings));
     // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
     rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
+    // `chatEffortDisplay` (`chat::model_picker::trigger`; T3's Appearance → `effortDisplay`).
+    rows.push(Row {
+        id: "chatEffortDisplay",
+        category: Chat,
+        title: "Effort shows as",
+        description: "How the model button beside Send shows the effort: its name (High) or rising bars. Max is always named.".into(),
+        control: Control::Select { key: "chatEffortDisplay", options: vec![("label", "Name"), ("bars", "Bars")], current: settings.chat_effort_display.id() },
+    });
     // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
     rows.push(Row {
         id: "chatTimestampFormat",
@@ -915,6 +923,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
             (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
             (SettingValue::Id(id), "chatTimestampFormat") => settings.chat_timestamps.id() == *id,
+            (SettingValue::Id(id), "chatEffortDisplay") => settings.chat_effort_display.id() == *id,
             (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
             (SettingValue::Id(id), "chatWidth") => settings.chat_width.id() == *id,
             (SettingValue::Id(id), "chatNotifyMode") => settings.chat_notify_mode().id() == *id,

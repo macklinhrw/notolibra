@@ -659,7 +659,7 @@ pub fn chat_parts(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(InlineButton::new("cp-session").label("Allow for this chat"))
         .child(InlineButton::new("cp-deny").label("Deny").muted().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.act("Deny", cx))));
     let diff = "@@ -3,4 +3,5 @@\n # Garden\n-Water weekly.\n+Water the roots weekly,\n+not the leaves.\n Shade for ferns.\n Sun for cacti.";
-    let bars = div().flex().items_end().gap(px(16.)).children((1..=5).map(|n| div().flex().flex_col().items_center().gap(px(6.)).child(EffortBars::new(n, 5)).child(caption(["Low", "Medium", "High", "Extra", "Max"][n - 1], cx)).into_any_element()));
+    let bars = div().flex().items_end().gap(px(16.)).children((1..=4).map(|n| div().flex().flex_col().items_center().gap(px(6.)).child(EffortBars::new(n, 4)).child(caption(["Low", "Medium", "High", "Extra high"][n - 1], cx)).into_any_element()));
     let live = div().flex().items_center().gap(px(16.)).child(div().flex().items_center().gap(px(6.)).child(Pulse::new("cp-pulse", Icon::new("circle-dot-dashed").size(IconSize::Md).color(c.info))).child(div().text_color(c.info).child("Working 1m 20s")));
     page(cx)
         .child(page_header("Chat parts", "Pieces of a chat's timeline after T3 Code: inline text buttons for an approval on its step, a diff with tinted lines and numbers, effort bars, a file card, a pulsing live status. MediaGrid shows a message's pictures above its bubble (one 192 px tall, or a 320 px collage).", "ui::InlineButton · DiffView · EffortBars · FileCard · Pulse · MediaGrid", cx))
@@ -668,5 +668,5 @@ pub fn chat_parts(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(section("Effort", None, specimen(cx).child(bars), cx))
         .child(section("File card", None, specimen(cx).child(FileCard::new("cp-file", "Garden survey.pdf").detail("2.4 MB · PDF").icon("file-text")), cx))
         .child(section("Live status", Some("Pulse steps its child between full and half opacity over 2 s."), specimen(cx).child(live), cx))
-        .child(section("Usage", None, code("InlineButton::new(\"approve\").label(\"Approve\").on_click(..)\nDiffView::new(\"diff\", &diff).max_height(px(256.))\nEffortBars::new(3, 5)\nFileCard::new(\"file\", name).detail(size).icon(\"file-text\")\nPulse::new(\"working\", Icon::new(\"circle-dot-dashed\"))\nMediaGrid::new(\"images\", paths).on_open(|index, window, cx| ..)", cx), cx))
+        .child(section("Usage", None, code("InlineButton::new(\"approve\").label(\"Approve\").on_click(..)\nDiffView::new(\"diff\", &diff).max_height(px(256.))\nEffortBars::new(3, 4)\nFileCard::new(\"file\", name).detail(size).icon(\"file-text\")\nPulse::new(\"working\", Icon::new(\"circle-dot-dashed\"))\nMediaGrid::new(\"images\", paths).on_open(|index, window, cx| ..)", cx), cx))
 }

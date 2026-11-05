@@ -172,6 +172,8 @@ pub struct Trait {
     pub label: &'static str,
     pub value: String,
     pub options: Vec<TraitOption>,
+    /// The option a new chat starts on (marked "Default" in the picker).
+    pub default: Option<String>,
 }
 
 impl Trait {
@@ -200,12 +202,14 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
     let mut out = Vec::new();
     let Some(model) = model else { return out };
     if !model.efforts.is_empty() {
-        let value = settings.effort.clone().filter(|e| model.efforts.contains(e)).or_else(|| model.default_effort.clone()).unwrap_or_else(|| model.efforts[0].clone());
+        let default = model.default_effort.clone().filter(|e| model.efforts.contains(e)).unwrap_or_else(|| model.efforts[0].clone());
+        let value = settings.effort.clone().filter(|e| model.efforts.contains(e)).unwrap_or_else(|| default.clone());
         out.push(Trait {
             kind: TraitKind::Effort,
             label: if provider == ProviderId::Claude { "Effort" } else { "Reasoning" },
             value,
             options: model.efforts.iter().map(|e| option(e, &effort_label(e), None)).collect(),
+            default: Some(default),
         });
     }
     if model.thinking {
@@ -214,6 +218,7 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
             label: "Thinking",
             value: if settings.thinking == Some(false) { "off" } else { "on" }.into(),
             options: vec![option("on", "On", Some("Think before answering")), option("off", "Off", Some("Answer straight away"))],
+            default: Some("on".into()),
         });
     }
     if let Some(windows) = model.context_windows.as_ref().filter(|w| w.len() > 1) {
@@ -227,6 +232,7 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
                 .iter()
                 .map(|w| if *w == ContextWindow::M1 { option("1m", "1M", Some("Room for long conversations and big notes")) } else { option("200k", "200k", Some("The standard window")) })
                 .collect(),
+            default: Some(id(windows[0]).into()),
         });
     }
     if model.fast_mode {
@@ -235,6 +241,7 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
             label: "Fast mode",
             value: if settings.fast == Some(true) { "on" } else { "off" }.into(),
             options: vec![option("off", "Off", None), option("on", "On", Some("Faster replies, at a higher usage rate"))],
+            default: Some("off".into()),
         });
     }
     out
@@ -246,10 +253,59 @@ pub fn traits_label(traits: &[Trait]) -> String {
     traits.iter().filter(|t| t.kind != TraitKind::Fast).map(Trait::value_label).collect::<Vec<_>>().join(" · ")
 }
 
+/// An effort as T3 Code's `EffortGlyph` draws it (`resolveEffortGlyph`,
+/// upstream 67eebaca2): one bar per ordinary level, filled up to the chosen
+/// one, an off level as none filled. Max and workflow levels are named
+/// instead (`special`), so the bars stop short of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffortGlyph {
+    pub count: usize,
+    pub filled: usize,
+    /// The chosen level's name when it is named rather than drawn (Max).
+    pub special: Option<String>,
+    /// The chosen level's name.
+    pub label: String,
+}
+
+/// Levels that keep their name in the trigger (T3's `NAMED_LEVELS`).
+const NAMED_LEVELS: [&str; 2] = ["ultracode", "max"];
+const OFF_LEVELS: [&str; 2] = ["off", "none"];
+/// More bars than this no longer fit the glyph's height in whole pixels.
+const MAX_BARS: usize = 7;
+
+pub fn effort_glyph(effort: &Trait) -> Option<EffortGlyph> {
+    let levels: Vec<&TraitOption> = effort.options.iter().filter(|o| !NAMED_LEVELS.contains(&o.id.as_str())).collect();
+    if levels.len() < 2 || levels.len() > MAX_BARS {
+        return None;
+    }
+    let starts_at_off = OFF_LEVELS.contains(&levels[0].id.as_str());
+    let count = if starts_at_off { levels.len() - 1 } else { levels.len() };
+    if NAMED_LEVELS.contains(&effort.value.as_str()) {
+        let label = effort.value_label();
+        return Some(EffortGlyph { count, filled: count, special: Some(label.clone()), label });
+    }
+    let index = levels.iter().position(|o| o.id == effort.value)?;
+    Some(EffortGlyph { count, filled: if starts_at_off { index } else { index + 1 }, special: None, label: levels[index].label.clone() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn effort(levels: &[&str], value: &str) -> Trait {
+        Trait { kind: TraitKind::Effort, label: "Effort", value: value.into(), options: levels.iter().map(|l| option(l, &effort_label(l), None)).collect(), default: None }
+    }
+
+    /// T3's `resolveEffortGlyph`: Max is named, not drawn; an off level fills none.
+    #[test]
+    fn effort_glyph_names_max_and_counts_the_rest() {
+        let claude = ["low", "medium", "high", "xhigh", "max"];
+        assert_eq!(effort_glyph(&effort(&claude, "high")), Some(EffortGlyph { count: 4, filled: 3, special: None, label: "High".into() }));
+        assert_eq!(effort_glyph(&effort(&claude, "max")), Some(EffortGlyph { count: 4, filled: 4, special: Some("Max".into()), label: "Max".into() }));
+        assert_eq!(effort_glyph(&effort(&["none", "low", "medium", "high"], "none")).map(|g| (g.count, g.filled)), Some((3, 0)));
+        assert_eq!(effort_glyph(&effort(&["high"], "high")), None);
+    }
 
     /// The CLI's list as Claude Code 2.1.302 reports it (`initialize.models`, observed).
     fn cli() -> Vec<Value> {

@@ -213,6 +213,8 @@ impl CommandsView {
     fn key(&mut self, key: ui::InputKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let last = self.found.len().saturating_sub(1);
         match key {
+            // The caret keeps ← and →.
+            ui::InputKey::Left | ui::InputKey::Right => return false,
             ui::InputKey::Up => self.active = self.active.saturating_sub(1),
             ui::InputKey::Down => self.active = (self.active + 1).min(last),
             ui::InputKey::PageUp => self.active = self.active.saturating_sub(8),

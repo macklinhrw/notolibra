@@ -129,9 +129,8 @@ enum Row {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
-    /// The model's traits and permissions (`ModelControls`' "More chat settings").
-    Settings,
-    /// Permissions alone: the composer's chip and ⇧⌘A (`keys`).
+    /// Permissions: the composer's chip and ⇧⌘A (`keys`). The model's
+    /// traits are in the model picker's effort column.
     Permissions,
 }
 
@@ -393,6 +392,15 @@ impl ChatPane {
             editor
         });
         let picker = cx.new(|cx| ModelPicker::new(hub.clone(), window, cx));
+        // The picker docks the chat's effort column and footer (T3 67eebaca2).
+        let me = cx.entity().downgrade();
+        let resized = me.clone();
+        picker.update(cx, |picker, _| {
+            picker.set_dock(move |cx| me.upgrade().map(|pane| pane.read(cx).picker_dock(cx)));
+            picker.on_resize(move |cx| {
+                let _ = resized.update(cx, |_, cx| cx.notify());
+            });
+        });
         let mut subscriptions = vec![cx.subscribe_in(&hub, window, |this, _, update: &HubUpdate, window, cx| this.hub_update(update, window, cx))];
         subscriptions.push(cx.observe(&composer, |this, _, cx| {
             this.composer_changed(cx);
@@ -903,15 +911,27 @@ impl ChatPane {
         self.hub.update(cx, |hub, cx| hub.command(Command::Prestart { thread }, cx));
     }
 
-    /// The dropup chose a model (starting its traits over), or closed.
+    /// The dropup chose a model (starting its traits over), changed a
+    /// trait, the permissions or sharing, or closed. Focus goes back to the
+    /// composer once it has closed.
     fn picked(&mut self, event: &PickerEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if let PickerEvent::Choose(provider, model) = event {
-            let patch = SettingsPatch { provider: Some(*provider), model: Some(Some(model.clone())), effort: Some(None), fast: Some(None), context_window: Some(None), thinking: Some(None), ..Default::default() };
-            self.configure(patch, cx);
-            model_picker::remember_model(&self.settings(cx));
-            self.prestart(cx);
+        match event {
+            PickerEvent::Choose(provider, model) => {
+                let patch = SettingsPatch { provider: Some(*provider), model: Some(Some(model.clone())), effort: Some(None), fast: Some(None), context_window: Some(None), thinking: Some(None), ..Default::default() };
+                self.configure(patch, cx);
+                model_picker::remember_model(&self.settings(cx));
+                self.prestart(cx);
+            }
+            PickerEvent::Configure(patch) => self.configure(patch.clone(), cx),
+            PickerEvent::ShareWorkspace(share) => self.set_share_workspace(*share, cx),
+            PickerEvent::Dismiss => {}
         }
-        window.focus(&self.composer.focus_handle(cx), cx);
+        if self.picker.read(cx).is_open() {
+            // It draws the chat's new settings.
+            self.picker.update(cx, |_, cx| cx.notify());
+        } else {
+            window.focus(&self.composer.focus_handle(cx), cx);
+        }
         cx.notify();
     }
 
@@ -1386,12 +1406,10 @@ impl ChatPane {
         banner
     }
 
-    /// The traits and permissions menu: the floating material and
-    /// `ui::MenuRow`s (November 4, 2026; it was a hand-built panel).
-    fn render_menu(&self, menu: Menu, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    /// The permissions menu: the floating material and `ui::MenuRow`s.
+    fn render_menu(&self, menu: Menu, cx: &mut Context<Self>) -> AnyElement {
         let mut body = div().flex().flex_col();
-        // The chosen model's traits (T3 TraitsPicker), then permissions
-        // (Auto where the CLI has it); ↑↓ mark a row (`keys`).
+        // The permissions (Auto where the CLI has it); ↑↓ mark a row (`keys`).
         let highlight = self.composing.menu_highlight;
         let mut last: Option<String> = None;
         for (index, choice) in self.menu_choices(menu, cx).into_iter().enumerate() {
@@ -1405,9 +1423,6 @@ impl ChatPane {
                 Some(detail) => row.description(detail),
                 None => row,
             });
-        }
-        if menu == Menu::Settings {
-            body = body.child(self.share_section(pal, cx));
         }
         ::ui::Panel::popover().w(px(280.)).child(div().id("chat-menu").max_h(px(352.)).overflow_y_scroll().child(body)).into_any_element()
     }
@@ -1523,16 +1538,22 @@ impl ChatPane {
                             .children(self.composer.read(cx).vim_badge().map(|(badge, pending)| {
                                 div().flex().items_center().gap(px(6.)).px(px(4.)).child(badge).when(!pending.is_empty(), |d| d.child(div().text_size(px(12.)).font_family(::ui::MONO).text_color(pal.document_muted).child(pending)))
                             }))
-                            .child(
-                                model_picker::trigger(provider, model_label, size, self.tight_composer(), self.picker.read(cx).is_open(), cx)
-                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Model"), "chat::ToggleModelPicker", cx))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_picker(window, cx))),
-                            )
-                            .child(
-                                model_picker::traits_trigger(&traits, size, self.menu == Some(Menu::Settings), cx)
-                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Effort and chat settings"), "chat::OpenEffortMenu", cx))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Settings, cx))),
-                            )
+                            .child({
+                                // One trigger for the model and its effort (T3 67eebaca2).
+                                let shown = model_picker::trigger_traits(&traits, crate::appearance::settings(cx).chat_effort_display);
+                                let tip = match &shown.detail {
+                                    Some(detail) => format!("{model_label} · {detail}"),
+                                    None => model_label.clone(),
+                                };
+                                model_picker::trigger(provider, model_label, &shown, size, self.tight_composer(), self.picker.read(cx).is_open(), cx)
+                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "chat::ToggleModelPicker", cx))
+                                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                        if ::ui::press::reopens_click("chat-model-picker", event) {
+                                            return;
+                                        }
+                                        this.toggle_picker(window, cx)
+                                    }))
+                            })
                             .children(self.permission_chip(pal, cx))
                             // Very narrow panes: permissions behind ⋯ (T3's compact controls menu).
                             .when(self.tight_composer(), |d| {
@@ -1542,7 +1563,12 @@ impl ChatPane {
                                         .icon("ellipsis")
                                         .open(self.menu == Some(Menu::Permissions))
                                         .tooltip_with(crate::keymap::tip(::ui::Tip::new("Permissions"), "chat::OpenPermissionsMenu", cx))
-                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_menu(Menu::Permissions, cx))),
+                                        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                            if ::ui::press::reopens_click("chat-menu", event) {
+                                                return;
+                                            }
+                                            this.open_menu(Menu::Permissions, cx)
+                                        })),
                                 )
                             }),
                     )
@@ -1704,10 +1730,21 @@ impl ChatPane {
             None => shell.child(self.render_composer(pal, busy, focused, cx)),
         };
         if let Some(menu) = self.menu {
-            shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.render_menu(menu, pal, cx)));
+            use ::ui::press::PressOutside as _;
+            let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.menu = None;
+                cx.notify();
+            });
+            shell = shell.child(div().id("chat-menu-anchor").absolute().bottom(px(64.)).left(px(4.)).close_on_press_outside("chat-menu", move |event, window, cx| close(event, window, cx)).child(self.render_menu(menu, cx)));
         }
         if self.picker.read(cx).is_open() {
-            shell = shell.child(div().absolute().bottom(px(64.)).left(px(4.)).child(self.picker.clone()));
+            // Above the composer (the shell's last child), 6 px clear of it, as
+            // T3's dropup sits; where the room above is short (an empty
+            // chat's centred composer) it slides down over the composer.
+            let composer = self.composer_bounds.get();
+            let room = f32::from(composer.bottom() - self.bounds.get().top()) - 8. - self.picker.read(cx).height();
+            let above = (f32::from(composer.size.height) + 6.).min(room).max(0.);
+            shell = shell.child(div().absolute().bottom(px(above)).left(px(4.)).child(self.picker.clone()));
         }
         if let Some(popover) = self.render_meter_popover(pal, cx) {
             shell = shell.child(div().absolute().bottom(px(64.)).right(px(4.)).child(popover));

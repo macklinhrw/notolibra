@@ -387,6 +387,8 @@ impl SearchView {
             cx.notify();
         };
         match key {
+            // The caret keeps ← and →.
+            ui::InputKey::Left | ui::InputKey::Right => return false,
             ui::InputKey::Down => step(self, 1, cx),
             ui::InputKey::Up => step(self, -1, cx),
             ui::InputKey::PageDown => step(self, 6, cx),
