@@ -315,7 +315,7 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 8. **Provider notice "Check again"** button → `probe_provider`. S. `chat/model_picker.rs:98-142`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 9. **Claude's own `/` commands in the menu** (from `initialize.commands`, start-of-message only, `/compact` hidden when unavailable) and the `showSkillsInSlashMenu` switch. S–M. `chat_runtime/src/claude.rs:721` → `ProviderStatus`, `chat_model/src/skills.rs`, `pane/composer_menu.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 10. **Model/effort change divider in the timeline** ("Opus · High → Sonnet · Medium"). S–M. `chat_model/src/engine.rs` (`Configure` records an entry on a chat with messages), `chat_model/src/timeline.rs`, `pane.rs` row. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
-11. **Child approvals in the parent** for `start_chat` children: render the child's first approval as a parent banner ("Approval needed from “Title”") answering into the child. M. `chat_model/src/engine/delegation.rs`, `pane.rs` (`render_approval`), `pane/delegates.rs`.
+11. **Child approvals in the parent** for `start_chat` children: render the child's first approval as a parent banner ("Approval needed from “Title”") answering into the child. M. `chat_model/src/engine/delegation.rs`, `pane.rs` (`render_approval`), `pane/delegates.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 12. **Chat list keyboard**: ↓ from the search into rows, ↑↓ move, Enter opens, F2 renames, ⇧F10/menu key opens the row menu, Esc back to search; a key to toggle the list (T3 ⌘B is bold in the composer: use the registry, ChatPane-only). M. `pane/chat_list.rs`, `app_core/src/keymap/defaults.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 13. **Thread keys**: Copy link ⇧⌘C, Settle ⇧⌘S, Pin (another key, ⇧⌘P is the palette), plus the header title as a menu (Rename, Regenerate title, Copy link, Find, Pin, Settle, Delete). S. `pane/keys.rs`, `defaults.rs`, `pane.rs:1072-1090`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 14. **Settle rules**: Settings → Chat "Settle idle chats after N days / Never", per-chat "Auto-settle: Disabled" in the row menu, and Mark unread. S–M. `chat_model/src/lifecycle.rs`, `chat_model/src/types.rs` (`Lifecycle`), `pane/chat_list.rs`, settings. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
@@ -325,29 +325,29 @@ Sizes: S ≤ ½ day, M 1–2 days, L more. Files are the ones that change.
 
 ### P2 — after the above
 
-18. Prompt stash ⌘S (save prompt + chips + files; restore, menu for several). S–M. `pane/drafts.rs`, `pane/keys.rs`.
-19. Snooze presets and Custom… for any chat (Wake), defaults for limit stops (`autoResumeLimitedThreads`, `snoozeLimitedThreads`). M. `lifecycle.rs`, `chat_list.rs`, settings.
-20. Undo notice (unpin/settle/snooze/delete) with ⌘Z when not in a text field. M. `chat_list.rs`, keymap.
+18. Prompt stash ⌘S (save prompt + chips + files; restore, menu for several). S–M. `pane/drafts.rs`, `pane/keys.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+19. Snooze presets and Custom… for any chat (Wake), defaults for limit stops (`autoResumeLimitedThreads`, `snoozeLimitedThreads`). M. `lifecycle.rs`, `chat_list.rs`, settings. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+20. Undo notice (unpin/settle/snooze/delete) with ⌘Z when not in a text field. M. `chat_list.rs`, keymap. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 21. Scheduled run once at a date/time. S. `chat_model/src/schedules.rs`, `chat/schedules_dialog.rs`.
-22. Side chats `/side` `/btw` (a fork that doesn't show in the list, Bring back into the parent's next message). M–L. engine fork + list filter + details card.
+22. Side chats `/side` `/btw` (a fork that doesn't show in the list, Bring back into the parent's next message). M–L. engine fork + list filter + details card. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 23. Goals `/goal` (needs the runtime audit's provider work). M.
 24. Usage page (tokens per chat/day from stored usage; limits). L.
-25. Timestamp format setting (locale / 12 h / 24 h) for message meta, limit banner (with timezone) and notes. S. `pane/select.rs:51-60`, `pane/limits.rs:27`, `chat_model/src/note.rs:44`.
+25. Timestamp format setting (locale / 12 h / 24 h) for message meta, limit banner (with timezone) and notes. S. `pane/select.rs:51-60`, `pane/limits.rs:27`, `chat_model/src/note.rs:44`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 26. Chat width (comfortable / wide / full). S. `pane.rs:937,1419,1577`.
-27. Global code word-wrap default. S. `block_actions.rs`.
-28. `<details>` blocks and ```` ```mermaid ```` fences in replies. S–M. chat markdown renderer.
-29. Visual full screen; lightbox zoom, Copy image, Save image. S each. `pane/visuals.rs`, `pane/context.rs`.
-30. Chips survive copy/paste across drafts; a pasted `brain-chat:` link becomes a chip; inline image chips. M. `pane/context.rs`.
-31. Drag a chat from the list into the composer; drop files on a list row (opens it, attaches); explorer drag into the composer. S–M. `chat_list.rs`, `pane/context.rs:960`.
-32. Model picker: hide/reorder models, ⌘1–9 in the picker, ⇧⌘↑↓ providers, one model+effort control. M. `chat/model_picker.rs`.
+27. Global code word-wrap default. S. `block_actions.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+28. `<details>` blocks and ```` ```mermaid ```` fences in replies. S–M. chat markdown renderer. **Not done** (November 5, 2026): waits for the reply renderer's redesign; see docs/native-chat.md → Parity with T3 Code, wave 2.
+29. Visual full screen; lightbox zoom, Copy image, Save image. S each. `pane/visuals.rs`, `pane/context.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+30. Chips survive copy/paste across drafts; a pasted `brain-chat:` link becomes a chip; inline image chips. M. `pane/context.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+31. Drag a chat from the list into the composer; drop files on a list row (opens it, attaches); explorer drag into the composer. S–M. `chat_list.rs`, `pane/context.rs:960`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+32. Model picker: hide/reorder models, ⌘1–9 in the picker, ⇧⌘↑↓ providers, one model+effort control. M. `chat/model_picker.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 33. Restart agent session (palette + details card), for changed MCP servers. S. `chat_model/src/engine.rs` (retire session), registry action.
-34. Details card item chooser. S. `pane/agents.rs`.
+34. Details card item chooser. S. `pane/agents.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 35. Notifications: mode (off / notification / sound / both), dock badge with the count of chats needing you. S. `chat/notify.rs`.
 36. Clean up a deleted chat's draft, draft images, position, order and visited entries. S. `pane.rs:523`, `pane/drafts.rs`, `pane/position.rs`, `pane/chat_list.rs`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 37. `$` needs a letter after it; `/` not for paths with a second `/`. S. `chat_model/src/skills.rs:124-146`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
-38. ⌥⌘-held jump hints on the first nine rows. S. `chat_list.rs`.
-39. Cite comment editable after Save; double-click selects an inline code span. S each. `pane/cite.rs`, `pane/select.rs`.
-40. Working shelf and a sort setting (updated / created). M. `lifecycle.rs`, `chat_list.rs`.
+38. ⌥⌘-held jump hints on the first nine rows. S. `chat_list.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+39. Cite comment editable after Save; double-click selects an inline code span. S each. `pane/cite.rs`, `pane/select.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
+40. Working shelf and a sort setting (updated / created). M. `lifecycle.rs`, `chat_list.rs`. **Done November 5, 2026** (docs/native-chat.md → Parity with T3 Code, wave 2).
 41. Move `mark_visited`'s file write off the UI thread / debounce. S. `pane/chat_list.rs:381`. **Done November 4, 2026** (docs/native-chat.md → Parity with T3 Code, wave 1).
 
 ### Hidden checks to add with the fixes
