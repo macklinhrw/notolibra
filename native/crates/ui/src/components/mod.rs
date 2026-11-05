@@ -61,7 +61,7 @@ pub use dialog::{Confirm, Dialog, clear_dialog_frames, close_dialog, confirm, de
 pub use icon::Icon;
 pub use icon_tile::IconTile;
 pub use kbd::{Kbd, key_hints};
-pub use lightbox::{Lightbox, LightboxItem, open_lightbox};
+pub use lightbox::{Lightbox, LightboxActions, LightboxItem, open_lightbox, open_lightbox_with};
 pub use layout::{Card, EmptyState, Field, SectionHeader, separator, vertical_separator};
 pub use list_item::ListItem;
 pub use pager::Pager;

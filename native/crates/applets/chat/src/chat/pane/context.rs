@@ -793,7 +793,7 @@ impl ChatPane {
                     .group(group.clone())
                     .cursor(CursorStyle::PointingHand)
                     .on_click(move |_, window, cx| {
-                        ::ui::open_lightbox(items.clone(), index, window, cx);
+                        ::ui::open_lightbox_with(items.clone(), index, super::picture_actions::picture_actions(), window, cx);
                     })
                     .relative()
                     .size(px(56.))
@@ -978,7 +978,7 @@ impl ChatPane {
         let images = self.record(cx)?.messages.iter().find(|m| m.id == message)?.images.clone()?;
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let items = images.iter().map(|image| ::ui::LightboxItem::new(folder.join(&image.file), image.name.clone())).collect();
-        Some(::ui::open_lightbox(items, index, window, cx))
+        Some(::ui::open_lightbox_with(items, index, super::picture_actions::picture_actions(), window, cx))
     }
 
     pub(super) fn message_images(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {

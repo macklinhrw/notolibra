@@ -50,6 +50,7 @@ mod meter;
 mod minimap;
 mod paste;
 mod pictures;
+pub mod picture_actions;
 mod position;
 pub mod probe;
 mod queue;
@@ -307,6 +308,8 @@ pub struct ChatPane {
     send_when_loaded: bool,
     /// The prompt stash's menu (`stash`), and the composer's bounds it opens above.
     stash_menu: Option<stash::StashMenu>,
+    /// A visual shown full screen (`visuals`).
+    full_visual: Option<WeakEntity<crate::learn::LearnPane>>,
     /// Settings → Chat, "Wrap code in replies", as the docs were made with.
     code_wrap: bool,
     /// The list action's Undo (`undo`), and its expiry.
@@ -468,6 +471,7 @@ impl ChatPane {
             queue_edit: None,
             send_when_loaded: false,
             stash_menu: None,
+            full_visual: None,
             code_wrap: crate::appearance::settings(cx).chat_code_wrap,
             undo: None,
             undo_timer: None,

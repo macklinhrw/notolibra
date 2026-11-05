@@ -50,10 +50,47 @@ impl ChatPane {
     }
 
     pub(super) fn render_visual(&mut self, visual: &str, cx: &mut Context<Self>) -> AnyElement {
+        let group = SharedString::from(format!("chat-visual-{visual}"));
+        let key = visual.to_owned();
         match self.visual_view(visual, cx) {
-            Some(view) => div().px(px(2.)).w_full().child(view).into_any_element(),
+            Some(view) => div()
+                .group(group.clone())
+                .relative()
+                .px(px(2.))
+                .w_full()
+                .child(view)
+                // Full screen (T3's `HtmlRenderDialog`), on hover.
+                .child(
+                    div().absolute().top(px(4.)).right(px(4.)).invisible().group_hover(group, |s| s.visible()).child(
+                        ::ui::Button::new(SharedString::from(format!("chat-visual-full-{visual}"))).icon("maximize-2").secondary().xsmall().tooltip("Full screen").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_visual_full_screen(&key, window, cx))),
+                    ),
+                )
+                .into_any_element(),
             None => div().into_any_element(),
         }
+    }
+
+    /// A visual over the window, as large as it allows (T3 Code's
+    /// `HtmlRenderDialog`): a view of its own, so the row's keeps its state;
+    /// Escape or a press outside closes it.
+    pub fn open_visual_full_screen(&mut self, visual: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(thread) = self.thread.clone() else { return };
+        let file = self.hub.read(cx).service.store().images_dir(&thread).join("visuals").join(format!("{visual}.html"));
+        let path = file.to_string_lossy().into_owned();
+        let view = cx.new(|cx| LearnPane::inline_visual(path, crate::learn::visual_tools::TEXT_SIZE * 1.15, cx));
+        self.full_visual = Some(view.downgrade());
+        ::ui::open_dialog(window, cx, move |window, _| {
+            let viewport = window.viewport_size();
+            ::ui::Dialog::new("chat-visual-full")
+                .top(px(16.))
+                .width(viewport.width - px(64.))
+                .child(div().id("chat-visual-full-body").w_full().max_h(viewport.height - px(120.)).overflow_y_scroll().child(view.clone()))
+        });
+    }
+
+    /// The full-screen visual, while it shows (for the checks).
+    pub fn full_visual_for_test(&self) -> bool {
+        self.full_visual.as_ref().is_some_and(|v| v.upgrade().is_some())
     }
 }
 
