@@ -113,7 +113,7 @@ impl ChatEngine {
 
     /// Tells the parent, by T3's rules: a new turn when idle, a steer into a
     /// running Codex reply, else a queued message.
-    fn wake_parent(&mut self, parent: &str, id: String, text: String) {
+    pub(super) fn wake_parent(&mut self, parent: &str, id: String, text: String) {
         let Some(state) = self.threads.get(parent) else { return };
         if state.record.messages.iter().any(|m| m.id == id) || state.record.meta.queued.iter().any(|q| q.id == id) {
             return;

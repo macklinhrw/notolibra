@@ -27,6 +27,15 @@
 //! (`warning`, `configWarning`, `deprecationNotice`, `model/rerouted`);
 //! `RETRY ONCE` reports a stream error with `willRetry` first.
 //!
+//! With `FAKE_CODEX_LOCKS` set, a thread another live fake has loaded
+//! can't be resumed ("already has an active writer"), and `SLOW EXIT` makes
+//! the process take 800 ms to exit; a `<thread>.archived` file beside its
+//! history makes `thread/resume` fail until `thread/unarchive`. `HOOK STOP`
+//! ends the turn by a Stop hook (`hook/completed`), `PLAN` sends
+//! `turn/plan/updated` twice, `IMAGE GEN` an `imageGeneration` item, and
+//! `LATE AGENT` a subagent that finishes 1 s after the reply; `WARN ME`
+//! also reports an MCP server that failed to start.
+//!
 //! `exec` answers a title run (generated chat titles; see [`exec`]).
 
 use serde_json::{Value, json};
@@ -73,6 +82,37 @@ fn save_history(thread: &str, turns: &[(String, String)]) {
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
         let _ = std::fs::write(file, serde_json::to_string(turns).unwrap_or_default());
     }
+}
+
+/// With `FAKE_CODEX_LOCKS` set, a thread loaded by a live fake can't be
+/// resumed by another (Codex's per-thread writer lock).
+fn lock_file(thread: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("FAKE_CODEX_LOCKS")?;
+    history_file(thread).map(|f| f.with_extension("lock"))
+}
+
+/// Takes the thread's writer lock; `false` when another live process holds it.
+fn take_lock(thread: &str) -> bool {
+    let Some(file) = lock_file(thread) else { return true };
+    if let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|p| p.trim().parse::<i32>().ok())
+        && pid != std::process::id() as i32
+        && unsafe { libc::kill(pid, 0) } == 0
+    {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+    let _ = std::fs::write(&file, std::process::id().to_string());
+    LOCKS.lock().unwrap().push(file);
+    true
+}
+
+static LOCKS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+/// `SLOW EXIT` was asked: the process takes 800 ms to exit after its input closes.
+static SLOW_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A thread archived in another client (`<thread>.archived` beside its history).
+fn archived_file(thread: &str) -> Option<std::path::PathBuf> {
+    history_file(thread).map(|f| f.with_extension("archived"))
 }
 
 fn now_ms() -> u64 {
@@ -174,6 +214,44 @@ impl Fake {
         if prompt.contains("PAUSE") {
             sleep(1500);
         }
+        if prompt.contains("SLOW EXIT") {
+            SLOW_EXIT.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        // `HOOK STOP`: a Stop hook stops the turn, saying why.
+        if prompt.contains("HOOK STOP") {
+            self.notify("hook/completed", json!({ "threadId": thread, "turnId": turn, "run": { "id": "hook-1", "status": "stopped", "eventName": "stop", "source": "user", "entries": [{ "kind": "stop", "text": "Tests must pass first." }],
+                "displayOrder": 0, "executionMode": "sync", "handlerType": "command", "scope": "turn", "sourcePath": "/tmp/hooks.json", "startedAt": 0 } }));
+            return self.done(&thread, &turn, "interrupted");
+        }
+        // `PLAN`: the turn's task list, updated as it goes (`turn/plan/updated`).
+        if prompt.contains("PLAN") {
+            let plan = |a: &str, b: &str| json!({ "threadId": thread, "turnId": turn, "explanation": "Two steps.", "plan": [{ "step": "Read the notes", "status": a }, { "step": "Write the summary", "status": b }] });
+            self.notify("turn/plan/updated", plan("inProgress", "pending"));
+            sleep(30);
+            self.notify("turn/plan/updated", plan("completed", "inProgress"));
+        }
+        // `IMAGE GEN`: Codex 0.166's `imageGeneration` item, saved to a file.
+        if prompt.contains("IMAGE GEN") {
+            let item = |status: &str, saved: Value| json!({ "type": "imageGeneration", "id": format!("img-{turn}"), "status": status, "revisedPrompt": "A red fox in snow", "savedPath": saved, "failure": null });
+            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item("inProgress", Value::Null) }));
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": item("completed", json!("/tmp/codex/fox.png")) }));
+        }
+        // `LATE AGENT`: a subagent that finishes 1 s after the reply ends; nothing in Codex wakes the parent.
+        if prompt.contains("LATE AGENT") {
+            let child = format!("late-{turn}");
+            let call = format!("collab-{turn}");
+            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": { "type": "collabAgentToolCall", "id": call, "tool": "spawnAgent", "status": "completed", "senderThreadId": thread,
+                "receiverThreadIds": [child], "prompt": "Check the links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": { child.clone(): { "status": "running", "message": null } } } }));
+            self.notify("thread/started", json!({ "thread": { "id": child, "parentThreadId": thread, "agentNickname": "Darwin", "agentRole": "explorer", "preview": "", "ephemeral": false } }));
+            let child_turn = format!("{child}-t1");
+            self.notify("turn/started", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }));
+            let worker = self.clone();
+            std::thread::spawn(move || {
+                sleep(1000);
+                worker.agent(&child, &child_turn, &format!("msg-{child}"), "Every link works.", 2);
+                worker.notify("turn/completed", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }));
+            });
+        }
         // `IGNORE STOP` streams for a minute and never takes `turn/interrupt`
         // (an agent that loses the stop): only ending the process ends it.
         if prompt.contains("IGNORE STOP") {
@@ -204,6 +282,7 @@ impl Fake {
             self.notify("configWarning", json!({ "summary": "Unknown key in config.toml.", "details": "Remove `fake_key`." }));
             self.notify("deprecationNotice", json!({ "summary": "The fake flag is deprecated.", "details": null }));
             self.notify("model/rerouted", json!({ "threadId": thread, "turnId": turn, "fromModel": "fake-large", "toModel": "fake-model", "reason": "highRiskCyberActivity" }));
+            self.notify("mcpServer/startupStatus/updated", json!({ "name": "linear", "status": "failed", "error": null, "failureReason": "reauthenticationRequired", "threadId": null }));
         }
         // `RETRY ONCE`: a stream error Codex retries by itself, then the reply.
         if prompt.contains("RETRY ONCE") {
@@ -541,10 +620,26 @@ fn main() {
             "thread/start" => {
                 let thread = format!("thread-{}-{}", now_ms(), fake.next_id());
                 fake.log(json!({ "method": method, "params": params }));
+                take_lock(&thread);
                 reply(json!({ "thread": { "id": thread }, "model": params.get("model").cloned().unwrap_or(json!("fake-model")), "cwd": params["cwd"] }));
+            }
+            "thread/unarchive" => {
+                if let Some(file) = params["threadId"].as_str().and_then(archived_file) {
+                    let _ = std::fs::remove_file(file);
+                }
+                reply(json!({}));
             }
             "thread/resume" => {
                 fake.log(json!({ "method": method, "params": params }));
+                let thread = params["threadId"].as_str().unwrap_or("");
+                if archived_file(thread).is_some_and(|f| f.exists()) {
+                    fail(-32600, format!("session {thread} is archived; run `codex unarchive {thread}` first"));
+                    continue;
+                }
+                if !take_lock(thread) {
+                    fail(-32600, format!("thread {thread} already has an active writer"));
+                    continue;
+                }
                 match params["threadId"].as_str() {
                     Some(thread) if thread.starts_with("thread-") => {
                         if let Some(turns) = load_history(thread) {
@@ -656,4 +751,11 @@ fn main() {
         }
     }
     let _ = fake.state.lock().unwrap().active.as_ref().map(|a| (&a.thread, &a.turn));
+    // Input closed: the app server exits (slowly, if asked), letting go of its threads.
+    if SLOW_EXIT.load(std::sync::atomic::Ordering::SeqCst) {
+        sleep(800);
+    }
+    for file in LOCKS.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_file(file);
+    }
 }

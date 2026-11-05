@@ -31,6 +31,8 @@ pub mod limits;
 pub mod links;
 pub mod models;
 pub mod note;
+pub mod plan;
+pub mod questions;
 pub mod schedules;
 pub mod skills;
 pub mod streaming;

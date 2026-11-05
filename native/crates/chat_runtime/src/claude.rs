@@ -302,18 +302,24 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
             out.output = text(input, "prompt").map(|p| p.chars().take(4000).collect());
             out
         }
+        // The task list: "Tasks 1/3 · …" opening to every step (T3's `todo_list` row).
         "TodoWrite" => {
-            let detail: Vec<String> = list(input, "todos")
+            let steps: Vec<chat_model::plan::PlanStep> = list(input, "todos")
                 .iter()
                 .map(|todo| {
-                    let status = text(todo, "status");
-                    let mark = if status.as_deref() == Some("completed") { "x" } else { " " };
-                    let progress = if status.as_deref() == Some("in_progress") { " *(in progress)*" } else { "" };
-                    format!("- [{mark}] {}{progress}", text(todo, "content").unwrap_or_default())
+                    let status = match text(todo, "status").as_deref() {
+                        Some("completed") => chat_model::plan::StepStatus::Completed,
+                        Some("in_progress") => chat_model::plan::StepStatus::Running,
+                        _ => chat_model::plan::StepStatus::Pending,
+                    };
+                    // The step under way reads as Claude says it ("Writing the tests").
+                    let words = if status == chat_model::plan::StepStatus::Running { text(todo, "activeForm").or_else(|| text(todo, "content")) } else { text(todo, "content") };
+                    chat_model::plan::PlanStep { text: words.unwrap_or_default(), status }
                 })
                 .collect();
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Plan), ActivityStatus::Completed, "Plan");
-            out.detail = Some(detail.join("\n")).filter(|d| !d.is_empty());
+            let title = if steps.is_empty() { "Plan".to_owned() } else { chat_model::plan::title(&steps) };
+            let mut out = RuntimeItem::new(id, Some(ActivityKind::Plan), ActivityStatus::Completed, title);
+            out.detail = Some(chat_model::plan::checklist(&steps, None)).filter(|d| !d.is_empty());
             out
         }
         "Skill" => item(ActivityKind::Tool, format!("{} skill {}", if running { "Using" } else { "Used" }, text(input, "skill").or_else(|| text(input, "command")).unwrap_or_default()).trim().to_owned()),
@@ -1655,6 +1661,17 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_todo_list_is_a_tasks_row() {
+        let input = json!({ "todos": [
+            { "content": "Read the notes", "activeForm": "Reading the notes", "status": "completed" },
+            { "content": "Write the summary", "activeForm": "Writing the summary", "status": "in_progress" },
+            { "content": "Link it", "activeForm": "Linking it", "status": "pending" }] });
+        let row = describe_tool("TodoWrite", &input, ActivityStatus::Completed, "tu1");
+        assert_eq!((row.kind, row.title.as_str()), (Some(ActivityKind::Plan), "Tasks 1/3 · Writing the summary"));
+        assert_eq!(row.detail.as_deref(), Some("- [x] Read the notes\n- [ ] Writing the summary *(in progress)*\n- [ ] Link it"));
+    }
 
     fn spec(settings: ChatSettings) -> SessionSpec {
         SessionSpec { provider: ProviderId::Claude, cwd: "/vault".into(), settings, resume: None, fork: None, resume_at: None, instructions: "Be brief.".into(), auto_compact: Some(200_000), read_dirs: Vec::new() }
