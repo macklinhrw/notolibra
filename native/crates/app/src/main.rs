@@ -95,6 +95,7 @@ use app_core::embeddings;
 use app_core::index;
 #[cfg(target_os = "macos")]
 mod index_check;
+mod source_dir;
 use app_core::keymap;
 use app_core::kind_notes;
 mod launcher;

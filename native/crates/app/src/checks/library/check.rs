@@ -91,14 +91,14 @@ pub fn scratch_vault() -> PathBuf {
     write(&media.join("Page.pdf"), &crate::library::media_fixtures::pdf());
     write(&media.join("Tone.wav"), &crate::library::media_fixtures::wav(3.));
     write(&media.join("Notes.txt"), b"Shading notes\n\nCore shadow, half tone, reflected light.\n");
-    let font = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts/Inter-Medium.ttf");
+    let font = crate::source_dir::app_dir().join("assets/fonts/Inter-Medium.ttf");
     write(&media.join("Face.ttf"), &std::fs::read(font).unwrap_or_default());
     #[cfg(target_os = "macos")]
     if let Err(error) = crate::library::media_fixtures::movie(&media.join("Clip.mov"), 160, 120, 60) {
         log::error!("library: the test movie wasn't written: {error}");
     }
     // An Electron-written library (from the library crate's fixtures).
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures/libraries/random-03.md");
+    let fixture = crate::source_dir::app_dir().join("../library/tests/fixtures/libraries/random-03.md");
     if let Ok(text) = std::fs::read_to_string(fixture) {
         write(&vault.join("Electron/Written.md"), text.as_bytes());
     }

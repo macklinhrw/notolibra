@@ -4,9 +4,17 @@
 Copies the main checkout's native/target into this worktree's native/target
 as an APFS clone (clonefile(2)): the copy shares the original's blocks, and
 only what a build later rewrites takes new space. Incremental caches are left
-out: rustc discards a cache made in another folder (measured November 4,
-2026: the app crate took 112 s with the main checkout's cache, the same as
-with none), and they're 1-4 GB each.
+out: rustc ignores a cache made in another folder, since the folder it ran in
+is one of the arguments it compares ("completely ignoring cache because of
+differing commandline arguments" under -Z incremental-info, November 5, 2026;
+--remap-path-prefix doesn't help, as the prefix is itself compared).
+
+So each crate's first compile in a worktree is a full one, and the app crate's
+takes 2-3 minutes. The script starts that compile in the background, for the
+app and the applet crate holding Chat and Learn (PREWARM), so it is done or
+under way by the time an agent first builds: a build that comes sooner waits
+on Cargo's lock for the rest. One prewarm runs at a time across worktrees, at
+low priority; NOTOLIBRA_NO_PREWARM=1 skips it.
 
 The worktree then has its own target folder with its own Cargo locks, so its
 builds never wait for builds in other checkouts. Third-party crates are
@@ -24,7 +32,7 @@ that embed files from outside their own folder (fixtures), which would
 otherwise go on watching the main checkout's copy. A crate that read its own
 folder's path at compile time (env!("CARGO_MANIFEST_DIR")) recorded the main
 checkout's path as its value, and Cargo doesn't see its own variables
-change. Binaries that do (the bundler, the app) lose their fingerprints and
+change. Binaries that do (the bundler) lose their fingerprints and caches and
 rebuild; a library that does goes on reading the main checkout's files.
 
 The clone doesn't wait for builds running in the main checkout. Cargo deletes
@@ -51,10 +59,15 @@ import shutil
 import subprocess
 import sys
 
+COMPILED_PATH = re.compile(r'env!\(\s*"CARGO_MANIFEST_DIR"')
 HASHED = re.compile(r"^(.+)-([0-9a-f]{16})(\..*)?$")
 # Cloned first (see above), then the other folders; nothing else is cloned.
 FINGERPRINTS = ".fingerprint"
 OUTPUTS = ("deps", "build", "examples")
+# Crate roots touched before the prewarm build, so Cargo compiles these crates
+# (and the app above them) once with this worktree's own incremental cache.
+PREWARM = ("crates/app/src/main.rs", "crates/applets/chat/src/lib.rs")
+PREWARM_LOCK = os.path.expanduser("~/Library/Caches/notolibra-worktree-prewarm.lock")
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
@@ -225,7 +238,7 @@ def binaries_with_compiled_paths(worktree):
             for name in files:
                 if name.endswith(".rs"):
                     with open(os.path.join(root, name), encoding="utf-8", errors="replace") as f:
-                        if "CARGO_MANIFEST_DIR" in f.read():
+                        if COMPILED_PATH.search(f.read()):
                             reads = True
         if reads:
             with open(manifest, encoding="utf-8") as f:
@@ -325,6 +338,29 @@ def main():
     if seeded:
         same = sync_source_times(worktree, main_checkout)
         print(f"worktree-setup: {same} files match the main checkout's and took its modification times")
+        prewarm(worktree)
+
+
+def prewarm(worktree):
+    """Starts the first compile of the slow crates in the background (see above)."""
+    if os.environ.get("NOTOLIBRA_NO_PREWARM") == "1":
+        return
+    native = os.path.join(worktree, "native")
+    cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")
+    if not os.path.exists(cargo):
+        print("worktree-setup: no cargo found; nothing compiled ahead")
+        return
+    for root in PREWARM:
+        path = os.path.join(native, root)
+        if os.path.exists(path):
+            os.utime(path)
+    log = os.path.join(native, "target", "prewarm.log")
+    os.makedirs(os.path.dirname(PREWARM_LOCK), exist_ok=True)
+    command = ["/usr/bin/lockf", "-k", PREWARM_LOCK, "/usr/bin/nice", "-n", "10", cargo, "build", "-p", "notolibra-native"]
+    with open(log, "w") as out:
+        subprocess.Popen(command, cwd=native, env={**os.environ, "CARGO_BUILD_JOBS": "4"},
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    print(f"worktree-setup: compiling the app and Chat/Learn crates in the background (log: {log})")
 
 
 if __name__ == "__main__":

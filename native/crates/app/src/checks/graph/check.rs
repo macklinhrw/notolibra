@@ -27,7 +27,6 @@ use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/graph");
 
 pub fn scratch_dir() -> PathBuf {
     std::env::var_os("NOTOLIBRA_GRAPH_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-graph-test-{}", std::process::id())))
@@ -79,7 +78,7 @@ pub fn scratch_vault() -> PathBuf {
         return vault;
     }
     let _ = std::fs::remove_dir_all(&root);
-    copy_dir(Path::new(FIXTURE), &vault);
+    copy_dir(&crate::source_dir::app_dir().join("../../fixtures/graph"), &vault);
     if matches!(std::env::var("NOTOLIBRA_GRAPH_TEST").as_deref(), Ok("perf" | "latency-base")) {
         let _ = std::fs::write(vault.join("Long.md"), crate::checks::tools::check::latency_note());
         let total = 3840;
