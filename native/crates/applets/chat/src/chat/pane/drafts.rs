@@ -124,6 +124,8 @@ impl ChatPane {
     fn current_draft(&mut self, cx: &App) -> Draft {
         let text = self.answering_stash().unwrap_or_else(|| self.composer.read(cx).text().to_owned());
         let records = self.records_for(&text);
+        // Kept app-wide too, for a paste into another chat's composer (`chip_paste`).
+        super::chip_paste::remember(&records);
         let key = self.draft_key();
         if self.composing.images.is_empty() {
             self.drafts.images.remove(&key);

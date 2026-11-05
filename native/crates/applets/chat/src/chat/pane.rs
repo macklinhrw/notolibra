@@ -31,6 +31,7 @@ mod attach;
 mod block_actions;
 mod chat_actions;
 mod chat_list;
+mod chip_paste;
 mod chat_search;
 mod cite;
 mod closed;

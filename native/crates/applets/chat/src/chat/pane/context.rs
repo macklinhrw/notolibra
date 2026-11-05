@@ -212,6 +212,8 @@ impl ChatPane {
 
     /// The composer's text or caret changed: `@` opens, follows or closes its menu.
     pub(super) fn composer_changed(&mut self, cx: &mut Context<Self>) {
+        // Pasted chips find their records (`chip_paste`).
+        self.adopt_pasted_chips(cx);
         let editor = self.composer.read(cx);
         let selection = editor.selection();
         let next = if selection.anchor == selection.head { any_trigger(editor.text(), selection.head as usize) } else { None };
@@ -962,8 +964,14 @@ impl ChatPane {
             .capture_action(cx.listener(|this, _: &LineDown, window, cx| on(this, MenuKey::Down, window, cx)))
             .capture_action(cx.listener(|this, _: &Tab, window, cx| on(this, MenuKey::Choose, window, cx)))
             .capture_action(cx.listener(|this, _: &SimplifySelection, window, cx| on(this, MenuKey::Dismiss, window, cx)))
-            .capture_action(cx.listener(|this, _: &Paste, _, cx| {
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.paste_images(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // A chat link alone becomes a chat chip (`chip_paste`).
+                let text = crate::app_clipboard::read(cx).map(|item| crate::app_clipboard::pasted(&item).text).unwrap_or_default();
+                if this.paste_chat_link(&text, window, cx) {
                     cx.stop_propagation();
                 }
             }))
