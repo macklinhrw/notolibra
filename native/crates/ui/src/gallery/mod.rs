@@ -67,10 +67,11 @@ pub enum Page {
     Popover,
     Scope,
     FilterTabs,
+    Composer,
 }
 
 impl Page {
-    pub const ALL: [Page; 42] = [
+    pub const ALL: [Page; 43] = [
         Page::Colour,
         Page::Typography,
         Page::Sizing,
@@ -82,6 +83,7 @@ impl Page {
         Page::Segmented,
         Page::FilterTabs,
         Page::Toolbar,
+        Page::Composer,
         Page::Checkbox,
         Page::Switch,
         Page::Radio,
@@ -159,6 +161,7 @@ impl Page {
             Page::TextArea => "Text area",
             Page::Stepper => "Stepper",
             Page::Slider => "Slider",
+            Page::Composer => "Composer controls",
         }
     }
 
@@ -207,6 +210,7 @@ impl Page {
             Page::TextArea => "text-area",
             Page::Stepper => "stepper",
             Page::Slider => "slider",
+            Page::Composer => "composer",
         }
     }
 
@@ -217,7 +221,7 @@ impl Page {
     pub fn group(self) -> &'static str {
         match self {
             Page::Colour | Page::Typography | Page::Sizing | Page::Elevation | Page::Icons | Page::Scope => "Foundations",
-            Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar => "Actions",
+            Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar | Page::Composer => "Actions",
             Page::Checkbox | Page::Switch | Page::Radio | Page::TextField | Page::TextArea | Page::Select | Page::Field | Page::Slider | Page::Stepper | Page::ChoiceTile | Page::ChoiceRow | Page::Swatch | Page::Calendar => "Inputs",
             Page::Tabs | Page::ListItem | Page::Disclosure | Page::Pager => "Navigation",
             Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile => "Display",
@@ -269,6 +273,7 @@ impl Page {
             Page::IconTile => "square-dashed",
             Page::Popover => "panel-bottom",
             Page::Scope => "swatch-book",
+            Page::Composer => "send-horizontal",
         }
     }
 
@@ -317,6 +322,7 @@ impl Page {
             Page::TextArea => "nav-text-area",
             Page::Stepper => "nav-stepper",
             Page::Slider => "nav-slider",
+            Page::Composer => "nav-composer",
         }
     }
 
@@ -646,6 +652,7 @@ impl Render for Gallery {
             Page::TextArea => more::text_area(self, cx).into_any_element(),
             Page::Stepper => more::stepper(self, cx).into_any_element(),
             Page::Slider => more::slider(self, cx).into_any_element(),
+            Page::Composer => more::composer(self, cx).into_any_element(),
         };
         div()
             .id("gallery")
