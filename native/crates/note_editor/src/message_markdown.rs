@@ -25,6 +25,9 @@ use crate::markdown_blocks::{Formula, Snippets};
 #[path = "markdown_actions.rs"]
 mod actions;
 pub use actions::{ActionBlock, ActionKind, BlockActions, ToolbarState};
+#[path = "message_details.rs"]
+mod details;
+pub use details::{DiagramRequest, diagram_ready, set_diagram_palette};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -131,6 +134,8 @@ pub struct MessageDoc {
     /// When each line first showed (by its start), while the reply streams:
     /// new blocks fade in (`fade`).
     shown_at: RefCell<HashMap<u32, std::time::Instant>>,
+    /// `<details>` blocks and Mermaid diagrams (`details`).
+    extras: details::Extras,
 }
 
 /// Find in chat's matches in a message, as source ranges in order (the
@@ -153,7 +158,7 @@ impl MessageDoc {
     }
 
     fn empty(streaming: bool) -> MessageDoc {
-        MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default(), chat: false, shown_at: RefCell::new(HashMap::new()) }
+        MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default(), chat: false, shown_at: RefCell::new(HashMap::new()), extras: Default::default() }
     }
 
     /// A chat message (lay it out with [`chat_metrics`]): chat's denser
@@ -244,6 +249,7 @@ impl MessageDoc {
         }
         self.colour_code(chunk, &tree, &ranges, &mut split);
         let owners = crate::markdown_blocks::apply_blocks(chunk, &tree, &ranges, &mut split, start, &mut self.snippets);
+        self.apply_diagrams(chunk, &tree, &ranges, &mut split, start);
         let formulas = crate::markdown_blocks::formulas(chunk, &tree, &ranges, &mut split, start, &owners);
         self.collect_action_blocks(chunk, &tree, start, &split);
         if let Some(chips) = &self.chips {
@@ -288,6 +294,7 @@ impl MessageDoc {
             // Back to its line's start, which a block always is.
             self.tail_start = self.text[..at as usize].rfind('\n').map(|i| i as u32 + 1).unwrap_or(0).max(start);
         }
+        self.apply_details();
     }
 
     /// Colours closed fenced code blocks (`tok-*`), cached by content; a
@@ -590,6 +597,7 @@ impl MessageDoc {
             match line.decorations.block.as_ref().map(|b| &b.kind) {
                 Some(BlockKind::Table(_)) => kinds.push("table"),
                 Some(BlockKind::Callout(_)) => kinds.push("callout"),
+                Some(BlockKind::Diagram { .. }) => kinds.push("diagram"),
                 _ => {}
             }
             if !line.formulas.is_empty() {

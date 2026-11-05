@@ -466,7 +466,13 @@ impl ChatPane {
             error: None,
             error_dismissed: None,
             theme: Rc::new(Theme::current(cx)),
-            reply_theme: Rc::new(super::markdown::reply_theme(&Theme::current(cx))),
+            reply_theme: Rc::new({
+                // Mermaid in replies, in the notes' colours (`markdown::details`):
+                // the reply theme's fills are translucent, which a diagram can't take.
+                let theme = Theme::current(cx);
+                super::markdown::set_diagram_palette(&theme);
+                super::markdown::reply_theme(&theme)
+            }),
             width: Rc::new(Cell::new(600.)),
             bounds: Rc::new(Cell::new(Bounds::default())),
             ticking: None,
@@ -1190,6 +1196,7 @@ impl ChatPane {
                 }
                 let doc = self.doc(&message);
                 self.mark_doc(&message.id, &doc, cx);
+                self.draw_diagrams(&doc, cx);
                 // A message sent into a running reply says so (T3's intent marker).
                 let steer = (message.steer == Some(true)).then(|| {
                     let agent = self.record(cx).map(|r| r.provider().name()).unwrap_or("the agent");
@@ -1213,6 +1220,7 @@ impl ChatPane {
                 let message = self.shown(&message, cx);
                 let doc = self.doc(&message);
                 self.mark_doc(&message.id, &doc, cx);
+                self.draw_diagrams(&doc, cx);
                 let width = px(column - 4.);
                 let start = chunk * super::markdown::CHUNK;
                 let last = chunk + 1 >= super::markdown::chunks(&message.text);

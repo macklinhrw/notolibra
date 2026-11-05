@@ -28,6 +28,8 @@ use std::collections::{HashMap, HashSet};
 pub enum ActionKind {
     Code,
     Table,
+    /// A `<details>` block: its summary row opens and closes it.
+    Details,
 }
 
 /// A code block or table in a message, by source offsets.
@@ -39,7 +41,7 @@ pub struct ActionBlock {
     /// A code block's code, without its fences.
     pub body: Range<u32>,
     /// A code block's language, as its fence names it (`rust` in
-    /// ```` ```rust ````), for its header.
+    /// ```` ```rust ````), for its header; a details block's summary.
     pub language: Option<String>,
 }
 
@@ -50,6 +52,8 @@ pub struct ToolbarState {
     pub copied: bool,
     /// The block's width: a code block's header spans it.
     pub width: Pixels,
+    /// A details block is open.
+    pub open: bool,
 }
 
 /// What a reply's element needs to offer block actions: the toolbar's
@@ -62,7 +66,7 @@ pub struct BlockActions {
 /// The doc's block-action state.
 #[derive(Default)]
 pub(super) struct Actions {
-    blocks: Vec<ActionBlock>,
+    pub(super) blocks: Vec<ActionBlock>,
     /// Code blocks toggled away from the default (by their start): with
     /// wrapping on by default, those that don't wrap.
     unwrapped: HashSet<u32>,
@@ -92,6 +96,11 @@ impl MessageDoc {
         blocks.retain(|b| b.from < start);
         for node in tree.iter() {
             if !node.is(markdown::NodeKind::FencedCode) || node.ancestors().any(|a| a.is(markdown::NodeKind::Blockquote)) {
+                continue;
+            }
+            // A Mermaid fence drawn as its diagram has no code header.
+            let line = chunk[..node.from() as usize].matches('\n').count();
+            if split.get(line).and_then(|d| d.block.as_ref()).is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. })) {
                 continue;
             }
             let (from, to) = (node.from() as usize, node.to() as usize);
@@ -297,7 +306,7 @@ impl MessageDoc {
                 ActionKind::Table => {
                     self.lines.get(first).and_then(|l| l.layout.as_ref()).and_then(|l| l.block.as_ref()).map(|laid| table_width(laid)).filter(|w| *w > px(0.)).map_or(self.width, |w| w.min(self.width))
                 }
-                ActionKind::Code => self.width,
+                ActionKind::Code | ActionKind::Details => self.width,
             };
             if bottom > top {
                 rects.push((block.clone(), Bounds::new(point(origin.x, top), size(width, bottom - top)), a == first));
@@ -383,7 +392,7 @@ impl MarkdownElement {
             let shown: Vec<(ActionBlock, Bounds<Pixels>, ToolbarState)> = rects
                 .iter()
                 .filter(|(_, _, top)| *top)
-                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width }))
+                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width, open: doc.details_open(block.from) }))
                 .collect();
             (rects.into_iter().map(|(block, rect, _)| (block, rect)).collect::<Vec<_>>(), shown)
         };
@@ -394,7 +403,7 @@ impl MarkdownElement {
             let measured = toolbar.layout_as_root(AvailableSpace::min_size(), window, cx);
             let origin = match block.kind {
                 // The header spans the block's top strip.
-                ActionKind::Code => rect.origin,
+                ActionKind::Code | ActionKind::Details => rect.origin,
                 // Under the table, at its right edge (`MarkdownTable`).
                 ActionKind::Table => point(rect.right() - measured.width, rect.bottom() - measured.height),
             };

@@ -30,19 +30,35 @@ pub fn reply() -> String {
     )
 }
 
+/// A reply with a `<details>` block and a Mermaid diagram (wave 4).
+const EXTRAS_ID: &str = "assistant:blocks-b";
+pub const EXTRAS: &str = "Here are the notes:\n\n<details>\n<summary>Watering schedule</summary>\n\nWater the ferns on Mondays.\n\n</details>\n\nAnd the flow:\n\n```mermaid\nflowchart LR\n  Seed --> Sprout --> Bloom\n```\n\nDone.";
+
 pub const CSV: &str = "Tool,Use,Note\ngrep,find text,\"fast, \"\"simple\"\"\"\ngarden,notes,x^2";
 
 pub fn blocks_thread(vault: &str) -> ThreadRecord {
+    thread_of(vault, BLOCKS_CHAT, "Code and a table", vec![("blocks-u", "Give me a script and a table.".to_owned()), (REPLY_ID, reply())])
+}
+
+/// A chat whose reply folds notes in `<details>` and draws a Mermaid flow.
+pub const EXTRAS_CHAT: &str = "b10c0000-0000-4000-8000-0000000000a2";
+
+pub fn extras_thread(vault: &str) -> ThreadRecord {
+    thread_of(vault, EXTRAS_CHAT, "Details and a diagram", vec![("extras-u", "Fold the notes and draw the flow.".to_owned()), (EXTRAS_ID, EXTRAS.to_owned())])
+}
+
+/// A finished chat of a message you sent and its reply.
+fn thread_of(vault: &str, id: &str, title: &str, texts: Vec<(&str, String)>) -> ThreadRecord {
     let at = 1_760_800_000_000i64;
     let message = |id: &str, role: Role, text: String, created_at: i64| {
         Arc::new(ChatMessage { id: id.into(), role, text, created_at, turn_id: Some("blocks-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None })
     };
-    let meta: ThreadMeta = serde_json::from_value(json!({ "id": BLOCKS_CHAT, "vault": vault, "title": "Code and a table", "createdAt": at, "updatedAt": at + 5000,
+    let meta: ThreadMeta = serde_json::from_value(json!({ "id": id, "vault": vault, "title": title, "createdAt": at, "updatedAt": at + 5000,
         "settings": { "mode": "approval-required", "provider": "codex" }, "status": "idle", "linksMigrated": true, "note": { "path": "Conversations/blocks.md", "through": at + 5000 } }))
     .unwrap();
     ThreadRecord {
         meta,
-        messages: vec![message("blocks-u", Role::User, "Give me a script and a table.".into(), at), message(REPLY_ID, Role::Assistant, reply(), at + 2000)],
+        messages: texts.into_iter().enumerate().map(|(index, (id, text))| message(id, if index % 2 == 0 { Role::User } else { Role::Assistant }, text, at + 2000 * index as i64)).collect(),
         activities: Vec::new(),
         turns: vec![ChatTurn { id: "blocks-turn".into(), started_at: at, completed_at: Some(at + 3000), state: TurnState::Completed, error: None, kind: None, anchor: None }],
     }
@@ -183,4 +199,30 @@ pub async fn block_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     hover(r, away, cx).await;
     r.d.frames(1500, cx).await;
     r.d.ok("moving off the blocks ends their hover (header and copy button stay)", doc.borrow().hovered_block().is_none(), format!("{:?}", doc.borrow().hovered_block()));
+
+    // ---- a <details> block folds; a Mermaid fence becomes its diagram ----
+    pane.update(cx, |pane, cx| pane.open_thread(Some(EXTRAS_CHAT.to_owned()), cx));
+    r.d.until(3000, cx, |cx| r.record(pane, cx).is_some()).await;
+    r.d.frames(300, cx).await;
+    let Some(extras) = cx.update(|cx| pane.read(cx).message_doc(EXTRAS_ID)) else {
+        r.d.ok("the reply with details and a diagram is drawn", false, "no doc");
+        return;
+    };
+    let details = extras.borrow().action_blocks().iter().find(|b| b.kind == ActionKind::Details).cloned();
+    let folded = details.as_ref().is_some_and(|b| !extras.borrow().details_open(b.from) && b.language.as_deref() == Some("Watering schedule"));
+    r.d.ok("a <details> block starts folded behind its summary", folded, format!("{details:?}"));
+    let drawn = r.d.until(8000, cx, |_| extras.borrow().rendered_kinds().contains(&"diagram")).await.is_some();
+    r.d.shot("details-diagram", r.bounds(pane, cx), cx).await;
+    r.d.ok("a Mermaid fence is drawn as its diagram once ready", drawn, format!("{:?}", extras.borrow().rendered_kinds()));
+    if let Some(block) = &details {
+        let toolbar = extras.borrow().toolbar_for_test().filter(|(from, _)| *from == block.from).map(|(_, b)| b);
+        if let Some(bar) = toolbar {
+            click(r, point(bar.left() + px(40.), bar.center().y), cx).await;
+        } else {
+            extras.borrow_mut().toggle_details(block.from);
+        }
+        r.d.frames(150, cx).await;
+        r.d.shot("details-open", r.bounds(pane, cx), cx).await;
+        r.d.ok("its summary opens it", extras.borrow().details_open(block.from), format!("{toolbar:?}"));
+    }
 }

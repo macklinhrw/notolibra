@@ -50,8 +50,33 @@ impl ChatPane {
         Rc::new(BlockActions { toolbar, changed })
     }
 
+    /// Draws a message's Mermaid diagrams off the UI thread; the messages
+    /// waiting for one are parsed again and measured once it is ready.
+    pub(super) fn draw_diagrams(&self, doc: &Rc<RefCell<MessageDoc>>, cx: &mut Context<Self>) {
+        for request in doc.borrow_mut().take_diagram_requests() {
+            let svg = cx.svg_renderer();
+            let key = request.key;
+            let task = cx.background_executor().spawn(async move { crate::editor::diagram::render(&request.source, &request.palette, &svg) });
+            cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
+                let drawn = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    crate::message_markdown::diagram_ready(key, drawn);
+                    let waiting: Vec<String> = this.docs.iter().filter(|(_, doc)| doc.borrow().waits_for(key)).map(|(id, _)| id.clone()).collect();
+                    for id in waiting {
+                        if let Some(doc) = this.docs.get(&id) {
+                            doc.borrow_mut().refresh();
+                        }
+                        this.repaint_reply(&id);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
     /// Draws a reply's rows again (its block toolbars or a block's wrap changed).
-    fn repaint_reply(&self, message: &str) {
+    pub(super) fn repaint_reply(&self, message: &str) {
         let is = |row: &Row| matches!(row, Row::Assistant(id, _) if id == message);
         if let Some(first) = self.rows.iter().position(is) {
             let count = self.rows[first..].iter().take_while(|r| is(r)).count();
@@ -139,6 +164,41 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
                     ::ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap),
                 )
                 .child(::ui::Button::new(key("code-copy")).icon(copy_icon).ghost().xsmall().tooltip(if state.copied { "Copied" } else { "Copy code" }).on_click(copy(Copy::Code)))
+                .into_any_element()
+        }
+        // A `<details>` block's summary row (T3's `ChatMarkdown` details):
+        // a chevron and the summary, opening and closing the block.
+        ActionKind::Details => {
+            let toggle = {
+                let (pane, message, doc) = (pane.clone(), message.clone(), doc.clone());
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let Some(doc) = doc.upgrade() else { return };
+                    doc.borrow_mut().toggle_details(from);
+                    let _ = pane.update(cx, |this, cx| {
+                        this.repaint_reply(&message);
+                        cx.notify();
+                    });
+                }
+            };
+            bar.w(state.width)
+                .child(
+                    div()
+                        .id(key("details"))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .h(px(22.))
+                        .px(px(2.))
+                        .rounded(::ui::radius::MD)
+                        .cursor_pointer()
+                        .text_size(px(14.))
+                        .font_weight(::ui::tokens::CONTROL_WEIGHT)
+                        .text_color(pal.document_foreground)
+                        .hover(move |s| s.bg(pal.hover.opacity(0.5)))
+                        .child(::ui::Icon::new(if state.open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted))
+                        .child(div().min_w_0().truncate().child(block.language.clone().unwrap_or_default()))
+                        .on_click(toggle),
+                )
                 .into_any_element()
         }
         ActionKind::Table => {

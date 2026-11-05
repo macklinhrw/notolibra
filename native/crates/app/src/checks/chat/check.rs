@@ -362,6 +362,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
         if steps == "blocks" {
             let _ = store.snapshot(&code_actions::blocks_thread(&vault_key));
+            let _ = store.snapshot(&code_actions::extras_thread(&vault_key));
         }
         if steps == "restore" {
             let _ = store.snapshot(&restore::restore_thread(&vault_key));
