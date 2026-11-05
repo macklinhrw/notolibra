@@ -73,6 +73,9 @@ pub(super) struct ChatList {
     /// A chat marked unread while shown stays so until it is opened again.
     unread_hold: Option<String>,
     visited_writing: Option<Task<()>>,
+    /// ⌥⌘ held: the first nine rows show their ⌥⌘1–9 (T3's ⌘-held jump hints).
+    pub(super) hints: bool,
+    hint_ids: Vec<String>,
     /// When each chat was last looked at on this device (for Done).
     visited: HashMap<String, Millis>,
     /// Commands for chats still loading, run once they're in memory.
@@ -202,6 +205,8 @@ impl ChatList {
             last_menu_at: None,
             unread_hold: None,
             visited_writing: None,
+            hints: false,
+            hint_ids: Vec::new(),
             visited,
             pending: Vec::new(),
             ticking: None,
@@ -548,6 +553,20 @@ impl ChatPane {
         self.chats.focus.is_focused(window).then(|| self.chats.cursor.clone()).flatten()
     }
 
+    /// ⌥⌘ pressed or released: the rows' jump hints show or go.
+    pub(super) fn chat_modifiers(&mut self, modifiers: &Modifiers, cx: &mut Context<Self>) {
+        let hints = modifiers.alt && modifiers.platform && !modifiers.shift && !modifiers.control;
+        if hints != self.chats.hints {
+            self.chats.hints = hints;
+            cx.notify();
+        }
+    }
+
+    /// The rows showing jump hints, in order (for the checks).
+    pub fn jump_hints_for_test(&self) -> Vec<String> {
+        self.chats.hint_ids.clone()
+    }
+
     /// The keyboard's row (for the checks).
     pub fn list_cursor_for_test(&self) -> Option<String> {
         self.chats.cursor.clone()
@@ -892,6 +911,7 @@ impl ChatPane {
         let now = Instant::now();
         let summaries = self.listed_chats(cx);
         let groups = lifecycle::group_threads_ordered(&summaries, now_wall, &self.chats.query, &self.chats.order);
+        self.chats.hint_ids = if self.chats.hints { self.visible_chat_ids(cx).into_iter().take(9).collect() } else { Vec::new() };
         self.tick_chat_list(summaries.iter().any(|s| s.status.busy()), cx);
         // Messages across chats (`chat_search`), below the chats the query names.
         let query = self.chats.query.clone();
@@ -1188,8 +1208,11 @@ impl ChatPane {
             None => div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child(summary.title.clone()).into_any_element(),
         };
         // Hovering swaps the status for Settle in the line's flow: the name gives way.
+        let hint = self.chats.hint_ids.iter().position(|h| *h == id);
         let end: AnyElement = match lifted {
             Some(Some(verb)) => Self::verb_badge(verb, pal),
+            // ⌥⌘ held: the key that shows it.
+            _ if hint.is_some() => ::ui::Kbd::new(format!("⌥⌘{}", hint.unwrap_or(0) + 1)).into_any_element(),
             _ if hovered => {
                 let settle_id = id.clone();
                 ::ui::Button::new(SharedString::from(format!("chat-list-settle-{id}")))

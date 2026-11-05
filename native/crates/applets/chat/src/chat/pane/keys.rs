@@ -276,6 +276,7 @@ impl ChatPane {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.type_into_composer(event, window, cx)))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| this.chat_modifiers(&event.modifiers, cx)))
     }
 
     /// T3's permissions chip (`bd84b1781`): on the composer only while the
