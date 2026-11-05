@@ -1293,6 +1293,11 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                     usage_sink(RuntimeEvent::Usage { used, max, total: None });
                 }
             });
+            // What the reply spent: every request of it, billed fields (T3's `BILLED_USAGE_FIELDS`).
+            let billed: i64 = message.get("usage").map(|u| ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"].iter().filter_map(|k| u.get(*k).and_then(Value::as_i64)).sum()).unwrap_or(0);
+            if billed > 0 {
+                sink(RuntimeEvent::TurnUsage { tokens: billed, cost_usd: None });
+            }
             let success = subtype == Some("success") && message.get("is_error") != Some(&Value::Bool(true));
             if success {
                 finish_turn(state, sink, TurnState::Completed, None);

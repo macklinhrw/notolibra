@@ -798,6 +798,8 @@ pub fn actions() -> Vec<Action> {
         // T3's ⌥↑ at the composer's start stays the composer's own key.
         // From the palette only (features audit P2 33).
         a("chat::RestartSession", "chat_pane::RestartSession", "Restart the agent's session", Chat, CHAT),
+        // Features audit P2 24.
+        a("chat::ShowUsage", "chat_pane::ShowUsage", "Show chat usage", Chat, CHAT),
         a("chat::EditQueued", "chat_pane::EditLastQueued", "Edit the last queued message", Chat, CHAT).vim(&["space e q"]),
         // The timeline in Vim mode (`chat::pane::timeline_keys`), §5.6.
         a("chat::ScrollDown", "chat_pane::ScrollChatDown", "Scroll down", Chat, Some(CHAT_TIMELINE)).vim(&["j", "ctrl-e"]).quiet(),

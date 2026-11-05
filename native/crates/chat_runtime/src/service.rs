@@ -40,6 +40,8 @@ enum Item {
     Limits(ProviderId, Result<UsageLimits, String>),
     /// A chat's changes couldn't be saved.
     Unsaved { thread: ThreadId, error: String },
+    /// The Usage page's report, read off the UI thread.
+    Usage(chat_model::usage::UsageReport),
 }
 
 /// /usage: the account's rate-limit windows, as they arrive.
@@ -350,6 +352,8 @@ pub struct Update {
     pub status: bool,
     /// /usage's limits arrived.
     pub limits: bool,
+    /// The Usage page's report arrived.
+    pub usage: bool,
 }
 
 pub struct ChatService {
@@ -382,6 +386,8 @@ pub struct ChatService {
     unsaved: std::collections::HashSet<ThreadId>,
     /// Owns the processes its sessions spawn (`process::stop_all`).
     owner: u64,
+    /// The Usage page's report, once read ([`ChatService::ask_usage`]).
+    pub usage: Option<chat_model::usage::UsageReport>,
     /// Sessions told to end, until the chat's next one starts after them.
     ending: HashMap<ThreadId, Receiver<()>>,
 }
@@ -421,6 +427,7 @@ impl ChatService {
             text_model: None,
             unsaved: Default::default(),
             owner: process::new_owner(),
+            usage: None,
             ending: HashMap::new(),
         })
     }
@@ -557,6 +564,26 @@ impl ChatService {
         });
     }
 
+    /// The Usage page: every chat's use by day (`chat_model::usage`), the
+    /// stored chats read on a thread of their own, loaded ones as they are now.
+    pub fn ask_usage(&mut self) {
+        let loaded: Vec<ThreadMeta> = self.engine.threads().filter(|t| !t.record.messages.is_empty()).map(|t| t.record.meta.clone()).collect();
+        let store = self.store.clone();
+        let inbox = self.inbox.clone();
+        let _ = std::thread::Builder::new().name("chat-usage".into()).spawn(move || {
+            let mut metas = loaded;
+            for id in store.ids() {
+                if metas.iter().any(|m| m.id == id) {
+                    continue;
+                }
+                if let Ok(record) = store.read(&id) {
+                    metas.push(record.meta);
+                }
+            }
+            inbox.push(Item::Usage(chat_model::usage::UsageReport::of(&metas)));
+        });
+    }
+
     pub fn dismiss_limits(&mut self) {
         self.limits = None;
     }
@@ -630,6 +657,11 @@ impl ChatService {
                         let title = self.engine.thread(&thread).map(|t| t.record.meta.title.clone()).unwrap_or_else(|| "A chat".into());
                         update.errors.push(format!("“{title}” couldn’t be saved: {error}. New messages in it may be lost if the app quits."));
                     }
+                    continue;
+                }
+                Item::Usage(report) => {
+                    self.usage = Some(report);
+                    update.usage = true;
                     continue;
                 }
                 Item::Limits(provider, result) => {

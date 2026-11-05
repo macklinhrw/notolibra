@@ -24,6 +24,7 @@ pub mod links;
 pub use note_editor::message_markdown as markdown;
 pub mod records;
 pub mod schedules_dialog;
+pub mod usage_dialog;
 pub mod search;
 pub use note_editor::markdown_blocks as markdown_blocks;
 pub mod model_picker;

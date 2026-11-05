@@ -9,6 +9,7 @@
 //!   card ending the chat's session;
 //! - a picture Codex generated drawn from the chat's image folder;
 //! - the Dock badge counting a chat waiting on an approval;
+//! - Show chat usage (the palette's action) opening the Usage page;
 //! - Settings → Chat's "When a chat needs me" at Sound: a reply finishing
 //!   away chimes and posts no notification.
 
@@ -108,6 +109,17 @@ pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncA
     let cleared = r.d.until(8000, cx, |_| app_core::dock::badge().is_none()).await.is_some();
     r.d.ok("…and clears once it is answered", cleared, format!("{:?}", app_core::dock::badge()));
     r.idle_with(pane, 1, 8000, cx).await;
+
+    // ---- the Usage page ----
+    r.focus(pane, cx);
+    r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::pane::session::ShowUsage), cx));
+    let read = r.d.until(8000, cx, |cx| crate::chat::usage_dialog::current().and_then(|d| cx.update(|cx| d.read(cx).report(cx))).is_some_and(|rep| rep.chats.iter().any(|c| c.total.replies >= 3))).await.is_some();
+    let report = crate::chat::usage_dialog::current().and_then(|d| cx.update(|cx| d.read(cx).report(cx)));
+    r.d.frames(150, cx).await;
+    r.d.shot("usage", None, cx).await;
+    r.d.ok("Show chat usage opens the Usage page: tokens by day and by chat", read, format!("{:?}", report.map(|rep| (rep.days.len(), rep.chats.iter().map(|c| (c.title.clone(), c.total.tokens)).collect::<Vec<_>>()))));
+    r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
+    r.d.frames(100, cx).await;
 
     // ---- "When a chat needs me": Sound ----
     let _ = cx.update(|cx| crate::appearance::save("chatNotifyMode", note_model::settings::SettingValue::Id("sound".into()), cx));

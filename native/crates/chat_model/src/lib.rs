@@ -40,6 +40,7 @@ pub mod streaming;
 pub mod text_generation;
 pub mod timeline;
 pub mod types;
+pub mod usage;
 pub mod visuals;
 
 pub use engine::*;
