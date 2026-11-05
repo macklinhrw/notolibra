@@ -82,7 +82,10 @@ pub async fn search_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     r.d.frames(400, cx).await;
     // ---- typing in the list's search: frames and key-to-results ----
     crate::chat::pane::probe::forget_probes();
-    r.d.frames(100, cx).await;
+    // A frame of the pane after forgetting: nothing else may redraw it now
+    // (it used to be redrawn by the time 100 ms passed, by chance).
+    pane.update(cx, |_, cx| cx.notify());
+    r.d.until(1500, cx, |_| crate::chat::pane::probe::probed("chat-list-search").is_some()).await;
     let Some(field) = crate::chat::pane::probe::probed("chat-list-search") else {
         r.d.ok("the chat list shows its search", false, "no search field drawn");
         return;

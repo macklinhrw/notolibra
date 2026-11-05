@@ -1160,3 +1160,24 @@ fn a_roles_instructions_join_its_sessions() {
 // The November 4, 2026 runtime fixes, with this harness.
 #[path = "tests_runtime.rs"]
 mod runtime;
+
+#[test]
+fn a_stopped_chat_can_leave_memory_before_stops_deadline() {
+    let mut h = Harness::new();
+    h.start("t");
+    let turn = h.send("t", "u1", "SLOW");
+    h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
+    h.command(Command::Interrupt { thread: "t".into() });
+    h.drain();
+    // The reply stops at once; Stop's 10-second deadline is still armed.
+    h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    // Its note is written (the host answers the effect).
+    for effect in h.drain() {
+        if let Effect::WriteNote { id, .. } = effect {
+            h.complete(id, EffectResult::Note(Ok(ChatNote { path: "Conversations/t.md".into(), through: i64::MAX })));
+        }
+    }
+    assert!(h.engine.pending.values().any(|p| matches!(p, Pending::Stop { .. })), "Stop's deadline is still armed");
+    assert!(h.engine.unloadable("t"), "the deadline keeps nothing once the chat has settled");
+}
