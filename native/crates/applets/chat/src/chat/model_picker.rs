@@ -63,10 +63,9 @@ pub fn traits_trigger(traits: &[Trait], size: ::ui::Size, open: bool, cx: &App) 
 /// composer (Settings → Text generation's effort). `pick` gets the change;
 /// each choice's bounds go to `drawn` by its id, for verification runs.
 pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Bounds<Pixels>>>>, cx: &App, pick: impl Fn(SettingsPatch, &mut Window, &mut App) + Clone + 'static) -> Vec<AnyElement> {
-    let muted = ::ui::colors(cx).muted_foreground;
     let mut rows = Vec::new();
     for (at, t) in traits.iter().enumerate() {
-        rows.push(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(t.label).into_any_element());
+        rows.push(::ui::menu_label(t.label, cx).into_any_element());
         for (index, choice) in t.options.iter().enumerate() {
             let (patch, pick) = (t.patch(&choice.id), pick.clone());
             let row = ::ui::MenuRow::new((prefix, at * 100 + index), choice.label.clone()).checked(t.value == choice.id).on_click(move |_, window, cx| pick(patch.clone(), window, cx));
@@ -86,13 +85,15 @@ pub fn trait_rows(prefix: &'static str, traits: &[Trait], drawn: std::rc::Rc<std
 /// Not ready (and not being checked), it has "Check again", which probes the
 /// provider at once (T3 Code `e27e12d9b`'s Refresh on provider banners);
 /// before, only opening the `/` menu checked again.
-pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Entity<ChatHub>, cx: &App) -> Option<AnyElement> {
-    let c = crate::appearance::colors(cx);
+pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Entity<ChatHub>, cx: &App) -> Option<::ui::Banner> {
+    let c = *::ui::colors(cx);
     let name = provider.name();
+    let id = SharedString::from(format!("chat-provider-{}", provider.key()));
     let (title, body) = match (status.state, provider) {
         (ProviderState::Ready, _) => {
+            // A ready provider's quiet note (a CLI outside the tested range).
             let message = status.message.clone()?;
-            return Some(div().mb(px(8.)).px(px(4.)).flex().items_start().gap(px(6.)).text_size(px(12.)).text_color(c[Var::NoteMuted]).child(::ui::Icon::new("info").size_px(px(13.)).color(c[Var::NoteMuted])).child(div().flex_1().min_w_0().child(message)).into_any_element());
+            return Some(::ui::Banner::new(id).icon(::ui::Icon::new("info").size_px(px(12.)).color(c.muted_foreground)).content(div().py(px(3.)).min_w_0().text_color(c.muted_foreground).child(message)));
         }
         (ProviderState::Checking, ProviderId::Codex) => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::Claude) => ("Checking Claude Code…".to_owned(), "Looking for Claude Code on this computer.".to_owned()),
@@ -102,32 +103,19 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Enti
         (ProviderState::Unauthenticated, ProviderId::Claude) => ("Sign in to Claude Code".to_owned(), "Run `claude` in a terminal and sign in, then check again.".to_owned()),
         (ProviderState::Error, _) => (format!("{name} is unavailable"), status.message.clone().unwrap_or_else(|| format!("{name} did not respond."))),
     };
-    Some(
-        div()
-            .mb(px(8.))
-            .p(px(10.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(c[Var::Border])
-            .bg(c[Var::Pane])
-            .text_size(px(13.))
-            .child(div().flex().items_center().gap(px(6.)).font_weight(FontWeight::SEMIBOLD).text_color(c[Var::NoteText]).child(provider_icon(provider, 14., c[Var::NoteText])).child(title))
-            .child(div().mt(px(4.)).text_color(c[Var::NoteMuted]).child(body))
-            .when(status.state != ProviderState::Checking, |d| {
-                let hub = hub.clone();
-                d.child(
-                    div().mt(px(8.)).flex().child(
-                        ::ui::Button::new(SharedString::from(format!("chat-provider-check-{}", provider.key())))
-                            .icon("refresh-cw")
-                            .label("Check again")
-                            .outline()
-                            .small()
-                            .on_click(move |_, _, cx| check_again(&hub, provider, cx)),
-                    ),
-                )
-            })
-            .into_any_element(),
-    )
+    // T3's provider banner (`ComposerBanner` with Refresh, `e27e12d9b`): on
+    // the composer, the provider's mark, a medium title over the reason.
+    let checking = status.state == ProviderState::Checking;
+    let mut banner = ::ui::Banner::new(id)
+        .tone(if checking { ::ui::Tone::Neutral } else { ::ui::Tone::Warning })
+        .spacious()
+        .icon(provider_icon(provider, 14., c.foreground))
+        .content(div().flex().flex_col().gap(px(2.)).min_w_0().child(div().font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(title)).child(div().text_color(c.muted_foreground).child(body)));
+    if !checking {
+        let hub = hub.clone();
+        banner = banner.action(::ui::Button::new(SharedString::from(format!("chat-provider-check-{}", provider.key()))).icon("refresh-cw").label("Check again").ghost().xsmall().on_click(move |_, _, cx| check_again(&hub, provider, cx)));
+    }
+    Some(banner)
 }
 
 /// "Check again": the provider shows as being checked, and is probed now.
@@ -560,7 +548,7 @@ impl Render for ModelPicker {
             }
             _ => None,
         };
-        let empty = |message: String| div().px(px(14.)).py(px(18.)).text_size(px(12.5)).text_color(muted).child(message);
+        let empty = |message: String| ::ui::StyledExt::text_style(div().px(px(14.)).py(px(18.)), ::ui::Type::Small).text_color(muted).child(message);
         let list = if let Some(message) = unavailable {
             empty(message).into_any_element()
         } else if rows.is_empty() {

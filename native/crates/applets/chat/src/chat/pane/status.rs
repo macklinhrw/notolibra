@@ -237,7 +237,7 @@ impl ChatPane {
                     div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().border_1().border_color(pal.border).bg(pal.document).child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
                 }))
             });
-            let files = (!item.files.is_empty()).then(|| div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")));
+            let files = (!item.files.is_empty()).then(|| div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")));
             let tip = text.clone();
             let bubble = div()
                 .id(SharedString::from(format!("chat-queued-text-{id}")))
@@ -251,7 +251,7 @@ impl ChatPane {
                 .rounded(px(16.))
                 .border_1()
                 .border_dashed()
-                .border_color(if editing { pal.accent } else { pal.muted_foreground.opacity(0.45) })
+                .border_color(if editing { pal.primary.opacity(0.6) } else { pal.muted_foreground.opacity(0.4) })
                 .text_size(px(14.))
                 .line_height(px(21.))
                 .text_color(pal.document_foreground.opacity(0.72))
@@ -274,8 +274,10 @@ impl ChatPane {
                     .tooltip(|window, cx| ::ui::Tip::new("Drag to reorder").build(window, cx))
                     .on_drag(QueuedDrag { id: id.clone() }, move |_, _, _, cx| cx.new(|_| ::ui::DragGhost::new("clock-3", ghost.clone())))
             });
-            let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Caption).text_color(pal.muted_foreground);
-            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size_px(px(12.)).color(pal.muted_foreground)).child(if item.compact { "Waiting for the reply" } else if editing { "Editing in the composer" } else { "Queued" }));
+            let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground);
+            // Being edited: the marker in the primary colour, as the bubble's edge (T3's editing state).
+            let marker = if editing { pal.primary } else { pal.muted_foreground };
+            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).text_color(marker).when(editing, |d| d.font_weight(::ui::tokens::CONTROL_WEIGHT)).child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size(::ui::IconSize::Xs).color(marker)).child(if item.compact { "Waiting for the reply" } else if editing { "Editing in the composer" } else { "Queued" }));
             if !item.compact {
                 let steer_id = id.clone();
                 let keys = if Some(index) == first_message { " (⌘⇧↩)" } else { "" };

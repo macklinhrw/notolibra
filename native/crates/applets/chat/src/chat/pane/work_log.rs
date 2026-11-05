@@ -105,9 +105,11 @@ pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog, shown: &HashMap
 /// searches a globe, code searches a magnifier, tools a hammer.
 fn kind_icon(activity: &ChatActivity) -> &'static str {
     match activity.kind {
-        ActivityKind::Plan => return "list-checks",
+        ActivityKind::Plan => return "list-todo",
         ActivityKind::Error => return "circle-alert",
-        ActivityKind::Notice => return "info",
+        ActivityKind::Notice => return "triangle-alert",
+        // A generated picture (Codex's `imageGeneration`).
+        ActivityKind::Tool if activity.title.starts_with("Generat") || activity.title.starts_with("Couldn’t generate") => return "image",
         ActivityKind::Compaction => return "minimize-2",
         _ => {}
     }
@@ -130,6 +132,12 @@ fn class_icon(class: timeline::StepClass) -> &'static str {
 
 /// A work row's line (T3's `WorkLogLine`): 14 px at 22, a 24 px icon slot.
 const LINE: f32 = 22.;
+
+/// A step that warns or failed on its own (a notice, an error): never
+/// folded into a group's summary.
+fn alert(activity: &ChatActivity) -> bool {
+    activity.kind == ActivityKind::Error || (activity.kind == ActivityKind::Notice && activity.status != ActivityStatus::Running)
+}
 
 /// A work row's 24 px icon slot, the icon centred in it.
 fn icon_slot(icon: impl IntoElement) -> Div {
@@ -282,6 +290,17 @@ impl ChatPane {
         Some(format!("{} for {}", if compacting { "Compacting" } else { "Working" }, timeline::format_duration(((now_ms() - since) / 1000 * 1000).max(1000))))
     }
 
+    /// Opens every turn's fold (for the checks' pictures).
+    pub fn unfold_all_for_test(&mut self, cx: &mut Context<Self>) {
+        let turns: Vec<String> = self.rows.iter().filter_map(|r| match r {
+            Row::Fold { turn, expanded: false, .. } => Some(turn.clone()),
+            _ => None,
+        }).collect();
+        self.work.unfolded.extend(turns);
+        self.rebuild(cx);
+        cx.notify();
+    }
+
     /// Shows every step's details, and every group's steps, as clicking each would (for the checks).
     pub fn expand_steps_for_test(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<String> = self.record(cx).map(|r| r.activities.iter().map(|a| a.id.clone()).collect()).unwrap_or_default();
@@ -375,7 +394,9 @@ impl ChatPane {
     /// groups at 67eebaca2): two steps or more, none running.
     pub(super) fn group_summarized(&self, ids: &[String], cx: &App) -> bool {
         let Some(record) = self.record(cx) else { return false };
-        ids.len() >= 2 && !ids.iter().any(|id| record.activities.iter().any(|a| &a.id == id && a.status == ActivityStatus::Running))
+        let steps: Vec<&ChatActivity> = ids.iter().filter_map(|id| record.activities.iter().find(|a| &a.id == id).map(|a| &**a)).collect();
+        // Notices and errors stay in sight: they don't count towards a summary.
+        steps.iter().filter(|a| !alert(a)).count() >= 2 && !steps.iter().any(|a| a.status == ActivityStatus::Running)
     }
 
     /// `WorkGroup`: a finished group as its summary ("Read 5 files and ran
@@ -388,7 +409,7 @@ impl ChatPane {
         let all = self.work.groups.contains(&key);
         let mut list = div().flex().flex_col();
         if self.group_summarized(ids, cx) {
-            let refs: Vec<&ChatActivity> = activities.iter().collect();
+            let refs: Vec<&ChatActivity> = activities.iter().filter(|a| !alert(a)).collect();
             let (summary, class, failed) = timeline::summarize_steps(&refs);
             let icon = ::ui::Icon::new(class_icon(class)).size(::ui::IconSize::Md).color(if failed { pal.danger.opacity(0.4) } else { pal.document_muted });
             list = list.child(
@@ -402,6 +423,11 @@ impl ChatPane {
             );
             if all {
                 for activity in &activities {
+                    list = list.child(self.activity_row(row, activity, pal, cx));
+                }
+            } else {
+                // A group's notices and errors show below its summary (T3 keeps them out of it).
+                for activity in activities.iter().filter(|a| alert(a)) {
                     list = list.child(self.activity_row(row, activity, pal, cx));
                 }
             }
@@ -453,6 +479,12 @@ impl ChatPane {
         let running = activity.status == ActivityStatus::Running;
         let error = activity.kind == ActivityKind::Error;
         let reasoning = activity.kind == ActivityKind::Reasoning;
+        // A notice (a warning, a retry, a hook's stop, a server that failed)
+        // and an error read as T3's: the icon and a medium label in the
+        // warning or danger colour, wrapped rather than cut (a retry still
+        // running sweeps like any live step).
+        let notice = activity.kind == ActivityKind::Notice && !running;
+        let alert = error || notice;
         // A thought shows its first line (T3); "Thinking" while it runs.
         // Find marks the title as indexed, so it shows the title meanwhile.
         let title = match activity.detail.as_deref().filter(|_| reasoning && !running && !self.find_active()).and_then(timeline::thought_line) {
@@ -467,7 +499,7 @@ impl ChatPane {
             // A web tool's call: the site's own icon.
             Some(icon) => img(icon).size(::ui::IconSize::Md.px()).flex_none().into_any_element(),
             None if running => ::ui::Spinner::new(SharedString::from(format!("chat-step-spin-{}", activity.id))).size(::ui::IconSize::Sm).color(pal.document_muted).into_any_element(),
-            None => ::ui::Icon::new(if reasoning { "brain" } else { kind_icon(activity) }).size(::ui::IconSize::Md).color(if error { pal.danger } else if failed || declined { faded } else { pal.document_muted }).into_any_element(),
+            None => ::ui::Icon::new(if reasoning { "brain" } else { kind_icon(activity) }).size(::ui::IconSize::Md).color(if error { pal.danger } else if notice { pal.warning } else if failed || declined { faded } else { pal.document_muted }).into_any_element(),
         };
         let label = if running && !self.find_active() {
             ::ui::Shimmer::new(SharedString::from(format!("chat-step-shine-{}", activity.id)), if reasoning { "Thinking".to_owned() } else { title }).color(pal.document_secondary).highlight(pal.document_foreground).into_any_element()
@@ -475,11 +507,12 @@ impl ChatPane {
             self.find_text(&activity.id, Field::Title, title, pal)
         };
         let mut summary = work_line(SharedString::from(format!("chat-step-{}", activity.id)), pal)
-            .text_color(if error { pal.danger } else { pal.document_secondary })
+            .text_color(if error { pal.danger } else if notice { pal.warning } else { pal.document_secondary })
+            .when(alert, |d| d.items_start().font_weight(::ui::tokens::CONTROL_WEIGHT))
             .child(icon_slot(icon))
             // The title keeps its width while the files or the inline detail
             // (basis 0) give way; only a title longer than the row shrinks.
-            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label));
+            .child(if alert { div().min_w_0().flex_1().child(label) } else { div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label) });
         if !paths.is_empty() {
             let mut files = div().flex_1().flex().items_center().gap(px(4.)).min_w_0().overflow_hidden();
             for path in paths.iter().take(3) {
@@ -491,7 +524,7 @@ impl ChatPane {
             summary = summary.child(files);
         }
         if let Some(inline) = inline {
-            summary = summary.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family("Menlo").text_size(px(12.)).text_color(pal.document_muted).child(self.find_inline(inline, pal)));
+            summary = summary.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(::ui::MONO).text_size(px(12.)).text_color(pal.document_muted).child(self.find_inline(inline, pal)));
         }
         let status = match activity.status {
             ActivityStatus::Failed if !error => Some("Failed"),
@@ -520,6 +553,23 @@ impl ChatPane {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_in(row, |w| &mut w.steps, &id, cx)));
         }
         let mut item = div().flex().flex_col().child(summary);
+        // A picture the agent made, under its row (T3 shows generated images).
+        if activity.status == ActivityStatus::Completed
+            && kind_icon(activity) == "image"
+            && let Some(path) = activity.paths.as_ref().and_then(|p| p.first()).filter(|p| [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| p.to_ascii_lowercase().ends_with(e)) && std::path::Path::new(p).is_file())
+        {
+            let path = std::path::PathBuf::from(path);
+            let open = path.clone();
+            item = item.child(
+                div().ml(px(32.)).mt(px(4.)).mb(px(6.)).child(
+                    ::ui::MediaGrid::new(SharedString::from(format!("chat-step-image-{}", activity.id)), [path])
+                        .max_width(px(320.))
+                        .on_open(move |_, window, cx| {
+                            let _ = ::ui::open_lightbox(vec![::ui::LightboxItem::new(open.clone(), "Generated image")], 0, window, cx);
+                        }),
+                ),
+            );
+        }
         // A request this step made waits here (`approvals`).
         if let Some(approval) = self.pending_approvals(cx).into_iter().find(|a| a.item.as_deref() == Some(activity.id.as_str()) && a.kind != ApprovalKind::Question) {
             item = item.child(self.inline_approval(&approval, pal, cx));
@@ -579,18 +629,20 @@ impl ChatPane {
             div()
                 .id(SharedString::from(id))
                 .when(current, |d| d.track_scroll(self.find_pre_scroll()))
-                .max_h(px(240.))
+                // T3's command output: mono at the code size (13 / 20),
+                // secondary ink, 256 px before it scrolls; ours keeps its box.
+                .max_h(px(256.))
                 .overflow_y_scroll()
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(6.))
+                .rounded(::ui::radius::MD)
                 .bg(pal.document_code)
                 .border_1()
-                .border_color(pal.border)
-                .font_family("Menlo")
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(pal.document_foreground)
+                .border_color(pal.border.opacity(0.6))
+                .font_family(::ui::MONO)
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .text_color(pal.document_secondary)
                 .child(self.find_text(&activity.id, field, text, pal))
         };
         let mut details = div().ml(px(32.)).mt(px(2.)).mb(px(6.)).flex().flex_col().gap(px(6.)).text_size(px(13.));
@@ -623,7 +675,7 @@ impl ChatPane {
                 .text_ellipsis()
                 .px(px(4.))
                 .py(px(1.))
-                .font_family("Menlo")
+                .font_family(::ui::MONO)
                 .text_color(pal.document_link)
                 .cursor_pointer()
                 .child(shown.clone())
@@ -642,6 +694,49 @@ impl ChatPane {
             if let Some(diff) = &file.diff {
                 details = details.child(diff_view(format!("chat-step-diff-{}-{shown}", activity.id), diff, pal));
             }
+        }
+        // A task list's steps as T3's todo list: a check when done, a
+        // spinner while under way, a ring while waiting.
+        if activity.kind == ActivityKind::Plan
+            && !self.find_active()
+            && let Some(detail) = &activity.detail
+        {
+            let mut steps = div().flex().flex_col().gap(px(2.)).text_size(px(14.)).line_height(px(LINE));
+            for (index, line) in detail.lines().enumerate() {
+                let (state, text) = if let Some(text) = line.strip_prefix("- [x] ") {
+                    (Some(true), text.to_owned())
+                } else if let Some(text) = line.strip_prefix("- [ ] ") {
+                    (Some(false), text.to_owned())
+                } else {
+                    (None, line.to_owned())
+                };
+                let running = text.ends_with(" *(in progress)*");
+                let text = text.trim_end_matches(" *(in progress)*").to_owned();
+                let mark = match (state, running) {
+                    (Some(true), _) => ::ui::Icon::new("circle-check").size(::ui::IconSize::Sm).color(pal.success).into_any_element(),
+                    (Some(false), true) => ::ui::Spinner::new(SharedString::from(format!("chat-plan-{}-{index}", activity.id))).size(::ui::IconSize::Sm).color(pal.document_secondary).into_any_element(),
+                    (Some(false), false) => ::ui::Icon::new("circle").size(::ui::IconSize::Sm).color(pal.document_muted).into_any_element(),
+                    (None, _) => div().into_any_element(),
+                };
+                if state.is_none() && text.trim().is_empty() {
+                    continue;
+                }
+                steps = steps.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .text_color(match (state, running) {
+                            (Some(true), _) => pal.document_muted,
+                            (_, true) => pal.document_foreground,
+                            (None, _) => pal.document_secondary,
+                            _ => pal.document_secondary,
+                        })
+                        .when(state.is_some(), |d| d.child(div().h(px(LINE)).flex().items_center().child(mark)))
+                        .child(div().min_w_0().flex_1().child(text)),
+                );
+            }
+            return details.child(steps).into_any_element();
         }
         if matches!(activity.kind, ActivityKind::Reasoning | ActivityKind::Plan)
             && let Some(detail) = &activity.detail
@@ -662,7 +757,8 @@ impl ChatPane {
         let title = match why {
             Some(TurnKind::CacheCompaction) if activity.status == ActivityStatus::Completed => activity.title.replacen("Context compacted", "Compacted before the cache expired:", 1).trim_end_matches(':').to_owned(),
             Some(TurnKind::ReturnCompaction) if activity.status == ActivityStatus::Completed => activity.title.replacen("Context compacted", "Compacted before sending:", 1).trim_end_matches(':').to_owned(),
-            _ => activity.title.clone(),
+            // T3's "Compacted 140k → 32k tokens".
+            _ => activity.title.replacen("Context compacted", "Compacted", 1),
         };
         let failed = activity.status == ActivityStatus::Failed && !stopped;
         let color = if failed { pal.danger } else { pal.document_muted };
@@ -674,18 +770,9 @@ impl ChatPane {
         };
         // While it runs, T3's sweep over its title.
         let title = if running { ::ui::Shimmer::new(SharedString::from(format!("chat-compaction-shine-{id}")), title).color(color).highlight(pal.document_foreground).into_any_element() } else { title.into_any_element() };
-        let rule = || div().flex_1().h(px(1.)).bg(if failed { pal.danger.opacity(0.3) } else { pal.border.opacity(0.7) });
-        div()
-            .py(px(4.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(2.))
-            .text_size(px(12.))
-            .text_color(color)
-            .font_family(::ui::FONT)
-            .child(div().w_full().flex().items_center().gap(px(12.)).child(rule()).child(div().flex().items_center().gap(px(6.)).child(icon).child(title)).child(rule()))
-            .when(failed && activity.detail.is_some(), |d| d.child(div().text_color(pal.document_muted).child(activity.detail.clone().unwrap_or_default())))
+        let rule = if failed { pal.danger.opacity(0.3) } else { pal.border.opacity(0.7) };
+        divider(icon, title, color, rule)
+            .when(failed && activity.detail.is_some(), |d| d.child(div().text_color(pal.document_muted.opacity(0.8)).child(format!("· {}", activity.detail.clone().unwrap_or_default()))))
             .into_any_element()
     }
 
@@ -711,20 +798,10 @@ impl ChatPane {
         let models = &self.hub.read(cx).service.status(provider).models;
         let label = |model: &Option<String>, effort: &Option<String>| switch_label(model.as_deref(), effort.as_deref(), models);
         let text = format!("{} → {}", label(&switch.from_model, &switch.from_effort), label(&switch.to_model, &switch.to_effort));
-        let rule = || div().flex_1().h(px(1.)).bg(pal.border.opacity(0.7));
+        // The compaction divider's look (T3's centred separators).
         div()
             .id(SharedString::from(format!("chat-divider-{id}")))
-            .my(px(6.))
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(12.))
-            .text_color(pal.document_muted)
-            .child(rule())
-            .child(::ui::Icon::new("cpu").size_px(px(12.)).color(pal.document_muted))
-            .child(text)
-            .child(rule())
+            .child(divider(::ui::Icon::new("cpu").size(::ui::IconSize::Xs).color(pal.document_muted).into_any_element(), text.into_any_element(), pal.document_muted, pal.border.opacity(0.7)))
             .into_any_element()
     }
 
@@ -882,6 +959,23 @@ impl ChatPane {
             ::ui::Dialog::new("chat-turn-diff").title(format!("{count} changed {}", if count == 1 { "file" } else { "files" })).description("This turn's changes, as the agent made them.").width(px(720.)).child(body)
         });
     }
+}
+
+/// A centred separator (T3's compaction and model-change rows,
+/// `MessagesTimeline` at 67eebaca2): rules at `rule` either side of a 12 px
+/// icon and a 12 px label, 12 px apart, 4 px above and below.
+fn divider(icon: AnyElement, label: AnyElement, color: Hsla, rule: Hsla) -> Div {
+    let line = || div().flex_1().h(px(1.)).bg(rule);
+    div()
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(2.))
+        .text_style(::ui::Type::Small)
+        .text_color(color)
+        .font_family(::ui::FONT)
+        .child(div().w_full().flex().items_center().gap(px(12.)).child(line()).child(div().flex().items_center().gap(px(6.)).child(icon).child(label)).child(line()))
 }
 
 /// `.chat-turn-header` (T3's "Working for" row: 14 px muted, a rule at

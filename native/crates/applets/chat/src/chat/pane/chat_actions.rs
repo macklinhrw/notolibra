@@ -221,11 +221,18 @@ impl ChatPane {
                     .min_w_0()
                     .child(::ui::measure(bounds.clone()))
                     .child(
+                        // T3's header title (`ChatHeader`, 67eebaca2): 14 px medium,
+                        // a 14 px chevron that shows while it is hovered.
                         ::ui::Button::new("chat-title")
                             .label(title)
-                            .trailing_icon("chevron-down")
+                            .child(::ui::Reveal::reveal_on_hover(div().flex().flex_none().child(::ui::Icon::new("chevron-down").size(::ui::IconSize::Sm).color(pal.muted_foreground)), "ui-button"))
                             .ghost()
                             .small()
+                            .h(px(28.))
+                            .px(px(6.))
+                            .text_size(::ui::Type::Large.size())
+                            .line_height(::ui::Type::Large.line_height())
+                            .text_color(pal.document_foreground)
                             .tooltip("Chat actions")
                             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                                 // The press that just closed the menu doesn't open it again.

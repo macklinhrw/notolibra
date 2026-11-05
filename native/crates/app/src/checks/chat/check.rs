@@ -77,6 +77,11 @@ pub fn scratch_vault() -> PathBuf {
     let _ = std::fs::create_dir_all(vault.join("Ideas"));
     let _ = std::fs::write(vault.join("Welcome.md"), "# Welcome\n\nThe garden grows ideas slowly.\n");
     let _ = std::fs::write(vault.join("Ideas/Garden.md"), "# Garden\n\nEvergreen notes are gardened, not written once.\n");
+    // `NOTOLIBRA_CHAT_THEME=<theme id>`: the checks' pictures in another theme.
+    if let Ok(theme) = std::env::var("NOTOLIBRA_CHAT_THEME") {
+        let _ = std::fs::create_dir_all(vault.join(".second-brain"));
+        let _ = std::fs::write(vault.join(".second-brain/settings.md"), format!("---\ntheme: {theme}\n---\n"));
+    }
     vault
 }
 
@@ -855,6 +860,24 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         r.d.with_window(cx, |window, _| window.resize(before));
         r.d.frames(300, cx).await;
     }
+
+    // The engine's rows, pictured: Codex's notices, a retry, the task list
+    // and a generated picture (the fake Codex's `WARN ME`, `RETRY ONCE`,
+    // `PLAN`, `IMAGE GEN`), each step opened.
+    pane.update(cx, |pane, cx| {
+        pane.open_thread(None, cx);
+        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+    });
+    r.d.frames(100, cx).await;
+    r.send(pane, "WARN ME RETRY ONCE PLAN IMAGE GEN", cx).await;
+    let done = r.idle_with(pane, 1, 10_000, cx).await;
+    pane.update(cx, |pane, cx| {
+        pane.unfold_all_for_test(cx);
+        pane.expand_steps_for_test(cx);
+    });
+    r.d.frames(200, cx).await;
+    r.d.shot("overflow-notices", r.bounds(pane, cx), cx).await;
+    r.d.ok("the engine's notices, task list and picture show as steps", done && cx.update(|cx| pane.read(cx).row_kinds()).iter().any(|k| k.starts_with("work:")), format!("{:?}", cx.update(|cx| pane.read(cx).row_kinds())));
 }
 
 async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {

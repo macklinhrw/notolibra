@@ -314,7 +314,7 @@ impl ChatPane {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(::ui::Button::new("chat-queue-edit-cancel").label("Cancel").outline().small().tooltip("Keep the queued message as it was (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_queue_edit(cx))))
+                .child(::ui::Button::new("chat-queue-edit-cancel").label("Cancel").ghost().small().tooltip("Keep the queued message as it was (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_queue_edit(cx))))
                 .child(::ui::Button::new("chat-queue-edit-save").icon("check").label("Save").primary().small().tooltip("Save the queued message (↩)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_queue_edit(cx))))
                 .into_any_element(),
         )
@@ -372,6 +372,3 @@ impl ChatPane {
     }
 }
 
-fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
-    super::mix(a, b, t)
-}
