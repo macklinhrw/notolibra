@@ -53,11 +53,14 @@ impl ChatPane {
             Some(r) if !r.messages.is_empty() && r.meta.provider_thread_id.is_some() => None,
             _ => Some("Start a conversation before compacting it.".to_owned()),
         };
+        let side = (!self.record(cx).is_some_and(|r| r.turns.iter().any(|t| t.state != TurnState::Running))).then(|| "A side chat starts from a finished reply.".to_owned());
         vec![
             SlashCommand { name: "model", description: "Choose the model for this chat".into(), icon: "cpu", unavailable: (!ready).then(|| format!("Models appear once {agent} is ready.")) },
             SlashCommand { name: "new", description: "Start a new chat".into(), icon: "message-square-plus", unavailable: None },
             SlashCommand { name: "compact", description: "Summarize the conversation so far to free context".into(), icon: "minimize-2", unavailable: compact_unavailable },
             SlashCommand { name: "usage", description: format!("Show your {agent} usage limits"), icon: "gauge", unavailable: None },
+            SlashCommand { name: "side", description: "Ask in a side chat, without adding to this one".into(), icon: "messages-square", unavailable: side.clone() },
+            SlashCommand { name: "btw", description: "Ask in a side chat, without adding to this one".into(), icon: "messages-square", unavailable: side },
         ]
     }
 
@@ -93,6 +96,8 @@ impl ChatPane {
         match name {
             "model" => self.toggle_picker(window, cx),
             "new" => self.new_chat(window, cx),
+            // The question follows (`side_chats`).
+            "side" | "btw" => self.composer.update(cx, |editor, cx| editor.replace_range(0, 0, &format!("/{name} "), cx)),
             "compact" => self.compact(cx),
             "usage" => {
                 let provider = self.provider_now(cx);

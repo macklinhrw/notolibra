@@ -63,8 +63,11 @@ pub struct BlockActions {
 #[derive(Default)]
 pub(super) struct Actions {
     blocks: Vec<ActionBlock>,
-    /// Code blocks whose lines don't wrap (by their start).
+    /// Code blocks toggled away from the default (by their start): with
+    /// wrapping on by default, those that don't wrap.
     unwrapped: HashSet<u32>,
+    /// Code lines don't wrap unless toggled (Settings → Chat, "Wrap code").
+    no_wrap_default: bool,
     /// How far each unwrapped block is scrolled sideways.
     scroll: HashMap<u32, Pixels>,
     /// The block under the mouse, per element drawing part of the message
@@ -143,7 +146,17 @@ impl MessageDoc {
     }
 
     pub fn is_wrapped(&self, from: u32) -> bool {
-        !self.actions.unwrapped.contains(&from)
+        self.actions.no_wrap_default == self.actions.unwrapped.contains(&from)
+    }
+
+    /// Each code block's wrap, in order (for the checks).
+    pub fn code_wraps(&self) -> Vec<bool> {
+        self.actions.blocks.iter().filter(|b| b.kind == ActionKind::Code).map(|b| self.is_wrapped(b.from)).collect()
+    }
+
+    /// Whether code blocks wrap unless toggled (set before the doc is drawn).
+    pub fn set_wrap_default(&mut self, wrap: bool) {
+        self.actions.no_wrap_default = !wrap;
     }
 
     /// Wrap on or off for a code block; its lines are laid out again.
@@ -190,10 +203,10 @@ impl MessageDoc {
 
     /// The unwrapped code block a line belongs to (a code line inside it).
     pub(super) fn unwrapped_block_of(&self, line: &Line) -> Option<u32> {
-        if self.actions.unwrapped.is_empty() || line.decorations.style.code != Some(live_preview::CodeLine::Code) {
+        if (self.actions.unwrapped.is_empty() && !self.actions.no_wrap_default) || line.decorations.style.code != Some(live_preview::CodeLine::Code) {
             return None;
         }
-        self.actions.blocks.iter().find(|b| b.kind == ActionKind::Code && self.actions.unwrapped.contains(&b.from) && line.range.start >= b.from && line.range.end <= b.to).map(|b| b.from)
+        self.actions.blocks.iter().find(|b| b.kind == ActionKind::Code && !self.is_wrapped(b.from) && line.range.start >= b.from && line.range.end <= b.to).map(|b| b.from)
     }
 
     /// The width a line is laid out at: unwrapped code runs on.

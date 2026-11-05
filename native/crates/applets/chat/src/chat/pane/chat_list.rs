@@ -352,6 +352,9 @@ impl ChatPane {
     /// The chats the list shows: the space's, or the embedding applet's scope.
     fn listed_chats(&self, cx: &App) -> Vec<ThreadSummary> {
         let mut list = listed(&self.hub.read(cx).service.summaries());
+        // Side chats are found from their chat's details card (`side_chats`).
+        let sides = super::side_chats::side_chats();
+        list.retain(|s| !sides.contains_key(&s.id));
         if let Some(scope) = &self.scope {
             list.retain(|s| scope.contains(&s.id));
         }
@@ -507,6 +510,7 @@ impl ChatPane {
     /// its spot in the order and its visit (T3 `1c0cc439f`).
     pub(super) fn forget_deleted_chat(&mut self, id: &str, cx: &mut Context<Self>) {
         self.forget_draft(id, cx);
+        self.forget_side_chats(id, cx);
         super::position::forget_position(id);
         let order = &mut self.chats.order;
         if order.pinned.iter().chain(&order.active).any(|o| o == id) {

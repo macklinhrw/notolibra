@@ -142,6 +142,16 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
     rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
     rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
+    // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
+    rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
+    // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
+    rows.push(Row {
+        id: "chatTimestampFormat",
+        category: Chat,
+        title: "Time format",
+        description: "How the chat writes times: beside messages and when a usage limit resets. System follows macOS (System Settings → General → Date & Time). Conversation notes keep 24-hour times.".into(),
+        control: Control::Select { key: "chatTimestampFormat", options: vec![("locale", "System"), ("12-hour", "12-hour"), ("24-hour", "24-hour")], current: settings.chat_timestamps.id() },
+    });
     // `chatSettleAfterDays` (`chat_model::lifecycle`; T3's `sidebarAutoSettleAfterDays`).
     rows.push(Row {
         id: "chatSettleAfterDays",
@@ -878,6 +888,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
             (SettingValue::Id(id), "chatFollowUp") => settings.chat_follow_up.id() == *id,
+            (SettingValue::Id(id), "chatTimestampFormat") => settings.chat_timestamps.id() == *id,
             (SettingValue::Id(id), "chatSendShortcut") => settings.chat_send_shortcut.id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,

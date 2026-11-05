@@ -43,4 +43,4 @@ vault_ops = { path = "../vault_ops" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true }
-objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSDictionary", "NSValue", "NSRange", "NSDateFormatter", "NSFormatter", "NSLocale"] }

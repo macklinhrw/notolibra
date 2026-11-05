@@ -57,6 +57,7 @@ mod questions;
 mod reveal;
 mod select;
 mod share;
+mod side_chats;
 mod stash;
 mod status;
 mod tab_requests;
@@ -306,6 +307,8 @@ pub struct ChatPane {
     send_when_loaded: bool,
     /// The prompt stash's menu (`stash`), and the composer's bounds it opens above.
     stash_menu: Option<stash::StashMenu>,
+    /// Settings → Chat, "Wrap code in replies", as the docs were made with.
+    code_wrap: bool,
     /// The list action's Undo (`undo`), and its expiry.
     undo: Option<undo::UndoNotice>,
     undo_timer: Option<Task<()>>,
@@ -396,6 +399,7 @@ impl ChatPane {
         subscriptions.push(cx.on_blur(&composer_focus, window, |this, _, cx| this.release_requests(true, cx)));
         subscriptions.push(cx.observe_global::<crate::appearance::Appearance>(|this, cx| {
             this.theme = Rc::new(Theme::current(cx));
+            this.code_wrap = crate::appearance::settings(cx).chat_code_wrap;
             this.docs.clear();
             this.list.reset(this.rows.len());
             cx.notify();
@@ -464,6 +468,7 @@ impl ChatPane {
             queue_edit: None,
             send_when_loaded: false,
             stash_menu: None,
+            code_wrap: crate::appearance::settings(cx).chat_code_wrap,
             undo: None,
             undo_timer: None,
             composer_bounds: Default::default(),
@@ -772,6 +777,10 @@ impl ChatPane {
             self.error = Some(error);
             cx.notify();
             return;
+        }
+        // `/side` or `/btw`: the question goes to a side chat (`side_chats`).
+        if let Some(question) = side_chats::side_question(&text).map(str::to_owned).filter(|_| self.record(cx).is_some_and(|r| !r.messages.is_empty())) {
+            return self.start_side_chat(&question, window, cx);
         }
         // While a reply runs, the message goes into it or waits behind it
         // (Settings → Chat, `follow_up`); during the app's own compaction it
@@ -1088,10 +1097,13 @@ impl ChatPane {
             .docs
             .entry(message.id.clone())
             .or_insert_with(|| {
-                Rc::new(RefCell::new(match message.context.as_ref().filter(|c| !c.is_empty()) {
+                let mut doc = match message.context.as_ref().filter(|c| !c.is_empty()) {
                     Some(records) => MessageDoc::with_chips(&message.text, super::chips::from_records(records.clone())),
                     None => MessageDoc::chat(&message.text, message.is_streaming()),
-                }))
+                };
+                // Settings → Chat, "Wrap code in replies" (T3's `wordWrap`).
+                doc.set_wrap_default(self.code_wrap);
+                Rc::new(RefCell::new(doc))
             })
             .clone();
         super::perf::timed("update", || doc.borrow_mut().update(&message.text, message.is_streaming()));
@@ -1611,6 +1623,7 @@ impl ChatPane {
         // The banners on the composer, top down; each after the first squares off under the one before.
         let mut banners: Vec<::ui::Banner> = Vec::new();
         banners.extend(self.render_undo(pal, cx));
+        banners.extend(self.render_side_banner(pal, cx));
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
         banners.extend(self.render_closed_banner(pal, cx));

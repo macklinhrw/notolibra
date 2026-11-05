@@ -288,6 +288,9 @@ pub struct Settings {
     /// (`chatResumeLimited`, T3's `autoResumeLimitedThreads`), and snooze
     /// until then (`chatSnoozeLimited`, T3's `snoozeLimitedThreads`). Off.
     pub chat_resume_limited: bool,
+    /// Settings → Chat, "Wrap code in replies" (`chatCodeWrap`, T3's
+    /// `wordWrap`, on): a block's Wrap button still toggles it.
+    pub chat_code_wrap: bool,
     pub chat_snooze_limited: bool,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
@@ -385,6 +388,7 @@ impl Default for Settings {
             chat_settle_after_days: 3,
             chat_timestamps: TimestampFormat::Locale,
             chat_resume_limited: false,
+            chat_code_wrap: true,
             chat_snooze_limited: false,
             chat_notify: true,
             chat_generated_titles: true,
@@ -461,6 +465,7 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("chatGeneratedTitles", |s| &mut s.chat_generated_titles),
     ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
     ("chatResumeLimited", |s| &mut s.chat_resume_limited),
+    ("chatCodeWrap", |s| &mut s.chat_code_wrap),
     ("chatSnoozeLimited", |s| &mut s.chat_snooze_limited),
 ];
 
