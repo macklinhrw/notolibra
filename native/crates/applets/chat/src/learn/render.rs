@@ -476,9 +476,12 @@ impl LearnPane {
                             .gap_2()
                             .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(data.lesson.title.clone()))
                             .child(ui::Badge::new(atom.kind.label()))
+                            // A deck card's review is named, not titled: its heading is often the
+                            // answer (the word a production or cloze review asks for).
+                            .when_some(atom.card.as_ref(), |d, card| d.child(ui::Badge::new(card.review.clone())))
                             .when(atom.memory.is_new(), |d| d.child(ui::Badge::new("New").tone(ui::Tone::Accent))),
                     )
-                    .child(div().text_style(ui::Type::Heading).child(atom.title.clone()));
+                    .when(atom.card.is_none(), |d| d.child(div().text_style(ui::Type::Heading).child(atom.title.clone())));
                 // Sessions hold memories only: skills are measured by tests.
                 let width = (self.content_width() - 48. - 48.).min(640. - 48.);
                 let question = if atom.question.is_empty() { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { atom.question.clone() };

@@ -543,7 +543,10 @@ fn skills_in_focus(data: &learn::library::LessonData, focus: &str) -> Vec<usize>
     let mut rest = focus;
     while let Some(start) = rest.find("[[") {
         let Some(end) = rest[start..].find("]]") else { break };
-        targets.push(learn::props::link_target(&rest[start..start + end + 2]));
+        let raw = &rest[start + 2..start + end];
+        let inner = raw.split('|').next().unwrap_or("").trim();
+        // A deck card's link keeps its heading (`Deck.md#Card`): that names the card.
+        targets.push(if inner.contains(".md#") { inner.to_owned() } else { learn::props::link_target(&rest[start..start + end + 2]) });
         rest = &rest[start + end + 2..];
     }
     for target in targets {

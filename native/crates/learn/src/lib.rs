@@ -52,6 +52,7 @@ pub mod assignment;
 pub mod atom;
 pub mod code;
 pub mod decision;
+pub mod deck;
 pub mod evidence;
 pub mod explainer;
 pub mod grading;

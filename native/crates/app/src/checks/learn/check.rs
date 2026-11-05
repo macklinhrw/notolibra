@@ -552,6 +552,53 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&d, &view, cx, |p, _, cx| p.show_today(cx));
     d.shot("today-wide", None, cx).await;
 
+    // A deck: many cards in one note (docs/learn-language-courses.md, section 1), each
+    // review of a card a memory of its own, its schedule written beside the deck.
+    let deck_path = format!("Learning/{title}/Atoms/Decks/Check deck.md");
+    let deck_text = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: cloze\n    front: [sentence]\n---\n\n## 食べる\nid: taberu\nword: 食べる\nreading: たべる\nsentence: 毎朝パンを{{{{c1::食べ}}}}ます。\n\n### Meaning\nto eat\n");
+    let scans = look(&view, cx, |p, _| p.scans);
+    let _ = std::fs::create_dir_all(vault.join(&deck_path).parent().unwrap_or(&vault));
+    let _ = std::fs::write(vault.join(&deck_path), &deck_text);
+    crate::index::of(&vault).touched([deck_path.clone()]);
+    scanned(&d, &view, scans, cx).await;
+    let library = look(&view, cx, |p, _| p.library_for_test().clone());
+    let data = &library.lessons[0];
+    let cards: Vec<(String, String, String)> = data.atoms.iter().filter(|a| a.card.is_some()).map(|a| (a.title.clone(), a.question.clone(), a.note_path().to_owned())).collect();
+    d.ok(
+        "a deck's card is read as one memory per review, the cloze's gap hidden",
+        cards.len() == 2 && cards[0].0 == "食べる" && cards[1].0 == "食べる · production" && cards[1].1 == "毎朝パンを[…]ます。" && cards.iter().all(|c| c.2 == deck_path),
+        format!("{cards:?}"),
+    );
+    with(&d, &view, cx, |p, window, cx| p.start_review(None, window, cx));
+    d.frames(150, cx).await;
+    // Rate whatever comes before the card (a memory missed earlier may be due), up to a few.
+    for _ in 0..4 {
+        let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
+        if review.as_ref().is_none_or(|r| r.0 == "食べる") {
+            break;
+        }
+        d.key(49, " ", 0);
+        d.frames(60, cx).await;
+        d.key(20, "3", 0);
+        d.frames(120, cx).await;
+    }
+    let (_, _, _, review) = look(&view, cx, |p, _| p.shown_for_test());
+    d.ok("a deck card comes up in the review", review.as_ref().is_some_and(|r| r.0 == "食べる"), format!("{review:?}"));
+    d.key(49, " ", 0);
+    d.frames(100, cx).await;
+    d.shot("review-deck-card", None, cx).await;
+    d.key(20, "3", 0);
+    let schedule_path = learn::deck::schedule_path(&deck_path);
+    let written = d.until(5000, cx, |_| read(&vault, &schedule_path).contains("taberu · recognition")).await.is_some();
+    let schedule = read(&vault, &schedule_path);
+    d.ok("rating a card writes its line in the deck's schedule note, and leaves the deck as written", written && schedule.contains("type: memory-schedule") && schedule.contains("reps=1") && read(&vault, &deck_path) == deck_text, &schedule);
+    let library = look(&view, cx, |p, _| p.library_for_test().clone());
+    let data = &library.lessons[0];
+    let reviewed = data.atom_named("食べる").map(|i| data.atoms[i].memory.reps);
+    d.ok("the card's review is in the library at once", reviewed == Some(1), format!("{reviewed:?}"));
+    with(&d, &view, cx, |p, _, cx| p.end_session(cx));
+    d.frames(60, cx).await;
+
     // A real lesson, when given (`NOTOLIBRA_LEARN_EXAMPLE=<a lesson's folder>`): copied into the
     // scratch vault and pictured, with its memories gathered in their own colour.
     if let Some(example) = std::env::var_os("NOTOLIBRA_LEARN_EXAMPLE").map(PathBuf::from) {
@@ -1225,19 +1272,22 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
 
     // The tutor's tools: the lesson, its stage, an atom, a pool, a test.
     let skip = logged(log, "tool-result").len();
-    let atoms = serde_json::json!({ "atoms": [{ "kind": "skill", "title": "Check skill", "bloom": "apply", "description": "Apply the check." }, { "kind": "memory", "title": "Check fact", "question": "What is checked?", "answer": "Everything.", "requires": ["Check skill"] }] });
+    let atoms = serde_json::json!({ "atoms": [{ "kind": "skill", "title": "Check skill", "bloom": "apply", "description": "Apply the check." }] });
+    let deck = serde_json::json!({ "deck": "Check memories", "requires": ["Check skill"], "cards": [{ "heading": "Check fact", "fields": { "question": "What is checked?", "answer": "Everything." } }] });
     let questions = "## Q\n\n- type: multiple-choice\n- bloom: apply\n- difficulty: 2\n- source: \"https://example.com/book#ex-1\"\n- provenance: textbook\n\nWhat does the check apply?\n\n- [x] The check\n- [ ] Nothing ← misconception: nothing is checked\n- [ ] Everything ← misconception: too broad\n\n### Solution\n\n1. Read the skill.\n\n### Explanation\n\nThe skill applies the check.\n";
     let pool = serde_json::json!({ "objective": "Check skill", "questions": questions });
     let message = format!(
-        "TOOL lesson_status {{}} TOOL set_stage {} TOOL write_atoms {} TOOL add_pool_questions {} TOOL write_test {} TOOL write_atoms {}",
+        "TOOL lesson_status {{}} TOOL set_stage {} TOOL write_atoms {} TOOL add_pool_questions {} TOOL write_test {} TOOL write_deck {} TOOL write_deck {} TOOL write_atoms {}",
         serde_json::json!({ "stage": "research", "summary": "Finding sources." }),
         atoms,
         pool,
         serde_json::json!({ "questions": ["Check skill#Q1"] }),
-        serde_json::json!({ "atoms": [{ "kind": "memory", "title": "Loose fact", "question": "Whose is it?", "answer": "No skill's." }] })
+        serde_json::json!({ "deck": "Loose", "cards": [{ "heading": "Loose fact", "fields": { "question": "Whose is it?", "answer": "No skill's." } }] }),
+        deck,
+        serde_json::json!({ "atoms": [{ "kind": "memory", "title": "Old-style fact", "question": "Q?", "answer": "A.", "requires": ["Check skill"] }] })
     );
     send(d, vault, &tutor, &message, cx).await;
-    let r = results(d, log, skip, 6, cx).await;
+    let r = results(d, log, skip, 8, cx).await;
     let text = |i: usize| r.get(i).map(|v| v["text"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
     let failed = |i: usize| r.get(i).is_some_and(|v| v["isError"] == true);
     d.ok("lesson_status reads the tutor's own lesson", text(0).contains(&format!("Lesson: [[Learning/{title}/{title}|{title}]]")) && !failed(0), text(0));
@@ -1245,12 +1295,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let note = read(vault, &lesson_path);
     d.ok("set_stage moves the lesson's stage", (note.contains("stage: research") || note.contains("stage: \"research\"")) && note.contains("Finding sources."), &note);
     let skill = read(vault, &format!("Learning/{title}/Atoms/Skills/Check skill.md"));
-    let fact = read(vault, &format!("Learning/{title}/Atoms/Memory/Check fact.md"));
-    d.ok("write_atoms writes a skill and a memory into Atoms/ and the sequence", skill.contains("bloom: apply") && skill.contains("Apply the check.") && fact.contains("What is checked?") && fact.contains("[[Check skill]]") && read(vault, &lesson_path).contains("[[Check fact]]"), format!("{} / {}", text(2), skill));
+    let fact = read(vault, &format!("Learning/{title}/Atoms/Decks/Check memories.md"));
+    d.ok("write_atoms writes a skill into Atoms/ and the sequence", skill.contains("bloom: apply") && skill.contains("Apply the check.") && read(vault, &lesson_path).contains("[[Check skill]]"), format!("{} / {}", text(2), skill));
+    d.ok("write_deck writes a deck of cards into Atoms/Decks, its skill in `requires`", !failed(6) && fact.contains("type: memory-deck") && fact.contains("## Check fact") && fact.contains("What is checked?") && fact.contains("[[Check skill]]"), format!("{} / {fact}", text(6)));
+    d.ok("write_atoms sends a new memory to write_deck", failed(7) && text(7).contains("write_deck") && !vault.join(format!("Learning/{title}/Atoms/Memory/Old-style fact.md")).exists(), text(7));
     let pool_path = format!("Learning/{title}/Research/Questions/Check skill.md");
     d.ok("add_pool_questions adds a question to the objective's pool", text(3).contains("Q1") && read(vault, &pool_path).contains("## Q1"), text(3));
     d.ok("write_test refuses a question that isn't verified", failed(4) && text(4).contains("isn't verified"), text(4));
-    d.ok("write_atoms refuses a memory with no skill in `requires`", failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Memory/Loose fact.md")).exists(), text(5));
+    d.ok("write_deck refuses a card with no skill in `requires`", failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Decks/Loose.md")).exists(), text(5));
     // Verified (as the verifier marks it), then written into a quiz.
     let verified = read(vault, &pool_path).replace("- provenance: textbook", "- provenance: textbook\n- verified: 2026-10-29");
     let _ = std::fs::write(vault.join(&pool_path), verified);
@@ -1692,7 +1744,7 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     });
 
     // A memory atom: Ask the tutor on its card.
-    let memory = format!("Learning/{title}/Atoms/Memory/Check fact.md");
+    let memory = format!("Learning/{title}/Atoms/Decks/Check memories.md#Check fact");
     d.act(cx, |ws, window, cx| ws.activate(&learn_id, true, window, cx));
     with(d, view, cx, |p, _, cx| {
         p.close_explainer(cx);
@@ -1749,10 +1801,10 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     d.act(cx, |ws, window, cx| ws.activate(&learn_id, true, window, cx));
     d.frames(100, cx).await;
     let skip = logged(log, "tool-result").len();
-    send(d, vault, tutor, &format!("TOOL write_atoms {}", serde_json::json!({ "atoms": [{ "title": "Check fact", "question": "What does the check check, live?" }] })), cx).await;
-    let r = tool_result(d, log, skip, "write_atoms", "Check fact", cx).await;
+    send(d, vault, tutor, &format!("TOOL write_deck {}", serde_json::json!({ "deck": "Check memories", "cards": [{ "heading": "Check fact", "fields": { "question": "What does the check check, live?" } }] })), cx).await;
+    let r = tool_result(d, log, skip, "write_deck", "Check memories", cx).await;
     let live = d.until(8000, cx, |cx| look(view, cx, |p, _| p.selected.as_deref() == Some(memory.as_str()) && p.docs.borrow().keys().any(|k| k.starts_with(&format!("{memory}#card")) && k.contains("What does the check check, live?")))).await.is_some();
-    d.ok("a tutor's edit to an atom (write_atoms) shows on its open card without reopening it", r.as_ref().is_some_and(|v| v["isError"] != true) && live, format!("{r:?}"));
+    d.ok("a tutor's edit to a card (write_deck) shows on its open card without reopening it", r.as_ref().is_some_and(|v| v["isError"] != true) && live, format!("{r:?}"));
     d.shot("tutor-live-atom", None, cx).await;
     // An explainer rewritten on disk (as the explainer agent would) is drawn again in place.
     with(d, view, cx, |p, _, cx| p.open_native_explainer(&page, cx));

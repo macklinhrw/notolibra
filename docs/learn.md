@@ -97,6 +97,7 @@ Learning/
   ```
 
   It is made on disk only once its goal is given (no empty stubs). Its title is the goal's first words ("I want to learn" and the like dropped), numbered if taken.
+- **Memories are deck cards** (November 4, 2026; [Learn: language courses and memory at scale](learn-language-courses.md#1-decks-many-cards-in-one-note)): `Atoms/Decks/<deck>.md` holds many cards, each a `##` section, and `<deck>.schedule.md` beside it their schedules, written by the app. Each review of a card is read as a memory atom. A memory in its own note (`type: memory-atom`, below) still reads; `lesson_tool migrate-memories` moves them into decks.
 - **An atom** is a note with `type: skill-atom` or `type: memory-atom`; its title is its file name.
 
   ```yaml

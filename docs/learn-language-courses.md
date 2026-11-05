@@ -1,6 +1,6 @@
 # Learn: language courses and memory at scale
 
-Status: designed November 4, 2026; not built. Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
+Status: designed November 4, 2026; phase 1 built the same day ([Built](#built)). Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
 
 ## What stays and what changes
 
@@ -33,10 +33,20 @@ pack: japanese
 taught_in: "[[Tobira 1.pdf#page=74]]"
 fields: [word, reading, meaning, pitch, examples, mnemonic]
 reviews:
-  recognition: { front: word, back: [reading, meaning, examples] }
-  production:  { front: meaning, back: [word, reading] }
-  pitch:       { kind: pitch, front: word, back: pitch }
-  stroke:      { kind: stroke, front: meaning, back: word, kanji_only: true }
+  - name: recognition
+    front: [word]
+    back: [reading, meaning, examples]
+  - name: production
+    front: [meaning]
+    back: [word, reading]
+  - name: pitch
+    kind: pitch
+    front: [word]
+    back: [pitch]
+  - name: stroke
+    kind: stroke
+    front: [meaning]
+    back: [word]
 ---
 
 ## 食べる
@@ -60,10 +70,10 @@ to eat; (figuratively) to live on, make a living
 
 - **A card** is a `##` section. Its first lines, up to the first blank line, are its properties (any keys, YAML values). The rest is Markdown of any length: lists, images, audio, math, links.
 - **Fields** are the deck's named properties and `###` subsections, continuing memory atoms' `## Question` and `## Answer`. A card may leave fields out or add subsections the deck doesn't list.
-- **Reviews** are declared once per deck, as fronts and backs drawn from fields, after Anki's note types (fields plus card templates). A review without `kind` is a flip card.
+- **Reviews** are declared once per deck, as fronts and backs drawn from fields, after Anki's note types (fields plus card templates): a list, each with its `name`, `kind`, `front` and `back`. A review without `kind` is a flip card. A deck with no `reviews` has one, `recall`: the `question` field (else the heading) on the front, `answer` (else the card's text) on the back.
 - **`id`** names the card: a pack's dictionary entry (`jmdict-1358280`) or a slug. Schedules and the log key on it, so renaming the heading or fixing a field keeps the history. Learn writes one when a card has none.
 - **A card can move to its own note:** the deck keeps `## [[食べる]]` in its place, and Learn reads both the same way.
-- **Today's memory atoms are migrated** (Macklin: "you could migrate these"), so decks are the one format for cards. Once, per lesson, each skill's memories become a deck (`Atoms/Decks/<skill>.md`), one flip card each, with `id` from the note's title, `taught_in` the skill's first study item (today's "waits for its skill"), and its FSRS fields written to the schedule note unchanged. Links to a memory (`sequence`, `requires`, test and log entries) are rewritten to the card (`[[<deck>#<card>]]`). The old notes are moved to `Archive/Memory` in the lesson's folder, not deleted, and the migration reports each lesson's count before and after. `write_atoms` stops making memories; `write_deck` does.
+- **Today's memory atoms are migrated** (Macklin: "you could migrate these"), so decks are the one format for cards. Once, per lesson, each unit's memories become a deck (`Atoms/Decks/Unit <n> memories.md`; `Memories` for a lesson of one unit), one `recall` card each, with `id` from the note's title, its own `requires`, its question and answer as fields, and its FSRS memory and last result written to the schedule note unchanged. A card's review is named by the card's heading, the memory's title, so `sequence`, `requires` and the log still find it by name and nothing is rewritten. The old notes are moved to `Archive/Memory` in the lesson's folder (which the scan skips), not deleted. `write_atoms` stops making memories; `write_deck` does.
 
 Property lines under a heading are a new convention in this vault. The note editor shows them as plain text until it learns to show them as a property block.
 
@@ -72,9 +82,11 @@ Property lines under a heading are a new convention in this vault. The note edit
 Each deck has a schedule note beside it, `Tobira L3 vocabulary.schedule.md`, written only by the app, one line per review:
 
 ```markdown
-jmdict-1358280 · recognition · s=12.4 d=4.1 sf=10.2 last=2026-11-04T09:00Z due=2026-11-20T09:00Z reps=5 lapses=0
-jmdict-1358280 · pitch       · s=2.1  d=5.6 sf=1.8  last=2026-11-04T09:02Z due=2026-11-06T18:30Z reps=2 lapses=1
+- jmdict-1358280 · recognition · s=12.4 d=4.1 sf=10.2 last=2026-11-04T09:00:00Z due=2026-11-20T09:00:00Z reps=5 lapses=0 score=1
+- jmdict-1358280 · pitch · s=2.1 d=5.6 sf=1.8 last=2026-11-04T09:02:00Z due=2026-11-06T18:30:00Z reps=2 lapses=1 score=0
 ```
+
+Each line is a list item, so the note reads as a list in any Markdown view. `score` is the last result (0 to 1), as `last_score` was.
 
 Kept apart from the deck so the learner and the tutor edit cards without the app rewriting them on every review, and a sync conflict lands on a schedule line, never on content. A review rewrites one small file. A review not yet started has no line.
 
@@ -256,6 +268,19 @@ The gate: every list the curriculum assigned is imported, and the learner has se
 **In the teaching loop.** The tutor keeps decks current with `write_deck`: a reading or explainer that uses a known word in a new sense adds that sense; a word the learner looks up while reading can become a card if the learner says so; a leech is reworded, given an example or a mnemonic, or split.
 
 **The same path for another subject.** An anatomy course that follows a textbook with a terms list gets units from its chapters, a deck per chapter imported with `taught_in` from its pages, and flip and cloze reviews, with no pack. A Chinese pack would bring its own linker, guide and tone reviews, through the same `import_deck`.
+
+## Built
+
+**Phase 1, November 4, 2026** (branch `t3/learn-decks`):
+- `learn::deck`: deck notes read and written (cards, properties, `###` fields, references skipped, ids from headings in any script), reviews (`flip`, `type`, `cloze` with Anki's gaps; a pack's kind shown as flip), schedule notes and their lines, and `migration`. The scan reads decks and their schedules, and each card's review joins the lesson as a memory atom (`Atom::card`, `Atom::note_path`); the queue, map, dashboard and review screen are unchanged. A 10,000-card deck with two reviews each (20,000 memories) reads in well under a second.
+- Rating a card writes its line in the schedule note; opening a card opens its deck; retiring a card removes its section.
+- `write_deck` (the tutor's tool, after Anki's note types), and `write_atoms` sending new memories to it. The prompts' templates say memories are deck cards.
+- `lesson_tool migrate-memories <vault> [--apply]`: a dry run, then the migration, then the vault read again to check every memory kept its title, question, answer, requirements and schedule. On a copy of Macklin's vault: 61 memories in three lessons into 19 decks, every one read back unchanged, and `lesson_tool check` reporting the same problems before and after.
+
+**Not yet, from this phase's plan:**
+- the `type` review's answer box: it shows as a flip card;
+- the monthly review logs: the lesson's `Review log.md` is kept, which is small at today's sizes;
+- the cache in the support folder: the scan reads the decks themselves, and a persistent index waits until a measured vault needs it.
 
 ## Open questions
 

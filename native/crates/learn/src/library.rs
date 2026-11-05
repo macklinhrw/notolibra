@@ -82,6 +82,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use std::borrow::Cow;
 use std::path::Path;
 
+/// A lesson's folder of notes moved aside, which the scan skips.
+pub const ARCHIVE: &str = "Archive";
+
 /// Limits over every lesson, as Anki's global limits.
 pub const DAILY_NEW: u32 = 30;
 pub const DAILY_REVIEWS: u32 = 300;
@@ -123,6 +126,8 @@ pub struct LessonData {
     /// Its source notes' videos: a YouTube video's id → the note's name
     /// ("Makemore Part 1 video"), so a step names the video, not its address.
     pub videos: std::collections::HashMap<String, String>,
+    /// Its memory decks (`crate::deck`); their cards are among `atoms`.
+    pub decks: Vec<crate::deck::Deck>,
 }
 
 /// A YouTube address's video id (`watch?v=…`, `youtu.be/…`, `embed/…`).
@@ -1040,8 +1045,19 @@ impl Library {
         let owner = |lessons: &[LessonData], path: &str| -> Option<usize> {
             lessons.iter().enumerate().filter(|(_, l)| path.starts_with(&format!("{}/", l.lesson.folder))).max_by_key(|(_, l)| l.lesson.folder.len()).map(|(i, _)| i)
         };
+        // Decks, with their schedule notes (read once every file is).
+        let mut decks: Vec<(usize, crate::deck::Deck)> = Vec::new();
+        let mut schedules: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
         for (path, text) in &files {
             let Some(index) = owner(&lessons, path) else { continue };
+            if let Some(deck) = crate::deck::Deck::parse(path, text) {
+                decks.push((index, deck));
+                continue;
+            }
+            if crate::deck::is_schedule(text) {
+                schedules.insert(path.as_str(), text.as_str());
+                continue;
+            }
             let in_folder = |file: &str| path.rsplit('/').next() == Some(file) && path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str());
             if let Some(atom) = Atom::parse(path, text) {
                 lessons[index].atoms.push(atom);
@@ -1070,6 +1086,11 @@ impl Library {
                     rest = &tail[end.max(1)..];
                 }
             }
+        }
+        for (index, deck) in decks {
+            let schedule = schedules.get(crate::deck::schedule_path(&deck.path).as_str()).map(|t| crate::deck::Schedule::parse(t)).unwrap_or_default();
+            lessons[index].atoms.extend(deck.atoms(&schedule));
+            lessons[index].decks.push(deck);
         }
         for page in pages {
             if let Some(index) = owner(&lessons, &page) {
@@ -1198,6 +1219,10 @@ fn collect(dir: &Path, relative: &str, out: &mut Vec<(String, String)>, pages: &
             continue;
         }
         let path = entry.path();
+        // Notes moved aside (migrated memory atoms) aren't part of a lesson.
+        if name == ARCHIVE && path.is_dir() {
+            continue;
+        }
         let child = format!("{relative}/{name}");
         if path.is_dir() {
             collect(&path, &child, out, pages);
@@ -1257,6 +1282,46 @@ mod tests {
     /// The same quiz, parsed.
     fn quiz(name: &str, skill: &str, right: usize, wrong: usize, when: &str) -> TestAtom {
         TestAtom::parse(&format!("Learning/Calculus/Atoms/Quizzes/{name}.md"), &quiz_note(name, skill, right, wrong, when)).unwrap()
+    }
+
+    #[test]
+    fn memory_atoms_migrate_into_decks_that_behave_the_same() {
+        let vault = vault();
+        let today = at("2026-11-04T09:00:00Z").date_naive();
+        write(&vault, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(&vault, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
+        let memory = new_note(Kind::Memory, "Definition of a limit", "Calculus", &["Limits".into()], None).replace("## Question\n\n\n\n", "## Question\n\nWhat is a limit?\n\n").replace("## Answer\n\n", "## Answer\n\nThe value approached.\n");
+        let reviewed = props::set(&memory, &crate::atom::memory_properties(&Scheduler::default().review(&Default::default(), Rating::Good, at("2026-10-30T10:00:00Z")).unwrap())).unwrap();
+        write(&vault, "Learning/Calculus/Atoms/Memory/Definition of a limit.md", &reviewed);
+        write(&vault, "Learning/Calculus/Atoms/Memory/Loose fact.md", &new_note(Kind::Memory, "Loose fact", "Calculus", &[], None).replace("## Question\n\n\n\n", "## Question\n\nWhich fact?\n\n"));
+        let before = Library::scan(&vault, today);
+        let old: Vec<(String, crate::schedule::Memory, String)> = before.lessons[0].atoms.iter().filter(|a| a.kind == Kind::Memory).map(|a| (a.title.clone(), a.memory, a.question.clone())).collect();
+        let read = |p: &str| std::fs::read_to_string(vault.join(p)).ok();
+        let plan = crate::deck::migration(&before.lessons[0], &read);
+        assert_eq!(plan.decks, vec![("Learning/Calculus/Atoms/Decks/Memories.md".to_owned(), 2)], "a lesson of one unit has one deck");
+        for (path, text) in &plan.writes {
+            write(&vault, path, text);
+        }
+        for (from, to) in &plan.moves {
+            std::fs::create_dir_all(vault.join(to).parent().unwrap()).unwrap();
+            std::fs::rename(vault.join(from), vault.join(to)).unwrap();
+        }
+        let after = Library::scan(&vault, today);
+        let data = &after.lessons[0];
+        let mut new: Vec<(String, crate::schedule::Memory, String)> = data.atoms.iter().filter(|a| a.kind == Kind::Memory).map(|a| (a.title.clone(), a.memory, a.question.clone())).collect();
+        new.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut old = old;
+        old.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(new.len(), old.len(), "archived notes aren't read again");
+        for (o, n) in old.iter().zip(&new) {
+            assert_eq!((&o.0, &o.2, o.1.reps, o.1.due.map(|d| d.timestamp())), (&n.0, &n.2, n.1.reps, n.1.due.map(|d| d.timestamp())));
+        }
+        let card = data.atoms.iter().find(|a| a.title == "Definition of a limit").unwrap();
+        assert_eq!(card.requires, vec!["Limits"]);
+        assert_eq!(card.note_path(), "Learning/Calculus/Atoms/Decks/Memories.md");
+        assert!(vault.join("Learning/Calculus/Archive/Memory/Loose fact.md").exists());
+        // Migrating again finds nothing to move.
+        assert!(crate::deck::migration(data, &read).moves.is_empty());
     }
 
     #[test]

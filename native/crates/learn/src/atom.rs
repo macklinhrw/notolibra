@@ -389,10 +389,17 @@ pub struct Atom {
     pub skipped: Option<DateTime<Utc>>,
     /// The learner's predictions under `## Before`: each content source
     /// (the `###` heading) and what they wrote.
-    pub before: Vec<(String, String)>,
+    pub before: Vec<(String, String)>,    /// A deck card's review (`crate::deck`): its deck, card and review.
+    /// `None` for an atom that is its own note.
+    pub card: Option<crate::deck::CardRef>,
 }
 
 impl Atom {
+    /// The note it is kept in: a card's deck, else its own note.
+    pub fn note_path(&self) -> &str {
+        self.card.as_ref().map_or(self.path.as_str(), |c| c.deck.as_str())
+    }
+
     /// The note at `path` (vault-relative) if it is an atom.
     pub fn parse(path: &str, content: &str) -> Option<Atom> {
         let props = Props::read(content);
@@ -419,6 +426,7 @@ impl Atom {
             studied: props.list("studied"),
             skipped: props.time("skipped"),
             before: sections.subsections("before"),
+            card: None,
         })
     }
 

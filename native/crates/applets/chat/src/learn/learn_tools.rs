@@ -621,6 +621,12 @@ fn atom_files(vault: &Path, library: &Library, data: &LessonData, atoms: &[Value
         });
         let memory = kind == Some(Kind::Memory);
         let new = existing_kind.is_none();
+        if memory && new {
+            return Err(format!("{title}: memories are cards in decks now: write it with write_deck ({DECK_DOC})."));
+        }
+        if let Some(card) = data.atom_named(&title).and_then(|ai| data.atoms[ai].card.as_ref()) {
+            return Err(format!("{title} is a card in [[{}]]: change it with write_deck.", card.deck.rsplit('/').next().unwrap_or(&card.deck).trim_end_matches(".md")));
+        }
         if memory && (new || requires.is_some()) && !requires.iter().flatten().any(|r| kind_of(r) == Some(Kind::Skill)) {
             return Err(format!("{title}: a memory needs its skill in `requires` (a skill atom of this lesson, or one created in the same call): it joins the reviews once that skill's explainer is opened or the skill is passed."));
         }
@@ -774,6 +780,189 @@ fn write_atoms(call: Call, cx: &mut App) -> Task<ToolResult> {
             out.push_str(&format!("\nNote: {n}"));
         }
         Ok(out)
+    })
+}
+
+// ---- write_deck ----
+
+const DECK_DOC: &str = "docs/learn-language-courses.md, section 1";
+
+/// The notes `write_deck` would write: the deck note (made, or changed),
+/// and what it did, in words.
+fn deck_files(vault: &Path, data: &LessonData, args: &Value) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    unknown_keys(args, &["deck", "requires", "fields", "reviews", "cards", "lesson"], "write_deck", DECK_DOC)?;
+    let name = args.get("deck").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Name the `deck` (its note's title, \"Unit 3 vocabulary\").")?;
+    let name = link_name(name);
+    if props::file_title(&name) != name {
+        return Err(format!("{name}: a deck's name can't contain / \\ : * ? \" < > | # ^ [ ]."));
+    }
+    let path = format!("{}/{name}.md", learn::atoms_folder(&data.lesson.folder, learn::deck::FOLDER));
+    let existing = data.decks.iter().find(|d| d.path == path || same_name(&d.title, &name));
+    let path = existing.map_or(path, |d| d.path.clone());
+    let skills: Vec<&str> = data.atoms.iter().filter(|a| a.kind == Kind::Skill).map(|a| a.title.as_str()).collect();
+    let is_skill = |n: &str| skills.iter().any(|s| same_name(s, n));
+    let requires: Option<Vec<String>> = args.get("requires").map(|v| strings(Some(v)).iter().map(|r| link_name(r)).collect());
+    for r in requires.iter().flatten() {
+        if !is_skill(r) {
+            return Err(format!("The deck requires {r}, which isn't a skill of this lesson: a deck's cards wait for the skills it requires."));
+        }
+    }
+    let fields: Option<Vec<String>> = args.get("fields").map(|v| strings(Some(v)));
+    let reviews: Option<Vec<learn::deck::Review>> = match args.get("reviews") {
+        Some(Value::Array(items)) => Some(
+            items
+                .iter()
+                .map(|r| {
+                    unknown_keys(r, &["name", "kind", "front", "back"], "A review", DECK_DOC)?;
+                    let name = r.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Each review has a `name` (recognition, production, recall).")?;
+                    let kind = learn::deck::ReviewKind::parse(r.get("kind").and_then(Value::as_str).unwrap_or(""));
+                    if let learn::deck::ReviewKind::Other(k) = &kind {
+                        return Err(format!("Review {name}: `kind` is flip, type or cloze, not {k} (a pack adds more; docs/learn-language-courses.md, section 3)."));
+                    }
+                    let side = |k: &str| match r.get(k) {
+                        Some(Value::String(s)) => vec![s.trim().to_owned()],
+                        v => strings(v),
+                    };
+                    let (front, back) = (side("front"), side("back"));
+                    if front.is_empty() {
+                        return Err(format!("Review {name}: `front` names the fields on its front."));
+                    }
+                    Ok(learn::deck::Review { name: name.to_owned(), kind, front, back })
+                })
+                .collect::<Result<_, String>>()?,
+        ),
+        Some(_) => return Err("`reviews` is a list of {name, kind, front, back}.".into()),
+        None => None,
+    };
+    let cards = args.get("cards").and_then(Value::as_array).cloned().unwrap_or_default();
+    if existing.is_none() && cards.is_empty() && reviews.is_none() {
+        return Err(format!("{name} is a new deck: give its `cards` (and its `reviews`, or it has one, recall: question then answer)."));
+    }
+    // The note: the existing one with its properties changed, or a new one.
+    let mut text = match existing {
+        Some(d) => read(vault, &d.path)?,
+        None => learn::deck::new_note(&data.lesson.title, requires.as_deref().unwrap_or(&[]), fields.as_deref().unwrap_or(&[]), reviews.as_deref().unwrap_or(&[])),
+    };
+    if existing.is_some() {
+        let mut changes: Vec<(&str, PropertyValue)> = Vec::new();
+        if let Some(r) = &requires {
+            changes.push(("requires", PropertyValue::List(r.iter().map(|n| link(n)).collect())));
+        }
+        if let Some(f) = &fields {
+            changes.push(("fields", PropertyValue::List(f.clone())));
+        }
+        if !changes.is_empty() {
+            text = props::set(&text, &changes)?;
+        }
+        if let Some(reviews) = &reviews {
+            let yaml = props::object_list(&reviews.iter().map(|r| {
+                let mut pairs = vec![("name", r.name.clone())];
+                if r.kind != learn::deck::ReviewKind::Flip {
+                    pairs.push(("kind", r.kind.id().to_owned()));
+                }
+                pairs.push(("front", format!("[{}]", r.front.join(", "))));
+                pairs.push(("back", format!("[{}]", r.back.join(", "))));
+                pairs
+            }).collect::<Vec<_>>());
+            text = props::set_raw(&text, "reviews", &yaml)?;
+        }
+    }
+    let deck = learn::deck::Deck::parse(&path, &text).ok_or("The deck note couldn't be read back.")?;
+    let deck_requires = deck.requires.clone();
+    let mut taken: Vec<String> = deck.cards.iter().map(|c| c.id.clone()).collect();
+    let (mut added, mut updated) = (0, 0);
+    for spec in &cards {
+        unknown_keys(spec, &["id", "heading", "fields", "requires", "text"], "A card", DECK_DOC)?;
+        let field = |k: &str| spec.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let id = field("id");
+        let current = learn::deck::Deck::parse(&path, &text).ok_or("The deck note couldn't be read back.")?;
+        let old = id.as_deref().and_then(|i| current.card(i)).or_else(|| field("heading").and_then(|h| current.cards.iter().find(|c| same_name(&c.heading, &h)))).cloned();
+        let heading = field("heading").or_else(|| old.as_ref().map(|c| c.heading.clone())).ok_or("Each card has a `heading` (the word, term or question it is named by).")?;
+        if heading.contains('\n') || heading.starts_with("[[") {
+            return Err(format!("{heading}: a card's heading is one line, not a link."));
+        }
+        // A heading names the card as atoms are named: none elsewhere in the lesson may share it.
+        if let Some(other) = data.atoms.iter().find(|a| same_name(&a.title, &heading) && a.card.as_ref().is_none_or(|c| c.deck != path || Some(&c.id) != old.as_ref().map(|o| &o.id))) {
+            return Err(format!("{heading} is already {} in this lesson; give the card another heading (\"{heading} (noun)\"), or update that one.", if other.card.is_some() { "a card" } else { "an atom" }));
+        }
+        let mut card = old.clone().unwrap_or_else(|| learn::deck::Card { id: id.clone().unwrap_or_else(|| learn::deck::unique_id(&heading, &taken)), heading: heading.clone(), ..Default::default() });
+        card.heading = heading.clone();
+        if let Some(t) = spec.get("text").and_then(Value::as_str) {
+            card.text = t.trim().to_owned();
+        }
+        if let Some(v) = spec.get("requires") {
+            let r: Vec<String> = strings(Some(v)).iter().map(|r| link_name(r)).collect();
+            if let Some(bad) = r.iter().find(|r| !is_skill(r)) {
+                return Err(format!("{heading} requires {bad}, which isn't a skill of this lesson."));
+            }
+            card.properties.retain(|(k, _)| k != "requires");
+            if !r.is_empty() {
+                card.properties.push(("requires".into(), format!("[{}]", r.iter().map(|n| note_model::frontmatter::json_string(&link(n))).collect::<Vec<_>>().join(", "))));
+            }
+        }
+        match spec.get("fields") {
+            Some(Value::Object(map)) => {
+                for (key, value) in map {
+                    let key = key.trim();
+                    let lower = key.to_lowercase();
+                    if matches!(lower.as_str(), "id" | "requires") {
+                        return Err(format!("{heading}: `{key}` is the card's own key, not a field."));
+                    }
+                    let value = match value {
+                        Value::String(s) => s.trim().to_owned(),
+                        Value::Null => String::new(),
+                        other => other.to_string(),
+                    };
+                    card.properties.retain(|(k, _)| *k != lower);
+                    card.fields.retain(|(h, _)| h.to_lowercase() != lower);
+                    if value.is_empty() {
+                        continue;
+                    }
+                    // A short one-line value is a property; anything longer a `###` field.
+                    let short = !value.contains('\n') && value.chars().count() <= 80 && lower.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') && lower.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+                    if short {
+                        card.properties.push((lower, value));
+                    } else {
+                        card.fields.push((capitalised(key), value));
+                    }
+                }
+            }
+            Some(_) => return Err(format!("{heading}: `fields` is an object of field names and their text.")),
+            None => {}
+        }
+        let card_requires = card.properties.iter().find(|(k, _)| k == "requires").is_some();
+        if !card_requires && deck_requires.is_empty() {
+            return Err(format!("{heading}: a card needs its skill, in its `requires` or the deck's: it joins the reviews once that skill is begun."));
+        }
+        if old.is_none() {
+            taken.push(card.id.clone());
+            added += 1;
+        } else {
+            updated += 1;
+        }
+        text = learn::deck::with_card(&text, &card);
+    }
+    let mut done = vec![format!("{} [[{name}]]", if existing.is_some() { "updated" } else { "created" })];
+    if added > 0 {
+        done.push(format!("added {}", plural(added, "card", "cards")));
+    }
+    if updated > 0 {
+        done.push(format!("updated {}", plural(updated, "card", "cards")));
+    }
+    Ok((vec![(path, text)], done))
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+fn write_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
+    let args = call.args.value().clone();
+    with_lesson(&call, cx, move |vault, data, _| {
+        let (files, done) = deck_files(vault, data, &args)?;
+        write(vault, files)?;
+        Ok(format!("Done: {}.", done.join("; ")))
     })
 }
 
@@ -1993,6 +2182,12 @@ fn record_decision(call: Call, cx: &mut App) -> Task<ToolResult> {
                     }
                     let text = work.get(&atom.path)?.ok_or_else(|| format!("{name}'s note is gone."))?;
                     work.set(&atom.path, Some(props::set(&text, &[("skipped", props::time_value(now()))])?), "set aside as known");
+                } else if let Some(card) = &atom.card {
+                    // A deck card: its section leaves the deck (every review of it).
+                    let text = work.get(&card.deck)?.ok_or_else(|| format!("{name}'s deck is gone."))?;
+                    if let Some(text) = learn::deck::without_card(&text, &card.id) {
+                        work.set(&card.deck, Some(text), "card dropped");
+                    }
                 } else {
                     work.set(&atom.path, None, "dropped");
                 }
@@ -2228,7 +2423,7 @@ pub fn tools() -> Vec<Tool> {
             name: "write_atoms",
             category: Category::Learn,
             effect: Effect::Changes,
-            description: "Creates or updates skill and memory atoms in the lesson (Atoms/Skills, Atoms/Memory) and sets its sequence. An atom named like an existing one is updated (only the fields given change); otherwise it is created: a skill needs `bloom` and a `description` of what mastery looks like; a memory needs `question`, `answer`, and its skill in `requires`. A skill can also have `content` (what it is learned from, in order: each item a video, reading, code-along, audio or explainer with its source and range, as docs/learn-course-design.md section 1 specifies; replaces the list), `knowledge` (concept: an attempt comes first; procedure: a worked example), `confusable` (skills of this lesson mixed with it in re-checks) and `same_as` (the same skill in another lesson). `requires` lists atoms of this lesson (or created in the same call). Without `sequence`, new atoms join the sequence's end. Search with find_atoms first. Never sets FSRS fields.",
+            description: "Creates or updates skill atoms in the lesson (Atoms/Skills) and sets its sequence; memories are deck cards, written with write_deck (a memory in its own note, from before decks, can still be updated here). An atom named like an existing one is updated (only the fields given change); otherwise it is created: a skill needs `bloom` and a `description` of what mastery looks like; A skill can also have `content` (what it is learned from, in order: each item a video, reading, code-along, audio or explainer with its source and range, as docs/learn-course-design.md section 1 specifies; replaces the list), `knowledge` (concept: an attempt comes first; procedure: a worked example), `confusable` (skills of this lesson mixed with it in re-checks) and `same_as` (the same skill in another lesson). `requires` lists atoms of this lesson (or created in the same call). Without `sequence`, new atoms join the sequence's end. Search with find_atoms first. Never sets FSRS fields.",
             schema: || {
                 let content = json!({ "type": "object", "properties": {
                     "kind": { "type": "string", "enum": ContentKind::ALL.map(ContentKind::id) },
@@ -2261,6 +2456,40 @@ pub fn tools() -> Vec<Tool> {
                 format!("{} {n} atom{}", if running { "Writing" } else { "Wrote" }, if n == 1 { "" } else { "s" })
             },
             run: write_atoms,
+        },
+        Tool {
+            name: "write_deck",
+            category: Category::Learn,
+            effect: Effect::Changes,
+            description: "Creates or updates a memory deck (Atoms/Decks/<deck>.md): flashcards, many to a note, after Anki's note types (docs/learn-language-courses.md, section 1). A deck has `fields`, and `reviews`, each a way its cards are reviewed: `front` and `back` name fields, `kind` is flip (default), type (the learner types the answer) or cloze (Anki's {{c1::…}} gaps in the front field). With no `reviews` a deck has one, recall: the `question` field (else the heading) on the front, `answer` (else the card's text) on the back. Each review of each card is scheduled on its own. A card has a `heading` (its name, unique in the lesson), `fields` ({name: text}: short one-line values become properties, longer ones `###` sections; Markdown and math allowed), optional `text`, and its skill in `requires` unless the deck's `requires` names it: a card joins the reviews once its skill is begun. A card named by its `id` or `heading` is updated (only the fields given change). Search with find_atoms first.",
+            schema: || {
+                let review = json!({ "type": "object", "properties": {
+                    "name": string("The review's name: recognition, production, recall."),
+                    "kind": { "type": "string", "enum": ["flip", "type", "cloze"], "description": "flip (default), type or cloze." },
+                    "front": { "type": "array", "items": { "type": "string" }, "description": "Fields on the front, in order." },
+                    "back": { "type": "array", "items": { "type": "string" }, "description": "Fields on the back, in order." }
+                }, "required": ["name", "front"], "additionalProperties": false });
+                let card = json!({ "type": "object", "properties": {
+                    "id": string("The card's id, to update it (it is made from the heading when new)."),
+                    "heading": string("The card's name: the word, term or fact (unique in the lesson)."),
+                    "fields": { "type": "object", "description": "Field name → text (\"question\", \"answer\", \"reading\", \"meaning\"); an empty text removes the field." },
+                    "text": string("Text under the heading, before its fields (a note on the card)."),
+                    "requires": { "type": "array", "items": { "type": "string" }, "description": "The skills it belongs to (replaces the list); the deck's when left out." }
+                }, "additionalProperties": false });
+                (json!({
+                    "deck": string("The deck's name (its note's title): \"Unit 3 memories\", \"Lesson 4 vocabulary\"."),
+                    "requires": { "type": "array", "items": { "type": "string" }, "description": "Skills every card waits for, unless a card names its own (replaces the list)." },
+                    "fields": { "type": "array", "items": { "type": "string" }, "description": "The deck's field names (replaces the list)." },
+                    "reviews": { "type": "array", "items": review, "description": "How its cards are reviewed (replaces the list)." },
+                    "cards": { "type": "array", "items": card, "description": "Cards to add or update." },
+                    "lesson": lesson_arg()
+                }), &["deck"])
+            },
+            title: |args, running| {
+                let n = args.get("cards").and_then(Value::as_array).map_or(0, Vec::len);
+                format!("{} {n} card{} in {}", if running { "Writing" } else { "Wrote" }, if n == 1 { "" } else { "s" }, args.show("deck"))
+            },
+            run: write_deck,
         },
         Tool {
             name: "find_atoms",

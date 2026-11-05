@@ -874,7 +874,8 @@ impl LearnPane {
     }
 
     pub fn open_note(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.emit(LearnEvent::OpenNote(path.to_owned()));
+        // A deck card's path names its heading: open its deck.
+        cx.emit(LearnEvent::OpenNote(learn::deck::note_of(path).to_owned()));
     }
 
     /// New lesson: the goal form, focused.
@@ -1183,9 +1184,24 @@ impl LearnPane {
             Source::Known => (log::line(local, &atom.title, rating, first, &next), 1., atom.evidence),
         };
         let log_text = log::append(data.log.as_deref(), &data.lesson.title, &line);
-        let text = std::fs::read_to_string(vault.join(&atom_path)).map_err(|e| format!("Couldn't read {atom_path}: {e}"))?;
-        let text = props::set(&text, &atom::memory_properties(&memory))?;
-        let text = if skill_known { props::set(&text, &atom::skip_properties(at))? } else { props::set(&text, &atom::result_properties(score, evidence))? };
+        // A deck card's review goes to its deck's schedule note; an atom
+        // with a note of its own keeps it in its properties.
+        let (atom_path, text) = match &atom.card {
+            Some(card) => {
+                let path = learn::deck::schedule_path(&card.deck);
+                let existing = std::fs::read_to_string(vault.join(&path)).ok();
+                let deck = card.deck.rsplit('/').next().unwrap_or(&card.deck).trim_end_matches(".md");
+                let entry = learn::deck::Entry { memory, score: Some(score) };
+                let text = learn::deck::with_entry(existing.as_deref(), deck, &card.id, &card.review, &entry);
+                (path, text)
+            }
+            None => {
+                let text = std::fs::read_to_string(vault.join(&atom_path)).map_err(|e| format!("Couldn't read {atom_path}: {e}"))?;
+                let text = props::set(&text, &atom::memory_properties(&memory))?;
+                let text = if skill_known { props::set(&text, &atom::skip_properties(at))? } else { props::set(&text, &atom::result_properties(score, evidence))? };
+                (atom_path, text)
+            }
+        };
         let data = &mut self.library.lessons[li];
         data.atoms[ai].memory = memory;
         if skill_known {

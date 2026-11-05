@@ -8,6 +8,7 @@
 //!     cargo run -p learn --example lesson_tool -- add-questions <vault> "<Lesson>" "<Skill>" <questions.md>
 //!     cargo run -p learn --example lesson_tool -- practice <vault> "<Lesson>" --after <n> [--title "<Title>"] "Skill#Q7" …
 //!     cargo run -p learn --example lesson_tool -- run-check <vault> "<Lesson>" "Skill#Q7"
+//!     cargo run -p learn --example lesson_tool -- migrate-memories <vault> [--apply]
 //!
 //! `check` reads the lesson as the app's scan does and lists every problem
 //! the Learn tools would have refused: atoms that don't parse or link to
@@ -34,6 +35,11 @@
 //!   fail) and on its answer (it must pass), in a scratch copy of the
 //!   question's folder; `check --run-checks` does it for every unused
 //!   practice code question.
+//!
+//! `migrate-memories` moves every lesson's memory atoms (one note each)
+//! into decks (`learn::deck::migration`): it lists what it would write and
+//! move, and does it with `--apply`, then reads the vault again and checks
+//! every memory kept its title, question and schedule.
 
 use chrono::Utc;
 use learn::assignment::{self, Assignment};
@@ -59,6 +65,7 @@ fn main() {
         Some("add-questions") if args.len() >= 5 => add_questions(Path::new(&args[1]), &args[2], &args[3], Path::new(&args[4])),
         Some("practice") if args.len() >= 4 => practice(Path::new(&args[1]), &args[2], &args[3..]),
         Some("run-check") if args.len() >= 4 => run_check_cmd(Path::new(&args[1]), &args[2], &args[3]),
+        Some("migrate-memories") if args.len() >= 2 => migrate_memories(Path::new(&args[1]), args.iter().any(|a| a == "--apply")),
         _ => Err("usage: lesson_tool check <vault> <lesson> [--run-checks] | placement <vault> <lesson> [--start top|middle] <Objective#Q1> … | queue <vault> <lesson> | points <vault> <lesson> [<skill>] | add-questions <vault> <lesson> <skill> <file.md> | practice <vault> <lesson> --after <n> [--title <t>] <Skill#Q1> … | run-check <vault> <lesson> <Skill#Q1>".into()),
     };
     if let Err(e) = result {
@@ -787,4 +794,60 @@ fn explainer(path: &Path) -> Result<(), String> {
         println!("PROBLEM: {p}");
     }
     Err(format!("{} problems.", problems.len()))
+}
+
+/// Every lesson's memory atoms into decks; a dry run unless `apply`.
+fn migrate_memories(vault: &Path, apply: bool) -> Result<(), String> {
+    let today = chrono::Local::now().date_naive();
+    let library = Library::scan(vault, today);
+    let key = |a: &learn::atom::Atom| (a.title.clone(), a.question.clone(), a.answer.clone(), a.requires.clone(), a.last_score.map(|s| (s * 1000.).round() as i64), a.memory.reps, a.memory.due.map(|d| d.timestamp()), a.memory.state.map(|s| (s.stability * 1000.).round() as i64));
+    let mut before: Vec<_> = library.lessons.iter().flat_map(|l| l.atoms.iter().filter(|a| a.kind == Kind::Memory).map(key)).collect();
+    let read = |p: &str| std::fs::read_to_string(vault.join(p)).ok();
+    let mut total = 0;
+    for data in &library.lessons {
+        let plan = learn::deck::migration(data, &read);
+        if plan.moves.is_empty() {
+            continue;
+        }
+        total += plan.moves.len();
+        println!("{}: {} memories into {} decks", data.lesson.title, plan.moves.len(), plan.decks.len());
+        for (path, cards) in &plan.decks {
+            println!("  deck {path} ({cards} cards)");
+        }
+        for (from, to) in &plan.moves {
+            println!("  move {from} -> {to}");
+        }
+        if apply {
+            for (path, text) in &plan.writes {
+                let file = vault.join(path);
+                std::fs::create_dir_all(file.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+                std::fs::write(&file, text).map_err(|e| format!("{path}: {e}"))?;
+            }
+            for (from, to) in &plan.moves {
+                let target = vault.join(to);
+                if target.exists() {
+                    return Err(format!("{to} already exists; nothing more was moved"));
+                }
+                std::fs::create_dir_all(target.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+                std::fs::rename(vault.join(from), &target).map_err(|e| format!("{from}: {e}"))?;
+            }
+        }
+    }
+    if total == 0 {
+        println!("No memory atoms to migrate.");
+        return Ok(());
+    }
+    if !apply {
+        println!("Dry run: {total} memories. Run again with --apply to migrate.");
+        return Ok(());
+    }
+    let after = Library::scan(vault, today);
+    let mut now: Vec<_> = after.lessons.iter().flat_map(|l| l.atoms.iter().filter(|a| a.kind == Kind::Memory).map(key)).collect();
+    before.sort();
+    now.sort();
+    if before != now {
+        return Err(format!("After migrating, the memories read differently: {} before, {} after. The archived notes are in each lesson's Archive/Memory.", before.len(), now.len()));
+    }
+    println!("Migrated {total} memories; every one reads back with its title, question, answer, requirements and schedule.");
+    Ok(())
 }
