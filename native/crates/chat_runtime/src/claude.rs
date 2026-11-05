@@ -46,11 +46,13 @@ const START_LIMIT: Duration = Duration::from_secs(30);
 /// the session's other calls wait behind it.
 const INTERRUPT_LIMIT: Duration = Duration::from_secs(10);
 
-/// The version the driver and its hidden flags were checked against.
-pub const TESTED: &str = "2.1.302";
+/// The version the driver and its hidden flags were checked against: the
+/// live smoke test (`tests/live_claude.rs`) and every launch flag and
+/// control subtype found in the binary, November 4, 2026.
+pub const TESTED: &str = "2.1.318";
 /// Our MCP server, declared as an `sdk` server and served over the control channel.
 pub const MCP_SERVER: &str = "second-brain";
-/// The MCP protocol version Claude Code 2.1.302's client asks for; a manifest
+/// The MCP protocol version Claude Code 2.1.302's client asks for (still 2.1.318's: its manifest is parked); a manifest
 /// with another version is not used (`sdk_mcp_manifests_parked`).
 const MCP_PROTOCOL: &str = "2025-11-25";
 
@@ -1737,8 +1739,9 @@ mod tests {
 
     #[test]
     fn versions_outside_the_tested_range_get_a_notice() {
-        assert_eq!(version_notice("2.1.302"), None);
-        assert_eq!(version_notice("2.1.310 (Claude Code)"), None);
+        assert_eq!(version_notice("2.1.318"), None);
+        assert_eq!(version_notice("2.1.330 (Claude Code)"), None);
+        assert!(version_notice("2.1.302").unwrap().contains("older"));
         assert!(version_notice("2.1.250").unwrap().contains("older"));
         assert!(version_notice("2.2.0").unwrap().contains("newer"));
     }
@@ -1765,10 +1768,10 @@ mod tests {
 
     #[test]
     fn reads_status_from_initialize() {
-        let signed_in = status_of(&json!({ "claude_code_version": "2.1.302", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }));
+        let signed_in = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }));
         assert_eq!((signed_in.state, signed_in.account.as_deref(), signed_in.message.as_deref()), (ProviderState::Ready, Some("a@b.c"), None));
         assert_eq!(signed_in.models[0].id, "claude-opus-5-5");
-        let signed_out = status_of(&json!({ "claude_code_version": "2.1.302", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
+        let signed_out = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
         assert_eq!(signed_out.state, ProviderState::Unauthenticated);
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
