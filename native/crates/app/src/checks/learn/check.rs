@@ -566,29 +566,39 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.frames(200, cx).await;
         let settled = d.until(6000, cx, |cx| cx.update(|cx| !graph.read(cx).nodes_for_test().1)).await.is_some();
         let (nodes, _) = cx.update(|cx| graph.read(cx).nodes_for_test());
-        let memories: Vec<f32> = nodes.iter().filter(|n| n.1 == crate::learn::graph_view::NodeKind::Memory).map(|n| n.3).collect();
-        let others: Vec<f32> = nodes.iter().filter(|n| n.1 != crate::learn::graph_view::NodeKind::Memory).map(|n| n.3).collect();
-        let below = memories.iter().cloned().fold(f32::INFINITY, f32::min) > others.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-        d.ok("the example lesson's memories gather in their own band below the skills", copied && settled && memories.len() >= 2 && below, format!("{} memories {memories:?}, the rest {others:?}", memories.len()));
-        let clouds = cx.update(|cx| graph.read(cx).clouds_for_test());
-        let levels: Vec<usize> = clouds.iter().map(|(_, m)| m.len()).collect();
-        d.ok("its memories sit in one cloud per level", !clouds.is_empty() && levels.iter().sum::<usize>() == memories.len(), format!("{clouds:?}"));
-        // Between skills: a test sits beside what it tests (a diagnostic tests them all), and
-        // memories are clustered in their cloud.
-        let edges: Vec<(usize, usize)> = cx.update(|cx| graph.read(cx).edges_for_test()).into_iter().filter(|&(a, b)| [a, b].iter().all(|&i| nodes[i].1 == crate::learn::graph_view::NodeKind::Skill)).collect();
+        // Memories and single-skill quizzes orbit their skill, close beside it.
+        let moons = cx.update(|cx| graph.read(cx).moons_for_test());
+        let close = moons.iter().all(|m| (m.2 - 34.).abs() < 10.);
+        d.ok("the example lesson's memories and quizzes orbit their skills", copied && settled && !moons.is_empty() && close, format!("{} moons, far: {:?}", moons.len(), moons.iter().filter(|m| (m.2 - 34.).abs() >= 10.).collect::<Vec<_>>()));
+        let edges: Vec<(usize, usize)> = cx.update(|cx| graph.read(cx).edges_for_test()).into_iter().filter(|e| e.2 == crate::learn::graph_view::EdgeKind::Requires).map(|e| (e.0, e.1)).collect();
         let rightward = edges.iter().all(|&(a, b)| nodes[a].2 + 20. < nodes[b].2);
-        d.ok("every edge between skills runs left to right, prerequisite to dependent", rightward, format!("{:?}", edges.iter().map(|&(a, b)| (nodes[a].0.clone(), nodes[a].2, nodes[b].0.clone(), nodes[b].2)).collect::<Vec<_>>()));
+        d.ok("every edge between skills runs left to right, prerequisite to dependent", rightward, format!("{:?}", edges.iter().filter(|&&(a, b)| nodes[a].2 + 20. >= nodes[b].2).map(|&(a, b)| (nodes[a].0.clone(), nodes[a].2, nodes[b].0.clone(), nodes[b].2)).collect::<Vec<_>>()));
         d.shot("example", None, cx).await;
-        // Clouds keep their proportions as the camera zooms.
-        let (before, scale_before) = cx.update(|cx| graph.read(cx).cloud_sizes_for_test());
+        let scale_before = cx.update(|cx| graph.read(cx).scale_for_test());
         let graph_for_zoom = graph.clone();
         d.with_window(cx, |_, cx| graph_for_zoom.update(cx, |g, cx| g.zoom_centre(1.6, cx)));
         d.frames(150, cx).await;
-        let (after, scale_after) = cx.update(|cx| graph.read(cx).cloud_sizes_for_test());
-        let ratio = scale_after / scale_before;
-        let proportional = before.len() == after.len() && !before.is_empty() && before.iter().zip(&after).all(|(b, a)| (a.0 / b.0 - ratio).abs() < 0.04 * ratio && (a.1 / b.1 - ratio).abs() < 0.04 * ratio);
-        d.ok("memory clouds scale with the zoom, keeping their proportions", proportional, format!("zoom ×{ratio:.2}: {before:?} → {after:?}"));
+        let scale_after = cx.update(|cx| graph.read(cx).scale_for_test());
+        d.ok("the map zooms about its centre", (scale_after / scale_before - 1.6).abs() < 0.01 || scale_after >= 5.9, format!("{scale_before} → {scale_after}"));
         d.shot("example-zoomed", None, cx).await;
+        with(&d, &view, cx, |p, _, cx| {
+            p.map_all = true;
+            cx.notify();
+        });
+        d.frames(200, cx).await;
+        let _ = d.until(6000, cx, |cx| cx.update(|cx| !graph.read(cx).nodes_for_test().1)).await;
+        let graph_for_fit = graph.clone();
+        d.with_window(cx, |_, cx| graph_for_fit.update(cx, |g, cx| g.fit(cx)));
+        d.frames(120, cx).await;
+        let regions = cx.update(|cx| graph.read(cx).regions_for_test());
+        let worst = regions.iter().map(|(start, pieces)| crate::learn::graph_view::turns(*start, pieces).unwrap_or(f32::INFINITY)).fold(0f32, f32::max);
+        d.ok("the whole map draws each lesson in an outline without a corner", regions.len() >= 2 && worst < 1e-2, format!("{} regions, sharpest turn {worst} rad", regions.len()));
+        d.shot("example-all-lessons", None, cx).await;
+        with(&d, &view, cx, |p, _, cx| {
+            p.map_all = false;
+            cx.notify();
+        });
+        d.frames(200, cx).await;
         let graph_for_fit = graph.clone();
         d.with_window(cx, |_, cx| graph_for_fit.update(cx, |g, cx| g.fit(cx)));
         d.frames(150, cx).await;

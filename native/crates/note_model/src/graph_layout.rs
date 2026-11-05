@@ -20,8 +20,14 @@
 //!   [`Simulation::set_link_distance`]), a target point per node
 //!   ([`Simulation::set_targets`], `forceX`/`forceY`), and groups, each
 //!   pulled toward its own centre of mass ([`Simulation::set_groups`], as a
-//!   `forceX`/`forceY` aimed at the group's centroid each tick). The vault
-//!   graph uses neither.
+//!   `forceX`/`forceY` aimed at the group's centroid each tick), each node's
+//!   own repulsion ([`Simulation::set_charges`], `manyBody.strength(d =>
+//!   …)`), each link's own length and strength
+//!   ([`Simulation::set_link_params`], `link.distance(l => …)` and
+//!   `link.strength(l => …)`), and tethers: a node held at an offset from
+//!   another, like a moon in orbit ([`Simulation::set_tethers`]; d3 has no
+//!   such force, it is a `forceX`/`forceY` aimed at a moving point). The
+//!   vault graph uses none of them.
 
 /// d3's `lcg()`: the deterministic source of jiggle.
 #[derive(Clone, Debug)]
@@ -96,6 +102,13 @@ pub struct Simulation {
     target_strength: (f64, f64),
     /// Per-node strengths, in place of `target_strength` (empty: none).
     node_strength: Vec<(f64, f64)>,
+    /// Each node's repulsion, in place of [`CHARGE`] (empty: none).
+    charges: Vec<f64>,
+    /// Each link's resting length and strength (empty: the defaults).
+    link_params: Vec<(f64, f64)>,
+    /// Each node's tether (another node and the offset from it), and its pull.
+    tethers: Vec<Option<(u32, f64, f64)>>,
+    tether_strength: f64,
     pub alpha: f64,
     random: Lcg,
     // Scratch, kept between ticks.
@@ -145,6 +158,10 @@ impl Simulation {
             targets: Vec::new(),
             target_strength: (0., 0.),
             node_strength: Vec::new(),
+            charges: Vec::new(),
+            link_params: Vec::new(),
+            tethers: Vec::new(),
+            tether_strength: 0.,
             alpha: ALPHA_START,
             random: Lcg(1),
             quads: Vec::new(),
@@ -205,6 +222,36 @@ impl Simulation {
         self.link_distance = distance;
     }
 
+    /// Each node's repulsion, in place of [`CHARGE`] (0: none, so a small
+    /// node doesn't push its neighbours about).
+    pub fn set_charges(&mut self, charges: Vec<f64>) {
+        if charges.len() == self.len() {
+            self.charges = charges;
+        }
+    }
+
+    /// Each link's resting length and strength, in `links`' order.
+    pub fn set_link_params(&mut self, params: Vec<(f64, f64)>) {
+        if params.len() == self.links.len() {
+            self.link_params = params;
+        }
+    }
+
+    /// Tethers: a node with `Some((other, dx, dy))` is pulled toward
+    /// `other`'s position plus the offset, by `strength` of the gap each tick.
+    /// Unlike the other forces the pull isn't scaled by alpha: a tethered
+    /// node keeps up with a node being dragged, as a moon with its planet.
+    pub fn set_tethers(&mut self, tethers: Vec<Option<(u32, f64, f64)>>, strength: f64) {
+        if tethers.len() == self.len() && tethers.iter().flatten().all(|t| (t.0 as usize) < self.len()) {
+            self.tethers = tethers;
+            self.tether_strength = strength;
+        }
+    }
+
+    fn charge_of(&self, node: usize) -> f64 {
+        self.charges.get(node).copied().unwrap_or(CHARGE)
+    }
+
     /// Whether it has cooled (`alpha < alphaMin`): d3's timer stops here.
     pub fn settled(&self) -> bool {
         self.alpha < ALPHA_MIN
@@ -247,6 +294,7 @@ impl Simulation {
         }
         self.gather(alpha);
         self.aim(alpha);
+        self.tether();
         self.collide();
         for i in 0..self.len() {
             match self.fixed[i] {
@@ -273,6 +321,17 @@ impl Simulation {
             if let Some((tx, ty)) = target {
                 self.vx[i] += (tx - self.x[i]) * sx * alpha;
                 self.vy[i] += (ty - self.y[i]) * sy * alpha;
+            }
+        }
+    }
+
+    /// Pulls each tethered node toward its place beside its anchor.
+    fn tether(&mut self) {
+        for (i, tether) in self.tethers.iter().enumerate() {
+            if let Some((other, dx, dy)) = *tether {
+                let o = other as usize;
+                self.vx[i] += (self.x[o] + self.vx[o] + dx - self.x[i] - self.vx[i]) * self.tether_strength;
+                self.vy[i] += (self.y[o] + self.vy[o] + dy - self.y[i] - self.vy[i]) * self.tether_strength;
             }
         }
     }
@@ -314,7 +373,8 @@ impl Simulation {
                 y = self.random.jiggle();
             }
             let mut l = (x * x + y * y).sqrt();
-            l = (l - self.link_distance) / l * alpha * LINK_STRENGTH;
+            let (distance, strength) = self.link_params.get(k).copied().unwrap_or((self.link_distance, LINK_STRENGTH));
+            l = (l - distance) / l * alpha * strength;
             x *= l;
             y *= l;
             let b = self.bias[k];
@@ -354,7 +414,7 @@ impl Simulation {
                 let mut p = quad.point;
                 let (px, py) = if p == NONE { (0., 0.) } else { (self.x[p as usize], self.y[p as usize]) };
                 while p != NONE {
-                    strength += CHARGE;
+                    strength += self.charge_of(p as usize);
                     p = self.next[p as usize];
                 }
                 self.quads[q] = Quad { x: px, y: py, value: strength, ..quad };
@@ -498,7 +558,7 @@ impl Simulation {
                 }
                 while p != NONE {
                     if p as usize != i {
-                        let w = CHARGE * alpha / l;
+                        let w = self.charge_of(p as usize) * alpha / l;
                         dvx += x * w;
                         dvy += y * w;
                     }
@@ -735,5 +795,41 @@ mod tests {
         }
         assert!((0..4).all(|i| sim.x[i] + 50. < sim.x[i + 1]), "{:?}", sim.x);
         assert!(sim.y.iter().all(|y| y.abs() < 40.), "{:?}", sim.y);
+    }
+
+    #[test]
+    fn a_tethered_node_keeps_its_place_beside_its_anchor_even_dragged() {
+        // Two anchors linked; a moon tethered 30 above the first, with no charge of its own.
+        let mut sim = Simulation::new(&[1, 1, 0], vec![(0, 1)], |i| Some([(0., 0.), (100., 0.), (5., 5.)][i]));
+        sim.set_charges(vec![-95., -95., 0.]);
+        sim.set_link_params(vec![(120., 0.5)]);
+        sim.set_tethers(vec![None, None, Some((0, 0., -30.))], 0.3);
+        while !sim.settled() {
+            sim.tick();
+        }
+        assert!((distance(&sim, 0, 1) - 120.).abs() < 6., "{}", distance(&sim, 0, 1));
+        assert!((sim.x[2] - sim.x[0]).abs() < 1. && (sim.y[2] - (sim.y[0] - 30.)).abs() < 1., "{:?} {:?}", sim.x, sim.y);
+        // Dragged far away, its moon follows.
+        sim.pin(0, Some((400., 300.)));
+        for _ in 0..60 {
+            sim.tick();
+        }
+        assert!((sim.x[2] - 400.).abs() < 1. && (sim.y[2] - 270.).abs() < 1., "{:?} {:?}", sim.x, sim.y);
+    }
+
+    #[test]
+    fn a_node_without_charge_pushes_nothing() {
+        let run = |charges: Vec<f64>| {
+            let mut sim = Simulation::new(&[0, 0], Vec::new(), |i| Some([(0., 0.), (40., 0.)][i]));
+            sim.set_charges(charges);
+            sim.set_radii(vec![1., 1.]);
+            for _ in 0..50 {
+                sim.tick();
+            }
+            distance(&sim, 0, 1)
+        };
+        // Only the pull to the centre acts on an uncharged pair: it never moves apart.
+        let (none, charged) = (run(vec![0., 0.]), run(vec![-95., -95.]));
+        assert!(none <= 40. && charged > 60., "{none} {charged}");
     }
 }

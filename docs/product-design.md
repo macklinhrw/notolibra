@@ -1484,3 +1484,17 @@ Learn: one page per skill, November 4, 2026. Macklin, of the skill page: "right 
 - **Top:** its kind, title and framing; a summary card with the estimate, its range and standing, and one primary button for the next thing to do (the prediction, the next item, the practice due, the check), with Take the check to test out early, I know this and Ask the tutor.
 - **Then:** what mastering it looks like, the study items with their predictions and practices, the check, the assignments by unit, and the evidence once there is any.
 - **Gone as repeats:** the second title and goal, the second list of assignments, the skill page's list of content linking to the study page, the empty Evidence section's explanation, and the map card's Evidence button (Study opens the same page). An item's raw source address moved into its Open button's tooltip.
+
+Learn: the atom map, November 4, 2026. Macklin, of Makemore's graph (44 skills, 18 memories, 34 quizzes, 19 assignments): "very messy … we need to completely redesign it". Most of its 226 lines ran from atoms that belong to one skill (memories in their clouds, quizzes, assignments) across the whole graph. Shown a skill map of cards in fixed columns, he chose to keep "the nodes as circles (atoms) with physics", since the map is to grow to "all lessons and all skills in the vault with interconnections", and asked for designs for that foundation. From prototypes of Flow, Rings and a topic map he chose Flow, opening near the current skill, and said of the lesson regions' outline: jagged corners "should never happen". The decisions ([learn.md → The map](learn.md)):
+- **One map:** every lesson's atoms are one graph (`learn::map`); the lesson's map is it seen through one lesson, and the bar's map button shows every lesson, each in its region. A skill's `requires` may name a skill of another lesson.
+- **Moons:** memories and quizzes of one skill orbit it, with no line; this supersedes the memory clouds (October 29–30, 2026).
+- **Fewer lines:** prerequisites only where no longer chain implies them; a hub's lines only in focus.
+- **Focus, detail with zoom, and labels of a fixed size on screen**, which supersedes labels sized in layout units.
+- **Regions without corners:** the hull of a lesson's nodes grown by a margin, arcs meeting straight runs tangentially.
+
+Engineering defaults open for Macklin's review:
+- assignments as circles beside the skills they test (rather than a strip of units), and a test of several skills as such a hub;
+- the zoom levels (skills alone below 0.38, moons' labels from 1.2) and the label sizes (10.5 to 13 pt);
+- the spacing and pulls: 190 between columns, 78 between rows, 260 between lessons; 0.5 toward the column, 0.08 toward the row; moons 34 from their skill;
+- lessons stacked in the library's order in the whole map, the map button's place in the bar, and opening near the current skill with its prerequisites and dependents in view.
+

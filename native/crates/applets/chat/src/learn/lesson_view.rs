@@ -24,7 +24,9 @@
 //! and edge (`Colors::floating`), solid, and they take the pointer
 //! (`occlude`) so the graph under them isn't clicked through.
 
-use super::graph_view::{GraphNode, NodeKind};
+use super::graph_view::{GraphNode, MapLesson, NodeKind};
+use learn::graph::GraphItem;
+use learn::map::MapKind;
 use super::pane::LearnPane;
 use super::render::{count, percent};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -154,64 +156,50 @@ impl LearnPane {
             .into_any_element()
     }
 
-    /// The graph's nodes and edges, from the lesson as it is now.
+    /// The map's nodes and edges (`learn::map`): the lesson as it is now,
+    /// or every lesson when the map shows them all.
     fn feed_graph(&self, li: usize, now: chrono::DateTime<chrono::Utc>, cx: &mut Context<Self>) {
-        let data = &self.library.lessons[li];
-        let atoms = data.atoms.len();
-        let mut nodes: Vec<GraphNode> = data
-            .atoms
+        let shown: Vec<usize> = if self.map_all { (0..self.library.lessons.len()).collect() } else { vec![li] };
+        let lessons: Vec<&learn::library::LessonData> = shown.iter().map(|&l| &self.library.lessons[l]).collect();
+        let map = learn::map::build(&lessons);
+        let nodes: Vec<GraphNode> = map
+            .nodes
             .iter()
-            .enumerate()
-            .map(|(i, atom)| GraphNode {
-                path: atom.path.clone(),
-                title: atom.title.clone(),
-                kind: if atom.kind == Kind::Skill { NodeKind::Skill } else { NodeKind::Memory },
-                mastery: data.mastery(&self.scheduler, i, now),
-                mastered: data.is_mastered(&self.scheduler, i, now),
+            .map(|n| {
+                let data = lessons[n.lesson];
+                let (path, title, mastery, mastered) = match n.item {
+                    GraphItem::Atom(i) => (data.atoms[i].path.clone(), data.atoms[i].title.clone(), data.mastery(&self.scheduler, i, now), data.is_mastered(&self.scheduler, i, now)),
+                    GraphItem::Test(t) => {
+                        let test = &data.tests[t];
+                        (test.path.clone(), test.title.clone(), test.score.unwrap_or(0.), test.score.is_some_and(|s| s >= 0.75))
+                    }
+                    GraphItem::Assignment(a) => {
+                        let a = &data.assignments[a];
+                        (a.path.clone(), a.heading.clone(), a.score().unwrap_or(0.), a.passed(data.lesson.mastery_threshold))
+                    }
+                };
+                let kind = match n.kind {
+                    MapKind::Skill => NodeKind::Skill,
+                    MapKind::Memory => NodeKind::Memory,
+                    MapKind::Test => NodeKind::Test,
+                    MapKind::Assignment => NodeKind::Assignment,
+                };
+                GraphNode { path, title, kind, mastery, mastered, lesson: n.lesson, parent: n.parent, depth: n.depth, row: n.row }
             })
             .collect();
-        nodes.extend(data.tests.iter().map(|test| GraphNode {
-            path: test.path.clone(),
-            title: test.title.clone(),
-            kind: NodeKind::Test,
-            mastery: test.score.unwrap_or(0.),
-            mastered: test.score.is_some_and(|s| s >= 0.75),
-        }));
-        let tests = data.tests.len();
-        nodes.extend(data.assignments.iter().map(|a| GraphNode {
-            path: a.path.clone(),
-            title: a.heading.clone(),
-            kind: NodeKind::Assignment,
-            mastery: a.score().unwrap_or(0.),
-            mastered: a.passed(data.lesson.mastery_threshold),
-        }));
-        let mut edges: Vec<(usize, usize)> = Vec::new();
-        for (ai, a) in data.assignments.iter().enumerate() {
-            for name in &a.tests {
-                if let Some(j) = data.atom_named(name) {
-                    edges.push((j, atoms + tests + ai));
-                }
-            }
-        }
-        for (i, atom) in data.atoms.iter().enumerate() {
-            for name in &atom.requires {
-                if let Some(j) = data.atom_named(name).filter(|&j| j != i) {
-                    edges.push((j, i));
-                }
-            }
-        }
-        for (ti, test) in data.tests.iter().enumerate() {
-            for name in &test.tests {
-                if let Some(j) = data.atom_named(name) {
-                    edges.push((j, atoms + ti));
-                }
-            }
-        }
-        edges.sort_unstable();
-        edges.dedup();
+        let map_lessons: Vec<MapLesson> = lessons
+            .iter()
+            .map(|data| {
+                let skills: Vec<usize> = (0..data.atoms.len()).filter(|&i| data.atoms[i].kind == Kind::Skill).collect();
+                let done = skills.iter().filter(|&&i| data.is_mastered(&self.scheduler, i, now)).count();
+                MapLesson { title: data.lesson.title.clone(), done, total: skills.len() }
+            })
+            .collect();
+        let home = shown.iter().position(|&l| l == li).unwrap_or(0);
+        let data = &self.library.lessons[li];
+        let current = data.current_skill(&self.scheduler, now).map(|s| data.atoms[s].path.clone());
         let selected = self.selected.clone();
-        let sequence: Vec<String> = data.lesson.sequence.iter().filter_map(|name| data.atom_named(name)).map(|i| data.atoms[i].path.clone()).collect();
-        self.graph.update(cx, |graph, cx| graph.set_data(nodes, edges, sequence, selected, cx));
+        self.graph.update(cx, |graph, cx| graph.set_data(nodes, map.edges, map_lessons, home, current, selected, cx));
     }
 
     fn render_bar(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -260,7 +248,19 @@ impl LearnPane {
             )
             .when(!narrow, |d| {
                 d.child(ui::Button::new("learn-open-lesson").icon("file-text").ghost().tooltip("The lesson's note").on_click(cx.listener(move |this, _, _, cx| this.open_note(&lesson_path, cx))))
-                    .child(ui::Button::new("learn-graph-fit").icon("scan").ghost().tooltip("Fit the graph").on_click(cx.listener(|this, _, _, cx| this.graph.update(cx, |g, cx| g.fit(cx)))))
+                    .child(ui::Button::new("learn-graph-fit").icon("scan").ghost().tooltip("Fit the map").on_click(cx.listener(|this, _, _, cx| this.graph.update(cx, |g, cx| g.fit(cx)))))
+                    .child(ui::Button::new("learn-graph-current").icon("target").ghost().tooltip("The current skill").on_click(cx.listener(|this, _, _, cx| this.graph.update(cx, |g, cx| g.show_current(cx)))))
+                    .child(
+                        ui::Button::new("learn-map-all")
+                            .icon("network")
+                            .ghost()
+                            .selected(self.map_all)
+                            .tooltip(if self.map_all { "Only this lesson" } else { "Every lesson" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.map_all = !this.map_all;
+                                cx.notify();
+                            })),
+                    )
             })
             .child(rule())
             .child(

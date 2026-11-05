@@ -73,6 +73,7 @@ pub mod activity;
 pub mod calendar_month;
 pub mod graph;
 pub mod graph_layout;
+pub mod region;
 
 pub mod collate;
 mod entities;
