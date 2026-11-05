@@ -35,13 +35,23 @@
 //! - `practice_view`: practices (`learn::practice`): the card after the
 //!   content item a practice follows, a missed practice's review, and the
 //!   course page's Practice tab.
+//! - [`list_tools`]: the deck builder's list tools (`inspect_list`,
+//!   `import_deck`, `resolve_links`) and `import_report`, the gate before
+//!   a lesson leaves its curriculum stage (docs/learn-language-courses.md,
+//!   section 6).
+//! - [`cards_view`], [`settings_view`]: the course page's Cards tab (every
+//!   card, virtualized, with filters and bulk actions) and Settings tab
+//!   (limits and stages, who set each) (docs/learn-language-courses.md,
+//!   sections 2 and 4).
 //! - [`check`]: the hidden end-to-end check (`NOTOLIBRA_LEARN_TEST=1`), with
 //!   `check_course_ui` for the course pages.
 
 pub mod agents;
 pub mod visual_tools;
 pub mod learn_tools;
+pub mod list_tools;
 mod assignment_view;
+pub mod cards_view;
 mod course;
 pub mod course_store;
 pub mod course_page;
@@ -53,6 +63,7 @@ pub mod pane;
 pub mod practice_view;
 mod render;
 mod review_view;
+pub mod settings_view;
 mod skill_view;
 mod study_view;
 mod test_run;

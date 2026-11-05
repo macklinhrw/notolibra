@@ -16,6 +16,12 @@
 //!   is drawn for it. This replaced the memory clouds, whose lines up to
 //!   their skills crossed the whole graph (Macklin's screenshot of
 //!   Makemore, November 4, 2026).
+//! - **Card moons** (docs/learn-language-courses.md, section 4): a skill's
+//!   deck cards are one moon with their count and a recall ring (the share
+//!   of ready reviews at the threshold), not a moon each; a deck's cards
+//!   that wait for no skill are one node of their own. The pane opens a
+//!   group of at most 40 cards into its cards once it is focused and the
+//!   zoom is past 1.2; a bigger one never opens and links to the Cards tab.
 //! - **Hubs** (assignments, tests of several skills) sit right of what they
 //!   test; their lines show only when they or one of their skills is in focus.
 //! - **Lines** are the skills' prerequisites that no longer chain implies,
@@ -52,6 +58,8 @@ pub enum NodeKind {
     Test,
     /// An assignment: long-form work testing several skills.
     Assignment,
+    /// A skill's or a deck's cards, as one moon with their count.
+    Cards,
 }
 
 impl NodeKind {
@@ -62,6 +70,7 @@ impl NodeKind {
             NodeKind::Memory => 4.5,
             NodeKind::Test => 4.,
             NodeKind::Assignment => 8.,
+            NodeKind::Cards => 8.5,
         }
     }
 
@@ -71,6 +80,7 @@ impl NodeKind {
             NodeKind::Memory => c.warning,
             NodeKind::Test => c.muted_foreground,
             NodeKind::Assignment => c.info,
+            NodeKind::Cards => c.warning,
         }
     }
 }
@@ -92,6 +102,8 @@ pub struct GraphNode {
     /// Its column and row in its lesson (`learn::map`).
     pub depth: usize,
     pub row: f32,
+    /// A card group's count of cards, drawn in its circle.
+    pub count: Option<usize>,
 }
 
 /// A lesson on the map: its region's caption.
@@ -342,6 +354,7 @@ impl LessonGraph {
         let degrees = vec![0u32; nodes.len()];
         let mut sim = Simulation::new(&degrees, links, |i| Some(starts[i]));
         sim.set_radii(nodes.iter().map(|n| match (n.kind, n.parent) {
+            (NodeKind::Cards, Some(_)) => MOON_ROOM + 3.,
             (_, Some(_)) => MOON_ROOM,
             (NodeKind::Skill, _) => SKILL_ROOM,
             _ => HUB_ROOM,
@@ -366,6 +379,13 @@ impl LessonGraph {
         }
         sim.positions(&mut self.positions);
         self.sim = Some(sim);
+        // The hovered node and a drag's node by path: indices change with the nodes
+        // (a moon of cards opening adds its cards).
+        let moved = |i: Option<usize>| i.and_then(|i| self.nodes.get(i)).and_then(|n| nodes.iter().position(|m| m.path == n.path));
+        self.hovered = moved(self.hovered);
+        if let Some(g) = &mut self.gesture {
+            g.node = g.node.and_then(|i| self.nodes.get(i)).and_then(|n| nodes.iter().position(|m| m.path == n.path));
+        }
         self.nodes = nodes;
         self.edges = edges;
         self.lessons = lessons;
@@ -507,7 +527,8 @@ impl LessonGraph {
     }
 
     fn radius(&self, i: usize) -> f32 {
-        let floor = if self.nodes[i].parent.is_some() { 2.5 } else { 4. };
+        // A card group keeps room for its count.
+        let floor = if self.nodes[i].kind == NodeKind::Cards { 6.5 } else if self.nodes[i].parent.is_some() { 2.5 } else { 4. };
         (self.nodes[i].kind.radius() * self.camera.scale).max(floor)
     }
 
@@ -671,9 +692,30 @@ impl LessonGraph {
         Some((x, y, self.radius(i), self.size))
     }
 
+    /// The camera's scale (the pane opens card groups from 1.2).
+    pub fn scale(&self) -> f32 {
+        self.camera.scale
+    }
+
     /// Verification runs: the camera's scale.
     pub fn scale_for_test(&self) -> f32 {
         self.camera.scale
+    }
+
+    /// Verification runs: the card groups drawn (path, title, count, a
+    /// moon of a skill), and the single cards orbiting with them.
+    pub fn groups_for_test(&self) -> Vec<(String, String, usize, bool)> {
+        self.nodes.iter().filter_map(|n| Some((n.path.clone(), n.title.clone(), n.count?, n.parent.is_some()))).collect()
+    }
+
+    /// Verification runs: where a node is drawn, in the window.
+    pub fn node_point_for_test(&self, path: &str) -> Option<Point<Pixels>> {
+        let i = self.nodes.iter().position(|n| n.path == path)?;
+        if self.positions.len() < (i + 1) * 2 {
+            return None;
+        }
+        let (x, y) = self.view(i);
+        Some(point(self.origin.x + px(x), self.origin.y + px(y)))
     }
 
     /// Verification runs: each moon's title, its skill's, and how far apart
@@ -956,6 +998,14 @@ impl LessonGraph {
                 let stroke = (r * 0.2).clamp(1.2, 3.5);
                 let track = r - stroke / 2.;
                 window.paint_quad(quad(circle(r), px(r), transparent_black(), px(stroke), kind.opacity(0.28 * faint), BorderStyle::Solid));
+                if let Some(n) = node.count.filter(|_| r >= 6.) {
+                    let text = if n >= 10_000 { format!("{}k", n / 1000) } else if n >= 1000 { format!("{:.1}k", n as f32 / 1000.) } else { n.to_string() };
+                    let size_px = (r * 0.78).clamp(7., 13.);
+                    let run = TextRun { len: text.len(), font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() }, color: c.foreground.opacity(faint), background_color: None, underline: None, strikethrough: None };
+                    let line = window.text_system().shape_line(text.into(), px(size_px), &[run], None);
+                    let origin = point(center.x - line.width / 2., center.y - px(size_px * 0.65));
+                    let _ = line.paint(origin, px(size_px * 1.3), TextAlign::Left, None, window, cx);
+                }
                 let share = node.mastery.clamp(0., 1.);
                 if share > 0.005 {
                     let arc_color = if node.mastered { c.success } else { kind };

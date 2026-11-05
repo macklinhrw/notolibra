@@ -687,7 +687,12 @@ impl Render for LearnPane {
                     None => div().into_any_element(),
                 },
                 Page::Course(_) => match self.lesson_index() {
-                    Some(li) => self.render_course_page(li, c, cx),
+                    Some(li) => {
+                        if self.course_tab == super::course_page::CARDS {
+                            self.ensure_cards_search(window, cx);
+                        }
+                        self.render_course_page(li, c, cx)
+                    }
                     None => div().into_any_element(),
                 },
                 Page::Explainer(_) => self.render_explainer(c, window, cx),

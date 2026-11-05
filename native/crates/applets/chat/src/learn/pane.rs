@@ -190,6 +190,12 @@ pub struct LearnPane {
     pub(super) practice_scope: usize,
     pub(super) practice_unit: Option<usize>,
     pub(super) practice_order: usize,
+    /// The Cards tab (`cards_view`): its filters, selection and listing.
+    pub(super) cards: super::cards_view::CardsTab,
+    /// The map's card groups, kept until the library or the minute changes
+    /// (`lesson_view`), and the group opened into its cards.
+    pub(super) map_groups: std::cell::RefCell<Option<((u64, Vec<usize>, u32, u64, i64), Rc<Vec<(usize, Vec<learn::cards::CardGroup>)>>)>>,
+    pub(super) map_open: std::cell::RefCell<Option<String>>,
     /// Units opened or closed by hand on the Units tab, by lesson and unit
     /// (the current one starts open, the rest closed).
     pub(super) unit_toggles: std::collections::HashSet<(String, usize)>,
@@ -332,6 +338,9 @@ impl LearnPane {
             practice_scope: super::practice_view::MISSED,
             practice_unit: None,
             practice_order: super::practice_view::BY_DUE,
+            cards: Default::default(),
+            map_groups: Default::default(),
+            map_open: Default::default(),
             unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),
@@ -476,6 +485,7 @@ impl LearnPane {
 
     /// A lesson's course page, with the lesson list beside it.
     pub fn show_course(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.cards.for_lesson(path);
         self.list_open = false;
         self.page = Page::Course(path.to_owned());
         self.notice = None;
@@ -880,6 +890,11 @@ impl LearnPane {
     }
 
     pub fn open_note(&mut self, path: &str, cx: &mut Context<Self>) {
+        // A moon of cards on the map: the Cards tab, filtered to them.
+        if let Some((li, key)) = self.group_of_path(path) {
+            self.open_group(li, key, cx);
+            return;
+        }
         // A deck card's path names its heading: open its deck.
         cx.emit(LearnEvent::OpenNote(learn::deck::note_of(path).to_owned()));
     }

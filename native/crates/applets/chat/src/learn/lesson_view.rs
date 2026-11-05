@@ -93,7 +93,8 @@ impl LearnPane {
         };
         // A selected node's card opens beside the node: to its right, or to
         // its left near the right edge, kept inside the page above the bar.
-        let place = if self.progress_open || self.tutor_open { None } else { self.selected.as_ref().and_then(|path| self.graph.read(cx).place_of(path)) };
+        // A card not drawn one by one is placed by its moon.
+        let place = if self.progress_open || self.tutor_open { None } else { self.selected.as_ref().and_then(|path| self.graph.read(cx).place_of(path).or_else(|| self.graph.read(cx).place_of(&self.card_moon(path)?))) };
         let card = place.and_then(|(x, y, r, (w, h))| {
             let card = self.render_card(li, c, cx)?.into_any_element();
             // The edge nearest the node is the one placed, so the card's
@@ -157,36 +158,71 @@ impl LearnPane {
     }
 
     /// The map's nodes and edges (`learn::map`): the lesson as it is now,
-    /// or every lesson when the map shows them all.
+    /// or every lesson when the map shows them all. A skill's cards are one
+    /// moon (`learn::cards::CardGroup`); a group of at most
+    /// [`MAP_OPEN_CARDS`] opens into its cards while it is focused and the
+    /// zoom is past [`MAP_OPEN_ZOOM`].
     fn feed_graph(&self, li: usize, now: chrono::DateTime<chrono::Utc>, cx: &mut Context<Self>) {
         let shown: Vec<usize> = if self.map_all { (0..self.library.lessons.len()).collect() } else { vec![li] };
         let lessons: Vec<&learn::library::LessonData> = shown.iter().map(|&l| &self.library.lessons[l]).collect();
         let map = learn::map::build(&lessons);
-        let nodes: Vec<GraphNode> = map
-            .nodes
-            .iter()
-            .map(|n| {
-                let data = lessons[n.lesson];
-                let (path, title, mastery, mastered) = match n.item {
-                    GraphItem::Atom(i) => (data.atoms[i].path.clone(), data.atoms[i].title.clone(), data.mastery(&self.scheduler, i, now), data.is_mastered(&self.scheduler, i, now)),
-                    GraphItem::Test(t) => {
-                        let test = &data.tests[t];
-                        (test.path.clone(), test.title.clone(), test.score.unwrap_or(0.), test.score.is_some_and(|s| s >= 0.75))
-                    }
-                    GraphItem::Assignment(a) => {
-                        let a = &data.assignments[a];
-                        (a.path.clone(), a.heading.clone(), a.score().unwrap_or(0.), a.passed(data.lesson.mastery_threshold))
-                    }
+        let groups = self.map_card_groups(&shown, now);
+        let scale = self.graph.read(cx).scale();
+        let open_before = self.map_open.borrow().clone();
+        let mut open_now: Option<String> = None;
+        let mut extra: Vec<GraphNode> = Vec::new();
+        let mut nodes: Vec<GraphNode> = Vec::with_capacity(map.nodes.len());
+        for (index, n) in map.nodes.iter().enumerate() {
+            let data = lessons[n.lesson];
+            if let (MapKind::Cards, Some(key)) = (n.kind, n.group.as_ref()) {
+                let group = groups.iter().find(|(l, _)| *l == shown[n.lesson]).and_then(|(_, g)| g.iter().find(|g| &g.key == key));
+                let path = group_path(data, key);
+                let (cards, ring, mastered) = group.map_or((0, 0., false), |g| (g.cards, g.ring(), g.ready > 0 && g.counts.mastered == g.reviews));
+                let title = match key {
+                    learn::cards::GroupKey::Skill(_) => count(cards, "card", "cards"),
+                    learn::cards::GroupKey::Deck(deck) => format!("{} · {}", deck.rsplit('/').next().unwrap_or(deck).trim_end_matches(".md"), count(cards, "card", "cards")),
                 };
-                let kind = match n.kind {
-                    MapKind::Skill => NodeKind::Skill,
-                    MapKind::Memory => NodeKind::Memory,
-                    MapKind::Test => NodeKind::Test,
-                    MapKind::Assignment => NodeKind::Assignment,
-                };
-                GraphNode { path, title, kind, mastery, mastered, lesson: n.lesson, parent: n.parent, depth: n.depth, row: n.row }
-            })
-            .collect();
+                // Opened: focused (its skill, itself or one of its cards selected), zoomed in, small enough.
+                let anchor = n.parent.map_or(index, |p| p);
+                let threshold = if open_before.as_deref() == Some(path.as_str()) { MAP_CLOSE_ZOOM } else { MAP_OPEN_ZOOM };
+                let members: Vec<usize> = if cards <= MAP_OPEN_CARDS && scale > threshold { group_cards(data, key) } else { Vec::new() };
+                let focused = self.selected.as_ref().is_some_and(|s| {
+                    *s == path || nodes.get(anchor).is_some_and(|a: &GraphNode| &a.path == s) || members.iter().any(|&m| data.atoms[m].path == *s)
+                });
+                if focused && !members.is_empty() {
+                    open_now = Some(path.clone());
+                    for m in members {
+                        let atom = &data.atoms[m];
+                        let heading = data.deck_card(m).map_or_else(|| atom.title.clone(), |c| c.heading.clone());
+                        extra.push(GraphNode { path: atom.path.clone(), title: heading, kind: NodeKind::Memory, mastery: data.mastery(&self.scheduler, m, now), mastered: data.is_mastered(&self.scheduler, m, now), lesson: n.lesson, parent: Some(anchor), depth: n.depth, row: n.row, count: None });
+                    }
+                }
+                nodes.push(GraphNode { path, title, kind: NodeKind::Cards, mastery: ring, mastered, lesson: n.lesson, parent: n.parent, depth: n.depth, row: n.row, count: Some(cards) });
+                continue;
+            }
+            let (path, title, mastery, mastered) = match n.item {
+                GraphItem::Atom(i) => (data.atoms[i].path.clone(), data.atoms[i].title.clone(), data.mastery(&self.scheduler, i, now), data.is_mastered(&self.scheduler, i, now)),
+                GraphItem::Test(t) => {
+                    let test = &data.tests[t];
+                    (test.path.clone(), test.title.clone(), test.score.unwrap_or(0.), test.score.is_some_and(|s| s >= 0.75))
+                }
+                GraphItem::Assignment(a) => {
+                    let a = &data.assignments[a];
+                    (a.path.clone(), a.heading.clone(), a.score().unwrap_or(0.), a.passed(data.lesson.mastery_threshold))
+                }
+            };
+            let kind = match n.kind {
+                MapKind::Skill => NodeKind::Skill,
+                MapKind::Memory => NodeKind::Memory,
+                MapKind::Test => NodeKind::Test,
+                MapKind::Assignment => NodeKind::Assignment,
+                MapKind::Cards => NodeKind::Cards,
+            };
+            nodes.push(GraphNode { path, title, kind, mastery, mastered, lesson: n.lesson, parent: n.parent, depth: n.depth, row: n.row, count: None });
+        }
+        // An opened group's cards come last, so every other node keeps its index.
+        nodes.extend(extra);
+        *self.map_open.borrow_mut() = open_now;
         let map_lessons: Vec<MapLesson> = lessons
             .iter()
             .map(|data| {
@@ -198,8 +234,56 @@ impl LearnPane {
         let home = shown.iter().position(|&l| l == li).unwrap_or(0);
         let data = &self.library.lessons[li];
         let current = data.current_skill(&self.scheduler, now).map(|s| data.atoms[s].path.clone());
-        let selected = self.selected.clone();
+        // A selected card not drawn one by one: its moon is selected on the map.
+        let selected = self.selected.clone().map(|s| if nodes.iter().any(|n| n.path == s) { s } else { self.card_moon(&s).unwrap_or(s) });
         self.graph.update(cx, |graph, cx| graph.set_data(nodes, map.edges, map_lessons, home, current, selected, cx));
+    }
+
+    /// The shown lessons' card groups, kept until the library, the day's
+    /// reviews, the Cards tab's writes or the minute change (a 30,000-review
+    /// lesson's take about 10 ms, and the map is fed every frame it moves).
+    fn map_card_groups(&self, shown: &[usize], now: chrono::DateTime<chrono::Utc>) -> std::rc::Rc<Vec<(usize, Vec<learn::cards::CardGroup>)>> {
+        let done: u32 = self.library.lessons.iter().map(|l| l.done_today.0 + l.done_today.1).sum();
+        let key = (self.scans, shown.to_vec(), done, self.cards.generation, now.timestamp() / 60);
+        if let Some((k, groups)) = self.map_groups.borrow().as_ref()
+            && *k == key
+        {
+            return groups.clone();
+        }
+        let groups: Vec<(usize, Vec<learn::cards::CardGroup>)> = shown.iter().filter(|&&l| !self.library.lessons[l].decks.is_empty()).map(|&l| (l, self.library.lessons[l].card_groups(&self.scheduler, now))).collect();
+        let groups = std::rc::Rc::new(groups);
+        *self.map_groups.borrow_mut() = Some((key, groups.clone()));
+        groups
+    }
+
+    /// The moon of cards a deck card's review is gathered into on the map.
+    pub(super) fn card_moon(&self, path: &str) -> Option<String> {
+        let (li, ai) = self.find_atom(path)?;
+        let data = &self.library.lessons[li];
+        let card = data.atoms[ai].card.as_ref()?;
+        let key = data.skills_of_memory(ai).first().map_or_else(|| learn::cards::GroupKey::Deck(card.deck.clone()), |&s| learn::cards::GroupKey::Skill(s));
+        Some(group_path(data, &key))
+    }
+
+    /// A moon of cards, by its path on the map: its lesson and its group.
+    pub(super) fn group_of_path(&self, path: &str) -> Option<(usize, learn::cards::GroupKey)> {
+        let (lesson, rest) = path.split_once("#cards/")?;
+        let li = self.library.lessons.iter().position(|d| d.lesson.path == lesson)?;
+        let data = &self.library.lessons[li];
+        if let Some(skill) = rest.strip_prefix("skill/") {
+            return Some((li, learn::cards::GroupKey::Skill(data.atoms.iter().position(|a| a.path == skill)?)));
+        }
+        Some((li, learn::cards::GroupKey::Deck(rest.strip_prefix("deck/")?.to_owned())))
+    }
+
+    /// A moon of cards opened from the map: the Cards tab, filtered to its skill or deck.
+    pub fn open_group(&mut self, li: usize, key: learn::cards::GroupKey, cx: &mut Context<Self>) {
+        let lesson = self.library.lessons[li].lesson.path.clone();
+        self.selected = None;
+        match key {
+            learn::cards::GroupKey::Skill(s) => self.show_cards(&lesson, None, Some(s), None, cx),
+            learn::cards::GroupKey::Deck(d) => self.show_cards(&lesson, Some(d), None, None, cx),
+        }
     }
 
     fn render_bar(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -568,6 +652,28 @@ impl LearnPane {
                 text.push_str(&format!("\n\n**Tests:** {}", a.tests.join(", ")));
             }
             (NodeKind::Assignment, a.heading.clone(), eyebrow, meta.join(" · "), "Goal", text, actions)
+        } else if let Some((gl, key)) = self.group_of_path(&path) {
+            // A moon of cards: its counts, and the Cards tab filtered to it.
+            let group_data = &self.library.lessons[gl];
+            let group = group_data.card_groups(&self.scheduler, now).into_iter().find(|g| g.key == key)?;
+            let (title, eyebrow) = match &key {
+                learn::cards::GroupKey::Skill(s) => (format!("Cards of {}", group_data.atoms[*s].title), "Cards · a skill's".to_owned()),
+                learn::cards::GroupKey::Deck(d) => (d.rsplit('/').next().unwrap_or(d).trim_end_matches(".md").to_owned(), "Cards · a deck's".to_owned()),
+            };
+            let mut meta = vec![count(group.cards, "card", "cards"), count(group.reviews, "review", "reviews")];
+            if group.ready > 0 {
+                meta.push(format!("{} at the bar", percent(group.ring())));
+            }
+            let counts = group.counts;
+            let lines: Vec<String> = learn::cards::CardState::ALL.iter().filter(|s| counts.get(**s) > 0).map(|s| format!("- {}: {}", s.label(), counts.get(*s))).chain((counts.leeches > 0).then(|| format!("- leeches: {}", counts.leeches))).collect();
+            let opens = if group.cards > MAP_OPEN_CARDS {
+                format!("\n\nToo many to show one by one on the map ({} past {MAP_OPEN_CARDS}): the Cards tab lists them.", group.cards)
+            } else {
+                format!("\n\nZoomed in past {MAP_OPEN_ZOOM}×, its cards show one by one around the skill.")
+            };
+            let link = key.clone();
+            let actions = div().child(ui::Button::new("learn-open-cards").label("Open in Cards").leading(ui::Icon::new("layers")).primary().on_click(cx.listener(move |this, _, _, cx| this.open_group(gl, link.clone(), cx))));
+            (NodeKind::Cards, title, eyebrow, meta.join(" · "), "By state", format!("{}{opens}", lines.join("\n")), actions)
         } else {
             let ai = data.atoms.iter().position(|a| a.path == path)?;
             let atom = &data.atoms[ai];
@@ -866,4 +972,34 @@ impl Render for StageCard {
                 .child(list),
         ), ui::radius::LG)
     }
+}
+
+/// A card group opens into its cards on the map with at most this many
+/// cards, past this zoom (and closes again below the second, so a camera
+/// that follows doesn't flicker it).
+pub const MAP_OPEN_CARDS: usize = 40;
+pub const MAP_OPEN_ZOOM: f32 = 1.2;
+const MAP_CLOSE_ZOOM: f32 = 1.1;
+
+/// A card group's node on the map: `{lesson}#cards/skill/{skill}` or `#cards/deck/{deck}`.
+pub(super) fn group_path(data: &learn::library::LessonData, key: &learn::cards::GroupKey) -> String {
+    match key {
+        learn::cards::GroupKey::Skill(s) => format!("{}#cards/skill/{}", data.lesson.path, data.atoms.get(*s).map_or("", |a| a.path.as_str())),
+        learn::cards::GroupKey::Deck(d) => format!("{}#cards/deck/{d}", data.lesson.path),
+    }
+}
+
+/// A group's cards: each card's first review, in the lesson's order.
+fn group_cards(data: &learn::library::LessonData, key: &learn::cards::GroupKey) -> Vec<usize> {
+    let mut seen: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
+    (0..data.atoms.len())
+        .filter(|&i| {
+            let Some(card) = data.atoms[i].card.as_ref().filter(|c| !c.joined) else { return false };
+            let here = match key {
+                learn::cards::GroupKey::Skill(s) => data.skills_of_memory(i).first() == Some(s),
+                learn::cards::GroupKey::Deck(d) => *d == card.deck && data.skills_of_memory(i).is_empty(),
+            };
+            here && seen.insert((card.deck.as_str(), card.id.as_str()))
+        })
+        .collect()
 }

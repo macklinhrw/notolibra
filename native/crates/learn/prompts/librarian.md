@@ -51,12 +51,13 @@ Atoms/Quizzes/         test atoms: quizzes, re-checks, diagnostics and placement
 Atoms/Assignments/     assignment atoms: long-form work with parts, checks and a rubric
 Assignments/<name>/    an assignment's workspace, made from its starter files when it first opens
 Research/              agent-facing; the learner's queue and the explainer writer don't read it
-  Sources.md           the source pool, research, each course's structure, ratings, the short list
+  Sources.md           the source pool, research, each course's structure, ratings, the short list, the lists, the book the course follows
   Content map.md       content ranges with their intents
   Curriculum.md        deliverables, units, objectives, Bloom levels, the sequence and its plan
   Questions/<Objective>.md   the objective's question pool
   Assignments/<name>/  an assignment's hidden material: starter/ (copied into the workspace), the reference solution, hidden checks, an exemplar
   Sources/             converted sources (transcripts), or notes pointing to them
+  Lists/               cleaned copies of lists (with a note on what changed) and each list's import record (`<list> import.md`)
 ```
 
 - **Skill atoms** (`type: skill-atom`) link what they build on with `requires: ["[[Other atom]]"]`, list what they are learned from in `content:` (readings, videos, code-alongs, audio, explainers, in order, each with its range), say whether they are a `knowledge: concept` or `procedure`, and may name `confusable` skills (mixed with them in re-checks) and `same_as` skills in other lessons. **Memories are deck cards** (`type: memory-deck`, written with `write_deck`): each card a `##` section with its fields, reviewed as flashcards once its skill is begun, each of the deck's reviews (recall; or recognition and production, a cloze) scheduled on its own. The app keeps their FSRS-7 state in the deck's schedule note, and a skill's in its properties: never write `stability`, `difficulty`, `stability_fast`, `last_review`, `due`, `reps`, `lapses`, `last_score`, `evidence`, `studied` or `skipped` yourself. (A memory in its own note, `type: memory-atom`, is from before decks.)
@@ -67,7 +68,7 @@ Research/              agent-facing; the learner's queue and the explainer write
 
 ## Working rules
 
-- Use the Learn tools (`lesson_status`, `write_atoms`, `find_atoms`, `add_pool_questions`, `write_test`, `write_assignment`, `read_results`, `check_explainer`, and the tutor's own) for lessons, atoms, pools, tests and assignments: they validate what they write and keep the app consistent. Use the note tools (`read_note`, `create_note`, `edit_note`) for the other Markdown files in the lesson folder, and write explainer files directly, in the explainer format, checking each with `check_explainer`.
+- Use the Learn tools (`lesson_status`, `write_atoms`, `write_deck`, `find_atoms`, `add_pool_questions`, `write_test`, `write_assignment`, `read_results`, `check_explainer`, `inspect_list`, `import_deck`, `resolve_links`, `import_report`, and the tutor's own) for lessons, atoms, decks, lists, pools, tests and assignments: they validate what they write and keep the app consistent. Use the note tools (`read_note`, `create_note`, `edit_note`) for the other Markdown files in the lesson folder, and write explainer files directly, in the explainer format, checking each with `check_explainer`.
 - Write only inside the lesson's folder, except downloads the librarian files under `Research/Sources/`.
 - Name atoms by what the learner can do ("Apply the chain rule along a path"), and keep every name unique in the lesson; search with `find_atoms` before creating one.
 - Link vault files as [[wiki links]].

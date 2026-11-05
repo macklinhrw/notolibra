@@ -55,14 +55,14 @@ fn today() -> chrono::NaiveDate {
 /// Whose lesson a call works on: the tutor chat behind the caller, whether
 /// the caller is that tutor, and an explicit `lesson`.
 #[derive(Clone, Debug)]
-struct Target {
-    vault: PathBuf,
-    tutor: Option<String>,
-    is_tutor: bool,
-    lesson: Option<String>,
+pub(super) struct Target {
+    pub(super) vault: PathBuf,
+    pub(super) tutor: Option<String>,
+    pub(super) is_tutor: bool,
+    pub(super) lesson: Option<String>,
 }
 
-fn target(call: &Call, cx: &mut App) -> Target {
+pub(super) fn target(call: &Call, cx: &mut App) -> Target {
     let mut t = Target { vault: call.vault.clone(), tutor: None, is_tutor: false, lesson: call.args.text("lesson") };
     if let Some(chat) = &call.chat
         && let Some(hub) = crate::chat::hub_of(&call.vault, chat, cx)
@@ -84,7 +84,7 @@ fn target(call: &Call, cx: &mut App) -> Target {
 }
 
 /// The lesson a call works on, in a fresh scan.
-fn lesson<'a>(library: &'a Library, t: &Target) -> Result<&'a LessonData, String> {
+pub(super) fn lesson<'a>(library: &'a Library, t: &Target) -> Result<&'a LessonData, String> {
     if let Some(named) = &t.lesson {
         let named = link_name(named);
         return library
@@ -99,7 +99,7 @@ fn lesson<'a>(library: &'a Library, t: &Target) -> Result<&'a LessonData, String
     library.lessons.iter().find(|l| l.lesson.owns_chat(tutor)).ok_or_else(|| "No lesson has this chat's tutor; name the lesson with `lesson`.".into())
 }
 
-fn write(vault: &Path, files: Vec<(String, String)>) -> Result<(), String> {
+pub(super) fn write(vault: &Path, files: Vec<(String, String)>) -> Result<(), String> {
     let mut written = Vec::new();
     for (path, text) in files {
         let full = vault.join(&path);
@@ -113,7 +113,7 @@ fn write(vault: &Path, files: Vec<(String, String)>) -> Result<(), String> {
     Ok(())
 }
 
-fn read(vault: &Path, path: &str) -> Result<String, String> {
+pub(super) fn read(vault: &Path, path: &str) -> Result<String, String> {
     std::fs::read_to_string(vault.join(path)).map_err(|e| format!("Couldn't read {path}: {e}"))
 }
 
@@ -123,7 +123,7 @@ fn with_lesson(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &LessonData, 
 }
 
 /// [`with_lesson`], with every lesson (for links across lessons).
-fn with_library(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &Library, &LessonData, &Target) -> Result<String, String> + Send + 'static) -> Task<ToolResult> {
+pub(super) fn with_library(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &Library, &LessonData, &Target) -> Result<String, String> + Send + 'static) -> Task<ToolResult> {
     let t = target(call, cx);
     crate::agent_tools::background(cx, move || {
         let library = crate::learn::explainer::reading::scan_library(&t.vault);
@@ -132,7 +132,7 @@ fn with_library(call: &Call, cx: &mut App, work: impl FnOnce(&Path, &Library, &L
     })
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -153,12 +153,12 @@ fn skill_index(data: &LessonData, name: &str) -> Result<usize, String> {
     })
 }
 
-fn strings(value: Option<&Value>) -> Vec<String> {
+pub(super) fn strings(value: Option<&Value>) -> Vec<String> {
     value.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_default()
 }
 
 /// The keys of `object` outside `allowed`, as an error naming what is supported.
-fn unknown_keys(object: &Value, allowed: &[&str], what: &str, doc: &str) -> Result<(), String> {
+pub(super) fn unknown_keys(object: &Value, allowed: &[&str], what: &str, doc: &str) -> Result<(), String> {
     if let Some(map) = object.as_object()
         && let Some(key) = map.keys().find(|k| !allowed.contains(&k.as_str()))
     {
@@ -655,6 +655,7 @@ fn set_stage(call: Call, cx: &mut App) -> Task<ToolResult> {
         if !t.is_tutor {
             return Err("Only the lesson's tutor sets its stage.".into());
         }
+        super::list_tools::check_stage(vault, data, stage)?;
         let path = data.lesson.path.clone();
         let mut changes = vec![("stage", PropertyValue::Text(stage.id().into())), ("stage_summary", PropertyValue::Text(summary.clone()))];
         // When it reached this stage (kept when the tutor only updates the summary).

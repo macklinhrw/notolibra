@@ -133,6 +133,9 @@ pub struct CardQuery {
     pub unit: Option<usize>,
     /// A review, by name.
     pub review: Option<String>,
+    /// The cards of a skill (the map's [`GroupKey::Skill`]): the first
+    /// skill of the lesson they require is this one.
+    pub skill: Option<usize>,
     pub filter: Option<CardFilter>,
     pub sort: CardSort,
 }
@@ -409,9 +412,13 @@ impl LessonData {
         let mut list = CardList::default();
         let mut rows: Vec<CardRow> = Vec::new();
         let mut last: Option<(String, String)> = None;
+        let mut memo: Option<(String, String, bool)> = None;
         for ai in self.card_reviews() {
             let card = self.card_of(ai).expect("a card");
             if query.deck.as_ref().is_some_and(|d| *d != card.deck) || query.review.as_ref().is_some_and(|r| *r != card.review) {
+                continue;
+            }
+            if query.skill.is_some() && self.skills_of_memory(ai).first().copied() != query.skill {
                 continue;
             }
             if let Some(unit) = &unit_of {
@@ -420,8 +427,19 @@ impl LessonData {
                     continue;
                 }
             }
-            if !words.is_empty() && !self.card_matches(ai, &words) {
-                continue;
+            // A card's reviews are next to each other: matched once a card.
+            if !words.is_empty() {
+                let matched = match &memo {
+                    Some((deck, id, m)) if *deck == card.deck && *id == card.id => *m,
+                    _ => {
+                        let m = self.card_matches(ai, &words);
+                        memo = Some((card.deck.clone(), card.id.clone(), m));
+                        m
+                    }
+                };
+                if !matched {
+                    continue;
+                }
             }
             let state = self.card_state(scheduler, ai, now);
             let leech = self.is_leech(ai);
@@ -436,7 +454,7 @@ impl LessonData {
             let row = ReviewRow { atom: ai, review: card.review.clone(), state, due: atom.memory.due.filter(|_| !atom.memory.is_new()), recall: self.mastery(scheduler, ai, now), lapses: atom.memory.lapses, reps: atom.memory.reps };
             let key = (card.deck.clone(), card.id.clone());
             if last.as_ref() != Some(&key) {
-                let heading = self.decks.get(self.deck_index(&card.deck).unwrap_or(usize::MAX)).and_then(|d| d.card(&card.id)).map_or_else(|| atom.title.clone(), |c| c.heading.clone());
+                let heading = self.deck_card(ai).map_or_else(|| atom.title.clone(), |c| c.heading.clone());
                 rows.push(CardRow { lesson: li, deck: card.deck.clone(), id: card.id.clone(), heading, shared: false, needs_sense: card.needs_sense, reviews: Vec::new() });
                 last = Some(key);
             }
@@ -453,16 +471,23 @@ impl LessonData {
         list
     }
 
+    /// A card review's card in its deck.
+    pub fn deck_card(&self, ai: usize) -> Option<&deck::Card> {
+        let c = self.card_of(ai)?;
+        let d = self.decks.get(self.deck_index(&c.deck)?)?;
+        d.cards.get(c.order).filter(|card| card.id == c.id).or_else(|| d.card(&c.id))
+    }
+
     /// Whether every word is in a card's heading or fields.
     fn card_matches(&self, ai: usize, words: &[String]) -> bool {
         let atom = &self.atoms[ai];
-        let card = self.card_of(ai).and_then(|c| self.decks.iter().find(|d| d.path == c.deck)?.card(&c.id));
-        let mut text = format!("{} {} {}", atom.title, atom.question, atom.answer).to_lowercase();
-        if let Some(card) = card {
-            text.push(' ');
-            text.push_str(&card.section().to_lowercase());
+        let mut pieces: Vec<&str> = vec![&atom.title, &atom.question, &atom.answer];
+        if let Some(card) = self.deck_card(ai) {
+            pieces.extend([card.heading.as_str(), card.id.as_str(), card.text.as_str()]);
+            pieces.extend(card.properties.iter().map(|(_, v)| v.as_str()));
+            pieces.extend(card.fields.iter().flat_map(|(k, v)| [k.as_str(), v.as_str()]));
         }
-        words.iter().all(|w| text.contains(w.as_str()))
+        words.iter().all(|w| pieces.iter().any(|p| contains_folded(p, w)))
     }
 
     /// The lesson's memory for the tutor: counts by state and review, the
@@ -570,6 +595,11 @@ impl LessonData {
     }
 }
 
+/// `word` (lowercase) is in `text`, any case: lowercased only when it has capitals.
+fn contains_folded(text: &str, word: &str) -> bool {
+    if text.chars().any(char::is_uppercase) { text.to_lowercase().contains(word) } else { text.contains(word) }
+}
+
 fn sort_rows(rows: &mut [CardRow], sort: CardSort, data: &LessonData) {
     match sort {
         CardSort::Due => rows.sort_by_key(|r| (r.due().is_none(), r.due())),
@@ -596,7 +626,7 @@ impl crate::library::Library {
         for shared in &data.shared {
             let Some(lj) = self.lesson_at(&shared.lesson) else { continue };
             let other = &self.lessons[lj];
-            let q = CardQuery { deck: Some(shared.deck.clone()), unit: None, sort: query.sort, ..query.clone() };
+            let q = CardQuery { deck: Some(shared.deck.clone()), unit: None, skill: None, sort: query.sort, ..query.clone() };
             let found = other.cards(lj, scheduler, now, &q);
             for mut row in found.rows.into_iter().filter(|r| r.id == shared.id) {
                 row.shared = true;
@@ -661,6 +691,35 @@ mod tests {
         assert!(data.stage_open(production));
         let counts = data.card_counts(&s, memory.last_review.unwrap());
         assert_eq!(counts.total(), 4);
+    }
+
+    #[test]
+    fn the_map_gathers_cards_into_one_node_a_group() {
+        let s = Scheduler::default();
+        let now = at("2026-11-05T09:00:00Z");
+        // A deck waiting for its place, not a skill: one node of its own.
+        let data = lesson(Some(40));
+        let map = crate::map::build(&[&data]);
+        let cards: Vec<&crate::map::MapNode> = map.nodes.iter().filter(|n| n.kind == crate::map::MapKind::Cards).collect();
+        assert_eq!(cards.len(), 1);
+        assert_eq!((cards[0].group.clone(), cards[0].parent), (Some(GroupKey::Deck("Learning/L/Atoms/Decks/D.md".into())), None));
+        assert!(!map.nodes.iter().any(|n| n.kind == crate::map::MapKind::Memory), "no card is a moon of its own");
+        assert_eq!(data.card_groups(&s, now)[0].key, cards[0].group.clone().unwrap());
+        // Its cards require a skill: one moon of that skill, and the Cards tab's skill filter finds them.
+        let mut data = LessonData::default();
+        let skill = crate::atom::Atom::parse("Learning/L/Atoms/Skills/Read.md", "---\ntype: skill-atom\nlesson: \"[[L]]\"\n---\n# Read\n").unwrap();
+        data.atoms.push(skill);
+        let deck = DECK.replace("taught_in: \"[[Book.pdf#page=10]]\"\n", "requires: [\"[[Read]]\"]\n").replace("taught_in: \"[[Book.pdf#page=30]]\"\n", "");
+        data.add_deck(Deck::parse("Learning/L/Atoms/Decks/D.md", &deck).unwrap(), &Schedule::default());
+        let map = crate::map::build(&[&data]);
+        let moon = map.nodes.iter().find(|n| n.kind == crate::map::MapKind::Cards).unwrap();
+        assert_eq!((moon.group.clone(), moon.parent), (Some(GroupKey::Skill(0)), Some(0)));
+        assert_eq!(map.nodes.len(), 2, "the skill and its one moon");
+        let untaught = lesson(None);
+        assert_eq!(untaught.cards(0, &s, now, &CardQuery { deck: Some("Learning/L/Atoms/Decks/D.md".into()), ..Default::default() }).rows.len(), 2, "cards not taught yet are listed too");
+        let of_skill = data.cards(0, &s, now, &CardQuery { skill: Some(0), ..Default::default() });
+        assert_eq!(of_skill.rows.len(), 2);
+        assert!(data.cards(0, &s, now, &CardQuery { skill: Some(1), ..Default::default() }).rows.is_empty());
     }
 
     #[test]
@@ -903,6 +962,50 @@ mod tests {
         let counts = library.lessons[0].card_counts(&scheduler, now);
         let count_time = started.elapsed();
         eprintln!("30,000 reviews: scan {scan_time:?}, queue {queue_time:?} then {again:?} ({} items), counts {count_time:?}", queue.len());
+        // The Cards tab's listings and the map's moons on the same lesson.
+        let time = |query: CardQuery| {
+            let started = std::time::Instant::now();
+            let list = library.cards(0, &scheduler, now, &query);
+            (started.elapsed(), list.rows.len())
+        };
+        let (all, rows) = time(CardQuery::default());
+        assert_eq!(rows, 15_000);
+        let (search, found) = time(CardQuery { text: Some("語42-1".into()), ..Default::default() });
+        assert_eq!(found, 61, "語42-1, 語42-10…19, 語42-100…149");
+        let (filtered, _) = time(CardQuery { filter: Some(CardFilter::State(CardState::Due)), sort: CardSort::Recall, ..Default::default() });
+        let (deck, in_deck) = time(CardQuery { deck: Some("Learning/Japanese/Atoms/Decks/Unit 7.md".into()), sort: CardSort::Lapses, ..Default::default() });
+        assert_eq!(in_deck, 150);
+        let started = std::time::Instant::now();
+        let groups = library.lessons[0].card_groups(&scheduler, now);
+        let group_time = started.elapsed();
+        let started = std::time::Instant::now();
+        let map = crate::map::build(&[&library.lessons[0]]);
+        let map_time = started.elapsed();
+        assert_eq!(map.nodes.iter().filter(|n| n.kind == crate::map::MapKind::Cards).count(), groups.len());
+        let data = &library.lessons[0];
+        let t = std::time::Instant::now();
+        let units = data.units(&scheduler, now);
+        let units_time = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = data.current_unit(&units, &scheduler, now);
+        let current_time = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = data.grade(&scheduler, now);
+        let grade_time = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = data.memory_summary(&scheduler, now);
+        let summary_time = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = data.progress(&scheduler, now);
+        let progress_time = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = library.queue(&scheduler, now, Some(0));
+        let lesson_queue = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = data.scheduled_practices();
+        let practices = t.elapsed();
+        eprintln!("the course page: units {units_time:?}, current unit {current_time:?}, grade {grade_time:?}, memory summary {summary_time:?}, progress {progress_time:?}, the lesson's queue {lesson_queue:?}, practices {practices:?}");
+        eprintln!("the Cards tab: every card {all:?}, a search {search:?}, due by recall {filtered:?}, a deck by lapses {deck:?}; the map's moons {group_time:?} ({} groups), the map {map_time:?} ({} nodes)", groups.len(), map.nodes.len());
         assert_eq!(counts.total(), 30_000);
         assert!(scan_time < std::time::Duration::from_secs(3), "scan took {scan_time:?}");
         let _ = std::fs::remove_dir_all(&v);

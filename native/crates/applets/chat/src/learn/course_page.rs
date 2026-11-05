@@ -17,7 +17,9 @@
 //!   - *Assignments:* grouped by where they stand.
 //!   - *Grades:* what counts, item by item, beside the grade's parts.
 //!   - *Skills:* each unit's skills against the pass and mastery bars.
+//!   - *Cards:* every card of the lesson's decks (`cards_view`).
 //!   - *Changes:* the tutor's decisions, each with Undo.
+//!   - *Settings:* the lesson's limits and stages, and Learn's (`settings_view`).
 //! - **One step vocabulary** everywhere, `ui::StepMark`: done (passed or
 //!   mastered), credited (placed or skipped), now, partly (begun, due, in a
 //!   check) and to do.
@@ -46,14 +48,16 @@ const COMING_UP: usize = 3;
 /// Rows of today's work on the rail.
 const TODAY_ROWS: usize = 6;
 /// The course page's tabs.
-pub const TABS: [&str; 7] = ["Home", "Units", "Assignments", "Practice", "Grades", "Skills", "Changes"];
+pub const TABS: [&str; 9] = ["Home", "Units", "Assignments", "Practice", "Cards", "Grades", "Skills", "Changes", "Settings"];
 pub const HOME: usize = 0;
 pub const UNITS: usize = 1;
 pub const ASSIGNMENTS: usize = 2;
 pub const PRACTICE: usize = 3;
-pub const GRADES: usize = 4;
-pub const SKILLS: usize = 5;
-pub const CHANGES: usize = 6;
+pub const CARDS: usize = 4;
+pub const GRADES: usize = 5;
+pub const SKILLS: usize = 6;
+pub const CHANGES: usize = 7;
+pub const SETTINGS: usize = 8;
 
 /// One explainer in the lesson, as the dashboard lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,20 +139,33 @@ impl LearnPane {
     /// The course page: a header (the lesson, its grade, the unit it's on,
     /// skills and assignments done, the study left), then its tabs.
     pub(super) fn render_course_page(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        let started = std::time::Instant::now();
+        let page = self.render_course_page_inner(li, c, cx);
+        self.cards.page_ms.set(started.elapsed().as_secs_f32() * 1000.);
+        self.cards.page_renders.set(self.cards.page_renders.get() + 1);
+        page
+    }
+
+    fn render_course_page_inner(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
+        let t0 = std::time::Instant::now();
         let units = data.units(&self.scheduler, now);
         let current_unit = data.current_unit(&units, &self.scheduler, now);
         let tab = self.course_tab.min(TABS.len() - 1);
         let width = self.content_width();
         let inner = (width - 80.).clamp(320., MAX_WIDTH);
 
+        let t1 = std::time::Instant::now();
         let header = self.render_course_header(li, &units, current_unit, c, cx);
+        let t2 = std::time::Instant::now();
         let decisions = self.decisions.get(&data.lesson.path).map(|d| d.iter().filter(|d| !d.undone).count()).unwrap_or(0);
         let skills = data.atoms.iter().filter(|a| a.kind == Kind::Skill).count();
         // Practice counts the reviews due.
         let due = data.scheduled_practices().into_iter().filter(|&t| data.tests[t].memory.due.is_none_or(|d| d <= now)).count();
-        let counts = [None, Some(units.len()), Some(data.assignments.len()), Some(due), None, Some(skills), Some(decisions)];
+        // Cards counts the lesson's cards.
+        let cards = if data.decks.is_empty() && data.shared.is_empty() { 0 } else { self.all_cards(li).rows.len() };
+        let counts = [None, Some(units.len()), Some(data.assignments.len()), Some(due), Some(cards), None, Some(skills), Some(decisions), None];
         let tabs = ui::Tabs::new("learn-course-tabs")
             .tabs(TABS.iter().zip(counts).map(|(name, n)| {
                 let item = ui::TabItem::new(*name);
@@ -163,18 +180,23 @@ impl LearnPane {
                 this.undo_confirm = None;
                 cx.notify();
             }));
+        let t3 = std::time::Instant::now();
         let body: AnyElement = match tab {
             HOME => self.render_course_home(li, &units, current_unit, inner, c, cx),
             UNITS => self.render_units_tab(li, &units, current_unit, c, cx),
             ASSIGNMENTS => self.render_assignments_tab(li, &units, inner, c, cx),
             PRACTICE => self.render_practice_tab(li, &units, inner, c, cx),
+            CARDS => self.render_cards_tab(li, &units, inner, c, cx),
             GRADES => self.render_grades_tab(li, inner, c, cx),
             SKILLS => self.render_skills_tab(li, &units, c, cx),
+            SETTINGS => self.render_settings_tab(li, c, cx),
             _ => {
                 let decisions = self.decisions.get(&data.lesson.path).cloned().unwrap_or_default();
                 div().max_w(px(720.)).child(self.render_decisions(li, &decisions, c, cx)).into_any_element()
             }
         };
+        let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.;
+        self.cards.page_parts.set([ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, std::time::Instant::now())]);
         let column = |child: AnyElement| div().w_full().flex().justify_center().px_10().child(div().w_full().max_w(px(MAX_WIDTH)).child(child));
         div()
             .id("learn-course")
@@ -217,7 +239,7 @@ impl LearnPane {
         };
         let mut stats = div().flex().flex_wrap().items_start().gap_x(px(36.)).gap_y_3();
         if !data.atoms.is_empty() || !data.assignments.is_empty() {
-            let grade = data.grade(&self.scheduler, now);
+            let grade = self.lesson_grade(li);
             stats = stats.child(
                 div()
                     .flex()
@@ -706,6 +728,9 @@ impl LearnPane {
         }
         today = today.children(rows).when(more > 0, |d| d.child(div().pt_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("and {more} more in course order"))));
         let mut rail = div().flex().flex_col().gap_8().child(today);
+        if let Some(memory) = self.render_memory_counts(li, c, cx) {
+            rail = rail.child(memory);
+        }
         // The tutor's latest change.
         let decisions = self.decisions.get(&data.lesson.path).cloned().unwrap_or_default();
         if let Some(latest) = decisions.iter().find(|d| !d.undone) {
@@ -743,6 +768,54 @@ impl LearnPane {
             rail = rail.child(div().flex().flex_col().gap_2().child(rail_heading("Latest change by the tutor", String::new(), c)).child(card));
         }
         rail.into_any_element()
+    }
+
+    /// The rail's Memory: counts only (docs/learn-language-courses.md,
+    /// section 4): due today, taught but not started, coming back this
+    /// week, missed last time, and leeches (at most five counted). Each
+    /// opens the Cards tab filtered to it.
+    fn render_memory_counts(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use learn::cards::{CardFilter, CardState};
+        let now = Utc::now();
+        let data = &self.library.lessons[li];
+        if !data.atoms.iter().any(|a| a.kind == Kind::Memory) {
+            return None;
+        }
+        let summary = data.memory_summary(&self.scheduler, now);
+        let due = self.library.queue(&self.scheduler, now, Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
+        let leeches = if summary.leeches.len() >= 5 { "5+".to_owned() } else { summary.leeches.len().to_string() };
+        let cards = !data.decks.is_empty();
+        let rows: [(&str, String, Option<CardFilter>, bool); 5] = [
+            ("Due today", due.to_string(), Some(CardFilter::State(CardState::Due)), due > 0),
+            ("Taught, not started", summary.taught_not_started.to_string(), Some(CardFilter::State(CardState::TaughtNotStarted)), false),
+            ("Coming back this week", summary.this_week.to_string(), None, false),
+            ("Missed last time", summary.missed.len().to_string(), None, false),
+            ("Leeches", leeches, Some(CardFilter::Leech), !summary.leeches.is_empty()),
+        ];
+        let lesson = data.lesson.path.clone();
+        let mut list = div().flex().flex_col().gap_px().child(rail_heading("Memory", format!("{} of {} mastered", summary.mastered, summary.total), c));
+        for (k, (label, n, filter, strong)) in rows.into_iter().enumerate() {
+            let lesson = lesson.clone();
+            let opens = cards && filter.is_some();
+            list = list.child(
+                div()
+                    .id(("learn-course-memory", k))
+                    .relative()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .mx(px(-8.))
+                    .rounded(ui::radius::LG)
+                    .when(opens, |d| d.cursor_pointer().hover(move |s| s.bg(c.hover)).on_click(cx.listener(move |this, _, _, cx| this.show_cards(&lesson, None, None, filter, cx))))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(label))
+                    .child(div().text_style(ui::Type::BodyStrong).tabular_nums().text_color(if strong && k == 4 { c.danger } else if strong { c.warning } else { c.foreground }).child(n))
+                    .child(super::cards_view::probe(&self.cards.targets, format!("memory:{label}"))),
+            );
+        }
+        Some(list.into_any_element())
     }
 
     /// Does a next step (`LessonData::next_step`): opens what it names.

@@ -612,6 +612,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(60, cx).await;
 
     deck_stages(&mut d, &view, &vault, title, cx).await;
+    // Phase 2's screens: the Cards tab, the map's moons of cards, the Settings tab (`check_cards`).
+    super::check_cards::deck_screens(&mut d, &view, &vault, title, cx).await;
 
     // A real lesson, when given (`NOTOLIBRA_LEARN_EXAMPLE=<a lesson's folder>`): copied into the
     // scratch vault and pictured, with its memories gathered in their own colour.
@@ -1548,6 +1550,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.ok("a quiz question keeps its source and solution, and its options don't show the misconceptions", shown_ok, format!("{parsed:?}"));
     question_types(d, view, vault, log, &tutor, title, cx).await;
     crate::checks::learn::check_course::run(d, vault, log, &tutor, cx).await;
+    crate::checks::learn::check_lists::run(d, vault, log, &tutor, cx).await;
         // An agent: started by the tutor with its role; it can't start agents itself.
     let skip = logged(log, "tool-result").len();
     send(d, vault, &tutor, &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })), cx).await;

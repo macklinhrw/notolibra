@@ -29,7 +29,9 @@ pub enum Stage {
     /// The librarian downloads and converts the short list.
     Ingest,
     /// Planned backwards from the deliverables: assignments, units, the
-    /// atoms as the vocabulary for diagnosis, the grading breakdown.
+    /// atoms as the vocabulary for diagnosis, the grading breakdown; the
+    /// lists it assigns imported as decks (`crate::list`), each import's
+    /// report seen by the learner before the stage ends.
     Curriculum,
     /// Each objective's question pool (production questions first) and the
     /// assignment atoms, verified.
@@ -84,7 +86,7 @@ impl Stage {
             Stage::Research => "The researcher builds and filters the source pool, and records each course's structure: what it assigns, its assignments, checks and grading.",
             Stage::Sources => "The learner supplies the paid sources the short list needs.",
             Stage::Ingest => "The librarian downloads and converts the short list.",
-            Stage::Curriculum => "Planned backwards from the deliverables: assignments, then units of study, check and assignment, then the atoms, each skill's content and the grading breakdown.",
+            Stage::Curriculum => "Planned backwards from the deliverables: assignments, then units of study, check and assignment, then the atoms, each skill's content and the grading breakdown; lists become decks, imported by the deck builder and their reports shown to the learner.",
             Stage::Questions => "Question pools (written and code answers first, human-written first) and the assignment atoms, each verified.",
             Stage::Diagnostic => "The first placement: written, then taken question by question where an answer settles the most. It counts.",
             Stage::Rebuild => "A course adjustment from the placement: credit, add, drop and reorder, logged and undoable.",
@@ -117,6 +119,7 @@ pub const ROLES: &[Role] = &[
     Role { id: "curriculum", name: "Curriculum designer", summary: "Plans backwards from the deliverables: the content map, the assignments, the units, the atoms with their content and kind, the sequence and the grading breakdown.", instructions: include_str!("../prompts/curriculum.md") },
     Role { id: "question-researcher", name: "Question researcher", summary: "Builds an objective's question pool: written and code questions first, with rubrics and `uses`; human-written first, then adaptations, then original ones, each with its source.", instructions: include_str!("../prompts/question-researcher.md") },
     Role { id: "assignment-builder", name: "Assignment builder", summary: "Turns a source's assignment into an assignment atom: spec, parts, starter files, visible and hidden checks, a rubric whose criteria name skills, the reference and exemplar kept hidden.", instructions: include_str!("../prompts/assignment-builder.md") },
+    Role { id: "deck-builder", name: "Deck builder", summary: "Turns one list (CSV, TSV, a Markdown table, an Anki export) into decks: inspects it, cleans a copy if needed, maps its columns and imports it with the app, and chooses the links a pack's import couldn't.", instructions: include_str!("../prompts/deck-builder.md") },
     Role { id: "question-verifier", name: "Question verifier", summary: "Solves every new pool question cold and checks its key, steps, rubric, Bloom level, difficulty and clarity; runs assignments' references and starters through their checks; rejects or repairs.", instructions: include_str!("../prompts/question-verifier.md") },
     Role { id: "quiz-writer", name: "Quiz writer", summary: "Assembles placements, quizzes and re-checks from unused, verified pool questions, production first.", instructions: include_str!("../prompts/quiz-writer.md") },
     Role { id: "explainer", name: "Explainer writer", summary: "Writes the explainers the plan or a repair calls for (first pass, bridge, repair), in the explainer format.", instructions: include_str!("../prompts/explainer.md") },

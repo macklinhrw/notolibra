@@ -38,6 +38,9 @@
 //!   to a note, taught where `taught_in` says, in stages; their states and
 //!   listing. **Settings** ([`settings`]): the limits and stages, with who
 //!   set each.
+//! - **Lists** ([`list`]): tables of items (CSV, TSV, Markdown tables,
+//!   Anki's text exports) inspected and imported as decks, linked through
+//!   a subject's **pack** ([`pack`]) when a deck names one.
 //! - **Scheduling** ([`schedule`]): FSRS-7 (fsrs-rs) at 90% retention. A
 //!   memory atom is reviewed by recall; a skill atom by each occasion that
 //!   covers it (a test, an assignment attempt), and by credit from harder
@@ -67,9 +70,11 @@ pub mod history;
 pub mod lesson;
 pub mod lesson_grade;
 pub mod library;
+pub mod list;
 pub mod log;
 pub mod map;
 pub mod measure;
+pub mod pack;
 pub mod pipeline;
 pub mod placement;
 pub mod pool;
