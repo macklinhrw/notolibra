@@ -1,46 +1,46 @@
-//! A lesson's graph, laid out by physics as the Vault graph is
-//! (`note_model::graph_layout`, d3-force's algorithms): circles joined by
-//! what each atom requires, and each test to the skills it tests.
+//! The atom map (November 4, 2026): a lesson's atoms, or every lesson's,
+//! as circles laid out by physics (`note_model::graph_layout`, d3-force's
+//! algorithms), in the Flow layout Macklin chose. The map's model is
+//! `learn::map`; this draws it.
 //!
 //! - **Nodes** are circles in the theme's kind colours: skills in the
-//!   accent, memories in the warning colour (amber in most themes, so they
-//!   read apart from skills in every theme), tests neutral and smaller. A ring
-//!   around each shows its mastery (or a test's score), green once
-//!   mastered. Nothing is locked or faint (October 31, 2026).
-//! - **Order:** physics with a layered target per node
-//!   (`Simulation::set_targets`), so the graph reads left to right as the
-//!   lesson does. A node's column is its depth (`learn::graph`: right of
-//!   everything it requires, held firmly); its row is its place in that
-//!   column (by the lesson's sequence, then near its prerequisites, held
-//!   softly, so links and spacing can still move it). Each column is
-//!   centred. Skills and tests make the main band.
-//! - **Memory clouds:** memory atoms are smaller, and gather below the main
-//!   band in clouds, one per level: a memory's level is its column, the one
-//!   after the skills it builds on, so each cloud holds the facts that
-//!   level's objectives use. A cloud's memories are a cluster ([`cluster`]:
-//!   staggered rows, about as tall as wide), and the clouds sit side by
-//!   side under the graph, each near its column. A cloud is an organic region in the memories'
-//!   colour: a smooth curve through the hull of a soft, gently wavy ellipse
-//!   around each member and its label, so one memory makes a rounded cloud
-//!   and a cluster a flowing one, smoothed so no corner shows, following
-//!   the members as they move. Flat, with a dashed edge and its caption
-//!   above it. A group pull (`Simulation::set_groups`) keeps each cloud
-//!   together; memories' edges are drawn but don't pull them out of it.
-//! - **Edges** are curves from a prerequisite to what builds on it, leaving
-//!   and arriving horizontally (dashed into a test, which nothing builds
-//!   on); those of the hovered or selected node are stronger.
-//! - **Physics** runs on the UI thread (a lesson is tens of nodes, a tick
-//!   a few microseconds): warmed before the first frame, then ticked each
-//!   frame until it settles. Notes edited on disk keep the nodes already
-//!   placed where they are.
+//!   accent, memories in the warning colour, tests neutral, assignments in
+//!   the info colour. A ring around each shows its mastery (or a test's
+//!   score), green once mastered; the current skill has a dashed ring.
+//! - **Flow:** each skill is pulled toward its column (its depth in its
+//!   lesson, firmly) and row (softly), so a lesson reads left to right;
+//!   links between skills and spacing do the rest. In the whole map each
+//!   lesson is a band of its own, one under another.
+//! - **Moons:** a memory or a quiz on one skill orbits it, held by a tether
+//!   at its own place in an arc above the skill, and moves with it; no line
+//!   is drawn for it. This replaced the memory clouds, whose lines up to
+//!   their skills crossed the whole graph (Macklin's screenshot of
+//!   Makemore, November 4, 2026).
+//! - **Hubs** (assignments, tests of several skills) sit right of what they
+//!   test; their lines show only when they or one of their skills is in focus.
+//! - **Lines** are the skills' prerequisites that no longer chain implies,
+//!   as curves leaving and arriving horizontally; dashed between lessons.
+//! - **Focus:** hovering or selecting a node lights what it builds on and
+//!   what builds on it (with its moons and hubs) and dims the rest.
+//! - **Detail with zoom:** far out, skills without labels and the lessons'
+//!   regions captioned; then skills' labels; close in, the moons' labels.
+//!   Labels keep their size on screen and give way where they would cover
+//!   another, lit ones and the current skill first.
+//! - **Lesson regions** (the whole map): each lesson's nodes inside one
+//!   outline, the hull of its nodes grown by a margin. Its bends are arcs
+//!   that meet its straight runs tangentially, so it has no corner at any
+//!   zoom ([`outline`]; Macklin: jagged corners "should never happen").
+//! - **Camera:** it opens near the current skill, following the settling
+//!   layout; Fit shows everything; a pan or zoom by hand stops following.
 //! - **Gestures:** a click selects, a double click opens the note; dragging
-//!   a node moves it (pinned until released); dragging the background pans;
-//!   the wheel and a pinch zoom about the pointer. Until the camera is moved
-//!   by hand it follows the layout, fitting the graph to the pane.
+//!   a node moves it (pinned until released, its moons following); dragging
+//!   the background pans; the wheel and a pinch zoom about the pointer.
 
 use gpui_kit::*;
+pub use learn::map::EdgeKind;
 use note_model::graph::Camera;
 use note_model::graph_layout::Simulation;
+pub use note_model::region::{Piece, outline, turns};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -59,9 +59,9 @@ impl NodeKind {
     fn radius(self) -> f32 {
         match self {
             NodeKind::Skill => 11.,
-            NodeKind::Memory => 5.,
-            NodeKind::Test => 7.,
-            NodeKind::Assignment => 9.,
+            NodeKind::Memory => 4.5,
+            NodeKind::Test => 4.,
+            NodeKind::Assignment => 8.,
         }
     }
 
@@ -75,7 +75,7 @@ impl NodeKind {
     }
 }
 
-/// A node as the graph draws it.
+/// A node as the map draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphNode {
     /// Its note: the node's identity across rebuilds.
@@ -85,6 +85,22 @@ pub struct GraphNode {
     /// 0 to 1: mastery, recall or a test's score.
     pub mastery: f32,
     pub mastered: bool,
+    /// Its lesson (an index into the map's lessons).
+    pub lesson: usize,
+    /// The skill it orbits (a node index): a moon.
+    pub parent: Option<usize>,
+    /// Its column and row in its lesson (`learn::map`).
+    pub depth: usize,
+    pub row: f32,
+}
+
+/// A lesson on the map: its region's caption.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapLesson {
+    pub title: String,
+    /// Its skills mastered, of all.
+    pub done: usize,
+    pub total: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -98,229 +114,128 @@ pub enum GraphEvent {
     Moved,
 }
 
-/// Room around a circle for its label, in layout units.
-const LABEL_ROOM: f64 = 24.;
+/// What the camera follows until it is moved by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Follow {
+    /// The current skill and its neighbours.
+    Near,
+    /// Everything (Fit).
+    All,
+    Manual,
+}
+
 /// The longest label drawn whole; hovering shows a longer title in full.
 const LABEL_CHARS: usize = 34;
-/// Links' resting length, in layout units (the vault graph's is 65).
-const LINK_LENGTH: f64 = 150.;
-/// The layered targets: columns and rows apart, and the gap above the
-/// memories' band, in layout units.
-const COLUMN: f64 = 200.;
-const ROW: f64 = 92.;
-const BAND_GAP: f64 = 120.;
-/// Rows inside a memory cloud, and its places across a row (a memory's
-/// label is wide, so they sit further apart across than down).
-const MEMORY_ROW: f64 = 40.;
-const MEMORY_COLUMN: f64 = 200.;
-/// Between two clouds side by side.
-const CLOUD_GAP: f64 = 70.;
-/// A memory's room for its label (smaller than a skill's: clouds stay tight).
-const MEMORY_ROOM: f64 = 13.;
-/// A memory's pull toward its row: firm, so the clouds line up below the
-/// skills instead of drifting up between them.
-const MEMORY_HOLD_Y: f64 = 1.0;
-/// The pull holding a cloud together: light, since its targets already
-/// gather it (a stronger pull squeezes the labels together).
-const CLOUD_PULL: f64 = 0.08;
-/// A cloud's padding around its members and their labels, in layout units.
-const CLOUD_PAD: f32 = 12.;
-/// The pull toward a node's column (firm) and row (soft).
-const HOLD_X: f64 = 0.7;
-const HOLD_Y: f64 = 0.12;
-/// Ticks run before the first frame, so it doesn't open on the start spiral.
-const WARM_TICKS: usize = 80;
-/// Labels' and captions' sizes in layout units: they zoom with the graph, so
-/// a label and its memory cloud keep one shape at every zoom.
+/// Columns and rows apart, and the gap between lessons' bands, in layout units.
+const COLUMN: f64 = 190.;
+const ROW: f64 = 78.;
+const LESSON_GAP: f64 = 260.;
+/// The pull toward a skill's column (firm) and row (soft); a hub's.
+const HOLD: (f64, f64) = (0.7, 0.08);
+const HUB_HOLD: (f64, f64) = (0.12, 0.05);
+/// Links' resting lengths and strengths: a prerequisite (at least the
+/// columns it spans, so a long one doesn't drag its skill out of its
+/// column), one across lessons (long and loose, so lessons keep their
+/// bands), a hub's.
+const REQUIRES_LINK: (f64, f64) = (120., 0.15);
+const ACROSS_LINK: (f64, f64) = (260., 0.04);
+const TESTS_LINK: (f64, f64) = (90., 0.08);
+/// Repulsion: skills space out, hubs a little, moons not at all.
+const SKILL_CHARGE: f64 = -220.;
+const HUB_CHARGE: f64 = -90.;
+/// Collision radii, in layout units.
+const SKILL_ROOM: f64 = 24.;
+const HUB_ROOM: f64 = 16.;
+const MOON_ROOM: f64 = 6.;
+/// A moon's distance from its skill's centre, the angle between moons
+/// (degrees), and the tether's pull.
+const ORBIT: f64 = 34.;
+const ORBIT_STEP: f64 = 34.;
+const TETHER: f64 = 0.35;
+/// Ticks run before the first frame, so it doesn't open still settling.
+const WARM_TICKS: usize = 120;
+/// Zoom levels: below `FAR`, skills alone without labels (and lessons'
+/// regions captioned large); from `MOON_LABELS`, moons' labels too.
+const FAR: f32 = 0.38;
+const MOON_LABELS: f32 = 1.2;
+/// Labels' sizes on screen (points), a little smaller zoomed out.
 const LABEL_SIZE: f32 = 12.;
-const MEMORY_LABEL_SIZE: f32 = 11.;
-const CAPTION_SIZE: f32 = 11.;
-/// Text drawn smaller than this (pixels) is left out, unless its node is
-/// hovered or selected (then drawn at [`LIT_MIN`]).
-const LEGIBLE: f32 = 7.;
-const LIT_MIN: f32 = 10.;
-/// Fitting leaves this much more room, across and down, than the vault
-/// graph's fit: labels sit beside and under the outer circles, and the
-/// lesson's floating bar (with its card) takes the bottom.
+const SMALL_LABEL_SIZE: f32 = 10.5;
+/// The most the camera zooms in when it follows the current skill.
+const NEAR_SCALE: f32 = 1.25;
+/// A lesson region's margin around its nodes, in layout units.
+const REGION_PAD: f32 = 46.;
+/// Fitting leaves this much more room, across and down: labels sit beside
+/// and under the outer circles, and the lesson's floating bar takes the bottom.
 const FIT_MARGIN: (f32, f32) = (190., 150.);
 
-/// Each node's layered target: x by its depth, y by its place in its
-/// column, skills and tests above, memories in their own band below; each
-/// column centred, and the whole centred on the origin.
-/// Also each memory's cloud: its level (column).
-fn targets(nodes: &[GraphNode], edges: &[(usize, usize)], sequence: &[String]) -> (Vec<(f64, f64)>, Vec<Option<u32>>) {
-    let items: Vec<(String, Vec<String>)> = nodes.iter().enumerate().map(|(i, n)| (n.path.clone(), edges.iter().filter(|e| e.1 == i).map(|e| nodes[e.0].path.clone()).collect())).collect();
-    let layout = learn::graph::layout_items(&items, sequence);
-    let columns = layout.columns.max(1);
-    let memory = |i: usize| nodes[i].kind == NodeKind::Memory;
-    // Per column, its main-band nodes and its memories, in the layout's row order.
-    let mut main: Vec<Vec<usize>> = vec![Vec::new(); columns];
-    let mut band: Vec<Vec<usize>> = vec![Vec::new(); columns];
-    let mut by_row: Vec<&learn::graph::Node> = layout.nodes.iter().collect();
-    by_row.sort_by_key(|n| (n.column, n.row));
-    for node in by_row {
-        if memory(node.atom) { &mut band[node.column] } else { &mut main[node.column] }.push(node.atom);
-    }
-    let tallest = main.iter().map(Vec::len).max().unwrap_or(0) as f64;
-    // Each column's memories as a cluster: staggered rows, about as tall as wide.
-    let clusters: Vec<Vec<(f64, f64)>> = band.iter().map(|members| cluster(members.len())).collect();
-    let deepest = clusters.iter().flat_map(|c| c.iter().map(|p| p.1)).fold(0., f64::max) + 1.;
-    let main_height = (tallest - 1.).max(0.) * ROW;
-    let band_top = if tallest > 0. { main_height / 2. + BAND_GAP + ROW / 2. } else { 0. };
-    let band_height = (deepest - 1.).max(0.) * MEMORY_ROW;
-    // The clouds side by side, each as near its column as the one before allows, then centred.
-    let mut centres = vec![0.; columns];
-    let mut right = f64::NEG_INFINITY;
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for column in 0..columns {
-        let Some(half) = clusters[column].iter().map(|p| p.0.abs()).reduce(f64::max).map(|h| h + MEMORY_COLUMN / 2.) else { continue };
-        let x = (column as f64 - (columns as f64 - 1.) / 2.) * COLUMN;
-        let centre = x.max(right + CLOUD_GAP + half);
-        right = centre + half;
-        centres[column] = centre;
-        (lo, hi) = (lo.min(centre - half), hi.max(centre + half));
-    }
-    let recentre = if lo.is_finite() { (lo + hi) / 2. } else { 0. };
-    // Centre the whole: the main band and the memories' band together.
-    let shift = if deepest > 0. && tallest > 0. { (band_top + band_height + main_height / 2.) / 2. - main_height / 2. } else { 0. };
-    let mut out = vec![(0., 0.); nodes.len()];
-    let mut clouds = vec![None; nodes.len()];
-    for column in 0..columns {
-        let x = (column as f64 - (columns as f64 - 1.) / 2.) * COLUMN;
-        let here = main[column].len() as f64;
-        for (row, &i) in main[column].iter().enumerate() {
-            out[i] = (x, (row as f64 - (here - 1.) / 2.) * ROW - shift);
-        }
-        let top = if tallest > 0. { band_top } else { -band_height / 2. };
-        for (&i, &(dx, row)) in band[column].iter().zip(&clusters[column]) {
-            out[i] = (centres[column] - recentre + dx * MEMORY_COLUMN, top + row * MEMORY_ROW - shift);
-            clouds[i] = Some(column as u32);
+/// Each moon's place beside its skill: an arc above it, centred on the top.
+fn moon_offsets(nodes: &[GraphNode]) -> Vec<Option<(f64, f64)>> {
+    let mut count: HashMap<usize, usize> = HashMap::new();
+    for n in nodes {
+        if let Some(p) = n.parent {
+            *count.entry(p).or_default() += 1;
         }
     }
-    (out, clouds)
-}
-
-/// A cloud of `n` memories as places: (across, in [`MEMORY_COLUMN`]s from
-/// its middle; down, in rows), filled row by row, alternate rows shifted
-/// half a place so the cloud packs like a honeycomb, about as tall as wide.
-fn cluster(n: usize) -> Vec<(f64, f64)> {
-    if n == 0 {
-        return Vec::new();
-    }
-    let per_row = (n as f64 * MEMORY_ROW / MEMORY_COLUMN).sqrt().round().clamp(1., n as f64) as usize;
-    let rows = n.div_ceil(per_row);
-    let mut out = Vec::with_capacity(n);
-    for row in 0..rows {
-        let here = per_row.min(n - row * per_row);
-        let stagger = if per_row == 1 { 0.15 } else { 0.25 } * if row % 2 == 0 { -1. } else { 1. };
-        for k in 0..here {
-            out.push((k as f64 - (here as f64 - 1.) / 2. + stagger, row as f64));
-        }
-    }
-    out
-}
-
-/// The convex hull of `points` (Andrew's monotone chain), counter-clockwise.
-fn convex_hull(mut points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
-    points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    points.dedup();
-    if points.len() < 3 {
-        return points;
-    }
-    let cross = |o: (f32, f32), a: (f32, f32), b: (f32, f32)| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
-    let mut hull: Vec<(f32, f32)> = Vec::new();
-    for pass in 0..2 {
-        let start = hull.len();
-        let ordered: Box<dyn Iterator<Item = &(f32, f32)>> = if pass == 0 { Box::new(points.iter()) } else { Box::new(points.iter().rev()) };
-        for &p in ordered {
-            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0. {
-                hull.pop();
-            }
-            hull.push(p);
-        }
-        hull.pop();
-    }
-    hull
-}
-
-/// A smooth blob around a convex outline: its distance from the middle all
-/// the way round, kept to its slowest few waves (so no corner or straight
-/// run survives), then grown just enough that the outline is inside it.
-fn blob(hull: &[(f32, f32)]) -> Vec<(f32, f32)> {
-    const ANGLES: usize = 144;
-    const WAVES: usize = 5;
-    let n = hull.len();
-    if n < 3 {
-        return hull.to_vec();
-    }
-    let (cx, cy) = (hull.iter().map(|p| p.0).sum::<f32>() / n as f32, hull.iter().map(|p| p.1).sum::<f32>() / n as f32);
-    // How far the outline is from the middle at each angle (a ray from the middle meets a convex outline once).
-    let reach: Vec<f32> = (0..ANGLES)
-        .map(|k| {
-            let angle = std::f32::consts::TAU * k as f32 / ANGLES as f32;
-            let (dx, dy) = (angle.cos(), angle.sin());
-            let mut best: f32 = 0.;
-            for i in 0..n {
-                let (a, b) = (hull[i], hull[(i + 1) % n]);
-                let (ex, ey) = (b.0 - a.0, b.1 - a.1);
-                let det = dx * (-ey) - dy * (-ex);
-                if det.abs() < 1e-6 {
-                    continue;
-                }
-                let (wx, wy) = (a.0 - cx, a.1 - cy);
-                let t = (wx * (-ey) - wy * (-ex)) / det;
-                let u = (dx * wy - dy * wx) / det;
-                if t > 0. && (-1e-4..=1. + 1e-4).contains(&u) {
-                    best = best.max(t);
-                }
-            }
-            best
-        })
-        .collect();
-    // Its slowest waves only.
-    let mut smooth = vec![0f32; ANGLES];
-    for w in 0..=WAVES {
-        let (mut re, mut im) = (0f32, 0f32);
-        for (k, r) in reach.iter().enumerate() {
-            let angle = std::f32::consts::TAU * (w * k) as f32 / ANGLES as f32;
-            re += r * angle.cos();
-            im += r * angle.sin();
-        }
-        let scale = if w == 0 { 1. } else { 2. } / ANGLES as f32;
-        for (k, out) in smooth.iter_mut().enumerate() {
-            let angle = std::f32::consts::TAU * (w * k) as f32 / ANGLES as f32;
-            *out += scale * (re * angle.cos() + im * angle.sin());
-        }
-    }
-    let grow = reach.iter().zip(&smooth).map(|(r, s)| r / s.max(1.)).fold(1f32, f32::max);
-    (0..ANGLES)
-        .map(|k| {
-            let angle = std::f32::consts::TAU * k as f32 / ANGLES as f32;
-            let r = smooth[k] * grow;
-            (cx + r * angle.cos(), cy + r * angle.sin())
+    let mut seen: HashMap<usize, usize> = HashMap::new();
+    nodes
+        .iter()
+        .map(|n| {
+            let p = n.parent?;
+            let total = count[&p];
+            let k = seen.entry(p).or_default();
+            let step = ORBIT_STEP.min(300. / total as f64);
+            let angle = (-90. + (*k as f64 - (total as f64 - 1.) / 2.) * step).to_radians();
+            *k += 1;
+            Some((ORBIT * angle.cos(), ORBIT * angle.sin()))
         })
         .collect()
 }
 
-/// A closed curve through `points` (Catmull–Rom, as cubic Béziers), so a
-/// hull's corners round into one flowing outline.
-fn smooth_closed(mut path: PathBuilder, points: &[(f32, f32)]) -> PathBuilder {
-    let n = points.len();
-    let p = |i: usize| point(px(points[i % n].0), px(points[i % n].1));
-    path.move_to(p(0));
-    for i in 0..n {
-        let (p0, p1, p2, p3) = (p(i + n - 1), p(i), p(i + 1), p(i + 2));
-        let c1 = point(p1.x + (p2.x - p0.x) / 6., p1.y + (p2.y - p0.y) / 6.);
-        let c2 = point(p2.x - (p3.x - p1.x) / 6., p2.y - (p3.y - p1.y) / 6.);
-        path.cubic_bezier_to(p2, c1, c2);
+/// Each node's target: a skill's from its column and row, its lesson's band
+/// one under the last; a hub's right of what it tests, at their mean
+/// height; none for a moon.
+fn targets(nodes: &[GraphNode], edges: &[(usize, usize, EdgeKind)], lessons: usize) -> Vec<Option<(f64, f64)>> {
+    let lessons = lessons.max(1);
+    let mut columns = vec![0usize; lessons];
+    let mut per_column: HashMap<(usize, usize), usize> = HashMap::new();
+    for n in nodes.iter().filter(|n| n.kind == NodeKind::Skill) {
+        columns[n.lesson] = columns[n.lesson].max(n.depth + 1);
+        *per_column.entry((n.lesson, n.depth)).or_default() += 1;
     }
-    path.close();
-    path
+    let tallest: Vec<usize> = (0..lessons).map(|l| per_column.iter().filter(|((li, _), _)| *li == l).map(|(_, &k)| k).max().unwrap_or(1)).collect();
+    // Bands one under another, the whole centred on the origin.
+    let mut middle = vec![0.; lessons];
+    let mut top = 0.;
+    for l in 0..lessons {
+        let height = (tallest[l] as f64 - 1.).max(0.) * ROW;
+        middle[l] = top + height / 2.;
+        top += height + LESSON_GAP;
+    }
+    let shift = (top - LESSON_GAP) / 2.;
+    let column_x = |l: usize, depth: f64| (depth - (columns[l] as f64 - 1.) / 2.) * COLUMN;
+    let mut out: Vec<Option<(f64, f64)>> = nodes
+        .iter()
+        .map(|n| {
+            if n.parent.is_some() {
+                return None;
+            }
+            let here = per_column.get(&(n.lesson, n.depth)).copied().unwrap_or(1) as f64;
+            Some((column_x(n.lesson, n.depth as f64), middle[n.lesson] - shift + (f64::from(n.row) - (here - 1.) / 2.) * ROW))
+        })
+        .collect();
+    for (i, n) in nodes.iter().enumerate() {
+        if n.kind == NodeKind::Skill || n.parent.is_some() {
+            continue;
+        }
+        let tested: Vec<(f64, f64)> = edges.iter().filter(|e| e.1 == i && e.2 == EdgeKind::Tests).filter_map(|e| out[e.0]).collect();
+        if !tested.is_empty() {
+            let y = tested.iter().map(|t| t.1).sum::<f64>() / tested.len() as f64;
+            out[i] = out[i].map(|(x, _)| (x, y));
+        }
+    }
+    out
 }
-
-/// A memory cloud as drawn: its outline, its caption (none when too small
-/// to read) and where the caption goes.
-type Cloud = (Vec<(f32, f32)>, Option<ShapedLine>, Point<Pixels>);
 
 struct Gesture {
     start: Point<Pixels>,
@@ -332,26 +247,27 @@ struct Gesture {
 
 pub struct LessonGraph {
     nodes: Vec<GraphNode>,
-    edges: Vec<(usize, usize)>,
+    edges: Vec<(usize, usize, EdgeKind)>,
+    lessons: Vec<MapLesson>,
+    /// The lesson the pane is on.
+    home: usize,
+    /// The current skill (its note).
+    current: Option<String>,
     selected: Option<String>,
     sim: Option<Simulation>,
     positions: Vec<f32>,
     camera: Camera,
+    follow: Follow,
     origin: Point<Pixels>,
     size: (f32, f32),
     ticking: Option<Task<()>>,
     gesture: Option<Gesture>,
     hovered: Option<usize>,
-    /// Each memory's cloud (its level).
-    clouds: Vec<Option<u32>>,
-    /// Each cloud's size as last drawn, in pixels (verification runs).
-    drawn_clouds: Vec<(f32, f32)>,
-    /// Half each node's label width as last drawn, in pixels: a card beside
-    /// a node clears its label too.
-    label_half: Vec<f32>,
     /// The labels drawn last frame (node, area) and the circles (for the checks).
     drawn_labels: Vec<(usize, Bounds<Pixels>)>,
     drawn_circles: Vec<Bounds<Pixels>>,
+    /// The lessons' outlines as last drawn, in window points (the checks).
+    drawn_regions: Vec<((f32, f32), Vec<Piece>)>,
     /// The selected node's card is open: its label is the card's title, so it isn't drawn.
     pub card_open: bool,
 }
@@ -360,40 +276,86 @@ impl EventEmitter<GraphEvent> for LessonGraph {}
 
 impl LessonGraph {
     pub fn new() -> LessonGraph {
-        LessonGraph { nodes: Vec::new(), edges: Vec::new(), selected: None, sim: None, positions: Vec::new(), camera: Camera { automatic: true, ..Camera::default() }, origin: Point::default(), size: (0., 0.), ticking: None, gesture: None, hovered: None, clouds: Vec::new(), drawn_clouds: Vec::new(), label_half: Vec::new(), drawn_labels: Vec::new(), drawn_circles: Vec::new(), card_open: false }
+        LessonGraph {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            lessons: Vec::new(),
+            home: 0,
+            current: None,
+            selected: None,
+            sim: None,
+            positions: Vec::new(),
+            camera: Camera { automatic: true, ..Camera::default() },
+            follow: Follow::Near,
+            origin: Point::default(),
+            size: (0., 0.),
+            ticking: None,
+            gesture: None,
+            hovered: None,
+            drawn_labels: Vec::new(),
+            drawn_circles: Vec::new(),
+            drawn_regions: Vec::new(),
+            card_open: false,
+        }
     }
 
-    /// The lesson to draw; `sequence` is the lesson's order, as node paths.
-    /// The layout is rebuilt only when nodes or edges change; nodes already
-    /// placed keep their places.
-    pub fn set_data(&mut self, nodes: Vec<GraphNode>, edges: Vec<(usize, usize)>, sequence: Vec<String>, selected: Option<String>, cx: &mut Context<Self>) {
-        let same_shape = nodes.len() == self.nodes.len() && nodes.iter().zip(&self.nodes).all(|(a, b)| a.path == b.path && a.kind == b.kind) && edges == self.edges;
-        if same_shape {
-            if nodes != self.nodes || selected != self.selected {
+    /// The map to draw: its nodes, edges and lessons, the lesson the pane is
+    /// on and its current skill. The layout is rebuilt only when nodes or
+    /// edges change; nodes already placed keep their places.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_data(&mut self, nodes: Vec<GraphNode>, edges: Vec<(usize, usize, EdgeKind)>, lessons: Vec<MapLesson>, home: usize, current: Option<String>, selected: Option<String>, cx: &mut Context<Self>) {
+        let same_shape = nodes.len() == self.nodes.len() && nodes.iter().zip(&self.nodes).all(|(a, b)| a.path == b.path && a.kind == b.kind && a.parent == b.parent && a.lesson == b.lesson) && edges == self.edges;
+        let moved_home = home != self.home || lessons.len() != self.lessons.len();
+        if same_shape && !moved_home {
+            if nodes != self.nodes || selected != self.selected || current != self.current || lessons != self.lessons {
                 self.nodes = nodes;
                 self.selected = selected;
+                self.current = current;
+                self.lessons = lessons;
                 cx.notify();
             }
             return;
         }
         let old: HashMap<&str, (f64, f64)> = self.nodes.iter().enumerate().filter(|(i, _)| self.positions.len() >= i * 2 + 2).map(|(i, n)| (n.path.as_str(), (f64::from(self.positions[i * 2]), f64::from(self.positions[i * 2 + 1])))).collect();
-        let mut degrees = vec![0u32; nodes.len()];
-        for &(a, b) in &edges {
-            degrees[a] += 1;
-            degrees[b] += 1;
-        }
-        // A memory's place is its cloud's: its edges are drawn, but don't pull it about.
-        let links = edges.iter().filter(|&&(a, b)| nodes[a].kind != NodeKind::Memory && nodes[b].kind != NodeKind::Memory).map(|&(a, b)| (a as u32, b as u32)).collect();
-        let (targets, clouds) = targets(&nodes, &edges, &sequence);
-        // New nodes start at their targets, so a new graph opens in order.
-        let start = |i: usize| old.get(nodes[i].path.as_str()).copied().or(Some(targets[i]));
-        let mut sim = Simulation::new(&degrees, links, start);
-        sim.set_radii(nodes.iter().map(|n| f64::from(n.kind.radius()) + if n.kind == NodeKind::Memory { MEMORY_ROOM } else { LABEL_ROOM }).collect());
-        sim.set_groups(clouds.clone(), CLOUD_PULL);
-        sim.set_link_distance(LINK_LENGTH);
-        sim.set_targets(targets.into_iter().map(Some).collect(), HOLD_X, HOLD_Y);
-        sim.set_target_strengths(nodes.iter().map(|n| (HOLD_X, if n.kind == NodeKind::Memory { MEMORY_HOLD_Y } else { HOLD_Y })).collect());
-        // A graph that only gained or lost a node moves gently; a new one settles first.
+        let links: Vec<(u32, u32)> = edges.iter().map(|&(a, b, _)| (a as u32, b as u32)).collect();
+        let params: Vec<(f64, f64)> = edges.iter().map(|e| match e.2 {
+            EdgeKind::Requires => (REQUIRES_LINK.0.max(nodes[e.1].depth.abs_diff(nodes[e.0].depth) as f64 * COLUMN), REQUIRES_LINK.1),
+            EdgeKind::Across => ACROSS_LINK,
+            EdgeKind::Tests => TESTS_LINK,
+        }).collect();
+        let targets = targets(&nodes, &edges, lessons.len());
+        let offsets = moon_offsets(&nodes);
+        // New nodes start at their targets (a moon beside its skill), so a new map opens in order.
+        let place = |i: usize| -> (f64, f64) {
+            if let Some(&at) = old.get(nodes[i].path.as_str()) {
+                return at;
+            }
+            match (nodes[i].parent, offsets[i]) {
+                (Some(p), Some((dx, dy))) => {
+                    let (px, py) = old.get(nodes[p].path.as_str()).copied().or(targets[p]).unwrap_or((0., 0.));
+                    (px + dx, py + dy)
+                }
+                _ => targets[i].unwrap_or((0., 0.)),
+            }
+        };
+        let starts: Vec<(f64, f64)> = (0..nodes.len()).map(place).collect();
+        let degrees = vec![0u32; nodes.len()];
+        let mut sim = Simulation::new(&degrees, links, |i| Some(starts[i]));
+        sim.set_radii(nodes.iter().map(|n| match (n.kind, n.parent) {
+            (_, Some(_)) => MOON_ROOM,
+            (NodeKind::Skill, _) => SKILL_ROOM,
+            _ => HUB_ROOM,
+        }).collect());
+        sim.set_charges(nodes.iter().map(|n| match (n.kind, n.parent) {
+            (_, Some(_)) => 0.,
+            (NodeKind::Skill, _) => SKILL_CHARGE,
+            _ => HUB_CHARGE,
+        }).collect());
+        sim.set_link_params(params);
+        sim.set_targets(targets.clone(), HOLD.0, HOLD.1);
+        sim.set_target_strengths(nodes.iter().map(|n| if n.kind == NodeKind::Skill { HOLD } else { HUB_HOLD }).collect());
+        sim.set_tethers(nodes.iter().zip(&offsets).map(|(n, o)| n.parent.zip(*o).map(|(p, (dx, dy))| (p as u32, dx, dy))).collect(), TETHER);
+        // A map that only gained or lost a node moves gently; a new one settles first.
         let kept = nodes.iter().filter(|n| old.contains_key(n.path.as_str())).count();
         if kept == 0 {
             for _ in 0..WARM_TICKS {
@@ -404,10 +366,17 @@ impl LessonGraph {
         }
         sim.positions(&mut self.positions);
         self.sim = Some(sim);
-        self.clouds = clouds;
         self.nodes = nodes;
         self.edges = edges;
+        self.lessons = lessons;
+        self.home = home;
+        self.current = current;
         self.selected = selected;
+        // Another lesson, or the whole map: the camera starts again near the current skill.
+        if moved_home || kept == 0 {
+            self.follow = Follow::Near;
+            self.camera.automatic = true;
+        }
         self.fit_if_automatic();
         self.heat(cx);
         cx.notify();
@@ -444,35 +413,73 @@ impl LessonGraph {
         }));
     }
 
-    /// Follows the layout while the camera is automatic, except during a
-    /// drag, when the node must stay under the pointer.
+    /// The current skill's node, else the first skill of the home lesson.
+    fn current_node(&self) -> Option<usize> {
+        self.current.as_ref().and_then(|c| self.nodes.iter().position(|n| &n.path == c)).or_else(|| self.nodes.iter().position(|n| n.lesson == self.home && n.kind == NodeKind::Skill))
+    }
+
+    /// What the camera shows near the current skill: it, what it requires,
+    /// what requires it, and their moons.
+    fn near(&self) -> Vec<usize> {
+        let Some(at) = self.current_node() else { return Vec::new() };
+        let mut out = vec![at];
+        for &(a, b, kind) in &self.edges {
+            if kind != EdgeKind::Tests && (a == at || b == at) {
+                out.push(if a == at { b } else { a });
+            }
+        }
+        let skills = out.clone();
+        out.extend((0..self.nodes.len()).filter(|&i| self.nodes[i].parent.is_some_and(|p| skills.contains(&p))));
+        out
+    }
+
+    /// Follows the layout while the camera isn't moved by hand, except
+    /// during a drag, when the node must stay under the pointer.
     fn fit_if_automatic(&mut self) {
         let dragging = self.gesture.as_ref().is_some_and(|g| g.node.is_some() && g.moved);
-        if self.camera.automatic
-            && !dragging
-            && self.size.0 > 0.
-            // Room at the sides for the outer nodes' labels, and below for the last row's.
-            && let Some(mut camera) = Camera::fit(&self.positions, (self.size.0 - FIT_MARGIN.0).max(120.), (self.size.1 - FIT_MARGIN.1).max(120.))
-        {
+        if !self.camera.automatic || dragging || self.size.0 <= 0. || self.follow == Follow::Manual {
+            return;
+        }
+        let shown: Vec<usize> = match self.follow {
+            Follow::Near => self.near(),
+            _ => Vec::new(),
+        };
+        let shown: Vec<usize> = if shown.is_empty() { (0..self.nodes.len()).collect() } else { shown };
+        let points: Vec<f32> = shown.iter().filter(|&&i| self.positions.len() >= i * 2 + 2).flat_map(|&i| [self.positions[i * 2], self.positions[i * 2 + 1]]).collect();
+        // Room at the sides for the outer nodes' labels, and below for the last row's.
+        if let Some(mut camera) = Camera::fit(&points, (self.size.0 - FIT_MARGIN.0).max(120.), (self.size.1 - FIT_MARGIN.1).max(120.)) {
+            if self.follow == Follow::Near {
+                camera.scale = camera.scale.min(NEAR_SCALE);
+            }
             // Lifted clear of the lesson's floating bar at the bottom.
             camera.y -= 36. / camera.scale;
             self.camera = camera;
         }
     }
 
-    /// Fit: the whole graph in the pane, following the layout again.
+    /// Fit: the whole map in the pane, following the layout again.
     pub fn fit(&mut self, cx: &mut Context<Self>) {
+        self.follow = Follow::All;
         self.camera.automatic = true;
         self.fit_if_automatic();
         cx.emit(GraphEvent::Moved);
         cx.notify();
     }
 
-    /// Each node's centre in the window, those inside the stage: where a
-    /// hint presses to select it, as a click does (Vim mode's `f`).
+    /// Back to the current skill, following it again.
+    pub fn show_current(&mut self, cx: &mut Context<Self>) {
+        self.follow = Follow::Near;
+        self.camera.automatic = true;
+        self.fit_if_automatic();
+        cx.emit(GraphEvent::Moved);
+        cx.notify();
+    }
+
+    /// Each node's centre in the window, those shown inside the stage: where
+    /// a hint presses to select it, as a click does (Vim mode's `f`).
     pub fn node_points(&self) -> Vec<(Point<Pixels>, f32)> {
         (0..self.nodes.len())
-            .filter(|&i| self.positions.len() >= (i + 1) * 2)
+            .filter(|&i| self.positions.len() >= (i + 1) * 2 && self.shown(i))
             .map(|i| (self.view(i), self.radius(i)))
             .filter(|&((x, y), _)| x >= 0. && y >= 0. && x <= self.size.0 && y <= self.size.1)
             .map(|((x, y), r)| (point(self.origin.x + px(x), self.origin.y + px(y)), r))
@@ -489,6 +496,7 @@ impl LessonGraph {
         self.camera.x += dx / self.camera.scale;
         self.camera.y += dy / self.camera.scale;
         self.camera.automatic = false;
+        self.follow = Follow::Manual;
         cx.emit(GraphEvent::Moved);
         cx.notify();
     }
@@ -499,7 +507,67 @@ impl LessonGraph {
     }
 
     fn radius(&self, i: usize) -> f32 {
-        (self.nodes[i].kind.radius() * self.camera.scale).max(4.)
+        let floor = if self.nodes[i].parent.is_some() { 2.5 } else { 4. };
+        (self.nodes[i].kind.radius() * self.camera.scale).max(floor)
+    }
+
+    /// The node in focus: hovered, else selected.
+    fn focus(&self) -> Option<usize> {
+        self.hovered.or_else(|| self.selected.as_ref().and_then(|s| self.nodes.iter().position(|n| &n.path == s)))
+    }
+
+    /// What the focus lights: for a skill, everything it builds on and
+    /// that builds on it, their hubs and its own moons; for a moon, its
+    /// skill's; for a hub, the skills it tests. `None`: no focus.
+    fn lit(&self) -> Option<Vec<bool>> {
+        let focus = self.focus()?;
+        let n = self.nodes.len();
+        let mut lit = vec![false; n];
+        lit[focus] = true;
+        let skill = self.nodes[focus].parent.unwrap_or(focus);
+        lit[skill] = true;
+        if self.nodes[skill].kind == NodeKind::Skill {
+            // Up and down the prerequisites.
+            for down in [false, true] {
+                let mut stack = vec![skill];
+                let mut seen = vec![false; n];
+                while let Some(at) = stack.pop() {
+                    for &(a, b, kind) in &self.edges {
+                        if kind == EdgeKind::Tests {
+                            continue;
+                        }
+                        let next = if down && a == at { b } else if !down && b == at { a } else { continue };
+                        if !seen[next] {
+                            seen[next] = true;
+                            lit[next] = true;
+                            stack.push(next);
+                        }
+                    }
+                }
+            }
+            for &(a, b, kind) in &self.edges {
+                if kind == EdgeKind::Tests && a == skill {
+                    lit[b] = true;
+                }
+            }
+            for (i, node) in self.nodes.iter().enumerate() {
+                if node.parent == Some(skill) {
+                    lit[i] = true;
+                }
+            }
+        } else {
+            for &(a, b, kind) in &self.edges {
+                if kind == EdgeKind::Tests && b == focus {
+                    lit[a] = true;
+                }
+            }
+        }
+        Some(lit)
+    }
+
+    /// Whether node `i` is drawn: moons only from [`FAR`] in, unless lit.
+    fn shown(&self, i: usize) -> bool {
+        self.nodes[i].parent.is_none() || self.camera.scale >= FAR || self.focus().is_some_and(|f| f == i || self.nodes[i].parent == Some(f) || self.nodes[f].parent == self.nodes[i].parent)
     }
 
     fn local(&self, position: Point<Pixels>) -> (f32, f32) {
@@ -508,6 +576,7 @@ impl LessonGraph {
 
     fn hit(&self, x: f32, y: f32) -> Option<usize> {
         (0..self.nodes.len())
+            .filter(|&i| self.shown(i))
             .map(|i| {
                 let (px, py) = self.view(i);
                 (i, (px - x).hypot(py - y))
@@ -543,6 +612,7 @@ impl LessonGraph {
             None => {
                 let start = gesture.camera;
                 self.camera = Camera { x: start.x + dx / start.scale, y: start.y + dy / start.scale, scale: start.scale, automatic: false };
+                self.follow = Follow::Manual;
             }
         }
         cx.emit(GraphEvent::Moved);
@@ -584,34 +654,43 @@ impl LessonGraph {
 
     fn zoom(&mut self, factor: f32, at: (f32, f32), cx: &mut Context<Self>) {
         self.camera = self.camera.zoom(factor, at.0, at.1, self.size.0, self.size.1);
+        self.follow = Follow::Manual;
         cx.emit(GraphEvent::Moved);
         cx.notify();
     }
 
-    /// Verification runs: each memory cloud's level and members' titles.
-    pub fn clouds_for_test(&self) -> Vec<(u32, Vec<String>)> {
-        let mut levels: Vec<u32> = self.clouds.iter().flatten().copied().collect();
-        levels.sort_unstable();
-        levels.dedup();
-        levels.into_iter().map(|level| (level, (0..self.nodes.len()).filter(|&i| self.clouds.get(i) == Some(&Some(level))).map(|i| self.nodes[i].title.clone()).collect())).collect()
-    }
-
     /// Where a node is drawn, in the graph's own coordinates: its centre,
-    /// how far its circle or label reaches to each side, and the graph's
-    /// size. What a card beside it is placed by.
+    /// its circle's radius, and the graph's size. What a card beside it is
+    /// placed by.
     pub fn place_of(&self, path: &str) -> Option<(f32, f32, f32, (f32, f32))> {
         let i = self.nodes.iter().position(|n| n.path == path)?;
         if self.positions.len() < (i + 1) * 2 {
             return None;
         }
         let (x, y) = self.view(i);
-        // Its circle: the card sits right beside it, and covers its label (hidden while the card shows it).
         Some((x, y, self.radius(i), self.size))
     }
 
-    /// Verification runs: each cloud's drawn size, and the camera's scale.
-    pub fn cloud_sizes_for_test(&self) -> (Vec<(f32, f32)>, f32) {
-        (self.drawn_clouds.clone(), self.camera.scale)
+    /// Verification runs: the camera's scale.
+    pub fn scale_for_test(&self) -> f32 {
+        self.camera.scale
+    }
+
+    /// Verification runs: each moon's title, its skill's, and how far apart
+    /// they are drawn (window points).
+    pub fn moons_for_test(&self) -> Vec<(String, String, f32)> {
+        (0..self.nodes.len())
+            .filter_map(|i| {
+                let p = self.nodes[i].parent?;
+                let (a, b) = (self.view(i), self.view(p));
+                Some((self.nodes[i].title.clone(), self.nodes[p].title.clone(), (a.0 - b.0).hypot(a.1 - b.1) / self.camera.scale))
+            })
+            .collect()
+    }
+
+    /// Verification runs: the lessons' outlines as last drawn.
+    pub fn regions_for_test(&self) -> Vec<((f32, f32), Vec<Piece>)> {
+        self.drawn_regions.clone()
     }
 
     /// Verification runs: the stage's top left in the window, and hovering a node by path.
@@ -642,8 +721,8 @@ impl LessonGraph {
         self.zoom(factor, centre, cx);
     }
 
-    /// Verification runs: the edges, as node indices.
-    pub fn edges_for_test(&self) -> Vec<(usize, usize)> {
+    /// Verification runs: the edges, as node indices, and their kinds.
+    pub fn edges_for_test(&self) -> Vec<(usize, usize, EdgeKind)> {
         self.edges.clone()
     }
 
@@ -668,44 +747,53 @@ impl LessonGraph {
             return;
         }
         let c = *ui::colors(cx);
+        let scale = self.camera.scale;
         let selected = self.selected.as_ref().and_then(|s| self.nodes.iter().position(|n| &n.path == s));
-        let lit = |i: usize| Some(i) == self.hovered || Some(i) == selected;
+        let current = self.current.as_ref().and_then(|s| self.nodes.iter().position(|n| &n.path == s));
+        let lit_set = self.lit();
+        let lit = |i: usize| lit_set.as_ref().is_some_and(|l| l[i]);
+        let dim = |i: usize| lit_set.as_ref().is_some_and(|l| !l[i]);
+        let focused = |i: usize| Some(i) == self.hovered || Some(i) == selected;
+        let shown: Vec<bool> = (0..self.nodes.len()).map(|i| self.shown(i)).collect();
         let at = |i: usize| {
             let (x, y) = self.view(i);
             point(bounds.origin.x + px(x), bounds.origin.y + px(y))
         };
-        // Labels, shaped first: clouds are drawn around their members' labels
-        // too. A label is sized in layout units and zooms with the graph;
-        // `labels[i].2` is its width in layout units, for the clouds.
         let font = Font { family: ui::FONT.into(), ..Font::default() };
-        let scale = self.camera.scale;
-        let labels: Vec<(Option<ShapedLine>, Bounds<Pixels>, f32)> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, node)| {
-                let title = cut_label(&node.title);
-                let color = if lit(i) { c.foreground } else { c.foreground.opacity(0.85) };
-                let run = TextRun { len: title.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
-                let world = if node.kind == NodeKind::Memory { MEMORY_LABEL_SIZE } else { LABEL_SIZE };
-                let measured = window.text_system().shape_line(title.clone().into(), px(world), std::slice::from_ref(&run), None);
-                let world_width = f32::from(measured.width);
-                let mut size_px = world * scale;
-                if size_px < LEGIBLE && lit(i) {
-                    size_px = LIT_MIN;
+        // Labels: their size on screen, a little smaller zoomed out.
+        let label_size = |i: usize| {
+            let base = if self.nodes[i].kind == NodeKind::Skill { LABEL_SIZE } else { SMALL_LABEL_SIZE };
+            (base * scale.powf(0.15)).clamp(base - 1.5, base + 1.)
+        };
+        let wants_label = |i: usize| {
+            shown[i]
+                && (focused(i)
+                    || lit(i) && scale >= FAR * 0.6
+                    || match self.nodes[i].parent {
+                        Some(_) => scale >= MOON_LABELS,
+                        None => scale >= FAR,
+                    })
+        };
+        let labels: Vec<Option<(ShapedLine, Bounds<Pixels>)>> = (0..self.nodes.len())
+            .map(|i| {
+                if !wants_label(i) {
+                    return None;
                 }
-                let line = (size_px >= LEGIBLE).then(|| window.text_system().shape_line(title.into(), px(size_px), &[run], None));
-                let width = line.as_ref().map_or(px(0.), |l| l.width);
+                let node = &self.nodes[i];
+                let title = cut_label(&node.title);
+                let color = if focused(i) { c.foreground } else if node.parent.is_some() || node.kind != NodeKind::Skill { c.muted_foreground } else { c.foreground.opacity(0.88) };
+                let size_px = label_size(i);
+                let run = TextRun { len: title.len(), font: font.clone(), color: if dim(i) { color.opacity(0.3) } else { color }, background_color: None, underline: None, strikethrough: None };
+                let line = window.text_system().shape_line(title.into(), px(size_px), &[run], None);
+                let width = line.width;
                 let center = at(i);
-                let area = Bounds::new(point(center.x - width / 2. - px(3.), center.y + px(self.radius(i) + 5. * scale)), size(width + px(6.), px(size_px * 1.4)));
-                (line, area, world_width)
+                let area = Bounds::new(point(center.x - width / 2. - px(3.), center.y + px(self.radius(i) + 4.)), size(width + px(6.), px(size_px * 1.4)));
+                Some((line, area))
             })
             .collect();
-        let halves: Vec<f32> = labels.iter().map(|(_, area, _)| f32::from(area.size.width) / 2.).collect();
-        // The hovered node's title in full, wrapped to its cut label's width
-        // (at least a little wider), when the cut one ends in an ellipsis.
+        // The hovered node's title in full, wrapped, when its label is cut.
         let hovered_label = self.hovered.filter(|&i| self.nodes[i].title.chars().count() > LABEL_CHARS).and_then(|i| {
-            let (Some(cut), area, _) = &labels[i] else { return None };
+            let (cut, area) = labels[i].as_ref()?;
             let node = &self.nodes[i];
             let size_px = cut.font_size;
             let run = TextRun { len: node.title.len(), font: font.clone(), color: c.foreground, background_color: None, underline: None, strikethrough: None };
@@ -718,86 +806,82 @@ impl LessonGraph {
             let area = Bounds::new(point(center.x - wrap / 2. - px(3.), area.origin.y), size(wrap + px(6.), line_height * rows as f32));
             Some((i, line, area, line_height))
         });
-        // Memory clouds, one per level: an organic outline (a smooth curve
-        // through the hull of soft ellipses around the members and their
-        // labels), with its caption just above it.
-        let mut levels: Vec<u32> = self.clouds.iter().flatten().copied().collect();
-        levels.sort_unstable();
-        levels.dedup();
-        let cloud_color = NodeKind::Memory.color(&c);
-        let mut clouds: Vec<Cloud> = Vec::new();
-        for level in levels {
-            let members: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.clouds.get(i) == Some(&Some(level))).collect();
-            // One soft ellipse per member, around its circle and its label's
-            // place, built in layout units and scaled with the camera, so a
-            // cloud keeps its proportions at every zoom. Its edge waves only
-            // slightly, so the outline reads as a cloud, not a shape.
-            let mut points: Vec<(f32, f32)> = Vec::new();
-            for (n, &i) in members.iter().enumerate() {
-                let (wx, wy) = (self.positions[i * 2], self.positions[i * 2 + 1]);
-                let r = self.nodes[i].kind.radius();
-                // The label's room, in layout units: its width at the label's own size.
-                let world = if self.nodes[i].kind == NodeKind::Memory { MEMORY_LABEL_SIZE } else { LABEL_SIZE };
-                let half_width = ((labels[i].2 + 6.) / 2.).max(r);
-                let (top, bottom) = (wy - r, wy + r + 5. + world * 1.4);
-                let (cy, rx, ry) = ((top + bottom) / 2., half_width + CLOUD_PAD + 10., (bottom - top) / 2. + CLOUD_PAD + 6.);
-                for k in 0..64 {
-                    let angle = std::f32::consts::TAU * k as f32 / 64.;
-                    let wave = 1. + 0.015 * (3. * angle + level as f32 * 1.7 + n as f32 * 2.3).sin();
-                    let (vx, vy) = self.camera.to_view(wx + rx * wave * angle.cos(), cy + ry * wave * angle.sin(), self.size.0, self.size.1);
-                    points.push((vx + f32::from(bounds.origin.x), vy + f32::from(bounds.origin.y)));
-                }
+        // The lessons' regions, in the whole map: each lesson's shown nodes
+        // inside one smooth outline (window points), captioned.
+        let mut regions: Vec<((f32, f32), Vec<Piece>)> = Vec::new();
+        let mut captions: Vec<(ShapedLine, Point<Pixels>, Pixels)> = Vec::new();
+        if self.lessons.len() > 1 {
+            for (l, lesson) in self.lessons.iter().enumerate() {
+                let members: Vec<(f32, f32)> = (0..self.nodes.len()).filter(|&i| self.nodes[i].lesson == l && shown[i]).map(|i| {
+                    let p = at(i);
+                    (f32::from(p.x), f32::from(p.y))
+                }).collect();
+                let Some(shape) = outline(&members, (REGION_PAD * scale).max(14.)) else { continue };
+                let (top, middle_x, middle_y) = {
+                    let (ys, xs): (Vec<f32>, Vec<f32>) = members.iter().map(|p| (p.1, p.0)).unzip();
+                    let top = ys.iter().cloned().fold(f32::INFINITY, f32::min) - (REGION_PAD * scale).max(14.);
+                    (top, xs.iter().sum::<f32>() / xs.len() as f32, ys.iter().sum::<f32>() / ys.len() as f32)
+                };
+                let far = scale < FAR;
+                let caption = format!("{} · {}/{}", lesson.title, lesson.done, lesson.total);
+                let size_px = if far { 18. } else { 13. };
+                let home = l == self.home;
+                let run = TextRun { len: caption.len(), font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() }, color: if home { c.foreground } else { c.muted_foreground }, background_color: None, underline: None, strikethrough: None };
+                let line = window.text_system().shape_line(caption.into(), px(size_px), &[run], None);
+                let width = line.width;
+                let origin = if far { point(px(middle_x) - width / 2., px(middle_y - size_px * 0.7)) } else { point(px(middle_x) - width / 2., px(top - size_px * 1.8)) };
+                captions.push((line, origin, px(size_px * 1.3)));
+                regions.push(shape);
             }
-            let hull = blob(&convex_hull(points));
-            if hull.len() < 3 {
-                continue;
-            }
-            let top = hull.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
-            let middle = hull.iter().map(|p| p.0).sum::<f32>() / hull.len() as f32;
-            // Just the count: "Level n" meant nothing to a learner (Macklin, October 31, 2026).
-            let caption = if members.len() == 1 { "1 memory".to_owned() } else { format!("{} memories", members.len()) };
-            let run = TextRun { len: caption.len(), font: Font { weight: FontWeight::MEDIUM, ..font.clone() }, color: cloud_color.opacity(0.9), background_color: None, underline: None, strikethrough: None };
-            let caption_px = CAPTION_SIZE * scale;
-            let line = (caption_px >= LEGIBLE).then(|| window.text_system().shape_line(caption.into(), px(caption_px), &[run], None));
-            let width = line.as_ref().map_or(px(0.), |l| l.width);
-            let at_caption = point(px(middle) - width / 2., px(top - caption_px * 1.6));
-            clouds.push((hull, line, at_caption));
         }
-        let drawn: Vec<(f32, f32)> = clouds
-            .iter()
-            .map(|(hull, _, _)| {
-                let (x0, x1) = hull.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), p| (a.min(p.0), b.max(p.0)));
-                let (y0, y1) = hull.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), p| (a.min(p.1), b.max(p.1)));
-                (x1 - x0, y1 - y0)
-            })
-            .collect();
         let mut labels_out: Vec<(usize, Bounds<Pixels>)> = Vec::new();
         let mut circles_out: Vec<Bounds<Pixels>> = Vec::new();
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for (hull, caption, at_caption) in &clouds {
-                if let Ok(path) = smooth_closed(PathBuilder::fill(), hull).build() {
-                    window.paint_path(path, cloud_color.opacity(0.07));
+            for (start, pieces) in &regions {
+                let build = |mut path: PathBuilder| {
+                    path.move_to(point(px(start.0), px(start.1)));
+                    for piece in pieces {
+                        match *piece {
+                            Piece::Line(to) => path.line_to(point(px(to.0), px(to.1))),
+                            Piece::Cubic(c1, c2, to) => path.cubic_bezier_to(point(px(to.0), px(to.1)), point(px(c1.0), px(c1.1)), point(px(c2.0), px(c2.1))),
+                        }
+                    }
+                    path.close();
+                    path
+                };
+                if let Ok(path) = build(PathBuilder::fill()).build() {
+                    window.paint_path(path, c.accent.opacity(0.035));
                 }
-                if let Ok(path) = smooth_closed(PathBuilder::stroke(px(1.2)).dash_array(&[px(5.), px(4.)]), hull).build() {
-                    window.paint_path(path, cloud_color.opacity(0.45));
-                }
-                if let Some(caption) = caption {
-                    let _ = caption.paint(*at_caption, px(CAPTION_SIZE * scale * 1.3), TextAlign::Left, None, window, cx);
+                if let Ok(path) = build(PathBuilder::stroke(px(1.2)).dash_array(&[px(5.), px(5.)])).build() {
+                    window.paint_path(path, c.accent.opacity(0.3));
                 }
             }
-            // Edges, prerequisite to dependent: curves that leave and arrive
+            for (line, origin, height) in &captions {
+                let _ = line.paint(*origin, *height, TextAlign::Left, None, window, cx);
+            }
+            // Lines, prerequisite to dependent: curves that leave and arrive
             // horizontally (straight when the two are nearly above each
-            // other), with an arrowhead at the circle.
-            for &(a, b) in &self.edges {
+            // other), with an arrowhead at the circle. A hub's only in focus.
+            for &(a, b, kind) in &self.edges {
+                if !shown[a] || !shown[b] {
+                    continue;
+                }
+                let both = lit(a) && lit(b);
+                if kind == EdgeKind::Tests && !(both && (self.focus() == Some(b) || self.focus() == Some(a))) {
+                    continue;
+                }
                 let (pa, pb) = (at(a), at(b));
                 let (ra, rb) = (self.radius(a) + 2., self.radius(b) + 3.);
                 let dx = f32::from(pb.x - pa.x);
-                let strong = lit(a) || lit(b);
-                let color = if strong { c.foreground.opacity(0.55) } else { c.muted_foreground.opacity(0.35) };
-                let width = px(if strong { 1.6 } else { 1.1 });
-                // A test isn't built on: its edges are dashed.
-                let tested = matches!(self.nodes[b].kind, NodeKind::Test | NodeKind::Assignment);
-                let head = (6. * self.camera.scale.sqrt()).clamp(3.5, 8.);
+                let color = if lit_set.is_some() {
+                    if both { c.foreground.opacity(0.6) } else { c.muted_foreground.opacity(0.06) }
+                } else if scale < FAR {
+                    c.muted_foreground.opacity(0.18)
+                } else {
+                    c.muted_foreground.opacity(0.32)
+                };
+                let width = px(if both { 1.6 } else { 1.1 });
+                let head = (6. * scale.sqrt()).clamp(3.5, 8.);
                 let (from, to, c1, c2, ux, uy);
                 if dx.abs() > ra + rb + 12. {
                     let sign = dx.signum();
@@ -822,7 +906,7 @@ impl LessonGraph {
                 let tip = to;
                 let base = point(tip.x - px(ux * head), tip.y - px(uy * head));
                 let mut line = PathBuilder::stroke(width);
-                if tested {
+                if kind != EdgeKind::Requires {
                     line = line.dash_array(&[px(4.), px(4.)]);
                 }
                 line.move_to(from);
@@ -837,23 +921,39 @@ impl LessonGraph {
                     window.paint_path(path, color);
                 }
             }
-            // Circles, with their mastery rings.
-            for (i, node) in self.nodes.iter().enumerate() {
+            // Circles, with their mastery rings: moons first, so a skill draws over its moons.
+            let mut order: Vec<usize> = (0..self.nodes.len()).filter(|&i| shown[i]).collect();
+            order.sort_by_key(|&i| (self.nodes[i].parent.is_none(), lit(i)));
+            for i in order {
+                let node = &self.nodes[i];
                 let center = at(i);
                 let r = self.radius(i);
                 let kind = node.kind.color(&c);
-                let faint = 1.;
+                let faint = if dim(i) { 0.22 } else { 1. };
                 let circle = |radius: f32| Bounds::new(point(center.x - px(radius), center.y - px(radius)), size(px(radius * 2.), px(radius * 2.)));
-                if Some(i) == selected || Some(i) == self.hovered {
+                if focused(i) {
                     let ring = if Some(i) == selected { c.ring } else { c.muted_foreground.opacity(0.5) };
                     window.paint_quad(quad(circle(r + 5.), px(r + 5.), transparent_black(), px(2.), ring, BorderStyle::Solid));
+                }
+                if Some(i) == current && !focused(i) {
+                    // The current skill: a dashed ring.
+                    let ring = r + 5.;
+                    let mut dashed = PathBuilder::stroke(px(1.5)).dash_array(&[px(3.), px(3.)]);
+                    for s in 0..=48 {
+                        let angle = std::f32::consts::TAU * s as f32 / 48.;
+                        let p = point(center.x + px(ring * angle.cos()), center.y + px(ring * angle.sin()));
+                        if s == 0 { dashed.move_to(p) } else { dashed.line_to(p) }
+                    }
+                    if let Ok(path) = dashed.build() {
+                        window.paint_path(path, c.foreground.opacity(0.7 * faint));
+                    }
                 }
                 // The disc: the pane's background under the kind's colour, deeper with mastery.
                 window.paint_quad(fill(circle(r), c.background).corner_radii(px(r)));
                 let depth = if node.mastered { 0.42 } else { 0.12 + 0.25 * node.mastery.clamp(0., 1.) };
                 window.paint_quad(fill(circle(r), kind.opacity(depth * faint)).corner_radii(px(r)));
                 // The ring's track, then the arc of mastery from the top, clockwise.
-                let stroke = (r * 0.2).clamp(1.5, 3.5);
+                let stroke = (r * 0.2).clamp(1.2, 3.5);
                 let track = r - stroke / 2.;
                 window.paint_quad(quad(circle(r), px(r), transparent_black(), px(stroke), kind.opacity(0.28 * faint), BorderStyle::Solid));
                 let share = node.mastery.clamp(0., 1.);
@@ -871,19 +971,17 @@ impl LessonGraph {
                     }
                 }
             }
-            // Labels under the circles, lit ones first, then skills, memories
-            // and tests; one that would cover a label already drawn is left
-            // out until its node is hovered or selected.
-            let rank = |i: usize| (!lit(i), self.nodes[i].kind != NodeKind::Skill, self.nodes[i].kind == NodeKind::Test);
-            let mut order: Vec<usize> = (0..self.nodes.len()).collect();
+            // Labels under the circles: focused and lit ones first, then the
+            // current skill, skills, hubs and moons; one that would cover a
+            // label already drawn (or a focused circle) is left out.
+            let rank = |i: usize| (!focused(i), !lit(i), Some(i) != current, self.nodes[i].parent.is_some(), self.nodes[i].kind != NodeKind::Skill);
+            let mut order: Vec<usize> = (0..self.nodes.len()).filter(|&i| labels[i].is_some()).collect();
             order.sort_by_key(|&i| rank(i));
-            // Hovered, a cut title shows whole: its room is taken first, so
-            // the labels it would cover give way, and it is drawn last, on top.
             let mut taken: Vec<Bounds<Pixels>> = hovered_label.iter().map(|(_, _, area, _)| *area).collect();
             let mut drawn_labels: Vec<(usize, Bounds<Pixels>)> = Vec::new();
             let circles: Vec<Bounds<Pixels>> = (0..self.nodes.len()).map(|i| { let c = at(i); let r = px(self.radius(i)); Bounds::new(point(c.x - r, c.y - r), size(r * 2., r * 2.)) }).collect();
-            // The hovered and selected nodes' circles stay visible: labels that would cover them give way.
-            for i in (0..self.nodes.len()).filter(|&i| lit(i)) {
+            // Focused circles stay visible: labels that would cover them give way.
+            for i in (0..self.nodes.len()).filter(|&i| focused(i)) {
                 let center = at(i);
                 let r = px(self.radius(i) + 3.);
                 taken.push(Bounds::new(point(center.x - r, center.y - r), size(r * 2., r * 2.)));
@@ -892,11 +990,11 @@ impl LessonGraph {
                 if hovered_label.as_ref().is_some_and(|(h, ..)| *h == i) {
                     continue;
                 }
-                let (Some(line), area, _) = &labels[i] else { continue };
+                let Some((line, area)) = &labels[i] else { continue };
                 if self.card_open && Some(i) == selected && Some(i) != self.hovered {
                     continue;
                 }
-                if !lit(i) && taken.iter().any(|t| t.intersects(area)) {
+                if !focused(i) && taken.iter().any(|t| t.intersects(area)) {
                     continue;
                 }
                 taken.push(*area);
@@ -912,10 +1010,9 @@ impl LessonGraph {
                 let _ = full.paint(inner.origin, *line_height, TextAlign::Center, Some(inner), window, cx);
             }
         });
-        self.drawn_clouds = drawn;
         self.drawn_labels = labels_out;
         self.drawn_circles = circles_out;
-        self.label_half = halves;
+        self.drawn_regions = regions;
     }
 }
 

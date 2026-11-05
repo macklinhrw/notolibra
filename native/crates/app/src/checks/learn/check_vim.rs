@@ -192,13 +192,16 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     d.key(ESCAPE, "\u{1b}", 0);
     d.frames(100, cx).await;
     focus_learn(d, view, cx);
+    // The map opens near the current skill; `0` fits it all (compared below).
+    keys(d, "0", cx).await;
+    d.frames(100, cx).await;
     let before = look(view, cx, |p, cx| p.graph.read(cx).node_points());
     keys(d, "h", cx).await;
     d.frames(200, cx).await;
     let after = look(view, cx, |p, cx| p.graph.read(cx).node_points());
     let shift = before.first().zip(after.first()).map(|(a, b)| f32::from(b.0.x - a.0.x));
     d.ok("learn vim: `h` on the map pans it", shift.is_some_and(|s| (s - 40.).abs() < 1.), format!("{shift:?}"));
-    let scale = |cx: &mut AsyncApp| look(view, cx, |p, cx| p.graph.read(cx).cloud_sizes_for_test().1);
+    let scale = |cx: &mut AsyncApp| look(view, cx, |p, cx| p.graph.read(cx).scale_for_test());
     let start = scale(cx);
     keys(d, "+", cx).await;
     let zoomed_in = scale(cx);

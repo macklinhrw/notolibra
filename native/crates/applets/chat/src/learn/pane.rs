@@ -195,6 +195,8 @@ pub struct LearnPane {
     pub card_scroll: ScrollHandle,
     /// The scroll keys' motion (`vim_keys`).
     pub key_scroll: app_core::key_scroll::KeyScroll,
+    /// The map shows every lesson, not only the open one (the bar's map button).
+    pub map_all: bool,
     /// The tutor popup is open, and the chat pane it shows (the lesson's
     /// tutor chat, in the Learn space), made when first opened.
     pub tutor_open: bool,
@@ -329,6 +331,7 @@ impl LearnPane {
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),
             key_scroll: Default::default(),
+            map_all: false,
             tutor_open: false,
             tutor_large: false,
             tutor_view: None,
@@ -495,6 +498,14 @@ impl LearnPane {
     }
 
     pub fn select_atom(&mut self, path: Option<String>, cx: &mut Context<Self>) {
+        // On the whole map, a node of another lesson opens that lesson, still selected.
+        if let (Some(atom), Page::Lesson(open)) = (path.as_ref(), &self.page)
+            && let Some(lesson) = self.library.lessons.iter().find(|d| d.atoms.iter().any(|a| &a.path == atom) || d.tests.iter().any(|t| &t.path == atom) || d.assignments.iter().any(|a| &a.path == atom))
+            && &lesson.lesson.path != open
+        {
+            let lesson = lesson.lesson.path.clone();
+            self.show_lesson(&lesson, cx);
+        }
         // A node's card takes the Progress panel's place.
         if path.is_some() {
             self.progress_open = false;

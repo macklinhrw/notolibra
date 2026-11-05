@@ -61,6 +61,7 @@ pub mod lesson;
 pub mod lesson_grade;
 pub mod library;
 pub mod log;
+pub mod map;
 pub mod measure;
 pub mod pipeline;
 pub mod placement;
