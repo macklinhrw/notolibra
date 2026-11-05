@@ -96,9 +96,29 @@ fn vault_link_exists(vault: &Path, folder: &str, source: &str) -> bool {
     if candidates.iter().any(|c| c.exists()) {
         return true;
     }
-    // Obsidian resolves a bare name anywhere in the vault; look in the lesson's folder.
-    let name = Path::new(target).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    find_named(&vault.join(folder), &name) || find_named(&vault.join(folder), &format!("{name}.md"))
+    // Obsidian resolves a bare name anywhere in the vault: every file's name, read once.
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let mut names = std::collections::HashSet::new();
+        fn walk(dir: &Path, names: &mut std::collections::HashSet<String>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    walk(&e.path(), names);
+                } else {
+                    names.insert(name.to_lowercase());
+                }
+            }
+        }
+        walk(vault, &mut names);
+        names
+    });
+    let name = Path::new(target).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    names.contains(&name) || names.contains(&format!("{name}.md")) || find_named(&vault.join(folder), &name)
 }
 
 fn find_named(dir: &Path, name: &str) -> bool {
@@ -130,7 +150,8 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
         }
     }
     for (i, a) in data.atoms.iter().enumerate() {
-        if !l.sequence.iter().any(|s| same_name(&link_name(s), &a.title)) {
+        // A deck's cards are queued as they are taught, not by the sequence.
+        if a.card.is_none() && !l.sequence.iter().any(|s| same_name(&link_name(s), &a.title)) {
             notes.push(format!("{} isn't in the sequence.", a.title));
         }
         for r in &a.requires {
@@ -188,8 +209,10 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
                 if a.question.trim().is_empty() || a.answer.trim().is_empty() {
                     problems.push(format!("{}: a memory needs its question and answer.", a.title));
                 }
-                if !a.requires.iter().any(|r| data.atom_named(r).is_some_and(|j| data.atoms[j].kind == Kind::Skill)) {
-                    problems.push(format!("{}: a memory needs its skill in `requires`.", a.title));
+                // A card taught at a place needs no skill (docs/learn-language-courses.md, section 2).
+                let placed = a.card.as_ref().is_some_and(|c| !c.places.is_empty());
+                if !placed && !a.requires.iter().any(|r| data.atom_named(r).is_some_and(|j| data.atoms[j].kind == Kind::Skill)) {
+                    problems.push(format!("{}: a memory needs its skill in `requires`, or a card its place (`taught_in`).", a.title));
                 }
             }
         }
@@ -766,6 +789,7 @@ fn time(vault: &Path, title: &str) -> Result<(), String> {
         }
         println!("{name}: {:.2} ms", start.elapsed().as_secs_f64() * 1000. / 20.);
     };
+    t("scan (every lesson)", &|| { Library::scan(vault, Utc::now().date_naive()); });
     t("queue", &|| { library.queue(&scheduler, now, Some(li)); });
     t("outline", &|| { data.outline(); });
     t("current_skill", &|| { data.current_skill(&scheduler, now); });

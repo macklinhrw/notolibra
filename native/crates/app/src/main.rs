@@ -98,6 +98,8 @@ mod index_check;
 use app_core::keymap;
 use app_core::kind_notes;
 mod launcher;
+// `--learn-tools`: Learn's tool handlers run headless.
+mod learn_tools_run;
 // The Learn applet (docs/learn.md): lessons, skill and memory atoms, FSRS-7.
 use applet_chat::learn;
 // The Library applet (docs/library.md), hosted by note panes.
@@ -190,6 +192,10 @@ fn main() -> anyhow::Result<()> {
     // Learn's packs: their review kinds and renderers, and their data when installed.
     crate::learn::packs::install(Some(&support_dir));
     crash_log::install(support_dir.join("panics.log"));
+    // `--learn-tools <vault> <calls.jsonl>`: no window, no engine (`learn_tools_run`).
+    if let Some(run) = learn_tools_run::wanted() {
+        return learn_tools_run::run(run.map_err(anyhow::Error::msg)?);
+    }
     // Checks that a crash is recorded (verification runs only).
     if capture_path.is_some() {
         log::info!("crash test: the log line before the crash");

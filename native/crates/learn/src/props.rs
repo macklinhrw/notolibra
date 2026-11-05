@@ -213,11 +213,13 @@ fn flow_objects(raw: &str) -> Vec<Vec<(String, String)>> {
     out
 }
 
-/// A flow map's pairs, split at commas outside quotes.
+/// A flow map's pairs, split at commas outside quotes and brackets
+/// (`back: [reading, meaning]` is one pair).
 fn split_flow(text: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
+    let mut depth = 0usize;
     for c in text.chars() {
         match (quote, c) {
             (Some(q), c) if c == q => {
@@ -228,7 +230,15 @@ fn split_flow(text: &str) -> Vec<String> {
                 quote = Some(c);
                 current.push(c);
             }
-            (None, ',') => parts.push(std::mem::take(&mut current)),
+            (None, '[' | '{') => {
+                depth += 1;
+                current.push(c);
+            }
+            (None, ']' | '}') => {
+                depth = depth.saturating_sub(1);
+                current.push(c);
+            }
+            (None, ',') if depth == 0 => parts.push(std::mem::take(&mut current)),
             _ => current.push(c),
         }
     }
@@ -356,6 +366,13 @@ mod tests {
         // A note without properties gets a header.
         let bare = set("# Note\n", &[("type", PropertyValue::Text("lesson".into()))]).unwrap();
         assert_eq!(Props::read(&bare).text("type"), Some("lesson"));
+    }
+
+    #[test]
+    fn a_flow_map_keeps_its_lists_whole() {
+        let items = objects("\n  - { name: recognition, front: [word], back: [reading, meaning, pitch] }\n  - { name: x, kind: \"a, b\" }");
+        assert_eq!(items[0], [("name".to_owned(), "recognition".to_owned()), ("front".to_owned(), "[word]".to_owned()), ("back".to_owned(), "[reading, meaning, pitch]".to_owned())]);
+        assert_eq!(items[1][1].1, "a, b");
     }
 
     #[test]

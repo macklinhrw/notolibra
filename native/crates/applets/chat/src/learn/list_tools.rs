@@ -375,7 +375,24 @@ fn import_report(call: Call, cx: &mut App) -> Task<ToolResult> {
             let gate = gate(vault, data);
             return Ok(format!("Recorded that the learner has seen the report of [[{}]]{}.\n\n{}", rec.list, if args.get("comments").is_some() { ", with their comments (pass them to the deck builder)" } else { "" }, if gate.met() { "Every assigned list is imported and seen: the lesson can move on.".to_owned() } else { gate.describe() }));
         }
-        let mut out = format!("The import of [[{}]] ([[{}]]):\n\n{}\n\n## Sample\n\n{}\n", rec.list, rec.path.trim_end_matches(".md"), rec.report, rec.sample);
+        let mut out = format!("The import of [[{}]] ([[{}]]):\n\n{}\n", rec.list, rec.path.trim_end_matches(".md"), rec.report);
+        // The report is the import's; what the choices since have changed.
+        if !rec.chosen.is_empty() {
+            let (needs, entries) = rec.chosen.iter().partition::<Vec<_>, _>(|c| c.entry.is_none());
+            out.push_str(&format!("\nSince the import: {} uncertain rows chosen with resolve_links ({} linked to an entry, {} marked Needs a sense).\n", rec.chosen.len(), entries.len(), needs.len()));
+        }
+        let mut needing: Vec<String> = Vec::new();
+        let mut cards = 0;
+        for d in &rec.decks {
+            if let Some(deck) = read(vault, d).ok().and_then(|t| learn::deck::Deck::parse(d, &t)) {
+                cards += deck.cards.len();
+                needing.extend(deck.cards.iter().filter(|c| c.needs_sense()).map(|c| c.heading.clone()));
+            }
+        }
+        if cards > 0 {
+            out.push_str(&format!("Now: {} of its {} cards need a sense{}{}\n", needing.len(), cards, if needing.is_empty() { "." } else { ": " }, needing.iter().take(20).cloned().collect::<Vec<_>>().join(", ") + if needing.len() > 20 { ", …" } else { "" }));
+        }
+        out.push_str(&format!("\n## Sample\n\n{}\n", rec.sample));
         if !rec.pending.is_empty() {
             out.push_str(&format!("\n{} uncertain links still to choose (the deck builder's resolve_links).\n", rec.pending.len()));
         }

@@ -10,7 +10,6 @@
 
 use crate::atom::Atom;
 use crate::library::LessonData;
-use crate::props::same_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Node {
@@ -40,7 +39,14 @@ pub fn layout(atoms: &[Atom], sequence: &[String]) -> Layout {
 /// of them). Nodes are in `items`' order.
 pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Layout {
     let n = items.len();
-    let index = |name: &str| items.iter().position(|(title, _)| same_name(title, name));
+    // Names looked up once each (a course of 10,000 cards compared names
+    // in its sort for 25 s).
+    let key = |name: &str| name.trim().to_lowercase();
+    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (i, (title, _)) in items.iter().enumerate() {
+        by_name.entry(key(title)).or_insert(i);
+    }
+    let index = |name: &str| by_name.get(&key(name)).copied();
     let requires: Vec<Vec<usize>> = items.iter().enumerate().map(|(i, (_, needs))| {
         let mut r: Vec<usize> = needs.iter().filter_map(|name| index(name)).filter(|&j| j != i).collect();
         r.sort_unstable();
@@ -75,7 +81,13 @@ pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Lay
     let columns = depth.iter().max().map_or(0, |d| d + 1);
 
     // Rows: the sequence's order, then by the prerequisites' mean row.
-    let seq = |i: usize| sequence.iter().position(|s| same_name(s, &items[i].0)).unwrap_or(usize::MAX);
+    let mut in_sequence: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (p, name) in sequence.iter().enumerate() {
+        in_sequence.entry(key(name)).or_insert(p);
+    }
+    let seq_of: Vec<usize> = items.iter().map(|(title, _)| in_sequence.get(&key(title)).copied().unwrap_or(usize::MAX)).collect();
+    let lower: Vec<String> = items.iter().map(|(title, _)| title.to_lowercase()).collect();
+    let seq = |i: usize| seq_of[i];
     let mut row = vec![0usize; n];
     let mut rows = 0;
     for column in 0..columns {
@@ -84,10 +96,11 @@ pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Lay
             let placed: Vec<usize> = requires[i].iter().filter(|&&r| depth[r] < column).map(|&r| row[r]).collect();
             if placed.is_empty() { f64::MAX } else { placed.iter().sum::<usize>() as f64 / placed.len() as f64 }
         };
+        let weights: std::collections::HashMap<usize, f64> = here.iter().map(|&i| (i, weight(i))).collect();
         here.sort_by(|&a, &b| {
             seq(a).cmp(&seq(b))
-                .then(weight(a).partial_cmp(&weight(b)).unwrap_or(std::cmp::Ordering::Equal))
-                .then_with(|| items[a].0.to_lowercase().cmp(&items[b].0.to_lowercase()))
+                .then(weights[&a].partial_cmp(&weights[&b]).unwrap_or(std::cmp::Ordering::Equal))
+                .then_with(|| lower[a].cmp(&lower[b]))
         });
         for (r, &i) in here.iter().enumerate() {
             row[i] = r;

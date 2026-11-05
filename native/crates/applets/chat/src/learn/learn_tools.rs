@@ -76,11 +76,24 @@ pub(super) fn target(call: &Call, cx: &mut App) -> Target {
             t.tutor = meta.delegated_from().map(|d| d.thread);
         }
     }
-    // The developer screen acts as the tutor.
+    // A call with no chat: the developer screen acts as the tutor, a
+    // headless run (`--learn-tools`) as the role it names.
     if call.chat.is_none() {
-        t.is_tutor = true;
+        t.is_tutor = headless_role().is_none_or(|role| role == pipeline::TUTOR);
     }
     t
+}
+
+static HEADLESS_ROLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The role calls with no chat act as (`notolibra-native --learn-tools`);
+/// `None`, the tutor.
+pub fn set_headless_role(role: Option<String>) {
+    *HEADLESS_ROLE.lock().unwrap() = role;
+}
+
+fn headless_role() -> Option<String> {
+    HEADLESS_ROLE.lock().unwrap().clone()
 }
 
 /// The lesson a call works on, in a fresh scan.
@@ -304,8 +317,13 @@ fn assignment_state(data: &LessonData, a: &Assignment) -> String {
     parts.join(" · ")
 }
 
+/// Skills `lesson_status` lists in full; past it, those begun and the next [`SKILL_NEXT`].
+const SKILL_WINDOW: usize = 40;
+const SKILL_NEXT: usize = 20;
+
 fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
-    with_lesson(&call, cx, |vault, data, _| {
+    let args = call.args.value();
+    with_lesson(&call, cx, move |vault, data, _| {
         let scheduler = Scheduler::default();
         let at = now();
         let l = &data.lesson;
@@ -353,8 +371,25 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
         // Skills, memories.
         let order = data.order();
         let skills: Vec<usize> = order.iter().copied().filter(|&i| data.atoms[i].kind == Kind::Skill).collect();
-        out.push_str(&format!("\nSkills ({}), in the lesson's order:\n", skills.len()));
-        for &ai in &skills {
+        // A long course lists the skills in play and the next ones, not all
+        // (a 400-skill course listed in full is 150 KB); `skill_offset` and
+        // `skill_limit` page through the rest, in the lesson's order.
+        let (offset, limit) = (args.get("skill_offset").and_then(Value::as_u64).map(|n| n.max(1) as usize - 1), args.get("skill_limit").and_then(Value::as_u64).map(|n| n as usize));
+        let shown: Vec<usize> = if offset.is_some() || limit.is_some() {
+            skills.iter().copied().skip(offset.unwrap_or(0)).take(limit.unwrap_or(SKILL_WINDOW)).collect()
+        } else if skills.len() <= SKILL_WINDOW {
+            skills.clone()
+        } else {
+            let in_play = |ai: usize| data.content_of(ai).iter().any(|(_, _, studied)| *studied) || data.open_test_of(ai).is_some() || !atom_state(data, &scheduler, ai).starts_with("no evidence yet");
+            let mut next = 0;
+            skills.iter().copied().filter(|&ai| in_play(ai) || { let take = next < SKILL_NEXT; next += 1; take }).collect()
+        };
+        if shown.len() == skills.len() {
+            out.push_str(&format!("\nSkills ({}), in the lesson's order:\n", skills.len()));
+        } else {
+            out.push_str(&format!("\nSkills ({}), in the lesson's order: {} shown ({}), {} not; `skill_offset` (from 1) and `skill_limit` list others:\n", skills.len(), shown.len(), if offset.is_some() || limit.is_some() { "the page asked for" } else { "those begun, then the next ones" }, skills.len() - shown.len()));
+        }
+        for &ai in &shown {
             let a = &data.atoms[ai];
             let mut line = format!("- [[{}]]", a.title);
             if let Some(b) = a.bloom {
@@ -789,7 +824,8 @@ fn atom_files(vault: &Path, library: &Library, data: &LessonData, atoms: &[Value
         let field = |k: &str| spec.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
         let title = field("title").ok_or("Each atom needs a `title`.")?;
         if props::file_title(&title) != title {
-            return Err(format!("{title}: a title can't contain / \\ : * ? \" < > | # ^ [ ]."));
+            let long = title.chars().count() > 80;
+            return Err(format!("{title}: a title is one line of at most 80 characters{}, without / \\ : * ? \" < > | # ^ [ ].", if long { format!(" (this one has {})", title.chars().count()) } else { String::new() }));
         }
         if !names.iter().any(|n| same_name(n, &title)) {
             names.push(title.clone());
@@ -2703,8 +2739,8 @@ pub fn tools() -> Vec<Tool> {
             name: "lesson_status",
             category: Category::Learn,
             effect: Effect::Reads,
-            description: "Your lesson as it stands: stage, status, model, goal and limits; its grade (each part's score, weight and share, what holds it back, finished or not) and its next step; every skill in order with its measure (estimate with its low and high ends, passed, mastered, needs more evidence, placed, held), the occasions in its full measure, the help that preceded its unaided successes, a no-progress warning, its content, kind and confusable skills; memories; assignments (status, attempt, score, waiting, redo due); tests (re-checks with their targets); question pools; today's queue; and recent decisions. The measure is docs/learn-course-design.md, section 3.",
-            schema: || (json!({ "lesson": lesson_arg() }), &[]),
+            description: "Your lesson as it stands: stage, status, model, goal and limits; its grade (each part's score, weight and share, what holds it back, finished or not) and its next step; every skill in order (in a course of more than 40, those begun and the next 20; `skill_offset` and `skill_limit` page through the rest, as a REST list's offset and limit) with its measure (estimate with its low and high ends, passed, mastered, needs more evidence, placed, held), the occasions in its full measure, the help that preceded its unaided successes, a no-progress warning, its content, kind and confusable skills; memories; assignments (status, attempt, score, waiting, redo due); tests (re-checks with their targets); question pools; today's queue; and recent decisions. The measure is docs/learn-course-design.md, section 3.",
+            schema: || (json!({ "lesson": lesson_arg(), "skill_offset": integer("List skills from this one, in the lesson's order (from 1), as a page.", 1), "skill_limit": integer("How many skills to list (a page; 40 by default with skill_offset).", 1) }), &[]),
             title: |_, running| (if running { "Reading the lesson" } else { "Read the lesson" }).into(),
             run: lesson_status,
         },

@@ -102,14 +102,26 @@ pub fn seconds_of(text: &str) -> Option<u32> {
 
 /// The furthest page a range reaches ("pp. 7–9", "§3.2, p. 74"), if it names pages.
 pub fn last_page(range: &str) -> Option<u32> {
+    pages(range).map(|(_, last)| last)
+}
+
+/// The first and last pages a range names ("pp. 238–241" is 238 and 241).
+pub fn pages(range: &str) -> Option<(u32, u32)> {
     let lower = range.to_lowercase();
     let at = ["pp.", "p.", "pages", "page", "pp", "p "].iter().find_map(|k| lower.find(k).map(|i| i + k.len()))?;
-    lower[at..].split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<u32>().ok()).max()
+    let numbers: Vec<u32> = lower[at..].split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<u32>().ok()).collect();
+    Some((*numbers.iter().min()?, *numbers.iter().max()?))
 }
 
 /// The furthest time a range reaches ("12:45–18:19"), if it names times.
 pub fn last_time(range: &str) -> Option<u32> {
-    range.split(|c: char| !(c.is_ascii_digit() || c == ':')).filter(|t| t.contains(':')).filter_map(seconds_of).max()
+    times(range).map(|(_, last)| last)
+}
+
+/// The first and last times a range names.
+pub fn times(range: &str) -> Option<(u32, u32)> {
+    let all: Vec<u32> = range.split(|c: char| !(c.is_ascii_digit() || c == ':')).filter(|t| t.contains(':')).filter_map(seconds_of).collect();
+    Some((*all.iter().min()?, *all.iter().max()?))
 }
 
 /// An explainer's reading record, as Learn needs it: how far the reading
@@ -158,9 +170,14 @@ impl LessonData {
             }
         }
         // Else (and for an explainer, as well): its content item marked done.
-        self.atoms.iter().any(|atom| {
-            atom.content.iter().enumerate().any(|(i, item)| atom.content_marked(i) && self.item_is(item, place) && item_reaches(item, &place.anchor))
-        })
+        // The items whose ranges cover the place decide (a book's back
+        // matter, a vocabulary booklet or an appendix, assigned to a unit
+        // teaches only its own pages); when none does, any item done past it.
+        let items = || self.atoms.iter().flat_map(|atom| atom.content.iter().enumerate().map(move |(i, item)| (atom, i, item))).filter(|(_, _, item)| self.item_is(item, place));
+        if items().any(|(_, _, item)| item_covers(item, &place.anchor)) {
+            return items().any(|(atom, i, item)| item_covers(item, &place.anchor) && atom.content_marked(i));
+        }
+        items().any(|(atom, i, item)| atom.content_marked(i) && item_reaches(item, &place.anchor))
     }
 
     /// An explainer's vault path from a place's target (a name or a path).
@@ -187,6 +204,17 @@ impl LessonData {
         let file = |t: &str| t.rsplit('/').next().unwrap_or(t).trim().to_lowercase();
         let matches = file(&target) == file(&place.target) || file(&target).trim_end_matches(".md") == file(&place.target).trim_end_matches(".md");
         matches && (item.kind != ContentKind::Explainer || place.is_explainer())
+    }
+}
+
+/// Whether a content item's range names the anchor's page or time (from
+/// its first to its last).
+fn item_covers(item: &Content, anchor: &Anchor) -> bool {
+    let range = item.range.as_deref().unwrap_or("");
+    match anchor {
+        Anchor::Page(page) => pages(range).is_some_and(|(first, last)| (first..=last).contains(page)),
+        Anchor::Seconds(t) => times(range).is_some_and(|(first, last)| (first..=last).contains(t)),
+        _ => false,
     }
 }
 

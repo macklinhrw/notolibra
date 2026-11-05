@@ -344,6 +344,9 @@ impl Deck {
     /// `lesson_stages`: the lesson's `stages`, which the deck's override.
     pub fn atoms(&self, schedule: &Schedule, lesson_stages: &[StageRule]) -> Vec<Atom> {
         let mut out = Vec::new();
+        // The deck's first field is its cards' heading when no card has it
+        // as a field (Anki's first field; `fields: [kanji, meaning]`).
+        let heading_field = self.fields.first().map(String::as_str).filter(|f| !self.cards.iter().any(|c| c.field(f).is_some()));
         let sense_stability = self.stage_rule(SENSE_STAGE, lesson_stages).map_or(STAGE_STABILITY, |r| r.stability);
         for (order, card) in self.cards.iter().enumerate() {
             let requires = card.requires().unwrap_or_else(|| self.requires.clone());
@@ -402,9 +405,21 @@ impl Deck {
                 });
             };
             for (r, review) in self.reviews.iter().enumerate() {
+                // A later review with nothing for a side named on the card (a
+                // word with no `pitch`, no meaning yet) isn't made for it, as
+                // Anki makes no card from a template side that comes out empty.
+                if r > 0 && review.kind != ReviewKind::Cloze && [&review.front, &review.back].iter().any(|names| !names.is_empty() && !names.iter().any(|n| has_field(card, n, shown.as_deref(), heading_field))) {
+                    continue;
+                }
                 let title = if r == 0 { card.heading.clone() } else { format!("{} · {}", card.heading, review.name) };
                 let (after, stability) = self.stage(r, lesson_stages);
-                let sides = sides(card, review, if r == 0 { shown.as_deref() } else { None });
+                // The taught senses stand for a `meaning` field on any review
+                // (production's front); the first review's back also lists them.
+                let sides = sides(card, review, shown.as_deref(), r == 0, heading_field);
+                // Nor one that asks for what it shows (a kana word's reading).
+                if r > 0 && review.kind != ReviewKind::Cloze && join_parts(&sides.0).trim() == join_parts(&sides.1).trim() {
+                    continue;
+                }
                 push(&mut out, review.name.clone(), title, review.kind.clone(), sides, after, stability, None, false, places.clone(), r == 0);
             }
             for sense in &later {
@@ -625,12 +640,34 @@ pub fn join_parts(parts: &[(String, String)]) -> String {
     parts.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
-fn sides(card: &Card, review: &Review, senses: Option<&str>) -> Sides {
-    let is_senses = |n: &str| matches!(n.trim().to_lowercase().as_str(), "senses" | "meaning" | "meanings");
+fn is_senses(n: &str) -> bool {
+    matches!(n.trim().to_lowercase().as_str(), "senses" | "meaning" | "meanings")
+}
+
+/// Whether a card has something for the field `name`: the heading stands
+/// for `word` and for the deck's first field (Anki's first field, the one a
+/// list's heading column fills), which a kind can draw from the heading.
+fn has_field(card: &Card, name: &str, senses: Option<&str>, heading_field: Option<&str>) -> bool {
+    let is_heading = name.trim().eq_ignore_ascii_case("word") || heading_field.is_some_and(|f| f.trim().eq_ignore_ascii_case(name.trim()));
+    (is_senses(name) && senses.is_some()) || card.field(name).is_some() || (is_heading && !card.heading.trim().is_empty())
+}
+
+fn sides(card: &Card, review: &Review, senses: Option<&str>, list_senses: bool, heading_field: Option<&str>) -> Sides {
+    let is_heading = |n: &str| n.trim().eq_ignore_ascii_case("word") || heading_field.is_some_and(|f| f.trim().eq_ignore_ascii_case(n.trim()));
     let parts = |names: &[String]| -> Vec<(String, String)> {
-        names.iter().filter_map(|n| if is_senses(n) && senses.is_some() { senses.map(|s| (n.trim().to_lowercase(), s.to_owned())) } else { card.field(n).map(|v| (n.trim().to_lowercase(), v.trim().to_owned())) }).collect()
+        names
+            .iter()
+            .filter_map(|n| {
+                if is_senses(n) && senses.is_some() {
+                    senses.map(|s| (n.trim().to_lowercase(), s.to_owned()))
+                } else {
+                    // `word` (or the heading's field) is the heading when the card has no such field.
+                    card.field(n).map(str::to_owned).or_else(|| is_heading(n).then(|| card.heading.clone()).filter(|h| !h.trim().is_empty())).map(|v| (n.trim().to_lowercase(), v.trim().to_owned()))
+                }
+            })
+            .collect()
     };
-    let senses_extra = senses.filter(|_| !review.back.iter().any(|n| is_senses(n)));
+    let senses_extra = senses.filter(|_| list_senses && !review.back.iter().any(|n| is_senses(n)));
     match review.kind {
         ReviewKind::Cloze => {
             let text = join_parts(&parts(&review.front));
@@ -1232,6 +1269,18 @@ mod tests {
         assert_eq!(atoms[3].question, "library");
         assert_eq!(atoms[3].requires, vec!["Greetings"]);
         assert!(atoms[0].memory.is_new());
+    }
+
+    #[test]
+    fn production_asks_the_senses_and_an_empty_review_isnt_made() {
+        let text = "---\ntype: memory-deck\nlesson: \"[[T]]\"\ntaught_in: \"[[B.pdf#page=3]]\"\nreviews:\n  - { name: recognition, front: [word], back: [reading, meaning, pitch] }\n  - { name: production, front: [meaning], back: [word, reading] }\n  - { name: pitch, kind: pitch, front: [word], back: [pitch] }\n  - { name: reading, kind: reading, front: [word], back: [reading] }\n---\n\n## 食べる\nid: jmdict-1358280\nreading: たべる\npitch: 2\nsenses:\n  - { sense: 0, gloss: \"to eat\" }\n\n## ラーメン\nid: ramen\nreading: ラーメン\nsenses:\n  - { sense: 0, gloss: \"ramen\" }\n\n## 〜号\nreading: ごう\nneeds_sense: true\n";
+        let deck = Deck::parse("Learning/T/Atoms/Decks/D.md", text).unwrap();
+        let atoms = deck.atoms(&Schedule::default(), &[]);
+        let titles: Vec<&str> = atoms.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(titles, ["食べる", "食べる · production", "食べる · pitch", "食べる · reading", "ラーメン", "ラーメン · production", "〜号", "〜号 · reading"], "no pitch review without a pitch, no production without a meaning, no reading of a word written as it reads");
+        assert_eq!(atoms[1].question, "to eat", "production's front is the taught senses, not the word");
+        assert_eq!(atoms[1].answer, "食べる\n\nたべる", "`word` on a side is the heading");
+        assert_eq!(atoms[2].answer, "2", "a later review's back isn't given the senses");
     }
 
     #[test]

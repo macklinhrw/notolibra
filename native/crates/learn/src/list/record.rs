@@ -134,7 +134,9 @@ impl Record {
         let name = link_name(list).to_lowercase();
         [Some(&self.list), self.derived_from.as_ref()].into_iter().flatten().any(|l| {
             let file = l.rsplit('/').next().unwrap_or(l).to_lowercase();
-            l.eq_ignore_ascii_case(&target) || file == name || file.trim_end_matches(".md") == name || file == format!("{name}.md")
+            // By path, file name, or name without its extension (a CSV's too).
+            let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
+            l.eq_ignore_ascii_case(&target) || file == name || stem == name || file == format!("{name}.md")
         })
     }
 }
@@ -296,12 +298,24 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
     let mut pending = record.pending.clone();
     let mut chosen = record.chosen.clone();
     let mut done = Vec::new();
+    // The vault's cards as the choices change them, so two rows chosen as one
+    // entry in one call make one card and a reference to it.
+    let mut cards: Vec<(String, String)> = cards.to_vec();
     for d in decisions {
-        let at = texts.iter().position(|(p, t)| Deck::parse(p, t).is_some_and(|deck| deck.cards.iter().any(|c| c.id == d.card || props::same_name(&c.heading, &d.card))));
-        let Some(at) = at else { return Err(format!("No card {} in this import's decks.", d.card)) };
+        // The card a choice names: by id before heading, and a waiting card
+        // first (a pending row's id can be another card's heading: する).
+        let parsed: Vec<Option<Deck>> = texts.iter().map(|(p, t)| Deck::parse(p, t)).collect();
+        let waiting = |path: &str, id: &str| pending.iter().any(|(p, i)| p == path && i == id);
+        let find = |by_id: bool, only_waiting: bool| {
+            parsed.iter().enumerate().find_map(|(i, deck)| {
+                let deck = deck.as_ref()?;
+                deck.cards.iter().find(|c| (if by_id { c.id == d.card } else { props::same_name(&c.heading, &d.card) }) && (!only_waiting || waiting(&deck.path, &c.id))).map(|c| (i, c.clone()))
+            })
+        };
+        let found = find(true, true).or_else(|| find(false, true)).or_else(|| find(true, false)).or_else(|| find(false, false));
+        let Some((at, card)) = found else { return Err(format!("No card {} in this import's decks.", d.card)) };
         let (path, text) = texts[at].clone();
-        let deck = Deck::parse(&path, &text).ok_or("A deck couldn't be read.")?;
-        let card = deck.cards.iter().find(|c| c.id == d.card).or_else(|| deck.cards.iter().find(|c| props::same_name(&c.heading, &d.card))).cloned().expect("found above");
+        let deck = parsed[at].clone().ok_or("A deck couldn't be read.")?;
         let fields = fields_of(&deck, &card);
         let row = row_of(&card, &fields);
         let gloss = card.field("list_gloss").map(str::to_owned);
@@ -338,6 +352,8 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
                 deck::with_reference(&without, &entry.id, &properties)
             }
             None => {
+                cards.retain(|(id, p)| !(*p == path && *id == card.id));
+                cards.push((entry.id.clone(), path.clone()));
                 let mut next = card.clone();
                 next.id = entry.id.clone();
                 for (k, v) in &entry.fields {
@@ -390,13 +406,25 @@ pub fn assigned(curriculum: &str) -> Vec<String> {
 /// The gate's state for each assigned list.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Gate {
-    /// Each assigned list and its record, if imported.
+    /// Each assigned list and its record, if imported: one entry per
+    /// record of it, since a list cleaned into two copies is two imports.
     pub lists: Vec<(String, Option<Record>)>,
 }
 
 impl Gate {
     pub fn new(assigned: &[String], records: &[Record]) -> Gate {
-        Gate { lists: assigned.iter().map(|a| (a.clone(), records.iter().filter(|r| r.is_of(a)).max_by_key(|r| r.imported).cloned())).collect() }
+        let mut lists = Vec::new();
+        for a in assigned {
+            let mut of: Vec<&Record> = records.iter().filter(|r| r.is_of(a)).collect();
+            // The newest record of each imported copy.
+            of.sort_by(|x, y| x.list.cmp(&y.list).then(y.imported.cmp(&x.imported)));
+            of.dedup_by(|x, y| x.list == y.list);
+            match of.as_slice() {
+                [] => lists.push((a.clone(), None)),
+                many => lists.extend(many.iter().map(|r| (a.clone(), Some((*r).clone())))),
+            }
+        }
+        Gate { lists }
     }
 
     /// Every assigned list imported, its links chosen and its report seen.
@@ -468,7 +496,7 @@ mod tests {
         assert_eq!(r.imported, Some(at(9)));
         assert!(r.report.starts_with("Imported 4 rows into 1 deck"), "{}", r.report);
         assert!(r.sample.contains("The first deck's first cards, as written:\n\n## femur\nid: e-femur\n"), "{}", r.sample);
-        assert!(r.is_of("[[Bones.csv]]") && r.is_of("Lists/Bones.csv") && !r.is_of("[[Muscles.csv]]"));
+        assert!(r.is_of("[[Bones.csv]]") && r.is_of("Lists/Bones.csv") && r.is_of("Bones") && !r.is_of("[[Muscles.csv]]"));
         // Seen, with a comment; a later import keeps the comment and clears `seen`.
         let seen_text = seen(&text, at(10), Some("Put the skull first.")).unwrap();
         assert_eq!(Record::parse(&path, &seen_text).unwrap().seen, Some(at(10)));
@@ -476,6 +504,36 @@ mod tests {
         let again = note(&import, &Written { at: at(11), ..w }, Some(&seen_text)).unwrap();
         let r = Record::parse(&path, &again).unwrap();
         assert!(r.seen.is_none() && again.contains("Put the skull first."));
+    }
+
+    #[test]
+    fn a_choice_finds_the_waiting_card_and_two_rows_chosen_as_one_entry_are_one_card() {
+        let pack = FakePack { entries: vec![("ulna", "e-ulna-1", vec!["forearm bone"]), ("ulna", "e-ulna-2", vec!["a town"]), ("skull", "e-skull", vec!["head bone"])] };
+        // Unit 2's skull has no gloss: waiting, its id "skull" is unit 1's card's heading.
+        let list = "Term,Gloss,Unit\nskull,head bone,1\nulna,bone,1\nskull,,2\nulna,bone,2\n";
+        let t = read("Bones.csv", list).unwrap();
+        let m = Mapping { heading: 0, fields: vec![("term".into(), 0)], gloss: Some(1), unit: Some(2), deck: "Unit {unit}".into(), ..Default::default() };
+        let s = Settings { lesson_title: "Anatomy".into(), lesson_folder: "Learning/Anatomy".into(), source: "Bones.csv".into(), requires: vec!["Skeleton".into()], pack: Some("fake".into()), ..Default::default() };
+        let import = plan(&t, &m, &s, Vault::default(), Some(&pack)).unwrap();
+        let w = Written { lesson_title: "Anatomy", list: "Bones.csv", derived_from: None, text: list, pack: Some("fake"), call: "{}", at: at(9) };
+        let record_text = note(&import, &w, None).unwrap();
+        let record = Record::parse("Learning/Anatomy/Research/Lists/Bones import.md", &record_text).unwrap();
+        let decks = import.files();
+        let cards: Vec<(String, String)> = import.decks.iter().flat_map(|d| Deck::parse(&d.path, &d.text).unwrap().cards.into_iter().map(move |c| (c.id, d.path.clone()))).collect();
+        let pending: Vec<&str> = record.pending.iter().map(|(_, id)| id.as_str()).collect();
+        assert!(pending.contains(&"skull") && pending.len() == 3, "{pending:?}");
+        let ulnas: Vec<&str> = record.pending.iter().filter(|(_, id)| id.starts_with("ulna")).map(|(_, id)| id.as_str()).collect();
+        let decisions: Vec<Decision> = [("skull", "e-skull"), (ulnas[0], "e-ulna-1"), (ulnas[1], "e-ulna-1")].iter().map(|(card, entry)| Decision { card: (*card).into(), entry: Some((*entry).into()), senses: vec!["0".into()], reason: "the bone".into() }).collect();
+        let (files, done) = resolve(&record_text, &record, &decks, &cards, &|_, _| false, &pack, &decisions).unwrap();
+        let unit = |n: &str| files.iter().find(|(p, _)| p.ends_with(&format!("Unit {n}.md"))).map(|(p, t)| Deck::parse(p, t).unwrap());
+        let one = unit("1").expect("unit 1 changed");
+        let skull = one.card("e-skull").expect("unit 1's skull is untouched");
+        assert_eq!(skull.senses()[0].gloss, "head bone", "{done:?}");
+        assert!(one.card("e-ulna-1").is_some());
+        let two = unit("2").expect("unit 2 changed");
+        assert!(two.cards.is_empty(), "both of unit 2's rows are references now: {:?}", two.cards.iter().map(|c| &c.id).collect::<Vec<_>>());
+        assert_eq!(two.references.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["e-skull", "e-ulna-1"]);
+        assert!(!done.iter().any(|d| d.contains("wasn't waiting")), "{done:?}");
     }
 
     #[test]
@@ -532,7 +590,13 @@ mod tests {
         let muscles = Record { list: "Learning/Anatomy/Muscles.md".into(), imported: Some(at(9)), seen: Some(at(8)), ..Default::default() };
         assert!(!Gate::new(&lists, &[record.clone(), muscles.clone()]).met(), "seen before the latest import");
         let muscles = Record { seen: Some(at(12)), ..muscles };
-        assert!(Gate::new(&lists, &[record, muscles]).met());
+        assert!(Gate::new(&lists, &[record.clone(), muscles.clone()]).met());
         assert!(Gate::new(&[], &[]).met());
+        // A list cleaned into two copies is met when both imports are.
+        let second = Record { list: "Research/Lists/Bones (rare).csv".into(), seen: None, imported: Some(at(9)), ..record.clone() };
+        let gate = Gate::new(&lists, &[record.clone(), second.clone(), muscles.clone()]);
+        assert_eq!(gate.lists.len(), 3);
+        assert!(!gate.met(), "the second copy's report not seen");
+        assert!(Gate::new(&lists, &[record, Record { seen: Some(at(10)), ..second }, muscles]).met());
     }
 }

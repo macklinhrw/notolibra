@@ -822,6 +822,25 @@ mod tests {
     }
 
     #[test]
+    fn back_matter_teaches_only_its_own_pages() {
+        let v = vault("back-matter");
+        let now = Local::now().with_timezone(&Utc);
+        let two = |studied: &str| format!("---\ntype: skill-atom\nlesson: \"[[Book]]\"\ncontent:\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 25–46\"\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 238–241\"\nstudied: [{studied}]\n---\n# Unit 1\n");
+        write(&v, "Learning/Book/Book.md", &lesson_note("Book"));
+        write(&v, "Learning/Book/Atoms/Skills/Unit 2.md", &skill("Book", "[[Book.pdf]]", "pp. 47–68", false));
+        let deck = "---\ntype: memory-deck\nlesson: \"[[Book]]\"\n---\n\n## one\ntaught_in: \"[[Book.pdf#page=44]]\"\n\n## two\ntaught_in: \"[[Book.pdf#page=60]]\"\n\n## three\ntaught_in: \"[[Book.pdf#page=239]]\"\n\n## four\ntaught_in: \"[[Book.pdf#page=20]]\"\n";
+        write(&v, "Learning/Book/Atoms/Decks/Words.md", deck);
+        let taught = |studied: &str| {
+            write(&v, "Learning/Book/Atoms/Skills/Unit 1.md", &two(studied));
+            let library = scan(&v, now);
+            let data = &library.lessons[0];
+            ["one", "two", "three", "four"].map(|n| data.is_taught(data.atom_named(n).unwrap()))
+        };
+        assert_eq!(taught("\"[[Book.pdf]] · pp. 25–46\""), [true, false, false, true], "the unit's pages, not the booklet's; page 20, which no item covers, by any item past it");
+        assert_eq!(taught("\"[[Book.pdf]] · pp. 238–241\""), [false, false, true, true], "the booklet teaches its own pages, not every page before it");
+    }
+
+    #[test]
     fn taught_cards_look_first_then_review_and_senses_grow() {
         let v = vault("taught");
         let now = Local::now().with_timezone(&Utc);
