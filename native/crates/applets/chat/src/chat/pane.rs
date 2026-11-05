@@ -1452,6 +1452,12 @@ impl ChatPane {
                     cx.stop_propagation();
                 }
             }))
+            // A double click on a citation chip edits its comment (`cite`).
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                if event.click_count == 2 {
+                    this.edit_cite_at_selection(window, cx);
+                }
+            }))
             .capture_action(cx.listener(|this, _: &crate::host::KeepOpen, window, cx| {
                 if this.shift_command_enter(window, cx) {
                     cx.stop_propagation();

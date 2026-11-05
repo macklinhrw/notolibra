@@ -771,10 +771,14 @@ impl MessageDoc {
         rects
     }
 
-    /// The word (or the single other character) at `offset`, for a double click.
+    /// The word (or the single other character) at `offset`, for a double
+    /// click; inside an inline code span, the whole span (T3 `725573f35`).
     pub fn word_at(&self, offset: u32) -> Range<u32> {
         let text = self.text.as_str();
         let offset = (offset as usize).min(text.len());
+        if let Some(span) = inline_code_at(text, offset) {
+            return span.start as u32..span.end as u32;
+        }
         let word = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
         let start = text[..offset].char_indices().rev().take_while(|(_, c)| word(*c)).last().map(|(i, _)| i).unwrap_or(offset);
         let end = text[offset..].char_indices().find(|(_, c)| !word(*c)).map(|(i, _)| offset + i).unwrap_or(text.len());
@@ -1055,3 +1059,54 @@ mod tests {
     }
 }
 
+/// The content of the inline code span (`` `…` ``, any run of backticks)
+/// around `offset` on its line, outside fenced blocks' fences.
+pub fn inline_code_at(text: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+    let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+    let line = &text[start..end];
+    if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+        return None;
+    }
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'`' {
+            i += 1;
+            continue;
+        }
+        let run = bytes[i..].iter().take_while(|b| **b == b'`').count();
+        let open = i + run;
+        // Its closing run: the same number of backticks.
+        let mut j = open;
+        let close = loop {
+            let Some(k) = line[j..].find('`').map(|k| j + k) else { break None };
+            let n = bytes[k..].iter().take_while(|b| **b == b'`').count();
+            if n == run {
+                break Some(k);
+            }
+            j = k + n;
+        };
+        let Some(close) = close else { return None };
+        if start + open <= offset && offset <= start + close && close > open {
+            return Some(start + open..start + close);
+        }
+        i = close + run;
+    }
+    None
+}
+
+#[cfg(test)]
+mod inline_code_tests {
+    use super::inline_code_at;
+
+    #[test]
+    fn finds_the_span_around_a_place() {
+        let text = "Run `cargo build -p app` then `x`.";
+        let at = text.find("build").unwrap();
+        assert_eq!(inline_code_at(text, at).map(|r| &text[r]), Some("cargo build -p app"));
+        assert_eq!(inline_code_at(text, 1), None);
+        assert_eq!(inline_code_at("a ``b ` c`` d", 4).map(|r| &"a ``b ` c`` d"[r]), Some("b ` c"));
+        assert_eq!(inline_code_at("```rust\nfn a()", 2), None);
+    }
+}
