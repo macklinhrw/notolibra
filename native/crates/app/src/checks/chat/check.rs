@@ -2056,7 +2056,7 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.type_text("/");
     r.d.frames(150, cx).await;
     let shown = rows(cx).unwrap_or_default();
-    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "$brain"], format!("{shown:?}"));
+    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "$brain"], format!("{shown:?}"));
     r.d.shot("slash", r.bounds(pane, cx), cx).await;
     clear(r);
     r.d.type_text("Use $br");
