@@ -796,6 +796,9 @@ fn time(vault: &Path, title: &str) -> Result<(), String> {
     t("grade", &|| { data.grade(&scheduler, now); });
     t("progress", &|| { data.progress(&scheduler, now); });
     t("next_step", &|| { data.next_step(&scheduler, now); });
+    t("units", &|| { data.units(&scheduler, now); });
+    t("memory_summary", &|| { data.memory_summary(&scheduler, now); });
+    t("card_groups_by_atom", &|| { data.card_groups_by_atom(&scheduler, now); });
     t("measure x atoms", &|| { for i in 0..data.atoms.len() { data.measure(i); } });
     t("is_mastered x atoms", &|| { for i in 0..data.atoms.len() { data.is_mastered(&scheduler, i, now); } });
     t("waits_on x assignments", &|| { for a in 0..data.assignments.len() { data.assignment_waits_on(&scheduler, a, now); } });

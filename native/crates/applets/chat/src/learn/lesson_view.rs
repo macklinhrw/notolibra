@@ -242,7 +242,7 @@ impl LearnPane {
             .collect();
         let home = shown.iter().position(|&l| l == li).unwrap_or(0);
         let data = &self.library.lessons[li];
-        let current = data.current_skill(&self.scheduler, now).map(|s| data.atoms[s].path.clone());
+        let current = self.current_skill_of(li).map(|s| data.atoms[s].path.clone());
         // A selected card not drawn one by one: its moon is selected on the map.
         let selected = self.selected.clone().map(|s| if nodes.iter().any(|n| n.path == s) { s } else { self.card_moon(&s).unwrap_or(s) });
         self.graph.update(cx, |graph, cx| graph.set_data(nodes, map.edges.clone(), map_lessons, home, current, selected, cx));
@@ -320,15 +320,13 @@ impl LearnPane {
     }
 
     fn render_bar(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
         let unit_label = {
-            let units = data.units(&self.scheduler, now);
-            data.current_unit(&units, &self.scheduler, now).map_or("Progress".to_owned(), |u| format!("Unit {}", u + 1))
+            self.current_unit_of(li).map_or("Progress".to_owned(), |u| format!("Unit {}", u + 1))
         };
-        let progress = data.progress(&self.scheduler, now);
+        let progress = self.progress_of(li);
         let fraction = if progress.total == 0 { 0. } else { progress.mastered as f32 / progress.total as f32 };
-        let due = self.library.queue(&self.scheduler, now, Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
+        let due = self.queue_of(Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
         let narrow = self.content_width() < 720.;
         let lesson_path = data.lesson.path.clone();
         let rule = || div().w(px(1.)).h(px(20.)).mx_1().bg(c.floating_edge());
@@ -511,16 +509,15 @@ impl LearnPane {
     /// page's Today, and Decisions its Changes). A row opens its skill or
     /// assignment.
     fn render_progress(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = chrono::Utc::now();
         let data = &self.library.lessons[li];
-        let units = data.units(&self.scheduler, now);
-        let current = data.current_unit(&units, &self.scheduler, now);
+        let units = self.units_of(li);
+        let current = self.current_unit_of(li);
         let lesson_path = data.lesson.path.clone();
         let course = ui::Button::new("learn-unit-course").label("Course page").trailing_icon("arrow-right").ghost().small().on_click(cx.listener(move |this, _, _, cx| {
             this.progress_open = false;
             this.show_course(&lesson_path, cx);
         }));
-        let step = data.next_step(&self.scheduler, now);
+        let step = self.next_step_of(li);
         let next = step.clone().map(|step| {
             let label = data.step_label(&step);
             ui::Button::new("learn-unit-next").label(label.clone()).tooltip(label).leading(ui::Icon::new("play")).primary().small().max_w(px(320.)).on_click(cx.listener(move |this, _, window, cx| {
@@ -529,7 +526,7 @@ impl LearnPane {
             }))
         });
         let mut body = div().flex().flex_col().gap_2();
-        let current_skill = data.current_skill(&self.scheduler, now);
+        let current_skill = self.current_skill_of(li);
         match current {
             None => {
                 let text = if units.is_empty() { "No units yet: a unit is the skills an assignment needs, then that assignment." } else { "Every unit is done." };

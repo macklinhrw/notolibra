@@ -12,6 +12,10 @@
 //!   more; words have four reviews, the others three; every card is taught
 //!   at a page of the book; the character-word decks reference earlier
 //!   units' words (`## [[id]]`). No schedules: nothing reviewed yet.
+//! - **A placement** over the first [`PLACED`] skills, as TOBIRA's (its
+//!   lessons 1–8), a question each: the queue asks every atom for the
+//!   checks covering it, and the real course's placement made that the
+//!   course page's cost in the development build (November 5, 2026).
 
 use std::path::Path;
 
@@ -20,6 +24,8 @@ pub const SKILLS: usize = 392;
 pub const DECKS: usize = 88;
 pub const CARDS: usize = 3325;
 pub const REFERENCES: usize = 1531;
+/// Skills the placement covers.
+pub const PLACED: usize = 28;
 
 fn skill_note(title: &str, lesson: &str, requires: &[String], page: usize) -> String {
     let requires = requires.iter().map(|r| format!("\"[[{r}]]\"")).collect::<Vec<_>>().join(", ");
@@ -64,6 +70,15 @@ pub fn write(vault: &Path, title: &str) -> String {
         made += patterns + 2;
     }
     debug_assert_eq!(made, SKILLS);
+    // The placement, over the first skills in the sequence.
+    let quizzes = folder.join("Atoms/Quizzes");
+    let _ = std::fs::create_dir_all(&quizzes);
+    let placed: Vec<String> = sequence.iter().take(PLACED).map(|s| format!("\"[[{s}]]\"")).collect();
+    let mut placement = format!("---\ntype: test-atom\nlesson: \"[[{title}]]\"\nkind: placement\ntests: [{}]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n\"start\": \"middle\"\n---\n# Placement units 1–2\n", placed.join(", "));
+    for (q, skill) in sequence.iter().take(PLACED).enumerate() {
+        placement.push_str(&format!("\n## Question {}\n\n- type: multiple-choice\n- objective: [[{skill}]]\n- bloom: apply\n- difficulty: 3\n- time: 1m\n\nWhich made-up sentence uses it?\n\n- [x] ご{q}の1 です。\n- [ ] ご{q}の2 です。\n", q + 1));
+    }
+    let _ = std::fs::write(quizzes.join("Placement units 1–2.md"), placement);
     // Decks: words (4 reviews), characters and character words (3).
     let reviews4 = "reviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: reading\n    front: [word]\n    back: [reading]\n  - name: production\n    front: [meaning]\n    back: [word, reading]\n  - name: listening\n    front: [reading]\n    back: [word, meaning]\n";
     let reviews3 = "reviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: reading\n    front: [word]\n    back: [reading]\n  - name: production\n    front: [meaning]\n    back: [word, reading]\n";

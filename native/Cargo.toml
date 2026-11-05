@@ -115,6 +115,13 @@ opt-level = 3
 debug-assertions = false
 overflow-checks = false
 
+# `learn` (and the Chat applet, which draws Learn) stay at opt-level 1:
+# measured November 5, 2026 on an 11,000-atom course, `learn` at 3 took
+# 32 s to compile instead of 12 and its queue the same 1.0-1.4 ms (its lag
+# was work done again, not unoptimized code); `applet_chat` at 3 made a
+# one-line edit's rebuild 14.7 s instead of 10.2, and the course page's
+# hover, wheel and map frames measured the same.
+
 # The vault index reads, analyses and decodes every note at startup.
 [profile.dev.package.vault_index]
 opt-level = 3

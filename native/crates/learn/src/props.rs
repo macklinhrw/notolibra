@@ -323,8 +323,16 @@ pub fn link(name: &str) -> String {
 }
 
 /// Whether two note names are the same note (Obsidian's links ignore case).
+/// Compared a character at a time, without making lowercase copies (the
+/// queue of an 11,000-atom course compared millions of names; November 5,
+/// 2026); a capital sigma, whose lowercase depends on its place in a word,
+/// is compared as `str::to_lowercase` makes it.
 pub fn same_name(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
+    let (a, b) = (a.trim(), b.trim());
+    if a.contains('Σ') || b.contains('Σ') {
+        return a.to_lowercase() == b.to_lowercase();
+    }
+    a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
 }
 
 /// A title usable as a file name: no path or link characters, one line,
@@ -349,6 +357,15 @@ pub fn file_title(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_match_in_any_case_and_spacing() {
+        assert!(same_name(" Chain rule ", "chain RULE"));
+        assert!(same_name("Ünïcode Straße", "ünïcode straße"));
+        assert!(same_name("使う も", "使う も"));
+        assert!(!same_name("Chain rule", "Chain rules"));
+        assert!(same_name("ΟΔΟΣ", "οδος") == ("ΟΔΟΣ".to_lowercase() == "οδος"));
+    }
 
     #[test]
     fn reads_and_sets_properties() {

@@ -48,8 +48,7 @@ impl LearnPane {
     }
 
     fn render_sidebar(&self, c: ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = chrono::Utc::now();
-        let due_all = self.library.queue(&self.scheduler, now, None).len();
+        let due_all = self.queue_of(None).len();
         let mut list = div().id("learn-lessons").flex_1().min_h_0().overflow_y_scrollbar().px_2().pb_2().flex().flex_col().gap_px();
         list = list.child(
             ui::ListItem::new("learn-today", "Today")
@@ -66,8 +65,8 @@ impl LearnPane {
             list = list.child(div().px_2().py_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child("No lessons yet."));
         }
         for (index, data) in self.library.lessons.iter().enumerate() {
-            let progress = data.progress(&self.scheduler, now);
-            let due = self.library.queue(&self.scheduler, now, Some(index)).len();
+            let progress = self.progress_of(index);
+            let due = self.queue_of(Some(index)).len();
             let description = if progress.total == 0 { data.lesson.status.label().to_owned() } else { format!("{} of {} mastered", progress.mastered, progress.total) };
             let path = data.lesson.path.clone();
             let selected = (self.page == Page::Course(path.clone()) || self.page == Page::Lesson(path.clone())) && self.session.is_none();
@@ -114,7 +113,7 @@ impl LearnPane {
 
     fn render_today(&self, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let now = chrono::Utc::now();
-        let queue = self.library.queue(&self.scheduler, now, None);
+        let queue = self.queue_of(None);
         let memories: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Memory(_))).collect();
         let tests: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Test(_))).collect();
         let skills: Vec<&Queued> = queue.iter().filter(|q| matches!(q.item, Item::Skill(_))).collect();
@@ -816,6 +815,16 @@ impl Render for LearnPane {
                 this.press_elsewhere(cx)
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
+            // A wheel turn, so its scroll's notify isn't taken for a change
+            // (`derived::Derived::notified`); no update, no notify.
+            .on_scroll_wheel({
+                let wheel = self.derived.wheel.clone();
+                move |_, window, _| {
+                    wheel.set(true);
+                    let wheel = wheel.clone();
+                    window.on_next_frame(move |_, _| wheel.set(false));
+                }
+            })
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.select_up(cx)))
             .relative()
             .size_full()

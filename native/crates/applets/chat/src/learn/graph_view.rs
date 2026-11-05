@@ -282,6 +282,12 @@ pub struct LessonGraph {
     drawn_regions: Vec<((f32, f32), Vec<Piece>)>,
     /// The selected node's card is open: its label is the card's title, so it isn't drawn.
     pub card_open: bool,
+    /// Labels shaped in earlier frames, by text, size (half points) and
+    /// colour: gpui keeps last frame's shapes only, and a zoom back and
+    /// forth shaped every label again at each size (a 481-node map's zoom
+    /// frame took 15 ms in the development build, most of it CoreText;
+    /// November 5, 2026).
+    label_lines: std::cell::RefCell<HashMap<(SharedString, u32, [u32; 4]), ShapedLine>>,
 }
 
 impl EventEmitter<GraphEvent> for LessonGraph {}
@@ -298,6 +304,7 @@ impl LessonGraph {
             sim: None,
             positions: Vec::new(),
             camera: Camera { automatic: true, ..Camera::default() },
+            label_lines: Default::default(),
             follow: Follow::Near,
             origin: Point::default(),
             size: (0., 0.),
@@ -803,12 +810,13 @@ impl LessonGraph {
         };
         let font = Font { family: ui::FONT.into(), ..Font::default() };
         // Labels: their size on screen, a little smaller zoomed out, in
-        // quarter points, so a zoom reuses the last frame's shaped labels
-        // (each new size shaped every label again: 480 a frame on a
-        // language course's map, November 5, 2026).
+        // half points, so a zoom reuses shaped labels (`label_lines`; each
+        // new size shapes every label again: 480 a frame on a language
+        // course's map, November 5, 2026, about 12 ms in the development
+        // build; quarter points made that every other zoom step).
         let label_size = |i: usize| {
             let base = if self.nodes[i].kind == NodeKind::Skill { LABEL_SIZE } else { SMALL_LABEL_SIZE };
-            ((base * scale.powf(0.15)).clamp(base - 1.5, base + 1.) * 4.).round() / 4.
+            ((base * scale.powf(0.15)).clamp(base - 1.5, base + 1.) * 2.).round() / 2.
         };
         let wants_label = |i: usize| {
             shown[i]
@@ -819,23 +827,35 @@ impl LessonGraph {
                         None => scale >= FAR,
                     })
         };
+        let mut shaped = self.label_lines.borrow_mut();
+        if shaped.len() > 20_000 {
+            shaped.clear();
+        }
         let labels: Vec<Option<(ShapedLine, Bounds<Pixels>)>> = (0..self.nodes.len())
             .map(|i| {
                 if !wants_label(i) {
                     return None;
                 }
                 let node = &self.nodes[i];
-                let title = cut_label(&node.title);
+                let title: SharedString = cut_label(&node.title).into();
                 let color = if focused(i) { c.foreground } else if node.parent.is_some() || node.kind != NodeKind::Skill { c.muted_foreground } else { c.foreground.opacity(0.88) };
+                let color = if dim(i) { color.opacity(0.3) } else { color };
                 let size_px = label_size(i);
-                let run = TextRun { len: title.len(), font: font.clone(), color: if dim(i) { color.opacity(0.3) } else { color }, background_color: None, underline: None, strikethrough: None };
-                let line = window.text_system().shape_line(title.into(), px(size_px), &[run], None);
+                let key = (title.clone(), (size_px * 4.) as u32, [color.h.to_bits(), color.s.to_bits(), color.l.to_bits(), color.a.to_bits()]);
+                let line = shaped
+                    .entry(key)
+                    .or_insert_with(|| {
+                        let run = TextRun { len: title.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+                        window.text_system().shape_line(title, px(size_px), &[run], None)
+                    })
+                    .clone();
                 let width = line.width;
                 let center = at(i);
                 let area = Bounds::new(point(center.x - width / 2. - px(3.), center.y + px(self.radius(i) + 4.)), size(width + px(6.), px(size_px * 1.4)));
                 Some((line, area))
             })
             .collect();
+        drop(shaped);
         // The hovered node's title in full, wrapped, when its label is cut.
         let hovered_label = self.hovered.filter(|&i| self.nodes[i].title.chars().count() > LABEL_CHARS).and_then(|i| {
             let (cut, area) = labels[i].as_ref()?;

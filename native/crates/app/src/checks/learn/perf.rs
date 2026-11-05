@@ -209,6 +209,8 @@ async fn wheel(d: &Driver, name: &str, at: Point<Pixels>, dy: f32, turns: usize,
         window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
     });
     d.frames(100, cx).await;
+    gpui_kit::set_hover_log(true);
+    let _ = gpui_kit::take_notify_log();
     for i in 0..turns {
         let dy = if i < turns / 2 { dy } else { -dy };
         let t = Instant::now();
@@ -220,6 +222,8 @@ async fn wheel(d: &Driver, name: &str, at: Point<Pixels>, dy: f32, turns: usize,
         d.wait(16, cx).await;
     }
     stats(&format!("{name}: handled"), &mut handled);
+    notifies(name);
+    gpui_kit::set_hover_log(false);
     frames.report(name)
 }
 
@@ -239,23 +243,30 @@ async fn step(d: &Driver, view: &Entity<LearnPane>, name: &str, cx: &mut AsyncAp
 }
 
 /// Budgets that a lesson's open course page and map stay within, in the
-/// development build the checks run (November 5, 2026, a generated course
-/// of TOBIRA's size: before the fixes a course-page hover or wheel turn
-/// took 243 ms, Home 266 ms, Units 648 ms, a map zoom 33 ms; after, 10, 7,
-/// 14, 37 and 13 ms). Wide enough for a loaded machine, far under the
-/// numbers before.
+/// development build: the daily app is one (native/README.md). Measured
+/// November 5, 2026 on a copy of Macklin's TOBIRA course in the
+/// development build: before the fixes a hover took 339–416 ms (p95), a
+/// wheel turn 342–345 ms (p50), the page 400–532 ms to show, Home 347 ms, a
+/// map zoom 81 ms; after, 8.1–8.3, 4.3–4.4 (13.6–14.1 p95), 65–66, 13–14
+/// and 6.8–6.9 ms. The release build measured 8–11 ms a hover before these
+/// fixes, which is why the development build's lag went unseen. A frame's
+/// budget is a 60 Hz frame; the machine is usually loaded (Macklin's
+/// models), as it was for these measurements.
 pub struct Budget;
 impl Budget {
     /// Frames asked for in 3 s with nothing happening, once settled.
     pub const IDLE_FRAMES: usize = 3;
     /// A pointer move's frame work, p95.
-    pub const HOVER_P95: f64 = 30.;
-    /// A wheel turn's frame work, p50.
-    pub const WHEEL_P50: f64 = 30.;
-    /// A map zoom's frame work, p50.
-    pub const MAP_WHEEL_P50: f64 = 25.;
-    /// A course-page tab or the map shown, to its first frame.
-    pub const TAB_MS: f64 = 150.;
+    pub const HOVER_P95: f64 = 16.;
+    /// A wheel turn's frame work, p95.
+    pub const WHEEL_P95: f64 = 16.;
+    /// A map zoom's frame work, p50 (the first steps to a new label size
+    /// shape the labels).
+    pub const MAP_WHEEL_P50: f64 = 16.;
+    /// A course-page tab, or another lesson's page, to its first frame.
+    pub const TAB_MS: f64 = 100.;
+    /// The course page or the map shown, to its first frame.
+    pub const SHOWN_MS: f64 = 150.;
 }
 
 /// What [`measure`] found, in ms (frames: counts).
@@ -265,8 +276,15 @@ pub struct Report {
     pub course_idle_frames: usize,
     pub course_hover_p95: f64,
     pub course_wheel_p50: f64,
+    pub course_wheel_p95: f64,
     pub tabs: Vec<(&'static str, f64)>,
     pub cards_wheel_p50: f64,
+    pub cards_wheel_p95: f64,
+    /// The lesson list open (docked on a wide pane, a drawer here: every
+    /// page draws it, with each lesson's count): a hover over it and the
+    /// page, on this lesson's page and another's.
+    pub list_hover_p95: f64,
+    pub other_hover_p95: f64,
     pub ribbon_course_p95: f64,
     pub map_shown: f64,
     pub map_settled: f64,
@@ -288,14 +306,16 @@ impl Report {
         };
         check(self.course_idle_frames <= Budget::IDLE_FRAMES, format!("course page idle: {} frames", self.course_idle_frames));
         check(self.course_hover_p95 <= Budget::HOVER_P95, format!("course page hover p95 {:.1} ms", self.course_hover_p95));
-        check(self.course_wheel_p50 <= Budget::WHEEL_P50, format!("course page wheel p50 {:.1} ms", self.course_wheel_p50));
-        check(self.course_shown <= Budget::TAB_MS, format!("course page shown in {:.1} ms", self.course_shown));
+        check(self.course_wheel_p95 <= Budget::WHEEL_P95, format!("course page wheel p95 {:.1} ms", self.course_wheel_p95));
+        check(self.course_shown <= Budget::SHOWN_MS, format!("course page shown in {:.1} ms", self.course_shown));
         for (tab, took) in &self.tabs {
             check(*took <= Budget::TAB_MS, format!("course tab {tab} {took:.1} ms"));
         }
-        check(self.cards_wheel_p50 <= Budget::WHEEL_P50, format!("cards tab wheel p50 {:.1} ms", self.cards_wheel_p50));
+        check(self.cards_wheel_p95 <= Budget::WHEEL_P95, format!("cards tab wheel p95 {:.1} ms", self.cards_wheel_p95));
+        check(self.list_hover_p95 <= Budget::HOVER_P95, format!("lesson list hover p95 {:.1} ms", self.list_hover_p95));
+        check(self.other_hover_p95 <= Budget::HOVER_P95, format!("another lesson's page hover p95 {:.1} ms", self.other_hover_p95));
         check(self.ribbon_course_p95 <= Budget::HOVER_P95, format!("ribbon hover (course page) p95 {:.1} ms", self.ribbon_course_p95));
-        check(self.map_shown <= Budget::TAB_MS, format!("map shown in {:.1} ms", self.map_shown));
+        check(self.map_shown <= Budget::SHOWN_MS, format!("map shown in {:.1} ms", self.map_shown));
         check(self.map_idle_frames <= Budget::IDLE_FRAMES, format!("map idle: {} frames", self.map_idle_frames));
         check(self.map_hover_p95 <= Budget::HOVER_P95, format!("map hover p95 {:.1} ms", self.map_hover_p95));
         check(self.map_wheel_p50 <= Budget::MAP_WHEEL_P50, format!("map wheel p50 {:.1} ms", self.map_wheel_p50));
@@ -317,16 +337,31 @@ pub async fn measure(d: &Driver, view: &Entity<LearnPane>, lesson: &str, cx: &mu
     d.frames(1500, cx).await;
     r.course_idle_frames = idle(d, view, "course page", 3000, cx).await.0;
     r.course_hover_p95 = sweep(d, "course page hover", point(pane.origin.x + px(60.), pane.origin.y + px(80.)), point(pane.right() - px(60.), pane.bottom() - px(80.)), cx).await.1;
-    r.course_wheel_p50 = wheel(d, "course page wheel", middle, -120., 20, cx).await.0;
+    (r.course_wheel_p50, r.course_wheel_p95, _) = wheel(d, "course page wheel", middle, -120., 20, cx).await;
     for (i, tab) in crate::learn::course_page::TABS.iter().enumerate() {
         let took = step(d, view, &format!("course tab {tab}"), cx, |p, cx| p.set_course_tab_for_test(i, cx)).await;
         r.tabs.push((tab, took));
         if *tab == "Cards" {
-            r.cards_wheel_p50 = wheel(d, "cards tab wheel", middle, -200., 20, cx).await.0;
+            (r.cards_wheel_p50, r.cards_wheel_p95, _) = wheel(d, "cards tab wheel", middle, -200., 20, cx).await;
         }
     }
     let took = step(d, view, "course tab Home, again", cx, |p, cx| p.set_course_tab_for_test(0, cx)).await;
     r.tabs.push(("Home, again", took));
+    // The lesson list open over the page, then over another lesson's page.
+    let sweep_from = point(pane.origin.x + px(40.), pane.origin.y + px(80.));
+    let sweep_to = point(pane.right() - px(60.), pane.bottom() - px(80.));
+    step(d, view, "lesson list opened", cx, |p, cx| p.set_list_open_for_test(true, cx)).await;
+    r.list_hover_p95 = sweep(d, "lesson list hover, course page", sweep_from, sweep_to, cx).await.1;
+    let other = cx.update(|cx| view.read(cx).library_for_test().lessons.iter().map(|l| l.lesson.path.clone()).find(|p| *p != lesson));
+    if let Some(other) = other {
+        let took = step(d, view, "another lesson's course page", cx, |p, cx| p.show_course(&other, cx)).await;
+        r.tabs.push(("another lesson", took));
+        step(d, view, "lesson list opened over it", cx, |p, cx| p.set_list_open_for_test(true, cx)).await;
+        r.other_hover_p95 = sweep(d, "lesson list hover, another lesson's page", sweep_from, sweep_to, cx).await.1;
+        let took = step(d, view, "back to the course page", cx, |p, cx| p.show_course(&lesson, cx)).await;
+        r.tabs.push(("back to the course", took));
+    }
+    step(d, view, "lesson list closed", cx, |p, cx| p.set_list_open_for_test(false, cx)).await;
     r.ribbon_course_p95 = sweep(d, "ribbon hover, course page open", point(px(22.), px(60.)), point(px(22.), px(760.)), cx).await.1;
     // The map.
     r.map_shown = step(d, view, "map shown", cx, |p, cx| p.show_lesson(&lesson, cx)).await;
@@ -357,7 +392,7 @@ pub async fn check(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     let report = measure(d, view, &lesson, cx).await;
     let over = report.over_budget();
     d.ok(
-        &format!("a course of {} skills, {} decks and {} cards (~11,000 reviews) stays responsive: nothing redraws while idle, a hover's frame under {} ms (p95), a wheel turn's under {} ms (p50) on the course page and its Cards tab, a map zoom's under {} ms, a tab under {} ms", super::big_course::SKILLS, super::big_course::DECKS, super::big_course::CARDS, Budget::HOVER_P95, Budget::WHEEL_P50, Budget::MAP_WHEEL_P50, Budget::TAB_MS),
+        &format!("a course of {} skills, {} decks and {} cards (~11,000 reviews) and a placement stays responsive in this build: nothing redraws while idle, a hover's frame under {} ms (p95, the lesson list open too, and on another lesson's page), a wheel turn's under {} ms (p95) on the course page and its Cards tab, a map zoom's under {} ms (p50), a tab under {} ms, the page and the map shown under {} ms", super::big_course::SKILLS, super::big_course::DECKS, super::big_course::CARDS, Budget::HOVER_P95, Budget::WHEEL_P95, Budget::MAP_WHEEL_P50, Budget::TAB_MS, Budget::SHOWN_MS),
         read && atoms > 10_000 && over.is_empty(),
         format!("read {read}, {atoms} atoms; over budget: {}", over.join("; ")),
     );

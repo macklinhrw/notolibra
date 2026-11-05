@@ -24,6 +24,7 @@
 //!   mastered), credited (placed or skipped), now, partly (begun, due, in a
 //!   check) and to do.
 
+use super::course_rows::{CourseRow, On};
 use super::pane::LearnPane;
 use super::render::{count, percent};
 use chrono::{DateTime, Utc};
@@ -33,8 +34,6 @@ use learn::atom::Kind;
 use learn::explainer::reading::{Progress, Status};
 use learn::library::{Entry, Item, LessonData, UnitSummary};
 use learn::schedule::short_interval;
-use std::collections::HashMap;
-use ui::ScrollableElement as _;
 use ui::StyledExt as _;
 
 /// The page's widest content.
@@ -151,8 +150,8 @@ impl LearnPane {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let t0 = std::time::Instant::now();
-        let units = data.units(&self.scheduler, now);
-        let current_unit = data.current_unit(&units, &self.scheduler, now);
+        let units = self.units_of(li);
+        let current_unit = self.current_unit_of(li);
         let tab = self.course_tab.min(TABS.len() - 1);
         let width = self.content_width();
         let inner = (width - 80.).clamp(320., MAX_WIDTH);
@@ -199,12 +198,21 @@ impl LearnPane {
         let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.;
         self.cards.page_parts.set([ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, std::time::Instant::now())]);
         let column = |child: AnyElement| div().w_full().flex().justify_center().px_10().child(div().w_full().max_w(px(MAX_WIDTH)).child(child));
+        // Its scrollbar in a view of its own (`course_rows::PageScrollbar`).
+        let scrollbar = self.page_scrollbar.borrow_mut().get_or_insert_with(|| cx.new(|_| super::course_rows::PageScrollbar { handle: self.course_scroll.clone() })).clone();
         div()
-            .id("learn-course")
+            .relative()
             .size_full()
-            .overflow_y_scrollbar()
-            .child(column(div().pt_8().flex().flex_col().gap_5().child(header).children(self.render_notice(c)).child(tabs).into_any_element()))
-            .child(column(div().pt_6().pb_12().child(body).into_any_element()))
+            .child(
+                div()
+                    .id("learn-course")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.course_scroll)
+                    .child(column(div().pt_8().flex().flex_col().gap_5().child(header).children(self.render_notice(c)).child(tabs).into_any_element()))
+                    .child(column(div().pt_6().pb_12().child(body).into_any_element())),
+            )
+            .child(scrollbar)
             .into_any_element()
     }
 
@@ -274,8 +282,8 @@ impl LearnPane {
     /// beside them (below, when narrow) today's work and the tutor's latest change.
     fn render_course_home(&self, li: usize, units: &[UnitSummary], current_unit: Option<usize>, inner: f32, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let data = &self.library.lessons[li];
-        let due = self.library.queue(&self.scheduler, Utc::now(), Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
-        let step_unit = data.next_step(&self.scheduler, Utc::now()).and_then(|step| step_entry(data, &step)).and_then(|e| units.iter().position(|u| u.entries.contains(&e)));
+        let due = self.queue_of(Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
+        let step_unit = self.next_step_of(li).and_then(|step| step_entry(data, &step)).and_then(|e| units.iter().position(|u| u.entries.contains(&e)));
         let mut main = div().flex_1().min_w_0().flex().flex_col().gap_7().child(self.render_next_step(li, due, step_unit, c, cx));
         if let Some(u) = current_unit {
             let unit = &units[u];
@@ -329,33 +337,40 @@ impl LearnPane {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         // Once for the unit: every skill row asks which skill is current.
-        let current_skill = data.current_skill(&self.scheduler, now);
+        let current_skill = self.current_skill_of(li);
         let current = current_skill.is_some_and(|s| unit.entries.contains(&Entry::Atom(s)) && !data.is_set_aside(&self.scheduler, s, now));
         let complete = unit.complete(data);
         // A deck's cards are one row a skill (or a deck), as on the map: a
         // card is an atom a review, and a language course's unit had
-        // 11,000 rows, 160 ms a frame to lay out (November 5, 2026).
-        let groups = self.map_card_groups(&[li], now);
-        let (lesson_groups, member): (&[learn::cards::CardGroup], &[usize]) = groups.iter().find(|(l, _, _)| *l == li).map_or((&[], &[]), |(_, g, m)| (g.as_slice(), m.as_slice()));
-        // Each group's row goes where its first card in the unit is.
-        let mut row_of_entry: HashMap<usize, usize> = HashMap::new();
-        let mut placed = vec![false; lesson_groups.len()];
-        let mut memories = 0;
-        for (k, e) in unit.entries.iter().enumerate() {
-            let Entry::Atom(a) = *e else { continue };
-            if data.atoms[a].kind != Kind::Memory {
-                continue;
+        // 11,000 rows, 160 ms a frame to lay out (November 5, 2026). Its
+        // rows are worked out once (`derived`): the unit is 11,000 entries.
+        let made = self.unit_rows_of(li, u, || {
+            let groups = self.map_card_groups(&[li], now);
+            let (lesson_groups, member): (&[learn::cards::CardGroup], &[usize]) = groups.iter().find(|(l, _, _)| *l == li).map_or((&[], &[]), |(_, g, m)| (g.as_slice(), m.as_slice()));
+            let mut made = super::derived::UnitRows::default();
+            // Each group's row goes where its first card in the unit is.
+            let mut placed = vec![false; lesson_groups.len()];
+            for entry in &unit.entries {
+                let n = made.rows.len();
+                let row = match *entry {
+                    Entry::Atom(a) if data.atoms[a].kind == Kind::Skill => CourseRow::Skill { atom: a, n },
+                    Entry::Atom(a) if data.atoms[a].card.is_some() => {
+                        let Some(&g) = member.get(a).filter(|&&g| g < placed.len() && !placed[g]) else { continue };
+                        placed[g] = true;
+                        made.cards += lesson_groups[g].cards;
+                        CourseRow::Cards { group: g, n }
+                    }
+                    Entry::Atom(a) => {
+                        made.memories += 1;
+                        CourseRow::Memory { atom: a, n }
+                    }
+                    Entry::Assignment(a) => CourseRow::Assignment { assignment: a, n },
+                };
+                made.rows.push(row);
             }
-            if data.atoms[a].card.is_none() {
-                memories += 1;
-            } else if let Some(&g) = member.get(a).filter(|&&g| g < placed.len())
-                && !placed[g]
-            {
-                placed[g] = true;
-                row_of_entry.insert(k, g);
-            }
-        }
-        let cards: usize = row_of_entry.values().map(|&g| lesson_groups[g].cards).sum();
+            made
+        });
+        let (memories, cards) = (made.memories, made.cards);
         let mut what = vec![count(unit.skills, "skill", "skills")];
         if memories > 0 {
             what.push(count(memories, "memory", "memories"));
@@ -404,30 +419,15 @@ impl LearnPane {
             .child(div().flex_none().flex().items_center().gap_3().child(div().w(px(72.)).child(ui::Progress::new(fraction).height(px(4.)).tone(ui::Tone::Success))).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().whitespace_nowrap().child(left)));
         let mut module = div().w_full().flex().flex_col().rounded_clip(ui::radius::XL).border_1().border_color(c.border).child(header);
         if open {
-            let mut items = div().flex().flex_col().border_t_1().border_color(c.border);
-            let mut n = 0usize;
-            for (k, entry) in unit.entries.iter().enumerate() {
-                let row = match *entry {
-                    Entry::Atom(a) if data.atoms[a].kind == Kind::Skill => self.skill_row(li, a, u, n, current_skill, c, cx),
-                    Entry::Atom(a) if data.atoms[a].card.is_some() => {
-                        // A group's row where its first card is.
-                        let Some(&g) = row_of_entry.get(&k) else { continue };
-                        self.cards_row(li, &lesson_groups[g], u, n, c, cx)
-                    }
-                    Entry::Atom(a) => self.memory_row(li, a, u, n, c, cx),
-                    Entry::Assignment(a) => self.assignment_row(li, a, u, n, None, c, cx),
-                };
-                items = items.child(div().when(n > 0, |d| d.border_t_1().border_color(c.border)).child(row));
-                n += 1;
-            }
-            module = module.child(items);
+            // The rows, in views of their own (`course_rows`).
+            module = module.child(div().flex().flex_col().border_t_1().border_color(c.border).children(self.row_chunks(li, Some(u), made.rows.clone(), cx)));
         }
         module.into_any_element()
     }
 
     /// A skill in a unit: where it stands, what studying it means now, and
     /// its standing on the right. A click opens its page.
-    fn skill_row(&self, li: usize, ai: usize, u: usize, n: usize, current: Option<usize>, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn skill_row(&self, li: usize, ai: usize, u: usize, n: usize, current: Option<usize>, c: ui::Colors, on: &On) -> AnyElement {
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
         let (step, meta, badge) = self.skill_standing(li, ai, current, c);
@@ -447,13 +447,13 @@ impl LearnPane {
             .child(ui::StepMark::new(step))
             .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::Body).child(atom.title.clone())).when(!meta.is_empty(), |d| d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))))
             .child(div().flex_none().child(badge))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx)))
+            .on_click(on.click(move |this, _, window, cx| this.open_skill(&path, window, cx)))
             .into_any_element()
     }
 
     /// A skill's (or a deck's) cards in a unit, as one row: how many, how
     /// they stand; a click opens the Cards tab filtered to them.
-    fn cards_row(&self, li: usize, group: &learn::cards::CardGroup, u: usize, n: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn cards_row(&self, li: usize, group: &learn::cards::CardGroup, u: usize, n: usize, c: ui::Colors, on: &On) -> AnyElement {
         let (step, state) = if group.reviews > 0 && group.counts.mastered == group.reviews {
             (ui::Step::Done, "Mastered".to_owned())
         } else if group.counts.due > 0 {
@@ -483,12 +483,12 @@ impl LearnPane {
             .child(ui::Icon::new("layers").size(ui::IconSize::Sm).color(c.muted_foreground))
             .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).text_color(c.muted_foreground).child(title))
             .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).child(state))
-            .on_click(cx.listener(move |this, _, _, cx| this.open_group(li, key.clone(), cx)))
+            .on_click(on.click(move |this, _, _, cx| this.open_group(li, key.clone(), cx)))
             .into_any_element()
     }
 
     /// A memory, under its skill: smaller, indented. A click recalls it.
-    fn memory_row(&self, li: usize, ai: usize, u: usize, n: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn memory_row(&self, li: usize, ai: usize, u: usize, n: usize, c: ui::Colors, on: &On) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
@@ -519,7 +519,7 @@ impl LearnPane {
             .child(ui::Icon::new("brain").size(ui::IconSize::Sm).color(c.muted_foreground))
             .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).text_color(c.muted_foreground).child(atom.title.clone()))
             .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).child(state))
-            .on_click(cx.listener(move |this, _, window, cx| this.practise(&path, window, cx)))
+            .on_click(on.click(move |this, _, window, cx| this.practise(&path, window, cx)))
             .into_any_element()
     }
 
@@ -527,7 +527,7 @@ impl LearnPane {
     /// waits for, and where it stands. A click opens its page.
     /// An assignment's row; `in_unit` puts its unit's number first (a list
     /// that isn't one unit's).
-    fn assignment_row(&self, li: usize, a: usize, u: usize, n: usize, in_unit: Option<usize>, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn assignment_row(&self, li: usize, a: usize, u: usize, n: usize, in_unit: Option<usize>, c: ui::Colors, on: &On) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let assignment = &data.assignments[a];
@@ -565,7 +565,7 @@ impl LearnPane {
                     .when(!waits.is_empty(), |d| d.child(div().pt_1().flex().flex_wrap().gap_1().children(waits.iter().map(|&s| ui::Badge::new(data.atoms[s].title.clone()).outline())))),
             )
             .child(div().flex_none().child(badge))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
+            .on_click(on.click(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
             .into_any_element()
     }
 
@@ -582,11 +582,12 @@ impl LearnPane {
         }
         let heading = |text: String| div().px_4().py_2().bg(c.surface_sunken).text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(text);
         let mut list = div().w_full().flex().flex_col().rounded_clip(ui::radius::XL).border_1().border_color(c.border);
+        let on = On(cx.entity().downgrade());
         let mut n = 0usize;
         for (g, (title, rows)) in groups.into_iter().enumerate() {
             list = list.child(div().when(g > 0, |d| d.border_t_1().border_color(c.border)).child(heading(title)));
             for (a, unit) in rows {
-                list = list.child(div().border_t_1().border_color(c.border).child(self.assignment_row(li, a, 9000, n, unit, c, cx)));
+                list = list.child(div().border_t_1().border_color(c.border).child(self.assignment_row(li, a, 9000, n, unit, c, &on)));
                 n += 1;
             }
         }
@@ -596,13 +597,12 @@ impl LearnPane {
     /// [`Self::skill_assignments`]' sections: (heading, its assignments,
     /// each with the unit its row names: none in the skill's own unit).
     pub(super) fn skill_assignment_groups(&self, li: usize, ai: usize) -> Vec<(String, Vec<(usize, Option<usize>)>)> {
-        let now = Utc::now();
         let data = &self.library.lessons[li];
         let tested = data.assignments_of(ai);
         if tested.is_empty() {
             return Vec::new();
         }
-        let units = data.units(&self.scheduler, now);
+        let units = self.units_of(li);
         let unit_of = |entry: Entry| units.iter().position(|u| u.entries.contains(&entry));
         let home = unit_of(Entry::Atom(ai));
         let (mut here, mut other) = (Vec::new(), Vec::new());
@@ -613,7 +613,7 @@ impl LearnPane {
         other.sort_by_key(|&(a, u)| (u.unwrap_or(usize::MAX), a));
         let mut groups = Vec::new();
         if let (Some(h), false) = (home, here.is_empty()) {
-            let current = data.current_unit(&units, &self.scheduler, now) == Some(h);
+            let current = self.current_unit_of(li) == Some(h);
             groups.push((format!("In this unit · Unit {} of {}{}", h + 1, units.len(), if current { " · current" } else { "" }), here));
         }
         if !other.is_empty() {
@@ -712,7 +712,7 @@ impl LearnPane {
     fn render_rail(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
-        let queue = self.library.queue(&self.scheduler, now, Some(li));
+        let queue = self.queue_of(Some(li));
         let planned: u32 = queue.iter().map(|q| q.minutes).sum();
         let budget = data.lesson.minutes_per_day;
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -848,13 +848,12 @@ impl LearnPane {
     /// opens the Cards tab filtered to it.
     fn render_memory_counts(&self, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         use learn::cards::{CardFilter, CardState};
-        let now = Utc::now();
         let data = &self.library.lessons[li];
         if !data.atoms.iter().any(|a| a.kind == Kind::Memory) {
             return None;
         }
-        let summary = data.memory_summary(&self.scheduler, now);
-        let due = self.library.queue(&self.scheduler, now, Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
+        let summary = self.memory_summary_of(li);
+        let due = self.queue_of(Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
         let leeches = if summary.leeches.len() >= 5 { "5+".to_owned() } else { summary.leeches.len().to_string() };
         let cards = !data.decks.is_empty();
         let rows: [(&str, String, Option<CardFilter>, bool); 5] = [
@@ -1089,49 +1088,55 @@ impl LearnPane {
     /// Skills: each unit's skills with their mastery against the bars, and
     /// where each stands.
     fn render_skills_tab(&self, li: usize, units: &[UnitSummary], c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
-        let now = Utc::now();
         let data = &self.library.lessons[li];
         let mut groups: Vec<(String, Vec<usize>)> = units.iter().enumerate().map(|(u, unit)| (format!("Unit {} · {}", u + 1, unit.name(data, u)), unit.entries.iter().filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None }).filter(|&a| data.atoms[a].kind == Kind::Skill).collect())).collect();
         let listed: Vec<usize> = groups.iter().flat_map(|(_, s)| s.clone()).collect();
         let rest: Vec<usize> = data.skill_order().into_iter().filter(|s| !listed.contains(s)).collect();
-        let current_skill = data.current_skill(&self.scheduler, now);
         if !rest.is_empty() {
             groups.push((if groups.is_empty() { "Skills".to_owned() } else { "Not in a unit".to_owned() }, rest));
         }
         if groups.iter().all(|(_, s)| s.is_empty()) {
             return empty(c, "No skills yet.");
         }
-        let mut table = div().max_w(px(900.)).flex().flex_col();
+        // The rows, in views of their own (`course_rows`).
+        let mut rows = Vec::new();
         let mut n = 0usize;
         for (name, skills) in groups.into_iter().filter(|(_, s)| !s.is_empty()) {
-            table = table.child(div().pt_5().pb_1p5().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).truncate().child(name));
+            rows.push(CourseRow::SkillsHeading(name));
             for s in skills {
-                let (step, _, badge) = self.skill_standing(li, s, current_skill, c);
-                let m = data.measure(s);
-                let path = data.atoms[s].path.clone();
-                let meter = if m.has_evidence() { ui::RangeMeter::new(m.estimate, m.low, m.high).height(px(4.)).tone(if data.is_set_aside(&self.scheduler, s, now) { ui::Tone::Success } else { ui::Tone::Accent }).mark(learn::measure::PASS_BAR, "pass").mark(data.lesson.mastery_threshold, "mastery").into_any_element() } else { div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("not measured").into_any_element() };
-                table = table.child(
-                    div()
-                        .id(("learn-course-skill", n))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_2()
-                        .py_2()
-                        .border_t_1()
-                        .border_color(c.border)
-                        .cursor_pointer()
-                        .hover(move |st| st.bg(c.hover))
-                        .child(ui::StepMark::new(step))
-                        .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).child(data.atoms[s].title.clone()))
-                        .child(div().w(px(150.)).flex_none().child(meter))
-                        .child(div().w(px(110.)).flex_none().flex().justify_end().child(badge))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx))),
-                );
+                rows.push(CourseRow::SkillsRow { atom: s, n });
                 n += 1;
             }
         }
-        table.into_any_element()
+        div().max_w(px(900.)).flex().flex_col().children(self.row_chunks(li, None, rows, cx)).into_any_element()
+    }
+
+    /// A row of the Skills tab: the skill's mark, its title, its mastery
+    /// against the bars and its badge. A click opens its page.
+    pub(super) fn skills_tab_row(&self, li: usize, s: usize, n: usize, c: ui::Colors, on: &On) -> AnyElement {
+        let now = Utc::now();
+        let data = &self.library.lessons[li];
+        let (step, _, badge) = self.skill_standing(li, s, self.current_skill_of(li), c);
+        let m = data.measure(s);
+        let path = data.atoms[s].path.clone();
+        let meter = if m.has_evidence() { ui::RangeMeter::new(m.estimate, m.low, m.high).height(px(4.)).tone(if data.is_set_aside(&self.scheduler, s, now) { ui::Tone::Success } else { ui::Tone::Accent }).mark(learn::measure::PASS_BAR, "pass").mark(data.lesson.mastery_threshold, "mastery").into_any_element() } else { div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("not measured").into_any_element() };
+        div()
+            .id(("learn-course-skill", n))
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_2()
+            .py_2()
+            .border_t_1()
+            .border_color(c.border)
+            .cursor_pointer()
+            .hover(move |st| st.bg(c.hover))
+            .child(ui::StepMark::new(step))
+            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Body).child(data.atoms[s].title.clone()))
+            .child(div().w(px(150.)).flex_none().child(meter))
+            .child(div().w(px(110.)).flex_none().flex().justify_end().child(badge))
+            .on_click(on.click(move |this, _, window, cx| this.open_skill(&path, window, cx)))
+            .into_any_element()
     }
 
     /// Verification runs: the unit popup's unit (its index and name) and
@@ -1152,6 +1157,12 @@ impl LearnPane {
             })
             .collect();
         Some((u, units[u].name(data, u), rows))
+    }
+
+    /// Verification runs: opens or closes the lesson list's drawer.
+    pub fn set_list_open_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.list_open = open;
+        cx.notify();
     }
 
     /// Verification runs: shows a tab of the course page.
@@ -1268,7 +1279,7 @@ impl LearnPane {
                 }
             }
             GradePart::Memory => {
-                let summary = data.memory_summary(&self.scheduler, now);
+                let summary = self.memory_summary_of(li);
                 format!("{} of {} memories mastered", summary.mastered, summary.total)
             }
         }
@@ -1279,7 +1290,7 @@ impl LearnPane {
         use learn::library::Step;
         let now = Utc::now();
         let data = &self.library.lessons[li];
-        let step = data.next_step(&self.scheduler, now);
+        let step = self.next_step_of(li);
         let finished = data.lesson.status == learn::lesson::Status::Done;
         let lesson_path = data.lesson.path.clone();
         let button = |label: String, icon: &'static str| ui::Button::new("learn-dash-next").label(label).leading(ui::Icon::new(icon)).primary();

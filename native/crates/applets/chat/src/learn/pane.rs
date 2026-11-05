@@ -202,6 +202,14 @@ pub struct LearnPane {
     /// library or the lessons shown change (`LessonView::map_of`).
     pub(super) map_built: std::cell::RefCell<Option<(super::lesson_view::MapKey, Rc<learn::map::Map>)>>,
     pub(super) map_open: std::cell::RefCell<Option<String>>,
+    /// The queue, next steps, units and counts the pages show, kept until
+    /// the library may have changed (`derived`).
+    pub(super) derived: super::derived::Derived,
+    /// The course page's long lists' row views (`course_rows`).
+    pub(super) row_views: super::course_rows::Chunks,
+    /// The course page's scroll, and its scrollbar's view.
+    pub(super) course_scroll: ScrollHandle,
+    pub(super) page_scrollbar: std::cell::RefCell<Option<Entity<super::course_rows::PageScrollbar>>>,
     /// Units opened or closed by hand on the Units tab, by lesson and unit
     /// (the current one starts open, the rest closed).
     pub(super) unit_toggles: std::collections::HashSet<(String, usize)>,
@@ -307,6 +315,10 @@ impl LearnPane {
     /// A pane with nothing read yet: no scan, not one of the panes the
     /// tutor's context reads (`new` and `inline_visual` build on it).
     pub(in crate::learn) fn bare(vault: Option<PathBuf>, page: Page, reading_settings: super::explainer::reading::ReadingSettings, graph: Entity<super::graph_view::LessonGraph>, subscriptions: Vec<Subscription>, cx: &mut Context<Self>) -> LearnPane {
+        // Every notify may follow a change to the library: what `derived`
+        // keeps is worked out again, but for the course page's scroll.
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.observe_self(|this: &mut LearnPane, _| this.derived.notified(this.course_scroll.offset())));
         LearnPane {
             vault,
             focus_handle: cx.focus_handle(),
@@ -348,6 +360,10 @@ impl LearnPane {
             map_groups: Default::default(),
             map_built: Default::default(),
             map_open: Default::default(),
+            derived: Default::default(),
+            row_views: Default::default(),
+            course_scroll: ScrollHandle::new(),
+            page_scrollbar: Default::default(),
             unit_toggles: Default::default(),
             card_at: std::cell::Cell::new(None),
             card_scroll: ScrollHandle::new(),

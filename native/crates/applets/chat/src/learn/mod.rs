@@ -58,6 +58,8 @@ pub mod list_tools;
 mod assignment_view;
 pub mod cards_view;
 mod course;
+mod course_rows;
+mod derived;
 pub mod course_store;
 pub mod course_page;
 pub mod explainer;

@@ -127,6 +127,9 @@ pub struct LessonData {
     /// [`LessonData::atom_named`]'s index of titles, kept while the atoms
     /// are as many (as `measures` is).
     pub names: NameCache,
+    /// The tests naming each atom, for [`LessonData::tests_of`] and the
+    /// lookups built on it.
+    pub test_index: TestIndex,
     /// Its source notes' videos: a YouTube video's id → the note's name
     /// ("Makemore Part 1 video"), so a step names the video, not its address.
     pub videos: std::collections::HashMap<String, String>,
@@ -225,6 +228,38 @@ impl std::fmt::Debug for NameCache {
 }
 
 impl PartialEq for NameCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The tests naming each atom in their `tests` (by its title, trimmed and
+/// in any case), each list in the tests' order. [`LessonData::tests_of`]
+/// was a pass over every test comparing names, lowercasing both, and the
+/// queue asks it of every atom: Macklin's TOBIRA course (11,346 atoms, one
+/// placement over 28 skills) made 600,000 lowercased copies a queue, some
+/// 65 ms in the development build, and its course page worked the queue
+/// out five times a frame (November 5, 2026). Kept while the tests' and
+/// the atoms' lists are the same (their addresses and lengths, checked on
+/// every lookup): the scan builds lessons anew, and the app's edits of a
+/// test (parsed again in place) change its answers and status, not what it
+/// covers, nor an atom's title.
+#[derive(Default)]
+pub struct TestIndex(std::sync::Mutex<Option<(u64, std::sync::Arc<Vec<Vec<usize>>>)>>);
+
+impl Clone for TestIndex {
+    fn clone(&self) -> Self {
+        TestIndex(std::sync::Mutex::new(self.0.lock().map(|c| c.clone()).unwrap_or(None)))
+    }
+}
+
+impl std::fmt::Debug for TestIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TestIndex")
+    }
+}
+
+impl PartialEq for TestIndex {
     fn eq(&self, _: &Self) -> bool {
         true
     }
@@ -401,11 +436,50 @@ impl LessonData {
         self.assignments.iter().position(|a| same_name(&a.title, name))
     }
 
+    /// The tests whose `tests` name atom `atom` (by its title, any case,
+    /// trimmed), in their order, through [`TestIndex`].
+    fn tests_naming(&self, atom: usize) -> Vec<usize> {
+        // The tests' and atoms' lists themselves: replaced or grown means built again.
+        let key = (self.tests.as_ptr() as u64).wrapping_mul(31).wrapping_add(self.tests.len() as u64).wrapping_mul(31).wrapping_add(self.atoms.as_ptr() as u64).wrapping_mul(31).wrapping_add(self.atoms.len() as u64);
+        let index = match self.test_index.0.lock() {
+            Ok(mut cache) => {
+                if cache.as_ref().is_none_or(|(k, _)| *k != key) {
+                    let mut by_name: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+                    for (t, test) in self.tests.iter().enumerate() {
+                        for s in &test.tests {
+                            let list = by_name.entry(s.trim().to_lowercase()).or_default();
+                            if list.last() != Some(&t) {
+                                list.push(t);
+                            }
+                        }
+                    }
+                    let mut by_atom: Vec<Vec<usize>> = vec![Vec::new(); self.atoms.len()];
+                    if !by_name.is_empty() {
+                        for (i, a) in self.atoms.iter().enumerate() {
+                            if let Some(tests) = by_name.get(&a.title.trim().to_lowercase()) {
+                                by_atom[i] = tests.clone();
+                            }
+                        }
+                    }
+                    *cache = Some((key, std::sync::Arc::new(by_atom)));
+                }
+                cache.as_ref().map(|(_, index)| index.clone())
+            }
+            Err(_) => None,
+        };
+        match index {
+            Some(index) => index.get(atom).cloned().unwrap_or_default(),
+            None => {
+                let Some(a) = self.atoms.get(atom) else { return Vec::new() };
+                (0..self.tests.len()).filter(|&t| self.tests[t].tests.iter().any(|s| same_name(s, &a.title))).collect()
+            }
+        }
+    }
+
     /// The tests covering a skill, newest first: its checks, not its
     /// practices ([`LessonData::practices_of`]).
     pub fn tests_of(&self, atom: usize) -> Vec<usize> {
-        let Some(skill) = self.atoms.get(atom) else { return Vec::new() };
-        let mut found: Vec<usize> = (0..self.tests.len()).filter(|&t| !self.tests[t].is_practice() && self.tests[t].tests.iter().any(|s| same_name(s, &skill.title))).collect();
+        let mut found: Vec<usize> = self.tests_naming(atom).into_iter().filter(|&t| !self.tests[t].is_practice()).collect();
         found.sort_by(|&a, &b| self.tests[b].taken.cmp(&self.tests[a].taken).then(self.tests[a].is_open().cmp(&self.tests[b].is_open()).reverse()));
         found
     }
@@ -420,8 +494,10 @@ impl LessonData {
     /// content items they follow (`crate::practice`).
     pub fn practices_of(&self, atom: usize) -> Vec<(usize, usize)> {
         let Some(skill) = self.atoms.get(atom) else { return Vec::new() };
-        let mut found: Vec<(usize, usize)> = (0..self.tests.len())
-            .filter(|&t| self.tests[t].is_practice() && !self.tests[t].is_review() && self.tests[t].tests.iter().any(|s| same_name(s, &skill.title)))
+        let mut found: Vec<(usize, usize)> = self
+            .tests_naming(atom)
+            .into_iter()
+            .filter(|&t| self.tests[t].is_practice() && !self.tests[t].is_review())
             .filter_map(|t| Some((skill.content_named(self.tests[t].after.as_deref()?)?, t)))
             .collect();
         found.sort();
@@ -1950,6 +2026,32 @@ mod tests {
         assert_eq!((summary.total, summary.missed.clone()), (2, vec![sine]));
         assert_eq!(summary.this_week, 2);
         assert_eq!(summary.next_due, data.atoms[sine].memory.due);
+        let _ = std::fs::remove_dir_all(&v);
+    }
+
+    #[test]
+    fn the_tests_index_follows_tests_added_and_parsed_again() {
+        let v = vault();
+        let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
+        write(&v, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
+        write(&v, "Learning/Calculus/Atoms/Skills/Chain rule.md", &new_note(Kind::Skill, "Chain rule", "Calculus", &[], None));
+        let library = Library::scan(&v, today);
+        let mut data = library.lessons[0].clone();
+        let (limits, chain) = (data.atom_named("Limits").unwrap(), data.atom_named("Chain rule").unwrap());
+        assert!(data.tests_of(limits).is_empty() && data.grading_test_of(limits).is_none());
+        // Named in another case and spacing; then a second test; the newest first.
+        data.tests.push(quiz("Quiz Limits", " limits ", 1, 0, "2026-10-29T08:00:00Z"));
+        assert_eq!(data.tests_of(limits), [0]);
+        assert!(data.tests_of(chain).is_empty());
+        data.tests.push(quiz("Quiz Limits again", "LIMITS", 1, 0, "2026-10-29T09:00:00Z"));
+        assert_eq!(data.tests_of(limits), [1, 0]);
+        // Parsed again in place (as a test run saves its answers): still found.
+        data.tests[0] = quiz("Quiz Limits", "Limits", 0, 1, "2026-10-29T10:00:00Z");
+        assert_eq!(data.tests_of(limits), [0, 1]);
+        // The list replaced: built again.
+        data.tests = vec![quiz("Quiz Chain rule", "Chain rule", 1, 0, "2026-10-29T08:00:00Z")];
+        assert_eq!((data.tests_of(limits), data.tests_of(chain)), (vec![], vec![0]));
         let _ = std::fs::remove_dir_all(&v);
     }
 
