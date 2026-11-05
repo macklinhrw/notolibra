@@ -18,13 +18,16 @@
 //!   Books library pane.
 
 pub mod books;
+pub mod books_keys;
 pub mod clipboard_seam;
 mod colors;
+mod keys;
 mod notes;
 mod panels;
 pub mod read_aloud;
 pub mod store;
 pub mod view;
+mod panel_keys;
 mod vim;
 
 pub use books::{BooksPane, BooksPaneEvent};
@@ -126,6 +129,8 @@ pub enum SidebarTab {
 pub struct EpubPane {
     /// Find, zoom keys, history and Go to page (`vim`).
     vim: vim::EpubVim,
+    /// The drawer's and settings' cursors and the hints (`panel_keys`).
+    panel: panel_keys::PanelKeys,
     vault: PathBuf,
     /// The book, vault-relative.
     pub path: String,
@@ -262,6 +267,7 @@ impl EpubPane {
         });
         let mut pane = EpubPane {
             vim: vim::EpubVim::default(),
+            panel: panel_keys::PanelKeys::default(),
             vault,
             path,
             focus: cx.focus_handle(),
@@ -329,6 +335,7 @@ impl EpubPane {
         };
         pane.rescan(cx);
         pane.watch_notes(cx);
+        pane.register_vim(cx);
         pane
     }
 
@@ -733,6 +740,9 @@ impl EpubPane {
             if tab == SidebarTab::Notes {
                 self.load_book_note();
             }
+        }
+        if tab != self.sidebar() {
+            self.panel.drawer = None;
         }
         for (key, value) in &patch {
             self.state.insert(key.clone(), value.clone());

@@ -224,10 +224,11 @@ impl PaneWorkspace {
         })
     }
 
-    /// Readers' focus handles, for focusing a shown reader.
+    /// Readers' and the Books library's focus handles, for focusing a shown one.
     pub(super) fn epub_focus(&self, id: &str, cx: &App) -> Option<FocusHandle> {
         match self.contents.get(id) {
             Some(PaneContent::Epub(reader)) => Some(reader.read(cx).focus_handle()),
+            Some(PaneContent::Books(books)) => Some(books.read(cx).focus_handle()),
             _ => None,
         }
     }

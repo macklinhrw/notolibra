@@ -1390,7 +1390,7 @@ impl PaneWorkspace {
                 window.focus(&handle, cx);
             }
             Some(PaneContent::Launcher(launcher)) => launcher.update(cx, |launcher, cx| launcher.focus_search(window, cx)),
-            Some(PaneContent::Epub(_)) => {
+            Some(PaneContent::Epub(_) | PaneContent::Books(_)) => {
                 if let Some(handle) = self.epub_focus(id, cx) {
                     window.focus(&handle, cx);
                 }

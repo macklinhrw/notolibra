@@ -294,7 +294,9 @@ Hard reload and Stop are the engine's `ne_tab_reload(tab, true)` and `ne_tab_sto
 | ⇥ | The outline (the sidebar on its Outline tab), and back | The contents |
 | `f` | Link hints over the links in view | — |
 | `v`, then `y` | Visual mode over the text layer, `y` copies | — |
-| `Space e` | `h` highlight the selection, `c` dark pages, `d` two pages, `t` sidebar, `r` rotate | `b` bookmark, `t` contents, `n` notes |
+| `Space e` | `h` highlight the selection, `c` dark pages, `d` two pages, `t` sidebar, `r` rotate | `b` bookmark, `t` contents, `n` notes, `,` settings, `r` read aloud or stop, `h` the highlights note |
+| `f` | (above) | Hints over every control in the reader and the links and highlights on the page |
+| Home End, ⌘D, ⇥ (regular mode) | — | Start, end of the book; bookmark the page; the contents |
 
 **Counts.** The Vim layer keeps a count typed before a command in a normal view (`12G`), even where no key begins with its digits, and hands it to the command's handler (`vim_layer::take_count`, a global set just before the action is dispatched and cleared just after it runs). `{N}gt` still works: a count followed by keys that are bound with their digits (`1 g t`) runs those.
 
@@ -303,6 +305,29 @@ Hard reload and Stop are the engine's `ne_tab_reload(tab, true)` and `ne_tab_sto
 **A PDF opened from the web** (November 4, 2026; Macklin: "`+` and `-` don't work in the PDF viewer for zoom in/out"). The browser pane shows it in its own PDF view over the hidden page, and the pane's focus now moves into that view when it appears (and back to the page when it goes), as does the workspace's focus on the pane (`BrowserPane::content_focus`). The keys had gone to the hidden page. A PDF from the vault always had them. `NOTOLIBRA_PDF_TEST=vimzoom` types each zoom key, also after a click on the page; `NOTOLIBRA_WEBPDF_TEST=1` types `+` and `-` straight after a PDF link's click.
 
 **EPUB** (`epub/vim.rs`). Find runs in the book's worker (`Command::Find`, `Book::find`): what the pages show (each inline root's laid-out text, as for reading aloud) is searched a section at a time, from the current one round the book, when the worker is idle, so a page turn never waits on it; smart case. Each match is marked under the text and turned to as the sentence read aloud is (`Command::Speaking`; while reading aloud, a plain Go to). The field sits over the page's top on the floating material and says `2 of 7`. History remembers the position before every spread change that isn't a turn or a new layout (contents, links, find, `gg` `G`, the progress bar); `pane::GoBack` and `GoForward` reach it, as they reach a page's. *N*`G` is `Target::Spread(section, N − 1)`.
+
+**EPUB panels by keyboard** (`epub/panel_keys.rs`, November 4, 2026; Macklin: "make the book reader applet completely navigable via vim mode and hotkeys"). While the drawer or settings is open the pane's context gains `EpubPanel` and `EpubDrawer` or `EpubSettings`, and the page keys (`j` `k` `J` `K` `gg` `G`, the arrows, Home End) are bound in `EpubPane && !EpubPanel`, so they stand aside. The **drawer** (⇥ opens the contents with the cursor on the chapter being read, and closes any tab; `Space e n` the notes): ↑ ↓ / `j` `k` rows, Home End / `gg` `G`, ← → / `h` `l` the Contents, Bookmarks and Notes tabs, ↵ (Space in regular mode) goes to the row's place, ⌫ / `D` removes a bookmark, ⌘↵ / `o` shows a bookmark or highlight in its note. **Settings** (`Space e ,`, or Commands → Reader settings): ↑ ↓ / `j` `k` choose a setting (Reset, size, page, font, emphasis and its strength, More options and what it holds), ← → / `h` `l` change it, ↵ switches or presses it. `f` hints (as Learn's, `app_core::hints::NativeHints`) label the toolbar, panels and edge controls, plus the page's links (followed) and drawn highlights (their editor opens); the chrome shows while they do. Not yet by keyboard: selecting text on the page (there is no visual mode as in a PDF).
+
+### Books
+
+The Books library (`epub/books_keys.rs`, November 4, 2026) has a focus of its own, which the workspace gives it with its tab.
+
+| Keys (regular / Vim) | Does |
+|---|---|
+| ← → ↑ ↓ / `h` `l` `k` `j` | Move the cursor over the shelf: one item, or a row of the grid (Continue reading, folder tiles, then the books); past either end, the next or previous page of 50 |
+| Home End / `gg` `G` | First, last item |
+| ↵, Space / ↵ | Open the book or folder |
+| ⇧↵ / `v` | Open the book in a split to the right |
+| ⌘↑ / `-` | The folder above (Home from Continue reading and Recently added), the cursor on the folder left |
+| PgDn PgUp / ⌃F ⌃B | Next, previous page of books |
+| ⇥ | The cursor to the folders sidebar (shown if hidden) and back: ↑ ↓ rows, ← folds or goes to the parent, → unfolds or opens, ↵ opens |
+| ⌘F / `/` | Search; ↵ or ↓ in the field moves to the results, Esc clears it |
+| `Space e g` | Go to folder (its field's ↑ ↓ ↵ as before; ↵ moves to the shelf) |
+| Esc | Leave the sidebar, then clear a search, then hide the cursor |
+| `Space e o` `l` `s` `t` (Commands in regular mode) | Order (recent, title, added), grid or list, books in subfolders, the folders sidebar |
+| `f` | Hints over every control in the library |
+
+`NOTOLIBRA_EPUB_TEST=keys` drives the library and the reader with real key events in both modes (10 checks).
 
 ### Lists and trees
 

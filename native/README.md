@@ -1138,6 +1138,7 @@ NOTOLIBRA_EPUB_TEST=hard …   # the generated hard books only; =all runs both
 NOTOLIBRA_EPUB_TEST=turns …  # input-to-page latency for every turn (with NOTOLIBRA_EPUB_FILE for another book)
 NOTOLIBRA_EPUB_TEST=tools …  # the chat's reader tools on the open book (at chapter 2) and a copy that isn't open
 NOTOLIBRA_EPUB_TEST=library …  # the Books library's folders; with NOTOLIBRA_EPUB_LIBRARY=<folder>, pictures of a real library (its EPUBs cloned into the scratch vault)
+NOTOLIBRA_EPUB_TEST=keys …   # the Books library and the reader by keyboard alone: real keys in regular and Vim mode
 NOTOLIBRA_EPUB_TEST=chat …   # a word selected with a double click, then the selection bar's Add to chat (⌘L): the selection as a chip in a chat
 NOTOLIBRA_EPUB_TEST=read …   # reading aloud, silent (NOTOLIBRA_TTS_SILENT=20: no device, 20 times real time)
 cargo test --release -p tts  # misaki-lite == misaki (the bundle's check.json), names, a sentence through the engine, the output device (silence)

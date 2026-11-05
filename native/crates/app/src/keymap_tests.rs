@@ -300,6 +300,37 @@ fn the_rest_of_section_5_has_its_regular_keys() {
     for (key, id) in [("cmd-f", "epub::Find"), ("cmd-g", "epub::FindNext"), ("cmd-shift-g", "epub::FindPrevious"), ("cmd-=", "epub::ZoomIn"), ("cmd--", "epub::ZoomOut"), ("cmd-0", "epub::ZoomReset")] {
         assert_eq!(epub.get(key), Some(&id), "{key}");
     }
+    // The Books library and the reader's panels in regular mode.
+    let books = bound_in(&registry, Some("BooksPane"));
+    for (key, id) in [
+        ("left", "books::Left"),
+        ("right", "books::Right"),
+        ("up", "books::Up"),
+        ("down", "books::Down"),
+        ("home", "books::First"),
+        ("end", "books::Last"),
+        ("enter", "books::Open"),
+        ("space", "books::Open"),
+        ("shift-enter", "books::OpenBeside"),
+        ("cmd-up", "books::Parent"),
+        ("cmd-f", "books::Search"),
+        ("tab", "books::SwitchSide"),
+        ("escape", "books::Back"),
+        ("pagedown", "books::NextPage"),
+    ] {
+        assert_eq!(books.get(key), Some(&id), "{key}");
+    }
+    let drawer = bound_in(&registry, Some("EpubPane && EpubDrawer"));
+    for (key, id) in [("down", "epub::DrawerDown"), ("up", "epub::DrawerUp"), ("enter", "epub::DrawerOpen"), ("right", "epub::DrawerNextTab"), ("backspace", "epub::DrawerRemove"), ("cmd-enter", "epub::DrawerShowInNote")] {
+        assert_eq!(drawer.get(key), Some(&id), "{key}");
+    }
+    let settings = bound_in(&registry, Some("EpubPane && EpubSettings"));
+    for (key, id) in [("down", "epub::SettingDown"), ("left", "epub::SettingLess"), ("right", "epub::SettingMore"), ("enter", "epub::SettingPress")] {
+        assert_eq!(settings.get(key), Some(&id), "{key}");
+    }
+    assert_eq!(epub.get("cmd-d"), Some(&"epub::ToggleBookmark"));
+    assert_eq!(epub.get("tab"), Some(&"epub::ShowContents"));
+    assert_eq!(keys_in(&registry, "epub::Start", Some("EpubPane && !EpubPanel")), ["home"]);
     assert_eq!(keys_in(&registry, "chat::Stop", Some("ChatPane")), ["cmd-."]);
     // Vim-only additions bind nothing in regular mode.
     for id in ["files::OpenSplitRight", "pdf::LinkHints", "pdf::VisualMode", "tasks::ToggleDone", "graph::NodeHints", "chat::EditQueued", "browser::CopyMarkdownLink"] {

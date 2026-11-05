@@ -12,8 +12,8 @@ use epub::preferences::{BookFont, ColumnWidth, Contrast, LineSpacing, PageTheme,
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use ui::StyledExt as _;
 
-const FONTS: [(BookFont, &str); 4] = [(BookFont::Original, "Original"), (BookFont::Charter, "Charter"), (BookFont::Iowan, "Iowan"), (BookFont::Sans, "Sans")];
-const THEMES: [(PageTheme, &str); 4] = [(PageTheme::App, "Match app"), (PageTheme::Paper, "Paper"), (PageTheme::Sepia, "Sepia"), (PageTheme::Night, "Night")];
+pub(super) const FONTS: [(BookFont, &str); 4] = [(BookFont::Original, "Original"), (BookFont::Charter, "Charter"), (BookFont::Iowan, "Iowan"), (BookFont::Sans, "Sans")];
+pub(super) const THEMES: [(PageTheme, &str); 4] = [(PageTheme::App, "Match app"), (PageTheme::Paper, "Paper"), (PageTheme::Sepia, "Sepia"), (PageTheme::Night, "Night")];
 
 fn font_family(font: BookFont) -> &'static str {
     match font {
@@ -39,8 +39,11 @@ impl EpubPane {
         self.colors.ui(*::ui::colors(cx))
     }
 
-    pub(super) fn render_sidebar(&mut self, tab: SidebarTab, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_sidebar(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let u = self.ui_colors(cx);
+        let cursor = self.drawer_cursor(window);
+        let marker = self.panel.reveal.marker(&self.panel.drawer_scroll).into_any_element();
+        let mut marker = Some(marker);
         const TABS: [SidebarTab; 3] = [SidebarTab::Contents, SidebarTab::Bookmarks, SidebarTab::Notes];
         let header = div()
             .flex_none()
@@ -65,11 +68,16 @@ impl EpubPane {
         let note_button = |id: &'static str, label: &'static str, path: String, cx: &mut Context<Self>| {
             ::ui::Button::new(id).label(label).icon("notebook-text").ghost().w_full().justify_start().mt(px(8.)).on_click(cx.listener(move |this, _, _, cx| this.show_in_note(path.clone(), None, cx)))
         };
-        // A passage in a list: its chapter over its text; the action shows on hover.
-        let passage = |id: ElementId, chapter: String, body: AnyElement, action: AnyElement, go: Box<dyn Fn(&mut EpubPane, &mut Context<EpubPane>)>, cx: &mut Context<Self>| {
+        // A passage in a list: its chapter over its text; the action shows on
+        // hover, and with the keyboard's cursor on it.
+        let passage = |id: ElementId, chapter: String, body: AnyElement, action: AnyElement, go: Box<dyn Fn(&mut EpubPane, &mut Context<EpubPane>)>, mark: Option<AnyElement>, cx: &mut Context<Self>| {
             let group = SharedString::from(format!("{id:?}-row"));
+            let ringed = mark.is_some();
             div()
                 .id(id)
+                .relative()
+                .when(ringed, |this| this.bg(u.list_hover))
+                .children(mark)
                 .group(group.clone())
                 .flex()
                 .items_start()
@@ -81,7 +89,7 @@ impl EpubPane {
                 .cursor_pointer()
                 .hover(move |s| s.bg(u.list_hover))
                 .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(u.muted_foreground).child(chapter)).child(body))
-                .child(div().invisible().group_hover(group, |s| s.visible()).child(action))
+                .child(div().when(!ringed, |this| this.invisible()).group_hover(group, |s| s.visible()).child(action))
                 .on_click(cx.listener(move |this, _, _, cx| go(this, cx)))
                 .into_any_element()
         };
@@ -93,7 +101,7 @@ impl EpubPane {
                     empty(if self.opened.is_some() { "This book has no table of contents." } else { "Loading chapters…" }).into_any_element()
                 } else {
                     let mut items = Vec::new();
-                    self.toc_rows(&toc, 0, &current, &mut items, cx);
+                    self.toc_rows(&toc, 0, &current, cursor, &mut marker, &mut items, cx);
                     div().flex().flex_col().gap(px(1.)).children(items).into_any_element()
                 }
             }
@@ -116,6 +124,7 @@ impl EpubPane {
                             this.go_to(epub_engine::Target::Cfi(target.clone()), cx);
                             this.set_sidebar(None, cx);
                         }),
+                        if cursor == Some(index) { marker.take() } else { None },
                         cx,
                     ));
                 }
@@ -155,6 +164,7 @@ impl EpubPane {
                             this.go_to(epub_engine::Target::Cfi(target.clone()), cx);
                             this.set_sidebar(None, cx);
                         }),
+                        if cursor == Some(index) { marker.take() } else { None },
                         cx,
                     ));
                 }
@@ -186,34 +196,41 @@ impl EpubPane {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
-            .child(div().id("epub-sidebar-list").flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(12.)).child(list))
+            .child(div().id("epub-sidebar-list").track_scroll(&self.panel.drawer_scroll).flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(12.)).child(list))
             .into_any_element()
     }
 
-    fn toc_rows(&self, items: &[TocItem], depth: usize, current: &str, out: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    fn toc_rows(&self, items: &[TocItem], depth: usize, current: &str, cursor: Option<usize>, marker: &mut Option<AnyElement>, out: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
         for item in items {
             let index = out.len();
             let active = !item.label.is_empty() && item.label == current;
             let href = item.href.clone();
-            out.push(
-                ::ui::ListItem::new(("epub-toc", index), if item.label.is_empty() { "Untitled chapter".to_owned() } else { item.label.clone() })
+            let ringed = cursor == Some(index);
+            let row = ::ui::ListItem::new(("epub-toc", index), if item.label.is_empty() { "Untitled chapter".to_owned() } else { item.label.clone() })
                     .indent(depth)
                     .selected(active)
+                    .when(ringed, |row| row.force_state(Some(::ui::Interaction::FocusVisible)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(href) = href.clone() {
                             this.go_to(epub_engine::Target::Href(href), cx);
                         }
                         this.set_sidebar(None, cx);
-                    }))
-                    .into_any_element(),
-            );
-            self.toc_rows(&item.subitems, depth + 1, current, out, cx);
+                    }));
+            let mark = if ringed { marker.take() } else { None };
+            out.push(match mark {
+                Some(mark) => div().relative().child(row).child(mark).into_any_element(),
+                None => row.into_any_element(),
+            });
+            self.toc_rows(&item.subitems, depth + 1, current, cursor, marker, out, cx);
         }
     }
 
-    pub(super) fn render_settings(&mut self, narrow: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings(&mut self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::panel_keys::Setting;
         let c = self.colors;
         let u = self.ui_colors(cx);
+        let cursor = self.setting_cursor(window);
         let p = self.prefs;
         let fixed = self.fixed();
         let changed = p != ReaderPreferences::default();
@@ -286,6 +303,7 @@ impl EpubPane {
             .when(!narrow, |this| this.right(px(12.)).w(px(324.)))
             .max_h(px((f32::from(self.reading_bounds.get().size.height) - 66.).max(120.)))
             .overflow_y_scroll()
+            .track_scroll(&self.panel.settings_scroll)
             .flex()
             .flex_col()
             .gap(px(16.))
@@ -308,13 +326,13 @@ impl EpubPane {
                     .items_center()
                     .justify_between()
                     .child(div().text_style(::ui::Type::Large).font_weight(FontWeight::SEMIBOLD).child("Reader settings"))
-                    .child(::ui::Button::new("epub-reset").label("Reset").icon("rotate-ccw").ghost().small().disabled(!changed).on_click(cx.listener(|this, _, _, cx| this.reset_preferences(cx)))),
+                    .child(::ui::Button::new("epub-reset").label("Reset").icon("rotate-ccw").ghost().small().disabled(!changed).when(cursor == Some(Setting::Reset), |b| b.force_state(Some(::ui::Interaction::FocusVisible))).on_click(cx.listener(|this, _, _, cx| this.reset_preferences(cx)))),
             )
             .when(fixed, |this| this.child(div().text_color(u.muted_foreground).child("This book has a fixed page layout, so only the page colour applies.")))
-            .child(row("Text size", text_size.into_any_element()))
-            .child(row("Page", themes.into_any_element()));
+            .child(self.setting_mark(Setting::Size, cursor, row("Text size", text_size.into_any_element()), &u))
+            .child(self.setting_mark(Setting::Theme, cursor, row("Page", themes.into_any_element()), &u));
         if !fixed {
-            panel = panel.child(row("Font", fonts.into_any_element())).child(switch_row(
+            let bionic = switch_row(
                 "epub-bionic",
                 "bold",
                 "Emphasise word beginnings",
@@ -322,22 +340,21 @@ impl EpubPane {
                 p.bionic,
                 |p| p.bionic = !p.bionic,
                 cx,
-            ));
+            );
+            panel = panel.child(self.setting_mark(Setting::Font, cursor, row("Font", fonts.into_any_element()), &u)).child(self.setting_mark(Setting::Bionic, cursor, bionic, &u));
             if p.bionic {
                 use epub::bionic::Strength;
                 const STRENGTHS: [Strength; 3] = [Strength::Light, Strength::Medium, Strength::Strong];
                 let at = STRENGTHS.iter().position(|s| *s == p.bionic_strength).unwrap_or(1);
-                panel = panel.child(choices("epub-strength", vec!["Light".into(), "Medium".into(), "Strong".into()], at, Box::new(|i, p| p.bionic_strength = STRENGTHS[i]), cx));
+                let strength = choices("epub-strength", vec!["Light".into(), "Medium".into(), "Strong".into()], at, Box::new(|i, p| p.bionic_strength = STRENGTHS[i]), cx);
+                panel = panel.child(self.setting_mark(Setting::Strength, cursor, strength, &u));
             }
             let more = self.more_open;
-            panel = panel.child(
-                div().pt(px(8.)).border_t_1().border_color(u.border).child(
-                    ::ui::Disclosure::new("epub-more", "More options").open(more).on_toggle(cx.listener(|this, open: &bool, _, cx| {
-                        this.more_open = *open;
-                        cx.notify();
-                    })),
-                ),
-            );
+            let disclosure = ::ui::Disclosure::new("epub-more", "More options").open(more).on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                this.more_open = *open;
+                cx.notify();
+            }));
+            panel = panel.child(div().pt(px(8.)).border_t_1().border_color(u.border).child(self.setting_mark(Setting::More, cursor, disclosure, &u)));
             if more {
                 const SPREADS: [Spread; 2] = [Spread::Auto, Spread::Single];
                 const WIDTHS: [ColumnWidth; 3] = [ColumnWidth::Narrow, ColumnWidth::Medium, ColumnWidth::Wide];
@@ -374,12 +391,12 @@ impl EpubPane {
                         .flex()
                         .flex_col()
                         .gap(px(16.))
-                        .child(row("Layout", layout.into_any_element()))
-                        .child(row("Column width", widths.into_any_element()))
-                        .child(row("Line spacing", spacing.into_any_element()))
-                        .child(row("Space between paragraphs", paragraphs.into_any_element()))
-                        .child(row("Text contrast", contrast.into_any_element()))
-                        .child(switch_row("epub-justify", "text-align-justify", "Justify text", "Even right edge with hyphenation, like a printed book", p.justify, |p| p.justify = !p.justify, cx)),
+                        .child(self.setting_mark(Setting::Spread, cursor, row("Layout", layout.into_any_element()), &u))
+                        .child(self.setting_mark(Setting::Width, cursor, row("Column width", widths.into_any_element()), &u))
+                        .child(self.setting_mark(Setting::Lines, cursor, row("Line spacing", spacing.into_any_element()), &u))
+                        .child(self.setting_mark(Setting::Paragraphs, cursor, row("Space between paragraphs", paragraphs.into_any_element()), &u))
+                        .child(self.setting_mark(Setting::Contrast, cursor, row("Text contrast", contrast.into_any_element()), &u))
+                        .child(self.setting_mark(Setting::Justify, cursor, switch_row("epub-justify", "text-align-justify", "Justify text", "Even right edge with hyphenation, like a printed book", p.justify, |p| p.justify = !p.justify, cx), &u)),
                 );
             }
         }

@@ -21,6 +21,8 @@
 //! `NOTOLIBRA_EPUB_TEST=chat` checks the selection bar's Add to chat.
 //! `NOTOLIBRA_EPUB_TEST=read` checks reading aloud, with the voice silent
 //! (`NOTOLIBRA_TTS_SILENT`, 20 times real time).
+//! `NOTOLIBRA_EPUB_TEST=keys` drives the library and the reader by keyboard
+//! alone (`check/keys.rs`).
 //! `NOTOLIBRA_EPUB_TEST=library` checks the Books library's folders
 //! (`check/library.rs`).
 //! `NOTOLIBRA_EPUB_TEST=hard` checks the generated hard books instead
@@ -32,6 +34,7 @@ use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod keys;
 mod library;
 
 pub use crate::epub::clipboard_seam::{clipboard, set_testing};
@@ -299,6 +302,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     }
     if mode == "read" {
         read_aloud(&run, &mut check, &vault, cx).await;
+        log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
+        let _ = std::fs::remove_dir_all(scratch_dir());
+        return;
+    }
+    if mode == "keys" {
+        keys::run(&run, &mut check, &vault, cx).await;
         log::info!("epub: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);
         let _ = std::fs::remove_dir_all(scratch_dir());
         return;
