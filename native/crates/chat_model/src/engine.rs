@@ -292,6 +292,8 @@ enum Pending {
     Steer { thread: ThreadId, item: QueuedMessage, turn: String },
     Rewind { thread: ThreadId, message: String },
     Title { thread: ThreadId },
+    /// A call whose failure is told by what it was for ("stop the reply").
+    Call { what: &'static str },
 }
 
 pub struct ChatEngine {
@@ -954,13 +956,14 @@ impl ChatEngine {
     /// that hasn't ended [`STOP_DEADLINE_MS`] later is ended here (T3
     /// `6b1245cce`, `5f2c27e70`).
     fn send_interrupt(&mut self, thread: &str, generation: u64) {
-        let id = self.effect_id(Pending::Other);
+        let id = self.effect_id(Pending::Call { what: "stop the reply" });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Interrupt, id });
         let Some(state) = self.threads.get(thread) else { return };
         let replying = state.record.meta.status.busy() || state.record.running_turn().is_some();
-        let armed = self.pending.values().any(|p| matches!(p, Pending::Stop { thread: t, .. } if t == thread));
+        // One deadline per reply stopped: an earlier reply's still waiting doesn't count.
+        let last_user = last_user_message(&state.record);
+        let armed = self.pending.values().any(|p| matches!(p, Pending::Stop { thread: t, last_user: l } if t == thread && *l == last_user));
         if replying && !armed {
-            let last_user = last_user_message(&state.record);
             let id = self.effect_id(Pending::Stop { thread: thread.to_owned(), last_user });
             self.out.effects.push(Effect::Timer { thread: thread.to_owned(), id, after_ms: STOP_DEADLINE_MS });
         }
@@ -1396,14 +1399,7 @@ impl ChatEngine {
                     self.fail_thread(&thread, &format!("{name} stopped before it took your message. Send it again."));
                 }
             }
-            (Pending::Steer { thread, item, .. }, EffectResult::Cancelled) => {
-                if let Some(state) = self.threads.get_mut(&thread) {
-                    state.record.meta.queued.insert(0, item);
-                    self.meta_changed(&thread, true);
-                    self.changed(ThreadChange::Queue(thread.clone()));
-                    self.drain(&thread);
-                }
-            }
+            (Pending::Steer { thread, item, turn }, EffectResult::Cancelled) => self.steer_missed(&thread, item, &turn),
             (Pending::Compact { thread }, EffectResult::Cancelled) => {
                 self.reset_compaction(&thread);
                 self.drain(&thread);
@@ -1438,7 +1434,7 @@ impl ChatEngine {
             }
             // An answer from a session since ended (Stop's deadline retired it) is of no use.
             (Pending::Send { thread, generation, .. }, EffectResult::Turn(_)) if self.sessions.get(&thread).map(|b| b.generation) != Some(generation) => {}
-            (Pending::Send { thread, message, .. }, EffectResult::Turn(result)) => match result {
+            (Pending::Send { thread, message, generation }, EffectResult::Turn(result)) => match result {
                 Ok(turn) => {
                     let now = self.now();
                     let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
@@ -1454,6 +1450,14 @@ impl ChatEngine {
                     if !finished {
                         state.record.meta.status = ThreadStatus::Running;
                     }
+                    // Stopped while it was starting: the interrupt may have reached the
+                    // agent before this turn did, so it is asked again now (T3 `6d12bb1e9`).
+                    let stopped = self.pending.values().any(|p| matches!(p, Pending::Stop { thread: t, last_user } if *t == thread && last_user.as_deref() == Some(message.as_str())));
+                    if stopped && !finished {
+                        let id = self.effect_id(Pending::Call { what: "stop the reply" });
+                        self.out.effects.push(Effect::Provider { thread: thread.clone(), generation, call: ProviderCall::Interrupt, id });
+                    }
+                    let Some(state) = self.threads.get_mut(&thread) else { return self.take() };
                     let mut entries = Vec::new();
                     if let Some(m) = state.record.messages.iter_mut().find(|m| m.id == message) {
                         Arc::make_mut(m).turn_id = Some(turn.clone());
@@ -1497,12 +1501,7 @@ impl ChatEngine {
                     if let Err(error) = other {
                         self.out.error = Some(error);
                     }
-                    if let Some(state) = self.threads.get_mut(&thread) {
-                        state.record.meta.queued.insert(0, item);
-                        self.meta_changed(&thread, true);
-                        self.changed(ThreadChange::Queue(thread.clone()));
-                        self.drain(&thread);
-                    }
+                    self.steer_missed(&thread, item, &turn);
                 }
             },
             (Pending::Rewind { thread, message }, EffectResult::Done(result)) => match result {
@@ -1540,6 +1539,7 @@ impl ChatEngine {
                     self.write_note(&thread);
                 }
             }
+            (Pending::Call { what }, EffectResult::Done(Err(error))) => self.out.error = Some(format!("Couldn’t {what}: {error}")),
             (_, EffectResult::Done(Err(error))) => self.out.error = Some(error),
             _ => {}
         }
@@ -1706,7 +1706,10 @@ impl ChatEngine {
                 self.meta_changed(thread, false);
             }
             RuntimeEvent::Exited { message } => {
-                self.sessions.remove(thread);
+                // The service lets go of the session's thread and process too.
+                if let Some(book) = self.sessions.remove(thread) {
+                    self.out.effects.push(Effect::RetireSession { thread: thread.to_owned(), generation: book.generation });
+                }
                 if self.threads[thread].record.meta.status.busy() {
                     self.fail_thread(thread, &message);
                 } else {
@@ -2034,7 +2037,7 @@ impl ChatEngine {
         };
         let generation = book.generation;
         for task in tasks {
-            let id = self.effect_id(Pending::Other);
+            let id = self.effect_id(Pending::Call { what: "stop the task" });
             self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::StopTask { task }, id });
         }
         self.take()
@@ -2317,6 +2320,10 @@ impl ChatEngine {
         self.changed(ThreadChange::Requests(thread.to_owned()));
         self.changed(ThreadChange::Queue(thread.to_owned()));
         self.write_note(thread);
+        // A reply that completed moves past a held queue for what nobody reviews.
+        if outcome == TurnState::Completed && !kind.is_some_and(TurnKind::is_automatic) {
+            self.release_unattended(thread);
+        }
         // Queued follow-ups go out when the reply ends (T3 queued follow-up).
         self.drain(thread);
     }
@@ -2354,9 +2361,46 @@ impl ChatEngine {
                 | Pending::Steer { thread: t, .. }
                 | Pending::Rewind { thread: t, .. }
                 | Pending::Title { thread: t } => t == thread,
-                Pending::Other => false,
+                Pending::Other | Pending::Call { .. } => false,
             });
         stored && settled && !agent_running && !effects
+    }
+
+    /// A steer the reply didn't take (it ended first, or its session went):
+    /// it goes first in the queue and out as the next message, unless you
+    /// stopped that reply, when it waits in the composer as a stopped
+    /// reply's queue does (Stop means stop).
+    fn steer_missed(&mut self, thread: &str, item: QueuedMessage, turn: &str) {
+        let stopped = self.threads.get(thread).is_some_and(|t| t.record.turns.iter().any(|x| x.id == turn && x.state == TurnState::Interrupted))
+            || self.pending.values().any(|p| matches!(p, Pending::Stop { thread: t, .. } if t == thread));
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        state.record.meta.queued.insert(0, item);
+        if stopped {
+            state.held = true;
+        }
+        self.meta_changed(thread, true);
+        self.changed(ThreadChange::Queue(thread.to_owned()));
+        self.drain(thread);
+    }
+
+    /// Messages nobody reviews (an agent's wake, a scheduled run, a limit's
+    /// resume, an answer sent by message) wait in a held queue only until a
+    /// reply completes; then the first goes (T3 `8ab098a4a`).
+    fn release_unattended(&mut self, thread: &str) {
+        const UNATTENDED: [&str; 5] = ["wake:", "subagent-wake:", "schedule:", "limit-resume:", "async-answer:"];
+        let Some(state) = self.threads.get_mut(thread) else { return };
+        if !state.held || state.record.meta.status.busy() || state.compacting {
+            return;
+        }
+        let Some(at) = state.record.meta.queued.iter().position(|q| UNATTENDED.iter().any(|p| q.id.starts_with(p))) else { return };
+        let item = state.record.meta.queued.remove(at);
+        if state.record.meta.queued.is_empty() {
+            state.held = false;
+        }
+        self.meta_changed(thread, true);
+        self.changed(ThreadChange::Queue(thread.to_owned()));
+        let outcome = self.send(thread, item.id, item.text, item.context, item.workspace, item.images, item.files);
+        self.absorb(outcome);
     }
 
     /// `/goal`, `/goal clear` and `/goal pause`: no message, no turn; the
@@ -2370,7 +2414,7 @@ impl ChatEngine {
             return self.goal_notice(thread, &text);
         }
         let generation = self.ensure_session(thread);
-        let id = self.effect_id(Pending::Other);
+        let id = self.effect_id(Pending::Call { what: "change the goal" });
         self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Goal { call, input: None }, id });
         self.take()
     }

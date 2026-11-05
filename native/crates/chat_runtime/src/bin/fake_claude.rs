@@ -540,6 +540,27 @@ impl Fake {
             self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }] } }));
             return self.finish(&prompt, &sent);
         }
+        // `HOLD STEER`: streams until interrupted without taking a steer; a
+        // steer still waiting is then answered as a turn of its own, as the
+        // CLI does with a `priority: "next"` message the stopped reply never read.
+        if prompt.contains("HOLD STEER") {
+            let id = format!("msg_{}", short());
+            self.stream(json!({ "type": "message_start", "message": { "id": id } }));
+            self.stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }));
+            for _ in 0..400 {
+                if self.interrupted() {
+                    break;
+                }
+                sleep(25);
+                self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": ". " } }));
+            }
+            self.finish(&prompt, ". ");
+            let held = self.state.lock().unwrap().steered.take();
+            if let Some(text) = held {
+                self.run(json!({ "message": { "content": text }, "uuid": uuid() }));
+            }
+            return;
+        }
         let slow = prompt.contains("SLOW");
         let mut said = self.say(&reply, if slow { 25 } else { 5 }, slow, true);
         let steered = self.state.lock().unwrap().steered.take();

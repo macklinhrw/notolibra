@@ -152,6 +152,10 @@ impl Channel {
 
     /// A control request; the answer (`response`) arrives on the returned channel.
     fn request_async(&self, request: Value) -> Receiver<Result<Value, String>> {
+        self.request_with_id(request).1
+    }
+
+    fn request_with_id(&self, request: Value) -> (String, Receiver<Result<Value, String>>) {
         let id = format!("notolibra-{}", self.next.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = mpsc::channel();
         self.shared.pending.lock().unwrap().insert(id.clone(), tx.clone());
@@ -159,12 +163,17 @@ impl Channel {
             self.shared.pending.lock().unwrap().remove(&id);
             let _ = tx.send(Err(error));
         }
-        rx
+        (id, rx)
     }
 
     fn request(&self, request: Value, limit: Duration) -> Result<Value, String> {
         let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or("request").to_owned();
-        self.request_async(request).recv_timeout(limit).unwrap_or_else(|_| Err(format!("Claude Code didn't answer {subtype} in time.")))
+        let (id, rx) = self.request_with_id(request);
+        rx.recv_timeout(limit).unwrap_or_else(|_| {
+            // Its waiter goes (an answer after this is dropped).
+            self.shared.pending.lock().unwrap().remove(&id);
+            Err(format!("Claude Code didn't answer {subtype} in time."))
+        })
     }
 
     /// Answers one of the CLI's control requests.
@@ -604,6 +613,9 @@ struct State {
     /// A steer went out: if the reply ends before taking it, Claude answers
     /// it as a turn of its own, which gets an id as it starts.
     follow_up: bool,
+    /// Stop came while a steer was out: the turn Claude would start for it
+    /// is stopped too (audit §2.1 #8; Stop means stop).
+    stop_follow_up: bool,
     /// Slash commands and skills the CLI knows, for `$name` dispatch.
     commands: Vec<String>,
     /// Tool calls inside subagents, by id: the call that launched the agent, and the tool.
@@ -652,6 +664,7 @@ fn launch(launch: &Launch, spec: &SessionSpec, start: &Start, skip: &[String], s
         compacting: None,
         checked: false,
         follow_up: false,
+        stop_follow_up: false,
         commands: Vec::new(),
         app_tools: tools.clone(),
     }));
@@ -771,6 +784,7 @@ impl ClaudeSession {
                     state.last_usage = None;
                     state.interrupted = false;
                     state.follow_up = false;
+                    state.stop_follow_up = false;
                     (fresh.clone(), false)
                 }
             }
@@ -841,7 +855,11 @@ impl ClaudeSession {
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
-                self.state.lock().unwrap().interrupted = true;
+                {
+                    let mut state = self.state.lock().unwrap();
+                    state.interrupted = true;
+                    state.stop_follow_up = state.follow_up;
+                }
                 EffectResult::Done(self.channel.request(json!({ "subtype": "interrupt" }), INTERRUPT_LIMIT).map(|_| ()))
             }
             ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
@@ -1022,13 +1040,19 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                 state.active_turn = Some(turn.clone());
                 state.follow_up = false;
                 state.last_usage = None;
-                Some(turn)
+                // The steer's own turn after a Stop: it is stopped as it starts.
+                let stop = std::mem::take(&mut state.stop_follow_up);
+                state.interrupted = stop;
+                Some((turn, stop))
             } else {
                 None
             }
         };
-        if let Some(turn) = started {
+        if let Some((turn, stop)) = started {
             sink(RuntimeEvent::TurnStarted { turn });
+            if stop {
+                let _ = channel.request_async(json!({ "subtype": "interrupt" }));
+            }
         }
     }
     let subtype = message.get("subtype").and_then(Value::as_str);

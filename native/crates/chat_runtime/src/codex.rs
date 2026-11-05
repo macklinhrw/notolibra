@@ -442,6 +442,8 @@ struct State {
     last_tokens: i64,
     /// The thread was started by this session (its total started at nothing).
     thread_new: bool,
+    /// The thread's goal is active: Stop pauses it (T3 `cc0b86ddf`).
+    goal_active: bool,
 }
 
 /// A capacity continuation: the chat's turn it continues, and how many tries.
@@ -708,7 +710,7 @@ impl CodexSession {
     pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink, tools: Tools) -> Result<CodexSession, String> {
         let cwd = Path::new(&spec.cwd);
         let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
-        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, total_tokens: None, turn_start_tokens: None, last_tokens: 0, thread_new: false }));
+        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, total_tokens: None, turn_start_tokens: None, last_tokens: 0, thread_new: false, goal_active: false }));
         let process = spawned.process.clone();
         let reason_process = spawned.process.clone();
         let ended_sink = sink.clone();
@@ -837,6 +839,10 @@ impl CodexSession {
                         _ => None,
                     }
                 };
+                // A goal at work pauses, or Codex would start its next turn by itself (T3 `cc0b86ddf`).
+                if std::mem::take(&mut self.state.lock().unwrap().goal_active) {
+                    let _ = self.set_goal(json!({ "status": "paused" }));
+                }
                 if let Some(turn) = waiting {
                     (self.sink)(RuntimeEvent::TurnCompleted { turn, state: TurnState::Interrupted, error: None, anchor: None });
                     return EffectResult::Done(Ok(()));
@@ -906,6 +912,7 @@ impl CodexSession {
         params["threadId"] = json!(self.thread_id());
         let answer = self.connection.request("thread/goal/set", params, REQUEST_LIMIT).map_err(explain)?;
         let goal = answer.get("goal").and_then(goal_of);
+        self.state.lock().unwrap().goal_active = goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active);
         (self.sink)(RuntimeEvent::Goal(goal.clone()));
         Ok(goal)
     }
@@ -1283,8 +1290,15 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                     }
                 }
                 // The goal as it moves (progress, paused, complete), or gone.
-                "thread/goal/updated" => sink(RuntimeEvent::Goal(params.get("goal").and_then(goal_of))),
-                "thread/goal/cleared" => sink(RuntimeEvent::Goal(None)),
+                "thread/goal/updated" => {
+                    let goal = params.get("goal").and_then(goal_of);
+                    state.lock().unwrap().goal_active = goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active);
+                    sink(RuntimeEvent::Goal(goal));
+                }
+                "thread/goal/cleared" => {
+                    state.lock().unwrap().goal_active = false;
+                    sink(RuntimeEvent::Goal(None));
+                }
                 "hook/completed" => {
                     let run = params.get("run").cloned().unwrap_or(Value::Null);
                     let Some(turn) = text(&params, "turnId").filter(|_| text(&run, "status").as_deref() == Some("stopped")) else { return };

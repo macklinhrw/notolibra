@@ -149,6 +149,28 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     send_to(&mut service, CODEX, "g4", "/goal clear");
     wait(&mut service, "the goal cleared", |s| s.engine().thread(CODEX).unwrap().goal.is_none());
     assert!(!record(&service, CODEX).messages.iter().any(|m| m.id == "g2" || m.id == "g3" || m.id == "g4"), "only a goal that starts work is a message");
+    // Stop while a capacity continuation waits: the turn ends now, and nothing continues it.
+    send_to(&mut service, CODEX, "c1", "AT CAPACITY=3");
+    wait(&mut service, "the capacity retry", |s| notices(s, CODEX).iter().any(|(t, st)| t.contains("(attempt 1 of 5)") && *st == ActivityStatus::Running));
+    let stopped = Instant::now();
+    command(&mut service, Command::Interrupt { thread: CODEX.into() });
+    wait(&mut service, "the stop", |s| !record(s, CODEX).meta.status.busy());
+    assert!(stopped.elapsed() < Duration::from_secs(3), "{:?}", stopped.elapsed());
+    assert_eq!(record(&service, CODEX).turns.last().unwrap().state, TurnState::Interrupted);
+    let pause = Instant::now();
+    while pause.elapsed() < Duration::from_secs(3) {
+        service.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!replies(&service, CODEX).iter().any(|r| r == "Continued after the capacity error.") || replies(&service, CODEX).iter().filter(|r| *r == "Continued after the capacity error.").count() == 1, "no continuation after the stop");
+    assert_eq!(record(&service, CODEX).turns.last().unwrap().state, TurnState::Interrupted);
+    // Stop on a goal at work pauses the goal, so Codex doesn't start its next turn (T3 cc0b86ddf).
+    send_to(&mut service, CODEX, "g5", "/goal SLOW tidy the garden");
+    wait(&mut service, "the goal at work", |s| s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active) && record(s, CODEX).meta.status == ThreadStatus::Running);
+    command(&mut service, Command::Interrupt { thread: CODEX.into() });
+    wait(&mut service, "the goal paused by Stop", |s| !record(s, CODEX).meta.status.busy() && s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused));
+    send_to(&mut service, CODEX, "g6", "/goal clear");
+    wait(&mut service, "the goal cleared", |s| s.engine().thread(CODEX).unwrap().goal.is_none());
     // Restart agent session: the next message starts a new one.
     let before = service.engine().session(CODEX);
     command(&mut service, Command::RestartSession { thread: CODEX.into() });
@@ -172,6 +194,25 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     let shown = notices(&service, CLAUDE);
     assert!(shown.iter().any(|(title, status)| title == "Retrying: Overloaded (attempt 1 of 10) in 2 s" && *status == ActivityStatus::Completed), "{shown:?}");
     assert!(shown.iter().any(|(title, _)| title == "Switched to Sonnet 5.5 after Opus declined."), "{shown:?}");
+    // A steer Claude hadn't read when you pressed Stop: it would answer it as a
+    // turn of its own after the stop; that turn is stopped too (audit §2.1 #8).
+    send_to(&mut service, CLAUDE, "y1b", "HOLD STEER");
+    wait(&mut service, "streaming", |s| record(s, CLAUDE).meta.status == ThreadStatus::Running && replies(s, CLAUDE).last().is_some_and(|r| r.contains(". . .")));
+    command(&mut service, Command::Steer { thread: CLAUDE.into(), item: queued("y1c", "SLOW also this") });
+    wait(&mut service, "the steer sent", |s| record(s, CLAUDE).messages.iter().any(|m| m.id == "y1c"));
+    let turns = record(&service, CLAUDE).turns.len();
+    let stopped = Instant::now();
+    command(&mut service, Command::Interrupt { thread: CLAUDE.into() });
+    wait(&mut service, "both stopped", |s| !record(s, CLAUDE).meta.status.busy() && record(s, CLAUDE).turns.len() > turns && record(s, CLAUDE).turns.iter().all(|t| t.state != TurnState::Running));
+    let pause = Instant::now();
+    while pause.elapsed() < Duration::from_millis(1500) {
+        service.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let after: Vec<TurnState> = record(&service, CLAUDE).turns[turns - 1..].iter().map(|t| t.state).collect();
+    assert!(after.iter().all(|s| *s == TurnState::Interrupted), "{after:?}");
+    assert!(stopped.elapsed() < Duration::from_secs(8), "stopped by the driver, not the deadline: {:?}", stopped.elapsed());
+    assert!(!record(&service, CLAUDE).meta.status.busy());
     // Stop with an agent that ignores it.
     send_to(&mut service, CLAUDE, "y2", "IGNORE STOP");
     stop_one_that_ignores_it(&mut service, CLAUDE);
