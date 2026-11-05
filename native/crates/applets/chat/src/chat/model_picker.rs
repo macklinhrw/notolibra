@@ -162,8 +162,6 @@ fn favorite_key(provider: ProviderId, id: &str) -> String {
     format!("{}:{id}", provider.key())
 }
 
-/// Favourites are a device convenience (Electron kept them in
-/// localStorage): a list in the chat store's folder.
 gpui_kit::actions!(chat_model_picker, [PickModel1, PickModel2, PickModel3, PickModel4, PickModel5, PickModel6, PickModel7, PickModel8, PickModel9]);
 
 /// Models hidden from the picker and the order chosen, by `provider:id`
@@ -200,6 +198,8 @@ impl ModelPrefs {
     }
 }
 
+/// Favourites are a device convenience (Electron kept them in
+/// localStorage): a list in the chat store's folder.
 fn favorites_file() -> std::path::PathBuf {
     super::store_root().join("chat-favorite-models.json")
 }

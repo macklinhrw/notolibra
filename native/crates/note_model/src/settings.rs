@@ -291,6 +291,12 @@ pub struct Settings {
     /// Settings → Chat, "Wrap code in replies" (`chatCodeWrap`, T3's
     /// `wordWrap`, on): a block's Wrap button still toggles it.
     pub chat_code_wrap: bool,
+    /// Settings → Chat, "Fold chats at work into Working" (`chatWorkingShelf`,
+    /// T3's `sidebarWorkingShelfEnabled`, on).
+    pub chat_working_shelf: bool,
+    /// Settings → Chat, "Sort chats by" last activity (`chatSortUpdated`,
+    /// T3's `sidebarThreadSortOrder: updated`); off sorts by creation as before.
+    pub chat_sort_updated: bool,
     pub chat_snooze_limited: bool,
     pub pomodoro_pause_between: bool,
     pub pomodoro_log: bool,
@@ -389,6 +395,8 @@ impl Default for Settings {
             chat_timestamps: TimestampFormat::Locale,
             chat_resume_limited: false,
             chat_code_wrap: true,
+            chat_working_shelf: true,
+            chat_sort_updated: false,
             chat_snooze_limited: false,
             chat_notify: true,
             chat_generated_titles: true,
@@ -466,6 +474,8 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("chatShowSkillsInSlashMenu", |s| &mut s.chat_slash_skills),
     ("chatResumeLimited", |s| &mut s.chat_resume_limited),
     ("chatCodeWrap", |s| &mut s.chat_code_wrap),
+    ("chatWorkingShelf", |s| &mut s.chat_working_shelf),
+    ("chatSortUpdated", |s| &mut s.chat_sort_updated),
     ("chatSnoozeLimited", |s| &mut s.chat_snooze_limited),
 ];
 

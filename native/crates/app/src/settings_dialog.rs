@@ -142,6 +142,9 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
     rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
     rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
+    // `chatWorkingShelf`, `chatSortUpdated` (`chat::pane::chat_list`; T3's sidebar settings).
+    rows.push(toggle("chatWorkingShelf", Chat, "chatWorkingShelf", "Fold chats at work into Working", "Chats replying, or waiting on their agents or commands, move into a folded Working section below the others, and come back when they finish or need you.", settings));
+    rows.push(toggle("chatSortUpdated", Chat, "chatSortUpdated", "Sort chats by last activity", "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.", settings));
     // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
     rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
     // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
