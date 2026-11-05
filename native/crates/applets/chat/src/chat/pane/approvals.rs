@@ -52,7 +52,7 @@ impl ChatPane {
         let detail = command.or_else(|| approval.permissions.clone()).or_else(|| approval.files.as_ref().map(|files| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>().join("\n")));
         let mut answers: Vec<ApprovalDecision> = approval.offered();
         // The yeses first, then the no (T3: Approve, then Decline).
-        answers.sort_by_key(|d| matches!(d, ApprovalDecision::Decline | ApprovalDecision::Cancel));
+        answers.sort_by_key(|d| match d { ApprovalDecision::Accept => 0, ApprovalDecision::Decline | ApprovalDecision::Cancel => 2, _ => 1 });
         let mut actions = div().flex().flex_wrap().items_center().gap_x(px(10.)).gap_y(px(2.));
         actions = actions.child(
             div()

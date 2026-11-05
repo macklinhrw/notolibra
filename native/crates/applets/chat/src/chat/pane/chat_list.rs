@@ -447,10 +447,13 @@ impl ChatPane {
             .cursor_pointer()
             .text_style(::ui::Type::Small)
             .font_weight(FontWeight::MEDIUM)
-            .text_color(pal.muted_foreground)
+            // As the Settled shelf's header, with the working status's mark.
+            .text_color(pal.muted_foreground.opacity(0.8))
+            .hover(move |s| s.text_color(pal.foreground.opacity(0.8)))
+            .child(::ui::Pulse::new("chat-list-working-pulse", ::ui::Icon::new("circle-dashed").size(::ui::IconSize::Xs).color(pal.info)))
             .child(format!("Working ({count})"))
             .child(div().flex_1().min_w(px(8.)).h(px(1.)).bg(pal.border.opacity(0.6)))
-            .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(12.)))
+            .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Xs))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.chats.working_open = !open;
                 cx.notify();

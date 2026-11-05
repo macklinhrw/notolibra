@@ -557,10 +557,10 @@ impl ModelPicker {
                     let _ = picker.update(cx, |this, cx| f(this, provider, &id, cx));
                 }
             };
-            menu.item(::ui::menu::PopupMenuItem::new("Move up").on_click(act(|this, p, id, cx| this.move_model(p, id, -1, cx))))
-                .item(::ui::menu::PopupMenuItem::new("Move down").on_click(act(|this, p, id, cx| this.move_model(p, id, 1, cx))))
+            menu.item(::ui::menu::PopupMenuItem::new("Move up").icon(::ui::menu::icon("arrow-up")).on_click(act(|this, p, id, cx| this.move_model(p, id, -1, cx))))
+                .item(::ui::menu::PopupMenuItem::new("Move down").icon(::ui::menu::icon("arrow-down")).on_click(act(|this, p, id, cx| this.move_model(p, id, 1, cx))))
                 .separator()
-                .item(::ui::menu::PopupMenuItem::new(if hidden { "Show in the list" } else { "Hide from the list" }).on_click(act(|this, p, id, cx| this.toggle_hidden(p, id, cx))))
+                .item(::ui::menu::PopupMenuItem::new(if hidden { "Show in the list" } else { "Hide from the list" }).icon(::ui::menu::icon(if hidden { "eye" } else { "eye-off" })).on_click(act(|this, p, id, cx| this.toggle_hidden(p, id, cx))))
         }
     }
 
@@ -709,6 +709,8 @@ impl Render for ModelPicker {
                             .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).text_color(text).whitespace_nowrap().overflow_hidden().text_ellipsis().child(model.label.clone()))
                             .when(model.is_default, |d| d.child(div().flex_none().text_size(px(12.)).text_color(muted).child("Default"))),
                     )
+                    // A hidden model, found by a search: marked as hidden.
+                    .when(self.prefs.hidden.contains(&key), |d| d.child(::ui::Icon::new("eye-off").size(::ui::IconSize::Xs).color(muted)))
                     .when(selected, |d| d.child(::ui::Icon::new("check").size(::ui::IconSize::Sm).color(accent)))
                     .child(
                         div()

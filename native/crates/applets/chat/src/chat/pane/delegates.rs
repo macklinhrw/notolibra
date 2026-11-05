@@ -58,6 +58,20 @@ impl ChatPane {
             .or_else(|| approval.files.as_ref().map(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>().join(", ")))
             .or_else(|| approval.questions.as_ref().and_then(|q| q.first()).map(|q| q.question.clone()))
             .unwrap_or_default();
+        // As an approval on a step (`approvals`): what it asks in mono, then
+        // the answers as inline text buttons, yeses first, with Open chat.
+        let open = child.clone();
+        let mut answers = div().flex().flex_wrap().items_center().gap_x(px(10.)).gap_y(px(2.)).pt(px(2.));
+        if !question {
+            let mut offered = approval.offered();
+            offered.sort_by_key(|d| match d { ApprovalDecision::Accept => 0, ApprovalDecision::Decline | ApprovalDecision::Cancel => 2, _ => 1 });
+            for (index, choice) in offered.into_iter().enumerate() {
+                let (thread, request) = (child.clone(), approval.request_id.clone());
+                let tone = if matches!(choice, ApprovalDecision::Decline | ApprovalDecision::Cancel) { ::ui::InlineTone::Muted } else { ::ui::InlineTone::Default };
+                answers = answers.child(::ui::InlineButton::new(SharedString::from(format!("child-approval-{index}"))).label(choice.label()).tone(tone).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond_in(thread.clone(), request.clone(), choice, cx))));
+            }
+        }
+        answers = answers.child(::ui::InlineButton::new("child-approval-open").label("Open chat").icon("arrow-up-right").muted().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&open, cx))));
         let content = div()
             .flex()
             .flex_col()
@@ -65,18 +79,10 @@ impl ChatPane {
             .gap(px(2.))
             .w_full()
             .min_w_0()
-            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(if question { format!("A question from “{title}”") } else { format!("Approval needed in “{title}”") }))
-            .child(div().w_full().min_w_0().font_family(::ui::MONO).text_size(px(12.)).text_color(pal.document_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(what));
-        let mut banner = ::ui::Banner::new(SharedString::from(format!("child-approval-{}", approval.request_id))).tone(::ui::Tone::Warning).spacious().icon(::ui::Icon::new("shield").size_px(px(16.)).color(pal.warning)).content(content);
-        let open = child.clone();
-        banner = banner.action(::ui::Button::new("child-approval-open").label("Open chat").xsmall().ghost().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&open, cx))));
-        if !question {
-            for (index, choice) in approval.offered().into_iter().enumerate() {
-                let (thread, request) = (child.clone(), approval.request_id.clone());
-                let button = ::ui::Button::new(SharedString::from(format!("child-approval-{index}"))).label(choice.label()).xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond_in(thread.clone(), request.clone(), choice, cx)));
-                banner = banner.action(if choice == ApprovalDecision::Accept { button.primary() } else { button.outline() });
-            }
-        }
+            .child(div().font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(pal.warning).child(if question { format!("A question from “{title}”") } else { format!("Approval needed in “{title}”") }))
+            .child(div().w_full().min_w_0().font_family(::ui::MONO).text_size(px(12.)).line_height(px(20.)).text_color(pal.document_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(what))
+            .child(answers);
+        let banner = ::ui::Banner::new(SharedString::from(format!("child-approval-{}", approval.request_id))).tone(::ui::Tone::Warning).icon(::ui::Icon::new("shield").size_px(px(12.)).color(pal.warning)).content(content);
         Some(banner)
     }
 
