@@ -187,6 +187,12 @@ impl RenderOnce for Slider {
                 // in from the left to one half-thumb in from the right.
                 div().absolute().top_0().bottom_0().left(px(thumb / 2.)).right(px(thumb / 2.))
                     .child(div().absolute().left_0().top(px(8.)).h(px(4.)).w(relative(t)).bg(fill).when(!disabled && !pressed, |d| d.group_hover(group.clone(), move |s| s.bg(fill_hover))))
+                    // Hover and dragging lay a round plate of the text colour
+                    // behind the thumb (crisp, no blur), stronger while held.
+                    .when(hovered, |d| {
+                        let plate = if pressed { thumb + 16. } else { thumb + 12. };
+                        d.child(div().absolute().left(relative(t)).top(px((20. - plate) / 2.)).ml(px(-plate / 2.)).size(px(plate)).rounded_full().bg(c.foreground.opacity(if pressed { 0.2 } else { 0.12 })))
+                    })
                     .child({
                         let drawn = if pressed { thumb + 6. } else if hovered { thumb + 4. } else { thumb };
                         let drop = BoxShadow { color: gpui_kit::black().opacity(if pressed { 0.6 } else if hovered { 0.55 } else { 0.45 }), offset: point(px(0.), px(if pressed { 2. } else { 1. })), blur_radius: px(if pressed { 4. } else if hovered { 3. } else { 2. }), spread_radius: px(0.), inset: false };
@@ -200,9 +206,7 @@ impl RenderOnce for Slider {
                             .bg(knob)
                             .border_1()
                             .border_color(gpui_kit::black().opacity(0.35))
-                            // Hover and dragging also lay a plate of the text colour
-                            // around the thumb (crisp, no blur), stronger while held.
-                            .shadow(if hovered { vec![drop, BoxShadow { color: c.foreground.opacity(if pressed { 0.24 } else { 0.14 }), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(if pressed { 5. } else { 4. }), inset: false }] } else { vec![drop] })
+                            .shadow(vec![drop])
                             .when(!disabled && !hovered, |d| d.group_hover(group.clone(), move |s| s.size(px(thumb + 4.)).top(px((20. - thumb - 4.) / 2.)).ml(px(-(thumb + 4.) / 2.))))
                             .when(ringed, |d| d.child(div().absolute().top(px(-5.)).left(px(-5.)).right(px(-5.)).bottom(px(-5.)).rounded_full().border_2().border_color(c.ring)))
                     }),
