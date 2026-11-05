@@ -180,6 +180,40 @@ impl LessonData {
         items().any(|(atom, i, item)| atom.content_marked(i) && item_reaches(item, &place.anchor))
     }
 
+    /// The skill a place is taught in: the first skill, in the lesson's
+    /// order, with a content item covering it (as [`Self::place_reached`]
+    /// decides); else the one whose item for that file ends nearest at or
+    /// past it; else, for an explainer, the first skill reading it.
+    pub fn skill_teaching(&self, place: &Place) -> Option<usize> {
+        let order = self.order();
+        let items = || {
+            order.iter().copied().filter(|&a| self.atoms[a].kind == crate::atom::Kind::Skill).flat_map(move |a| self.atoms[a].content.iter().map(move |item| (a, item))).filter(|(_, item)| self.item_is(item, place))
+        };
+        if let Some((a, _)) = items().find(|(_, item)| item_covers(item, &place.anchor)) {
+            return Some(a);
+        }
+        let end = |item: &Content| match place.anchor {
+            Anchor::Page(_) => last_page(item.range.as_deref().unwrap_or("")),
+            Anchor::Seconds(_) => last_time(item.range.as_deref().unwrap_or("")),
+            _ => None,
+        };
+        items()
+            .filter(|(_, item)| item_reaches(item, &place.anchor))
+            .min_by_key(|(_, item)| end(item).unwrap_or(u32::MAX))
+            .map(|(a, _)| a)
+    }
+
+    /// The skill a card belongs to: the first it requires, else the skill
+    /// that teaches its first place in this lesson ([`Self::skill_teaching`]).
+    /// The map draws a card's group on it and a unit lists the card.
+    pub fn card_home(&self, memory: usize) -> Option<usize> {
+        if let Some(&skill) = self.skills_of_memory(memory).first() {
+            return Some(skill);
+        }
+        let card = self.atoms.get(memory)?.card.as_ref()?;
+        card.places.iter().filter(|(_, lesson)| lesson.is_none()).find_map(|(raw, _)| Place::parse(raw).and_then(|p| self.skill_teaching(&p)))
+    }
+
     /// An explainer's vault path from a place's target (a name or a path).
     fn explainer_path(&self, target: &str) -> Option<String> {
         if target.contains('/') {

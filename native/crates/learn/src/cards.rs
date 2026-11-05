@@ -421,6 +421,7 @@ impl LessonData {
         let mut rows: Vec<CardRow> = Vec::new();
         let mut last: Option<(String, String)> = None;
         let mut memo: Option<(String, String, bool)> = None;
+        let mut home_memo: Option<(String, String, Option<usize>)> = None;
         for ai in self.card_reviews() {
             let card = self.card_of(ai).expect("a card");
             if query.deck.as_ref().is_some_and(|d| *d != card.deck) || query.review.as_ref().is_some_and(|r| *r != card.review) {
@@ -430,8 +431,17 @@ impl LessonData {
                 continue;
             }
             if let Some(unit) = &unit_of {
-                // A card is in the unit of the skill it requires, else of nothing.
-                if !self.skills_of_memory(ai).iter().any(|s| unit.contains(s)) {
+                // A card is in the unit of its skill: the one it requires, else
+                // the one that teaches it (`card_home`), worked out once a card.
+                let home = match &home_memo {
+                    Some((deck, id, home)) if *deck == card.deck && *id == card.id => *home,
+                    _ => {
+                        let home = self.card_home(ai);
+                        home_memo = Some((card.deck.clone(), card.id.clone(), home));
+                        home
+                    }
+                };
+                if !home.is_some_and(|s| unit.contains(&s)) {
                     continue;
                 }
             }
@@ -705,12 +715,20 @@ mod tests {
     fn the_map_gathers_cards_into_one_node_a_group() {
         let s = Scheduler::default();
         let now = at("2026-11-05T09:00:00Z");
-        // A deck waiting for its place, not a skill: one node of its own.
+        // A deck waiting for its place, not a skill: one moon of the skill
+        // whose content teaches its first card (page 10, in pages 1–20).
         let data = lesson(Some(40));
         let map = crate::map::build(&[&data]);
         let cards: Vec<&crate::map::MapNode> = map.nodes.iter().filter(|n| n.kind == crate::map::MapKind::Cards).collect();
         assert_eq!(cards.len(), 1);
-        assert_eq!((cards[0].group.clone(), cards[0].parent), (Some(GroupKey::Deck("Learning/L/Atoms/Decks/D.md".into())), None));
+        let teacher = map.nodes.iter().position(|n| n.kind == crate::map::MapKind::Skill);
+        assert!(teacher.is_some());
+        assert_eq!((cards[0].group.clone(), cards[0].parent), (Some(GroupKey::Deck("Learning/L/Atoms/Decks/D.md".into())), teacher));
+        // Taught where no content of the lesson reaches: a node of its own.
+        let mut far = LessonData::default();
+        far.add_deck(Deck::parse("Learning/L/Atoms/Decks/D.md", &DECK.replace("page=10", "page=900").replace("page=30", "page=901")).unwrap(), &Schedule::default());
+        let map = crate::map::build(&[&far]);
+        assert_eq!(map.nodes.iter().find(|n| n.kind == crate::map::MapKind::Cards).map(|n| n.parent), Some(None));
         assert!(!map.nodes.iter().any(|n| n.kind == crate::map::MapKind::Memory), "no card is a moon of its own");
         assert_eq!(data.card_groups(&s, now)[0].key, cards[0].group.clone().unwrap());
         // Its cards require a skill: one moon of that skill, and the Cards tab's skill filter finds them.

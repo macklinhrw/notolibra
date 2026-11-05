@@ -12,8 +12,9 @@
 //!   cards are never moons one by one. A skill's cards (the first skill of
 //!   the lesson they require) are one moon of that skill
 //!   ([`MapKind::Cards`], keyed as `LessonData::card_groups` keys them); a
-//!   deck's cards that wait for no skill are one node of their own, above
-//!   the lesson's first column. The map's view opens a small group into its
+//!   deck's cards that wait for no skill are one moon of the skill that
+//!   teaches the deck's first card (`LessonData::card_home`, from its
+//!   `taught_in`), else one node of their own above the lesson's first column. The map's view opens a small group into its
 //!   cards when it is focused and zoomed in.
 //! - **Hubs:** an assignment, and a test of several skills (a placement, a
 //!   re-check), sit right of the deepest skill they test, joined to each
@@ -183,7 +184,9 @@ pub fn build(lessons: &[&LessonData]) -> Map {
                 if groups.contains(&key) {
                     continue;
                 }
-                let parent = skill.map(|s| atom_node[li][s]).filter(|&p| p != usize::MAX);
+                // A deck that waits for no skill orbits the skill that teaches its first card.
+                let home = skill.or_else(|| data.card_home(i));
+                let parent = home.map(|s| atom_node[li][s]).filter(|&p| p != usize::MAX);
                 let (depth, row) = match parent {
                     Some(p) => (nodes[p].depth, nodes[p].row),
                     None => {

@@ -262,8 +262,8 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     let deck_moon = groups.iter().find(|g| g.0.ends_with("Taught deck.md")).cloned();
     let (titles, _) = cx.update(|cx| graph.read(cx).nodes_for_test());
     d.ok(
-        "map: a skill's cards are one moon with their count (and a deck's that wait for no skill one node), not a moon each",
-        skill_moon.as_ref().is_some_and(|g| g.2 == 2 && g.3) && deck_moon.as_ref().is_some_and(|g| g.2 >= 2 && !g.3) && !titles.iter().any(|t| t.0 == "食べる · production"),
+        "map: a skill's cards are one moon with their count (and a deck's that wait for no skill a moon of the skill teaching them), not a moon each",
+        skill_moon.as_ref().is_some_and(|g| g.2 == 2 && g.3) && deck_moon.as_ref().is_some_and(|g| g.2 >= 2 && g.3) && !titles.iter().any(|t| t.0 == "食べる · production"),
         format!("{groups:?}"),
     );
     d.shot("map-moon", None, cx).await;
