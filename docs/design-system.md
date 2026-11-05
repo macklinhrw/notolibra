@@ -279,6 +279,22 @@ Macklin asked for every component's look, feel and UX to be improved and judged 
 - **Inputs, pass 2:** in blind head-to-heads against T3's equivalents (two judges each, four themes), checkbox, switch, radio, text field, text area, select, field, stepper and calendar scored above T3 with no dimension under 7 (results: the orchestrator's scratchpad, `results/B2/`). Slider, choice tile, swatch and choice row have no T3 equivalent; after three rounds they reached a mean of about 7.3 with state legibility or contrast at 6 (residuals in `results/B2/log.md`).
 - **Outcome:** against T3's own components in a blind head-to-head (two judges each), button, icon button, filter tabs, toolbar, dialog and popover scored above T3 with no dimension under 7. Segmented, tooltip, Kbd, menu and toast scored above T3 on the mean with one dimension under 7 (state coverage, or theme robustness, where the app has only dark themes).
 
+### Calibration and overall outcome (November 4, 2026)
+
+- **The bar was recalibrated after the first pass.** The first stopping rule asked for 8 or more on every dimension from two judges, and no page reached it. Fresh blind judges then scored T3 Code's own components on the same rubric: 6.0 for inputs and 6.4 for display and overlays. That made the absolute bar out of reach even for the reference. Acceptance became head-to-head: two judges each score ours at least at T3's mean, with no dimension under 7. Pages with no T3 equivalent need at least 7 on every dimension and a mean of 7.5. Judges score in all four themes.
+- **Pages accepted:** 30 of 42 gallery pages, plus the gallery's own layout.
+  - Actions, overlays and foundations (group A): 11 of 17.
+  - Inputs (group B): 9 of 13.
+  - Navigation and display (group C): 10 of 12, plus the layout.
+- **Not accepted:** the other 12 pages stopped at the round limit. Each group's notes list what is left; most of it is theme facts or state coverage.
+- **Whole gallery, blind:** one judge compared 12 pages before and after, in two themes. The redesign scored 7.29 and the baseline 6.57, higher on consistency, states, polish and density.
+- **What that judge still flagged:**
+  - List rows show focus as a fill close to the selected fill; a fill rather than an outline is Macklin's rule for rows.
+  - A Select's open list and the menus look like two implementations.
+  - Disabled text is faint in Tokyo Night.
+  - Toast actions use more than one button style.
+- **Measuring tool:** `NOTOLIBRA_DESIGN_SHOTS` (native/README.md → Design system) captures each page whole, in any theme, for these reviews.
+
 ### Pass 2 (November 4, 2026): foundations, actions and overlays from the merged branch
 
 Same protocol, three more rounds: blind A/B of each change, then two fresh judges per page head-to-head against T3 (ours must score at least T3's mean with no dimension under 7; pages with no T3 equivalent need at least 7 on every dimension and a mean of 7.5). Records: `results/A2/` (`log.md`, `scores.tsv`).

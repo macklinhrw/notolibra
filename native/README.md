@@ -164,6 +164,7 @@ NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/design-shots/native.png NOTOLIB
   - **Dialog:** Escape and the backdrop dismiss it; Enter confirms.
   - **Theme preview:** applies without saving, and closing the gallery restores the saved theme.
   - **Input:** pointer events go through gpui's dispatch, to probes the gallery records (`story::probe`).
+- `NOTOLIBRA_DESIGN_SHOTS=1` (or `only`, which skips the behaviour checks) also saves every page whole, scrolled in parts and joined, as `full-<theme>-<page>.png` beside the capture. It uses each theme in `NOTOLIBRA_DESIGN_THEMES` (indices into the theme list; default `0,1`; `0,1,2,3` is all four) and each page in `NOTOLIBRA_DESIGN_PAGES` (page ids; default every page). Added November 4, 2026 for the blind design reviews ([docs/design-system.md](../docs/design-system.md) → Redesign against T3 Code). 42 pages in two themes take about 100 s.
 
 ## Icons
 
