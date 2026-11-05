@@ -23,12 +23,13 @@ pub struct Toast {
     tone: Tone,
     icon: Option<&'static str>,
     actions: Vec<AnyElement>,
+    dismiss_state: Option<crate::state::Interaction>,
     style: StyleRefinement,
 }
 
 impl Toast {
     pub fn new(message: impl Into<SharedString>) -> Toast {
-        Toast { message: message.into(), description: None, on_dismiss: None, id: None, tone: Tone::Neutral, icon: None, actions: Vec::new(), style: StyleRefinement::default() }
+        Toast { message: message.into(), description: None, on_dismiss: None, id: None, tone: Tone::Neutral, icon: None, actions: Vec::new(), dismiss_state: None, style: StyleRefinement::default() }
     }
 
     /// A second, muted line under the message, which then reads as a
@@ -42,6 +43,12 @@ impl Toast {
     pub fn on_dismiss(mut self, id: impl Into<ElementId>, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Toast {
         self.id = Some(id.into());
         self.on_dismiss = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Draws the × in `state` (the gallery's static specimens).
+    pub fn dismiss_state(mut self, state: Option<crate::state::Interaction>) -> Toast {
+        self.dismiss_state = state;
         self
     }
 
@@ -87,7 +94,7 @@ impl RenderOnce for Toast {
         };
         let titled = self.description.is_some();
         let dismiss = self.on_dismiss.zip(self.id).map(|(handler, id)| {
-            crate::components::button::Button::new(id).icon("x").quiet().small().tooltip("Dismiss").on_click(move |event, window, cx| handler(event, window, cx))
+            crate::components::button::Button::new(id).icon("x").quiet().small().tooltip("Dismiss").force_state(self.dismiss_state).on_click(move |event, window, cx| handler(event, window, cx))
         });
         // One frame for every kind: a 16 px icon column, the message (a
         // medium title over a muted line when it has a description), then

@@ -118,10 +118,10 @@ impl RenderOnce for Segmented {
         let size = self.size;
         let inner = size.height() - px(4.);
         let count = self.segments.len();
-        let thumb = if crate::tint::is_light(&c) { crate::tint::raised(&c) } else { c.foreground.opacity(0.16) };
+        let thumb = if crate::tint::is_light(&c) { crate::tint::raised(&c) } else { c.foreground.opacity(0.18) };
         let thumb_shadows = vec![Elevation::rim_flush(c.foreground, crate::tint::alpha(&c, 0., 0.06)), Elevation::Sm.shadows()[0].clone()];
-        let hover_bg = c.foreground.opacity(0.04);
-        let pressed_bg = c.foreground.opacity(0.08);
+        let hover_bg = c.foreground.opacity(0.035);
+        let pressed_bg = c.foreground.opacity(0.07);
         let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("segment-{i}").into())).collect();
         let handles: Vec<FocusHandle> = ids.iter().map(|id| focus::keyed(id, window, cx)).collect();
         let enabled: Vec<bool> = self.segments.iter().map(|s| !s.disabled).collect();
@@ -157,7 +157,10 @@ impl RenderOnce for Segmented {
             let ringed = forced == Some(Interaction::FocusVisible) || focus::visible(&handles[index], window);
             let icon_only = segment.label.is_none();
             let fg = if checked { c.foreground } else { c.muted_foreground };
-            let hover_fg = c.foreground;
+            // Hover and press move the text half way to the chosen
+            // segment's, under a faint wash: a step below the thumb, never
+            // level with it (pass-2 judges: hover read as selected).
+            let hover_fg = crate::mix(c.muted_foreground, c.foreground, 0.5);
             let group_name: SharedString = format!("ui-segment-{index}").into();
             let handler = self.on_change.clone();
             let tooltip = segment.tooltip.clone();
