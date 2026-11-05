@@ -42,6 +42,8 @@ mod code_actions;
 mod restore;
 #[path = "check_unload.rs"]
 mod unload;
+#[path = "check_runtime.rs"]
+mod runtime;
 #[path = "check_keys.rs"]
 mod keys;
 #[path = "check_attachments.rs"]
@@ -479,6 +481,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "attachments" {
         attachments::attachment_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "runtime" {
+        runtime::runtime_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }

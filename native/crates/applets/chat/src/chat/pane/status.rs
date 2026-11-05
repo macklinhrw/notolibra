@@ -67,10 +67,12 @@ impl ChatPane {
     pub(super) fn foot_version(&self, cx: &App) -> Option<u64> {
         let (work, waiting) = self.background_work(cx);
         let queued = self.queued_now(cx);
-        if work.is_empty() && queued.is_empty() {
+        let goal = self.goal_version(cx);
+        if work.is_empty() && queued.is_empty() && goal.is_none() {
             return None;
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        goal.hash(&mut hasher);
         waiting.hash(&mut hasher);
         for w in &work {
             (&w.item.id, &w.item.label, &w.activity, &w.item.child).hash(&mut hasher);
@@ -105,6 +107,7 @@ impl ChatPane {
             .flex_col()
             .gap(px(10.))
             .children(self.render_background_line(pal, cx))
+            .children(self.render_goal_line(pal, cx))
             .children(self.render_queued(pal, cx))
             .into_any_element()
     }

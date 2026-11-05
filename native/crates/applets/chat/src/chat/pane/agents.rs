@@ -404,6 +404,10 @@ impl ChatPane {
         }
         // Its schedules (T3's Automations; `delegates`).
         // A rule, not a bordered box: the section ends at the card's rounded foot.
+        // Restart agent session (`session`).
+        if let Some(section) = self.session_section(pal, cx) {
+            card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section);
+        }
         if let Some(rows) = self.schedules_section(pal, cx) {
             card = card.child(div().h(px(1.)).bg(pal.border.opacity(0.65))).child(section("Schedules".into(), rows));
         }

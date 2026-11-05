@@ -85,7 +85,18 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         description: "What a new chat may do without asking. A chat’s own permissions can still be changed in its settings menu.".into(),
         control: Control::ChatMode,
     });
-    rows.push(toggle("chatNotify", Chat, "chatNotify", "Tell me when a chat needs me", "A notification and the chime when a reply finishes or fails, or the agent waits for you, while that chat isn't on screen. They follow the Notifications settings.", settings));
+    // `chatNotifyMode` (`chat::notify`; `chatNotify: false` from before reads as Off).
+    rows.push(Row {
+        id: "chatNotifyMode",
+        category: Chat,
+        title: "When a chat needs me",
+        description: "When a reply finishes or fails, or the agent waits for you, while that chat isn't on screen. Notifications also need Notifications turned on. The Dock icon counts the chats waiting for you.".into(),
+        control: Control::Select {
+            key: "chatNotifyMode",
+            options: vec![("both", "Notification and sound"), ("notification", "Notification"), ("sound", "Sound"), ("off", "Off")],
+            current: settings.chat_notify_mode().id(),
+        },
+    });
     // `chatGeneratedTitles` (the chat runtime reads it when a new chat's first message is sent).
     rows.push(toggle("chatGeneratedTitles", Chat, "chatGeneratedTitles", "Name new chats for me", "The chat's agent writes a short title from your first message, with its small model, while it replies. The title also names the conversation note. Off, a chat is named by the start of its first message.", settings));
     // `chatResponseStreaming` (`chat::pane`, T3 Code's `responseStreamingMode`).
@@ -820,6 +831,7 @@ impl SettingsDialog {
             (SettingValue::Id(id), "fontFamily") => settings.font_family.id() == *id,
             (SettingValue::Id(id), "defaultMode") => settings.default_mode.id() == *id,
             (SettingValue::Id(id), "chatResponseStreaming") => settings.chat_response_streaming.id() == *id,
+            (SettingValue::Id(id), "chatNotifyMode") => settings.chat_notify_mode().id() == *id,
             (SettingValue::Id(id), "calendarWeekStart") => (if settings.calendar_monday { "monday" } else { "sunday" }) == *id,
             _ => false,
         };

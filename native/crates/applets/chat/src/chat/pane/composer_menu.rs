@@ -52,6 +52,10 @@ impl ChatPane {
             SlashCommand { name: "compact", description: "Summarize the conversation so far to free context".into(), icon: "minimize-2", unavailable: compact_unavailable },
             SlashCommand { name: "usage", description: format!("Show your {agent} usage limits"), icon: "gauge", unavailable: None },
         ]
+        .into_iter()
+        // Goals are Codex's (`chat_model::goals`).
+        .chain((provider == ProviderId::Codex).then(|| SlashCommand { name: "goal", description: "Set a goal Codex works toward across turns".into(), icon: "target", unavailable: None }))
+        .collect()
     }
 
     /// The `/` and `$` menu's rows: commands (opening a prompt only), then skills.
@@ -73,6 +77,11 @@ impl ChatPane {
             "model" => self.toggle_picker(window, cx),
             "new" => self.new_chat(window, cx),
             "compact" => self.compact(cx),
+            // `/goal ` stays in the composer for its objective (or clear, pause, resume).
+            "goal" => {
+                let length = self.composer.read(cx).text().len();
+                self.composer.update(cx, |editor, cx| editor.replace_range(0, length, "/goal ", cx));
+            }
             "usage" => {
                 let provider = self.provider_now(cx);
                 self.hub.update(cx, |hub, cx| {

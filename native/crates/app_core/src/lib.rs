@@ -20,6 +20,7 @@ pub mod vaults;
 pub mod kind_notes;
 pub mod applet_notes;
 pub mod app_clipboard;
+pub mod dock;
 pub mod file_actions;
 pub mod images;
 pub mod reading;
