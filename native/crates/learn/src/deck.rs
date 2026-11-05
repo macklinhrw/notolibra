@@ -355,7 +355,8 @@ impl Deck {
             let (base, later): (Vec<&Sense>, Vec<&Sense>) = senses.iter().partition(|s| s.lesson.is_none() && (s.taught_in.is_none() || s.taught_in == place));
             let joined: Vec<&Sense> = later.iter().copied().filter(|s| schedule.get(&card.id, &sense_review(s)).and_then(|e| e.memory.state).is_some_and(|st| st.stability >= sense_stability - 1e-4)).collect();
             let shown = senses_text(card, &base, &joined);
-            let push = |out: &mut Vec<Atom>, name: String, title: String, kind: ReviewKind, (question, answer): (String, String), after: After, stability: f32, sense: Option<String>, joined: bool, places: Vec<(String, Option<String>)>, first: bool| {
+            let push = |out: &mut Vec<Atom>, name: String, title: String, kind: ReviewKind, (front, back): Sides, after: After, stability: f32, sense: Option<String>, is_joined: bool, places: Vec<(String, Option<String>)>, first: bool| {
+                let (question, answer) = (join_parts(&front), join_parts(&back));
                 let entry = schedule.get(&card.id, &name);
                 out.push(Atom {
                     path: format!("{}#{title}", self.path),
@@ -386,7 +387,9 @@ impl Deck {
                         stability,
                         after_reached: false,
                         sense,
-                        joined,
+                        joined: is_joined,
+                        front,
+                        back,
                         seen: entry.and_then(|e| e.seen),
                         suspended: entry.is_some_and(|e| e.suspended) || schedule.suspended(&card.id),
                         needs_sense: card.needs_sense(),
@@ -418,7 +421,7 @@ impl Deck {
                 let is_joined = joined.iter().any(|j| j.key == sense.key);
                 // A new sense waits for the word itself to have been reviewed.
                 let after = After::Review(self.reviews[0].name.clone());
-                push(&mut out, name, title, ReviewKind::Flip, (front, sense.label()), after, 0., Some(sense.key.clone()), is_joined, sense_places, true);
+                push(&mut out, name, title, ReviewKind::Flip, (vec![(String::new(), front)], vec![("meaning".to_owned(), sense.label())]), after, 0., Some(sense.key.clone()), is_joined, sense_places, true);
             }
         }
         out
@@ -455,6 +458,12 @@ impl Deck {
     /// `fields` first), its text, and its senses; for a sense taught
     /// later, that sense beside those already known.
     pub fn first_look(&self, card: &Card, sense: Option<&str>) -> String {
+        self.first_look_without(card, sense, &[])
+    }
+
+    /// [`Self::first_look`] without the fields in `drawn` (lowercase), which
+    /// the caller draws its own way (a pack's renderers).
+    pub fn first_look_without(&self, card: &Card, sense: Option<&str>, drawn: &[String]) -> String {
         let senses = card.senses();
         if let Some(key) = sense
             && let Some(new) = senses.iter().find(|s| s.key == key)
@@ -480,7 +489,7 @@ impl Deck {
         let mut show = |name: &str, value: &str, block: bool, parts: &mut Vec<String>| {
             let key = name.trim().to_lowercase();
             // The heading shows above it: a field that only repeats it is left out.
-            if HIDDEN.contains(&key.as_str()) || shown.contains(&key) || value.trim().is_empty() || value.trim() == heading {
+            if HIDDEN.contains(&key.as_str()) || drawn.contains(&key) || shown.contains(&key) || value.trim().is_empty() || value.trim() == heading {
                 return;
             }
             shown.push(key);
@@ -566,6 +575,10 @@ pub struct CardRef {
     pub sense: Option<String>,
     /// A sense's review whose sense has joined the first review: no longer reviewed on its own.
     pub joined: bool,
+    /// Its front and back as the fields drawn on each ([`Sides`]); the
+    /// atom's question and answer are their text joined.
+    pub front: Vec<(String, String)>,
+    pub back: Vec<(String, String)>,
     /// Its first look (`seen=`).
     pub seen: Option<DateTime<Utc>>,
     pub suspended: bool,
@@ -601,30 +614,46 @@ pub fn note_of(path: &str) -> &str {
 /// A review's front and back for a card, as Markdown. `senses`: what the
 /// card's senses are on its first review's back, in place of a `senses`
 /// or `meaning` field (added at the end when the back names neither).
-fn sides(card: &Card, review: &Review, senses: Option<&str>) -> (String, String) {
+/// A review's front and back, each as the fields drawn on it in order:
+/// (field name, its text). The name is empty for text that is no field (a
+/// card's heading or text standing in, a cloze); a renderer draws a named
+/// field its own way (a pack's furigana, its pitch graph).
+pub type Sides = (Vec<(String, String)>, Vec<(String, String)>);
+
+/// The parts' text as one Markdown string.
+pub fn join_parts(parts: &[(String, String)]) -> String {
+    parts.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n")
+}
+
+fn sides(card: &Card, review: &Review, senses: Option<&str>) -> Sides {
     let is_senses = |n: &str| matches!(n.trim().to_lowercase().as_str(), "senses" | "meaning" | "meanings");
-    let join = |names: &[String]| -> String {
-        let parts: Vec<String> = names.iter().filter_map(|n| if is_senses(n) && senses.is_some() { senses.map(str::to_owned) } else { card.field(n).map(|v| v.trim().to_owned()) }).collect();
-        parts.join("\n\n")
+    let parts = |names: &[String]| -> Vec<(String, String)> {
+        names.iter().filter_map(|n| if is_senses(n) && senses.is_some() { senses.map(|s| (n.trim().to_lowercase(), s.to_owned())) } else { card.field(n).map(|v| (n.trim().to_lowercase(), v.trim().to_owned())) }).collect()
     };
     let senses_extra = senses.filter(|_| !review.back.iter().any(|n| is_senses(n)));
     match review.kind {
         ReviewKind::Cloze => {
-            let text = join(&review.front);
+            let text = join_parts(&parts(&review.front));
             let text = if text.is_empty() { card.text.trim().to_owned() } else { text };
-            let extra = join(&review.back);
+            let extra = join_parts(&parts(&review.back));
             let shown = cloze(&text, true);
-            (cloze(&text, false), if extra.is_empty() { shown } else { format!("{shown}\n\n{extra}") })
+            let back = if extra.is_empty() { shown } else { format!("{shown}\n\n{extra}") };
+            (vec![(String::new(), cloze(&text, false))], vec![(String::new(), back)])
         }
         _ => {
-            let front = join(&review.front);
-            let back = join(&review.back);
-            let front = if front.is_empty() { card.heading.trim().to_owned() } else { front };
-            let back = if back.is_empty() { card.text.trim().to_owned() } else { back };
-            let back = match senses_extra {
-                Some(senses) if !back.contains(senses) => if back.is_empty() { senses.to_owned() } else { format!("{back}\n\n{senses}") },
-                _ => back,
-            };
+            let mut front = parts(&review.front);
+            let mut back = parts(&review.back);
+            if front.is_empty() {
+                front.push(("word".to_owned(), card.heading.trim().to_owned()));
+            }
+            if back.is_empty() && !card.text.trim().is_empty() {
+                back.push((String::new(), card.text.trim().to_owned()));
+            }
+            if let Some(senses) = senses_extra
+                && !join_parts(&back).contains(senses)
+            {
+                back.push(("meaning".to_owned(), senses.to_owned()));
+            }
             (front, back)
         }
     }

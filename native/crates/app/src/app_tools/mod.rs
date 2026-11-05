@@ -53,6 +53,7 @@ pub fn catalogue() -> &'static [Tool] {
         all.extend(chats::tools());
         all.extend(learn::tools());
         all.extend(crate::learn::list_tools::tools());
+        all.extend(crate::learn::packs::tools());
         all.extend(app::tools());
         all.extend(visuals::tools());
         all

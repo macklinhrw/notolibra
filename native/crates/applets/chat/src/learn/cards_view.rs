@@ -470,8 +470,8 @@ impl LearnPane {
         let data = &self.library.lessons[lj];
         let deck = data.decks.iter().find(|d| d.path == deck_path)?;
         let card = deck.card(&id)?;
-        let text = deck.first_look(card, None);
         let inner = width - 40.;
+        let (heading, look) = self.card_look(deck, card, None, format!("{deck_path}#cards-tab#{id}"), inner, c, cx);
         let mut badges = div().flex().flex_wrap().items_center().gap_1p5().child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(deck.title.clone()));
         if found.shared {
             badges = badges.child(ui::Badge::new("Shared").tone(ui::Tone::Accent).outline());
@@ -558,9 +558,9 @@ impl LearnPane {
                 .border_color(c.border)
                 .bg(super::render::card_fill(c))
                 .child(badges)
-                .child(div().text_style(ui::Type::Heading).child(card.heading.clone()))
+                .child(heading)
                 .child(actions)
-                .child(self.text(format!("{deck_path}#cards-tab#{id}"), &text, inner, cx))
+                .child(look)
                 .child(div().flex().flex_col().gap_2().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child("REVIEWS")).child(schedule))
                 .child(probe(&self.cards.targets, "detail".into()))
                 .into_any_element(),

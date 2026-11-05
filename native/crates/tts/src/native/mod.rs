@@ -211,6 +211,19 @@ impl Engine {
         self.run(ids, speed, false)
     }
 
+    /// Speech with its pitch set by `tune`, which gets each phoneme id's
+    /// frames (80 a second) and the predicted F0 (Hz, 160 a second) and
+    /// returns the F0 to sing instead (Learn's pitch-accent reviews).
+    pub fn synth_tuned(&mut self, ids: &[i32], speed: f32, tune: impl FnOnce(&[usize], &[f32]) -> Vec<f32>) -> Result<Vec<f32>, Error> {
+        self.check(ids)?;
+        let mut text = self.model.text(ids, speed);
+        let f0 = tune(&text.durations, &text.f0);
+        self.model.retune(&mut text, f0);
+        let trunk = self.model.trunk(&text);
+        let rows = self.model.head(&trunk, 2 * text.frames);
+        Ok(self.model.dsp(&rows, &text.f0, &mut Noise::Deterministic))
+    }
+
     /// With pdn's parity noise, to compare with its renders.
     pub fn synth_deterministic(&mut self, ids: &[i32], speed: f32) -> Result<Vec<f32>, Error> {
         self.run(ids, speed, true)

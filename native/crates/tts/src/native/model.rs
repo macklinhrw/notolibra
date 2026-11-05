@@ -342,6 +342,8 @@ pub struct TextOut {
     /// F0 (Hz) at twice the frame rate.
     pub f0: Vec<f32>,
     pub frames: usize,
+    /// Frames per phoneme id (the duration predictor's), in order.
+    pub durations: Vec<usize>,
 }
 
 impl Model {
@@ -504,17 +506,8 @@ impl Model {
         let proj = |(w, b): &(Vec<f32>, f32)| -> Vec<f32> { y.chunks_exact(48).map(|row| row.iter().zip(w).map(|(a, b)| a * b).sum::<f32>() + b).collect() };
         let f0: Vec<f32> = proj(&self.f0p).iter().map(|v| v * 100.).collect();
         let nn = proj(&self.np);
-        let down = |x: &[f32], (w, b): &(Vec<f32>, f32)| -> Vec<f32> {
-            (0..frames)
-                .map(|f| {
-                    let at = |i: isize| if i >= 0 && (i as usize) < x.len() { x[i as usize] } else { 0. };
-                    let c = 2 * f as isize;
-                    b + w[0] * at(c - 1) + w[1] * at(c) + w[2] * at(c + 1)
-                })
-                .collect()
-        };
-        let f0d = down(&f0, &self.f0c);
-        let nd = down(&nn, &self.nc);
+        let f0d = down(&f0, &self.f0c, frames);
+        let nd = down(&nn, &self.nc, frames);
         let mut trunk_in = vec![0f32; frames * 514];
         for f in 0..frames {
             let row = &mut trunk_in[f * 514..f * 514 + 514];
@@ -522,7 +515,19 @@ impl Model {
             row[512] = f0d[f];
             row[513] = nd[f];
         }
-        TextOut { trunk_in, f0, frames }
+        TextOut { trunk_in, f0, frames, durations: dur }
+    }
+
+    /// `text` with its F0 curve replaced (Hz, at twice the frame rate, as
+    /// `text.f0`): the trunk's input follows it, so the voice sings it.
+    pub fn retune(&self, text: &mut TextOut, f0: Vec<f32>) {
+        let mut f0 = f0;
+        f0.resize(2 * text.frames, f0.last().copied().unwrap_or(0.));
+        let f0d = down(&f0, &self.f0c, text.frames);
+        for (f, v) in f0d.into_iter().enumerate() {
+            text.trunk_in[f * 514 + 512] = v;
+        }
+        text.f0 = f0;
     }
 
     /// The decoder trunk: `[F][514]` to `[2F][64]`.
@@ -641,4 +646,16 @@ impl Model {
         }
         wave
     }
+}
+
+/// A curve at twice the frame rate down to the frame rate (the model's
+/// strided convolution of width 3).
+fn down(x: &[f32], (w, b): &(Vec<f32>, f32), frames: usize) -> Vec<f32> {
+    (0..frames)
+        .map(|f| {
+            let at = |i: isize| if i >= 0 && (i as usize) < x.len() { x[i as usize] } else { 0. };
+            let c = 2 * f as isize;
+            b + w[0] * at(c - 1) + w[1] * at(c) + w[2] * at(c + 1)
+        })
+        .collect()
 }

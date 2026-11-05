@@ -37,7 +37,7 @@ Always run it with `dry_run: true` first. The report says what it would make: th
 
 A deck with no `pack` skips this step. With one, a sure match is taken (the card gets the entry's id, the senses the row teaches, and the fields the list leaves empty). Uncertain rows come back in batches with their candidates and each candidate's senses: for each, call `resolve_links` with the entry you choose, the senses this row teaches, and a reason in a few words; or mark it `needs_sense` when no candidate fits (the tutor proposes a sense later and the learner confirms). Never take every sense of an entry because the gloss is vague. `resolve_links` with no choices gives the next batch. Unmatched rows are already marked *Needs a sense*.
 
-When the deck uses a pack, the pack's guide comes with the tutor's task or from the import's answer; follow it for what that subject's cards need.
+When the deck uses a pack, the app adds the pack's guide to your task (and to `import_deck`'s answer): which reviews its cards get, how its fields are written, and its lookup tool, if it has one. Follow it for what that subject's cards need, and fill cards from the pack's lookup, never from memory.
 
 ## Rules
 

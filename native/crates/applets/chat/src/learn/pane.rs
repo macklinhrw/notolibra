@@ -114,6 +114,9 @@ pub struct Session {
     pub answer: Option<Entity<ui::TextInput>>,
     pub typed: String,
     pub checked: Option<learn::typed::Checked>,
+    /// A pack's review kind's view for the review shown (`review_view`,
+    /// `kinds`), or why the kind can't run (shown as a flip card).
+    pub kind: Option<super::review_view::KindState>,
     pub reviewed: usize,
     /// The lesson it was started from, to go back to.
     pub from: Page,
@@ -1060,7 +1063,7 @@ impl LearnPane {
     /// Starts a review of today's queue, of one lesson or all.
     pub fn start_review(&mut self, lesson: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let only = lesson.map(|li| self.library.lessons[li].lesson.path.clone());
-        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, reviewed: 0, from: self.page.clone() };
+        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, kind: None, reviewed: 0, from: self.page.clone() };
         self.pick_next(&mut session);
         self.start_session(session, window, cx);
     }
@@ -1073,14 +1076,14 @@ impl LearnPane {
             return;
         }
         let shown = Some((self.library.lessons[lesson].lesson.path.clone(), a.path.clone()));
-        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, reviewed: 0, from: self.page.clone() }, window, cx);
+        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, kind: None, reviewed: 0, from: self.page.clone() }, window, cx);
     }
 
     /// Shows the memory to recall next, from what's due now; with none,
     /// waits for the next to come due.
     pub(super) fn pick_next(&self, session: &mut Session) {
         (session.shown, session.left, session.waiting) = (None, 0, None);
-        (session.answer, session.checked) = (None, None);
+        (session.answer, session.checked, session.kind) = (None, None, None);
         session.typed.clear();
         if session.one {
             return;

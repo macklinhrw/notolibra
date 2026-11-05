@@ -2,6 +2,7 @@
 
 pub mod check_course;
 pub mod check_lists;
+pub mod check_japanese;
 pub mod check;
 pub mod check_cards;
 pub mod check_course_ui;

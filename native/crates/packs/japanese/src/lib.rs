@@ -8,11 +8,15 @@
 //!   (KANJIDIC2, KRADFILE, animCJK strokes), `examples`, `link` (the list
 //!   linker).
 //! - `kana`, `pitch`: mora splitting, romaji to kana as typed, pitch patterns.
+//! - `stroke`: the `stroke` review's matching and grading, outlines, and the
+//!   stroke-order animation's timing.
+//! - `fixture`: a tiny pack from hand-made snippets, for tests and the app's check.
 //!
 //! The data stays a separate file in the app's support folder
 //! (`default_path`), never compiled in; CREDITS.md has each source's terms.
 
 pub mod builder;
+pub mod fixture;
 pub mod format;
 pub mod kana;
 pub mod link;
@@ -21,6 +25,7 @@ pub mod model;
 pub mod ojad;
 pub mod pack;
 pub mod pitch;
+pub mod stroke;
 
 pub use kana::{
     fold, hiragana_to_katakana, katakana_to_hiragana, mora_count, romaji_to_kana,

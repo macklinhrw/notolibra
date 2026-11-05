@@ -481,16 +481,19 @@ dependencies = [
  "gpui-kit",
  "image",
  "learn",
+ "learn_japanese",
  "live_preview",
  "log",
  "markdown 0.1.0",
  "note_editor",
  "note_model",
+ "pack_japanese",
  "regex",
  "rquickjs",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tts",
  "ui",
  "uuid",
  "vault_index",
@@ -5584,6 +5587,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "learn_japanese"
+version = "0.1.0"
+dependencies = [
+ "learn",
+ "pack_japanese",
+ "serde_json",
+ "tts",
+]
+
+[[package]]
 name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6482,6 +6495,7 @@ dependencies = [
  "image_cache",
  "kernel",
  "learn",
+ "learn_japanese",
  "libc",
  "library",
  "live_preview",
@@ -6497,6 +6511,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "organize",
+ "pack_japanese",
  "pane_layout",
  "piano",
  "raw-window-handle",

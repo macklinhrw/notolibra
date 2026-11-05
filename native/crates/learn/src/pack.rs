@@ -132,6 +132,102 @@ fn global() -> &'static RwLock<Registry> {
     REGISTRY.get_or_init(Default::default)
 }
 
+/// The pack ids a lesson uses: its decks' `pack:`, and those its
+/// curriculum's `## Decks` lines name (`pack: <id>`, as the curriculum
+/// assigns a list to a pack's decks before they exist), in that order.
+pub fn ids_used(decks: &[crate::deck::Deck], curriculum: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |id: &str| {
+        let id = id.trim().trim_matches(|c: char| c == '`' || c == '"' || c == '\'' || c == ',' || c == '.' || c == ')').to_lowercase();
+        if !id.is_empty() && !out.contains(&id) {
+            out.push(id);
+        }
+    };
+    for deck in decks {
+        if let Some(pack) = &deck.pack {
+            add(pack);
+        }
+    }
+    if let Some(text) = curriculum {
+        let mut in_decks = false;
+        for line in text.lines() {
+            let heading = line.trim_start();
+            if heading.starts_with('#') {
+                in_decks = heading.trim_start_matches('#').trim().eq_ignore_ascii_case("decks");
+                continue;
+            }
+            if !in_decks {
+                continue;
+            }
+            let mut rest = line;
+            while let Some(at) = rest.find("pack:") {
+                rest = &rest[at + 5..];
+                add(rest.split_whitespace().next().unwrap_or(""));
+            }
+        }
+    }
+    out
+}
+
+/// [`ids_used`] read from a lesson's folder (vault-relative): its decks
+/// under `Atoms/Decks` (their frontmatter only) and `Research/Curriculum.md`.
+pub fn ids_in_lesson(vault: &std::path::Path, folder: &str) -> Vec<String> {
+    let root = vault.join(folder);
+    let mut decks = Vec::new();
+    let mut stack = vec![root.join("Atoms/Decks")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "md")
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                let props = crate::props::Props::read(&text);
+                if props.text("type") == Some(crate::deck::TYPE)
+                    && let Some(pack) = props.text("pack")
+                {
+                    decks.push(pack.to_owned());
+                }
+            }
+        }
+    }
+    let curriculum = std::fs::read_to_string(root.join("Research/Curriculum.md")).ok();
+    let mut out = ids_used(&[], curriculum.as_deref());
+    for id in decks.into_iter().rev() {
+        let id = id.trim().to_lowercase();
+        if !out.contains(&id) {
+            out.insert(0, id);
+        }
+    }
+    out
+}
+
+/// The pack ids a text names as `pack: <id>` (an agent's task).
+pub fn ids_named(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("pack:") {
+        rest = &rest[at + 5..];
+        let id = rest.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_').to_lowercase();
+        if !id.is_empty() && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The guides of the packs among `ids` the registry has, for an agent's
+/// task or the tutor: each under a heading naming its pack.
+pub fn guides(registry: &Registry, ids: &[String]) -> String {
+    ids.iter()
+        .filter_map(|id| registry.get(id))
+        .filter_map(|p| p.guide().map(|g| format!("## The {} pack (`pack: {}`)\n\n{}", p.name(), p.id(), g.trim())))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// Registers a pack with the app's registry (at startup).
 pub fn register(pack: Arc<dyn Pack>) {
     global().write().unwrap_or_else(|e| e.into_inner()).register(pack);
@@ -196,6 +292,31 @@ pub(crate) mod tests {
         }
         fn review_kinds(&self) -> Vec<String> {
             vec!["trace".into()]
+        }
+    }
+
+    #[test]
+    fn a_lessons_packs_from_its_decks_and_curriculum() {
+        let deck = crate::deck::Deck::parse("L/Atoms/Decks/A.md", "---\ntype: memory-deck\npack: fake\n---\n").unwrap();
+        let curriculum = "# Curriculum\n\n## Units\n\n- pack: nope (not a deck line)\n\n## Decks\n\n- [[Words.csv]]: one deck a unit, `pack: other`, reviews: recognition\n";
+        assert_eq!(ids_used(&[deck], Some(curriculum)), ["fake", "other"]);
+        let mut registry = Registry::default();
+        registry.register(Arc::new(Guided));
+        let text = guides(&registry, &["guided".into(), "absent".into()]);
+        assert_eq!(ids_named("Import [[Words.csv]] with `pack: japanese`, then pack: Japanese."), ["japanese"]);
+        assert!(text.starts_with("## The Guided pack (`pack: guided`)\n\nCards come from the dictionary."), "{text}");
+    }
+
+    struct Guided;
+    impl Pack for Guided {
+        fn id(&self) -> &str {
+            "guided"
+        }
+        fn name(&self) -> &str {
+            "Guided"
+        }
+        fn guide(&self) -> Option<&str> {
+            Some("Cards come from the dictionary.")
         }
     }
 

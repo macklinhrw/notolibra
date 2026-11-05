@@ -122,6 +122,9 @@ feeds = { path = "../feeds" }
 web_note = { path = "../web_note" }
 # The Learn applet's model: lessons, atoms, FSRS-7 (`crate::learn`, docs/learn.md).
 learn = { path = "../learn" }
+# The Learn check builds a fixture Japanese pack when the real one is absent.
+learn_japanese = { path = "../packs/japanese_learn" }
+pack_japanese = { path = "../packs/japanese" }
 # The Piano applet's model and CoreMIDI input (`crate::piano`).
 piano = { path = "../piano" }
 # Feed addresses and the Discover screen's patterns (MIT/Apache-2.0; already in the tree).

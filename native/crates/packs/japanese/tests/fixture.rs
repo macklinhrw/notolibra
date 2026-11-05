@@ -1,132 +1,16 @@
-//! A tiny pack built from hand-made source snippets (JMdict-shaped entries,
-//! a few UniDic and Kanjium lines, two animCJK-shaped SVGs), so the builder,
-//! the reader, lookup, kanji, examples and the linker are tested without the
-//! 800 MB of real sources. Rows given to the linker are made up.
+//! The fixture pack (`pack_japanese::fixture`, hand-made source snippets),
+//! so the builder, the reader, lookup, kanji, examples and the linker are
+//! tested without the 800 MB of real sources. Rows given to the linker are
+//! made up.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
+
+use pack_japanese::fixture::{ENTRIES, write_sources};
 
 use pack_japanese::builder::{Sources, build};
 use pack_japanese::{Decision, ListRow, Pack, PitchSource, Reason};
-
-fn jmdict() -> serde_json::Value {
-    let sense = |pos: &[&str], glosses: &[&str]| serde_json::json!({ "partOfSpeech": pos, "appliesToKanji": ["*"], "appliesToKana": ["*"], "related": [], "antonym": [], "field": [], "dialect": [], "misc": [], "info": [], "languageSource": [], "gloss": glosses.iter().map(|g| serde_json::json!({ "lang": "eng", "gender": null, "type": null, "text": g })).collect::<Vec<_>>() });
-    let kanji =
-        |t: &str, common: bool| serde_json::json!({ "common": common, "text": t, "tags": [] });
-    let kana = |t: &str, common: bool| serde_json::json!({ "common": common, "text": t, "tags": [], "appliesToKanji": ["*"] });
-    let mut taberu_eat = sense(&["v1", "vt"], &["to eat"]);
-    taberu_eat["examples"] = serde_json::json!([{ "source": { "type": "tatoeba", "value": "1001" }, "text": "食べ", "sentences": [{ "lang": "jpn", "text": "朝ご飯を食べました。" }, { "lang": "eng", "text": "I ate breakfast." }] }]);
-    let mut suru_do = sense(&["vs-i"], &["to do", "to carry out", "to perform"]);
-    suru_do["examples"] = serde_json::json!([{ "source": { "type": "tatoeba", "value": "1002" }, "text": "する", "sentences": [{ "lang": "jpn", "text": "宿題をする。" }, { "lang": "eng", "text": "I do my homework." }] }]);
-    let mut suru = serde_json::json!({ "id": "1157170", "kanji": [kanji("為る", false)], "kana": [kana("する", true)], "sense": [suru_do, sense(&["vs-i"], &["to cause to become", "to make (into)"]), sense(&["vs-i"], &["to serve as", "to act as"]), sense(&["vs-i"], &["to wear (accessories)", "to put on (a tie)"])] });
-    suru["sense"][0]["misc"] = serde_json::json!(["uk"]);
-    serde_json::json!({
-        "version": "3.6.2",
-        "dictDate": "2026-03-23",
-        "words": [
-            { "id": "1358280", "kanji": [kanji("食べる", true)], "kana": [kana("たべる", true)], "sense": [taberu_eat, sense(&["v1", "vt"], &["to live on (e.g. a salary)", "to live off", "to subsist on"])] },
-            suru,
-            { "id": "1365580", "kanji": [kanji("箸", true)], "kana": [kana("はし", true)], "sense": [sense(&["n"], &["chopsticks"])] },
-            { "id": "1489980", "kanji": [kanji("橋", true)], "kana": [kana("はし", true)], "sense": [sense(&["n"], &["bridge"])] },
-            { "id": "1607950", "kanji": [kanji("酒", true)], "kana": [kana("さけ", true)], "sense": [sense(&["n"], &["alcohol", "sake"])] },
-            { "id": "1270190", "kanji": [kanji("お酒", true)], "kana": [kana("おさけ", true)], "sense": [sense(&["n"], &["alcohol", "sake (rice wine)"])] },
-            { "id": "1586910", "kanji": [kanji("挨拶", true)], "kana": [kana("あいさつ", true)], "sense": [sense(&["n", "vs", "vi"], &["greeting", "greetings"]), sense(&["n", "vs", "vi"], &["speech (congratulatory or appreciative)", "address"])] },
-            { "id": "1078970", "kana": [kana("テレビ", true)], "sense": [sense(&["n"], &["television", "TV"])] },
-            { "id": "1311110", "kanji": [kanji("私", true)], "kana": [kana("わたし", true)], "sense": [sense(&["pn"], &["I", "me"])] },
-        ]
-    })
-}
-
-const SVG_KANJI: &str = r##"<svg id="z39135" class="acjk" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
-<path id="z39135d1" d="M321 387C393 314 452 220 501 153Z"/>
-<path id="z39135d2" d="M501 153C571 239 651 328 741 418Z"/>
-<defs><clipPath id="z39135c1"><use href="#z39135d1"/></clipPath><clipPath id="z39135c2"><use href="#z39135d2"/></clipPath></defs>
-<path style="--d:1s;" pathLength="3333" clip-path="url(#z39135c1)" d="M454 53L492 97L359 308"/>
-<path style="--d:2s;" pathLength="3333" clip-path="url(#z39135c2)" d="M510 141L772 385L960 409"/>
-</svg>"##;
-
-const SVG_KANA: &str = r##"<svg id="z12354" class="acjk" viewBox="0 0 1024 1024">
-<path id="z12354d1" d="M660 211C637 211 616 221 597 232Z"/>
-<path id="z12354d2" d="M334 128C328 130 318 134 320 143Z"/>
-<path id="z12354d3a" d="M559 431C556 431 552 435 555 438Z"/>
-<path id="z12354d3b" d="M602 484C565 485 528 489 492 494Z"/>
-<path style="--d:1s;" pathLength="3333" clip-path="url(#z12354c1)" d="M174 258L251 308L440 306"/>
-<path style="--d:2s;" pathLength="3333" clip-path="url(#z12354c2)" d="M331 137L420 185"/>
-<path style="--d:3s;" pathLength="3333" clip-path="url(#z12354c3a)" d="M570 440L610 484L460 727"/>
-<path style="--d:3s;" pathLength="3333" clip-path="url(#z12354c3b)" d="M-170 442L-210 484"/>
-</svg>"##;
-
-fn lex(surface: &str, lemma: &str, kana: &str, accent: &str, pos1: &str) -> String {
-    let mut row = vec!["*".to_string(); 33];
-    row[0] = surface.into();
-    row[4] = pos1.into();
-    row[5] = "一般".into();
-    row[10] = kana.into();
-    row[11] = lemma.into();
-    row[14] = surface.into();
-    row[15] = kana.into();
-    row[25] = kana.into();
-    row[28] = if accent.contains(',') {
-        format!("\"{accent}\"")
-    } else {
-        accent.into()
-    };
-    row[31] = format!("{}", surface.len());
-    row[32] = format!("{}", lemma.len());
-    row.join(",")
-}
-
-fn write_sources(dir: &Path) {
-    let w = |rel: &str, text: &str| {
-        let p = dir.join(rel);
-        fs::create_dir_all(p.parent().unwrap()).unwrap();
-        fs::write(p, text).unwrap();
-    };
-    w(
-        "jmdict-simplified/jmdict-examples-eng-3.6.2.json",
-        &jmdict().to_string(),
-    );
-    w(
-        "jmdict-simplified/kanjidic2-en-3.6.2.json",
-        &serde_json::json!({ "version": "3.6.2", "dictDate": "2026-03-23", "databaseVersion": "2026-82", "characters": [
-            { "literal": "食", "radicals": [{ "type": "classical", "value": 184 }], "misc": { "grade": 2, "strokeCounts": [9], "frequency": 328, "jlptLevel": 4 },
-              "readingMeaning": { "groups": [{ "readings": [{ "type": "pinyin", "value": "shi2" }, { "type": "ja_on", "value": "ショク" }, { "type": "ja_kun", "value": "た.べる" }], "meanings": [{ "lang": "en", "value": "eat" }, { "lang": "fr", "value": "manger" }] }], "nanori": ["ぐい"] } }
-        ]})
-        .to_string(),
-    );
-    w(
-        "jmdict-simplified/kradfile-3.6.2.json",
-        r#"{"version":"3.6.2","kanji":{"食":["人","良"]}}"#,
-    );
-    let lex_rows = [
-        lex("食べる", "食べる", "タベル", "2", "動詞"),
-        lex("箸", "箸", "ハシ", "1", "名詞"),
-        lex("橋", "橋", "ハシ", "2", "名詞"),
-        lex("テレビ", "テレビ", "テレビ", "1", "名詞"),
-        // A proper-noun row the hardening keeps off 酒.
-        lex("酒", "サケ", "サケ", "1", "名詞"),
-    ];
-    let mut lex_text = lex_rows.join("\n");
-    lex_text.push('\n');
-    // The proper-noun row needs pos2 固有名詞.
-    let lex_text = lex_text.replacen("酒,*,*,*,名詞,一般", "酒,*,*,*,名詞,固有名詞", 1);
-    w("unidic-cwj-3.1.1/lex_3_1.csv", &lex_text);
-    w(
-        "kanjium/accents.txt",
-        "酒\tさけ\t0\n箸\tはし\t1\nお酒\tおさけ\t0\n",
-    );
-    w("animCJK/svgsJa/39135.svg", SVG_KANJI);
-    w("animCJK/svgsJaKana/12354.svg", SVG_KANA);
-    w(
-        "animCJK/README.animCJK.md",
-        "# AnimCJK\n\n2026/03/09\n- something\n",
-    );
-    w(
-        "tubelex/tubelex-ja-310.tsv",
-        "word\tcount\tvideos\tchannels\nする\t100\t1\t1\n食べる\t50\t1\t1\nテレビ\t40\t1\t1\n[TOTAL]\t190\t1\t1\n",
-    );
-}
 
 fn pack() -> &'static Pack {
     static PACK: OnceLock<Pack> = OnceLock::new();
@@ -139,7 +23,7 @@ fn pack() -> &'static Pack {
         assert!(sources.kana_svgs.is_some());
         let out = dir.join("japanese.pack");
         let report = build(&sources, &out, &mut |_| {}).unwrap();
-        assert_eq!(report.meta.counts.entries, 9);
+        assert_eq!(report.meta.counts.entries, ENTRIES);
         Pack::open(&out).unwrap()
     })
 }
@@ -187,7 +71,7 @@ fn lookup_by_kanji_kana_and_romaji() {
     let json = serde_json::to_value(e).unwrap();
     assert_eq!(json["sense"][0]["partOfSpeech"][0], "v1");
     assert_eq!(json["sense"][0]["gloss"][0]["text"], "to eat");
-    assert_eq!(json["frequencyRank"], 2);
+    assert_eq!(json["frequencyRank"], 4);
 }
 
 #[test]

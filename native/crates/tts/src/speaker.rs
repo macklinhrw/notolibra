@@ -42,6 +42,8 @@ pub type Listener = Box<dyn Fn(SpeakerEvent) + Send + Sync + 'static>;
 
 enum Control {
     Play(Vec<Sentence>),
+    /// Audio made elsewhere, played as is.
+    Audio,
     Append(Vec<Sentence>),
     Speed(f32),
     Stop,
@@ -143,6 +145,28 @@ impl Speaker {
             queue.listener = Some(Arc::new(Box::new(listener)));
         }
         let _ = self.controls.send(Control::Play(sentences));
+    }
+
+    /// Plays `samples` (24 kHz, mono) in place of anything being said, as
+    /// sentence `id`: the listener hears `Started(id)`, then `Finished`
+    /// (Learn's pitch-listen, whose readings are sung ahead of time).
+    pub fn play_samples(&self, id: u64, samples: Vec<f32>, listener: impl Fn(SpeakerEvent) + Send + Sync + 'static) {
+        {
+            let mut queue = self.queue.lock().unwrap();
+            if let Some(old) = queue.listener.take() {
+                dispatch(old, SpeakerEvent::Stopped);
+            }
+            queue.pieces.clear();
+            queue.cursor = 0.;
+            queue.paused = false;
+            queue.muted = false;
+            queue.playing = None;
+            queue.pieces.push_back((id, samples));
+            queue.complete = true;
+            queue.finished_sent = false;
+            queue.listener = Some(Arc::new(Box::new(listener)));
+        }
+        let _ = self.controls.send(Control::Audio);
     }
 
     /// More sentences after those given (the next chapter).
@@ -372,6 +396,17 @@ fn run(controls: Receiver<Control>, queue: Arc<Mutex<Queue>>) {
             }
             Some(Control::Append(list)) => {
                 sentences.extend(list);
+                continue;
+            }
+            Some(Control::Audio) => {
+                sentences.clear();
+                next = 0;
+                if output.is_none() {
+                    match open_output(queue.clone()) {
+                        Ok(opened) => output = Some(opened),
+                        Err(error) => fail(&queue, format!("No audio output: {error}")),
+                    }
+                }
                 continue;
             }
             Some(Control::Speed(value)) => {

@@ -187,6 +187,8 @@ fn main() -> anyhow::Result<()> {
         if capture_path.is_some() { cache_root.clone() } else { cache_root.parent().unwrap_or(&cache_root).to_owned() }
     });
     vaults::set_support_dir(support_dir.clone());
+    // Learn's packs: their review kinds and renderers, and their data when installed.
+    crate::learn::packs::install(Some(&support_dir));
     crash_log::install(support_dir.join("panics.log"));
     // Checks that a crash is recorded (verification runs only).
     if capture_path.is_some() {

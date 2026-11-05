@@ -485,26 +485,46 @@ impl LearnPane {
                     .when(atom.card.is_none(), |d| d.child(div().text_style(ui::Type::Heading).child(atom.title.clone())));
                 // Sessions hold memories only: skills are measured by tests.
                 let width = (self.content_width() - 48. - 48.).min(640. - 48.);
-                let question = if atom.question.is_empty() { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { atom.question.clone() };
-                card = card.child(self.text(format!("{}#question", atom.path), &question, width, cx));
+                // A pack's kind: its view draws the front and takes the answer.
+                let kind_view = self.kind_view().map(|k| k.view.clone());
+                let outcome = self.kind_outcome().cloned();
+                if let Some(note) = self.kind_note() {
+                    card = card.child(div().flex().items_start().gap_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Icon::new("info")).child(div().flex_1().child(note.to_owned())));
+                }
+                match kind_view.clone() {
+                    Some(view) => card = card.child(view),
+                    None => card = card.child(self.review_side(li, ai, true, width, c, cx)),
+                }
                 let typing = self.typing().is_some();
                 if let Some(answer_box) = self.render_answer_box(c, cx) {
                     card = card.child(answer_box);
                 }
                 if session.revealed {
-                    let answer = if atom.answer.is_empty() { "(No answer written yet.)".to_owned() } else { atom.answer.clone() };
-                    card = card.child(ui::separator(cx)).child(self.text(format!("{}#answer", atom.path), &answer, width, cx));
+                    card = card.child(ui::separator(cx)).child(self.review_side(li, ai, false, width, c, cx));
                 }
-                let actions = if answering {
+                let actions = if kind_view.is_some() && outcome.is_none() {
+                    // The kind's view has its own answer controls.
+                    div().into_any_element()
+                } else if answering {
                     let waits = self.scheduler.preview(&atom.memory, now).ok();
+                    let suggested = outcome.as_ref().map_or(Rating::Good, |o| o.rating);
                     let mut row = div().flex().flex_wrap().gap_2();
                     for (index, rating) in Rating::ALL.into_iter().enumerate() {
                         let wait = waits.as_ref().map(|w| short_interval(w[index].1)).unwrap_or_default();
                         let button = ui::Button::new(("learn-rate", index)).label(format!("{} · {wait}", rating.label())).shortcut((index + 1).to_string());
-                        let button = if rating == Rating::Good { button.primary() } else { button.outline() };
+                        let button = if rating == suggested { button.primary() } else { button.outline() };
                         row = row.child(button.on_click(cx.listener(move |this, _, _, cx| this.rate(rating, cx))));
                     }
-                    row.into_any_element()
+                    match &outcome {
+                        Some(o) => div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Suggested: {} ({}). Return takes it; choose another if you disagree.", o.rating.label(), o.summary.trim_end_matches('.'))))
+                            .child(row)
+                            .into_any_element(),
+                        None => row.into_any_element(),
+                    }
                 } else if typing {
                     // A `type` review: the answer box's Check comes first.
                     div().into_any_element()
@@ -608,6 +628,23 @@ impl LearnPane {
         if self.session.is_some() && self.answer_focused(window, cx) {
             return;
         }
+        // A pack's kind's view with the keys (its answer box): Escape leaves it.
+        if self.session.is_some() && self.kind_focused(window, cx) {
+            if key == "escape" {
+                self.focus(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        // A pack's kind before its answer: its keys, never Show answer.
+        if self.session.is_some() && key != "escape" && self.kind_view().is_some() && self.kind_outcome().is_none() {
+            if let Some(handler) = self.kind_view().and_then(|k| k.key.clone())
+                && handler(key, window, cx)
+            {
+                cx.stop_propagation();
+            }
+            return;
+        }
         let Some(session) = &self.session else {
             // On a lesson: Escape closes the Progress panel, then the node's card.
             if key == "escape" && matches!(self.page, Page::Lesson(_)) && (self.progress_open || self.selected.is_some()) {
@@ -633,6 +670,10 @@ impl LearnPane {
                 }
             }
             "space" | "enter" if memory == Some(true) && !session.revealed => self.reveal(cx),
+            "space" | "enter" if answering && self.kind_outcome().is_some() => {
+                let rating = self.kind_outcome().map_or(Rating::Good, |o| o.rating);
+                self.rate(rating, cx);
+            }
             key @ ("1" | "2" | "3" | "4") if answering => {
                 let rating = Rating::ALL[key.parse::<usize>().unwrap_or(1) - 1];
                 self.rate(rating, cx);
@@ -677,6 +718,7 @@ impl Render for LearnPane {
             self.render_assignment(c, window, cx)
         } else if self.session.is_some() {
             self.ensure_answer_box(window, cx);
+            self.ensure_kind_view(window, cx);
             self.render_review(c, cx)
         } else {
             match self.page.clone() {

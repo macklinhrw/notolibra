@@ -623,6 +623,10 @@ pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler
         })
         .collect();
     lines.push(if next.is_empty() { "next for the learner: nothing queued today".to_owned() } else { format!("next for the learner: {}", next.join("; ")) });
+    let packs = learn::pack::ids_used(&data.decks, None);
+    if !packs.is_empty() {
+        lines.push(format!("lesson packs: {} (each pack's guide is in lesson_status)", packs.join(", ")));
+    }
     Some(lines.join("\n"))
 }
 

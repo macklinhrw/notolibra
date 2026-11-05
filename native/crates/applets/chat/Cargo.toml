@@ -22,6 +22,9 @@ futures = "0.3"
 gpui-kit = { workspace = true }
 image = { version = "0.25", default-features = false }
 learn = { path = "../../learn" }
+# Learn's Japanese pack (docs/learn-language-courses.md, section 3): its data, and Learn's side of it.
+learn_japanese = { path = "../../packs/japanese_learn" }
+pack_japanese = { path = "../../packs/japanese" }
 live_preview = { path = "../../live_preview" }
 log = { workspace = true }
 markdown = { path = "../../markdown" }
@@ -32,6 +35,8 @@ rquickjs = { version = "0.14", features = ["loader"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Pitch-listen plays its sung readings through the app's speaker.
+tts = { path = "../../tts" }
 ui = { path = "../../ui" }
 uuid = { version = "1", features = ["v4"] }
 vault_index = { path = "../../vault_index" }

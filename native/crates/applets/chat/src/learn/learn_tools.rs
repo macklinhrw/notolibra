@@ -481,8 +481,33 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
             let state = if d.undone { " · undone" } else { "" };
             out.push_str(&format!("- {} · {} · moves: {}{state}\n", d.when, d.title, if d.moves.is_empty() { "-".to_owned() } else { d.moves.join(", ") }));
         }
+        out.push_str(&pack_guides(vault, &l.folder));
         Ok(out)
     })
+}
+
+/// The guides of the packs a lesson's decks use (or its curriculum assigns
+/// lists to), for the tutor's `lesson_status` and an agent's task; a pack
+/// the app doesn't have is named as such. Empty for a lesson with none.
+pub fn pack_guides(vault: &Path, folder: &str) -> String {
+    let ids = learn::pack::ids_in_lesson(vault, folder);
+    pack_guides_of(&ids)
+}
+
+pub fn pack_guides_of(ids: &[String]) -> String {
+    if ids.is_empty() {
+        return String::new();
+    }
+    let registry = learn::pack::registry();
+    let mut out = String::from("\nPacks this lesson's decks use (follow each guide when writing or fixing their cards):\n\n");
+    for id in ids.iter().filter(|id| registry.get(id).is_none()) {
+        out.push_str(&format!("- `pack: {id}`: not installed in this app; its review kinds show as flip cards, and it has no linker or lookup here.\n"));
+    }
+    let guides = learn::pack::guides(&registry, ids);
+    if !guides.is_empty() {
+        out.push_str(&format!("{guides}\n"));
+    }
+    out
 }
 
 /// The lesson's memory for `lesson_status`: counts, never a list of every
@@ -697,7 +722,18 @@ fn start_agent(call: Call, cx: &mut App) -> Task<ToolResult> {
         return ready(Err("The tutor's chat isn't loaded.".into()));
     };
     let lesson = crate::learn::agents::lesson_of_tutor(&call.vault, &tutor).unwrap_or_default();
-    let prompt = format!("You are the lesson's {} (role `{}`).\nLesson: [[{}]] (folder `{}`)\n\n{task}", spec.name, spec.id, lesson.trim_end_matches(".md"), lesson.rsplit_once('/').map(|(f, _)| f).unwrap_or(""));
+    let folder = lesson.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
+    let mut prompt = format!("You are the lesson's {} (role `{}`).\nLesson: [[{}]] (folder `{folder}`)\n\n{task}", spec.name, spec.id, lesson.trim_end_matches(".md"));
+    // The guide of a pack the task names, or, for the deck builder, the lesson's decks use.
+    let mut packs = learn::pack::ids_named(&task);
+    if spec.id == "deck-builder" {
+        for id in learn::pack::ids_in_lesson(&call.vault, folder) {
+            if !packs.contains(&id) {
+                packs.push(id);
+            }
+        }
+    }
+    prompt.push_str(&pack_guides_of(&packs));
     let mut call = call;
     // `title` names the agent's chat; the call is in the background (its end wakes the tutor).
     if call.args.text("title").is_none() {
@@ -958,7 +994,7 @@ const DECK_DOC: &str = "docs/learn-language-courses.md, section 1";
 /// The notes `write_deck` would write: the deck note (made, or changed),
 /// and what it did, in words.
 fn deck_files(vault: &Path, library: &Library, data: &LessonData, args: &Value) -> Result<(Vec<(String, String)>, Vec<String>), String> {
-    unknown_keys(args, &["deck", "requires", "fields", "reviews", "cards", "taught_in", "lesson"], "write_deck", DECK_DOC)?;
+    unknown_keys(args, &["deck", "requires", "fields", "reviews", "cards", "taught_in", "pack", "lesson"], "write_deck", DECK_DOC)?;
     let name = args.get("deck").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Name the `deck` (its note's title, \"Unit 3 vocabulary\").")?;
     let name = link_name(name);
     if props::file_title(&name) != name {
@@ -976,6 +1012,21 @@ fn deck_files(vault: &Path, library: &Library, data: &LessonData, args: &Value) 
         }
     }
     let fields: Option<Vec<String>> = args.get("fields").map(|v| strings(Some(v)));
+    // The deck's pack (given, else the deck's own): its review kinds are allowed.
+    let pack_arg = args.get("pack").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned);
+    let pack_id = pack_arg.clone().or_else(|| existing.and_then(|d| d.pack.clone()));
+    let registry = learn::pack::registry();
+    let pack_kinds: Vec<String> = match &pack_id {
+        Some(id) => match registry.get(id) {
+            Some(p) => p.review_kinds(),
+            None if pack_arg.is_some() => {
+                let ids = registry.ids();
+                return Err(format!("No pack {id} in the app{}.", if ids.is_empty() { " (it has none installed; write the deck without `pack`)".to_owned() } else { format!("; it has {}", ids.join(", ")) }));
+            }
+            None => Vec::new(),
+        },
+        None => Vec::new(),
+    };
     let reviews: Option<Vec<learn::deck::Review>> = match args.get("reviews") {
         Some(Value::Array(items)) => Some(
             items
@@ -984,8 +1035,10 @@ fn deck_files(vault: &Path, library: &Library, data: &LessonData, args: &Value) 
                     unknown_keys(r, &["name", "kind", "front", "back"], "A review", DECK_DOC)?;
                     let name = r.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Each review has a `name` (recognition, production, recall).")?;
                     let kind = learn::deck::ReviewKind::parse(r.get("kind").and_then(Value::as_str).unwrap_or(""));
-                    if let learn::deck::ReviewKind::Other(k) = &kind {
-                        return Err(format!("Review {name}: `kind` is flip, type or cloze, not {k} (a pack adds more; docs/learn-language-courses.md, section 3)."));
+                    if let learn::deck::ReviewKind::Other(k) = &kind
+                        && !pack_kinds.iter().any(|p| p.eq_ignore_ascii_case(k))
+                    {
+                        return Err(format!("Review {name}: `kind` is flip, type or cloze{}, not {k} (a pack adds more, given with `pack`; docs/learn-language-courses.md, section 3).", if pack_kinds.is_empty() { String::new() } else { format!(", or the pack's {}", pack_kinds.join(", ")) }));
                     }
                     let side = |k: &str| match r.get(k) {
                         Some(Value::String(s)) => vec![s.trim().to_owned()],
@@ -1011,6 +1064,9 @@ fn deck_files(vault: &Path, library: &Library, data: &LessonData, args: &Value) 
         Some(d) => read(vault, &d.path)?,
         None => learn::deck::new_note(&data.lesson.title, requires.as_deref().unwrap_or(&[]), fields.as_deref().unwrap_or(&[]), reviews.as_deref().unwrap_or(&[])),
     };
+    if let Some(id) = &pack_arg {
+        text = props::set(&text, &[("pack", PropertyValue::Text(id.to_lowercase()))])?;
+    }
     // Where its cards are taught (docs/learn-language-courses.md, section 2).
     match args.get("taught_in") {
         Some(Value::String(place)) if !place.trim().is_empty() => {
@@ -2719,7 +2775,7 @@ pub fn tools() -> Vec<Tool> {
             schema: || {
                 let review = json!({ "type": "object", "properties": {
                     "name": string("The review's name: recognition, production, recall."),
-                    "kind": { "type": "string", "enum": ["flip", "type", "cloze"], "description": "flip (default), type or cloze." },
+                    "kind": string("flip (default), type or cloze; or a kind the deck's `pack` adds (its guide names them)."),
                     "front": { "type": "array", "items": { "type": "string" }, "description": "Fields on the front, in order." },
                     "back": { "type": "array", "items": { "type": "string" }, "description": "Fields on the back, in order." }
                 }, "required": ["name", "front"], "additionalProperties": false });
@@ -2741,6 +2797,7 @@ pub fn tools() -> Vec<Tool> {
                     "reviews": { "type": "array", "items": review, "description": "How its cards are reviewed (replaces the list)." },
                     "cards": { "type": "array", "items": card, "description": "Cards to add or update." },
                     "taught_in": string("Where its cards are taught (a card's own overrides): [[Book.pdf#page=74]], [[Explainer.html#section-id]], a video address with &t=. A card with a place joins the reviews once the learner is past it (an explainer read past that section, else the content item marked done)."),
+                    "pack": string("The subject's pack the deck uses (`pack: <id>`): its review kinds, field renderers and dictionary ids. Follow its guide (lesson_status shows it)."),
                     "lesson": lesson_arg()
                 }), &["deck"])
             },

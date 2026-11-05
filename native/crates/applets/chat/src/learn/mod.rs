@@ -43,6 +43,11 @@
 //!   card, virtualized, with filters and bulk actions) and Settings tab
 //!   (limits and stages, who set each) (docs/learn-language-courses.md,
 //!   sections 2 and 4).
+//! - [`kinds`], [`packs`]: review kinds and field renderers a pack adds
+//!   (the review screen, the first look and the Cards tab ask the
+//!   registry), and the packs Learn ships with (`packs::japanese`:
+//!   `reading`, `pitch`, `pitch-listen`, furigana, the pitch graph, stroke
+//!   counts, `lookup_word`) (docs/learn-language-courses.md, section 3).
 //! - [`check`]: the hidden end-to-end check (`NOTOLIBRA_LEARN_TEST=1`), with
 //!   `check_course_ui` for the course pages.
 
@@ -57,6 +62,8 @@ pub mod course_store;
 pub mod course_page;
 pub mod explainer;
 pub mod graph_view;
+pub mod kinds;
+pub mod packs;
 mod history;
 mod lesson_view;
 pub mod pane;

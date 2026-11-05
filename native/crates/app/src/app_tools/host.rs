@@ -59,6 +59,8 @@ pub fn host(vault: PathBuf, space: crate::chat::Space, cx: &mut App) -> Arc<dyn 
             // A tool this space's chats aren't offered (a name guessed or remembered) is refused.
             let task = match find(&call.name) {
                 Some(tool) if !tool.category.offered_in(space == crate::chat::Space::Learn) => Task::ready(ToolResult::failed(format!("{} isn't available to this chat.", call.name))),
+                // A pack's tool while its data isn't installed.
+                Some(tool) if !crate::learn::packs::offered(tool.name) => Task::ready(ToolResult::failed(crate::learn::packs::unavailable(tool.name).unwrap_or_default())),
                 _ => cx.update(|cx| run(call, cx)),
             };
             // Each call answers on its own, so a slow one holds up no other.
@@ -66,7 +68,7 @@ pub fn host(vault: PathBuf, space: crate::chat::Space, cx: &mut App) -> Arc<dyn 
         }
     })
     .detach();
-    Arc::new(AppTools { specs: catalogue().iter().filter(|tool| tool.category.offered_in(space == crate::chat::Space::Learn)).map(|tool| tool.spec(&super::chats::DEFERRED)).collect(), requests })
+    Arc::new(AppTools { specs: catalogue().iter().filter(|tool| tool.category.offered_in(space == crate::chat::Space::Learn) && crate::learn::packs::offered(tool.name)).map(|tool| tool.spec(&super::chats::DEFERRED)).collect(), requests })
 }
 
 /// Runs a call: from a chat (checked against its permission) or from the

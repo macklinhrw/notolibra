@@ -120,6 +120,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let (page, titles, _, _) = look(&view, cx, |p, _| p.shown_for_test());
     d.ok("an empty vault opens on Today, with no lessons", loaded && page == Page::Today && titles.is_empty(), format!("{page:?} {titles:?}"));
     d.shot("empty", None, cx).await;
+    // The Japanese pack (`check_japanese`), installed before any chat starts, as at app start.
+    crate::checks::learn::check_japanese::install_pack();
     // Lessons shaped like courses (`check_course_ui`); alone with NOTOLIBRA_LEARN_ONLY=course.
     // Learn by keyboard in Vim mode (`check_vim`); alone with NOTOLIBRA_LEARN_ONLY=vim.
     if crate::checks::learn::check_vim::only() {
@@ -1551,6 +1553,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     question_types(d, view, vault, log, &tutor, title, cx).await;
     crate::checks::learn::check_course::run(d, vault, log, &tutor, cx).await;
     crate::checks::learn::check_lists::run(d, vault, log, &tutor, cx).await;
+    crate::checks::learn::check_japanese::run(d, view, vault, log, &tutor, cx).await;
         // An agent: started by the tutor with its role; it can't start agents itself.
     let skip = logged(log, "tool-result").len();
     send(d, vault, &tutor, &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })), cx).await;
