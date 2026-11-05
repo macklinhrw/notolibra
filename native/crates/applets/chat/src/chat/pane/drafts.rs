@@ -114,6 +114,12 @@ fn read_images(key: &str, images: &[DraftImage]) -> Vec<ImageDraft> {
 const NEW_CHAT: &str = "new";
 
 impl ChatPane {
+    /// Whether chat `id` has an unsent draft this pane knows of (written or
+    /// read here): the chat list tints its row.
+    pub(super) fn has_draft(&self, id: &str) -> bool {
+        self.drafts.dirty.get(id).or_else(|| self.drafts.saved.get(id)).and_then(|d| d.as_ref()).is_some_and(|d| !d.text.trim().is_empty())
+    }
+
     fn draft_key(&self) -> String {
         self.thread.clone().unwrap_or_else(|| NEW_CHAT.to_owned())
     }

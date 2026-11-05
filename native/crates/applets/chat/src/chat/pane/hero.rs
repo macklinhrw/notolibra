@@ -65,9 +65,10 @@ impl ChatPane {
             .child(div().max_w(px(440.)).text_center().text_style(::ui::Type::Large).text_color(pal.document_muted).child(format!("Ask about your notes. {agent} can read your vault and the files you mention.")))
     }
 
-    /// The space under the hero's composer (the pane's lower half).
-    pub(super) fn hero_spacer(&self) -> Div {
-        div().relative().flex_1().min_h_0().child(::ui::measure(self.hero.spacer.clone()))
+    /// The space under the hero's composer (the pane's lower half); files
+    /// dropped there attach too.
+    pub(super) fn hero_spacer(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Div {
+        div().relative().flex_1().min_h_0().child(::ui::measure(self.hero.spacer.clone())).child(self.drop_target("chat-drop-target-below", pal, cx))
     }
 
     /// The closing space under the composer after the first message.
@@ -84,9 +85,9 @@ impl ChatPane {
     /// The pane-wide drop target, shown only while files are dragged over
     /// the timeline: inset 8, a 2 px dashed frame in the primary colour at
     /// 60 %, a 3.5 % tint, and a pill naming what a drop does.
-    pub(super) fn drop_target(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn drop_target(&self, id: &'static str, pal: ::ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .id("chat-drop-target")
+            .id(id)
             .absolute()
             .inset_0()
             .p(px(8.))

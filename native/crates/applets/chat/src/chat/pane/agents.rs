@@ -245,7 +245,7 @@ impl ChatPane {
                             .gap(px(8.))
                             .min_w_0()
                             .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).text_color(pal.document_foreground).child(agent.title.clone()))
-                            .when(detail.is_some() && agent.status != SubagentStatus::Completed, |d| d.child(div().flex_none().text_size(px(10.)).text_color(muted).child(label))),
+                            .when(detail.is_some() && agent.status != SubagentStatus::Completed, |d| d.child(div().flex_none().text_style(::ui::Type::Caption).text_color(muted).child(label))),
                     )
                     .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Caption).text_color(muted).child(detail.clone().unwrap_or_else(|| label.to_owned()))),
             )
@@ -333,7 +333,7 @@ impl ChatPane {
                 .text_color(pal.muted_foreground.opacity(0.7))
                 .hover(move |s| s.text_color(pal.foreground.opacity(0.8)))
                 .child(if open { "Previous agents".to_owned() } else { format!("Previous agents ({})", previous.len()) })
-                .when(previous.iter().any(|a| a.status == SubagentStatus::Failed), |d| d.child(div().text_size(px(10.)).text_color(pal.danger).child(format!("{} failed", previous.iter().filter(|a| a.status == SubagentStatus::Failed).count()))))
+                .when(previous.iter().any(|a| a.status == SubagentStatus::Failed), |d| d.child(div().text_style(::ui::Type::Caption).text_color(pal.danger).child(format!("{} failed", previous.iter().filter(|a| a.status == SubagentStatus::Failed).count()))))
                 .child(div().flex_1().min_w(px(8.)).h(px(1.)).bg(pal.border.opacity(0.6)))
                 .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(12.)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

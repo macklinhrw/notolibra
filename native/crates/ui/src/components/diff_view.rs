@@ -104,7 +104,9 @@ impl RenderOnce for DiffView {
         let widest = self.lines.iter().flat_map(|l| [l.old, l.new]).flatten().max().unwrap_or(1).to_string().len().max(2);
         let column = px(7.3 * widest as f32 + 8.);
         let number = move |n: Option<usize>| div().w(column).flex_none().pr(px(6.)).text_right().text_color(c.muted_foreground).child(n.map(|n| n.to_string()).unwrap_or_default());
-        let mut rows = div().flex().flex_col().min_w_full();
+        // As wide as its longest line (at least the view): long lines
+        // scroll sideways rather than being cut.
+        let mut rows = div().flex().flex_col().flex_none().min_w_full();
         for line in self.lines {
             let (fill, ink, sign) = match line.kind {
                 DiffKind::Added => (Some(c.success.opacity(0.10)), c.foreground, "+"),
@@ -125,7 +127,7 @@ impl RenderOnce for DiffView {
                     .when_some(fill, |d, fill| d.bg(fill))
                     .when(self.numbers && !header, |d| d.child(number(line.old)).child(number(line.new)))
                     .when(!header, |d| d.child(div().w(px(16.)).flex_none().text_center().text_color(sign_ink).child(sign)))
-                    .child(div().flex_1().min_w_0().pr(px(8.)).when(header, |d| d.pl(px(8.))).text_color(ink).whitespace_nowrap().child(if line.text.is_empty() { " ".to_owned() } else { line.text })),
+                    .child(div().flex_grow(1.).flex_shrink_0().pr(px(8.)).when(header, |d| d.pl(px(8.))).text_color(ink).whitespace_nowrap().child(if line.text.is_empty() { " ".to_owned() } else { line.text })),
             );
         }
         div()
@@ -139,7 +141,8 @@ impl RenderOnce for DiffView {
             .text_size(px(12.))
             .line_height(px(18.))
             .when_some(self.max_height, |d, max| d.max_h(max))
-            .overflow_y_scroll()
+            .flex()
+            .overflow_scroll()
             .child(rows)
     }
 }

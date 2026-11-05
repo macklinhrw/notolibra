@@ -843,7 +843,7 @@ impl ChatPane {
             (TriggerKind::Skill, false) => format!("Skills matching “{}”", trigger.query),
             (TriggerKind::Command, _) => "Commands and skills".to_owned(),
         };
-        let key = |text: &'static str| div().px(px(4.)).rounded(px(4.)).border_1().border_color(pal.border).text_size(px(10.)).child(text);
+        let key = |text: &'static str| ::ui::Kbd::new(text);
         let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(288.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
@@ -883,9 +883,9 @@ impl ChatPane {
                     .when(unavailable, |d| d.opacity(0.55))
                     .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.document_muted))
                     .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.document_foreground).child(name))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(pal.document_muted).child(detail))
-                    .when(open, |d| d.child(div().flex_none().text_size(px(11.)).text_color(pal.accent).child("Open")))
-                    .when_some(token, |d, token| d.child(div().flex_none().font_family("Menlo").text_size(px(11.)).text_color(pal.document_muted).child(token)))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_style(::ui::Type::Small).text_color(pal.document_muted).child(detail))
+                    .when(open, |d| d.child(div().flex_none().text_style(::ui::Type::Caption).text_color(pal.accent).child("Open")))
+                    .when_some(token, |d, token| d.child(div().flex_none().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted).child(token)))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {

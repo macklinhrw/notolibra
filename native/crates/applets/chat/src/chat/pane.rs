@@ -1252,7 +1252,7 @@ impl ChatPane {
         div().flex_1().min_h_0().flex().flex_col().justify_center().child(self.render_headline(pal, cx))
     }
 
-    fn render_provider(&self, cx: &App) -> Option<AnyElement> {
+    fn render_provider(&self, cx: &App) -> Option<::ui::Banner> {
         let provider = self.settings(cx).provider();
         model_picker::provider_notice(provider, self.hub.read(cx).service.status(provider), &self.hub, cx)
     }
@@ -1579,13 +1579,13 @@ impl ChatPane {
                 .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(linear_gradient(180., linear_color_stop(pal.document, 0.), linear_color_stop(pal.document.opacity(0.), 1.))))
                 .child(div().absolute().bottom_0().left_0().right_0().h(px(12.)).bg(linear_gradient(180., linear_color_stop(pal.document.opacity(0.), 0.), linear_color_stop(pal.document, 1.))))
                 // Files dragged over the timeline (`hero`).
-                .child(self.drop_target(pal, cx))
+                .child(self.drop_target("chat-drop-target", pal, cx))
                 .into_any_element()
         } else if loading {
             div().flex_1().into_any_element()
         } else if self.hero_centred() {
             // The headline sits over the centred composer (`hero`).
-            div().flex_1().min_h_0().flex().flex_col().justify_end().child(self.render_headline(pal, cx)).into_any_element()
+            div().relative().flex_1().min_h_0().flex().flex_col().justify_end().child(self.render_headline(pal, cx)).child(self.drop_target("chat-drop-target-above", pal, cx)).into_any_element()
         } else {
             self.render_empty(pal, cx).into_any_element()
         };
@@ -1596,9 +1596,6 @@ impl ChatPane {
         let approvals: Vec<ChatApproval> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.iter().filter(|a| !self.request_held(&a.request_id)).cloned().collect()).unwrap_or_default();
         let mut bottom = div().relative().flex_none().px(px(gutter(self.content_width()))).pb(px(12.)).flex().justify_center();
         let mut shell = div().relative().w_full().max_w(px(self.lane_max(cx).min(100_000.)));
-        if let Some(notice) = self.render_provider(cx) {
-            shell = shell.child(notice);
-        }
         // A drag of a queued message that ended elsewhere leaves no marks.
         if !cx.has_active_drag() && (self.queue_view.drop.is_some() || self.queue_view.dragging.is_some()) {
             self.queue_view.drop = None;
@@ -1606,6 +1603,8 @@ impl ChatPane {
         }
         // The banners on the composer, top down; each after the first squares off under the one before.
         let mut banners: Vec<::ui::Banner> = Vec::new();
+        // The provider's state first (not installed, signed out, checking).
+        banners.extend(self.render_provider(cx));
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
         banners.extend(self.render_closed_banner(pal, cx));
@@ -1700,7 +1699,7 @@ impl ChatPane {
             .child(self.render_header(pal, cx))
             .child(timeline)
             .child(bottom)
-            .when(hero, |d| d.child(self.hero_spacer()))
+            .when(hero, |d| d.child(self.hero_spacer(pal, cx)))
             .children(self.hero_closing());
         // The details card, at the top right over the timeline (T3's right card).
         // Below find's bar when it shows (T3 keeps the bar's height free).

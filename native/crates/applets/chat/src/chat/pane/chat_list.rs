@@ -1169,15 +1169,21 @@ impl ChatPane {
         };
         let agent = summary.provider;
         let cursored = !is_lifted && self.chats.cursor.as_deref() == Some(id.as_str());
+        // An unsent draft tints the row (T3's draft rows: warning at 4 %, 8 % hovered).
+        let drafted = !shown && !is_lifted && self.has_draft(&id);
         let surface = if is_lifted {
             super::mix(pal.foreground, pal.surface, 0.11)
         } else if shown {
             pal.foreground.opacity(0.11)
+        } else if drafted {
+            pal.warning.opacity(if hovered { 0.08 } else { 0.04 })
         } else if hovered {
             pal.foreground.opacity(0.08)
         } else {
             gpui_kit::transparent_black()
         };
+        // Settle and the status cross-fade as the pointer comes and goes (120 ms).
+        let end = div().flex().items_center().child(end).with_animation(SharedString::from(format!("chat-list-end-{id}-{hovered}")), Animation::new(::ui::motion::FAST), |d, t| d.opacity(t)).into_any_element();
         let preview = if summary.preview.is_empty() { "No messages yet".to_owned() } else { summary.preview.clone() };
         let card = div()
             .id(SharedString::from(if is_lifted { format!("chat-list-lifted-{id}") } else { format!("chat-list-{id}") }))
@@ -1187,8 +1193,8 @@ impl ChatPane {
             .py(px(8.))
             .rounded(px(8.))
             .bg(surface)
-            // The keyboard's row (`list_key`).
-            .when(cursored, |d| d.border_1().border_color(pal.ring))
+            // The keyboard's row (`list_key`): the controls' inset focus ring.
+            .when(cursored, |d| d.child(::ui::focus::inset_ring(px(8.), pal.ring, pal.background)))
             .when(is_lifted, |d| d.shadow_lg().cursor_grabbing())
             .when(!is_lifted, |d| d.cursor_pointer())
             .child(
@@ -1204,7 +1210,7 @@ impl ChatPane {
                     .children(origin_marks(summary, pal))
                     .child(div().flex_none().flex().items_center().h(px(20.)).child(end)),
             )
-            .child(div().mt(px(4.)).h(px(20.)).flex().items_center().min_w_0().child(title))
+            .child(div().mt(px(4.)).h(px(20.)).flex().items_center().gap(px(6.)).min_w_0().when(drafted, |d| d.child(div().flex_none().child(::ui::Icon::new("square-pen").size(::ui::IconSize::Xs).color(pal.warning)))).child(title))
             .child(div().mt(px(2.)).h(px(16.)).whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(preview));
         let band = div().py(px(BAND));
         if is_lifted {
