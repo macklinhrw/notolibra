@@ -13,6 +13,7 @@ pub(crate) struct MenuItemElement {
     aria_label: Option<SharedString>,
     style: StyleRefinement,
     disabled: bool,
+    heading: bool,
     selected: bool,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
     on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
@@ -28,6 +29,7 @@ impl MenuItemElement {
             aria_label: None,
             style: StyleRefinement::default(),
             disabled: false,
+            heading: false,
             selected: false,
             on_click: None,
             on_hover: None,
@@ -50,6 +52,15 @@ impl MenuItemElement {
     /// Set the disabled state of the MenuItem.
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Notolibra patch: a group's heading, not a command: inert, in its
+    /// own muted caption style rather than the disabled fade, so headings
+    /// and disabled rows don't share one grey (pass-2 menu judges).
+    pub(crate) fn heading(mut self) -> Self {
+        self.disabled = true;
+        self.heading = true;
         self
     }
 
@@ -133,7 +144,11 @@ impl RenderOnce for MenuItemElement {
             })
             // Notolibra patch: disabled rows fade to the app's disabled
             // opacity (`ui::tokens::DISABLED_OPACITY`, 0.64).
-            .when(self.disabled, |this| this.opacity(0.64))
+            // Their text starts from the muted colour, so a disabled row
+            // sits a step below a heading (`ui::MenuRow` does the same).
+            .when(self.disabled && !self.heading, |this| {
+                this.text_color(cx.theme().muted_foreground).opacity(0.64)
+            })
             .children(self.children)
     }
 }

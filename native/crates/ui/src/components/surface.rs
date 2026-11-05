@@ -242,7 +242,9 @@ impl RenderOnce for MenuRow {
             .text_style(Type::Body)
             .text_color(fg)
             .when(self.active, |d| d.bg(c.floating_selected()).text_color(if self.danger { c.danger } else { c.foreground }))
-            .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
+            // A disabled row fades from the muted colour, a step below a
+            // group's heading (`menu_label`), which is muted at full strength.
+            .when(self.disabled, |d| d.text_color(c.muted_foreground).opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(c.floating_hover())))
             // Icons and prefixes share one 16 px slot, so every label in a
             // menu starts at the same x whatever the glyph's width.
@@ -298,6 +300,11 @@ pub fn lifted(elevation: Elevation, c: &crate::theme::Colors) -> Vec<BoxShadow> 
     }
     shadows
 }
+
+/// How far a group's heading is indented to start at its rows' labels when
+/// the rows have icons (8 px padding, the 16 px slot, an 8 px gap):
+/// `menu_label(..).pl(MENU_LABEL_INSET)`.
+pub const MENU_LABEL_INSET: Pixels = px(32.);
 
 /// A small heading over a group of rows in a [`Panel`].
 pub fn menu_label(text: impl Into<SharedString>, cx: &App) -> Div {
