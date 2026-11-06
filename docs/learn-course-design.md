@@ -133,11 +133,13 @@ Content is exposure, not evidence. Reading a chapter never raises mastery; the c
 
 November 2, 2026, after reviewing the courses made under this design. Macklin: "what do you think about having frequent small-tests/exercises, maybe take at most 10 minutes to complete -> fire a tutor event (for corrections), after each piece of content or reading; these don't replace the bigger assignments, but frequent application/production seems like a good idea"; then "right after the content, and min 20 minutes of study"; then that missed practices should "become visible again to the user on the FSRS schedule based on review; just not counting towards mastery, similar to memories", listed "in another tab" with "sorting/filtering by unit".
 
+November 5, 2026: the study before a practice went from 20 minutes to 10, at Macklin's request: "I think we can change the rule to at least 10 minutes, 20 minutes is a bit arbitrary and 10 minutes of reading can still be practiced". In his Japanese course most grammar skills have a single 10-minute reading, so `write_test` refused practices on 48 of 61 skills.
+
 **Why.** In the interview course, 112 of 120 content items said only "read" or "watch". The first unit had about four hours of study before its one check, so a slip like the placement's (`.items()` read as (count, char), `for row in len(matrix)`) could sit uncorrected most of a day. The few items that asked for something ("do one problem from each set") were free text that nothing recorded. Short tests between segments of a lecture reduced mind wandering and raised final scores against the same lecture untested (Szpunar, Khan & Schacter 2013); retrieval practice beats restudy across meta-analyses (Adesope et al. 2017). This is principle 5 (the learner produces) and principle 6 (feedback at the step) applied inside study.
 
 **What a practice is** (`learn::practice`; a test atom with `kind: practice` and `after:`, the content item it follows):
 
-- **Where:** right after the content item that completes at least **20 minutes** of study since the skill's previous practice (or its first item). Items without `minutes` count 10. One practice per item. Not after context items, and memories have none.
+- **Where:** right after the content item that completes at least **10 minutes** of study since the skill's previous practice (or its first item; 20 minutes until November 5, 2026). Items without `minutes` count 10. One practice per item. Not after context items, and memories have none.
 - **How long:** at most **10 minutes**, from its questions' `time`s.
 - **What:** producing what was just studied: a small function with a check, predict-then-run, a short derivation or written answer; multiple choice only to tell a misconception apart. The questions come from the pool, marked `for: practice`: the source's own exercises first (the problems after the section just read, a lecture's pause-and-try). Checks never take them, so measuring questions aren't spent on practice.
 - **When:** the queue and the study page offer it as soon as its item is marked done, before the next item. Studying the next item passes it by; it stays on the study page.
@@ -514,7 +516,7 @@ The prerequisite of an algebra lesson that a learner shows in calculus work is n
 - they come back after a break (14 days without opening the lesson);
 - an assignment or check shows ability well beyond where the course has them;
 - several checks in a row pass fast and clean;
-- **I already know this** on a skill: a short placement on it and what it builds on, offered with the skip. The skip still works without it.
+- **I already know this** on a skill: a short placement on it and what it builds on, offered with the skip. The skip still works without it. A skill set aside as known (this, or `retire_atom` as known) counts its content as done for the cards taught on its pages, so its vocabulary still joins the reviews (November 5, 2026; Macklin asked for it after the TOBIRA placement left Beginning Lessons 1–3's words untaught; [language courses](learn-language-courses.md#taught-when-set-aside)). Dropped from the plan, it teaches nothing.
 
 ### Course adjustment
 
@@ -725,7 +727,7 @@ An assignment's disputes are kept in `learn-course.json` in the app's support fo
 - **Idle and returning:** an assignment idle after 3 days; returning after 14.
 - **Reading progress:** Done by the learner wherever the app can't tell; whether to track a video's position through the browser and a PDF's page is open.
 - **Grading parts:** the four parts and their default weights are the curriculum agent's to set per lesson; the example's 50/20/10/20 is only an example.
-- **Practices:** at least 20 minutes of study before each, at most 10 minutes long; no evidence and no review of the skill; a schedule only after a miss; a review asks the practice's original misses, every time; its rating uses a check's bands; a practice's code graded by its check alone.
+- **Practices:** at least 10 minutes of study before each (20 until November 5, 2026, at Macklin's request), at most 10 minutes long; no evidence and no review of the skill; a schedule only after a miss; a review asks the practice's original misses, every time; its rating uses a check's bands; a practice's code graded by its check alone.
 - **Disputes:** the learner's grade stands when they still disagree after the tutor's re-grade.
 
 ## Not covered

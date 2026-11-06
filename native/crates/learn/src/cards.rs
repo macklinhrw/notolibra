@@ -867,6 +867,33 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_set_aside_as_known_teaches_its_pages() {
+        // November 5, 2026: Beginning Lessons 1–3 set aside after a
+        // placement left their vocabulary untaught. A skipped skill's items
+        // count as done for cards; a dropped skill (its note removed) and
+        // a plain unmarked one don't.
+        let v = vault("skipped");
+        let now = Local::now().with_timezone(&Utc);
+        write(&v, "Learning/Book/Book.md", &lesson_note("Book"));
+        write(&v, "Learning/Book/Atoms/Skills/Unit 2.md", &skill("Book", "[[Book.pdf]]", "pp. 53–59", false));
+        let deck = "---\ntype: memory-deck\nlesson: \"[[Book]]\"\n---\n\n## one\ntaught_in: \"[[Book.pdf#page=34]]\"\n\n## two\ntaught_in: \"[[Book.pdf#page=55]]\"\n\n## three\ntaught_in: \"[[Book.pdf#page=20]]\"\n";
+        write(&v, "Learning/Book/Atoms/Decks/Words.md", deck);
+        let unit_1 = "Learning/Book/Atoms/Skills/Unit 1.md";
+        let taught = || {
+            let library = scan(&v, now);
+            let data = &library.lessons[0];
+            ["one", "two", "three"].map(|n| data.is_taught(data.atom_named(n).unwrap()))
+        };
+        write(&v, unit_1, &skill("Book", "[[Book.pdf]]", "pp. 31–37", false));
+        assert_eq!(taught(), [false, false, false], "nothing marked done, nothing skipped");
+        write(&v, unit_1, &skill("Book", "[[Book.pdf]]", "pp. 31–37", false).replace("studied: []\n", "studied: []\nskipped: \"2026-11-04T10:00:00Z\"\n"));
+        assert_eq!(taught(), [true, false, true], "its pages, and page 20, which no item covers, by an item past it; not the next unit's");
+        std::fs::remove_file(v.join(unit_1)).unwrap();
+        assert_eq!(taught(), [false, false, false], "dropped: no note left to count");
+        let _ = std::fs::remove_dir_all(&v);
+    }
+
+    #[test]
     fn taught_cards_look_first_then_review_and_senses_grow() {
         let v = vault("taught");
         let now = Local::now().with_timezone(&Utc);

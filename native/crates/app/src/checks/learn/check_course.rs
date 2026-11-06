@@ -114,7 +114,7 @@ pub async fn run(d: &mut Driver, vault: &Path, log: &Path, tutor: &str, cx: &mut
     // Skills with content, kind of knowledge and confusable skills.
     let atoms = json!({ "atoms": [
         { "kind": "skill", "title": "Engine closures", "bloom": "apply", "description": "Write each operation's `_backward` closure.", "knowledge": "concept",
-          "content": [{ "kind": "video", "source": "https://www.youtube.com/watch?v=VMj-3S1tku0", "range": "00:00–25:00", "minutes": 25, "how": "code along", "before": "Predict a.grad for out = a*b." }, { "kind": "explainer", "source": "[[Engine closures.html]]", "purpose": "bridge" }] },
+          "content": [{ "kind": "video", "source": "https://www.youtube.com/watch?v=VMj-3S1tku0", "range": "00:00–25:00", "minutes": 25, "how": "code along", "before": "Predict a.grad for out = a*b." }, { "kind": "explainer", "source": "[[Engine closures.html]]", "minutes": 5, "purpose": "bridge" }] },
         { "kind": "skill", "title": "Topological order", "bloom": "apply", "description": "Order the graph so each node runs after its users.", "knowledge": "procedure", "requires": ["Engine closures"], "confusable": ["Network classes"] },
         { "kind": "skill", "title": "Network classes", "bloom": "apply", "description": "Compose Neuron, Layer and MLP.", "requires": ["Engine closures"] }
     ] });
@@ -278,7 +278,7 @@ pub async fn run(d: &mut Driver, vault: &Path, log: &Path, tutor: &str, cx: &mut
     let (text, failed) = tool(d, vault, log, tutor, "write_test", json!({ "kind": "practice", "after": 1, "questions": ["Engine closures#Q6"] }), cx).await;
     d.ok("write_test refuses a second practice after the same item", failed && text.contains("one per content item"), &text);
     let (text, failed) = tool(d, vault, log, tutor, "write_test", json!({ "kind": "practice", "after": 2, "questions": ["Engine closures#Q6"] }), cx).await;
-    d.ok("write_test refuses a practice after under 20 minutes of study since the previous one", failed && text.contains("at least 20 minutes of study") && text.contains("there are 10"), &text);
+    d.ok("write_test refuses a practice after under 10 minutes of study since the previous one", failed && text.contains("at least 10 minutes of study") && text.contains("there are 5"), &text);
     let (text, _) = tool(d, vault, log, tutor, "lesson_status", json!({}), cx).await;
     d.ok("lesson_status numbers a skill's content with its minutes and the practice after an item", text.contains("1 Watch") && text.contains(", 25 min, then practice [[Practice Engine closures]]") && text.contains("ready for practices"), &text);
 

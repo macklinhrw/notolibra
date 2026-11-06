@@ -15,8 +15,9 @@
 //!   section's end (the share of the page's reading time up to it, against
 //!   the furthest the reading line has been), or the page has been read;
 //! - **anything else** (a PDF, a book, a video, a note): a skill's content
-//!   item for that file is marked done and, when the item has a range,
-//!   it reaches the page or time. Neither the PDF viewer nor the video
+//!   item for that file is marked done, or its skill is set aside as known
+//!   (`skipped`; November 5, 2026), and, when the item has a range, it
+//!   reaches the page or time. Neither the PDF viewer nor the video
 //!   player keeps a reading position Learn can see (the PDF pane's page
 //!   is its tab's state; November 5, 2026), so Mark done stands in until
 //!   they do. The epub reader keeps a fraction and chapter per book, not a
@@ -169,15 +170,16 @@ impl LessonData {
                 }
             }
         }
-        // Else (and for an explainer, as well): its content item marked done.
-        // The items whose ranges cover the place decide (a book's back
-        // matter, a vocabulary booklet or an appendix, assigned to a unit
-        // teaches only its own pages); when none does, any item done past it.
+        // Else (and for an explainer, as well): its content item done
+        // (`item_done`). The items whose ranges cover the place decide (a
+        // book's back matter, a vocabulary booklet or an appendix, assigned
+        // to a unit teaches only its own pages); when none does, any item
+        // done past it.
         let items = || self.atoms.iter().flat_map(|atom| atom.content.iter().enumerate().map(move |(i, item)| (atom, i, item))).filter(|(_, _, item)| self.item_is(item, place));
         if items().any(|(_, _, item)| item_covers(item, &place.anchor)) {
-            return items().any(|(atom, i, item)| item_covers(item, &place.anchor) && atom.content_marked(i));
+            return items().any(|(atom, i, item)| item_covers(item, &place.anchor) && item_done(atom, i));
         }
-        items().any(|(atom, i, item)| atom.content_marked(i) && item_reaches(item, &place.anchor))
+        items().any(|(atom, i, item)| item_done(atom, i) && item_reaches(item, &place.anchor))
     }
 
     /// The skill a place is taught in: the first skill, in the lesson's
@@ -239,6 +241,19 @@ impl LessonData {
         let matches = file(&target) == file(&place.target) || file(&target).trim_end_matches(".md") == file(&place.target).trim_end_matches(".md");
         matches && (item.kind != ContentKind::Explainer || place.is_explainer())
     }
+}
+
+/// Whether content item `i` of `atom` counts as done for the places it
+/// teaches: marked done, or its skill set aside as known (`skipped`, by "I
+/// already know this" or the tutor's `retire_atom` as known), whose items
+/// the learner will never mark. A skill dropped from the plan has no note
+/// left to count. Only cards' places (and stages after a place) use this:
+/// the study progress, practices and the queue still go by the marks
+/// (`Atom::content_marked`). November 5, 2026: Macklin's Japanese course
+/// set aside Beginning Lessons 1–3 after a placement, and their ~270
+/// vocabulary cards were never taught.
+fn item_done(atom: &crate::atom::Atom, i: usize) -> bool {
+    atom.content_marked(i) || atom.kind == crate::atom::Kind::Skill && atom.skipped.is_some()
 }
 
 /// Whether a content item's range names the anchor's page or time (from

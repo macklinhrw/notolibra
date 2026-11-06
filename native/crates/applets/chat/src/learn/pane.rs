@@ -1264,6 +1264,10 @@ impl LearnPane {
             data.done_today.1 += 1;
         }
         let log = (data.log_path(), data.log.clone().unwrap_or_default());
+        // A skill set aside as known teaches the cards on its pages at once.
+        if skill_known {
+            self.library.refresh_taught();
+        }
         self.save(vec![(atom_path, text), log], cx);
         Ok(())
     }

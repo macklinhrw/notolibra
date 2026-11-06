@@ -50,7 +50,7 @@ Your report to the tutor: the test you wrote and its kind (a practice: the item 
 
 A short exercise right after one content item of one skill (`kind: practice`, `after`: the item's number in the skill's content, from 1, or its source), offered as soon as the learner marks that item done (docs/learn-course-design.md, "Practice inside study"). It is practice, not measurement: it never counts toward mastery, gives the skill no review, and a miss comes back on the practice's own schedule, like a memory. `write_test` refuses one that breaks its rules:
 
-- **At least 20 minutes of study** since the skill's previous practice (or its first item); `lesson_status` lists, per skill, the items a practice could follow.
+- **At least 10 minutes of study** since the skill's previous practice (or its first item); `lesson_status` lists, per skill, the items a practice could follow.
 - **At most 10 minutes**, from the questions' `time`s (2 minutes for a question without one): one to three questions.
 - **Only questions marked `for: practice`** in their pools: the source's own exercises first, kept apart so measuring questions stay for checks. Checks never take them.
 - **Production:** a small function with a check (the check grades it, so the learner knows at once), predict-then-run, a short written answer; multiple choice only to tell a misconception apart.

@@ -417,7 +417,7 @@ fn lesson_status(call: Call, cx: &mut App) -> Task<ToolResult> {
                     })
                     .collect();
                 line.push_str(&format!(" · content {} ({studied} studied)", items.join("; ")));
-                // Where a practice could follow (20 minutes of study since the previous one).
+                // Where a practice could follow (10 minutes of study since the previous one).
                 let practiced: Vec<usize> = practices.iter().map(|(c, _)| *c).collect();
                 let mut open: Vec<usize> = Vec::new();
                 for i in 0..a.content.len() {
@@ -1383,7 +1383,7 @@ fn add_pool_questions(call: Call, cx: &mut App) -> Task<ToolResult> {
 const TEST_DOC: &str = "docs/learn-questions.md; docs/learn-course-design.md, sections 3–5";
 
 /// A practice's rules, as `write_test` states them (`learn::practice`).
-const PRACTICE_RULES: &str = "A practice (docs/learn-course-design.md, \"Practice inside study\") is on one skill, right after one of its content items, at least 20 minutes of study since the skill's previous practice (or its first item); it takes at most 10 minutes; its questions are pool questions marked `for: practice` (the source's own exercises first), every code question with a check; one practice per content item.";
+const PRACTICE_RULES: &str = "A practice (docs/learn-course-design.md, \"Practice inside study\") is on one skill, right after one of its content items, at least 10 minutes of study since the skill's previous practice (or its first item); it takes at most 10 minutes; its questions are pool questions marked `for: practice` (the source's own exercises first), every code question with a check; one practice per content item.";
 
 fn write_test(call: Call, cx: &mut App) -> Task<ToolResult> {
     let kind = match call.args.text("kind").as_deref() {
@@ -2887,7 +2887,7 @@ pub fn tools() -> Vec<Tool> {
             name: "write_test",
             category: Category::Learn,
             effect: Effect::Changes,
-            description: "Writes a test atom in Atoms/Quizzes from pool questions that are verified and never used, given as \"Objective#Q3\" in the order asked (docs/learn-questions.md; docs/learn-course-design.md, sections 3–5). `kind`: quiz; placement (a candidate set of two or more questions per skill near the learner's edge, which the app asks one at a time where an answer settles the most; its candidates are not marked used until the app has asked them); diagnostic (older lessons' first placement); or practice (a short exercise right after one content item of one skill, `after`: at least 20 minutes of study since the skill's previous practice, at most 10 minutes, questions marked `for: practice`, never counted toward mastery; a miss is reviewed on its own schedule). A re-check is a quiz with `recheck: true` and `targets` (the parts it aims at). `groups` marks questions sharing one stimulus (counted together as one piece of work), `uses` adds skills a question exercises, `times` sets soft time limits where pacing matters. \"I don't know\" is offered on every question by the app. Checks each type's parts again, that no two code questions share a file, and says when apply-level questions draw under two-thirds of their weight from written and code answers. Marks the questions used (not a placement's).",
+            description: "Writes a test atom in Atoms/Quizzes from pool questions that are verified and never used, given as \"Objective#Q3\" in the order asked (docs/learn-questions.md; docs/learn-course-design.md, sections 3–5). `kind`: quiz; placement (a candidate set of two or more questions per skill near the learner's edge, which the app asks one at a time where an answer settles the most; its candidates are not marked used until the app has asked them); diagnostic (older lessons' first placement); or practice (a short exercise right after one content item of one skill, `after`: at least 10 minutes of study since the skill's previous practice, at most 10 minutes, questions marked `for: practice`, never counted toward mastery; a miss is reviewed on its own schedule). A re-check is a quiz with `recheck: true` and `targets` (the parts it aims at). `groups` marks questions sharing one stimulus (counted together as one piece of work), `uses` adds skills a question exercises, `times` sets soft time limits where pacing matters. \"I don't know\" is offered on every question by the app. Checks each type's parts again, that no two code questions share a file, and says when apply-level questions draw under two-thirds of their weight from written and code answers. Marks the questions used (not a placement's).",
             schema: || {
                 (json!({
                     "kind": { "type": "string", "enum": ["quiz", "placement", "diagnostic", "practice"] },

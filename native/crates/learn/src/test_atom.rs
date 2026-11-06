@@ -15,7 +15,7 @@
 //! - **A practice** (`kind: practice`, November 2, 2026) is a short
 //!   exercise inside a skill's study, right after the content item it
 //!   names in `after:` (that item's key, `atom::Content::key`): ten minutes
-//!   at most, after twenty minutes of study or more (`crate::practice`).
+//!   at most, after ten minutes of study or more (`crate::practice`).
 //!   It is practice, not measurement: it never counts toward mastery and
 //!   gives the skill no FSRS review. A practice with a miss gets its own
 //!   review schedule (FSRS, kept in its note as an atom's is), and a

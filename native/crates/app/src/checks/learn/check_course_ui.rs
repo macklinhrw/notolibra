@@ -159,7 +159,7 @@ pub(super) fn write_fixture(vault: &Path) -> Vec<String> {
     write(vault, &format!("{hidden}/starter/check1.sh"), "if grep -q 'done' loop.py; then echo 'ok: the loop is done'; exit 0; fi\necho 'FAIL: loop.py has no training loop yet (expected the loss to fall under 2.5)'\nexit 1\n");
     write(vault, &format!("{hidden}/starter/check2.sh"), "echo 'ok: ten names'\nexit 0\n");
     write(vault, &format!("{hidden}/reference.py"), "# The reference loop.\n");
-    // A practice after Read shapes' reading (20 minutes of study): two questions, 4 minutes.
+    // A practice after Read shapes' reading (20 minutes of study, at least the 10 a practice needs): two questions, 4 minutes.
     let mc = |n: usize, prompt: &str, right: &str, wrong: &str| format!("## Question {n}\n\n- type: multiple-choice\n- objective: [[Read shapes]]\n- bloom: apply\n- difficulty: 2\n- time: 2m\n- source: \"[[Sources/Shapes notes.pdf]]\"\n\n{prompt}\n\n- [x] {right}\n- [ ] {wrong}\n- [ ] (27, 3, 2)\n\n### Explanation\n\nEach index in `X` picks a row of `C`.\n");
     let practice = format!(
         "---\ntype: test-atom\nlesson: \"[[{LESSON}]]\"\nkind: practice\nafter: \"[[Sources/Shapes notes.pdf]] · §2, pp. 5–7\"\ntests: [\"[[Read shapes]]\"]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n---\n# Practice Read shapes\n\n{}\n{}",

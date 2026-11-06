@@ -1448,8 +1448,9 @@ impl Library {
 
     /// Works out which cards are taught (`crate::taught`): each card review
     /// with a place is taught once any of its places is reached, each in
-    /// the lesson that names it. Call after the reading records or a
-    /// content item's mark change.
+    /// the lesson that names it. Call after the reading records, a
+    /// content item's mark or a skill's `skipped` change (a skill set
+    /// aside as known teaches its items' places, `crate::taught`).
     pub fn refresh_taught(&mut self) {
         let mut results: Vec<(usize, usize, crate::deck::Taught, bool)> = Vec::new();
         // A deck's cards share a few places: each is worked out once.

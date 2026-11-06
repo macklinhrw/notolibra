@@ -16,7 +16,9 @@
 //! real clicks; a `stroke` review of 十 written with real drags along its
 //! medians, one stroke out of order first; then `import_deck` with `pack: japanese` on a made-up list
 //! of common words (sure links with JMdict ids and senses, a row already a
-//! card referenced, uncertain rows), and `resolve_links` choosing them.
+//! card referenced, uncertain rows), and `resolve_links` choosing them; then
+//! a placement's `record_decision` setting one skill aside as known (the
+//! cards on its pages taught) and dropping another (its cards not), undone.
 //! Pictures: `ja-first-look`, `ja-reading`, `ja-pitch`, `ja-pitch-listen`, `ja-stroke`.
 
 use crate::checks::code::check::Driver;
@@ -147,6 +149,53 @@ fn on_box(b: &Value, median: &[[i32; 2]]) -> Vec<Point<Pixels>> {
 
 async fn click(d: &Driver, at: Point<Pixels>, cx: &mut AsyncApp) {
     crate::checks::learn::explainer::checks::click_at(d, at, 1, false, cx).await;
+}
+
+/// A placement's skills set aside (November 5, 2026: Beginning Lessons 1–3
+/// set aside as known left their vocabulary untaught): before, neither
+/// unmarked skill teaches its page's card; `record_decision` retires one
+/// as known (its pages teach) and one as dropped (its note gone, nothing
+/// taught); Undo brings the unmarked skill back, untaught again.
+async fn placement_teaches(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &Path, tutor: &str, folder: &str, cx: &mut AsyncApp) {
+    let skill = |n: u32, range: &str| (format!("{folder}/Atoms/Skills/Follow Beginning Lesson {n}.md"), format!("---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: understand\ncontent:\n  - kind: reading\n    source: \"[[Japanese check placement.pdf]]\"\n    range: \"{range}\"\n---\n# Follow Beginning Lesson {n}\n\nIts conversations and words.\n"));
+    let (one, two) = (skill(1, "pp. 31–37"), skill(2, "pp. 53–59"));
+    let deck_path = format!("{folder}/Atoms/Decks/Placement words.md");
+    let deck = format!("---\ntype: memory-deck\nlesson: \"[[{TITLE}]]\"\nfields: [word, meaning]\n---\n\n## 専攻\nid: senkou\nmeaning: major (field of study)\ntaught_in: \"[[Japanese check placement.pdf#page=34]]\"\n\n## 趣味\nid: shumi\nmeaning: hobby\ntaught_in: \"[[Japanese check placement.pdf#page=55]]\"\n");
+    for (path, text) in [&one, &two, &(deck_path.clone(), deck)] {
+        put(vault, path, text);
+    }
+    crate::index::of(vault).touched([one.0.clone(), two.0.clone(), deck_path.clone()]);
+    let taught = |p: &LearnPane, _: &App| {
+        let data = p.library_for_test().lessons.iter().find(|l| l.lesson.title == TITLE)?;
+        let of = |name: &str| data.atom_named(name).map(|i| data.is_taught(i));
+        Some((of("専攻")?, of("趣味")?))
+    };
+    let before = d.until(8000, cx, |cx| look(view, cx, taught).is_some()).await.and_then(|_| look(view, cx, taught));
+    d.ok("a card on an unmarked skill's pages isn't taught", before == Some((false, false)), format!("{before:?}"));
+    let decision = json!({
+        "title": "After the placement",
+        "analysis": "Lesson 1's conversations were followed with ease; Lesson 2's are off this course's plan.",
+        "states": [{ "answer": "Question 1", "state": "sound" }],
+        "moves": [{ "move": "retire_atom", "plan": "Lesson 1 set aside as known; Lesson 2 dropped." }],
+        "changes": { "retire": [{ "atom": "Follow Beginning Lesson 1", "as": "known" }, { "atom": "Follow Beginning Lesson 2", "as": "dropped" }] }
+    });
+    let (text, failed) = tool(d, vault, log, tutor, "record_decision", decision, cx).await;
+    let (one_text, two_left) = (read(vault, &one.0), vault.join(&two.0).exists());
+    let set_aside = learn::atom::Atom::parse(&one.0, &one_text).is_some_and(|a| a.skipped.is_some()) && !two_left;
+    let after = d.until(8000, cx, |cx| look(view, cx, taught) == Some((true, false))).await.and_then(|_| look(view, cx, taught));
+    d.ok(
+        "a skill retired as known teaches the cards on its pages at once (its item never marked done); a dropped one's don't",
+        !failed && set_aside && after == Some((true, false)),
+        format!("{after:?}, failed {failed}, Lesson 2's note left {two_left}, Lesson 1's note: {one_text} / {text}"),
+    );
+    let store = crate::chat::Space::Learn.store_root();
+    let id = learn::decision::parse_in(&read(vault, &learn::decision::path(folder)), &store).into_iter().find(|x| x.moves == ["retire_atom"]).map(|x| x.id);
+    let undone = id.as_deref().map(|id| learn::decision::undo(vault, &store, folder, id));
+    if let Some(Ok(written)) = &undone {
+        crate::index::of(vault).touched(written.clone());
+    }
+    let reverted = d.until(8000, cx, |cx| look(view, cx, taught) == Some((false, false))).await.and_then(|_| look(view, cx, taught));
+    d.ok("undoing it brings the skill back unmarked: its cards untaught again", matches!(undone, Some(Ok(_))) && reverted == Some((false, false)), format!("{undone:?} {reverted:?}"));
 }
 
 /// The made-up list: common words with their readings and English, two
@@ -457,6 +506,7 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
         format!("{text}\n{:?}", suru),
     );
     let _ = li;
+    placement_teaches(d, view, vault, log, tutor, &folder, cx).await;
     // The lesson and list go; the pack stays installed for the rest of the run.
     let _ = std::fs::remove_dir_all(vault.join(&folder));
     let _ = std::fs::remove_file(vault.join(LIST));

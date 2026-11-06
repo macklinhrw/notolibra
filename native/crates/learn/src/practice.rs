@@ -5,7 +5,13 @@
 //! reading", placed "right after the content, and min 20 minutes of
 //! study"; and "fair game for small practice checks like this to become
 //! visible again to the user on the FSRS schedule based on review; just
-//! not counting towards mastery, similar to memories".
+//! not counting towards mastery, similar to memories". The study before a
+//! practice was 20 minutes until November 5, 2026, when it became 10 at
+//! Macklin's request ("I think we can change the rule to at least 10
+//! minutes, 20 minutes is a bit arbitrary and 10 minutes of reading can
+//! still be practiced"): in his Japanese course most grammar skills have a
+//! single 10-minute reading, so `write_test` refused practices on 48 of 61
+//! skills.
 //!
 //! - **What it is:** a test atom with `kind: practice` and `after:`, the
 //!   content item it follows (`atom::Content::key`). It is suggested right
@@ -40,8 +46,8 @@ use std::path::{Path, PathBuf};
 pub const MAX_MINUTES: u32 = 10;
 
 /// The study a practice follows, at least, in minutes: since the skill's
-/// previous practice, or its first content item.
-pub const MIN_STUDY_MINUTES: u32 = 20;
+/// previous practice, or its first content item (20 until November 5, 2026).
+pub const MIN_STUDY_MINUTES: u32 = 10;
 
 /// The pool field that sets a question aside for practices
 /// (`- for: practice`).
@@ -194,17 +200,18 @@ mod tests {
     }
 
     #[test]
-    fn practices_follow_twenty_minutes_of_study() {
-        let s = skill(&[8, 15, 30, 5, 10, 6]);
-        assert_eq!(study_before(&s, 1, &[]), 23);
-        assert_eq!(points(&s), vec![1, 2, 5], "8+15, then 30, then 5+10+6");
-        assert_eq!(study_before(&s, 4, &[1, 2]), 15);
+    fn practices_follow_ten_minutes_of_study() {
+        let s = skill(&[4, 8, 15, 3, 2, 6]);
+        assert_eq!(study_before(&s, 1, &[]), 12);
+        assert_eq!(points(&s), vec![1, 2, 5], "4+8, then 15, then 3+2+6");
+        assert_eq!(study_before(&s, 4, &[1, 2]), 5);
         let q = question::sections("## Question 1\n\n- type: free-response\n- time: 4m\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says why (1).\n").remove(0).question;
         let why = problems(&s, 0, &[], &[&q]).unwrap();
-        assert!(why.contains("after item 1 there are 8") && why.contains("item after which there is: 2"), "{why}");
+        assert!(why.contains("at least 10 minutes") && why.contains("after item 1 there are 4") && why.contains("item after which there is: 2"), "{why}");
         assert!(problems(&s, 1, &[], &[&q]).is_none());
         assert!(problems(&s, 1, &[1], &[&q]).unwrap().contains("one per content item"));
-        assert!(problems(&s, 3, &[1, 2], &[&q]).unwrap().contains("No later item") == false, "item 5 still reaches 21");
+        let later = problems(&s, 3, &[1, 2], &[&q]).unwrap();
+        assert!(later.contains("there are 3") && later.contains("item after which there is: 6"), "item 6 still reaches 11: {later}");
         let long = question::sections("## Question 1\n\n- type: free-response\n- time: 11m\n\nWhy?\n\n### Answer\n\nB.\n\n### Rubric\n\n- C (1).\n").remove(0).question;
         assert!(problems(&s, 1, &[], &[&long]).unwrap().contains("at most 10 minutes"));
         let code = question::sections("## Question 1\n\n- type: code\n- language: python\n- file: Exercises/a.py\n\nWrite f.\n\n### Starter\n\n```python\ndef f(): ...\n```\n\n### Answer\n\n```python\ndef f(): return 1\n```\n").remove(0).question;

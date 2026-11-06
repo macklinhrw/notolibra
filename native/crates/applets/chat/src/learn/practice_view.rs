@@ -243,7 +243,7 @@ impl LearnPane {
         let data = &self.library.lessons[li];
         let rows = practice_rows(data, units);
         if rows.is_empty() {
-            return super::course_page::empty(c, "No practices yet. The tutor writes a short practice after a skill's content items, at least 20 minutes of study apart; a practice you miss comes back here on its own schedule, like a memory.");
+            return super::course_page::empty(c, "No practices yet. The tutor writes a short practice after a skill's content items, at least 10 minutes of study apart; a practice you miss comes back here on its own schedule, like a memory.");
         }
         let wide = inner >= super::course_page::WIDE_TABLE;
         let scope = self.practice_scope.min(SCOPES.len() - 1);
