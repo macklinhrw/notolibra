@@ -219,21 +219,8 @@ impl Render for StrokeOrder {
                 let scale = size / STROKE_BOX as f32;
                 // While writing, numbers for the strokes begun.
                 let upto = if playing { writing.map_or(shown, |(i, ..)| i + 1).max(shown) } else { self.glyph.len() };
-                d.children(self.glyph.strokes.iter().take(upto).enumerate().map(|(k, s)| {
-                    let at = s.number_at();
-                    div()
-                        .absolute()
-                        .left(px(at[0] * scale - 8.))
-                        .top(px(at[1] * scale - 8.))
-                        .w(px(16.))
-                        .h(px(16.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_style(Type::Caption)
-                        .text_color(c.accent)
-                        .child((k + 1).to_string())
-                }))
+                let badge = badge_size(size);
+                d.children(self.glyph.numbers(apart(badge, scale)).into_iter().take(upto).enumerate().map(|(k, at)| number(k, at, scale, badge, c)))
             });
         div()
             .flex()
@@ -256,36 +243,64 @@ impl Render for StrokeOrder {
 }
 
 /// A still stroke-order diagram: the character with each stroke's number,
-/// for places that draw an element, not a view (a field renderer).
+/// for places that draw an element, not a view (a field renderer). Strokes
+/// fade from the first to the last, so the order shows without the numbers
+/// (remlang's order tint).
 pub fn diagram(glyph: Arc<Glyph>, size: f32, c: ui::Colors) -> AnyElement {
     let scale = size / STROKE_BOX as f32;
-    let numbers: Vec<[f32; 2]> = glyph.strokes.iter().map(|s| s.number_at()).collect();
+    let badge = badge_size(size);
+    let numbers = glyph.numbers(apart(badge, scale));
     div()
         .relative()
         .size(px(size))
         .child(
             canvas(|_, _, _| (), move |bounds, _, window, _| {
                 paint::grid(window, bounds, c.border, c.border.opacity(0.6));
-                for s in &glyph.strokes {
-                    paint::fill(window, bounds, &s.outline, point(px(0.), px(0.)), c.foreground);
+                let last = glyph.len().saturating_sub(1).max(1) as f32;
+                for (k, s) in glyph.strokes.iter().enumerate() {
+                    paint::fill(window, bounds, &s.outline, point(px(0.), px(0.)), order_tint(k as f32 / last, c));
                 }
             })
             .absolute()
             .size_full(),
         )
-        .children(numbers.into_iter().enumerate().map(|(k, at)| {
-            div()
-                .absolute()
-                .left(px(at[0] * scale - 7.))
-                .top(px(at[1] * scale - 7.))
-                .w(px(14.))
-                .h(px(14.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(10.))
-                .text_color(c.accent)
-                .child((k + 1).to_string())
-        }))
+        .children(numbers.into_iter().enumerate().map(|(k, at)| number(k, at, scale, badge, c)))
         .into_any_element()
+}
+
+/// The `t`th of the way from the first stroke (0) to the last (1): the ink,
+/// faded toward the surface.
+fn order_tint(t: f32, c: ui::Colors) -> Hsla {
+    ui::mix(c.foreground, c.surface, 0.6 * t)
+}
+
+/// A number's disc, in points, for a box `size` points wide.
+fn badge_size(size: f32) -> f32 {
+    (size * 0.1).clamp(14., 18.)
+}
+
+/// Box units between numbers' centres: a disc and a gap.
+fn apart(badge: f32, scale: f32) -> f32 {
+    (badge + 2.) / scale.max(f32::EPSILON)
+}
+
+/// Stroke `k`'s number on a disc that reads over the ink: the surface,
+/// nearly opaque, edged in the accent.
+fn number(k: usize, at: [f32; 2], scale: f32, badge: f32, c: ui::Colors) -> Div {
+    div()
+        .absolute()
+        .left(px(at[0] * scale - badge / 2.))
+        .top(px(at[1] * scale - badge / 2.))
+        .size(px(badge))
+        .rounded_full()
+        .bg(c.surface.opacity(0.85))
+        .border_1()
+        .border_color(c.accent)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px((badge * 0.6).round()))
+        .font_weight(FontWeight::BOLD)
+        .text_color(c.foreground)
+        .child((k + 1).to_string())
 }

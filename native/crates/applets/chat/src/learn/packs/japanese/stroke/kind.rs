@@ -178,7 +178,7 @@ impl FieldRenderer for StrokeOrderField {
                 .flex_col()
                 .gap_1()
                 .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Stroke order"))
-                .child(div().flex().flex_wrap().gap_2().children(glyphs.into_iter().map(|g| diagram(g, 96., c))))
+                .child(div().flex().flex_wrap().gap_2().children(glyphs.into_iter().map(|g| diagram(g, 160., c))))
                 .into_any_element(),
         )
     }

@@ -453,6 +453,41 @@ impl Glyph {
     pub fn is_empty(&self) -> bool {
         self.strokes.is_empty()
     }
+
+    /// Where each stroke's number goes, at least `apart` box units from
+    /// every other number (a label's width at the size it is drawn). Each
+    /// starts at [`StrokeShape::number_at`]; one that would land on an
+    /// earlier stroke's number moves around its stroke's start to the
+    /// nearest free place, or, with none free, to the place furthest from
+    /// the others.
+    pub fn numbers(&self, apart: f32) -> Vec<Point> {
+        let edge = STROKE_BOX as f32;
+        let margin = (apart / 2.).min(edge / 4.);
+        let inside = |p: Point| [p[0].clamp(margin, edge - margin), p[1].clamp(margin, edge - margin)];
+        let mut placed: Vec<Point> = Vec::with_capacity(self.strokes.len());
+        for s in &self.strokes {
+            let preferred = inside(s.number_at());
+            let start = s.median.first().copied().unwrap_or(preferred);
+            let nearest = |p: Point, placed: &[Point]| placed.iter().map(|q| dist(p, *q)).fold(f32::INFINITY, f32::min);
+            let mut candidates = vec![preferred];
+            // The way back from the start first, then turning either side.
+            let back = (preferred[1] - start[1]).atan2(preferred[0] - start[0]);
+            for radius in [0.6, 1.0, 1.5] {
+                for k in 0..12 {
+                    let turn = ((k + 1) / 2) as f32 * std::f32::consts::PI / 6. * if k % 2 == 0 { 1. } else { -1. };
+                    let a = back + turn;
+                    candidates.push(inside([start[0] + a.cos() * apart * radius, start[1] + a.sin() * apart * radius]));
+                }
+            }
+            let at = candidates
+                .iter()
+                .copied()
+                .find(|p| nearest(*p, &placed) >= apart)
+                .unwrap_or_else(|| candidates.iter().copied().max_by(|a, b| nearest(*a, &placed).total_cmp(&nearest(*b, &placed))).unwrap_or(preferred));
+            placed.push(at);
+        }
+        placed
+    }
 }
 
 // Matching ------------------------------------------------------------------
@@ -1308,6 +1343,23 @@ mod tests {
         assert!((s.point_at(0.)[0] - 109.).abs() < 0.01 && (s.point_at(1.)[0] - 917.).abs() < 0.01);
         let n = s.number_at();
         assert!(n[0] < 109. && n[0] >= 36., "{n:?}");
+    }
+
+    #[test]
+    fn stroke_numbers_keep_apart() {
+        // 口's first two strokes start 79 units apart: closer than a label.
+        let glyph = kuchi();
+        let apart = 150.;
+        let at = glyph.numbers(apart);
+        assert_eq!(at.len(), 3);
+        for i in 0..at.len() {
+            for j in i + 1..at.len() {
+                assert!(dist(at[i], at[j]) >= apart, "{i} {j}: {at:?}");
+            }
+            assert!(at[i].iter().all(|v| (75. ..=1024. - 75.).contains(v)), "{at:?}");
+        }
+        // Numbers far apart stay where each stroke starts.
+        assert_eq!(san().numbers(150.)[1], san().strokes[1].number_at());
     }
 
     #[test]
