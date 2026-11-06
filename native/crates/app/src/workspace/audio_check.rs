@@ -190,6 +190,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // A closed tab reopened keeps it (its saved state comes back).
     d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
     d.frames(300, cx).await;
+    // Something may still hold the closed view (this check does): its page
+    // is gone, so the Audio panel doesn't list it.
+    let closed_owner = browser.entity_id();
+    let lingering: Vec<String> = cx.update(|cx| audio::sources(cx)).into_iter().filter(|s| s.owner == Some(closed_owner)).map(|s| s.title).collect();
+    d.ok("a closed tab drops out of the Audio panel", lingering.is_empty(), format!("{lingering:?}"));
     d.act(cx, |ws, window, cx| ws.reopen_closed(0, window, cx));
     d.frames(400, cx).await;
     let reopened = d.read(cx, |ws, _| ws.active_pane());

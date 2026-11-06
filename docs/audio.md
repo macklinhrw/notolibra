@@ -118,13 +118,14 @@ The pane the keys change is the active tab of the group keyboard focus is in (`k
   - the page's own `volume = 0.3` and a new element at 0.8 both play at half;
   - master 50% composes (0.075 and 0.25);
   - master mute mutes the tab and shows in the Audio panel opened from the ribbon (master and row muted, in its pane), and unmuting shows at once;
+  - a closed tab drops out of the Audio panel, even while something still holds its view;
   - the pane's 50% is in the layout read back from disk, a closed tab reopened keeps it, and the reopened page starts at it;
   - in regular mode, ⌃M mutes and unmutes the pane (real keys);
   - in Vim mode, `)` `(` step the pane by 10% and the page follows, `M` mutes the tab, and `Space u j` `Space u k` `Space u m` change the master, each with its message;
   - `Space v` opens media mode: `k` `k` `j` step the pane's volume with the mode still open, `l` `l` `h` set the page's player to 1.25× (read back from the page) and `=` to 1×, Escape leaves (a later `k` changes nothing), and `m` mutes and leaves (a picture, `-media-mode`);
   - in regular mode, ⌃. ⌃. make the player 1.5×, ⌃, 1.25× and ⌃/ 1×, each with its message.
 
-  19 passed on November 3, 2026; 23 of 23 on November 4, with media mode and speed.
+  19 passed on November 3, 2026; 23 of 23 on November 4, with media mode and speed; 24 of 24 on November 5, with a closed tab dropping out.
 - `NOTOLIBRA_ENGINE_UI_TEST=audio` (the panel's Pause, Play, Mute, Unmute) still passes 9 of 9, and `NOTOLIBRA_CHAT_TEST=vim` passes 125 of 125.
 - **Checked by unit tests and code only, not by a hidden run:**
   - the Library viewer's, embeds', the podcast's and read-aloud's gains, since hidden runs keep players silent;
