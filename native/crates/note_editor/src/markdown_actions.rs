@@ -389,9 +389,14 @@ impl MarkdownElement {
             // header over its top strip, a table's copy button under it.
             // (Before November 4, 2026, only the hovered block's, over its
             // top right.) A table is drawn whole on its first line.
+            // Outside chat (Learn) there is no header strip to sit in, so a
+            // code block's or table's toolbar still shows only while it is
+            // hovered (or held, or just copied), over its top right.
+            let chat = self.metrics.chat;
+            let active = [doc.hovered_block(), doc.actions.held, doc.actions.copied];
             let shown: Vec<(ActionBlock, Bounds<Pixels>, ToolbarState)> = rects
                 .iter()
-                .filter(|(_, _, top)| *top)
+                .filter(|(block, _, top)| *top && (chat || block.kind == ActionKind::Details || active.contains(&Some(block.from))))
                 .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width, open: doc.details_open(block.from) }))
                 .collect();
             (rects.into_iter().map(|(block, rect, _)| (block, rect)).collect::<Vec<_>>(), shown)
@@ -402,6 +407,10 @@ impl MarkdownElement {
             let mut toolbar = (actions.toolbar)(&block, state, window, cx);
             let measured = toolbar.layout_as_root(AvailableSpace::min_size(), window, cx);
             let origin = match block.kind {
+                ActionKind::Code | ActionKind::Table if !self.metrics.chat => {
+                    let inset = px(6.);
+                    point(rect.right() - measured.width - inset, rect.top() + inset)
+                }
                 // The header spans the block's top strip.
                 ActionKind::Code | ActionKind::Details => rect.origin,
                 // Under the table, at its right edge (`MarkdownTable`).
