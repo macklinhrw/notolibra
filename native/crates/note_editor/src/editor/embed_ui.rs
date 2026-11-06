@@ -16,6 +16,7 @@
 //!   muting, the current time, and video frames composited from the
 //!   platform player (`super::platform::Player`).
 
+use super::blocks::{BlockKind, BlockLayout, BlockSpec};
 use super::layout::{FragmentKind, LineDecorations, LineLayout, Metrics, SourceMap};
 use super::media::{Content, EmbedLayout, EmbedView, Item, MediaInfo, system_theme, text_width};
 use super::theme::Theme;
@@ -35,6 +36,11 @@ pub struct EmbedBox {
     pub view: Rc<EmbedView>,
     /// The line's right edge (window x), which bounds resizing.
     pub line_right: Pixels,
+    /// In a table cell or a callout: players and PDF regions work, but
+    /// there's no Edit embed or resizing, as their Markdown renderer mounts
+    /// them, and `source` starts at the cell's or body line's start plus
+    /// the embed's offset in its shown text.
+    pub in_block: bool,
 }
 
 impl EmbedBox {
@@ -65,7 +71,8 @@ impl EmbedBox {
     /// Whether hover reveals the Edit embed button (it's drawn in place on
     /// failures and blocks).
     fn hover_button(&self) -> bool {
-        self.layout.button.is_none() && !matches!(*self.view.content, Content::Block { .. })
+        !self.in_block
+            && self.layout.button.is_none() && !matches!(*self.view.content, Content::Block { .. })
     }
 }
 
@@ -92,29 +99,87 @@ pub fn embed_boxes(
             break;
         }
         let Some(line) = decorations.get(index) else { break };
+        let block_origin = point(text_origin.x, text_origin.y + tops[index]);
+        if let (Some(block), Some(spec)) = (&layouts[index].block, &line.block) {
+            block_embed_boxes(block, spec, block_origin, text_origin.x + line_width, &mut found);
+            continue;
+        }
         if line.embeds.is_empty() {
             continue;
         }
-        for row in &layouts[index].rows {
-            for fragment in &row.fragments {
-                let (FragmentKind::Embed(layout), SourceMap::Atomic { from, to }) = (&fragment.kind, &fragment.source) else {
-                    continue;
-                };
-                let Some(view) = line.embeds.iter().find(|embed| embed.from == *from) else { continue };
-                found.push(EmbedBox {
-                    bounds: Bounds::new(
-                        point(text_origin.x + fragment.x, text_origin.y + tops[index] + row.y),
-                        size(layout.width, layout.height),
-                    ),
-                    source: lines[index].start + from..lines[index].start + to,
-                    layout: layout.clone(),
-                    view: view.clone(),
-                    line_right: text_origin.x + line_width,
-                });
-            }
-        }
+        line_embed_boxes(&layouts[index], &line.embeds, block_origin, lines[index].start, text_origin.x + line_width, false, &mut found);
     }
     found
+}
+
+/// The embeds drawn in one laid-out line whose top-left is at `origin`
+/// (window coordinates) and whose text starts at document offset `start`.
+fn line_embed_boxes(
+    layout: &LineLayout,
+    embeds: &[Rc<EmbedView>],
+    origin: Point<Pixels>,
+    start: u32,
+    line_right: Pixels,
+    in_block: bool,
+    found: &mut Vec<EmbedBox>,
+) {
+    for row in &layout.rows {
+        for fragment in &row.fragments {
+            let (FragmentKind::Embed(embed), SourceMap::Atomic { from, to }) = (&fragment.kind, &fragment.source) else {
+                continue;
+            };
+            let Some(view) = embeds.iter().find(|view| view.from == *from) else { continue };
+            found.push(EmbedBox {
+                bounds: Bounds::new(point(origin.x + fragment.x, origin.y + row.y), size(embed.width, embed.height)),
+                source: start + from..start + to,
+                layout: embed.clone(),
+                view: view.clone(),
+                line_right,
+                in_block,
+            });
+        }
+    }
+}
+
+/// The embeds in a table's cells or a callout's body, the block drawn with
+/// its top-left at `origin`. A sideways-scrolled table's embeds are moved
+/// with its grid, and those scrolled out of view are left out.
+fn block_embed_boxes(block: &BlockLayout, spec: &BlockSpec, origin: Point<Pixels>, line_right: Pixels, found: &mut Vec<EmbedBox>) {
+    match &spec.kind {
+        BlockKind::Table(table) => {
+            let shift = block.grid_shift();
+            let first = found.len();
+            for cell in &block.cells {
+                let Some((_, decorations)) = table.rows.get(cell.row).and_then(|row| row.get(cell.column)) else { continue };
+                if decorations.embeds.is_empty() {
+                    continue;
+                }
+                let start = table.cell_sources.get(cell.row).and_then(|row| row.get(cell.column)).copied().unwrap_or(spec.from);
+                let at = point(origin.x + cell.text_origin.x + shift, origin.y + cell.text_origin.y);
+                line_embed_boxes(&cell.layout, &decorations.embeds, at, start, line_right, true, found);
+            }
+            if let Some(scroll) = &block.scroll {
+                let (left, right) = (origin.x, origin.x + scroll.viewport);
+                let mut index = first;
+                while index < found.len() {
+                    let host = found[index].host();
+                    if host.left() < left || host.right() > right {
+                        found.remove(index);
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+        }
+        BlockKind::Callout(callout) => {
+            for ((line_origin, layout), (_, decorations, start)) in block.body_lines.iter().zip(&callout.body) {
+                if !decorations.embeds.is_empty() {
+                    line_embed_boxes(layout, &decorations.embeds, origin + *line_origin, *start, line_right, true, found);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +298,7 @@ impl NoteEditor {
         let Some(embed) = self.embed_under(position) else { return false };
         let editable = self.mode() != ViewMode::Reading;
         if editable
+            && !embed.in_block
             && (!embed.hover_button() || self.media.ui.hovered == Some(embed.source.start))
             && embed.edit_button().contains(&position)
             && !matches!(*embed.view.content, Content::Block { .. } if embed.layout.button.is_none())
@@ -251,7 +317,7 @@ impl NoteEditor {
                 cx.emit(EditorEvent::OpenLink { target: link.clone(), new_tab: event.modifiers.platform });
                 true
             }
-            Content::Image { .. } if editable && in_target => {
+            Content::Image { .. } if editable && in_target && !embed.in_block => {
                 self.reveal_embed_source(embed.source.start + 1, cx);
                 true
             }
@@ -357,7 +423,7 @@ impl NoteEditor {
         self.media.ui.menu = (self.mode() != ViewMode::Reading)
             .then(|| self.embed_under(position))
             .flatten()
-            .filter(|b| b.layout.target.is_some())
+            .filter(|b| b.layout.target.is_some() && !b.in_block)
             .map(|b| (b.source.start, b.view.spec.width.is_some() || b.view.spec.height.is_some()));
     }
 
@@ -460,14 +526,14 @@ impl NoteEditor {
         }
         let embed = self.embed_under(position)?;
         let editable = self.mode() != ViewMode::Reading;
-        if editable && self.media.ui.hovered == Some(embed.source.start) && embed.edit_button().contains(&position) {
+        if editable && !embed.in_block && self.media.ui.hovered == Some(embed.source.start) && embed.edit_button().contains(&position) {
             return Some(CursorStyle::Arrow);
         }
         let in_target = embed.target().is_some_and(|t| t.contains(&position));
         match &*embed.view.content {
             Content::Media(_) => Some(CursorStyle::Arrow),
             Content::Pdf { .. } if in_target => Some(CursorStyle::PointingHand),
-            Content::Drawing(_) => Some(CursorStyle::PointingHand),
+            Content::Drawing(_) if !embed.in_block => Some(CursorStyle::PointingHand),
             _ => None,
         }
     }
@@ -563,6 +629,17 @@ impl NoteEditor {
     /// each drawn embed.
     pub fn embeds_for_test(&self) -> Vec<(Range<u32>, Bounds<Pixels>, Option<Bounds<Pixels>>)> {
         self.embed_boxes().into_iter().map(|b| (b.source.clone(), b.bounds, b.target())).collect()
+    }
+
+    /// For verification runs: the first player's source range and the
+    /// centre of its play button (audio and video, in tables and callouts too).
+    pub fn play_button_for_test(&self) -> Option<(Range<u32>, Point<Pixels>)> {
+        self.embed_boxes().into_iter().find_map(|embed| {
+            let Content::Media(info) = &*embed.view.content else { return None };
+            let bounds = embed.target().unwrap_or_else(|| embed.host());
+            let c = controls(bounds, info.video);
+            Some((embed.source.clone(), point(c.play, c.row)))
+        })
     }
 
     /// For verification runs: why each embed that couldn't load failed.
@@ -900,7 +977,9 @@ pub fn overlay(editor: &NoteEditor, theme: &Theme, metrics: Metrics, window: &mu
         }
         if hovered && !resizing {
             let mut items = Vec::new();
-            if let Content::Drawing(drawing) = &*embed.view.content {
+            if let Content::Drawing(drawing) = &*embed.view.content
+                && !embed.in_block
+            {
                 let host = embed.host();
                 let frame = Bounds::new(point(host.left(), host.top() + px(4.)), size(host.size.width, host.size.height - px(8.)));
                 if drawing.image.is_some() {

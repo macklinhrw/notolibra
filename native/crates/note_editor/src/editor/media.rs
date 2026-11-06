@@ -37,7 +37,8 @@
 //!   scales the current picture until the sharper one arrives.
 //! - **Tables and callouts** show embeds too (`.table-cell-markdown
 //!   .media-embed { max-width: 280px }`), without resizing or Edit embed, as
-//!   their Markdown renderer mounts them.
+//!   their Markdown renderer mounts them; their players and PDF
+//!   regions work as on any line.
 
 use super::layout::{self, LineDecorations, Metrics};
 use super::theme::Theme;
@@ -450,10 +451,35 @@ impl MediaCache {
                     }
                 }
             }
-            if let Some(block) = &decorations.block {
+            if let Some(block) = &mut decorations.block {
+                // Players in a table or callout are numbered in turn too,
+                // so each keeps its own player.
+                let mut wanted = Vec::new();
                 block_embeds(block, &mut |view| {
                     used.insert(view.cache.clone());
+                    if let Content::Media(info) = &*view.content {
+                        let count = players.entry(info.url.clone()).or_insert(0);
+                        urls.insert(super::embed_ui::player_key(&info.url, *count));
+                        wanted.push(*count);
+                        *count += 1;
+                    }
                 });
+                let mut current = Vec::new();
+                block_embeds(block, &mut |view| {
+                    if matches!(*view.content, Content::Media(_)) {
+                        current.push(view.instance);
+                    }
+                });
+                if current != wanted {
+                    let mut wanted = wanted.into_iter();
+                    block_embeds_mut(Rc::make_mut(block), &mut |view| {
+                        if matches!(*view.content, Content::Media(_))
+                            && let Some(instance) = wanted.next()
+                        {
+                            Rc::make_mut(view).instance = instance;
+                        }
+                    });
+                }
             }
         }
         used.remove("");
@@ -709,6 +735,20 @@ pub(super) fn block_embeds(block: &super::blocks::BlockSpec, f: &mut dyn FnMut(&
     };
     for decorations in lines {
         for view in &decorations.embeds {
+            f(view);
+        }
+    }
+}
+
+/// [`block_embeds`], able to change them.
+fn block_embeds_mut(block: &mut super::blocks::BlockSpec, f: &mut dyn FnMut(&mut Rc<EmbedView>)) {
+    let lines: Vec<&mut LineDecorations> = match &mut block.kind {
+        super::blocks::BlockKind::Table(table) => table.rows.iter_mut().flatten().map(|(_, decorations)| decorations).collect(),
+        super::blocks::BlockKind::Callout(callout) => callout.body.iter_mut().map(|(_, decorations, _)| decorations).collect(),
+        _ => Vec::new(),
+    };
+    for decorations in lines {
+        for view in &mut decorations.embeds {
             f(view);
         }
     }

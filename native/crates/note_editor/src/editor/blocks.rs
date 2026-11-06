@@ -191,6 +191,9 @@ pub struct BlockLayout {
     /// Table cells' drawn text (block-relative), so a press or drag inside
     /// a cell can find the character under it (selecting and copying).
     pub cells: Vec<CellText>,
+    /// A callout's body lines as drawn (block-relative), by body index, so
+    /// presses reach the embeds in them.
+    pub body_lines: Vec<(Point<Pixels>, Rc<LineLayout>)>,
     /// A table wider than the note: its grid scrolls sideways. Items,
     /// targets, links and cells are laid out on the whole grid; painting and
     /// the methods here shift them by the offset.
@@ -438,6 +441,7 @@ pub fn layout_block(
                 editing: None,
                 links: Vec::new(),
                 cells: Vec::new(),
+                body_lines: Vec::new(),
                 scroll: None,
             }
         }
@@ -455,6 +459,7 @@ pub fn layout_block(
                 editing: None,
                 links: Vec::new(),
                 cells: Vec::new(),
+                body_lines: Vec::new(),
                 scroll: None,
             }
         }
@@ -504,7 +509,7 @@ fn layout_table(
         .collect();
     let columns = table.align.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
     if columns == 0 {
-        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new(), scroll: None };
+        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new(), body_lines: Vec::new(), scroll: None };
     }
     // Natural column widths: the widest cell on one line, plus padding;
     // and minimum widths: the longest word, so short columns don't wrap
@@ -719,7 +724,7 @@ fn layout_table(
             items.push(Item::Rect { bounds: Bounds::new(point(px(0.), row_y - px(1.)), size(table_width, px(1.))), color: rule, radius: px(0.) });
         }
         // Room under it for the copy button (the chat's block actions).
-        return BlockLayout { height: bottom + px(CHAT_TABLE_TOOLS), items, targets: Vec::new(), editing: None, links, cells: cell_texts, scroll: None };
+        return BlockLayout { height: bottom + px(CHAT_TABLE_TOOLS), items, targets: Vec::new(), editing: None, links, cells: cell_texts, body_lines: Vec::new(), scroll: None };
     }
     // The grid: 1px borders around every cell (`border-collapse`).
     let mut x = px(0.);
@@ -761,7 +766,7 @@ fn layout_table(
     });
     if table.read_only {
         // `.chat-table`'s margin below.
-        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts, scroll: None };
+        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts, body_lines: Vec::new(), scroll: None };
     }
     let scroll = scrolls.then(|| {
         let header = {
@@ -835,6 +840,7 @@ fn layout_table(
         editing,
         links,
         cells: cell_texts,
+        body_lines: Vec::new(),
         scroll,
     }
 }
@@ -914,6 +920,7 @@ fn layout_callout(
     }
     let title_start = callout.title_from;
     y += title.height;
+    let mut body_lines = Vec::new();
     if !callout.collapsed && !callout.body.is_empty() {
         y += px(12.);
         for (text, decorations, source) in &callout.body {
@@ -925,6 +932,7 @@ fn layout_callout(
             ));
             link_areas(&line, decorations, point(inner_x, y), &mut links);
             items.push(Item::Line { origin: point(inner_x, y), layout: line.clone() });
+            body_lines.push((point(inner_x, y), line.clone()));
             y += line.height;
         }
     }
@@ -946,6 +954,7 @@ fn layout_callout(
         editing: None,
         links,
         cells: Vec::new(),
+        body_lines,
         scroll: None,
     }
 }
