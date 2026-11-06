@@ -12,6 +12,7 @@
 //! | [`occurrences`] | `src/tasks/occurrences.ts` |
 //! | [`index`] | `useTaskIndex`, `findTask`, project names (`src/tasks/store.ts`) |
 //! | [`blocks`] | Today's blocks: tasks placed in a routine's day (🧱), Fill from project, time by label (native only, November 5, 2026) |
+//! | [`screens`] | What the Schedule's screens summarise: day plans, folded routines, streaks, block suggestions, a project's week (native only, November 5, 2026) |
 //! | [`proposal`] | The chat's schedule changes as a reviewable proposal (native only, November 5, 2026) |
 //! | [`actions`] | `taskActions` and `undoTaskChange` (`src/tasks/store.ts`), over a [`actions::Notes`] store |
 //! | [`history`] | `src/tasks/history.ts` |
@@ -46,6 +47,7 @@ pub mod pomodoro;
 pub mod proposal;
 pub mod replan;
 pub mod rows;
+pub mod screens;
 pub mod sync;
 pub mod task;
 pub mod text;
