@@ -644,6 +644,10 @@ pub struct Subagent {
     /// The tool call that launched it (its row in the work log).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_use: Option<String>,
+    /// Calls that launched it before `tool_use`: Claude resumes an agent
+    /// under a new call but tags its messages with the first one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_tool_uses: Vec<String>,
     /// Its own chat here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child: Option<String>,
@@ -685,6 +689,16 @@ pub struct Subagent {
 }
 
 impl Subagent {
+    /// Whether `id` names it: its own id, or a call that launched it.
+    pub fn answers_to(&self, id: &str) -> bool {
+        self.id == id || self.launched_by(id)
+    }
+
+    /// Whether the tool call `call` launched it (or resumed it).
+    pub fn launched_by(&self, call: &str) -> bool {
+        self.tool_use.as_deref() == Some(call) || self.earlier_tool_uses.iter().any(|c| c == call)
+    }
+
     /// How long it has run, or ran.
     pub fn elapsed(&self, now: Millis) -> Millis {
         (self.completed_at.unwrap_or(now) - self.started_at).max(0)

@@ -623,7 +623,12 @@ impl ChatEngine {
         if self.threads.contains_key(&id) {
             return self.take();
         }
-        let recovered = recover(&mut record);
+        let mut recovered = recover(&mut record);
+        // Agents that ran inside its session ended with the app; only chats
+        // an agent started run on their own.
+        if end_session_agents(&mut record) {
+            recovered.get_or_insert_with(Vec::new);
+        }
         let needs_note = record.meta.note.is_none() && !record.messages.is_empty();
         // A queue saved before the app closed comes back to the composer; it never sends by itself.
         let held = !record.meta.queued.is_empty();
@@ -1765,12 +1770,19 @@ impl ChatEngine {
                 }
                 let turn = self.threads[thread].record.turns.iter().rev().find(|t| t.state == TurnState::Running).map(|t| t.id.clone());
                 let state = self.threads.get_mut(thread).unwrap();
-                let found = state.record.meta.subagents.iter().position(|a| a.id == task || (tool_use.is_some() && a.tool_use == tool_use) || a.tool_use.as_deref() == Some(task.as_str()));
+                let found = state.record.meta.subagents.iter().position(|a| a.answers_to(&task) || tool_use.as_deref().is_some_and(|call| a.launched_by(call)));
                 let agent = match found {
                     Some(at) => {
                         let agent = &mut state.record.meta.subagents[at];
                         // A lazily made record (its messages came first) takes the real id.
                         agent.id = task.clone();
+                        // A resume comes under a new call; its messages still name the first.
+                        if let (Some(new), Some(old)) = (&tool_use, &agent.tool_use)
+                            && new != old
+                            && !agent.earlier_tool_uses.contains(old)
+                        {
+                            agent.earlier_tool_uses.push(old.clone());
+                        }
                         agent.tool_use = tool_use.or(agent.tool_use.take());
                         agent.kind = kind;
                         if !title.is_empty() {
@@ -1853,7 +1865,7 @@ impl ChatEngine {
     }
 
     fn agent_mut(&mut self, thread: &str, task: &str) -> Option<&mut Subagent> {
-        self.threads.get_mut(thread)?.record.meta.subagents.iter_mut().find(|a| a.id == task || a.tool_use.as_deref() == Some(task))
+        self.threads.get_mut(thread)?.record.meta.subagents.iter_mut().find(|a| a.answers_to(task))
     }
 
     /// An agent's work ended: its record, and its chat's turn.
@@ -1996,7 +2008,7 @@ impl ChatEngine {
     /// The chat of the agent behind `task` (its id or the call that
     /// launched it) and its turn there; one is made if its messages came first.
     fn child_of(&mut self, thread: &str, task: &str) -> Option<(String, String)> {
-        let known = self.threads.get(thread)?.record.meta.subagents.iter().find(|a| a.id == task || a.tool_use.as_deref() == Some(task)).cloned();
+        let known = self.threads.get(thread)?.record.meta.subagents.iter().find(|a| a.answers_to(task)).cloned();
         let agent = match known {
             Some(agent) => agent,
             None => {
@@ -2630,6 +2642,19 @@ fn recover(record: &mut ThreadRecord) -> Option<Vec<JournalEntry>> {
     entries.extend(record.messages.iter().filter(|m| messages.contains(&m.id)).map(|m| JournalEntry::Message { message: (**m).clone() }));
     entries.extend(record.activities.iter().filter(|a| activities.contains(&a.id)).map(|a| JournalEntry::Activity { activity: (**a).clone() }));
     Some(entries)
+}
+
+/// A stored chat comes back without a session: the agents that ran inside
+/// its last one stopped with it (as of the chat's last change). Whether any did.
+fn end_session_agents(record: &mut ThreadRecord) -> bool {
+    let closed = record.meta.updated_at;
+    let mut ended = false;
+    for agent in record.meta.subagents.iter_mut().filter(|a| a.status.active() && !a.is_chat()) {
+        agent.status = SubagentStatus::Stopped;
+        agent.completed_at = Some(closed.max(agent.started_at));
+        ended = true;
+    }
+    ended
 }
 
 /// `compactionTitle`: "Context compacted 180k → 42k tokens" when both are known.

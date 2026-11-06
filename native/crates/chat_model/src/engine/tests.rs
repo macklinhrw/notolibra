@@ -854,6 +854,53 @@ fn a_subagent_gets_its_own_chat_and_background_work_keeps_the_chat_waiting() {
     assert!(h.engine.thread(&child).is_none());
 }
 
+/// Claude resumes an agent under a new call but tags its messages with the
+/// call that first launched it: they reach the same agent, not a new one.
+#[test]
+fn a_resumed_agent_keeps_its_first_call() {
+    let mut h = Harness::new();
+    h.start("t");
+    let first = h.send("t", "u1", "Run the pilot");
+    h.complete(first, EffectResult::Turn(Ok("turn-1".into())));
+    h.ingest("t", vec![
+        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+        RuntimeEvent::Task(TaskEvent::Started { task: "a1".into(), tool_use: Some("toolu_1".into()), kind: TaskKind::Agent, title: "Pilot".into(), agent_type: Some("worker".into()), prompt: None, model: None, background: true, depth: Some(1) }),
+        RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Stopped, summary: None, tool_uses: None, tokens: None }),
+        // Resumed by a second call.
+        RuntimeEvent::Task(TaskEvent::Started { task: "a1".into(), tool_use: Some("toolu_2".into()), kind: TaskKind::Agent, title: "Pilot".into(), agent_type: Some("worker".into()), prompt: None, model: None, background: true, depth: Some(1) }),
+        RuntimeEvent::Child { task: "toolu_1".into(), event: Box::new(RuntimeEvent::Item { phase: Phase::Completed, turn: String::new(), item: assistant("c1", Some("Resuming.")) }) },
+        RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("Done.".into()), tool_uses: None, tokens: None }),
+    ]);
+    let agents = &h.record("t").meta.subagents;
+    assert_eq!(agents.len(), 1, "{agents:?}");
+    assert_eq!((agents[0].status, agents[0].tool_use.as_deref(), agents[0].earlier_tool_uses.clone()), (SubagentStatus::Completed, Some("toolu_2"), vec!["toolu_1".to_owned()]));
+    let child = agents[0].child.clone().unwrap();
+    assert!(h.record(&child).messages.iter().any(|m| m.text == "Resuming."));
+    h.check_journal("t");
+}
+
+/// A chat restored from disk has no session: agents that ran in it stopped
+/// with the app; a chat an agent started runs on its own.
+#[test]
+fn a_restored_chat_ends_the_agents_its_session_ran() {
+    let mut h = Harness::new();
+    let mut record = {
+        h.start("seed");
+        h.send("seed", "u0", "Hi");
+        h.engine.snapshot("seed").unwrap()
+    };
+    record.meta.id = "old".into();
+    record.meta.updated_at = 5_000;
+    let agent = |id: &str, agent_type: Option<&str>| Subagent { id: id.into(), kind: TaskKind::Agent, title: id.into(), agent_type: agent_type.map(Into::into), status: SubagentStatus::Running, started_at: 1_000, ..Default::default() };
+    record.meta.subagents = vec![agent("inside", Some("worker")), agent("own-chat", Some(crate::delegation::CHAT_AGENT))];
+    h.stored.insert("old".into(), record.clone());
+    h.command(Command::Insert(Box::new(record)));
+    let agents = &h.record("old").meta.subagents;
+    assert_eq!((agents[0].status, agents[0].completed_at), (SubagentStatus::Stopped, Some(5_000)));
+    assert_eq!(agents[1].status, SubagentStatus::Running);
+    h.check_journal("old");
+}
+
 // ---- generated titles (T3 Code's thread titles) ----
 
 fn titles(effects: &[Effect]) -> Vec<(EffectId, TitleRequest)> {

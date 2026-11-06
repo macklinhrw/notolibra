@@ -195,14 +195,14 @@ impl ChatPane {
     /// Timeline rows whose agents are still working (their times change).
     pub(super) fn live_agent_rows(&self, cx: &App) -> Vec<usize> {
         let Some(record) = self.record(cx) else { return Vec::new() };
-        let calls: Vec<&str> = record.meta.subagents.iter().filter(|a| a.status.active()).filter_map(|a| a.tool_use.as_deref()).collect();
+        let calls: Vec<&str> = record.meta.subagents.iter().filter(|a| a.status.active()).flat_map(|a| a.tool_use.iter().chain(&a.earlier_tool_uses).map(String::as_str)).collect();
         self.rows.iter().enumerate().filter(|(_, row)| matches!(row, Row::Work(ids, _) if ids.iter().any(|id| calls.contains(&id.as_str())))).map(|(i, _)| i).collect()
     }
 
     /// The agents a timeline step launched, drawn as agents (or `None`: it launched none).
     pub(super) fn subagent_rows(&self, activity: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let record = self.record(cx)?;
-        let agents: Vec<Subagent> = record.meta.subagents.iter().filter(|a| a.tool_use.as_deref() == Some(activity)).cloned().collect();
+        let agents: Vec<Subagent> = record.meta.subagents.iter().filter(|a| a.launched_by(activity)).cloned().collect();
         if agents.is_empty() {
             return None;
         }

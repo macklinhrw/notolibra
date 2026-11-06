@@ -262,7 +262,7 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
     let messages: HashMap<&str, &Arc<ChatMessage>> = record.messages.iter().map(|m| (m.id.as_str(), m)).collect();
     let activities: HashMap<&str, &Arc<ChatActivity>> = record.activities.iter().map(|a| (a.id.as_str(), a)).collect();
     // Steps that launched agents draw the agents instead.
-    let launched: HashSet<&str> = record.meta.subagents.iter().filter_map(|a| a.tool_use.as_deref()).collect();
+    let launched: HashSet<&str> = record.meta.subagents.iter().flat_map(|a| a.tool_use.iter().chain(&a.earlier_tool_uses).map(String::as_str)).collect();
     let mut index = FindIndex { items: Vec::new(), folds: Vec::new(), by_key: HashMap::new() };
     let mut fold: Option<String> = None;
     let mut kept = IndexCache::new();
