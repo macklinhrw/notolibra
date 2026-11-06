@@ -3,6 +3,11 @@
 //! `#Project`, `/Section`, `@label`) and shows what it recognized as chips;
 //! the Date and Priority buttons and the project menu set the same fields
 //! and win over what was typed. Inline under a group, or in a dialog (`q`).
+//!
+//! In the dialog (a floating panel, docs/tasks.md → Every screen in one
+//! design) it also suggests blocks with room for the task, matched by its
+//! label or project (`organize::screens::suggest_blocks`): ⇥ goes through
+//! them and "Don't place it"; Enter adds the task placed in the one chosen.
 
 use super::date_picker::{DateEvent, DatePicker};
 use super::service::Organize;
@@ -15,7 +20,7 @@ use gpui_kit::*;
 use note_model::quick_add::{QuickAdd as Parsed, QuickAddContext, QuickAddProject, parse_quick_add};
 use organize::document::{Placement, TaskRef};
 use organize::format::{day_label, duration_label, time_label};
-use organize::task::NewTask;
+use organize::task::{NewTask, display_title};
 use std::rc::Rc;
 
 /// Where a new task goes and what it starts with (`QuickAddDefaults`).
@@ -63,6 +68,9 @@ pub struct QuickAdd {
     pending: bool,
     date_bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
     priority_bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    /// The suggested block chosen (its index; the list's length is "Don't
+    /// place it"), in the dialog.
+    choice: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -73,7 +81,17 @@ impl QuickAdd {
         let subscriptions = vec![
             cx.subscribe_in(&title, window, |this: &mut Self, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
+                    // A tab typed as text (the key's text path): ⇥, the next block.
+                    let value = this.title.read(cx).value().to_string();
+                    if value.contains('\t') {
+                        let clean = value.replace('\t', "");
+                        this.title.update(cx, |s, cx| s.set_value(clean, window, cx));
+                        this.reparse(cx);
+                        this.cycle(cx);
+                        return;
+                    }
                     this.reparse(cx);
+                    this.choice = 0;
                     cx.notify();
                 }
                 InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -103,6 +121,7 @@ impl QuickAdd {
             pending: false,
             date_bounds: Rc::default(),
             priority_bounds: Rc::default(),
+            choice: 0,
             _subscriptions: subscriptions,
         };
         this.reparse(cx);
@@ -122,6 +141,40 @@ impl QuickAdd {
 
     pub fn submit_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.submit(window, cx);
+    }
+
+    /// Blocks with room for the task as typed (the dialog only).
+    fn suggestions(&self, cx: &mut Context<Self>) -> Vec<organize::screens::Suggestion> {
+        if !self.dialog || self.subtask() || self.parsed.title.trim().is_empty() {
+            return Vec::new();
+        }
+        let schedule = self.schedule();
+        if schedule.time.is_some() || schedule.recurrence.is_some() {
+            return Vec::new();
+        }
+        let (project, _) = self.target();
+        let (index, ledger) = self.organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
+        let today = clock::today();
+        let work = organize::screens::NewWork { date: schedule.date.as_deref(), length: schedule.duration, labels: &self.parsed.labels, project: Some(project.as_str()) };
+        organize::screens::suggest_blocks(&index, ledger.as_ref(), &work, &today, clock::minutes_now(), 4)
+    }
+
+    /// ⇥: the next suggestion, then "Don't place it", then the first again.
+    pub fn cycle(&mut self, cx: &mut Context<Self>) {
+        let count = self.suggestions(cx).len();
+        if count > 0 {
+            self.choice = (self.choice + 1) % (count + 1);
+            cx.notify();
+        }
+    }
+
+    /// The suggestions as text, the chosen one marked (checks).
+    pub fn suggestions_for_test(&mut self, cx: &mut Context<Self>) -> Vec<String> {
+        let found = self.suggestions(cx);
+        let choice = self.choice.min(found.len());
+        let mut out: Vec<String> = found.iter().enumerate().map(|(i, s)| format!("{}{} {} free {}", if i == choice { "> " } else { "" }, display_title(&s.occurrence.task.title), s.slot.day, s.free)).collect();
+        out.push(format!("{}Don't place it", if choice == found.len() { "> " } else { "" }));
+        out
     }
 
     fn projects(&self, cx: &App) -> Vec<QuickAddProject> {
@@ -179,17 +232,20 @@ impl QuickAdd {
         let (project, section) = self.target();
         let at = if self.subtask() { Placement { parent: self.defaults.parent.clone(), ..Placement::default() } } else { Placement::section(section.as_deref()) };
         let schedule = self.schedule();
+        // Placed in the block chosen: dated its day, without a time of its own.
+        let found = self.suggestions(cx);
+        let block = found.get(self.choice).map(|s| s.slot.clone());
         let task = NewTask {
             title: name,
             labels: self.parsed.labels.clone(),
-            date: schedule.date,
-            time: schedule.time,
+            date: block.as_ref().map(|b| b.day.clone()).or(schedule.date),
+            time: if block.is_some() { None } else { schedule.time },
             duration: schedule.duration,
             recurrence: schedule.recurrence,
             priority: self.priority(),
             done: None,
             id: None,
-            block: None,
+            block,
         };
         let description = self.description.read(cx).value().to_string();
         let result = self.organize.update(cx, |o, cx| o.act(true, cx, |actions| actions.add(&project, &at, &task, &description)));
@@ -202,6 +258,7 @@ impl QuickAdd {
                 self.priority = None;
                 self.target = None;
                 self.dates = true;
+                self.choice = 0;
                 self.reparse(cx);
                 cx.emit(QuickAddEvent::Added);
                 if self.keep_open {
@@ -273,6 +330,9 @@ impl Render for QuickAdd {
         let (project, section) = self.target();
         let subtask = self.subtask();
         let focused = self.title.read(cx).focus_handle(cx).contains_focused(window, cx) || self.description.read(cx).focus_handle(cx).contains_focused(window, cx);
+        let found = self.suggestions(cx);
+        let choice = self.choice.min(found.len());
+        let index_for_labels = self.organize.read(cx).index.clone();
         let organize = self.organize.read(cx);
         let projects: Vec<(String, String, Vec<String>)> = organize.index.projects.iter().map(|p| (p.path.clone(), if p.inbox { "Inbox".to_owned() } else { p.name.clone() }, p.sections.iter().map(|s| s.title.clone()).collect())).collect();
         let parsed = self.parsed.clone();
@@ -432,6 +492,60 @@ impl Render for QuickAdd {
             }
             None => None,
         };
+        // Blocks with room for it: ⇥ goes through them and "Don't place it".
+        let suggestions: Option<AnyElement> = (!found.is_empty()).then(|| {
+            let row = |id: SharedString, chosen: bool| {
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(30.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .text_size(px(12.5))
+                    .cursor_pointer()
+                    .when(chosen, |d| d.bg(pal.floating_selected()))
+                    .when(!chosen, |d| d.hover(move |s| s.bg(pal.floating_hover())))
+            };
+            let mut list = div().flex().flex_col().mt(px(6.)).mx(px(-8.)).child(div().px(px(8.)).pb(px(3.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child("PLACE IT IN A BLOCK · ⇥"));
+            for (i, suggestion) in found.iter().enumerate() {
+                let o = &suggestion.occurrence;
+                let (start, end) = organize::blocks::span(o).unwrap_or((0, 0));
+                let label = organize::blocks::label_of(&o.task, &index_for_labels);
+                let when = format!("{} {}", if o.date == today { "Today".to_owned() } else { organize::format::short_weekday(&o.date).to_owned() }, super::pieces::range(start, end));
+                let note = match (suggestion.empty, suggestion.fits) {
+                    (true, true) => "empty · fits".to_owned(),
+                    (true, false) => "empty".to_owned(),
+                    _ if suggestion.free >= 0 => format!("{} free", super::pieces::minutes_label(suggestion.free)),
+                    _ => format!("{} over", super::pieces::minutes_label(-suggestion.free)),
+                };
+                list = list.child(
+                    row(SharedString::from(format!("quick-add-block-{i}")), i == choice)
+                        .child(super::pieces::label_dot(super::pieces::label_color(&label, &pal)))
+                        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(display_title(&o.task.title)))
+                        .child(div().min_w_0().truncate().text_color(pal.muted_foreground).child(when))
+                        .child(div().flex_1())
+                        .child(div().flex_none().text_size(px(12.)).text_color(if suggestion.fits { pal.muted_foreground } else { pal.warning }).child(note))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choice = i;
+                            cx.notify();
+                        })),
+                );
+            }
+            let count = found.len();
+            list = list.child(
+                row("quick-add-no-block".into(), choice == count)
+                    .child(div().size(px(8.)).flex_none())
+                    .child(div().flex_1().child("Don't place it"))
+                    .children(schedule.date.as_ref().map(|d| div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("due {}", day_label(d, &today)))))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.choice = count;
+                        cx.notify();
+                    })),
+            );
+            list.into_any_element()
+        });
         let border = if focused { ::ui::mix(pal.input, pal.accent, 0.6) } else { pal.input };
         div()
             .id("quick-add")
@@ -444,16 +558,25 @@ impl Render for QuickAdd {
             .flex_col()
             .gap(px(2.))
             .when(!self.dialog, |d| d.my(px(8.)).pt(px(10.)).px(px(12.)).pb(px(8.)).border_1().border_color(border).rounded(px(10.)).bg(pal.document))
-            .when(self.dialog, |d| d.pt(px(14.)).px(px(16.)).pb(px(10.)).bg(pal.surface).rounded(px(12.)))
+            // In the dialog, the dialog's floating surface shows through.
+            .when(self.dialog, |d| d.pt(px(14.)).px(px(16.)).pb(px(10.)))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
                     cx.emit(QuickAddEvent::Close);
                 }
             }))
+            // ⇥ in the title (the field's tab action): the next block.
+            .capture_action(cx.listener(|this, _: &::ui::InputTab, _, cx| {
+                if this.dialog && !this.suggestions(cx).is_empty() {
+                    cx.stop_propagation();
+                    this.cycle(cx);
+                }
+            }))
             .child(::ui::TextField::new(&self.title).bare().input_text_size(px(13.)).disabled(self.pending))
             .child(::ui::TextArea::new(&self.description).bare().w_full().input_text_size(px(13.)))
             .when(!chips.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.)).mt(px(4.)).mb(px(2.)).children(chips)))
+            .children(suggestions)
             .child(
                 div()
                     .flex()

@@ -90,12 +90,12 @@ pub fn summary(occurrence: &Occurrence, placed: &[Arc<TaskEntry>]) -> String {
     if occurrence.done { "Done".into() } else { "Not checked off".into() }
 }
 
-fn normal(name: &str) -> String {
+pub(crate) fn normal(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 /// A routine's title without a trailing number ("Interview prep 3" → "Interview prep").
-fn stem(title: &str) -> &str {
+pub fn stem(title: &str) -> &str {
     let trimmed = title.trim_end_matches(|c: char| c.is_ascii_digit() || c == '–' || c == '-' || c.is_whitespace());
     if trimmed.is_empty() { title } else { trimmed }
 }

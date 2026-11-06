@@ -13,7 +13,8 @@
 //! | [`ui`] | `controls.tsx`, `TaskText.tsx`, `tasks.css`'s shared pieces |
 //! | [`tasks`] | `src/tasks/TasksPane.tsx`, `TaskRow.tsx`, `tasks.css` |
 //! | [`calendar`] | `src/tasks/CalendarView.tsx` |
-//! | [`quick_add`], [`date_picker`], [`task_dialog`] | `QuickAdd.tsx`, `controls.tsx`'s `DatePicker`, `TaskEditor.tsx` |
+//! | [`quick_add`], [`date_picker`], [`details`] | `QuickAdd.tsx`, `controls.tsx`'s `DatePicker`, `TaskEditor.tsx` (now the details panel) |
+//! | [`pieces`] | (native only) the pieces every Schedule screen is built from |
 //! | [`pomodoro`], [`widget`] | `src/pomodoro/PomodoroPane.tsx`, `PomodoroWidget.tsx`, `pomodoro.css` |
 //! | [`timer`] | `src/timer/TimerPane.tsx`, `timer.css` |
 //! | [`proposals`] | (native only) the chat's schedule changes as a proposal to review, apply or discard |
@@ -24,8 +25,10 @@ pub mod calendar;
 pub mod chime;
 pub use app_core::clock as clock;
 pub mod date_picker;
+pub mod details;
 pub use crate::task_notes as notes;
 pub mod pane;
+pub mod pieces;
 pub mod pomodoro;
 pub mod proposals;
 pub mod quick_add;
@@ -33,7 +36,6 @@ pub mod scan;
 pub mod service;
 pub mod settings;
 pub mod sink;
-pub mod task_dialog;
 pub mod tasks;
 pub mod timer;
 pub mod ui;

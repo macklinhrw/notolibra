@@ -109,6 +109,25 @@ pub fn hour_label(hour: i64) -> String {
 }
 
 /// `byTime`: timed tasks first in time order, then by priority, then as
+
+/// The ISO 8601 week number of `day` (`YYYY-MM-DD`): weeks start on
+/// Monday, and week 1 holds the year's first Thursday.
+pub fn iso_week(day: &str) -> u32 {
+    let Some(date) = calendar::parse_day(day) else { return 0 };
+    let (year, _, _) = calendar::parts(date);
+    let ordinal = days_between(&format!("{year:04}-01-01"), day) + 1;
+    // 2024-01-01 was a Monday: 1 is Monday, 7 Sunday.
+    let weekday = days_between("2024-01-01", day).rem_euclid(7) + 1;
+    let week = (ordinal - weekday + 10) / 7;
+    if week < 1 {
+        return iso_week(&format!("{:04}-12-28", year - 1));
+    }
+    if week == 53 && days_between(day, &format!("{:04}-01-04", year + 1)) < 8 - weekday {
+        return 1;
+    }
+    week as u32
+}
+
 /// they appear in their notes.
 pub fn by_time(a: &TaskEntry, b: &TaskEntry) -> Ordering {
     match (&a.time, &b.time) {
@@ -146,5 +165,9 @@ mod tests {
         assert_eq!(hour_label(13), "1 PM");
         assert_eq!(day_tone("2026-09-25", "2026-09-26"), DayTone::Overdue);
         assert_eq!(month_year("2026-09-26"), "September 2026");
+        assert_eq!(iso_week("2026-11-05"), 45);
+        assert_eq!(iso_week("2026-01-01"), 1);
+        assert_eq!(iso_week("2027-01-01"), 53);
+        assert_eq!(iso_week("2024-12-30"), 1);
     }
 }
