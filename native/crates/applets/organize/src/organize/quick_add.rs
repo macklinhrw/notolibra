@@ -566,8 +566,8 @@ impl Render for QuickAdd {
                     cx.emit(QuickAddEvent::Close);
                 }
             }))
-            // ⇥ in the title (the field's IndentInline): the next block.
-            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::IndentInline, _, cx| {
+            // ⇥ in the title (the field's tab action): the next block.
+            .capture_action(cx.listener(|this, _: &::ui::InputTab, _, cx| {
                 if this.dialog && !this.suggestions(cx).is_empty() {
                     cx.stop_propagation();
                     this.cycle(cx);

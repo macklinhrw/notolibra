@@ -511,3 +511,18 @@ When one day's occurrence is lengthened or shortened (a calendar resize with "On
 - **A project (and Inbox):** the rows grouped by the note's sections, each with its block or "Not placed"; a header line with progress and Open note; the project's inline add. Right panel: the project's hours this week (done and placed), notes linking to it, and the blocks that fill from it. Inbox is the same screen without sections.
 - **Completed:** each day lists what got done with the time and the block it was in, under a day header with hours by label. Right panel: each routine's streak over 14 days (a half square when some of the day's blocks were done), the week's time by label, the log note.
 - **Quick add:** a floating panel; fields picked out as typed; suggests blocks with room for the task (⇥ goes through them, or "Don't place it"); Enter adds.
+
+**Built (November 5, 2026, branch `t3/4c71843f`).** Every screen above, from shared pieces (`organize/pieces.rs`), with the model's summaries in `organize::screens` and three new `ui` tallies (`SegmentBar`, `Squares`, `ColumnBars`, on the gallery's Progress page). Defaults chosen:
+- **Not placed** shows on open one-off tasks with no time and no block, at the top of their note, that have a date or an estimate. Timed one-offs show their time instead.
+- **The details panel's scope** for a routine's When and Length starts at "this day only" each time it opens; changing the repeat itself always changes the series. A routine opened from a list shows its next open day.
+- **Block suggestions** (Quick add, and the panel's Place) match a routine whose label is one of the task's or names its project, that fills from the task's project, or that is written in the project's note; by day, those the task fits first, then time; at most four. Quick add's `#name` is the project (`@label` is a label), so "#japanese" finds the Japanese routines through the project's name. With nothing matching, the panel's Place lists today's and tomorrow's coming blocks. The first suggestion starts chosen; ⇥ reaches Don't place it after the last.
+- **Completed** counts a day's done rows by when they were checked off, and shows the last week's missed routines (ended unchecked, not skipped); its streaks count numbered routines ("Work block 1–5") as one, and a skipped day as no occurrence.
+- **Month** shows two one-offs or reminders per day, done % for past days and today once anything is done, hours otherwise; a click selects the day (no longer adds a task; a double click does).
+- **The tray** (overdue and undated tasks on the calendar's left) opens only when the right panel isn't shown; the panel's Not yet placed and No date replace it.
+- **The sidebar's search** opens from the magnifier beside Add task (the mockup has no search field).
+- **Colours:** today's date and the now line are the warning role, as Today's Now badge.
+
+**Deviations from the mockups:** the Day view's block shows its placed tasks' names on one line, not wrapped; the Week's crowded clusters keep their list card (now neutral) rather than one block each; Quick add picks out typed fields as chips under the title, not highlighted inside the text (the text field has no highlight ranges); the details panel's notes are an editable field with the links as chips under it, not rendered text; Completed's rows show the block or project, not Learn's details (cards, lesson); the header's clock reads as the Today header does (24-hour).
+
+**Open:** whether a click on a Month day should also open its details; whether Not placed should show on undated tasks without an estimate; whether "this day only" should be remembered per routine.
+

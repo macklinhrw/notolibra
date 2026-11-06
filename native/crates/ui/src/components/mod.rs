@@ -96,7 +96,7 @@ pub use swatch::Swatch;
 pub use switch::Switch;
 pub use tabs::{TabItem, Tabs, TabsVariant};
 pub use text_area::{TextArea, TextareaState};
-pub use text_field::{InputEscape, InputEvent, InputSelectAll, InputState, TextField};
+pub use text_field::{InputEscape, InputEvent, InputSelectAll, InputState, InputTab, TextField};
 pub use text_input::{InputKey, TextInput, focus_input};
 pub use toast::Toast;
 pub use toolbar::Toolbar;

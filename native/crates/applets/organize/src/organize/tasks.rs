@@ -158,6 +158,8 @@ struct Group {
 #[derive(Clone)]
 struct Done {
     key: String,
+    /// The day it was done on.
+    day: String,
     task: Arc<TaskEntry>,
     time: String,
     occurrence: String,
@@ -1228,7 +1230,7 @@ fn completed_days(index: &TaskIndex, data: &organize::ledger::TaskData, ledger: 
         let at = organize::rows::str_field(row, "completed_at").unwrap_or_default().to_owned();
         let occurrence = organize::rows::str_field(row, "occurrence_date").unwrap_or_default().to_owned();
         logged.insert(id.to_owned());
-        items.push((day, at, Done { key: organize::rows::str_field(row, "id").unwrap_or_default().to_owned(), task: task.clone(), time, occurrence, recurring: task.recurrence.is_some() && !task.completed }));
+        items.push((day.clone(), at, Done { day, key: organize::rows::str_field(row, "id").unwrap_or_default().to_owned(), task: task.clone(), time, occurrence, recurring: task.recurrence.is_some() && !task.completed }));
     }
     let _ = ledger;
     // Tasks completed before the ledger began keep their ✅ date.
@@ -1237,7 +1239,7 @@ fn completed_days(index: &TaskIndex, data: &organize::ledger::TaskData, ledger: 
             && let Some(done) = &task.done
             && !task.id.as_ref().is_some_and(|id| logged.contains(id))
         {
-            items.push((done.clone(), done.clone(), Done { key: task.key(), task: task.clone(), time: String::new(), occurrence: task.date.clone().unwrap_or_else(|| done.clone()), recurring: false }));
+            items.push((done.clone(), done.clone(), Done { day: done.clone(), key: task.key(), task: task.clone(), time: String::new(), occurrence: task.date.clone().unwrap_or_else(|| done.clone()), recurring: false }));
         }
     }
     items.sort_by(|a, b| b.1.cmp(&a.1));
@@ -1588,7 +1590,7 @@ impl TasksPane {
         let open_day = done.recurring.then(|| done.occurrence.clone());
         let right = if done.recurring {
             let length = done.task.duration.map(|d| pieces::minutes_label(d as i64)).unwrap_or_default();
-            let day = if done.occurrence != *today && days_between(&done.occurrence, today) > 1 { format!("for {}", day_label(&done.occurrence, today)) } else { String::new() };
+            let day = if done.occurrence != done.day { format!("for {}", day_label(&done.occurrence, today)) } else { String::new() };
             [length, day].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
         } else {
             match done.task.block.as_ref().and_then(|b| index.by_id.get(&b.routine)) {

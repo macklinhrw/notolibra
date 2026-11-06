@@ -10,7 +10,7 @@
 use gpui_kit::component::input::Input;
 /// The field's state and events, for features that own a [`TextField`]:
 /// its text, focus, Enter and Escape.
-pub use gpui_kit::component::input::{Escape as InputEscape, InputEvent, InputState, SelectAll as InputSelectAll};
+pub use gpui_kit::component::input::{Escape as InputEscape, IndentInline as InputTab, InputEvent, InputState, SelectAll as InputSelectAll};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
