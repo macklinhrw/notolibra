@@ -4,13 +4,16 @@
 //! its own editor) and the Drawing's tldraw tool letters
 //! (`drawing::editor::TOOL_KEYS`). They are generated from those tables,
 //! so Settings → Hotkeys, `?` and which-key can't drift from what the
-//! canvases do. Binding them would put a second copy of each key in front
+//! canvases do: each applet hands its table to [`board`] or [`tools`] and
+//! [`add`]s the entries at startup (`applet_artboard`'s and
+//! `applet_drawing`'s `register_keys`), so `app_core` needn't depend on
+//! their model crates. Binding them would put a second copy of each key in front
 //! of the canvases' handlers, which keep their modes (crop, draw, text
 //! editing, tool lock) and their own remapping.
 
 use super::Group::{Artboard, Drawing};
 use super::{Action, Bind, Layer};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 /// `Mod+Shift+KeyZ` (the Artboard's form) in gpui's form, `cmd-shift-z`;
 /// `None` for a key gpui has no name for.
@@ -79,38 +82,67 @@ fn shown(id: String, title: &'static str, group: super::Group, context: &'static
     Action { id: leak(id), action: "", title, group, context: Some(context), binds, palette: false }
 }
 
-/// The display-only entries, made once.
+/// The display-only entries for the Artboard's actions with a key (`id`,
+/// `label`, PureRef keys: `artboard::actions::ACTIONS`).
+pub fn board(actions: impl IntoIterator<Item = (&'static str, &'static str, &'static [&'static str])>) -> Vec<Action> {
+    let mut out = Vec::new();
+    for (id, label, keys) in actions {
+        let keys: Vec<String> = keys.iter().filter_map(|k| gpui_keys(k)).collect();
+        if keys.is_empty() {
+            continue;
+        }
+        out.push(shown(format!("board::{}", camel(id)), label, Artboard, "Artboard", keys));
+    }
+    out
+}
+
+/// The display-only entries for the Drawing's tool letters (`key`, tool
+/// title: `drawing::editor::TOOL_KEYS`): one entry per tool; a tool with
+/// several letters lists them all.
+pub fn tools(letters: impl IntoIterator<Item = (&'static str, &'static str)>) -> Vec<Action> {
+    let mut tools: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for (key, title) in letters {
+        match tools.iter_mut().find(|(t, _)| *t == title) {
+            Some((_, keys)) => keys.push(key.to_owned()),
+            None => tools.push((title, vec![key.to_owned()])),
+        }
+    }
+    tools
+        .into_iter()
+        .map(|(title, keys)| shown(format!("drawing::{}", camel(&title.to_ascii_lowercase().replace(['(', ')'], "").replace(' ', "-"))), title, Drawing, "DrawingCanvas", keys))
+        .collect()
+}
+
+/// The entries applets added, by source, in the order they were added.
+static ADDED: Mutex<Vec<(&'static str, Vec<Action>)>> = Mutex::new(Vec::new());
+
+/// Lists an applet's own keys (its `init`, before `keymap::init` builds the
+/// registry); adding a `source` again replaces its entries.
+pub fn add(source: &'static str, entries: Vec<Action>) {
+    let mut added = ADDED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match added.iter_mut().find(|(name, _)| *name == source) {
+        Some((_, old)) => *old = entries,
+        None => added.push((source, entries)),
+    }
+}
+
+/// The display-only entries the applets added.
 pub fn entries() -> Vec<Action> {
-    static ENTRIES: OnceLock<Vec<Action>> = OnceLock::new();
-    ENTRIES
-        .get_or_init(|| {
-            let mut out = Vec::new();
-            for action in artboard::actions::ACTIONS {
-                let keys: Vec<String> = action.keys.iter().filter_map(|k| gpui_keys(k)).collect();
-                if keys.is_empty() {
-                    continue;
-                }
-                out.push(shown(format!("board::{}", camel(action.id)), action.label, Artboard, "Artboard", keys));
-            }
-            // One entry per tool; a tool with several letters lists them all.
-            let mut tools: Vec<(&'static str, Vec<String>)> = Vec::new();
-            for (key, _, title) in drawing::editor::TOOL_KEYS {
-                match tools.iter_mut().find(|(t, _)| t == title) {
-                    Some((_, keys)) => keys.push((*key).to_owned()),
-                    None => tools.push((title, vec![(*key).to_owned()])),
-                }
-            }
-            for (title, keys) in tools {
-                out.push(shown(format!("drawing::{}", camel(&title.to_ascii_lowercase().replace(['(', ')'], "").replace(' ', "-"))), title, Drawing, "DrawingCanvas", keys));
-            }
-            out
-        })
-        .clone()
+    // Unit tests have no applets to add them; they add the same tables.
+    #[cfg(test)]
+    tests::add_canvases();
+    ADDED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().flat_map(|(_, entries)| entries.iter().cloned()).collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{entries, gpui_keys};
+pub(super) mod tests {
+    use super::{add, board, entries, gpui_keys, tools};
+
+    /// What `applet_artboard` and `applet_drawing` add at startup.
+    pub fn add_canvases() {
+        add("artboard", board(artboard::actions::ACTIONS.iter().map(|a| (a.id, a.label, a.keys))));
+        add("drawing", tools(drawing::editor::TOOL_KEYS.iter().map(|(key, _, title)| (*key, *title))));
+    }
 
     #[test]
     fn pureref_keys_read_as_gpui_keys() {

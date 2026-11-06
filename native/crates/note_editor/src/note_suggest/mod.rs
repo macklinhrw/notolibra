@@ -254,16 +254,16 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
 /// suggestions model", which is the text generation model unless chosen
 /// (by default the cheap model of the provider new chats start on), after
 /// the fallback for an unavailable provider.
-pub fn model(cx: &gpui_kit::App) -> chat_model::text_generation::TextModel {
+pub fn model(cx: &gpui_kit::App) -> crate::text_models::Asker {
     crate::text_models::model(crate::text_models::TextFeature::Suggestions, cx)
 }
 
 /// Asks the model and reads its answer against `gathered`. Blocks for
 /// seconds; run it off the UI thread.
-pub fn ask(model: &chat_model::text_generation::TextModel, gathered: &Gathered) -> Result<Suggestions, String> {
+pub fn ask(model: &crate::text_models::Asker, gathered: &Gathered) -> Result<Suggestions, String> {
     let started = std::time::Instant::now();
-    let answer = chat_runtime::titles::ask_json(model, &gathered.prompt, suggest::SCHEMA, suggest::TIMEOUT_MS)?;
-    log::info!("note suggestions: {} ({}) answered in {:.1} s", model.provider.name(), model.model, started.elapsed().as_secs_f64());
+    let answer = model.ask_json(&gathered.prompt, suggest::SCHEMA, suggest::TIMEOUT_MS)?;
+    log::info!("note suggestions: {} ({}) answered in {:.1} s", model.provider, model.model, started.elapsed().as_secs_f64());
     Ok(read(gathered, &answer))
 }
 

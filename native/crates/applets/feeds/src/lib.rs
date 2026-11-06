@@ -17,6 +17,6 @@ use app_core::index;
 #[allow(unused_imports)]
 use app_core::kind_notes;
 #[allow(unused_imports)]
-use note_editor::task_notes;
+use applet_organize::task_notes;
 #[allow(unused_imports)]
 use app_core::vaults;

@@ -21,13 +21,16 @@
 //!
 //! An applet joins by implementing [`NoteApplet`] and registering its view
 //! for its frontmatter kind ([`register`], from the app's startup), the kind
-//! also known to [`kind_of`] and [`record_format`]. Markdown source shows the note in the
-//! editor as before; switching back gives the applet the text again.
+//! also known to [`kind_of`], and its record format
+//! ([`register_record_format`]) and new note ([`register_template`]).
+//! Markdown source shows the note in the editor as before; switching back
+//! gives the applet the text again.
 
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::RwLock;
 
 /// What an applet asks of the note pane hosting it.
 #[derive(Clone, Debug)]
@@ -68,13 +71,42 @@ pub fn kind_of(text: &str) -> Option<&'static str> {
 /// by record instead of as text (docs/note-merging.md, Native app →
 /// Structured notes): shapes, items, folders by id; the header's bounds
 /// recomputed from the merged records.
+/// The applets register theirs ([`register_record_format`]): `drawing`,
+/// `artboard`, `library`; `.ipynb` is the Code applet's notebooks, by cell.
 pub fn record_format(kind: &str) -> Option<&'static dyn text_crdt::RecordFormat> {
-    match kind {
-        "drawing" => Some(&drawing::merge::DrawingFormat),
-        "artboard" => Some(&artboard::merge::ArtboardFormat),
-        "library" => Some(&library::merge::LibraryFormat),
-        _ => None,
-    }
+    let formats = FORMATS.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    formats.iter().find(|(name, _)| *name == kind).map(|(_, format)| *format as &'static dyn text_crdt::RecordFormat)
+}
+
+/// The registered record formats, by applet kind or `.extension`. A static,
+/// not a gpui global: writers merge on background threads
+/// (`vault_ops`'s merge, [`merge3`]).
+static FORMATS: RwLock<Vec<(&'static str, &'static (dyn text_crdt::RecordFormat + Sync))>> = RwLock::new(Vec::new());
+
+/// Registers the record format of an applet's notes of `kind`, or of files
+/// ending `.extension` (`".ipynb"`), at startup (an applet's `init`), so
+/// `app_core` needn't depend on the applets' model crates.
+pub fn register_record_format(kind: &'static str, format: &'static (dyn text_crdt::RecordFormat + Sync)) {
+    let mut formats = FORMATS.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    formats.retain(|(name, _)| *name != kind);
+    formats.push((kind, format));
+}
+
+/// What a new note of an applet's `kind` holds (`drawing`: an empty drawing),
+/// registered by the applet ([`register_template`]); for the editor's
+/// `/drawing` and `/artboard`.
+pub fn template(kind: &str) -> Option<String> {
+    let templates = TEMPLATES.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    templates.iter().find(|(name, _)| *name == kind).map(|(_, make)| make())
+}
+
+static TEMPLATES: RwLock<Vec<(&'static str, fn() -> String)>> = RwLock::new(Vec::new());
+
+/// Registers what a new `kind` note holds (an applet's `init`).
+pub fn register_template(kind: &'static str, make: fn() -> String) {
+    let mut templates = TEMPLATES.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    templates.retain(|(name, _)| *name != kind);
+    templates.push((kind, make));
 }
 
 /// The record format for a note whose text is `text`, if it is an applet's.

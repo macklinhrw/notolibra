@@ -51,7 +51,7 @@ pub mod screens;
 pub mod sync;
 pub mod task;
 pub mod text;
-pub mod time;
+pub use note_model::time;
 pub mod timer;
 
 /// `rulesTemplate` (`src/tasks/rules-template.ts`): the Planning rules note a

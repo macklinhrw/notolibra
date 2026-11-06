@@ -24,6 +24,7 @@ pub mod frecency;
 pub mod history;
 pub mod import;
 pub mod session;
+pub mod shared;
 pub mod store;
 pub mod suggest;
 pub mod tracker;

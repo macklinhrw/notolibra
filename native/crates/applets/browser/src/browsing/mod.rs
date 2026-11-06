@@ -50,7 +50,7 @@ pub enum BrowsingEvent {
     OpenNote(String),
 }
 
-pub use crate::app_store::{flush, store, submit};
+pub use browser_data::shared::{flush, store, submit};
 
 /// A site's icon from a page open now (`crate::web_views::live_site_icon`).
 pub fn live_site_icon(host: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
@@ -58,12 +58,27 @@ pub fn live_site_icon(host: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
     Some(page_icon(&icon_url, &png))
 }
 
-/// Opens the store in `support_dir` (`crate::app_store`) and the browser's
-/// parts that read it. Call once at launch.
+/// Opens the store in `support_dir` (`browser_data::shared`), keeps
+/// `app_core`'s settings in it (`crate::app_store`), and starts the
+/// browser's parts that read it. Call once at launch.
 pub fn init(support_dir: &Path, cx: &mut App) {
-    crate::app_store::init(support_dir);
+    browser_data::shared::init(support_dir);
+    crate::app_store::set_backend(&StoreSettings);
     star::init(cx);
     address::init(cx);
+}
+
+/// `app_core`'s settings as rows of the store.
+struct StoreSettings;
+
+impl crate::app_store::Backend for StoreSettings {
+    fn setting(&self, key: &str) -> Result<Option<String>, String> {
+        store().setting(key).map_err(|error| error.to_string())
+    }
+
+    fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        store().set_setting(key, value).map_err(|error| error.to_string())
+    }
 }
 
 /// Transitions the app announced for addresses it is about to open in a

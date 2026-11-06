@@ -6,6 +6,8 @@ publish.workspace = true
 description = "The Code applet's languages and editing rules, without gpui"
 
 [dependencies]
+# The languages and which files are code (`languages`).
+code_languages = { path = "../code_languages" }
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 # Electron's `indentAfter` patterns and the find bar's whole-word lookarounds (MIT).
 fancy-regex = "0.19"

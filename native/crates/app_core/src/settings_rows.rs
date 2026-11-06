@@ -28,7 +28,7 @@ pub enum Category {
     TextGeneration,
     Appearance,
     Files,
-    /// Search by meaning (`crate::embeddings`).
+    /// Search by meaning (`applet_chat`'s `embeddings`).
     Search,
     /// Dark mode for web pages (`dark_mode`): app-wide, not the vault's.
     WebPages,
@@ -150,7 +150,7 @@ pub enum Control {
     TextModel(crate::text_models::TextFeature),
     /// A settings file text, edited in a text area below its row's copy.
     Instructions(&'static str),
-    /// Search by meaning's model and progress (`crate::embeddings`).
+    /// Search by meaning's model and progress (`applet_chat`'s `embeddings`).
     Embeddings,
 }
 

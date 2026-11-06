@@ -43,7 +43,7 @@ pub mod filter;
 pub mod format;
 pub mod indent;
 mod js;
-pub mod languages;
+pub use code_languages as languages;
 pub mod lines;
 pub mod movement;
 pub mod pairs;

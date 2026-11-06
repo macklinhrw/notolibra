@@ -26,7 +26,7 @@ use app_core::tool_panes;
 use app_core::settings_rows;
 use app_core::web_views;
 use app_core::shared_prefs;
-use note_editor::task_notes;
+use applet_organize::task_notes;
 use note_editor::message_markdown;
 use app_core::attachments;
 use app_core::clock;
@@ -91,7 +91,7 @@ use applet_graph::graph;
 use app_core::icons;
 // Pictures on the GPU for the Artboard and Library (decoded levels, atlas residency).
 use app_core::images;
-use app_core::embeddings;
+use applet_chat::embeddings;
 use app_core::index;
 #[cfg(target_os = "macos")]
 mod index_check;
@@ -400,6 +400,8 @@ fn main() -> anyhow::Result<()> {
         // The vault's theme and note typography (`.second-brain/settings.md`).
         app_menus::register_actions(cx);
         host::set_menu_installer(app_menus::install_menus, cx);
+        // Search by meaning follows its setting.
+        appearance::set_follower(embeddings::sync);
         appearance::init(&vault, cx);
         // What the applets ask of the app: agent strips, live web pages.
         host::set_agent_strip(app_tools::agent_control::strip, cx);
@@ -409,14 +411,16 @@ fn main() -> anyhow::Result<()> {
         web_views::set_live_site_icons(browsing::live_site_icon);
         agent_tools::set_session_tools(app_tools::session_tools);
         // The applets that show notes in place of the editor (`note_applet`).
-        note_applet::register("artboard", artboard::ArtboardView::new, cx);
-        note_applet::register("library", library::LibraryView::new, cx);
+        // (Each also registers its record format, new note and keys.)
+        applet_artboard::init(cx);
         note_applet::register("drawing", drawing::DrawingView::new, cx);
         // Pages take the theme's colours, and follow its changes.
         dark_mode::sync_colors(cx);
         cx.observe_global::<appearance::Appearance>(|cx| dark_mode::sync_colors(cx)).detach();
         // The Code applet's language servers follow their setting.
         cx.observe_global::<appearance::Appearance>(code::service::sync).detach();
+        // Notebooks merge by cell.
+        code::init();
         // New tabs' Applets launcher and note creation's shared state.
         launcher::init(cx);
         // Search, the ⌘K palette, Bookmarks, Recent, Activity, Outline, Calendar.

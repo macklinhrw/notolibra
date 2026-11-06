@@ -454,6 +454,12 @@ fn indent_menu(editor: &Entity<CodeEditor>, document: &Entity<CodeDocument>, cx:
         })
 }
 
+/// What `app_core` asks of the Code applet at startup: notebooks merge by
+/// cell (`.ipynb`'s record format, `crate::note_applet`).
+pub fn init() {
+    app_core::note_applet::register_record_format(".ipynb", &::notebook::NotebookFormat);
+}
+
 /// The vault's code files (`linkPaths` filtered by `isCodePath`, plus
 /// files opened in Code), with
 /// each one's last change on disk in ms, sorted by path, from the vault

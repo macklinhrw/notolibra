@@ -195,18 +195,29 @@ Until November 2026 the app was one crate of 239,000 lines, so every edit re-pro
 
 | Crate | What it holds |
 |---|---|
-| `crates/app_core` | The foundation every applet uses: appearance and theme, icons, the keymap and Vim, the vault index, drafts (`text_files`), audio, images, and the **host interface** below. |
+| `crates/app_core` | The foundation every applet uses: appearance and theme, icons, the keymap and Vim, the vault index, drafts (`text_files`), audio, images, and the **host interface** below. It depends on no applet's crates (below, What `app_core` depends on). |
 | `crates/note_editor` | The Markdown editor, the note pane, properties, mentions, note suggestions, and the Markdown renderer chat messages use. |
 | `crates/applets/<name>` (`applet_<name>`) | One per applet: piano, drawing, feeds, files (the explorer), graph, code, terminal, epub, pdf, artboard (Artboard and Library), organize, chat (Chat and Learn), browser. |
 | `crates/app` (`notolibra-native`) | What composes them: the pane workspace, the app tools' catalogue, the navigation tools, the launcher, Settings, the menus, and the verification runs (`src/checks/`, `capture`, `*_check`), which drive the whole workspace. |
 
-**Rules.** An applet depends on `app_core`, `note_editor`, the model crates and other applets without a cycle (Terminal on Code; Chat on Code, PDF, Epub and Organize), never on the app crate. What an applet needs from the app goes through `app_core`:
+**Rules.** An applet depends on `app_core`, `note_editor`, the model crates and other applets without a cycle (Terminal on Code; Chat on Code, PDF, Epub and Organize; Feeds on Organize; Artboard on Drawing), never on the app crate. What an applet needs from the app goes through `app_core`:
 
 - `app_core::host`: the workspace as applets see it (`WorkspaceHost`: the vault, the active pane, opening files, revealing code, which chat a pane shows), registered per window; `crate::workspace::of` gives the app's own `PaneWorkspace` back. Also the actions any pane dispatches (`AddToChat`, `KeepOpen`, `ToggleZenMode`), the menus' installer, the modal checks (Settings), the agent strip under a tab the chats control, `LinkOptions` and the frame-timing counters.
 - `app_core::note_applet::register`: an applet showing notes in place of the editor (Artboard, Library, Drawing) registers its view at startup.
 - `app_core::agent_tools`: the app tools' protocol (`Tool`, `Call`, `Args`, helpers); applets write their tools' handlers with it (`applet_chat`'s `chat_tools` and `learn_tools`), the app's `app_tools::catalogue` lists them all, and chat sessions get their tools through `session_tools`.
 - `app_core::settings_rows`, `tool_panes`, `board_commands`, `text_models`, `web_views` (a live page for a notebook output, a site's icon, a page's text), `page_layers` (where a page's surface sits under floating panes).
 - Chat's own interface to the workspace is Chat's: `applet_chat::chat::workspace_api::ChatWorkspace` (`@`'s sources, a book's place, a page's text, ⌘L's records), which the app implements.
+
+**What `app_core` depends on.** Only the foundational crates: `markdown`, `note_model`, `text_crdt`, `editor_core`, `vault_ops`, `vault_index`, `image_cache` (its shared texture cache, `images`), `ui`, and two small ones split out for it, `tool_protocol` (the app tools' `ToolSpec`, `ToolHost`, `ToolResult`; `chat_runtime::tools` re-exports it) and `code_languages` (which files are code; `code_model::languages` re-exports it, and `vault_index` uses it too). `note_editor` adds the editor's renderers (`live_preview`, `math`, `diagrams`, `code_highlight`, `code_syntax`) and `pane_layout`. Cargo rebuilds every crate above a changed one, so a feature crate under `app_core` rebuilds all fifteen crates on it (2–3 minutes); kept out, an edit to it rebuilds its applets and the app. What `app_core` needs from a feature, the applet registers at startup:
+
+- `note_applet::register_record_format` and `register_template`: an applet note's record format, for merging by record (Drawing, Artboard, Library; the Code applet's `.ipynb`), and what a new one holds (`/drawing`, `/artboard`).
+- `keymap::display::add`: the canvases' own keys for Settings → Hotkeys, built with `display::board` (Artboard's actions) and `display::tools` (Drawing's letters), each applet's `register_keys`.
+- `drawing_previews::register`: embed previews in notes (`EmbedPreviews`), from `applet_drawing`'s `drawing::previews`; boards render through it with `applet_artboard`'s renderer (`previews::set_other`).
+- `text_models::set_resolver`: the model note suggestions ask, as an `Asker` (provider, model and the call), not the chat model's `TextModel`.
+- `app_store::set_backend`: the settings kept outside the vault (the look, audio levels), from the SQLite store the browser applet opens (`browser_data::shared`).
+- `appearance::set_follower`: what follows the settings (search by meaning, `applet_chat`'s `embeddings::sync`), registered before `appearance::init`.
+
+Code belonging to one applet lives in it: the Organize applets' notes (`applet_organize::task_notes`, which Feeds uses too), Chat's context chips (`applet_chat::chat::chips`; `note_editor::chips` keeps the `Chips` type), search by meaning (`applet_chat::embeddings`), board previews and rasters (`applet_artboard`'s `artboard::preview`, `rasters`). Pure helpers both need move down instead: `organize::time` is `note_model::time`.
 
 **Paths.** Each crate imports the modules it uses from lower crates at its root (`use app_core::appearance;`), and the app's `main.rs` imports every crate's, so code reads `crate::appearance::…` wherever it lives. Moved items left re-exports at their old paths (`browser_pane::MarkOrigin`, `chat::model_picker::TextFeature`…), so both work.
 
@@ -231,7 +242,19 @@ A rebuild of the app crate costs about 6 s even when nothing in it changed (3 s 
 
 The verification runs gave the same results after the split as before it, on the binary built from the same source: panes `merge` 19/19, Drawing 34/34, Artboard 51/51, Tools 80/80, Browsing 57/57, Chat 74/74, Code 103/104 and Agent tools 109/110 (the same failure in both), Learn 157 passed before the same crash in its check's driver in both. Unit tests: every crate's pass except two unchanged before the split (`chat_runtime`'s titles test and `ui`'s popup check, which flags `workspace/ribbon/minimized.rs`).
 
-**Moving more.** `scripts/split/` holds the tools the split was made with: `move-modules.py` (moves top-level modules into a crate, reporting what blocks it), `sink.py` (moves one file down into `app_core` or `note_editor`, leaving a re-export), `move-checks.py` (an applet's checks into `src/checks`), `widen.py` and `widen-globs.py` (make what crosses a crate boundary `pub`, from the compiler's errors), and `sync-deps.py`.
+**Measured again** (November 5, 2026, after cutting `app_core`'s and `note_editor`'s feature crates; `CARGO_BUILD_JOBS=4`, load 7–15 from other sessions). An API edit is `pub fn zz_probe() -> usize { 1 }` appended to the crate's `lib.rs`, then `cargo build -p notolibra-native`:
+
+| Edited crate | Crates rebuilt before | After | Wall time before → after |
+|---|---|---|---|
+| `drawing` | 17 | 4 (`applet_drawing`, `applet_artboard`, the app) | 13 s → 9 s |
+| `chat_model` | 19 | 7 (`chat_store`, `chat_runtime`, Organize, Feeds, Chat, the app) | 14 s → 11 s |
+| `organize` | 17 | 5 (Organize, Feeds, Chat, the app) | 12 s → 15 s |
+| `artboard`, `library` | 17 | 3 | → 8 s |
+| `chat_runtime`, `notebook`, `code_model`, `browser_data`, `embed`, `vault_embed`, `canvas_core`, `epub` | 17–19 | 3–9 | → 9–21 s |
+
+The times are with warm incremental caches, and an added function nobody calls is close to free for the crates above it, so they mostly measure each rebuilt crate's fixed cost and the app's link. The first such build of a round was slow on both sides for reasons not found (before: `drawing` 177 s, `chat_model` 129 s, `organize` 117 s; after: `drawing` 145 s, `artboard` 113 s, `library` 108 s, `chat_model` 60 s; the next ones 8–15 s); an edit that changes what the crates above use costs them real work, which is where fewer of them pays most. How many crates an edit can rebuild (`cargo metadata --no-deps`, everything above a crate), before → after: `canvas_core` 19 → 6, `chat_model` 18 → 6, `code_model` 18 → 4, `chat_store` 17 → 5, `embed` 17 → 3, `epub` 17 → 8, `math` 17 → 12, `artboard` 16 → 2, `browser_data` 16 → 3, `chat_runtime` 16 → 4, `drawing` 16 → 3, `library` 16 → 2, `notebook` 16 → 4, `organize` 16 → 4, `vault_embed` 16 → 2. The two new crates under `app_core` rebuild 17 (`tool_protocol`) and 19 (`code_languages`); both are small and rarely change. Still under everything: `markdown` 33, `note_model` 30, `text_crdt` 27, `vault_ops` 20, `vault_index` 17, `editor_core`, `image_cache` and `ui` 16, and the editor's renderers (`live_preview`, `diagrams`, `code_highlight`, `code_syntax`, `math`) under `note_editor`'s 10.
+
+**Moving more.** `scripts/split/` holds the tools the split was made with: `move-modules.py` (moves top-level modules into a crate, reporting what blocks it), `sink.py` (moves one file down into `app_core` or `note_editor`, leaving a re-export), `move-checks.py` (an applet's checks into `src/checks`), `widen.py` and `widen-globs.py` (make what crosses a crate boundary `pub`, from the compiler's errors), and `sync-deps.py`. Before adding a dependency to `app_core` or `note_editor`, check it is foundational (What `app_core` depends on, above); feature code goes in its applet behind a hook.
 
 ## How it fits together
 

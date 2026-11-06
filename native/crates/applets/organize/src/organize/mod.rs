@@ -26,7 +26,7 @@ pub mod chime;
 pub use app_core::clock as clock;
 pub mod date_picker;
 pub mod details;
-pub use note_editor::task_notes as notes;
+pub use crate::task_notes as notes;
 pub mod pane;
 pub mod pieces;
 pub mod pomodoro;

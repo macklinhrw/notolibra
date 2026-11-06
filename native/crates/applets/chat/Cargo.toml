@@ -5,6 +5,11 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Search by meaning (`embeddings`).
+embed = { path = "../../embed" }
+vault_embed = { path = "../../vault_embed" }
+# Its model's download.
+ureq = "3.4"
 app_core = { path = "../../app_core" }
 applet_code = { path = "../code" }
 applet_organize = { path = "../organize" }

@@ -1204,7 +1204,9 @@ async fn load_drawing(
     let file = safe_path(vault, path)?;
     let content = std::fs::read_to_string(&file).ok()?;
     let summary = embeds::drawing_summary(&content)?;
-    let revision = drawing::preview::revision(&content);
+    // The Drawing applet's renderer (`crate::drawing_previews`).
+    let service = crate::drawing_previews::get();
+    let revision = service.map(|service| service.revision(&content)).unwrap_or_default();
     drop(content);
     let info = embeds::drawing_info(path, &revision, &summary, frame);
     if info.width == 0. || info.height == 0. {
@@ -1213,8 +1215,7 @@ async fn load_drawing(
     let (display, _) = embeds::drawing_display_size(&info, width);
     let tier = embeds::drawing_preview_tier(display.min(1600.), scale as f64);
     let decode = |bytes: Vec<u8>| gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes).to_image_data(svg.clone()).ok();
-    let service = crate::drawing_previews::service();
-    let ours = service.cache().file(&drawing::preview_cache::key(&revision, drawing::preview_cache::RENDERER, tier, info.frame.as_deref()));
+    let ours = service.and_then(|service| service.file(&revision, tier, info.frame.as_deref()));
     if let Some(preview) = ours.clone().filter(|preview| preview.is_file()) {
         let image = std::fs::read(&preview).ok().and_then(decode);
         return Some((Content::Drawing(DrawingPreview { pending: false, info, image }), vec![file, preview]));

@@ -173,9 +173,10 @@ impl TextFile {
     /// unsaved edits. `from` is the holder that read it. Returns the draft's
     /// patches, in order. A structured note merges by record.
     pub fn ingest(&mut self, disk: &str, from: Option<EntityId>, cx: &mut Context<Self>) -> Vec<Patch> {
-        // Notebooks merge by cell (`notebook::NotebookFormat`).
+        // Notebooks merge by cell (`notebook::NotebookFormat`, registered
+        // by the Code applet as `.ipynb`).
         let format: Option<&dyn text_crdt::RecordFormat> = if self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
-            Some(&notebook::NotebookFormat)
+            crate::note_applet::record_format(".ipynb")
         } else {
             (self.path.extension().is_some_and(|e| e == "md")).then(|| crate::note_applet::record_format_of(self.file.text())).flatten()
         };

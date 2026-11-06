@@ -177,7 +177,7 @@ fn site_icon(url: &str, cx: &mut Context<ChatPane>) -> Option<std::sync::Arc<Ima
         return None;
     }
     SITE_ICONS.with(|icons| icons.borrow_mut().insert(host.clone(), SiteIcon::Missing(std::time::Instant::now())));
-    let store = crate::app_store::store();
+    let store = browser_data::shared::store();
     let url = url.to_owned();
     let found = cx.background_spawn(async move { store.place(&url).ok().flatten().and_then(|place| place.icon).and_then(|id| store.icon(id).ok().flatten()) });
     cx.spawn(async move |pane, cx| {

@@ -4,7 +4,7 @@
 //! (`app_tools::catalogue`).
 
 pub use crate::agent_args::Args;
-pub use chat_runtime::tools::ToolResult;
+pub use tool_protocol::ToolResult;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -129,8 +129,8 @@ impl Tool {
     }
 
     /// The tool as a session offers it; `deferred` tools load on demand.
-    pub fn spec(&self, deferred: &[&str]) -> chat_runtime::tools::ToolSpec {
-        chat_runtime::tools::ToolSpec { name: self.name.into(), description: self.description.into(), input_schema: self.input_schema(), defer: deferred.contains(&self.name) }
+    pub fn spec(&self, deferred: &[&str]) -> tool_protocol::ToolSpec {
+        tool_protocol::ToolSpec { name: self.name.into(), description: self.description.into(), input_schema: self.input_schema(), defer: deferred.contains(&self.name) }
     }
 }
 
@@ -203,7 +203,7 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 /// The tools a chat session runs with, and the instructions' paragraphs
 /// for them: for the vault, in Learn's space or the Chat applet's
 /// (`app_tools::host` in the app, registered at startup).
-pub type SessionTools = fn(PathBuf, bool, &mut App) -> (std::sync::Arc<dyn chat_runtime::tools::ToolHost>, String);
+pub type SessionTools = fn(PathBuf, bool, &mut App) -> (std::sync::Arc<dyn tool_protocol::ToolHost>, String);
 
 static SESSION_TOOLS: std::sync::OnceLock<SessionTools> = std::sync::OnceLock::new();
 
@@ -211,6 +211,6 @@ pub fn set_session_tools(tools: SessionTools) {
     let _ = SESSION_TOOLS.set(tools);
 }
 
-pub fn session_tools(vault: PathBuf, learn: bool, cx: &mut App) -> Option<(std::sync::Arc<dyn chat_runtime::tools::ToolHost>, String)> {
+pub fn session_tools(vault: PathBuf, learn: bool, cx: &mut App) -> Option<(std::sync::Arc<dyn tool_protocol::ToolHost>, String)> {
     SESSION_TOOLS.get().map(|tools| tools(vault, learn, cx))
 }

@@ -252,7 +252,7 @@ impl NotePane {
         let folder = crate::applet_notes::folder_setting(&crate::appearance::settings(cx).inbox, "");
         let now = chrono::Local::now().naive_local();
         let title = format!("Drawing {}", note_model::creation::moment::format(now, "YYYY-MM-DD HH.mm.ss"));
-        match crate::applet_notes::create(&self.vault, &folder, &title, &drawing::format::empty_drawing(), now) {
+        match crate::applet_notes::create(&self.vault, &folder, &title, &crate::note_applet::template("drawing").unwrap_or_default(), now) {
             Ok(created) => {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);
@@ -272,7 +272,7 @@ impl NotePane {
         let folder = crate::applet_notes::folder_setting(&crate::appearance::settings(cx).artboards_folder, "Artboards");
         let now = chrono::Local::now().naive_local();
         let title = crate::applet_notes::artboard_title(now);
-        match crate::applet_notes::create(&self.vault, &folder, &title, &artboard::empty_artboard(), now) {
+        match crate::applet_notes::create(&self.vault, &folder, &title, &crate::note_applet::template("artboard").unwrap_or_default(), now) {
             Ok(created) => {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);

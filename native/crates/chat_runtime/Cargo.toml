@@ -8,6 +8,8 @@ description = "The native Chat applet's provider runtime: the JSON-lines transpo
 [dependencies]
 chat_model = { path = "../chat_model" }
 chat_store = { path = "../chat_store" }
+# The app tools' protocol (`tools` re-exports it).
+tool_protocol = { path = "../tool_protocol" }
 # Skill frontmatter, for the `$` picker.
 note_model = { path = "../note_model" }
 serde = { version = "1", features = ["derive"] }

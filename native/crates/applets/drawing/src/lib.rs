@@ -16,3 +16,5 @@ use app_core::vim_app;
 use app_core::vim_layer;
 #[allow(unused_imports)]
 use app_core::vim_mode;
+#[allow(unused_imports)]
+use app_core::vaults;

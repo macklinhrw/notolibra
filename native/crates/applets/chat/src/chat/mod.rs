@@ -12,7 +12,7 @@
 //! - [`model_picker`]: the model dropup (provider rail, search,
 //!   favourites), the traits trigger and the provider marks.
 
-pub use note_editor::chips as chips;
+pub mod chips;
 pub mod find;
 pub mod pictures;
 pub mod chat_tools;
@@ -132,7 +132,7 @@ fn electron_data() -> Option<PathBuf> {
 pub fn init(cx: &mut App) {
     cx.set_global(Hubs::default());
     // Note suggestions and other generated text ask which model to use.
-    crate::text_models::set_resolver(model_picker::text_model, cx);
+    crate::text_models::set_resolver(model_picker::text_asker, cx);
     cx.on_app_quit(|cx| {
         let hubs: Vec<Entity<ChatHub>> = cx.global::<Hubs>().0.values().cloned().collect();
         for hub in hubs {

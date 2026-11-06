@@ -725,7 +725,7 @@ fn open_in_pane(file: &std::path::Path, at: Option<(usize, usize, bool)>, window
         // Code files take a line and UTF-16 character instead.
         let vault = host.vault(cx);
         let relative = file.strip_prefix(&vault).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-        if let (Some(offset), true) = (offset, code_model::is_code_path(&relative)) {
+        if let (Some(offset), true) = (offset, code_languages::is_code_path(&relative)) {
             let line = text[..offset].matches('\n').count();
             let start = text[..offset].rfind('\n').map(|i| i + 1).unwrap_or(0);
             let character = text[start..offset].encode_utf16().count();

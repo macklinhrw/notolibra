@@ -117,6 +117,7 @@ pub fn run(run: Run) -> anyhow::Result<()> {
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
         cx.set_activation_policy(ActivationPolicy::Accessory);
+        appearance::set_follower(crate::embeddings::sync);
         appearance::init(&run.vault, cx);
         agent_tools::set_catalogue(app_tools::catalogue);
         app_tools::install_titles();

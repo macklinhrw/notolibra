@@ -3,9 +3,12 @@
 //! instant of a local date and time (`new Date(y, m, d, h, mm, s)`).
 //! Instants are milliseconds since the epoch, read in a [`Zone`]: the
 //! system's in the app, a fixed or US-rules one in tests.
+//!
+//! Moved here from `organize` (which re-exports it as `organize::time`) so
+//! `app_core`'s clock needn't depend on the Organize applets' model.
 
-use note_model::calendar;
-use note_model::js_date::{JsDate, Zone, civil_from_days, days_from_civil};
+use crate::calendar;
+use crate::js_date::{JsDate, Zone, civil_from_days, days_from_civil};
 
 /// `new Date(ms).toISOString()`: `2026-10-05T07:45:00.000Z`.
 pub fn iso(ms: i64) -> String {

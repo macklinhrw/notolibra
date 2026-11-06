@@ -13,7 +13,7 @@ note_model = { path = "../note_model" }
 # Block kinds in the cache's encoding.
 markdown = { path = "../markdown" }
 # `isCodePath`, for code-file links.
-code_model = { path = "../code_model" }
+code_languages = { path = "../code_languages" }
 # The cache: SQLite through the bundled library browser_data already uses
 # (MIT; SQLite is public domain), one copy in the workspace.
 rusqlite = { version = "0.40", features = ["bundled"] }
