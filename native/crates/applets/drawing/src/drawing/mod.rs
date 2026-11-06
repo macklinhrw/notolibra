@@ -15,7 +15,7 @@ pub mod canvas;
 mod chrome;
 pub mod clipboard;
 pub mod field;
-pub use app_core::drawing_previews as previews;
+pub mod previews;
 mod tiles;
 
 
@@ -314,12 +314,25 @@ enum ExportData {
     Svg(String),
 }
 
-/// Registers the drawing fonts with gpui, for chrome that names them (the style panel's font choices).
+/// Registers the drawing fonts with gpui, for chrome that names them (the
+/// style panel's font choices), and what `app_core` asks of drawings: their
+/// record format and new note (`crate::note_applet`), their tool letters
+/// ([`register_keys`]) and embed previews ([`previews::register`]).
 pub fn init(cx: &mut App) {
+    crate::note_applet::register_record_format("drawing", &drawing::merge::DrawingFormat);
+    crate::note_applet::register_template("drawing", drawing::format::empty_drawing);
+    register_keys();
+    previews::register();
     let fonts: Vec<std::borrow::Cow<'static, [u8]>> = canvas_core::text::bundled_fonts().map(std::borrow::Cow::Borrowed).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         log::warn!("drawing: fonts not loaded: {error:#}");
     }
+}
+
+/// The tool letters, listed in the keymap (`app_core::keymap::display`).
+pub fn register_keys() {
+    use app_core::keymap::display;
+    display::add("drawing", display::tools(drawing::editor::TOOL_KEYS.iter().map(|(key, _, title)| (*key, *title))));
 }
 
 impl NoteApplet for DrawingView {

@@ -1,12 +1,21 @@
 //! Port of `src/code/common/languages.ts`: the languages the Code applet
 //! knows, which files are code, how they are commented and indented, what
 //! each new file starts with, and which language server covers them.
+//!
+//! Its own crate (re-exported as `code_model::languages`), so what only
+//! asks which files are code ([`is_code_path`]: the vault index, Vim's
+//! `gf`) doesn't rebuild with the Code model.
 
 use std::sync::OnceLock;
 
 use fancy_regex::Regex;
 
-use crate::plans::IndentConfig;
+/// How a file indents: tabs, or `size` spaces per level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct IndentConfig {
+    pub tabs: bool,
+    pub size: usize,
+}
 
 /// One language's editing conventions.
 #[derive(Debug)]

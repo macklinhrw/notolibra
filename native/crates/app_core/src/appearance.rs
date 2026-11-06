@@ -120,7 +120,7 @@ pub fn init(vault: &Path, cx: &mut App) {
     let settings = Settings::default();
     cx.set_global(Appearance { colors: Colors::new(settings.theme), settings, vault: Some(vault.to_owned()), seen: None });
     reload(cx);
-    crate::embeddings::sync(cx);
+    follow(cx);
     crate::app_theme::init(cx);
     crate::host::install_menus(cx);
 }
@@ -143,7 +143,23 @@ pub fn switch_vault(vault: &Path, cx: &mut App) {
             apply(Settings::default(), cx);
         }
     }
-    crate::embeddings::sync(cx);
+    follow(cx);
+}
+
+/// What follows the settings as they're applied ([`set_follower`]).
+static FOLLOWER: std::sync::OnceLock<fn(&App)> = std::sync::OnceLock::new();
+
+/// Runs `follow` each time settings are applied (startup, another vault, an
+/// edit): search by meaning (`applet_chat`'s `embeddings::sync`) starts and
+/// stops with its setting. Register it before [`init`].
+pub fn set_follower(follow: fn(&App)) {
+    let _ = FOLLOWER.set(follow);
+}
+
+fn follow(cx: &App) {
+    if let Some(follow) = FOLLOWER.get() {
+        follow(cx);
+    }
 }
 
 fn settings_path(vault: &Path) -> PathBuf {
@@ -212,7 +228,7 @@ fn apply(settings: Settings, cx: &mut App) {
     if theme_changed {
         crate::app_theme::apply(cx);
     }
-    crate::embeddings::sync(cx);
+    follow(cx);
     cx.refresh_windows();
 }
 

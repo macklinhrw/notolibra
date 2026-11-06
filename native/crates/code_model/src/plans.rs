@@ -72,12 +72,8 @@ pub struct Plan {
     pub selections: Vec<Selection>,
 }
 
-/// How a file indents: tabs, or `size` spaces per level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct IndentConfig {
-    pub tabs: bool,
-    pub size: usize,
-}
+/// How a file indents (`code_languages`, with the languages' defaults).
+pub use code_languages::IndentConfig;
 
 /// Which side of an insertion an offset at the insertion point lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

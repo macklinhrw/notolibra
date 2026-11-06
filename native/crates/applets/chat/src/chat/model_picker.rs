@@ -438,6 +438,13 @@ pub fn text_model_choice(feature: TextFeature) -> text_generation::TextModel {
     }
 }
 
+/// [`text_model`] as `app_core::text_models` hands it out (note suggestions):
+/// asked through `chat_runtime::titles::ask_json`.
+pub fn text_asker(feature: TextFeature, cx: &App) -> crate::text_models::Asker {
+    let model = text_model(feature, cx);
+    crate::text_models::Asker::new(model.provider.name(), model.model.clone(), move |prompt, schema, timeout_ms| chat_runtime::titles::ask_json(&model, prompt, schema, timeout_ms))
+}
+
 /// The model `feature` runs on now: its choice, or an available provider's
 /// cheap model when the chosen provider isn't installed or signed in
 /// (`text_generation::resolve`, T3's `resolveAppModelSelectionState`).

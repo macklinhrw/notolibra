@@ -50,6 +50,7 @@ pub mod folding;
 pub mod frontmatter;
 pub mod rename;
 pub mod calendar;
+pub mod time;
 pub mod js_date;
 pub mod natural_dates;
 pub mod quick_add;

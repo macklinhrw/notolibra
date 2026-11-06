@@ -8,6 +8,9 @@ use crate::keymap::{Layer, Mode, Registry, keys, plan, shown};
 use std::collections::{HashMap, HashSet};
 
 fn registry() -> Registry {
+    // The canvases' keys, as their applets add them at startup.
+    applet_artboard::register_keys();
+    crate::drawing::register_keys();
     Registry::defaults()
 }
 

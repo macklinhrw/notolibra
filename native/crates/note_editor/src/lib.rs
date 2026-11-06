@@ -7,7 +7,6 @@ pub mod properties;
 pub mod note_suggest;
 pub mod message_markdown;
 pub mod markdown_blocks;
-pub mod task_notes;
 pub mod chips;
 pub mod message_perf;
 pub mod note_pane;

@@ -6,6 +6,8 @@ publish.workspace = true
 
 [dependencies]
 app_core = { path = "../../app_core" }
+# The applets' notes (`task_notes`).
+applet_organize = { path = "../organize" }
 chrono = "0.4"
 feeds = { path = "../../feeds" }
 futures = "0.3"

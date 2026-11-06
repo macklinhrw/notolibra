@@ -351,16 +351,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "artboard",
- "browser_data",
- "canvas_core",
- "chat_model",
- "chat_runtime",
  "chrono",
- "code_model",
+ "code_languages",
  "drawing",
  "editor_core",
- "embed",
- "epub",
  "feeds",
  "futures",
  "getrandom 0.3.4",
@@ -368,21 +362,18 @@ dependencies = [
  "image",
  "image_cache",
  "libc",
- "library",
  "log",
  "markdown 0.1.0",
  "note_model",
- "notebook",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
- "organize",
  "regex",
  "serde_json",
  "text_crdt",
+ "tool_protocol",
  "ui",
  "unicode-segmentation",
  "ureq",
- "vault_embed",
  "vault_index",
  "vault_ops",
 ]
@@ -475,6 +466,7 @@ dependencies = [
  "chrono",
  "code_model",
  "diagrams",
+ "embed",
  "epub_engine",
  "futures",
  "gpui-kit",
@@ -494,7 +486,9 @@ dependencies = [
  "sha2 0.10.9",
  "tts",
  "ui",
+ "ureq",
  "uuid",
+ "vault_embed",
  "vault_index",
 ]
 
@@ -570,6 +564,7 @@ name = "applet_feeds"
 version = "0.1.0"
 dependencies = [
  "app_core",
+ "applet_organize",
  "chrono",
  "feeds",
  "futures",
@@ -620,6 +615,7 @@ dependencies = [
  "app_core",
  "block2 0.6.2",
  "chat_runtime",
+ "chrono",
  "futures",
  "gpui-kit",
  "log",
@@ -630,6 +626,7 @@ dependencies = [
  "serde_json",
  "ui",
  "vault_index",
+ "vault_ops",
 ]
 
 [[package]]
@@ -1554,6 +1551,7 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+ "tool_protocol",
  "ureq",
  "uuid",
 ]
@@ -1693,6 +1691,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "code_languages"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+]
+
+[[package]]
 name = "code_lsp"
 version = "0.1.0"
 dependencies = [
@@ -1706,6 +1711,7 @@ dependencies = [
 name = "code_model"
 version = "0.1.0"
 dependencies = [
+ "code_languages",
  "fancy-regex",
  "ropey 1.6.1",
 ]
@@ -6345,14 +6351,10 @@ name = "note_editor"
 version = "0.1.0"
 dependencies = [
  "app_core",
- "artboard",
- "chat_model",
- "chat_runtime",
  "chrono",
  "code_highlight",
  "code_syntax",
  "diagrams",
- "drawing",
  "editor_core",
  "getrandom 0.3.4",
  "gpui-kit",
@@ -6366,7 +6368,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
- "organize",
  "pane_layout",
  "serde_json",
  "text_crdt",
@@ -10179,6 +10180,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
+name = "tool_protocol"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10825,7 +10833,7 @@ name = "vault_index"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
- "code_model",
+ "code_languages",
  "env_logger",
  "log",
  "lz4_flex",

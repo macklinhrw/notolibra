@@ -259,7 +259,7 @@ pub fn resolve_link(root: &Path, catalog: &Catalog, pages: &PageResolver, from: 
         if is_document(candidate) && !entry.folder {
             return Ok(document(candidate, fragment));
         }
-        if code_model::is_code_path(candidate) && visible(candidate) && !entry.folder {
+        if code_languages::is_code_path(candidate) && visible(candidate) && !entry.folder {
             return Ok(Destination::Code { path: candidate.clone(), fragment });
         }
         if !entry.folder || !wiki || explicit {
@@ -292,7 +292,7 @@ pub fn resolve_link(root: &Path, catalog: &Catalog, pages: &PageResolver, from: 
             if is_document(found) {
                 return Ok(document(found, fragment));
             }
-            if code_model::is_code_path(found) {
+            if code_languages::is_code_path(found) {
                 return Ok(Destination::Code { path: found.clone(), fragment });
             }
             return native_file(&root.join(found), false, &hash, "");
@@ -337,7 +337,7 @@ fn file_link(root: &Path, catalog: &Catalog, target: &str) -> Result<Destination
             return Ok(Destination::Note { path: normalize_link_path(&relative), fragment });
         }
         if visible(&relative) && catalog.is_file(&relative) {
-            if code_model::is_code_path(&relative) {
+            if code_languages::is_code_path(&relative) {
                 return Ok(Destination::Code { path: relative, fragment });
             }
             if is_document(&relative) {

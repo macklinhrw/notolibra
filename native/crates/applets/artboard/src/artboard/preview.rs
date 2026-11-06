@@ -1,6 +1,6 @@
 //! Board embed previews (`src/artboard/preview.ts`): the whole board, padded,
 //! at the embed's size tier, rendered on the drawing preview threads
-//! (`drawing::preview::Previews::with_other`) into the same cache, keys and
+//! (`drawing::preview::Previews::with_other`, through `crate::drawing::previews::set_other`) into the same cache, keys and
 //! pipeline as drawings, so a note with boards embedded never opens one.
 //!
 //! Groups, images (cropped, turned, mirrored, faded, grey), notes and ink
@@ -8,7 +8,7 @@
 //! selection). Each image is decoded once at about the size it shows
 //! (ImageIO scales JPEGs as it decodes), so large photos stay cheap.
 
-use crate::artboard_rasters::paint_into;
+use super::rasters::paint_into;
 use artboard::geometry::{expand, item_matrix, union, world_box, Rect};
 use artboard::model::{crop_of, image_path, image_name, Item, Kind};
 use artboard::store::BoardStore;

@@ -4,7 +4,7 @@
 //! `ui::Calendar` from it.
 
 use note_model::calendar::{date_key, parse_day};
-use note_model::calendar_month::{Month, calendar_days};
+use note_model::calendar_month::{Month, calendar_days, short_weekday};
 
 pub struct MonthPage {
     /// The weekdays' initials, in the page's order.
@@ -18,7 +18,7 @@ pub struct MonthPage {
 pub fn month_page(month: Month, monday: bool, today: &str, chosen: Option<&str>, dim_past: bool) -> MonthPage {
     let days = calendar_days(month, monday);
     let keys: Vec<String> = days.iter().map(|&d| date_key(d)).collect();
-    let weekdays = keys[..7].iter().map(|key| organize::format::narrow_weekday(key)).collect();
+    let weekdays = days[..7].iter().map(|&day| &short_weekday(day)[..1]).collect();
     let cells = days
         .iter()
         .zip(&keys)
@@ -29,7 +29,7 @@ pub fn month_page(month: Month, monday: bool, today: &str, chosen: Option<&str>,
             today: key == today,
             selected: chosen == Some(key.as_str()),
             dim: dim_past && key.as_str() < today,
-            tooltip: Some(organize::time::long_date(key).into()),
+            tooltip: Some(note_model::time::long_date(key).into()),
             ..Default::default()
         })
         .collect();
