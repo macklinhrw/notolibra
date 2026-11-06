@@ -77,6 +77,8 @@ const TASKS: Option<&str> = Some("TasksPane");
 /// Learn's page, off its text boxes and its tutor's chat, while no hints
 /// show (`LearnHints`: then every letter is the hints').
 const LEARN_PAGE: Option<&str> = Some("LearnPane && !LearnHints && !NotolibraEditor && !CodeEditor && !ChatPane");
+/// A Learn answer box (not the tutor's composer) in Vim's normal mode.
+const LEARN_BOX_NORMAL: &str = "LearnPane > NotolibraEditor && vim_mode == normal";
 /// The lesson's map filling Learn (its `h` `l` pan; elsewhere `h` is an
 /// assignment's Hand in).
 const LEARN_MAP: Option<&str> = Some("LearnPane && LearnMap && !NotolibraEditor && !ChatPane");
@@ -914,8 +916,9 @@ pub fn actions() -> Vec<Action> {
         a("learn::HalfPageUp", "learn_vim::HalfPageUp", "Half a page up", Learn, LEARN_PAGE).vim(&["ctrl-u"]).quiet(),
         a("learn::ScrollToTop", "learn_vim::ScrollToTop", "Scroll to the top (the map: fit)", Learn, LEARN_PAGE).vim(&["g g"]).quiet(),
         a("learn::ScrollToBottom", "learn_vim::ScrollToBottom", "Scroll to the bottom", Learn, LEARN_PAGE).vim(&["shift-g"]).quiet(),
-        a("learn::NextPart", "learn_vim::NextPart", "Next question, item or part", Learn, LEARN_PAGE).vim(&["] ]"]),
-        a("learn::PreviousPart", "learn_vim::PreviousPart", "Previous question, item or part", Learn, LEARN_PAGE).vim(&["[ ["]),
+        a("learn::NextPart", "learn_vim::NextPart", "Next question, item or part", Learn, LEARN_PAGE).vim(&["n", "] ]"]),
+        a("learn::PreviousPart", "learn_vim::PreviousPart", "Previous question, item or part", Learn, LEARN_PAGE).vim(&["shift-n", "[ ["]),
+        a("learn::TypeAnswer", "learn_vim::TypeAnswer", "Type the answer (the first text box)", Learn, LEARN_PAGE).vim(&["i"]),
         a("learn::PanLeft", "learn_vim::PanLeft", "Pan the map left", Learn, LEARN_MAP).vim(&["h"]).quiet(),
         a("learn::PanRight", "learn_vim::PanRight", "Pan the map right", Learn, LEARN_MAP).vim(&["l"]).quiet(),
         a("learn::ZoomIn", "learn_vim::ZoomIn", "Zoom the map in", Learn, LEARN_MAP).vim(&["+", "=", "z i"]),
@@ -930,5 +933,14 @@ pub fn actions() -> Vec<Action> {
         a("library::GridUp", "library_grid::GridUp", "Move up", Library, Some("Library")).vim(&["k"]).quiet(),
         a("library::GridDown", "library_grid::GridDown", "Move down", Library, Some("Library")).vim(&["j"]).quiet(),
         a("learn::LeaveBox", "learn::LeaveLearnBox", "Leave the answer box", Learn, Some("LearnPane > NotolibraEditor")).keys(&["escape"]).quiet(),
+        // Learn's text boxes in turn (a question's answer, then its
+        // thinking), as a form's Tab: from the page, and from a box in Vim's
+        // normal mode (in insert and in regular mode Tab indents a list).
+        // After the note editor's Tab, so these win in the box.
+        a("learn::NextField", "learn_vim::NextField", "Next text box", Learn, LEARN_PAGE).keys(&["tab"]).vim_in(LEARN_BOX_NORMAL, &["tab"]).quiet(),
+        a("learn::PreviousField", "learn_vim::PreviousField", "Previous text box", Learn, LEARN_PAGE).keys(&["shift-tab"]).vim_in(LEARN_BOX_NORMAL, &["shift-tab"]).quiet(),
+        // The forward button (Next, Finish) from anywhere in Learn, its
+        // answer boxes too: after the note editor's ⌘↵, so this wins there.
+        a("learn::Next", "learn_vim::Next", "Next question (or Finish)", Learn, LEARN_PAGE).keys(&["cmd-enter"]).also(Some("LearnPane > NotolibraEditor"), &["cmd-enter"]),
     ]
 }

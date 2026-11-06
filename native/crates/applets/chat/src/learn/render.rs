@@ -585,14 +585,11 @@ impl LearnPane {
                 }
                 return;
             }
-            let (finished, results) = (run.grades.is_some(), run.results);
-            let last = self.test_at_end();
+            let finished = run.grades.is_some();
             match key {
                 "escape" => self.end_test(cx),
-                "enter" if results => self.end_test(cx),
-                "enter" if last && finished => self.show_results(cx),
-                "enter" if last => self.finish_test(window, cx),
-                "enter" | "right" => self.step_question(1, window, cx),
+                "enter" => self.test_forward(window, cx),
+                "right" => self.step_question(1, window, cx),
                 "left" => self.step_question(-1, window, cx),
                 digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() && digit != "0" && !finished => self.choose(digit.parse::<usize>().unwrap_or(1) - 1, cx),
                 "d" if !finished => self.dont_know(cx),

@@ -10,6 +10,8 @@
 //! - On the map: a node's label selects it, as a click does; `h` pans;
 //!   `+` `zi` zoom in, `-` out, `0` fits.
 //! - `gi` on New lesson focuses the goal field, which then takes typing.
+//! - A test: `i` into the answer, Tab ⇧Tab between it and the thinking,
+//!   ⌘↵ on to the next question's answer, `n` `N` through the questions.
 //!
 //! Pictures: `native-learn-window-vim-<today-hints|course-hints|map-hints>.png`.
 
@@ -228,6 +230,100 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let goal = look(view, cx, |p, cx| p.draft.as_ref().map(|d| d.goal.read(cx).value().to_string()));
     d.ok("learn vim: `gi` focuses the first text box (New lesson's goal), which takes typing", goal.as_deref() == Some("abc"), format!("{goal:?}"));
 
+    test_keys(d, view, vault, cx).await;
+
     cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
     d.frames(100, cx).await;
+}
+
+const TAB: u16 = 48;
+const RETURN: u16 = 36;
+
+/// A test by keyboard: `i` into the answer, Tab and ⇧Tab between the
+/// answer and the thinking (from a box's normal mode and from the page),
+/// ⌘↵ on to the next question's answer, `n` `N` through the questions.
+async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mut AsyncApp) {
+    use crate::checks::code::check::{CMD, SHIFT};
+    let question = |n: usize| format!("## Question {n}\n\n- type: free-response\n- objective: [[Read shapes]]\n- difficulty: 2\n\nSay {n}.\n\n### Answer\n\n{n}.\n\n### Rubric\n\n- Says {n} (1).\n\n### Explanation\n\nIt is {n}.\n\n");
+    let questions: String = (1..=3).map(question).collect();
+    let quiz = format!("{}/Atoms/Quizzes/Quiz Keys.md", folder());
+    let _ = std::fs::write(vault.join(&quiz), learn::test_atom::new_note(learn::test_atom::TestKind::Quiz, "Quiz Keys", LESSON, &[("Read shapes".into(), None)], Some(&questions)));
+    rescan(d, view, vault, vec![quiz.clone()], cx).await;
+    with(d, view, cx, |p, window, cx| {
+        p.start_test(&quiz, window, cx);
+        p.focus(window, cx);
+    });
+    d.frames(200, cx).await;
+    let at = |cx: &mut AsyncApp| look(view, cx, |p, _| p.test_for_test().map(|t| t.1));
+    let focused = |d: &Driver, cx: &mut AsyncApp| with(d, view, cx, |p, window, cx| p.focused_box_for_test(window, cx)).flatten();
+    let boxes = |cx: &mut AsyncApp| look(view, cx, |p, cx| p.boxes_for_test(cx)).map(|(t, w, ..)| (t, w.unwrap_or_default()));
+
+    keys(d, "i", cx).await;
+    let into = focused(d, cx);
+    keys(d, "one", cx).await;
+    d.ok("learn vim: `i` on a test goes into the answer box in insert mode, which takes typing", into == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "one"), format!("{into:?} {:?}", boxes(cx)));
+
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.frames(60, cx).await;
+    d.key(TAB, "\t", 0);
+    d.frames(60, cx).await;
+    let next = focused(d, cx);
+    keys(d, "why", cx).await;
+    d.ok("learn vim: Tab in the answer's normal mode goes to the thinking box, in insert mode", next == Some(("thoughts", true)) && boxes(cx).is_some_and(|b| b.0 == "why" && b.1 == "one"), format!("{next:?} {:?}", boxes(cx)));
+
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.frames(60, cx).await;
+    d.key(TAB, "\t", SHIFT);
+    d.frames(60, cx).await;
+    let back = focused(d, cx);
+    d.ok("learn vim: ⇧Tab goes back to the answer", back.map(|b| b.0) == Some("answer"), format!("{back:?}"));
+
+    d.key(RETURN, "\r", CMD);
+    d.frames(150, cx).await;
+    let (index, there) = (at(cx), focused(d, cx));
+    keys(d, "two", cx).await;
+    d.ok("learn vim: ⌘↵ in a box goes to the next question, into its answer box", index == Some(1) && there == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "two"), format!("{index:?} {there:?} {:?}", boxes(cx)));
+
+    // New lines in the growing answer box: the text never scrolls up while
+    // the box still has room to grow (it used to jump up a frame, then back).
+    let mut samples = Vec::new();
+    for _ in 0..10 {
+        d.key(RETURN, "\r", 0);
+        for _ in 0..4 {
+            samples.push(look(view, cx, |p, cx| p.answer_scroll_for_test(cx)).unwrap_or((-1., 0., 0.)));
+            d.frames(16, cx).await;
+        }
+        d.type_text("x");
+    }
+    d.frames(60, cx).await;
+    let max = 420.;
+    let jumped: Vec<_> = samples.iter().filter(|(scroll, height, _)| *scroll > 0.5 && *height < max - 1.).collect();
+    d.ok("learn: a new line in the answer box never scrolls its text up while the box can still grow", jumped.is_empty() && samples.iter().all(|s| s.0 >= 0.), format!("{jumped:?} of {samples:?}"));
+    // Once it settles the box is as tall as its text: nothing to scroll.
+    let settled = look(view, cx, |p, cx| p.answer_scroll_for_test(cx));
+    d.ok("learn: the grown answer box fits its text (no scrollbar)", settled.is_some_and(|(s, h, c)| s == 0. && c <= h), format!("{settled:?}"));
+    d.shot("vim-test-answer-lines", None, cx).await;
+
+    // Out to the page: Escape (normal), Escape (the page).
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.frames(60, cx).await;
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.frames(60, cx).await;
+    let on_page = focused(d, cx).is_none() && at(cx) == Some(1);
+    keys(d, "N", cx).await;
+    let previous = at(cx);
+    keys(d, "n", cx).await;
+    let again = at(cx);
+    d.ok("learn vim: `N` and `n` on the page step back and on through the questions", on_page && previous == Some(0) && again == Some(1), format!("on the page {on_page}, N {previous:?}, n {again:?}"));
+
+    d.key(TAB, "\t", 0);
+    d.frames(60, cx).await;
+    let from_page = focused(d, cx);
+    d.ok("learn: Tab on the page goes to the answer box", from_page == Some(("answer", true)), format!("{from_page:?}"));
+    d.shot("vim-test-keys", None, cx).await;
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.key(ESCAPE, "\u{1b}", 0);
+    d.frames(60, cx).await;
+    with(d, view, cx, |p, _, cx| p.end_test(cx));
+    d.frames(60, cx).await;
 }

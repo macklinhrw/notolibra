@@ -12,8 +12,12 @@
 //!   sent to the page's middle without moving the pointer, frame by frame.
 //!   On the map they pan, with `h` `l`, as smoothly; `+` `=` `zi` zoom in,
 //!   `-` `zo` out, `0` `z0` (and `gg`) fit it, as the Vault graph's keys.
-//! - `]]` `[[` step through what the page has parts of: a test's
-//!   questions, a study step's items, an assignment's parts.
+//! - `]]` `[[` (and `n` `N`) step through what the page has parts of: a
+//!   test's questions, a study step's items, an assignment's parts.
+//! - Tab ⇧Tab move between the page's text boxes (a test question's
+//!   answer, then its thinking), from the page and from a box's normal
+//!   mode, and `i` goes to the first, each in insert mode. ⌘↵ is the
+//!   forward button (Next, Finish) from anywhere in a test, boxes too.
 //!
 //! Learn reads its own letters (`vim_layer::table::OWN_KEY_VIEWS`), so these
 //! avoid them: a test's digits and `d`, a study step's `d` `b` `p` `q`, a
@@ -26,7 +30,30 @@ use crate::hints::{HintAction, HintKey, NativeHints};
 use app_core::key_scroll::{self, KeyScroll, KeyScrolled};
 use gpui_kit::*;
 
-actions!(learn_vim, [Hints, FocusText, ScrollDown, ScrollUp, HalfPageDown, HalfPageUp, ScrollToTop, ScrollToBottom, NextPart, PreviousPart, PanLeft, PanRight, ZoomIn, ZoomOut, FitMap]);
+actions!(learn_vim, [Hints, FocusText, NextField, PreviousField, TypeAnswer, Next, ScrollDown, ScrollUp, HalfPageDown, HalfPageUp, ScrollToTop, ScrollToBottom, NextPart, PreviousPart, PanLeft, PanRight, ZoomIn, ZoomOut, FitMap]);
+
+/// A text box Tab and `i` move to: by its handle (a test's boxes), or
+/// by the focus id its hint found.
+enum TextBox {
+    Handle(FocusHandle),
+    Id(FocusId),
+}
+
+impl TextBox {
+    fn is_focused(&self, window: &Window) -> bool {
+        match self {
+            TextBox::Handle(h) => h.is_focused(window),
+            TextBox::Id(id) => id.is_focused(window),
+        }
+    }
+
+    fn focus(&self, window: &mut Window, cx: &mut App) {
+        match self {
+            TextBox::Handle(h) => window.focus(h, cx),
+            TextBox::Id(id) => window.focus_id(*id, cx),
+        }
+    }
+}
 
 /// One `j` or `k`: Vimium's step.
 const LINE: f32 = 60.;
@@ -92,6 +119,109 @@ impl LearnPane {
             self.step_item(by, cx);
         } else {
             crate::vim_layer::say("This page has no parts to step through", window, cx);
+        }
+    }
+
+    /// The page's text boxes in order, for Tab and `i`: a test question's
+    /// answer (or code) then its thinking; elsewhere the boxes in view, top
+    /// to bottom.
+    fn text_boxes(&self, window: &mut Window, cx: &App) -> Vec<TextBox> {
+        if let Some(run) = &self.test_run
+            && run.grades.is_none()
+            && !run.results
+            && let Some(answer) = run.answers.get(run.index)
+        {
+            let mut boxes: Vec<_> = answer.written.iter().map(|e| TextBox::Handle(e.read(cx).focus_handle(cx))).collect();
+            boxes.extend(answer.code.iter().map(|c| TextBox::Handle(c.editor.read(cx).focus_handle(cx))));
+            boxes.push(TextBox::Handle(answer.thoughts.read(cx).focus_handle(cx)));
+            return boxes;
+        }
+        let Some(hints) = NativeHints::collect(window, self.bounds.get(), Vec::new()) else { return Vec::new() };
+        let mut found: Vec<(Bounds<Pixels>, FocusId)> = hints
+            .items
+            .into_iter()
+            .filter_map(|i| match i.action {
+                HintAction::Focus(id) => Some((i.bounds, id)),
+                HintAction::Click(_) => None,
+            })
+            .collect();
+        found.sort_by(|a, b| f32::from(a.0.origin.y).total_cmp(&f32::from(b.0.origin.y)).then(f32::from(a.0.origin.x).total_cmp(&f32::from(b.0.origin.x))));
+        found.into_iter().map(|(_, id)| TextBox::Id(id)).collect()
+    }
+
+    /// Every note box Learn's pages hold (a test's, an assignment's, a
+    /// study step's), to find the one a focus target is.
+    fn note_boxes(&self) -> Vec<Entity<crate::editor::NoteEditor>> {
+        let mut all = Vec::new();
+        if let Some(run) = &self.test_run {
+            for a in &run.answers {
+                all.push(a.thoughts.clone());
+                all.extend(a.written.clone());
+            }
+            all.extend(run.disputing.as_ref().map(|(_, e)| e.clone()));
+        }
+        if let Some(run) = &self.assignment_run {
+            all.extend(run.stuck.iter().map(|(_, e)| e.clone()));
+            all.extend(run.disputing.as_ref().map(|(_, e)| e.clone()));
+            all.extend(run.critique.clone());
+        }
+        if let Some(run) = &self.study {
+            all.extend(run.before.iter().map(|(_, e, _)| e.clone()));
+        }
+        all
+    }
+
+    /// Tab (`by` 1) and ⇧Tab (-1): the next or previous text box, round
+    /// from the last to the first; from the page, the first or the last.
+    fn step_field(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let boxes = self.text_boxes(window, cx);
+        if boxes.is_empty() {
+            crate::vim_layer::say("No text box here", window, cx);
+            return;
+        }
+        let n = boxes.len() as isize;
+        let at = boxes.iter().position(|b| b.is_focused(window));
+        let next = match at {
+            Some(i) => (i as isize + by).rem_euclid(n),
+            None if by > 0 => 0,
+            None => n - 1,
+        };
+        self.type_in(&boxes[next as usize], window, cx);
+    }
+
+    /// `i`: the first text box (a test's answer), to type in.
+    fn type_answer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.text_boxes(window, cx).first() {
+            Some(first) => self.type_in(first, window, cx),
+            None => crate::vim_layer::say("No text box here", window, cx),
+        }
+    }
+
+    /// Focuses a box, a note box in insert mode (Vim mode's: as a field
+    /// focused to type in).
+    fn type_in(&mut self, target: &TextBox, window: &mut Window, cx: &mut Context<Self>) {
+        target.focus(window, cx);
+        if let Some(editor) = self.note_boxes().into_iter().find(|e| e.read(cx).focus_handle(cx).is_focused(window)) {
+            editor.update(cx, |e, cx| e.vim_enter_insert(cx));
+        }
+        cx.notify();
+    }
+
+    /// ⌘↵: the forward button. A test's Next, Finish or Results; elsewhere
+    /// the next part.
+    fn forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.test_run.is_some() {
+            let typing = self.test_editor_focused(window, cx);
+            let at = self.test_run.as_ref().map(|r| r.index);
+            self.test_forward(window, cx);
+            // Typing, on to the next question: into its answer box, if it has one.
+            let moved = self.test_run.as_ref().map(|r| r.index) != at;
+            let written = self.test_run.as_ref().is_some_and(|r| r.answers.get(r.index).is_some_and(|a| a.written.is_some()));
+            if typing && moved && written && let Some(first) = self.text_boxes(window, cx).into_iter().next() {
+                self.type_in(&first, window, cx);
+            }
+        } else {
+            self.step_part_of_page(1, window, cx);
         }
     }
 
@@ -185,6 +315,10 @@ impl LearnPane {
     pub(super) fn vim_listeners(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Hints, window, cx| this.show_hints(window, cx)))
             .on_action(cx.listener(|this, _: &FocusText, window, cx| this.focus_first_text(window, cx)))
+            .on_action(cx.listener(|this, _: &NextField, window, cx| this.step_field(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PreviousField, window, cx| this.step_field(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &TypeAnswer, window, cx| this.type_answer(window, cx)))
+            .on_action(cx.listener(|this, _: &Next, window, cx| this.forward(window, cx)))
             .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_page(0., LINE, window, cx)))
             .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_page(0., -LINE, window, cx)))
             .on_action(cx.listener(|this, _: &HalfPageDown, window, cx| {

@@ -529,6 +529,23 @@ impl LearnPane {
         self.go_to_question(index, window, cx);
     }
 
+    /// Return on the page and ⌘↵ anywhere in the test: what the forward
+    /// button does (Next, Finish, Results, or leave the results).
+    pub fn test_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(run) = &self.test_run else { return };
+        let (finished, results) = (run.grades.is_some(), run.results);
+        let last = self.test_at_end();
+        if results {
+            self.end_test(cx);
+        } else if last && finished {
+            self.show_results(cx);
+        } else if last {
+            self.finish_test(window, cx);
+        } else {
+            self.step_question(1, window, cx);
+        }
+    }
+
     /// On the test's last question: a placement's once its search has
     /// stopped (and the last asked is shown), else the last in the note.
     pub(super) fn test_at_end(&self) -> bool {
@@ -967,6 +984,28 @@ impl LearnPane {
         let Some(handle) = handle else { return false };
         window.focus(&handle, cx);
         true
+    }
+
+    /// Which of the shown question's boxes has focus (`answer`, `thoughts`,
+    /// `code`), and whether it is in Vim's insert mode.
+    pub fn focused_box_for_test(&self, window: &Window, cx: &App) -> Option<(&'static str, bool)> {
+        let answer = self.test_run.as_ref()?.answers.get(self.test_run.as_ref()?.index)?;
+        let insert = |e: &Entity<NoteEditor>| e.read(cx).vim_mode_for_test().is_some_and(|m| m.is_insert());
+        if answer.thoughts.read(cx).focus_handle(cx).is_focused(window) {
+            return Some(("thoughts", insert(&answer.thoughts)));
+        }
+        if let Some(w) = answer.written.as_ref().filter(|w| w.read(cx).focus_handle(cx).is_focused(window)) {
+            return Some(("answer", insert(w)));
+        }
+        answer.code.as_ref().filter(|c| c.editor.read(cx).focus_handle(cx).is_focused(window)).map(|_| ("code", false))
+    }
+
+    /// The shown question's answer box: its scroll, its drawn height and
+    /// its content's height.
+    pub fn answer_scroll_for_test(&self, cx: &App) -> Option<(f32, f32, f32)> {
+        let run = self.test_run.as_ref()?;
+        let e = run.answers.get(run.index)?.written.as_ref()?.read(cx);
+        Some((e.scroll_for_test(), f32::from(e.bounds_for_test().size.height), f32::from(e.content_height())))
     }
 
     /// The shown question's boxes as they read: (thoughts, written answer, code, a check running).

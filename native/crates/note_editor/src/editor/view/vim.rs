@@ -66,6 +66,15 @@ impl NoteEditor {
         self.vim.starts_insert = insert;
     }
 
+    /// Into insert mode now (Vim mode on; nothing otherwise): a host moving
+    /// focus here to type (Learn's Tab and `i`).
+    pub fn vim_enter_insert(&mut self, cx: &mut Context<Self>) {
+        // A box not drawn yet has no engine: make it now.
+        self.sync_vim(cx);
+        self.model.vim_enter_insert();
+        cx.notify();
+    }
+
     /// Enter in normal mode goes to the host (the chat composer sends).
     pub fn set_vim_enter_passes(&mut self, passes: bool) {
         self.vim.enter_passes = passes;
@@ -614,6 +623,11 @@ impl NoteEditor {
     /// Reading view's scroll position, for verification runs.
     pub fn scroll_for_test(&self) -> f32 {
         f32::from(self.scroll_y)
+    }
+
+    /// The bounds last drawn in, for verification runs.
+    pub fn bounds_for_test(&self) -> Bounds<Pixels> {
+        self.bounds
     }
 
     /// The fold anchors collapsed, for verification runs.

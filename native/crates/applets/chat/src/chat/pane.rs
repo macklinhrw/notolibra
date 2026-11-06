@@ -531,6 +531,8 @@ impl ChatPane {
         let focus = pane.focus_handle.clone();
         pane.composer.update(cx, |editor, _| {
             editor.set_vim_starts_insert(true);
+            // render_composer draws it as tall as its text, up to 240.
+            editor.set_grows_to(px(240.));
             editor.set_vim_enter_passes(true);
             editor.set_vim_hosted_badge(true);
             editor.set_vim_up_focus(focus.clone());
@@ -1434,7 +1436,7 @@ impl ChatPane {
         let model = chat_model::models::chosen(&settings, &status.models).cloned();
         let model_label = model.as_ref().map(|m| m.label.clone()).or(settings.model.clone()).unwrap_or_else(|| "Choose model".into());
         let traits = chat_model::models::traits(provider, &settings, model.as_ref());
-        let editor_height = f32::from(self.composer.read(cx).content_height()).clamp(48., 240.);
+        let editor_height = f32::from(self.composer.read(cx).content_height()).ceil().clamp(48., 240.);
         let empty = self.composer.read(cx).text().is_empty() && !self.has_images();
         let ready = status.state == ProviderState::Ready;
         let send_button = match self.render_question_actions(cx).or_else(|| self.render_queue_edit_actions(cx)) {

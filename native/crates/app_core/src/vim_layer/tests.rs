@@ -663,6 +663,9 @@ fn learn_is_usable_by_keyboard_and_keeps_its_own_letters() {
         ("shift-g", "learn::ScrollToBottom"),
         ("] ]", "learn::NextPart"),
         ("[ [", "learn::PreviousPart"),
+        ("n", "learn::NextPart"),
+        ("shift-n", "learn::PreviousPart"),
+        ("i", "learn::TypeAnswer"),
         ("shift-h", "learn::Back"),
         ("shift-l", "learn::Forward"),
     ] {
@@ -694,6 +697,14 @@ fn learn_is_usable_by_keyboard_and_keeps_its_own_letters() {
             assert_ne!(runs(&table, stack_, keys).map(|id| id.starts_with("learn::")), Some(true), "{keys} in {stack_:?}");
         }
     }
+    // A box's normal mode: Tab and ⇧Tab go on to the next box (the page's Tab
+    // and ⌘↵ are bound in both modes, so gpui's keymap has them, not this
+    // table); in insert mode and in the tutor Tab stays the editor's.
+    let typing: &[&str] = &["Root", "PaneWorkspace", "LearnPane", "NotolibraEditor vim_mode=insert"];
+    assert_eq!(runs(&table, answer, "tab"), Some("learn::NextField"));
+    assert_eq!(runs(&table, answer, "shift-tab"), Some("learn::PreviousField"));
+    assert_eq!(runs(&table, typing, "tab"), None);
+    assert_eq!(runs(&table, tutor, "tab"), None);
     assert_eq!(runs(&table, tutor, "j"), Some("chat::ScrollDown"));
     assert_eq!(runs(&table, tutor, "f"), None);
 }

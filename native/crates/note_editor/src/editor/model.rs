@@ -602,6 +602,15 @@ impl Model {
         }
     }
 
+    /// Into Vim's insert mode without a key, as focusing a text field does
+    /// (a host moving focus into the box to type: Learn's Tab and `i`).
+    pub fn vim_enter_insert(&mut self) {
+        let Some(vim) = self.vim.as_deref_mut() else { return };
+        if !vim.mode().is_insert() {
+            vim.enter_insert(&self.state);
+        }
+    }
+
     /// Takes the engine (a model replacing this one keeps its registers).
     pub fn take_vim(&mut self) -> Option<Box<editor_core::vim::Vim>> {
         self.vim.take()

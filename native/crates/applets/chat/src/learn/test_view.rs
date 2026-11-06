@@ -89,10 +89,15 @@ impl LearnPane {
     }
 
     /// An embedded note editor in its box, with a placeholder while empty.
-    pub(super) fn note_frame(id: impl Into<ElementId>, editor: &Entity<crate::editor::NoteEditor>, (min, max): (f32, f32), placeholder: &'static str, c: ui::Colors, window: &Window, cx: &App) -> Div {
+    pub(super) fn note_frame(id: impl Into<ElementId>, editor: &Entity<crate::editor::NoteEditor>, (min, max): (f32, f32), placeholder: &'static str, c: ui::Colors, window: &Window, cx: &mut App) -> Div {
+        // It grows with its text, so a new line shouldn't scroll it first.
+        if editor.read(cx).grows_to() != Some(px(max)) {
+            editor.update(cx, |e, _| e.set_grows_to(px(max)));
+        }
         let state = editor.read(cx);
         let focused = state.focus_handle(cx).is_focused(window);
-        let height = f32::from(state.content_height()).clamp(min, max);
+        // Whole pixels up: the bounds are rounded, and a fraction short shows a scrollbar.
+        let height = f32::from(state.content_height()).ceil().clamp(min, max);
         let empty = state.text().is_empty();
         div()
             .relative()
@@ -374,7 +379,7 @@ impl LearnPane {
             let forward = if placing && last {
                 ui::Button::new("learn-finish-test").label("Finish placement").primary().shortcut("Return").disabled(checking).tooltip("See where you start; the questions not asked stay unused").on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
             } else if placing {
-                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("The next question, chosen from your answers").shortcut("Return")).disabled(!answer.is_some_and(|a| a.is_answered(question, cx))).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
+                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("The next question, chosen from your answers").shortcut("⌘↵")).disabled(!answer.is_some_and(|a| a.is_answered(question, cx))).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
                 if answer.is_some_and(|a| a.is_answered(question, cx)) { next.primary() } else { next.outline() }
             } else if last && finished {
                 ui::Button::new("learn-next-question").label("Results").primary().shortcut("Return").on_click(cx.listener(|this, _, _, cx| this.show_results(cx)))
@@ -387,7 +392,7 @@ impl LearnPane {
                     .tooltip("Your answers can't be changed after this")
                     .on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
             } else {
-                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("Next question").shortcut("→")).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
+                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("Next question").shortcut("⌘↵")).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
                 if answer.is_some_and(|a| a.is_answered(question, cx)) || finished { next.primary() } else { next.outline() }
             };
             let hint = (!finished && last && unanswered > 0 && !placing).then(|| div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match unanswered {

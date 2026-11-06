@@ -202,6 +202,9 @@ pub struct NoteEditor {
     measure: Option<f32>,
     /// Set for an editor inside another view (`Compact`).
     compact: Option<Compact>,
+    /// The host sizes the editor to its content up to this height (a
+    /// growing answer box, the chat composer).
+    grows_to: Option<Pixels>,
     /// Atomic widgets over parts of the text that never reveal their source
     /// (the chat composer's context chips, D10), from the text.
     chips: Option<Rc<dyn Fn(&str) -> Vec<(Range<u32>, Widget)>>>,
@@ -389,6 +392,7 @@ impl NoteEditor {
             metrics: Metrics::default(),
             measure: Some(700.),
             compact: None,
+            grows_to: None,
             chips: None,
             math_switches: Default::default(),
             parsed_version: None,
@@ -1083,6 +1087,28 @@ impl NoteEditor {
         self.compact = Some(compact);
         self.apply_settings(cx);
         self.forget_layout(cx);
+    }
+
+    /// The host draws this editor as tall as its content, up to `max` (Learn's
+    /// answer boxes, the chat composer). It learns a new line's height only
+    /// on the next frame, so until then the editor counts on that height
+    /// rather than scrolling the text up to show the caret and back.
+    pub fn set_grows_to(&mut self, max: Pixels) {
+        self.grows_to = Some(max);
+    }
+
+    pub fn grows_to(&self) -> Option<Pixels> {
+        self.grows_to
+    }
+
+    /// The height the text shows in: the bounds, or what a growing host is
+    /// about to give it.
+    fn viewport_height(&self) -> Pixels {
+        let now = self.bounds.size.height;
+        match self.grows_to {
+            Some(max) => now.max(self.content_height().min(max)),
+            None => now,
+        }
     }
 
     /// A completion, slash or mention menu is open, so Enter belongs to it.
@@ -3002,7 +3028,8 @@ impl NoteEditor {
     fn thumb_bounds(&self) -> Option<Bounds<Pixels>> {
         let viewport = self.bounds.size.height;
         let content = self.content_height();
-        if content <= viewport || viewport <= px(0.) {
+        // Less than a pixel over is the bounds' rounding, not text to scroll to.
+        if content <= viewport + px(1.) || viewport <= px(0.) {
             return None;
         }
         let (inset_top, track) = self.thumb_track();
@@ -3039,7 +3066,7 @@ impl NoteEditor {
         };
         let margin = self.metrics.line_height;
         let top = caret.y + px(self.pad().0) + self.header_height();
-        let viewport = self.bounds.size.height;
+        let viewport = self.viewport_height();
         // A scroll key's motion in flight: what counts is where it lands.
         let headed = self.scroll_y + self.key_scroll.remaining().y;
         if self.key_scroll.active() {
@@ -3795,7 +3822,7 @@ impl Element for EditorElement {
                 let id = cx.entity_id();
                 cx.defer(move |cx| cx.notify(id));
             }
-            let max = (editor.content_height() - bounds.size.height).max(px(0.));
+            let max = (editor.content_height() - editor.viewport_height()).max(px(0.));
             editor.scroll_y = editor.scroll_y.clamp(px(0.), max);
             let pad_top = px(editor.column().2);
             editor.text_origin = point(
