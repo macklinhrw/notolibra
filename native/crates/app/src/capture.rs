@@ -411,6 +411,31 @@ async fn embed_test(
             mac::send_mouse(ns_window, mac::MouseKind::Up, x, y);
             frame();
             log::info!("embeds: paused: {:?}", cx.update(|cx| editor.read(cx).player_for_test()));
+            // Near misses never edit a cell: a quick second press on the
+            // player (a double click), and a press just below it.
+            let editing = |cx: &mut AsyncApp| cx.update(|cx| editor.read(cx).cell_selection_for_test()).is_some();
+            let click = |x: f64, y: f64, clicks: isize| {
+                mac::send_mouse_clicks(ns_window, mac::MouseKind::Down, x, y, 0, clicks);
+                mac::send_mouse_clicks(ns_window, mac::MouseKind::Up, x, y, 0, clicks);
+                frame();
+            };
+            click(x, y, 1);
+            click(x, y, 2);
+            let playing = cx.update(|cx| editor.read(cx).player_for_test()).map(|p| p.1);
+            let ok = !editing(cx) && playing == Some(false);
+            log::info!("embeds: {} a double click on the player plays and pauses it without editing (playing {playing:?})", if ok { "PASS" } else { "FAIL" });
+            // The cell steps need the player in a table row.
+            let text = cx.update(|cx| editor.read(cx).text().to_owned());
+            let row_start = text[..source.start as usize].rfind('\n').map_or(0, |i| i + 1);
+            if !text[row_start..].trim_start().starts_with('|') {
+                return;
+            }
+            // The pill is 54px tall around the button's row.
+            let below = y + 27. + 4.;
+            click(x + 40., below, 1);
+            log::info!("embeds: {} a press just below the player doesn't edit its cell", if editing(cx) { "FAIL" } else { "PASS" });
+            click(x + 40., below, 2);
+            log::info!("embeds: {} a double click beside the player still edits its cell", if editing(cx) { "PASS" } else { "FAIL" });
         }
         "reload" => {
             // Replace the first embed's picture on disk (only in a scratch

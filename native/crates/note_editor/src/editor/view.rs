@@ -1620,6 +1620,40 @@ impl NoteEditor {
         (local.x >= px(0.) && local.x <= scroll.viewport && local.y >= scroll.top && local.y <= scroll.bottom + px(12.)).then(|| scroll.clone())
     }
 
+    /// Whether a window point is in a drawn table cell that holds only
+    /// players (audio or video, and nothing else but spaces).
+    fn player_cell_at(&self, position: Point<Pixels>) -> bool {
+        let y = position.y - self.text_origin.y;
+        let Some(index) = self.tops.partition_point(|top| *top <= y).checked_sub(1) else { return false };
+        let (Some(block), Some(spec)) = (
+            self.layouts.get(index).and_then(|l| l.block.as_ref()),
+            self.line_decorations.get(index).and_then(|d| d.block.as_ref()),
+        ) else {
+            return false;
+        };
+        let super::blocks::BlockKind::Table(table) = &spec.kind else { return false };
+        let local = block.to_grid(point(position.x - self.text_origin.x, y - self.tops[index]));
+        let Some(cell) = block.cells.iter().find(|c| c.cell.contains(&local)) else { return false };
+        let Some((text, decorations)) = table.rows.get(cell.row).and_then(|r| r.get(cell.column)) else { return false };
+        if decorations.embeds.is_empty() || !decorations.embeds.iter().all(|e| matches!(*e.content, super::media::Content::Media(_))) {
+            return false;
+        }
+        let mut rest = text.clone();
+        let mut ranges: Vec<(usize, usize)> = decorations
+            .replacements
+            .iter()
+            .filter(|r| decorations.embeds.iter().any(|e| e.from == r.from))
+            .map(|r| (r.from as usize, r.to as usize))
+            .collect();
+        ranges.sort_by_key(|r| std::cmp::Reverse(r.0));
+        for (from, to) in ranges {
+            if from <= to && to <= rest.len() && rest.is_char_boundary(from) && rest.is_char_boundary(to) {
+                rest.replace_range(from..to, "");
+            }
+        }
+        rest.trim().is_empty()
+    }
+
     /// The link in a block widget (a table cell's) under a window point.
     fn block_link_at(&self, position: Point<Pixels>) -> Option<String> {
         let y = position.y - self.text_origin.y;
@@ -2749,6 +2783,13 @@ impl NoteEditor {
             }
             self.pause_blink(cx);
             cx.notify();
+            return;
+        }
+        // A cell of players only: a press beside the player doesn't edit
+        // it, so a near miss is harmless. A double click there (not one that
+        // started on the player) still does.
+        let after_player = std::mem::take(&mut self.media.ui.pressed_player);
+        if self.player_cell_at(event.position) && (event.click_count <= 1 || after_player) {
             return;
         }
         // Tables and callouts: edit a cell, use a table tool, or reveal a

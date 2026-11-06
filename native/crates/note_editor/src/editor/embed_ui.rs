@@ -221,6 +221,9 @@ pub struct EmbedUi {
     /// source start) and whether it has a size (`menu.embed`).
     menu: Option<(u32, bool)>,
     players: HashMap<String, PlayerEntry>,
+    /// The last left press went to a player: a quick press beside it (a
+    /// double click) doesn't edit the cell holding it.
+    pub(super) pressed_player: bool,
 }
 
 impl EmbedUi {
@@ -292,10 +295,20 @@ impl NoteEditor {
             }
             self.end_embed_resize(cx);
         }
+        let embed = self.embed_under(position);
+        // Players take every press, as their buttons do: pausing right
+        // after playing arrives as a double click.
+        if let Some(embed) = &embed
+            && let Content::Media(info) = &*embed.view.content
+        {
+            self.media.ui.pressed_player = true;
+            self.player_press(embed, info, position, cx);
+            return true;
+        }
         if event.click_count != 1 {
             return false;
         }
-        let Some(embed) = self.embed_under(position) else { return false };
+        let Some(embed) = embed else { return false };
         let editable = self.mode() != ViewMode::Reading;
         if editable
             && !embed.in_block
@@ -309,10 +322,6 @@ impl NoteEditor {
         }
         let in_target = embed.target().is_some_and(|t| t.contains(&position));
         match &*embed.view.content {
-            Content::Media(info) => {
-                self.player_press(&embed, info, position, cx);
-                true
-            }
             Content::Pdf { link, .. } if in_target => {
                 cx.emit(EditorEvent::OpenLink { target: link.clone(), new_tab: event.modifiers.platform });
                 true
@@ -759,6 +768,10 @@ fn control_at(bounds: Bounds<Pixels>, video: bool, position: Point<Pixels>) -> O
         Some(Zone::Track(f64::from(f32::from((position.x - track_left) / (track_right - track_left)).clamp(0., 1.))))
     } else if video && position.y < c.row - px(16.) {
         Some(Zone::Picture)
+    } else if !video && position.x < track_left {
+        // An audio player's left end (the button and the time) plays or
+        // pauses, so a press needn't land on the small icon.
+        Some(Zone::Play)
     } else {
         None
     }
