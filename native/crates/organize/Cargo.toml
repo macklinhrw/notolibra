@@ -12,6 +12,8 @@ fancy-regex = "0.19"
 regex = "1"
 # Rows keep their fields in insertion order, as JavaScript objects do.
 serde_json = { version = "1", features = ["preserve_order"] }
+# A pending proposal is saved across launches (MIT/Apache-2.0).
+serde = { version = "1", features = ["derive"] }
 # Task ids and sync client ids (MIT/Apache-2.0).
 getrandom = "0.3"
 # Per-vault file names, as `electron/task-data.ts` hashes the vault (MIT/Apache-2.0).

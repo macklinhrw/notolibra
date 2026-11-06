@@ -47,6 +47,9 @@ pub(super) struct TodayState {
 
 /// A label's colour: one of the theme's roles, the same every time.
 pub fn label_color(label: &str, pal: &::ui::Colors) -> Hsla {
+    if label == blocks::NO_LABEL {
+        return pal.muted_foreground;
+    }
     match blocks::label_slot(label) {
         0 => pal.accent,
         1 => pal.link,
@@ -734,7 +737,8 @@ impl TasksPane {
         } else if empty {
             range(line.start, line.end)
         } else {
-            format!("{} · {} task{} · {} planned", range(line.start, line.end), placed.len(), if placed.len() == 1 { "" } else { "s" }, minutes_label(minutes as i64))
+            let planned = if minutes == 0 { String::new() } else { format!(" · {} planned", minutes_label(minutes as i64)) };
+            format!("{} · {} task{}{planned}", range(line.start, line.end), placed.len(), if placed.len() == 1 { "" } else { "s" })
         };
         let open_task = o.task.reference();
         let heading = div()

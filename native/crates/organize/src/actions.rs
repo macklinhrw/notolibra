@@ -6,7 +6,7 @@
 //! occurrences in the completion ledger ([`TaskStore::data`]).
 
 use crate::document::{
-    LineChange, Placement, TaskRef, ToggleResult, add_section, after_skip, changed_lines, delete_task, insert_block, insert_task, move_task, revert_lines, split_series, task_block, toggle_task,
+    LineChange, Placement, TaskRef, ToggleResult, add_section, parse_task_note, after_skip, changed_lines, delete_task, insert_block, insert_task, move_task, revert_lines, split_series, task_block, toggle_task,
     update_task, with_id,
 };
 use crate::history::{Direction, History, restore_rows};
@@ -356,10 +356,28 @@ impl Actions<'_> {
     }
 
     /// "This and following": changes a repeating task from `day` on.
-    pub fn split(&mut self, task: &TaskRef, day: &str, patch: &TaskPatch) -> Result<(), String> {
+    /// `placed` are the tasks placed in its blocks from `day` on
+    /// ([`crate::blocks::placed_from`]): they move to the new series.
+    pub fn split(&mut self, task: &TaskRef, day: &str, patch: &TaskPatch, placed: &[TaskRef]) -> Result<(), String> {
         let label = format!("changing {} from {day} on", step_name(task));
         let notes = &mut *self.notes;
-        step(self.store, self.history, label, |store| change(store, notes, &task.path, &mut |c| split_series(&task.path, c, task, day, patch).map(|(content, _)| content), None))
+        step(self.store, self.history, label, |store| {
+            let mut new_id = None;
+            change(store, notes, &task.path, &mut |c| split_series(&task.path, c, task, day, patch).map(|(content, id)| {
+                new_id = Some(id);
+                content
+            }), None)?;
+            let Some(new_id) = new_id.filter(|id| Some(id) != task.id.as_ref()) else { return Ok(()) };
+            for placed in placed {
+                change(store, notes, &placed.path, &mut |c| {
+                    let note = parse_task_note(&placed.path, c);
+                    let Some(entry) = note.tasks.iter().find(|t| placed.id.is_some() && t.id == placed.id).or_else(|| note.tasks.iter().find(|t| t.line == placed.line)) else { return Ok(c.to_owned()) };
+                    let Some(block) = entry.block.clone() else { return Ok(c.to_owned()) };
+                    update_task(&placed.path, c, &entry.reference(), &TaskPatch { block: Some(Some(BlockSlot { routine: new_id.clone(), ..block })), ..TaskPatch::default() }, None)
+                }, None)?;
+            }
+            Ok(())
+        })
     }
 
     /// Reset day to routine: withdraws the day's skips, moves and retimes.

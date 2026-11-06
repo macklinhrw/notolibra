@@ -74,7 +74,7 @@ pub struct TaskNote {
 }
 
 /// Where a task was: its id when it has one, else its line and exact text.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TaskRef {
     pub path: String,
     /// `usize::MAX` for a task known only by its id.

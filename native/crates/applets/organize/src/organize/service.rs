@@ -264,7 +264,7 @@ impl Organize {
             ringing_until: None,
             today: clock::today(),
             revisions: Revisions::default(),
-            proposals: Default::default(),
+            proposals: super::proposals::Proposals::restore(&local["proposals"]),
             sync: SyncStatus { state: SyncState::Off, last_sync: None, error: None },
             sync_running: false,
             sync_again: false,
@@ -612,13 +612,14 @@ impl Organize {
         }
     }
 
-    fn save_local(&self) {
+    pub(super) fn save_local(&self) {
         let Some(dir) = support() else { return };
         let value = json!({
             "pomodoro": self.pomodoro.to_json(),
             "timers": organize::timer::timers_json(&self.timers),
             "stopwatch": self.stopwatch.to_json(),
             "notifications": self.notifications.to_json(),
+            "proposals": self.proposals.to_json(),
         });
         saver::save(dir.join("organize").join(format!("{}.json", self.hash)), value.to_string());
     }

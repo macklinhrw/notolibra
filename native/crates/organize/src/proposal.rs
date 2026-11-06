@@ -19,7 +19,7 @@ use crate::document::{Placement, TaskRef};
 use crate::task::{BlockSlot, NewTask, TaskPatch};
 
 /// What applying a row does, through the applet's own actions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     /// One day of a routine moved or retimed (`date`, `time`, `duration`),
     /// or put back on its routine (`None`).
@@ -29,7 +29,14 @@ pub enum Action {
     /// The task itself (every day, for a routine).
     Update { task: TaskRef, patch: TaskPatch, notes: Option<String> },
     /// A routine from `day` on.
-    Following { task: TaskRef, day: String, patch: TaskPatch },
+    Following {
+        task: TaskRef,
+        day: String,
+        patch: TaskPatch,
+        /// Tasks placed in its blocks from `day` on, moved to the new series.
+        #[serde(default)]
+        placed: Vec<TaskRef>,
+    },
     /// A day back to its routines: these skips restored, every move undone.
     ResetDay { day: String, restore: Vec<(TaskRef, String)> },
     /// A new dated or timed task, or routine; `create` names a project to
@@ -45,7 +52,7 @@ impl Action {
             Action::Occurrence { task, day, to } => actions.reschedule(task, day, to.clone()),
             Action::Skip { task, day, skipped } => actions.skip(task, day, *skipped),
             Action::Update { task, patch, notes } => actions.update(task, patch, notes.as_deref()),
-            Action::Following { task, day, patch } => actions.split(task, day, patch),
+            Action::Following { task, day, patch, placed } => actions.split(task, day, patch, placed),
             Action::ResetDay { day, restore } => {
                 for (task, on) in restore {
                     actions.skip(task, on, false)?;
@@ -66,7 +73,7 @@ impl Action {
 
 /// A block's place on a day: its date, start (minutes from midnight) and
 /// length; no start for an all-day task.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     pub date: String,
     pub start: Option<i64>,
@@ -105,7 +112,7 @@ impl Span {
 }
 
 /// One numbered row.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Change {
     pub number: usize,
     /// What the row changes: a later row for the same key replaces it.
@@ -124,7 +131,7 @@ pub struct Change {
     pub action: Action,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proposal {
     pub id: String,
     /// The chat that made it (`None`: the developer screen or a check).
@@ -135,7 +142,7 @@ pub struct Proposal {
 }
 
 /// What became of a proposal.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     Applied { count: usize },
     /// Some rows were left out: their numbers and titles.
@@ -292,6 +299,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn this_and_following_takes_placed_tasks_along() {
+        let (mut store, mut notes) = setup();
+        let note = "- [ ] Interview prep 3 ⏰ 16:20 ⏱ 1h 🔁 every day 📅 2026-11-05 🆔 iv3\n- [ ] Today's ⏱ 10m 🧱 iv3 2026-11-05 🆔 a1\n- [ ] Tomorrow's ⏱ 10m 🧱 iv3 2026-11-06 🆔 a2\n";
+        notes.files.insert(PATH.into(), note.into());
+        let parsed = parse_task_note(PATH, note);
+        let placed = crate::blocks::placed_from(&parsed.tasks, "iv3", "2026-11-06");
+        assert_eq!(placed.iter().map(|t| t.id.clone().unwrap()).collect::<Vec<_>>(), ["a2"]);
+        let routine = parsed.tasks[0].reference();
+        let mut actions = Actions { store: &mut store, notes: &mut notes, today: DAY.into(), history: true };
+        actions.split(&routine, "2026-11-06", &TaskPatch { time: Some(Some("17:00".into())), ..TaskPatch::default() }, &placed).unwrap();
+        let after = parse_task_note(PATH, &notes.files[PATH]);
+        let copy = after.tasks.iter().find(|t| t.title.starts_with("Interview prep 3") && t.id.as_deref() != Some("iv3")).expect("the new series");
+        let block = |id: &str| after.tasks.iter().find(|t| t.id.as_deref() == Some(id)).unwrap().block.clone().unwrap();
+        assert_eq!(block("a1").routine, "iv3", "today stays with the old series");
+        assert_eq!(block("a2").routine, copy.id.clone().unwrap(), "tomorrow follows the new one");
+        // One undo step takes both back.
+        let mut actions = Actions { store: &mut store, notes: &mut notes, today: DAY.into(), history: true };
+        actions.undo(Direction::Undo);
+        assert_eq!(notes.files[PATH], note);
+    }
+
+    #[test]
+    fn a_proposal_survives_saving() {
+        let mut saved = proposal();
+        // A patch that clears a field (`Some(None)`) stays apart from one that leaves it alone.
+        saved.add(New { key: "upd:wr".into(), title: "Write up".into(), was: None, now: None, note: String::new(), occurrence: None, action: Action::Update { task: task("wr"), patch: TaskPatch { time: Some(None), duration: Some(Some(20)), ..TaskPatch::default() }, notes: None } });
+        saved.set_included(2, false);
+        let text = serde_json::to_string(&saved).unwrap();
+        let back: Proposal = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, saved);
+        let Action::Update { patch, .. } = &back.changes.last().unwrap().action else { panic!() };
+        assert_eq!((patch.time.clone(), patch.date.clone(), patch.duration), (Some(None), None, Some(Some(20))));
+        let outcome: Outcome = serde_json::from_str(&serde_json::to_string(&Outcome::Partly { applied: 2, left_out: vec![(2, "iv3".into())] }).unwrap()).unwrap();
+        assert_eq!(outcome, Outcome::Partly { applied: 2, left_out: vec![(2, "iv3".into())] });
+    }
+
     fn proposal() -> Proposal {
         let mut proposal = Proposal::new("p1", Some("chat-a"));
         assert_eq!(proposal.add(retime("iv2", "15:20", 90)), 1);
@@ -370,5 +414,22 @@ mod tests {
         assert_eq!(Outcome::Discarded.describe("p1"), "The user discarded your proposed task changes (p1); nothing changed.");
         assert_eq!(actions.notes.read(PATH).unwrap().unwrap(), NOTE);
         assert!(!actions.store.history.can_undo());
+    }
+}
+
+/// `Option<Option<T>>` fields kept apart in JSON: a missing key is `None`
+/// (leave the field alone), `null` is `Some(None)` (clear it).
+pub mod double_option {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<T: Serialize, S: Serializer>(value: &Option<Option<T>>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(inner) => inner.serialize(serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
+        Option::<T>::deserialize(deserializer).map(Some)
     }
 }

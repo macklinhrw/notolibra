@@ -7160,6 +7160,7 @@ dependencies = [
  "getrandom 0.3.4",
  "note_model",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "ureq",

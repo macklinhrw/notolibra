@@ -268,7 +268,7 @@ impl Render for PomodoroWidget {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover))
+                .hover(move |s| s.bg(pal.floating_hover()))
                 .child(::ui::Icon::new(icon).color(pal.muted_foreground))
                 .tooltip(::ui::tip(tip))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -278,9 +278,6 @@ impl Render for PomodoroWidget {
         let me = cx.entity().downgrade();
         let pill = div()
             .id("pomodoro-widget")
-            .absolute()
-            .right(px(right))
-            .bottom(px(bottom))
             .max_w(px(340f32.min(f32::from(viewport.width) - 16.)))
             .flex()
             .items_center()
@@ -290,11 +287,12 @@ impl Render for PomodoroWidget {
             .py(px(5.))
             .when(minimized, |d| d.h(px(36.)))
             .rounded(px(20.))
-            .bg(pal.surface)
+            // The floating material (docs/design-system.md): its fill and
+            // edge, at the floating opacity with a blur beneath, no soft shadow.
+            .bg(pal.floating())
             .text_color(pal.foreground)
             .border_1()
-            .border_color(pal.input)
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.27), offset: point(px(0.), px(6.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
+            .border_color(pal.floating_edge())
             .font_family(::ui::FONT)
             .text_size(px(13.))
             .line_height(relative(1.5))
@@ -356,6 +354,6 @@ impl Render for PomodoroWidget {
             .absolute()
             .size_0()
         });
-        deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(pill).children(listeners))).with_priority(1).into_any_element()
+        deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(div().absolute().right(px(right)).bottom(px(bottom)).child(::ui::floating(::ui::themed(pal.floating_scope(), pill), px(20.)))).children(listeners))).with_priority(1).into_any_element()
     }
 }

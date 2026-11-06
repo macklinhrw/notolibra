@@ -39,7 +39,7 @@ pub struct TaskLine {
 
 /// One day's occurrence of a routine that a task is placed in, written
 /// `🧱 <routine id> <YYYY-MM-DD>` (docs/tasks-sync-contract.md → Placement).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BlockSlot {
     /// The routine's 🆔.
     pub routine: String,
@@ -287,17 +287,25 @@ fn rank(field: Field) -> f32 {
 
 /// A patch to a task line. `None` leaves a field as it is; `Some(None)`
 /// removes it (a field set to `undefined` in the TypeScript patch).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TaskPatch {
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub date: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub time: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub duration: Option<Option<u32>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub recurrence: Option<Option<String>>,
     /// Priority 4 removes the mark.
     pub priority: Option<Priority>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub done: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub id: Option<Option<String>>,
     /// The block the task is placed in (🧱).
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub block: Option<Option<BlockSlot>>,
     pub completed: Option<bool>,
     pub title: Option<String>,
@@ -380,7 +388,8 @@ pub fn update_task_line(line: &str, patch: &TaskPatch) -> String {
 }
 
 /// A new task (`NewTask`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct NewTask {
     pub title: String,
     pub labels: Vec<String>,

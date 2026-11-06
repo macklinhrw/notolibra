@@ -22,6 +22,30 @@ pub struct Proposals {
     next: u64,
 }
 
+impl Proposals {
+    /// The saved state (`organize/<vault hash>.json` → `proposals`), so a
+    /// pending proposal and the cards of settled ones outlast a quit.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "pending": self.pending,
+            "settled": self.settled,
+            "unread": self.unread,
+            "next": self.next,
+        })
+    }
+
+    /// Reads what [`Proposals::to_json`] wrote; anything unreadable is left out.
+    pub fn restore(value: &serde_json::Value) -> Proposals {
+        let read = |key: &str| value.get(key).cloned().unwrap_or(serde_json::Value::Null);
+        Proposals {
+            pending: serde_json::from_value(read("pending")).unwrap_or(None),
+            settled: serde_json::from_value(read("settled")).unwrap_or_default(),
+            unread: serde_json::from_value(read("unread")).unwrap_or_default(),
+            next: value.get("next").and_then(serde_json::Value::as_u64).unwrap_or(0),
+        }
+    }
+}
+
 /// What a proposing tool reports back.
 pub struct Proposed {
     pub id: String,
@@ -49,6 +73,7 @@ impl Organize {
         let number = proposal.add(row);
         let result = Proposed { id: proposal.id.clone(), number, total: proposal.changes.len() };
         self.revisions.proposal += 1;
+        self.save_local();
         cx.notify();
         Ok(result)
     }
@@ -69,6 +94,7 @@ impl Organize {
     pub fn set_proposal_row(&mut self, number: usize, included: bool, cx: &mut Context<Self>) {
         if self.proposals.pending.as_mut().is_some_and(|p| p.set_included(number, included)) {
             self.revisions.proposal += 1;
+        self.save_local();
             cx.notify();
         }
     }
@@ -103,12 +129,17 @@ impl Organize {
             }
         }
         self.revisions.proposal += 1;
+        self.save_local();
         cx.notify();
     }
 
     /// What became of `chat`'s last proposal, once, for its next message.
     pub fn take_outcome(&mut self, chat: &str) -> Option<String> {
-        self.proposals.unread.remove(chat)
+        let outcome = self.proposals.unread.remove(chat);
+        if outcome.is_some() {
+            self.save_local();
+        }
+        outcome
     }
 }
 

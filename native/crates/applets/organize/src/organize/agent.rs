@@ -571,7 +571,7 @@ fn run(tool: &str, now: &Live, args: &Args, proposing: &Proposing, cx: &mut App)
                 now: Some(Span::timed(&date, patch.time.clone().unwrap_or_else(|| task.time.clone()).as_deref(), patch.duration.unwrap_or(task.duration))),
                 note: format!("from {date} on"),
                 occurrence: occurrence.map(|o| o.key),
-                action: Action::Following { task: task.reference(), day: date, patch },
+                action: Action::Following { placed: task.id.as_deref().map(|id| organize::blocks::placed_from(&now.index.tasks, id, &date)).unwrap_or_default(), task: task.reference(), day: date, patch },
             };
             propose(now, proposing, row, "", cx)
         }

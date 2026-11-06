@@ -40,6 +40,12 @@ pub fn placed_in(tasks: &[Arc<TaskEntry>], slot: &BlockSlot) -> Vec<Arc<TaskEntr
     tasks.iter().filter(|t| t.block.as_ref() == Some(slot)).cloned().collect()
 }
 
+/// Tasks placed in `routine`'s blocks from `day` on: what follows a
+/// routine when "this and following" gives it a new id.
+pub fn placed_from(tasks: &[Arc<TaskEntry>], routine: &str, day: &str) -> Vec<crate::document::TaskRef> {
+    tasks.iter().filter(|t| t.block.as_ref().is_some_and(|b| b.routine == routine && b.day.as_str() >= day)).map(|t| t.reference()).collect()
+}
+
 /// The planned minutes of `tasks` (their ⏱), and how many have none.
 pub fn planned(tasks: &[Arc<TaskEntry>]) -> (u32, usize) {
     tasks.iter().fold((0, 0), |(sum, none), t| match t.duration {
@@ -192,9 +198,13 @@ pub struct LabelTime {
     pub planned: u32,
 }
 
-/// What a block counts under: its first label, else its project's name.
-pub fn label_of(task: &TaskEntry, index: &TaskIndex) -> String {
-    task.labels.first().cloned().unwrap_or_else(|| index.project(&task.path).map(|p| p.name.clone()).unwrap_or_else(|| "Inbox".into()))
+/// The group for tasks with no label ("Time left today" lists it last).
+pub const NO_LABEL: &str = "No label";
+
+/// What a block counts under: its first label, else [`NO_LABEL`]. Never
+/// its project, so the rail lists labels only.
+pub fn label_of(task: &TaskEntry, _index: &TaskIndex) -> String {
+    task.labels.first().cloned().unwrap_or_else(|| NO_LABEL.into())
 }
 
 /// Each label's planned minutes over the day's timed occurrences (skipped
@@ -222,7 +232,7 @@ pub fn label_times(occurrences: &[Occurrence], index: &TaskIndex, today: &str, n
             None => times.push(LabelTime { label, done, planned: length }),
         }
     }
-    times.sort_by(|a, b| b.planned.cmp(&a.planned).then_with(|| a.label.cmp(&b.label)));
+    times.sort_by(|a, b| (a.label == NO_LABEL).cmp(&(b.label == NO_LABEL)).then_with(|| b.planned.cmp(&a.planned)).then_with(|| a.label.cmp(&b.label)));
     times
 }
 
@@ -318,7 +328,9 @@ mod tests {
         let times = label_times(&day, &index, DAY, 16 * 60 + 50);
         assert_eq!(times[0], LabelTime { label: "interview".into(), done: 60 + 30, planned: 120 });
         assert!(times.contains(&LabelTime { label: "work".into(), done: 0, planned: 60 }));
-        assert!(times.contains(&LabelTime { label: "Weekdays".into(), done: 0, planned: 35 }), "{times:?}");
+        // Unlabelled blocks count under "No label", listed last, never under their project.
+        assert_eq!(times.last(), Some(&LabelTime { label: NO_LABEL.into(), done: 0, planned: 35 }), "{times:?}");
+        assert!(!times.iter().any(|t| t.label == "Weekdays"), "{times:?}");
         // Skipped occurrences don't count.
         let skipped = crate::ledger::with_exception(&data, "wk3", DAY, Some(crate::ledger::Change::Skip), "2026-11-05T23:21:00.000Z");
         assert!(!label_times(&day_of(&index, &skipped), &index, DAY, 0).iter().any(|t| t.label == "work"));

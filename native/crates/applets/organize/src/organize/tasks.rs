@@ -681,13 +681,14 @@ impl TasksPane {
         let task = occurrence.task.reference();
         let change = TaskPatch { time: request.time.clone().map(Some), duration: request.duration.map(Some), ..TaskPatch::default() };
         let result = self.organize.update(cx, |o, cx| {
+            let placed = task.id.as_deref().map(|id| organize::blocks::placed_from(&o.index.tasks, id, &occurrence.day)).unwrap_or_default();
             o.act(true, cx, |a| match reach {
                 "day" => a.reschedule(
                     &task,
                     &occurrence.day,
                     Some(((occurrence.date != occurrence.day).then(|| occurrence.date.clone()), request.time.clone().or_else(|| occurrence.time.clone()), request.duration.or(occurrence.duration))),
                 ),
-                "following" => a.split(&task, &occurrence.day, &change),
+                "following" => a.split(&task, &occurrence.day, &change, &placed),
                 _ => a.update(&task, &change, None),
             })
         });

@@ -839,7 +839,7 @@ async fn today_blocks(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncA
     d.ok("a run of short steps is one card", shown.iter().any(|l| l.starts_with("run 3 steps")), format!("{shown:?}"));
     d.ok(
         "the rail totals each label's time and lists the tasks not yet placed",
-        shown.iter().any(|l| l.starts_with("time interview ") && l.ends_with(" of 120")) && shown.iter().any(|l| l == "unplaced Hover lag") && shown.iter().any(|l| l == "unplaced Review missed practice") && !shown.iter().any(|l| l == "unplaced Course Schedule II"),
+        shown.iter().any(|l| l.starts_with("time interview ") && l.ends_with(" of 120")) && !shown.iter().any(|l| ["time Weekdays ", "time Home ", "time Inbox "].iter().any(|p| l.starts_with(p))) && shown.iter().any(|l| l == "unplaced Hover lag") && shown.iter().any(|l| l == "unplaced Review missed practice") && !shown.iter().any(|l| l == "unplaced Course Schedule II"),
         format!("{shown:?}"),
     );
     d.shot("tasks-today-blocks", pane_bounds(), cx).await;
