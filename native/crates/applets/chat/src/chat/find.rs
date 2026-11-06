@@ -310,7 +310,7 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                     push(item, &fold, &mut kept);
                 }
             }
-            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } | Entry::Divider(_) => {}
+            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } | Entry::Proposal { .. } | Entry::Divider(_) => {}
         }
     }
     *cache = kept;

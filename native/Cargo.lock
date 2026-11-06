@@ -486,6 +486,7 @@ dependencies = [
  "markdown 0.1.0",
  "note_editor",
  "note_model",
+ "organize",
  "pack_japanese",
  "regex",
  "rquickjs",
@@ -619,6 +620,7 @@ version = "0.1.0"
 dependencies = [
  "app_core",
  "block2 0.6.2",
+ "chat_model",
  "chat_runtime",
  "futures",
  "gpui-kit",
@@ -7158,6 +7160,7 @@ dependencies = [
  "getrandom 0.3.4",
  "note_model",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "ureq",

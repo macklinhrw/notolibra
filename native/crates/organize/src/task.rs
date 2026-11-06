@@ -32,11 +32,31 @@ pub struct TaskLine {
     pub done: Option<String>,
     /// The stable 🆔.
     pub id: Option<String>,
+    /// The block this task is placed in (🧱): one day's occurrence of a
+    /// timed routine.
+    pub block: Option<BlockSlot>,
+}
+
+/// One day's occurrence of a routine that a task is placed in, written
+/// `🧱 <routine id> <YYYY-MM-DD>` (docs/tasks-sync-contract.md → Placement).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct BlockSlot {
+    /// The routine's 🆔.
+    pub routine: String,
+    /// The occurrence's own date (the ledger's key for it).
+    pub day: String,
+}
+
+impl BlockSlot {
+    pub fn new(routine: &str, day: &str) -> BlockSlot {
+        BlockSlot { routine: routine.to_owned(), day: day.to_owned() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
     Priority,
+    Block,
     Recurrence,
     Date,
     Time,
@@ -55,7 +75,7 @@ struct Token {
 }
 
 /// Every metadata sign ends the free text of a recurrence rule.
-const SIGNS: &str = "🔺⏫🔼🔽⏬🔁📅⏳🛫✅➕❌⏰⏱🆔⛔";
+const SIGNS: &str = "🔺⏫🔼🔽⏬🔁📅⏳🛫✅➕❌⏰⏱🆔⛔🧱";
 /// A task id's characters: the Obsidian Tasks plugin's letters, digits, `-`
 /// and `_`, plus `:` and `.` from Macklin Life ids.
 const ID: &str = "[A-Za-z0-9_](?:[A-Za-z0-9_:.-]{0,62}[A-Za-z0-9_-])?";
@@ -94,6 +114,7 @@ fn token_patterns() -> &'static [(Field, FancyRegex)] {
             (Field::Date, build(format!(r"📅{vs}\s*([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"))),
             (Field::Time, build(format!(r"⏰{vs}\s*([0-9]{{1,2}}:[0-9]{{2}})"))),
             (Field::Duration, build(format!(r"⏱{vs}\s*([0-9]+h(?:\s?[0-9]+m)?|[0-9]+m)"))),
+            (Field::Block, build(format!(r"🧱{vs}\s*({ID}\s+[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"))),
             (Field::Done, build(format!(r"✅{vs}\s*([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"))),
             (Field::Id, build(format!(r"🆔{vs}\s*({ID})"))),
             // Other Tasks plugin fields stay out of titles, kept as written.
@@ -212,6 +233,13 @@ pub fn parse_task_line(line: &str) -> Option<TaskLine> {
             Field::Date => task.date = Some(token.value.clone()),
             Field::Time => task.time = valid_time(&token.value),
             Field::Duration => task.duration = parse_duration(&token.value),
+            Field::Block => {
+                if task.block.is_none()
+                    && let Some((routine, day)) = token.value.split_once(char::is_whitespace)
+                {
+                    task.block = Some(BlockSlot::new(routine.trim(), day.trim()));
+                }
+            }
             Field::Done => task.done = Some(token.value.clone()),
             Field::Id => {
                 if task.id.is_none() {
@@ -247,27 +275,38 @@ pub fn display_title(title: &str) -> String {
     if trimmed.is_empty() { title.to_owned() } else { trimmed.to_owned() }
 }
 
-const ORDER: [Field; 7] = [Field::Time, Field::Duration, Field::Priority, Field::Recurrence, Field::Date, Field::Done, Field::Id];
+const ORDER: [Field; 8] = [Field::Time, Field::Duration, Field::Block, Field::Priority, Field::Recurrence, Field::Date, Field::Done, Field::Id];
 
 fn rank(field: Field) -> f32 {
     if field == Field::Other {
-        return 4. - 0.5;
+        // Between the recurrence and the date, as Obsidian Tasks writes them.
+        return 5. - 0.5;
     }
     ORDER.iter().position(|f| *f == field).unwrap_or(0) as f32
 }
 
 /// A patch to a task line. `None` leaves a field as it is; `Some(None)`
 /// removes it (a field set to `undefined` in the TypeScript patch).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TaskPatch {
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub date: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub time: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub duration: Option<Option<u32>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub recurrence: Option<Option<String>>,
     /// Priority 4 removes the mark.
     pub priority: Option<Priority>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub done: Option<Option<String>>,
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
     pub id: Option<Option<String>>,
+    /// The block the task is placed in (🧱).
+    #[serde(default, with = "crate::proposal::double_option", skip_serializing_if = "Option::is_none")]
+    pub block: Option<Option<BlockSlot>>,
     pub completed: Option<bool>,
     pub title: Option<String>,
 }
@@ -289,6 +328,7 @@ impl TaskPatch {
             Field::Date => self.date.clone()?.map(|v| format!("📅 {v}")),
             Field::Time => self.time.clone()?.map(|v| format!("⏰ {v}")),
             Field::Duration => self.duration?.map(|v| format!("⏱ {}", format_duration(v))),
+            Field::Block => self.block.clone()?.map(|b| format!("🧱 {} {}", b.routine, b.day)),
             Field::Done => self.done.clone()?.map(|v| format!("✅ {v}")),
             Field::Id => self.id.clone()?.map(|v| format!("🆔 {v}")),
             Field::Other => return None,
@@ -348,7 +388,8 @@ pub fn update_task_line(line: &str, patch: &TaskPatch) -> String {
 }
 
 /// A new task (`NewTask`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct NewTask {
     pub title: String,
     pub labels: Vec<String>,
@@ -359,6 +400,7 @@ pub struct NewTask {
     pub priority: Priority,
     pub done: Option<String>,
     pub id: Option<String>,
+    pub block: Option<BlockSlot>,
 }
 
 impl NewTask {
@@ -384,6 +426,7 @@ pub fn format_task_line(task: &NewTask, indent: &str) -> String {
         date: Some(task.date.clone()),
         done: Some(task.done.clone()),
         id: Some(task.id.clone()),
+        block: Some(task.block.clone()),
         ..TaskPatch::default()
     };
     let mut parts = vec![title];
@@ -475,6 +518,35 @@ mod tests {
         assert_eq!(update_task_line("- [ ] Plan 📅 2026-10-05", &TaskPatch { id: Some(Some("abc123".into())), ..patch() }), "- [ ] Plan 📅 2026-10-05 🆔 abc123");
         assert_eq!(update_task_line("- [ ] Plan 🆔 abc123", &TaskPatch { completed: Some(true), done: Some(Some("2026-10-05".into())), ..patch() }), "- [x] Plan ✅ 2026-10-05 🆔 abc123");
         assert_eq!(format_task_line(&NewTask { title: "New".into(), id: Some("abc123".into()), date: Some("2026-10-05".into()), priority: 4, ..NewTask::default() }, ""), "- [ ] New 📅 2026-10-05 🆔 abc123");
+    }
+
+    // The placement field (🧱, November 5, 2026).
+    #[test]
+    fn reads_and_writes_a_placement_in_a_block() {
+        let line = "- [ ] Network Delay Time #interview ⏱ 30m 🧱 ivprep 2026-11-05 ⏫ 📅 2026-11-05 🆔 net743";
+        let task = parse_task_line(line).unwrap();
+        assert_eq!(task.block, Some(BlockSlot::new("ivprep", "2026-11-05")));
+        assert_eq!((task.title.as_str(), task.duration, task.priority, task.date.as_deref(), task.id.as_deref()), ("Network Delay Time #interview", Some(30), 2, Some("2026-11-05"), Some("net743")));
+        // Written after ⏰/⏱, before the Tasks plugin's fields.
+        let placed = update_task_line("- [ ] Write up #graphs ⏱ 10m 🔼 📅 2026-11-05 🆔 wr1", &TaskPatch { block: Some(Some(BlockSlot::new("ivprep", "2026-11-05"))), ..patch() });
+        assert_eq!(placed, "- [ ] Write up #graphs ⏱ 10m 🧱 ivprep 2026-11-05 🔼 📅 2026-11-05 🆔 wr1");
+        assert_eq!(update_task_line("- [ ] Plain 📅 2026-11-05", &TaskPatch { block: Some(Some(BlockSlot::new("a1", "2026-11-05"))), ..patch() }), "- [ ] Plain 🧱 a1 2026-11-05 📅 2026-11-05");
+        // Moved to another block in place, then removed; the rest of a hand-written line stays.
+        let hand = "- [ ] Read  **chapter 3**  🧱 work3 2026-11-05 #reading ^blk";
+        assert_eq!(update_task_line(hand, &TaskPatch { block: Some(Some(BlockSlot::new("work4", "2026-11-06"))), ..patch() }), "- [ ] Read  **chapter 3**  🧱 work4 2026-11-06 #reading ^blk");
+        assert_eq!(update_task_line(hand, &TaskPatch { block: Some(None), ..patch() }), "- [ ] Read  **chapter 3**  #reading ^blk");
+        // Other edits keep it.
+        let done = update_task_line(line, &TaskPatch { completed: Some(true), done: Some(Some("2026-11-05".into())), ..patch() });
+        assert_eq!(parse_task_line(&done).unwrap().block, Some(BlockSlot::new("ivprep", "2026-11-05")));
+        assert_eq!(parse_task_line(&update_task_line(line, &TaskPatch { title: Some("Dijkstra".into()), ..patch() })).unwrap().block, Some(BlockSlot::new("ivprep", "2026-11-05")));
+        // A recurrence's free text ends at it.
+        assert_eq!(parse_task_line("- [ ] R 🔁 every day 🧱 a 2026-11-05").unwrap().recurrence.as_deref(), Some("every day"));
+        // A new line round-trips.
+        let new = NewTask { title: "Fill".into(), block: Some(BlockSlot::new("r1", "2026-11-05")), date: Some("2026-11-05".into()), duration: Some(25), priority: 4, ..NewTask::default() };
+        assert_eq!(format_task_line(&new, ""), "- [ ] Fill ⏱ 25m 🧱 r1 2026-11-05 📅 2026-11-05");
+        assert_eq!(parse_task_line(&format_task_line(&new, "")).unwrap().block, new.block);
+        // A malformed one stays in the title rather than being dropped.
+        assert_eq!(parse_task_line("- [ ] Odd 🧱 nodate").unwrap().block, None);
     }
 
     #[test]

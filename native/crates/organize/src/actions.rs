@@ -6,14 +6,14 @@
 //! occurrences in the completion ledger ([`TaskStore::data`]).
 
 use crate::document::{
-    LineChange, Placement, TaskRef, ToggleResult, add_section, after_skip, changed_lines, delete_task, insert_block, insert_task, move_task, revert_lines, split_series, task_block, toggle_task,
+    LineChange, Placement, TaskRef, ToggleResult, add_section, parse_task_note, after_skip, changed_lines, delete_task, insert_block, insert_task, move_task, revert_lines, split_series, task_block, toggle_task,
     update_task, with_id,
 };
 use crate::history::{Direction, History, restore_rows};
 use crate::index::project_name;
 use crate::ledger::{Change, LedgerIndex, TaskData, with_completion, with_exception, without_completion, without_exceptions_on};
 use crate::rows::{is_live, str_field};
-use crate::task::{NewTask, TaskPatch, display_title, parse_task_line};
+use crate::task::{BlockSlot, NewTask, TaskPatch, display_title, parse_task_line};
 use note_model::js_date::Zone;
 use serde_json::Value;
 use std::sync::Arc;
@@ -356,10 +356,28 @@ impl Actions<'_> {
     }
 
     /// "This and following": changes a repeating task from `day` on.
-    pub fn split(&mut self, task: &TaskRef, day: &str, patch: &TaskPatch) -> Result<(), String> {
+    /// `placed` are the tasks placed in its blocks from `day` on
+    /// ([`crate::blocks::placed_from`]): they move to the new series.
+    pub fn split(&mut self, task: &TaskRef, day: &str, patch: &TaskPatch, placed: &[TaskRef]) -> Result<(), String> {
         let label = format!("changing {} from {day} on", step_name(task));
         let notes = &mut *self.notes;
-        step(self.store, self.history, label, |store| change(store, notes, &task.path, &mut |c| split_series(&task.path, c, task, day, patch).map(|(content, _)| content), None))
+        step(self.store, self.history, label, |store| {
+            let mut new_id = None;
+            change(store, notes, &task.path, &mut |c| split_series(&task.path, c, task, day, patch).map(|(content, id)| {
+                new_id = Some(id);
+                content
+            }), None)?;
+            let Some(new_id) = new_id.filter(|id| Some(id) != task.id.as_ref()) else { return Ok(()) };
+            for placed in placed {
+                change(store, notes, &placed.path, &mut |c| {
+                    let note = parse_task_note(&placed.path, c);
+                    let Some(entry) = note.tasks.iter().find(|t| placed.id.is_some() && t.id == placed.id).or_else(|| note.tasks.iter().find(|t| t.line == placed.line)) else { return Ok(c.to_owned()) };
+                    let Some(block) = entry.block.clone() else { return Ok(c.to_owned()) };
+                    update_task(&placed.path, c, &entry.reference(), &TaskPatch { block: Some(Some(BlockSlot { routine: new_id.clone(), ..block })), ..TaskPatch::default() }, None)
+                }, None)?;
+            }
+            Ok(())
+        })
     }
 
     /// Reset day to routine: withdraws the day's skips, moves and retimes.
@@ -370,6 +388,48 @@ impl Actions<'_> {
             store.update(|data| without_exceptions_on(data, day, &at));
             Ok(())
         })
+    }
+
+    /// Runs several actions as one step of history, named `label`. When one
+    /// fails, what the others changed is undone and the error returned.
+    pub fn group<T>(&mut self, label: &str, work: impl FnOnce(&mut Actions) -> Result<T, String>) -> Result<T, String> {
+        if !self.history {
+            let mut inner = Actions { store: &mut *self.store, notes: &mut *self.notes, today: self.today.clone(), history: false };
+            return work(&mut inner);
+        }
+        let data = self.store.data.clone();
+        let steps = self.store.history.kept();
+        self.store.history.begin(label, &data);
+        let result = {
+            let mut inner = Actions { store: &mut *self.store, notes: &mut *self.notes, today: self.today.clone(), history: false };
+            work(&mut inner)
+        };
+        let data = self.store.data.clone();
+        self.store.history.end(&data);
+        if result.is_err() && self.store.history.kept() > steps {
+            let _ = self.undo(Direction::Undo);
+            self.store.history.clear_redo();
+        }
+        result
+    }
+
+    /// Places a task in a block (one day's occurrence of a routine), or takes
+    /// it out (`None`). A one-off task placed on a day is dated that day and
+    /// loses its own time: the block gives it one.
+    pub fn place(&mut self, task: &TaskRef, slot: Option<&BlockSlot>, recurring: bool) -> Result<(), String> {
+        let label = match slot {
+            Some(slot) => format!("placing {} on {}", step_name(task), slot.day),
+            None => format!("taking {} out of its block", step_name(task)),
+        };
+        let mut patch = TaskPatch { block: Some(slot.cloned()), ..TaskPatch::default() };
+        if let Some(slot) = slot
+            && !recurring
+        {
+            patch.date = Some(Some(slot.day.clone()));
+            patch.time = Some(None);
+        }
+        let notes = &mut *self.notes;
+        step(self.store, self.history, label, |store| change(store, notes, &task.path, &mut |c| update_task(&task.path, c, task, &patch, None), None))
     }
 
     /// `undoTaskChange`: undoes or redoes the vault's last task change; the
