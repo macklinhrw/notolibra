@@ -155,8 +155,6 @@ impl EpubPane {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let bounds = self.reading_bounds.get();
-        self.pointer_moved(event.position, bounds, cx);
         let Some(press) = &mut self.press else { return };
         if event.pressed_button != Some(MouseButton::Left) {
             return;
@@ -339,6 +337,7 @@ impl Render for EpubPane {
             window.request_animation_frame();
         }
         let entity = cx.entity().downgrade();
+        let pane = entity.clone();
         let pane_width = self.reading_bounds.get().size.width;
         let narrow = pane_width > px(0.) && pane_width <= px(420.);
         let edge = edge_width(if pane_width > px(0.) { pane_width } else { px(800.) });
@@ -535,7 +534,26 @@ impl Render for EpubPane {
             .child(canvas({
                 let reading_bounds = self.reading_bounds.clone();
                 move |bounds, _, _| reading_bounds.set(bounds)
-            }, |_, _, _, _| {}).absolute().size_full());
+            }, {
+                // The pointer, watched for the whole window: the toolbar's
+                // buttons (and their tooltips) take hover from the pane, so
+                // its own move and hover events stop while one is pointed at
+                // and the chrome would hide under the pointer.
+                move |bounds, _, window, _| {
+                    let moved = pane.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble {
+                            let _ = moved.update(cx, |this, cx| this.pointer_moved(event.position, bounds, cx));
+                        }
+                    });
+                    let exited = pane.clone();
+                    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble {
+                            let _ = exited.update(cx, |this, cx| this.pointer_left(cx));
+                        }
+                    });
+                }
+            }).absolute().size_full());
 
         // Toolbar.
         let title = self.title();
@@ -766,11 +784,6 @@ impl Render for EpubPane {
             .text_color(hsla(c.text))
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered && this.hover {
-                    this.hide_later(Duration::from_millis(400), cx);
-                }
-            }))
             .child(reading)
             .children(message)
             .child(toolbar)

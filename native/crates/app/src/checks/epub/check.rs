@@ -1181,6 +1181,16 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
         let wanted = epub_engine::book::Place { section: start.section, spread: start.spread + 8 };
         check.ok("chrome: eight quick clicks on › turn eight pages", end == Some(wanted), format!("{start:?} → {end:?}"));
     }
+    // The pointer resting on a toolbar button keeps the controls shown
+    // (the button and its tooltip take hover from the pane; until
+    // November 5, 2026 the controls hid 400 ms later under the pointer).
+    {
+        reveal(cx).await;
+        run.hover(cx, bookmark);
+        run.frames(1500, cx).await;
+        let shown = run.read(cx, |r, _| r.chrome_visible()).unwrap_or(false);
+        check.ok("chrome: pointing at a toolbar button keeps the controls shown", shown, format!("shown {shown}"));
+    }
     // The rest turn nothing.
     for (name, at) in [("Aa (reader settings)", settings), ("the bookmark", bookmark), ("the contents button", contents)] {
         reveal(cx).await;

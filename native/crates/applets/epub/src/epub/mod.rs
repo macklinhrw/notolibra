@@ -712,7 +712,7 @@ impl EpubPane {
 
     // Chrome.
 
-    fn chrome_visible(&self) -> bool {
+    pub fn chrome_visible(&self) -> bool {
         self.hover || self.pinned || self.settings_open || self.sidebar().is_some() || self.status != Status::Ready
     }
 
@@ -756,6 +756,10 @@ impl EpubPane {
     pub fn pointer_moved(&mut self, position: Point<Pixels>, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
         let (x, y) = (f32::from(position.x - bounds.left()), f32::from(position.y - bounds.top()));
         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        if !bounds.contains(&position) {
+            self.pointer_left(cx);
+            return;
+        }
         let near = y < REVEAL_VERTICAL || h - y < REVEAL_VERTICAL || x < REVEAL_HORIZONTAL || w - x < REVEAL_HORIZONTAL;
         if near {
             self.hide_task = None;
@@ -765,6 +769,13 @@ impl EpubPane {
             }
         } else if self.hover && self.hide_task.is_none() {
             self.hide_later(Duration::from_millis(900), cx);
+        }
+    }
+
+    /// The pointer left the pane: the chrome hides 400 ms later.
+    pub fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        if self.hover && self.hide_task.is_none() {
+            self.hide_later(Duration::from_millis(400), cx);
         }
     }
 
