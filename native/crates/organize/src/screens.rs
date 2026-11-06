@@ -188,7 +188,8 @@ pub struct NewWork<'a> {
 }
 
 /// Blocks still to come whose routine matches the task: its label is one of
-/// the task's, or it fills from the task's project. By day, those it fits
+/// the task's or names its project, it fills from the task's project, or it
+/// is written in that project's note. By day, those it fits
 /// first, then by time; at most `limit`.
 pub fn suggest_blocks(index: &TaskIndex, ledger: &dyn Ledger, work: &NewWork, today: &str, now: i64, limit: usize) -> Vec<Suggestion> {
     let (from, to) = match work.date {
@@ -199,15 +200,19 @@ pub fn suggest_blocks(index: &TaskIndex, ledger: &dyn Ledger, work: &NewWork, to
         return Vec::new();
     }
     let labels: Vec<String> = work.labels.iter().map(|l| l.to_lowercase()).collect();
+    // The project's own name counts as a label ("#Japanese" in Quick add is
+    // the project; its routines are labelled japanese).
+    let project_name = work.project.and_then(|p| index.project(p)).map(|p| blocks::normal(p.name.rsplit('/').next().unwrap_or(&p.name)));
     let length = work.length.unwrap_or(blocks::FALLBACK_LENGTH) as i64;
     let mut found: Vec<Suggestion> = occurrences_in(&index.tasks, ledger, &from, &to)
         .into_iter()
         .filter(|o| blocks::is_block(o) && !o.skipped && !o.done && blocks::phase(o, today, now) != Phase::Past)
         .filter(|o| {
             let routine = &o.task;
-            let by_label = routine.labels.iter().any(|l| labels.contains(&l.to_lowercase()));
+            let by_label = routine.labels.iter().any(|l| labels.contains(&l.to_lowercase()) || project_name.as_deref() == Some(blocks::normal(l).as_str()));
+            let at_home = work.project == Some(routine.path.as_str()) && !index.project(&routine.path).is_some_and(|p| p.inbox);
             let by_project = work.project.is_some_and(|project| blocks::fill_source(routine, index).is_some_and(|s| s.path.as_deref() == Some(project) || s.label.as_ref().is_some_and(|l| labels.contains(&l.to_lowercase()))));
-            by_label || by_project
+            by_label || by_project || at_home
         })
         .filter_map(|o| {
             let slot = blocks::slot_of(&o)?;
@@ -410,6 +415,9 @@ mod tests {
         // A project the routines fill from finds them without a label.
         let work = NewWork { date: Some("2026-11-06"), length: None, labels: &[], project: Some("Tasks/Interview prep.md") };
         assert_eq!(suggest_blocks(&index, &ledger, &work, DAY, 0, 4).len(), 2);
+        // A routine labelled like the project ("#Interview prep" typed as the project).
+        let work = NewWork { date: Some("2026-11-06"), length: None, labels: &[], project: Some("Tasks/Weekdays.md") };
+        assert_eq!(suggest_blocks(&index, &ledger, &work, DAY, 0, 9).len(), 5, "routines in the project's own note");
         // Nothing matches: no suggestions; a past day: none.
         assert!(suggest_blocks(&index, &ledger, &NewWork { date: Some(DAY), length: None, labels: &[], project: Some("Tasks/Home.md") }, DAY, 0, 4).is_empty());
         assert!(suggest_blocks(&index, &ledger, &NewWork { date: Some("2026-11-01"), length: None, labels: &labels, project: None }, DAY, 0, 4).is_empty());

@@ -237,7 +237,7 @@ pub fn progress(cx: &App) -> Div {
     let tones = [Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger].map(|tone| div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(0.7).tone(tone))).child(caption(tone.name(), cx).w(px(56.)).flex_none().flex().justify_end()).into_any_element());
     let spinners = IconSize::ALL.into_iter().enumerate().map(|(index, size)| Spinner::new(("spinner", index)).size(size).into_any_element());
     page(cx)
-        .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true), or .busy(true) to stay clickable (the browser's reload, which then stops the load).", "ui::Progress, ui::RangeMeter, ui::StepMark, ui::Spinner", cx))
+        .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true), or .busy(true) to stay clickable (the browser's reload, which then stops the load).", "ui::Progress, ui::RangeMeter, ui::StepMark, ui::SegmentBar, ui::Squares, ui::ColumnBars, ui::Spinner", cx))
         .child(section("Progress", None, specimen(cx).children(bars).children(tones).child(div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(0.4).color(crate::colors(cx).link))).child(caption(".color(link)", cx).w(px(56.)).flex_none().flex().justify_end())), cx))
         .child(section(
             "Range meter",
@@ -255,8 +255,20 @@ pub fn progress(cx: &App) -> Div {
             specimen(cx).child(row("Steps", [Step::ToDo, Step::Now, Step::Partly, Step::Done, Step::Credited].map(|step| div().flex().items_center().gap(px(6.)).child(StepMark::new(step)).child(caption(match step { Step::ToDo => "To do", Step::Now => "Now", Step::Partly => "Partly", Step::Done => "Done", Step::Credited => "Credited" }, cx)).into_any_element()), cx)),
             cx,
         ))
+        .child(section(
+            "Tallies",
+            Some("A bar split by share (a day's planned hours by label), a row of day squares (a routine's last two weeks: full, half for partly done, the track for missed, an outline for no occurrence) and columns on one scale (hours per day, dashed for what was planned). Colours are theme roles the caller chooses."),
+            {
+                let c = crate::colors(cx);
+                specimen(cx)
+                    .child(row("Segment bar", [div().w(px(220.)).child(SegmentBar::new().part(120., c.accent).part(60., c.link).part(45., c.warning).part(30., c.success)).into_any_element(), div().w(px(220.)).child(SegmentBar::new().part(90., c.accent).part(30., c.warning).total(255.).dim(true)).into_any_element()], cx))
+                    .child(row("Squares", [Squares::new([Square::Full, Square::Full, Square::Half, Square::Empty, Square::Full, Square::Off, Square::Full, Square::Full, Square::Half, Square::Full, Square::Full, Square::Empty, Square::Full, Square::Full]).color(c.success).into_any_element()], cx))
+                    .child(row("Columns", [div().w(px(220.)).child(ColumnBars::new([3., 4., 4.5, 2., 0., 0., 0.].iter().zip([4., 4., 5., 4., 3., 1., 1.]).zip(["S", "M", "T", "W", "T", "F", "S"]).enumerate().map(|(i, ((v, t), l))| Column { value: *v, target: Some(t), label: l.into(), strong: i == 3 }))).into_any_element()], cx))
+            },
+            cx,
+        ))
         .child(section("Spinner", None, specimen(cx).child(row("Sizes", spinners, cx)).child(row("In a button", [Button::new("spin-btn").label("Importing").outline().loading(true).into_any_element(), Button::new("spin-busy").icon("rotate-cw").quiet().small().busy(true).tooltip("Stop loading").into_any_element(), caption("busy icon button (stays clickable)", cx).into_any_element()], cx)), cx))
-        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nProgress::new(0.4).color(c.link)  // a theme role no tone names (Tasks' label colours)\nRangeMeter::new(estimate, low, high).mark(0.6, \"pass\").mark(0.8, \"mastery\").labels(true)\nSpinner::new(\"loading\").size(IconSize::Sm)\nStepMark::new(Step::Now)", cx), cx))
+        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nProgress::new(0.4).color(c.link)  // a theme role no tone names (Tasks' label colours)\nRangeMeter::new(estimate, low, high).mark(0.6, \"pass\").mark(0.8, \"mastery\").labels(true)\nSpinner::new(\"loading\").size(IconSize::Sm)\nStepMark::new(Step::Now)\nSegmentBar::new().part(minutes, label_colour).total(longest_day)\nSquares::new(marks).color(label_colour)\nColumnBars::new(days.map(|d| Column { value: d.done, target: Some(d.planned), label: d.initial, strong: d.today }))", cx), cx))
 }
 
 pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {

@@ -156,6 +156,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     sync(&mut d, &vault, cx).await;
     chat_tools(&mut d, &vault, &today, cx).await;
     today_blocks(&mut d, &vault, &today, cx).await;
+    schedule_screens(&mut d, &vault, &today, cx).await;
     d.summary();
 }
 
@@ -924,6 +925,248 @@ async fn today_blocks(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncA
     let skipped = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtwk3", today).is_some()));
     let outcome = cx.update(|cx| o.update(cx, |o, _| o.take_outcome("check-chat")));
     d.ok("Discard changes nothing, and the chat hears it", again.success && !skipped && outcome.as_deref().is_some_and(|o| o.contains("discarded")), format!("{} / {outcome:?}", again.text));
+}
+
+/// Every screen in one design (docs/tasks.md, November 5, 2026): Upcoming's
+/// folded routines, a project's head and its rows' blocks, the details
+/// panel replacing the task dialog (fields, placing, moving with sub-tasks,
+/// a routine's scope, Skip today, +15 m, delete), Week, 3 days, Month and its
+/// day panel, a drop onto a block in the calendar, a proposal in the week,
+/// Completed, Quick add's block suggestions (⇥, "Don't place it"), and the
+/// narrow list. Its routines start yesterday and fall at noon, so it needn't
+/// follow the clock.
+async fn schedule_screens(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp) {
+    use crate::organize::details::Scope;
+    let (yesterday, tomorrow) = (add_days(today, -1), add_days(today, 1));
+    let japanese = format!(
+        "- [ ] Japanese block 1 #japanese ⏰ 12:15 ⏱ 2h 🔁 every day 📅 {yesterday} 🆔 rtjp1\n- [ ] Japanese block 2 #japanese ⏰ 20:30 ⏱ 1h 🔁 every day 📅 {yesterday} 🆔 rtjp2\n\n## Vocabulary\n\n- [ ] Tobira 4 vocab #japanese ⏱ 1h 📅 {tomorrow} 🆔 tkvoc\n\t- [ ] Make flash cards 🆔 tkcards\n- [ ] Kanji drill #japanese ⏱ 30m 🆔 tkkanji\n- [x] Lesson 4.2 #japanese ⏱ 45m ✅ {today} 🆔 tkl42\n"
+    );
+    let _ = std::fs::write(vault.join("Tasks/Japanese.md"), japanese);
+    let read_in = d.until(8000, cx, |cx| cx.update(|cx| ["rtjp1", "tkvoc", "tkcards"].iter().all(|id| organize_of(cx).read(cx).index.by_id.contains_key(*id)))).await.is_some();
+    d.ok("screens: the Japanese project and its routines are read", read_in, "not indexed");
+    let o = organize(cx);
+    // Yesterday's block done, for Completed and the streaks.
+    let block = cx.update(|cx| o.read(cx).index.by_id.get("rtjp1").cloned());
+    let Some((_, OrganizeView::Tasks(pane))) = from_launcher(d, "Tasks", "tasks", cx).await else { return };
+    d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
+    d.with_window(cx, |window, _| window.resize(size(px(1400.), px(900.))));
+    crate::capture::mac::set_content_size(d.ns(), 1400., 900.);
+    if let Some(block) = &block {
+        let block = block.clone();
+        let day = yesterday.clone();
+        cx.update(|cx| pane.update(cx, |p, cx| p.toggle(&block, Some(day), cx)));
+    }
+    let rows = |pane: &Entity<crate::organize::tasks::TasksPane>, cx: &mut AsyncApp| cx.update(|cx| pane.update(cx, |p, cx| p.rows_for_test(cx)));
+    let has = |rows: &[String], text: &str| rows.iter().any(|r| r.contains(text));
+
+    // Upcoming: each day's routines fold to one line that opens.
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Upcoming, cx)));
+    d.frames(400, cx).await;
+    let list = rows(&pane, cx);
+    log::info!("organize: screens Upcoming {list:?}");
+    d.ok(
+        "screens: Upcoming folds each day's routines into one line, tasks not in a block say so",
+        has(&list, &format!("routines {tomorrow} ")) && !list.iter().any(|r| r.contains("[ ] Japanese block")) && has(&list, "Tobira 4 vocab [not placed]"),
+        format!("{list:?}"),
+    );
+    d.shot("screen-upcoming", pane_bounds(), cx).await;
+    cx.update(|cx| pane.update(cx, |p, cx| p.show_routines_for_test(true, cx)));
+    d.frames(200, cx).await;
+    let list = rows(&pane, cx);
+    d.ok("screens: Show routines opens the folds", has(&list, "routine Japanese block 1"), format!("{list:?}"));
+    cx.update(|cx| pane.update(cx, |p, cx| p.show_routines_for_test(false, cx)));
+
+    // A project: its head, sections, rows with their blocks.
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Project("Tasks/Japanese.md".into()), cx)));
+    d.frames(400, cx).await;
+    let list = rows(&pane, cx);
+    log::info!("organize: screens project {list:?}");
+    d.ok("screens: a project shows its head, sections and sub-tasks", has(&list, "project head") && has(&list, "## Vocabulary") && has(&list, "  [ ] Make flash cards"), format!("{list:?}"));
+    d.shot("screen-project", pane_bounds(), cx).await;
+
+    // The details panel, opened by a click, in place of the dialog.
+    let details = d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.open_details_for_test("Tobira 4 vocab", None, window, cx))).flatten();
+    d.frames(300, cx).await;
+    let Some(details) = details else {
+        d.ok("screens: a task's details open in the right panel", false, "no panel");
+        return;
+    };
+    let fields = |cx: &mut AsyncApp| cx.update(|cx| details.update(cx, |p, cx| p.rows_for_test(cx)));
+    let shown = fields(cx);
+    log::info!("organize: screens details {shown:?}");
+    d.ok(
+        "screens: a task's details open in the right panel with every field",
+        shown.contains(&"kind: Task".to_owned()) && shown.iter().any(|l| l.starts_with("when: Tomorrow")) && shown.contains(&"labels: japanese".to_owned()) && shown.contains(&"block: not placed".to_owned()) && shown.contains(&"sub-tasks: Make flash cards".to_owned()),
+        format!("{shown:?}"),
+    );
+    d.shot("screen-project-details", pane_bounds(), cx).await;
+    let note = |vault: &Path| read(vault, "Tasks/Japanese.md");
+    cx.update(|cx| details.update(cx, |p, cx| p.place_for_test(Some(organize::task::BlockSlot::new("rtjp1", &tomorrow)), cx)));
+    d.frames(400, cx).await;
+    let placed = note(vault).lines().any(|l| l.contains("🆔 tkvoc") && l.contains(&format!("🧱 rtjp1 {tomorrow}")));
+    let shown = fields(cx);
+    d.ok("screens: Place puts the task in a block, shown in its details", placed && shown.iter().any(|l| l.starts_with("block: Japanese block 1 · ")), format!("{shown:?}"));
+    cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+    d.frames(300, cx).await;
+    d.ok("screens: ⌘Z takes it out again", !note(vault).contains("🧱 rtjp1"), note(vault));
+    cx.update(|cx| details.update(cx, |p, cx| {
+        p.set_priority_for_test(2, cx);
+        p.add_label_for_test("vocab", cx);
+    }));
+    d.with_window(cx, |window, cx| details.update(cx, |p, cx| {
+        p.set_title_for_test("Tobira 4 vocabulary #japanese #vocab", window, cx);
+        p.set_description_for_test("Chapter 4, see [[Tobira]].", window, cx);
+        p.add_subtask_for_test("Listen to the audio", window, cx);
+    }));
+    d.frames(500, cx).await;
+    let text = note(vault);
+    let shown = fields(cx);
+    d.ok(
+        "screens: edits in the panel apply at once (title, priority, label, notes, sub-task)",
+        text.lines().any(|l| l.starts_with("- [ ] Tobira 4 vocabulary #japanese #vocab") && l.contains('⏫')) && text.contains("Chapter 4, see [[Tobira]].") && text.contains("Listen to the audio") && shown.contains(&"links: Tobira".to_owned()),
+        format!("{text} / {shown:?}"),
+    );
+    cx.update(|cx| details.update(cx, |p, cx| p.move_for_test("Tasks/Home.md", cx)));
+    d.frames(500, cx).await;
+    let home = read(vault, "Tasks/Home.md");
+    d.ok("screens: moving to another project takes the sub-tasks along", home.contains("Tobira 4 vocabulary") && home.contains("Make flash cards") && !note(vault).contains("Make flash cards"), &home);
+    cx.update(|cx| details.update(cx, |p, cx| p.delete_for_test(cx)));
+    d.frames(500, cx).await;
+    let closed = cx.update(|cx| pane.read(cx).details_for_test().is_none());
+    d.ok("screens: Delete, confirmed, removes it and closes the panel", !read(vault, "Tasks/Home.md").contains("Tobira 4 vocabulary") && closed, read(vault, "Tasks/Home.md"));
+
+    // A routine's details: its scope for When, Skip today, +15 m.
+    let details = d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.open_details_for_test("Japanese block 1", Some(&tomorrow), window, cx))).flatten();
+    d.frames(300, cx).await;
+    if let Some(details) = details {
+        let shown = cx.update(|cx| details.update(cx, |p, cx| p.rows_for_test(cx)));
+        log::info!("organize: screens routine details {shown:?}");
+        d.ok("screens: a routine's details show its day, repeat and scope, what's placed and its source", shown.contains(&"kind: Routine".to_owned()) && shown.iter().any(|l| l.starts_with("repeats: every day · this day only")) && shown.iter().any(|l| l.starts_with("placed here:")) && shown.contains(&"fills from: #japanese".to_owned()), format!("{shown:?}"));
+        cx.update(|cx| details.update(cx, |p, cx| p.retime_for_test("13:00", 90, Scope::Day, cx)));
+        d.frames(300, cx).await;
+        let moved = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtjp1", &tomorrow)));
+        d.ok("screens: this day only retimes that day's occurrence", moved.as_ref().is_some_and(|e| e.time.as_deref() == Some("13:00") && e.duration == Some(90)) && note(vault).contains("Japanese block 1 #japanese ⏰ 12:15 ⏱ 2h"), format!("{moved:?}"));
+        cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+        d.frames(300, cx).await;
+        cx.update(|cx| details.update(cx, |p, cx| p.retime_for_test("12:45", 120, Scope::All, cx)));
+        d.frames(400, cx).await;
+        d.ok("screens: every day changes the routine itself", note(vault).contains("Japanese block 1 #japanese ⏰ 12:45"), note(vault));
+        cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+        d.frames(300, cx).await;
+        cx.update(|cx| details.update(cx, |p, cx| p.skip_for_test(cx)));
+        d.frames(300, cx).await;
+        let skipped = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtjp1", &tomorrow).is_some_and(|e| e.kind == organize::ledger::ExceptionKind::Skip)));
+        cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+        d.frames(300, cx).await;
+        cx.update(|cx| details.update(cx, |p, cx| p.extend_for_test(cx)));
+        d.frames(300, cx).await;
+        let longer = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtjp1", &tomorrow).and_then(|e| e.duration)));
+        cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+        d.frames(300, cx).await;
+        d.ok("screens: Skip today and +15 m change that day, each one undo step", skipped && longer == Some(135), format!("skipped {skipped}, length {longer:?}"));
+    }
+    d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.close_details_for_test(window, cx)));
+
+    // The calendar: Week, 3 days, Month and its day panel, Day with a block's details.
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Calendar, cx)));
+    let calendar = cx.update(|cx| pane.read(cx).calendar.clone());
+    let mode = |name: &str, anchor: &str| {
+        let mut state = serde_json::Map::new();
+        state.insert("mode".into(), json!(name));
+        state.insert("anchor".into(), json!(anchor));
+        state
+    };
+    for (name, shot) in [("week", "screen-week"), ("three", "screen-3days")] {
+        let state = mode(name, today);
+        cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+        d.frames(600, cx).await;
+        d.shot(shot, pane_bounds(), cx).await;
+    }
+    cx.update(|cx| calendar.update(cx, |c, cx| c.place_task_for_test("Kanji drill", "Japanese block 1", &tomorrow, cx)));
+    d.frames(400, cx).await;
+    d.ok("screens: a task dropped on a block in the calendar is placed there", note(vault).lines().any(|l| l.contains("🆔 tkkanji") && l.contains(&format!("🧱 rtjp1 {tomorrow}"))), note(vault));
+    // A proposal drawn in the week.
+    let proposed = cx.update(|cx| crate::organize::agent::run_tool_in("task_move_occurrence", &json!({ "id": "rtjp1", "date": tomorrow, "time": "14:00" }), Some("screens-chat"), cx));
+    let state = mode("week", today);
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+    d.frames(500, cx).await;
+    d.shot("screen-week-proposal", pane_bounds(), cx).await;
+    cx.update(|cx| pane.update(cx, |p, cx| p.discard_proposal(cx)));
+    d.ok("screens: the chat's proposal is drawn in the week, then discarded", proposed.success, &proposed.text);
+    let state = mode("month", today);
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+    d.frames(400, cx).await;
+    let cells = cx.update(|cx| calendar.update(cx, |c, cx| c.month_for_test(cx)));
+    let cell = cells.iter().find(|c| c.starts_with(&tomorrow)).cloned().unwrap_or_default();
+    d.ok("screens: Month shows a day's planned time by label and counts its routines", cell.contains("japanese 180") && cell.contains("routines"), format!("{cell} / {cells:?}"));
+    cx.update(|cx| calendar.update(cx, |c, cx| c.select_day_for_test(&tomorrow, cx)));
+    d.frames(400, cx).await;
+    d.shot("screen-month", pane_bounds(), cx).await;
+    let state = mode("day", &tomorrow);
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+    d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.open_details_for_test("Japanese block 1", Some(&tomorrow), window, cx)));
+    d.frames(600, cx).await;
+    d.shot("screen-day-details", pane_bounds(), cx).await;
+    d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.close_details_for_test(window, cx)));
+
+    // Completed: by day, with the routines missed.
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Completed, cx)));
+    d.frames(400, cx).await;
+    let list = rows(&pane, cx);
+    log::info!("organize: screens Completed {list:?}");
+    d.ok("screens: Completed lists each day's done tasks and routines under a day header", has(&list, &format!("## done {today}")) && has(&list, "✓ Lesson 4.2") && has(&list, &format!("## done {yesterday}")), format!("{list:?}"));
+    d.shot("screen-completed", pane_bounds(), cx).await;
+
+    // Quick add: blocks with room, ⇥ through them, "Don't place it".
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Inbox, cx)));
+    d.frames(200, cx).await;
+    let quick = d.with_window(cx, |window, cx| pane.update(cx, |p, cx| p.add_dialog_for_test(window, cx))).flatten();
+    if let Some(quick) = quick {
+        d.with_window(cx, |window, cx| quick.update(cx, |q, cx| q.set_text_for_test("Grammar review #japanese tomorrow for 30m", window, cx)));
+        d.frames(300, cx).await;
+        let first = cx.update(|cx| quick.update(cx, |q, cx| q.suggestions_for_test(cx)));
+        d.shot("screen-quick-add", None, cx).await;
+        let title_before = d.with_window(cx, |window, cx| quick.update(cx, |q, cx| q.focus(window, cx)));
+        let _ = title_before;
+        d.frames(100, cx).await;
+        d.key(48, "\t", 0);
+        d.frames(150, cx).await;
+        let tabbed = cx.update(|cx| quick.update(cx, |q, cx| q.suggestions_for_test(cx)));
+        log::info!("organize: screens quick add {first:?} → {tabbed:?}");
+        d.ok(
+            "screens: Quick add suggests blocks with room, and ⇥ moves to the next",
+            first.first().is_some_and(|l| l.starts_with("> Japanese block") && l.contains(&tomorrow)) && first.last().is_some_and(|l| l == "Don't place it") && tabbed.first().is_some_and(|l| !l.starts_with('>')),
+            format!("{first:?} → {tabbed:?}"),
+        );
+        // Back to the first, then Enter adds it placed there.
+        for _ in 0..first.len() {
+            if cx.update(|cx| quick.update(cx, |q, cx| q.suggestions_for_test(cx))).first().is_some_and(|l| l.starts_with('>')) {
+                break;
+            }
+            cx.update(|cx| quick.update(cx, |q, cx| q.cycle(cx)));
+        }
+        let back = cx.update(|cx| quick.update(cx, |q, cx| q.suggestions_for_test(cx)));
+        let slot_routine = if back.first().is_some_and(|l| l.contains("Japanese block 1")) { "rtjp1" } else { "rtjp2" };
+        d.with_window(cx, |window, cx| quick.update(cx, |q, cx| q.submit_for_test(window, cx)));
+        d.frames(500, cx).await;
+        // `#japanese` is the project in Quick add's syntax.
+        let text = note(vault);
+        d.ok("screens: Enter adds the task placed in the block chosen", text.lines().any(|l| l.starts_with("- [ ] Grammar review") && l.contains(&format!("🧱 {slot_routine} {tomorrow}"))), &text);
+        d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
+        d.frames(200, cx).await;
+    }
+
+    // Narrow: the panel goes under the list.
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Upcoming, cx)));
+    d.with_window(cx, |window, _| window.resize(size(px(820.), px(900.))));
+    crate::capture::mac::set_content_size(d.ns(), 820., 900.);
+    d.frames(500, cx).await;
+    let list = rows(&pane, cx);
+    d.ok("screens: in a narrow pane the panel goes under the list", has(&list, "rail"), format!("{list:?}"));
+    d.shot("screen-upcoming-narrow", Some(Bounds::new(point(px(crate::workspace::RIBBON), px(0.)), size(px(820. - crate::workspace::RIBBON), px(900.)))), cx).await;
+    d.with_window(cx, |window, _| window.resize(size(px(1400.), px(900.))));
+    crate::capture::mac::set_content_size(d.ns(), 1400., 900.);
+    d.frames(300, cx).await;
 }
 
 fn organize_of(cx: &App) -> Entity<Organize> {

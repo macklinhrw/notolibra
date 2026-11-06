@@ -15,15 +15,17 @@ use super::date_picker::{DateEvent, DatePicker};
 use super::pane::{Notice, PaneEvent, Undo, patch};
 use super::quick_add::{QuickAdd, QuickAddDefaults, QuickAddEvent};
 use super::service::{Organize, Revisions};
-use super::task_dialog::{TaskDialog, TaskDialogEvent};
+use super::details::{DetailsEvent, TaskDetails};
+use super::pieces::{self, PANEL_WIDTH};
 use super::ui::{self, Schedule};
 use crate::host::LinkOptions;
 use gpui_kit::component::WindowExt as _;
 use ::ui::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use ::ui::StyledExt as _;
 use organize::document::{Placement, TaskEntry, TaskRef};
-use organize::format::{add_days, by_date, by_time, day_label, days_between, duration_label, long_day, time_label};
+use organize::format::{add_days, by_date, by_time, day_label, days_between, long_day, time_label, week_start};
 use organize::index::{TaskIndex, project_name};
 use organize::ledger::Ledger;
 use organize::occurrences::{Occurrence, current_occurrence, occurrences_in, open_date};
@@ -36,7 +38,12 @@ use std::sync::Arc;
 
 #[path = "today.rs"]
 mod today;
-pub use today::{FocusReadout, label_color};
+pub use super::pieces::label_color;
+pub use today::FocusReadout;
+
+#[path = "screens.rs"]
+mod screens;
+pub use screens::DoneFilter;
 
 /// The list a pane shows (`View`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -144,6 +151,8 @@ struct Group {
     drop: Option<Drop>,
     /// "Reschedule to today" on the overdue group.
     reschedule: bool,
+    /// A day's group (Upcoming): drawn under a day header.
+    day: Option<String>,
 }
 
 #[derive(Clone)]
@@ -171,6 +180,18 @@ enum Item {
     SectionForm,
     DoneTitle { day: String, count: usize },
     DoneRow(Done),
+    /// A routine's occurrence that ended unchecked (Completed).
+    Missed(Occurrence),
+    /// "Show N more" under a long day (Completed).
+    DoneMore { day: String, hidden: usize },
+    /// A project's line: progress, estimates, Open note; and its inline add.
+    ProjectHead,
+    /// A day's routines folded to one line (Upcoming); opens to list them.
+    Routines(String),
+    /// One of a day's routines, when its fold is open.
+    RoutineRow(Occurrence),
+    /// The view's panel, under the list in a narrow pane.
+    Rail,
     Bottom,
 }
 
@@ -223,6 +244,18 @@ pub struct TasksPane {
     replan_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Today's timeline (`today`).
     today: today::TodayState,
+    /// The selected task's details, in the right panel.
+    details: Option<Entity<TaskDetails>>,
+    /// Upcoming's days whose routines are unfolded, or all of them.
+    routines_open: HashSet<String>,
+    show_routines: bool,
+    /// Completed: all, tasks or routines; days shown whole.
+    done_filter: DoneFilter,
+    done_open: HashSet<String>,
+    /// The sidebar's search field, shown.
+    search_open: bool,
+    /// Quick add's last dialog (checks).
+    last_add: Option<Entity<QuickAdd>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -290,6 +323,13 @@ impl TasksPane {
             zoom: state.get("zoom").and_then(Value::as_f64).map_or(1., |z| z as f32),
             replan_bounds: Rc::default(),
             today: Default::default(),
+            details: None,
+            routines_open: HashSet::new(),
+            show_routines: false,
+            done_filter: DoneFilter::All,
+            done_open: HashSet::new(),
+            search_open: false,
+            last_add: None,
             _subscriptions: subscriptions,
         };
         this.sync_calendars(cx);
@@ -477,32 +517,47 @@ impl TasksPane {
         self.move_task(&task.reference(), &target.path, Placement { before: Some(target.reference()), ..Placement::default() }, cx);
     }
 
+    /// Shows a task's details in the right panel (a click on its row).
     pub fn open_task(&mut self, task: &TaskRef, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_details(task, None, window, cx);
+    }
+
+    /// Shows a task's details; `day` picks a routine's occurrence.
+    pub fn open_details(&mut self, task: &TaskRef, day: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(details) = &self.details {
+            details.update(cx, |d, cx| d.show(task.clone(), day, window, cx));
+            self.built = None;
+            cx.notify();
+            return;
+        }
         let organize = self.organize.clone();
         let reference = task.clone();
-        let dialog = cx.new(|cx| TaskDialog::new(organize, reference, window, cx));
-        let subscription = cx.subscribe_in(&dialog, window, |this: &mut Self, _, event: &TaskDialogEvent, window, cx| match event {
-            TaskDialogEvent::Close => window.close_dialog(cx),
-            TaskDialogEvent::Error(error) => this.fail(error.clone(), cx),
-            TaskDialogEvent::Reveal { path, offset, options } => {
-                window.close_dialog(cx);
-                cx.emit(PaneEvent::Open { path: path.clone(), offset: Some(*offset), options: *options });
-            }
-            TaskDialogEvent::Link { from, target, options } => {
-                window.close_dialog(cx);
-                cx.emit(PaneEvent::Link { from: from.clone(), target: target.clone(), options: *options });
-            }
-            TaskDialogEvent::Tag(tag) => {
-                window.close_dialog(cx);
-                this.set_view(View::Label(tag.clone()), cx);
-            }
+        let details = cx.new(|cx| TaskDetails::new(organize, reference, day, window, cx));
+        let subscription = cx.subscribe_in(&details, window, |this: &mut Self, _, event: &DetailsEvent, window, cx| match event {
+            DetailsEvent::Close => this.close_details(window, cx),
+            DetailsEvent::Error(error) => this.fail(error.clone(), cx),
+            DetailsEvent::Notice(notice) => this.show_notice(notice.clone(), cx),
+            DetailsEvent::Reveal { path, offset, options } => cx.emit(PaneEvent::Open { path: path.clone(), offset: Some(*offset), options: *options }),
+            DetailsEvent::Link { from, target, options } => cx.emit(PaneEvent::Link { from: from.clone(), target: target.clone(), options: *options }),
+            DetailsEvent::Tag(tag) => this.set_view(View::Label(tag.clone()), cx),
         });
         self._subscriptions.push(subscription);
-        let height = window.viewport_size().height;
-        let dialog_height = (height - px(60.)).min(px(720.));
-        let top = ((height - dialog_height) / 2.).max(px(20.));
-        let width = (window.viewport_size().width - px(40.)).min(px(820.));
-        ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("task-dialog").bare(px(0.)).width(width).top(top).child(dialog.clone()));
+        self.details = Some(details);
+        self.built = None;
+        cx.notify();
+    }
+
+    fn close_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.details.take().is_some() {
+            self.built = None;
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
+    /// The task (and occurrence day) the details panel shows.
+    fn selected(&self, cx: &App) -> Option<(String, Option<String>)> {
+        self.details.as_ref().and_then(|d| d.read(cx).showing(cx))
     }
 
     fn open_add(&mut self, defaults: QuickAddDefaults, window: &mut Window, cx: &mut Context<Self>) {
@@ -515,6 +570,7 @@ impl TasksPane {
         });
         self._subscriptions.push(subscription);
         composer.update(cx, |c, cx| c.focus(window, cx));
+        self.last_add = Some(composer.clone());
         let top = window.viewport_size().height * 0.12;
         let width = (window.viewport_size().width - px(40.)).min(px(560.));
         ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("quick-add-dialog").bare(px(0.)).width(width).top(top).keyboard(false).child(composer.clone()));
@@ -623,7 +679,7 @@ impl TasksPane {
                 self.sync_calendars(cx);
                 cx.notify();
             }
-            CalendarEvent::Open(task) => self.open_task(task, window, cx),
+            CalendarEvent::Open(task, day) => self.open_details(task, day.clone(), window, cx),
             CalendarEvent::Add(defaults) => self.open_add(defaults.clone(), window, cx),
             CalendarEvent::Notice(notice) => self.show_notice(notice.clone(), cx),
             CalendarEvent::Error(error) => self.fail(error.clone(), cx),
@@ -631,6 +687,7 @@ impl TasksPane {
             CalendarEvent::OpenNote { path, offset } => cx.emit(PaneEvent::Open { path: path.clone(), offset: Some(*offset), options: LinkOptions::default() }),
             CalendarEvent::ToggleNav => self.toggle_nav(cx),
             CalendarEvent::AskChat { from, to, label } => cx.emit(PaneEvent::AskChat { title: format!("Tasks · {label}"), from: from.clone(), to: to.clone(), project: None }),
+            CalendarEvent::Selected => cx.notify(),
             CalendarEvent::Replan(at) => {
                 self.popup = Some(Popup::Replan { at: *at });
                 cx.notify();
@@ -762,15 +819,21 @@ impl TasksPane {
 
     fn build(&mut self, cx: &mut Context<Self>) {
         let revisions = self.organize.read(cx).revisions;
+        let wide = self.side_wide();
         let key = format!(
-            "{:?}|{}|{}|{:?}|{:?}|{}|{}",
+            "{:?}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{:?}|{}|{wide}|{}",
             self.view,
             self.query,
             self.show_completed,
             self.composer.as_ref().map(|(k, _)| k.clone()),
             self.naming.map(|n| n == Naming::Section),
             self.notice.is_some(),
-            self.collapsed.len()
+            self.collapsed.len(),
+            self.routines_open.len(),
+            self.show_routines,
+            self.done_filter,
+            self.done_open.len(),
+            clock::today(),
         );
         if self.built.as_ref().is_some_and(|(r, k)| *r == revisions && *k == key) {
             return;
@@ -786,23 +849,35 @@ impl TasksPane {
             items.push(Item::Loading);
         }
         let searching = !self.query.trim().is_empty();
+        let project_view = matches!(self.view, View::Project(_) | View::Inbox);
+        if project_view && !searching && index.ready {
+            items.push(Item::ProjectHead);
+        }
         if self.view == View::Completed && !searching {
-            let days = completed_days(&index, &self.organize.read(cx).store.data, ledger.as_ref());
-            if days.is_empty() {
-                items.push(Item::Empty("Completed tasks appear here."));
-            }
-            for (day, list) in days {
-                items.push(Item::DoneTitle { day: day.clone(), count: list.len() });
-                items.extend(list.into_iter().map(Item::DoneRow));
-            }
-        } else if index.ready && groups.iter().all(|g| g.tasks.is_empty() && g.occurrences.as_ref().is_none_or(Vec::is_empty)) && !groups.iter().any(|g| g.add.is_some()) {
+            let data = self.organize.read(cx).store.data.clone();
+            self.done_items(&index, &data, ledger.as_ref(), &mut items);
+        } else if index.ready && groups.iter().all(|g| g.tasks.is_empty() && g.occurrences.as_ref().is_none_or(Vec::is_empty) && g.day.is_none()) && !groups.iter().any(|g| g.add.is_some()) {
             items.push(Item::Empty(if searching { "No matching tasks." } else { "No tasks here." }));
         }
+        let upcoming = self.view == View::Upcoming && !searching;
+        let span = (today.clone(), add_days(&today, 13));
+        let ahead = if upcoming { occurrences_in(&index.tasks, ledger.as_ref(), &span.0, &span.1) } else { Vec::new() };
         for (gi, group) in groups.iter().enumerate() {
             if !group.title.is_empty() {
                 items.push(Item::Title(gi));
-            } else {
+            } else if !project_view {
                 items.push(Item::Gap);
+            }
+            // A day's routines, folded to one line (Upcoming).
+            if let Some(day) = group.day.as_ref().filter(|_| upcoming) {
+                let mut routines: Vec<Occurrence> = ahead.iter().filter(|o| o.date == *day && o.recurring && !o.skipped && o.task.time.is_some()).cloned().collect();
+                if !routines.is_empty() {
+                    items.push(Item::Routines(day.clone()));
+                    if self.show_routines || self.routines_open.contains(day) {
+                        routines.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
+                        items.extend(routines.into_iter().map(Item::RoutineRow));
+                    }
+                }
             }
             if let Some(occurrences) = &group.occurrences {
                 for occurrence in occurrences {
@@ -818,9 +893,11 @@ impl TasksPane {
                 items.push(if self.composer.as_ref().is_some_and(|(k, _)| *k == group.key) { Item::Composer(gi) } else { Item::Add(gi) });
             }
         }
-        let project_view = matches!(self.view, View::Project(_) | View::Inbox);
         if project_view && !searching {
             items.push(if self.naming == Some(Naming::Section) { Item::SectionForm } else { Item::AddSection });
+        }
+        if !wide && !searching && !matches!(self.view, View::Today | View::Calendar) {
+            items.push(Item::Rail);
         }
         items.push(Item::Bottom);
         self.groups = Rc::new(groups);
@@ -881,16 +958,63 @@ impl TasksPane {
 
     pub fn rows_for_test(&mut self, cx: &mut Context<Self>) -> Vec<String> {
         self.build(cx);
+        let (index, ledger) = self.organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
+        let today = clock::today();
         self.items
             .iter()
             .filter_map(|item| match item {
                 Item::Title(g) => Some(format!("## {}", self.groups[*g].title)),
-                Item::Row { task, depth, occurrence, .. } => Some(format!("{}{} {}", "  ".repeat(*depth), if occurrence.as_ref().map_or(task.completed, |o| o.done) { "[x]" } else { "[ ]" }, display_title(&task.title))),
+                Item::Row { task, depth, occurrence, .. } => {
+                    let place = match pieces::block_name(task, &index, &today) {
+                        Some(name) => format!(" [block: {name}]"),
+                        None if pieces::shows_not_placed(task) => " [not placed]".into(),
+                        None => String::new(),
+                    };
+                    Some(format!("{}{} {}{place}", "  ".repeat(*depth), if occurrence.as_ref().map_or(task.completed, |o| o.done) { "[x]" } else { "[ ]" }, display_title(&task.title)))
+                }
                 Item::DoneRow(done) => Some(format!("✓ {}", display_title(&done.task.title))),
+                Item::DoneTitle { day, count } => Some(format!("## done {day} {count}")),
+                Item::Missed(o) => Some(format!("missed {}", display_title(&o.task.title))),
+                Item::ProjectHead => Some("project head".into()),
+                Item::Routines(day) => {
+                    let all = occurrences_in(&index.tasks, ledger.as_ref(), day, day);
+                    let fold = organize::screens::fold_routines(&all, &index.tasks, day);
+                    Some(format!("routines {day} {} blocks {} m {} with tasks", fold.blocks, fold.minutes, fold.with_tasks))
+                }
+                Item::RoutineRow(o) => Some(format!("  routine {}", display_title(&o.task.title))),
+                Item::Rail => Some("rail".into()),
                 Item::Empty(text) => Some(format!("({text})")),
                 _ => None,
             })
             .collect()
+    }
+
+    /// The details panel, when a task's details show (checks).
+    pub fn details_for_test(&self) -> Option<Entity<TaskDetails>> {
+        self.details.clone()
+    }
+
+    /// Shows `title`'s details, as a click on its row or block does (checks).
+    pub fn open_details_for_test(&mut self, title: &str, day: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<TaskDetails>> {
+        let task = self.task_for_test(title, cx)?;
+        self.open_details(&task.reference(), day.map(str::to_owned), window, cx);
+        self.details.clone()
+    }
+
+    pub fn close_details_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_details(window, cx);
+    }
+
+    /// Opens Quick add, as `q` does, and returns it (checks).
+    pub fn add_dialog_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<QuickAdd>> {
+        self.add_dialog(window, cx);
+        self.last_add.clone()
+    }
+
+    pub fn show_routines_for_test(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.show_routines = shown;
+        self.built = None;
+        cx.notify();
     }
 
     pub fn set_view_for_test(&mut self, view: View, cx: &mut Context<Self>) {
@@ -990,7 +1114,7 @@ fn groups(view: &View, index: &TaskIndex, ledger: &dyn Ledger, today: &str, quer
         list.sort_by(|a, b| date_of(a).cmp(&date_of(b)).then_with(|| by_time(a, b)));
         list
     };
-    let group = |key: &str, title: String, tasks: Vec<Arc<TaskEntry>>| Group { key: key.to_owned(), title, count: None, overdue: false, tasks, occurrences: None, tree: false, add: None, drop: None, reschedule: false };
+    let group = |key: &str, title: String, tasks: Vec<Arc<TaskEntry>>| Group { key: key.to_owned(), title, count: None, overdue: false, tasks, occurrences: None, tree: false, add: None, drop: None, reschedule: false, day: None };
     let words: Vec<String> = query.trim().to_lowercase().split_whitespace().map(str::to_owned).collect();
     if !words.is_empty() {
         let mut matches: Vec<Arc<TaskEntry>> = index.tasks.iter().filter(|t| {
@@ -1029,8 +1153,9 @@ fn groups(view: &View, index: &TaskIndex, ledger: &dyn Ledger, today: &str, quer
                 out.push(Group { count: Some(count), overdue: true, ..group("overdue", "Overdue".into(), overdue) });
             }
             for day in &days {
-                let suffix = if *day == today || *day == add_days(today, 1) { format!(" · {}", day_label(day, today)) } else { String::new() };
-                out.push(Group { add: Some(inbox_add(Some(day))), drop: Some(Drop::Date(day.clone())), ..group(day, format!("{}{suffix}", long_day(day)), dated(day)) });
+                // Routines are the day's folded line, not rows.
+                let tasks: Vec<Arc<TaskEntry>> = dated(day).into_iter().filter(|t| !t.is_routine()).collect();
+                out.push(Group { add: Some(inbox_add(Some(day))), drop: Some(Drop::Date(day.clone())), day: Some(day.clone()), ..group(day, long_day(day), tasks) });
             }
             if !later.is_empty() {
                 let count = later.len();
@@ -1137,8 +1262,21 @@ impl TasksPane {
             Item::Loading => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted_foreground).child("Loading tasks…").into_any_element(),
             Item::Empty(text) => div().py(px(32.)).px(px(8.)).text_center().text_color(pal.muted_foreground).child(text).into_any_element(),
             Item::DayEmpty => div().py(px(8.)).px(px(32.)).text_size(px(12.)).text_color(pal.muted_foreground).child("Nothing planned for today.").into_any_element(),
-            Item::Title(g) => self.render_group_title(g, pal, cx),
-            Item::Gap => div().h(px(20.)).into_any_element(),
+            Item::Title(g) => match self.groups.get(g).and_then(|grp| grp.day.clone()) {
+                Some(day) if self.view == View::Upcoming => self.render_day_title(g, &day, pal, cx),
+                _ if matches!(self.view, View::Project(_) | View::Inbox | View::Upcoming) && self.query.trim().is_empty() => self.render_section_title(g, pal, cx),
+                _ => self.render_group_title(g, pal, cx),
+            },
+            Item::Gap => div().h(px(12.)).into_any_element(),
+            Item::ProjectHead => self.render_project_head(pal, window, cx),
+            Item::Routines(day) => self.render_routines(&day, pal, cx),
+            Item::RoutineRow(o) => self.render_routine_row(&o, &index, pal, cx),
+            Item::Missed(o) => self.render_missed(&o, &index, pal, cx),
+            Item::DoneMore { day, hidden } => self.render_done_more(&day, hidden, cx),
+            Item::Rail => match self.side_content(pal, cx) {
+                Some(content) => div().mt(px(24.)).border_t_1().border_color(pal.border).child(content).into_any_element(),
+                None => div().into_any_element(),
+            },
             Item::Row { group, task, depth, occurrence } => self.render_row(group, &task, depth, occurrence, &today, &index, pal, window, cx),
             Item::Add(g) => {
                 let drop = self.groups.get(g).and_then(|grp| grp.drop.clone());
@@ -1146,9 +1284,10 @@ impl TasksPane {
                     .label("Add task")
                     .icon("plus")
                     .quiet()
+                    .small()
                     .w_full()
                     .justify_start()
-                    .pl(px(20.))
+                    .pl(px(8.))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_composer(g, window, cx)))
                     .when_some(drop, |d, drop| self.drop_target(d, drop, cx))
                     .into_any_element()
@@ -1174,23 +1313,7 @@ impl TasksPane {
                 .on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Section, window, cx)))
                 .into_any_element(),
             Item::SectionForm => self.render_name_form(true, pal, cx).mt(px(20.)).mb(px(8.)).into_any_element(),
-            Item::DoneTitle { day, count } => {
-                let suffix = if days_between(&day, &today) <= 1 { format!(" · {}", day_label(&day, &today)) } else { String::new() };
-                div()
-                    .mt(px(20.))
-                    .flex()
-                    .items_baseline()
-                    .gap(px(8.))
-                    .py(px(6.))
-                    .pr(px(4.))
-                    .border_b_1()
-                    .border_color(pal.border)
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(format!("{}{suffix}", long_day(&day)))
-                    .child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted_foreground).child(count.to_string()))
-                    .into_any_element()
-            }
+            Item::DoneTitle { day, count } => self.render_done_title(&day, count, pal, cx),
             Item::DoneRow(done) => self.render_done(&done, &today, &index, pal, cx),
             Item::Bottom => div().h(px(80.)).into_any_element(),
         };
@@ -1295,25 +1418,25 @@ impl TasksPane {
             )
     }
 
+    /// The one-line task row (`pieces::task_line`): the priority ring,
+    /// label dot and title, then its time, length, sub-tasks, block (or Not
+    /// placed) and project. A click shows its details; hovering shows Set
+    /// date and More over its right side.
     #[allow(clippy::too_many_arguments)]
     fn render_row(&mut self, group: usize, task: &Arc<TaskEntry>, depth: usize, occurrence: Option<Occurrence>, today: &str, index: &TaskIndex, pal: ::ui::Colors, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let group_info = self.groups.get(group).cloned();
         let tree = group_info.as_ref().is_some_and(|g| g.tree);
         let label_view = matches!(self.view, View::Label(_));
         let title = display_title(&task.title);
-        let schedule = match &occurrence {
-            Some(o) => Schedule { date: Some(o.date.clone()), time: o.time.clone(), duration: o.duration, recurrence: task.recurrence.clone() },
-            None => Schedule { date: task.date.clone(), time: task.time.clone(), duration: task.duration, recurrence: task.recurrence.clone() },
-        };
         let done = occurrence.as_ref().map_or(task.completed, |o| o.done);
         let key = task.key();
+        let day_key = occurrence.as_ref().map_or(String::new(), |o| o.day.clone());
         let all = index.children_of(task);
         let kids = if tree { all.iter().filter(|c| self.show_completed || !c.completed).count() } else { 0 };
         let shut = self.collapsed.contains(&key);
-        let description = task.description.lines().find(|l| !l.trim().is_empty()).map(|l| l.trim_start_matches(['-', '*', '+']).trim_start().to_owned());
-        let project = if tree || label_view { None } else { Some(index.project_label(task)) };
-        let row_id = SharedString::from(format!("task-row-{key}-{}", occurrence.as_ref().map_or("", |o| o.day.as_str())));
-        let at_cursor = self.cursor.as_ref().is_some_and(|(k, day)| *k == key && day.as_str() == occurrence.as_ref().map_or("", |o| o.day.as_str()));
+        let row_id = SharedString::from(format!("task-row-{key}-{day_key}"));
+        let at_cursor = self.cursor.as_ref().is_some_and(|(k, day)| *k == key && *day == day_key);
+        let selected = self.selected(cx).is_some_and(|(k, d)| k == key && (occurrence.is_none() || d.as_deref() == occurrence.as_ref().map(|o| o.day.as_str())));
         let dragged = DraggedTask { task: task.reference(), title: title.clone() };
         let link_task = task.clone();
         let weak = cx.entity().downgrade();
@@ -1322,12 +1445,13 @@ impl TasksPane {
             let task = link_task.clone();
             let _ = weak.update(cx, |this, cx| this.follow(&task, &target, modifiers, cx));
         });
-        let collapse = if kids > 0 {
+        let collapse = (kids > 0).then(|| {
             div()
                 .id(SharedString::from(format!("collapse-{key}")))
-                .flex_none()
-                .w(px(18.))
-                .h(px(20.))
+                .absolute()
+                .left(px(-20.))
+                .top(px(7.))
+                .size(px(20.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1337,6 +1461,7 @@ impl TasksPane {
                 .on_click(cx.listener({
                     let key = key.clone();
                     move |this, _, _, cx| {
+                        cx.stop_propagation();
                         if !this.collapsed.remove(&key) {
                             this.collapsed.insert(key.clone());
                         }
@@ -1344,14 +1469,10 @@ impl TasksPane {
                         cx.notify();
                     }
                 }))
-                .into_any_element()
-        } else {
-            div().flex_none().w(px(18.)).h(px(20.)).into_any_element()
-        };
+        });
         let toggle_task = task.clone();
         let toggle_occurrence = occurrence.clone();
-        let checkbox = ui::checkbox(SharedString::from(format!("check-{key}-{}", occurrence.as_ref().map_or("", |o| o.day.as_str()))), done, task.priority, 18., pal)
-            .mt(px(1.))
+        let checkbox = ui::checkbox(SharedString::from(format!("check-{key}-{day_key}")), done, task.priority, 16., pal)
             .tooltip(format!("{} {title}", if done { "Reopen" } else { "Complete" }))
             .on_change(cx.listener(move |this, _: &bool, _, cx| {
                 cx.stop_propagation();
@@ -1359,68 +1480,70 @@ impl TasksPane {
                     Some(o) => this.toggle_occurrence(o, cx),
                     None => this.toggle(&toggle_task, None, cx),
                 }
-            }));
-        let mut meta: Vec<AnyElement> = Vec::new();
-        if let Some(chip) = ui::date_chip(&schedule, today, true, pal) {
-            meta.push(chip.into_any_element());
-        }
-        if let (Some(duration), Some(_)) = (schedule.duration, &schedule.time) {
-            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("timer").size_px(px(13.)).color(pal.muted_foreground)).child(duration_label(duration)).into_any_element());
-        }
-        // Occurrence rows (Today, Upcoming) pass no sub-task count.
-        if !all.is_empty() && occurrence.is_none() {
-            let done_count = all.iter().filter(|c| c.completed).count();
-            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("git-branch").size_px(px(13.)).color(pal.muted_foreground)).child(format!("{done_count}/{}", all.len())).into_any_element());
-        }
-        for label in task.labels.iter().filter(|l| !title.contains(&format!("#{l}"))) {
-            let label = label.clone();
-            meta.push(
-                div()
-                    .id(SharedString::from(format!("label-{key}-{label}")))
-                    .flex()
-                    .gap(px(3.))
-                    .text_size(px(12.))
-                    .child(div().opacity(0.7).child("#"))
-                    .child(label.clone())
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(pal.accent))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.set_view(View::Label(label.clone()), cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if let Some(project) = project.filter(|_| !self.narrow()) {
-            meta.push(div().ml_auto().max_w(relative(0.4)).truncate().text_color(pal.muted_foreground).child(project).into_any_element());
-        }
-        let actions_task = task.clone();
+            }))
+            .into_any_element();
+        // The right side.
+        let (date, time, length) = match &occurrence {
+            Some(o) => (Some(o.date.clone()), o.time.clone(), o.duration),
+            None => (task.date.clone(), task.time.clone(), task.duration),
+        };
+        let in_day = group_info.as_ref().is_some_and(|g| g.day.is_some() || g.key == "today");
+        let when = match (&time, &date) {
+            (Some(t), _) => {
+                let start = organize::layout::minutes_of(t);
+                let at = match length {
+                    Some(l) if l > 0 => pieces::range(start, start + i64::from(l)),
+                    _ => pieces::clock(start),
+                };
+                let at = if in_day { at } else { format!("{} {at}", day_label(date.as_deref().unwrap_or(today), today)) };
+                Some((at, pal.muted_foreground))
+            }
+            (None, Some(d)) if d.as_str() < today && !done => Some((organize::format::short_weekday(d).to_owned(), pal.danger)),
+            (None, Some(d)) if !in_day => {
+                let tone = organize::format::day_tone(d, today);
+                let color = match tone {
+                    organize::format::DayTone::Today => pal.success,
+                    organize::format::DayTone::Tomorrow => pal.warning,
+                    _ => pal.muted_foreground,
+                };
+                Some((if days_between(today, d) < 7 && days_between(today, d) > 1 { organize::format::short_weekday(d).to_owned() } else { day_label(d, today) }, color))
+            }
+            _ => None,
+        };
+        let subtasks = (!all.is_empty() && occurrence.is_none()).then(|| format!("{}/{}", all.iter().filter(|c| c.completed).count(), all.len()));
+        let block = match pieces::block_name(task, index, today) {
+            Some(name) => Some(Some(name)),
+            None if pieces::shows_not_placed(task) => Some(None),
+            None => None,
+        };
+        let project = (!tree && !label_view && !self.narrow()).then(|| index.project_label(task));
+        let meta = pieces::RowMeta { when, length: length.filter(|_| time.is_none()).map(|l| pieces::minutes_label(l as i64)), subtasks, block, project };
         let date_task = task.clone();
-        let open_task = task.reference();
-        let open_task2 = task.reference();
+        let actions_task = task.clone();
         let open_popup = self.popup_open();
         let date_open = open_popup.as_deref() == Some(popup_key("tasks-date", task).as_str());
         let menu_open = open_popup.as_deref() == Some(popup_key("tasks-menu", task).as_str());
+        let hover_bg = ::ui::mix(pal.document, pal.list_hover, 0.6);
         let actions = div()
+            .absolute()
+            .right(px(2.))
+            .top_0()
+            .bottom_0()
             .flex()
-            .flex_none()
+            .items_center()
             .gap(px(2.))
-            .min_w(px(82.))
-            .justify_end()
-            .invisible()
-            .group_hover("task-row", |s| s.visible())
-            .child(::ui::Button::new(SharedString::from(format!("edit-{key}"))).icon("pencil").quiet().small().tooltip("Edit task").on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.open_task(&open_task, window, cx);
-            })))
-            .child(::ui::Button::new(SharedString::from(format!("date-{key}"))).icon("calendar-days").quiet().small().open(date_open).tooltip("Set date").on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            .pl(px(6.))
+            .rounded(px(6.))
+            .bg(if selected { pal.selected } else { hover_bg })
+            .when(!date_open && !menu_open, |d| d.invisible().group_hover("task-row", |s| s.visible()))
+            .child(::ui::Button::new(SharedString::from(format!("date-{key}"))).icon("calendar-days").quiet().xsmall().open(date_open).tooltip("Set date").on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 if ::ui::press::reopens_click(&popup_key("tasks-date", &date_task), event) {
                     return;
                 }
                 this.open_date(&date_task, event.position(), window, cx);
             })))
-            .child(::ui::Button::new(SharedString::from(format!("more-{key}"))).icon("ellipsis").quiet().small().open(menu_open).tooltip("More actions").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            .child(::ui::Button::new(SharedString::from(format!("more-{key}"))).icon("ellipsis").quiet().xsmall().open(menu_open).tooltip("More actions").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 if ::ui::press::reopens_click(&popup_key("tasks-menu", &actions_task), event) {
                     return;
@@ -1428,41 +1551,20 @@ impl TasksPane {
                 this.popup = Some(Popup::Menu { task: actions_task.clone(), at: event.position(), confirming: false });
                 cx.notify();
             })));
-        let row = div()
-            .id(row_id)
+        let open_task = task.reference();
+        let open_day = occurrence.as_ref().filter(|o| o.recurring).map(|o| o.day.clone());
+        let title_text = ui::task_text(SharedString::from(format!("title-{key}")), &title, pal, Some(on_link));
+        let row = pieces::task_line(row_id, checkbox, pieces::task_color(task, &pal), title_text, meta, done, &pal)
             .group("task-row")
             .relative()
-            .flex()
-            .items_start()
-            .gap(px(6.))
-            .pt(px(9.))
-            .pb(px(9.))
-            .pr(px(4.))
-            .border_b_1()
-            .border_color(pal.border)
             .cursor_pointer()
-            .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
+            .when(selected, |d| d.bg(pal.selected))
+            .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
             // The task cursor: an accent bar at the row's edge.
             .when(at_cursor, |row| row.child(div().absolute().left(px(-6.)).top(px(6.)).bottom(px(6.)).w(px(3.)).rounded(px(2.)).bg(pal.accent)))
-            .child(collapse)
-            .child(checkbox)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl(px(4.))
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
-                            .when(done, |d| d.text_color(pal.muted_foreground).line_through())
-                            .child(ui::task_text(SharedString::from(format!("title-{key}")), &title, pal, Some(on_link))),
-                    )
-                    .when_some(description, |d, text| d.child(div().text_size(px(12.)).line_height(px(18.)).text_color(pal.muted_foreground).truncate().child(text)))
-                    .when(!meta.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted_foreground).children(meta))),
-            )
+            .children(collapse)
             .child(actions)
-            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task2, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_details(&open_task, open_day.clone(), window, cx)))
             .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx));
         let row = if tree {
             let target = task.clone();
@@ -1474,37 +1576,29 @@ impl TasksPane {
         } else {
             row.into_any_element()
         };
-        div().pl(px(depth as f32 * 28.)).child(row).into_any_element()
+        div().pl(px(depth as f32 * 26.)).child(row).into_any_element()
     }
 
+    /// A done row: the time, the checked ring, label dot and title, and the
+    /// block it was done in (else its project), or a routine's length.
     fn render_done(&mut self, done: &Done, today: &str, index: &TaskIndex, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let title = display_title(&done.task.title);
-        let place = format!("{}{}", if done.task.path == index.inbox { "Inbox".to_owned() } else { project_name(&done.task.path) }, done.task.section.as_ref().map_or(String::new(), |s| format!(" / {s}")));
-        let task = done.task.clone();
         let reopen = done.clone();
         let open = done.task.reference();
-        let mut meta: Vec<AnyElement> = Vec::new();
-        if !done.time.is_empty() {
-            meta.push(div().child(time_label(&done.time)).into_any_element());
-        }
-        if done.recurring {
-            let label = if done.occurrence == *today || days_between(&done.occurrence, today) == 0 { "Routine".to_owned() } else { format!("For {}", day_label(&done.occurrence, today)) };
-            meta.push(div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("repeat").size(::ui::IconSize::Xs).color(pal.muted_foreground)).child(label).into_any_element());
-        }
-        meta.push(div().ml_auto().max_w(relative(0.4)).truncate().child(place).into_any_element());
-        div()
-            .id(SharedString::from(format!("done-{}", done.key)))
-            .flex()
-            .items_start()
-            .gap(px(6.))
-            .py(px(9.))
-            .pr(px(4.))
-            .border_b_1()
-            .border_color(pal.border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
-            .child(div().flex_none().w(px(18.)).h(px(20.)))
-            .child(ui::checkbox(SharedString::from(format!("done-check-{}", done.key)), true, task.priority, 18., pal).mt(px(1.)).tooltip(format!("Reopen {title}")).on_change(cx.listener(move |this, _: &bool, _, cx| {
+        let open_day = done.recurring.then(|| done.occurrence.clone());
+        let right = if done.recurring {
+            let length = done.task.duration.map(|d| pieces::minutes_label(d as i64)).unwrap_or_default();
+            let day = if done.occurrence != *today && days_between(&done.occurrence, today) > 1 { format!("for {}", day_label(&done.occurrence, today)) } else { String::new() };
+            [length, day].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+        } else {
+            match done.task.block.as_ref().and_then(|b| index.by_id.get(&b.routine)) {
+                Some(routine) => display_title(&routine.title),
+                None => format!("{}{}", if done.task.path == index.inbox { "Inbox".to_owned() } else { project_name(&done.task.path) }, done.task.section.as_ref().map_or(String::new(), |s| format!(" / {s}"))),
+            }
+        };
+        let check = ui::checkbox(SharedString::from(format!("done-check-{}", done.key)), true, done.task.priority, 16., pal)
+            .tooltip(format!("Reopen {title}"))
+            .on_change(cx.listener(move |this, _: &bool, _, cx| {
                 cx.stop_propagation();
                 if reopen.recurring {
                     let task = reopen.task.clone();
@@ -1515,16 +1609,23 @@ impl TasksPane {
                     let occurrence = current_occurrence(&reopen.task, ledger.as_ref(), &clock::today());
                     this.toggle_occurrence(&occurrence, cx);
                 }
-            })))
+            }))
+            .into_any_element();
+        let title_text = ui::task_text(SharedString::from(format!("done-title-{}", done.key)), &title, pal, None);
+        let meta = pieces::RowMeta { length: (!right.is_empty()).then_some(right), ..Default::default() };
+        let hover_bg = ::ui::mix(pal.document, pal.list_hover, 0.6);
+        div()
+            .flex()
+            .items_center()
+            .child(div().w(px(46.)).flex_none().text_size(px(11.5)).tabular_nums().text_color(pal.muted_foreground).child(if done.time.is_empty() { String::new() } else { pieces::clock(organize::layout::minutes_of(&done.time)) }))
             .child(
-                div()
+                pieces::task_line(SharedString::from(format!("done-{}", done.key)), check, pieces::task_color(&done.task, &pal), title_text, meta, false, &pal)
                     .flex_1()
                     .min_w_0()
-                    .pl(px(4.))
-                    .child(div().text_size(px(14.)).line_height(px(20.)).text_color(pal.muted_foreground).line_through().child(ui::task_text(SharedString::from(format!("done-title-{}", done.key)), &title, pal, None)))
-                    .child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).mt(px(3.)).text_size(px(12.)).text_color(pal.muted_foreground).children(meta)),
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_details(&open, open_day.clone(), window, cx))),
             )
-            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open, window, cx)))
             .into_any_element()
     }
 
@@ -1659,6 +1760,9 @@ impl TasksPane {
         }
     }
 
+    /// The sidebar: Add task, Today, Upcoming, Calendar, Inbox, Completed,
+    /// the projects and labels (each with its colour), and Planning rules
+    /// at the bottom. The search field opens from beside Add task.
     fn render_nav(&mut self, pal: ::ui::Colors, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let organize = self.organize.clone();
         let (index, ledger) = organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
@@ -1677,8 +1781,16 @@ impl TasksPane {
             day == today || (day.as_str() < today.as_str() && t.time.is_none())
         }).count();
         let searching = !self.query.trim().is_empty();
-        let item = |this: &mut Self, id: String, icon: &'static str, label: String, active: bool, view: Option<View>, count: Option<usize>, drop: Option<Drop>, cx: &mut Context<Self>| -> AnyElement {
+        enum Lead {
+            Icon(&'static str),
+            Dot(Hsla),
+        }
+        let item = |this: &mut Self, id: String, lead: Lead, label: String, active: bool, view: Option<View>, count: Option<usize>, drop: Option<Drop>, cx: &mut Context<Self>| -> AnyElement {
             let current = active && !searching;
+            let lead: AnyElement = match lead {
+                Lead::Icon(icon) => ::ui::Icon::new(icon).size_px(px(16.)).color(if current { pal.selected_foreground } else { pal.muted_foreground }).into_any_element(),
+                Lead::Dot(color) => div().w(px(16.)).flex_none().flex().justify_center().child(pieces::label_dot(color)).into_any_element(),
+            };
             let row = div()
                 .id(SharedString::from(id))
                 .w_full()
@@ -1686,13 +1798,13 @@ impl TasksPane {
                 .items_center()
                 .gap(px(9.))
                 .px(px(8.))
-                .py(px(6.))
+                .py(px(5.))
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_color(if current { pal.selected_foreground } else { pal.foreground })
                 .when(current, |d| d.bg(pal.selected).font_weight(FontWeight::SEMIBOLD))
                 .when(!current, |d| d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground)))
-                .child(::ui::Icon::new(icon).size_px(px(17.)).color(if current { pal.selected_foreground } else { pal.muted_foreground }))
+                .child(lead)
                 .child(div().flex_1().min_w_0().truncate().child(label))
                 .when_some(count.filter(|c| *c > 0), |d, c| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(c.to_string())))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1709,75 +1821,97 @@ impl TasksPane {
             }
         };
         let view = self.view.clone();
-        let mut fixed = vec![
-            item(self, "nav-inbox".into(), "inbox", "Inbox".into(), view == View::Inbox, Some(View::Inbox), counts.get(index.inbox.as_str()).copied(), Some(Drop::Move { project: index.inbox.clone(), section: None }), cx),
-            item(self, "nav-today".into(), "calendar-check", "Today".into(), view == View::Today, Some(View::Today), Some(due), Some(Drop::Date(today.clone())), cx),
-            item(self, "nav-upcoming".into(), "calendar-range", "Upcoming".into(), view == View::Upcoming, Some(View::Upcoming), None, None, cx),
-            item(self, "nav-completed".into(), "circle-check", "Completed".into(), view == View::Completed, Some(View::Completed), None, None, cx),
-            item(self, "nav-calendar".into(), "calendar-clock", "Calendar".into(), view == View::Calendar, Some(View::Calendar), None, None, cx),
+        let fixed = vec![
+            item(self, "nav-today".into(), Lead::Icon("calendar-check"), "Today".into(), view == View::Today, Some(View::Today), Some(due), Some(Drop::Date(today.clone())), cx),
+            item(self, "nav-upcoming".into(), Lead::Icon("list"), "Upcoming".into(), view == View::Upcoming, Some(View::Upcoming), None, None, cx),
+            item(self, "nav-calendar".into(), Lead::Icon("calendar-days"), "Calendar".into(), view == View::Calendar, Some(View::Calendar), None, None, cx),
+            item(self, "nav-inbox".into(), Lead::Icon("inbox"), "Inbox".into(), view == View::Inbox, Some(View::Inbox), counts.get(index.inbox.as_str()).copied(), Some(Drop::Move { project: index.inbox.clone(), section: None }), cx),
+            item(self, "nav-completed".into(), Lead::Icon("circle-check"), "Completed".into(), view == View::Completed, Some(View::Completed), None, None, cx),
         ];
-        fixed.push(item(self, "nav-rules".into(), "scroll-text", "Planning rules".into(), false, None, None, None, cx));
+        let rules = item(self, "nav-rules".into(), Lead::Icon("scroll-text"), "Planning rules".into(), false, None, None, None, cx);
         let projects: Vec<AnyElement> = index
             .projects
             .iter()
             .filter(|p| !p.inbox)
             .map(|p| {
                 let active = view == View::Project(p.path.clone());
-                item(self, format!("nav-project-{}", p.path), "hash", p.label(), active, Some(View::Project(p.path.clone())), counts.get(p.path.as_str()).copied(), Some(Drop::Move { project: p.path.clone(), section: None }), cx)
+                let color = screens::project_color(&index, &p.path, &pal);
+                item(self, format!("nav-project-{}", p.path), Lead::Dot(color), p.label(), active, Some(View::Project(p.path.clone())), counts.get(p.path.as_str()).copied(), Some(Drop::Move { project: p.path.clone(), section: None }), cx)
             })
             .collect();
         let label_items: Vec<AnyElement> = labels
             .iter()
             .map(|(label, count)| {
                 let active = view == View::Label(label.clone());
-                item(self, format!("nav-label-{label}"), "tag", label.clone(), active, Some(View::Label(label.clone())), Some(*count), None, cx)
+                item(self, format!("nav-label-{label}"), Lead::Dot(pieces::label_color(label, &pal)), label.clone(), active, Some(View::Label(label.clone())), Some(*count), None, cx)
             })
             .collect();
         let heading = |text: &'static str| div().flex().items_center().justify_between().mt(px(16.)).mb(px(2.)).pl(px(8.)).pr(px(2.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child(text);
         let narrow = self.narrow();
-        div()
-            .id("tasks-nav")
-            .h_full()
+        let show_search = self.search_open || searching;
+        let top = div()
+            .id("tasks-nav-scroll")
+            .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .bg(pal.surface_sunken)
-            .border_r_1()
-            .border_color(pal.border)
             .pt(px(12.))
             .px(px(10.))
-            .pb(px(24.))
+            .pb(px(12.))
             .flex()
             .flex_col()
             .gap(px(2.))
-            .when(narrow, |d| d.absolute().top_0().bottom_0().left_0().w(relative(0.85)).max_w(px(280.)).shadow_lg())
-            .when(!narrow, |d| d.w(px(250.)).flex_none())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .mb(px(6.))
+                    .mb(px(8.))
                     .child(
                         ::ui::Button::new("tasks-add")
                             .label("Add task")
                             .icon("plus")
                             .primary()
                             .flex_1()
+                            .tooltip("Add a task (Q)")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.overlay = false;
                                 this.add_dialog(window, cx);
                             })),
                     )
+                    .child(::ui::Button::new("tasks-search-toggle").icon("search").quiet().selected(show_search).tooltip("Search tasks").on_click(cx.listener(|this, _, window, cx| {
+                        this.search_open = !this.search_open;
+                        if this.search_open {
+                            this.search.update(cx, |s, cx| s.focus(window, cx));
+                        } else {
+                            this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                            this.query.clear();
+                            this.built = None;
+                        }
+                        cx.notify();
+                    })))
                     .when(narrow, |d| d.child(::ui::Button::new("tasks-nav-close").icon("panel-left").quiet().tooltip("Hide sidebar").on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx))))),
             )
-            .child(::ui::TextField::new(&self.search).leading_icon("search").cleanable().mb(px(8.)))
+            .when(show_search, |d| d.child(::ui::TextField::new(&self.search).leading_icon("search").cleanable().mb(px(8.))))
             .child(div().flex().flex_col().gap(px(1.)).children(fixed))
             .child(heading("Projects").child(::ui::Button::new("add-project").icon("plus").quiet().small().tooltip("Add project").on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Project, window, cx)))))
             .when(self.naming == Some(Naming::Project), |d| d.child(self.render_name_form(false, pal, cx).mt(px(4.)).mb(px(8.))))
             .child(div().flex().flex_col().gap(px(1.)).children(projects).when(index.projects.iter().all(|p| p.inbox), |d| {
                 d.child(div().mx(px(8.)).my(px(4.)).text_size(px(12.)).line_height(relative(1.5)).text_color(pal.muted_foreground).child(format!("Projects are notes in {}/.", index.folder)))
             }))
-            .when(!label_items.is_empty(), |d| d.child(heading("Labels")).child(div().flex().flex_col().gap(px(1.)).children(label_items)))
+            .when(!label_items.is_empty(), |d| d.child(heading("Labels")).child(div().flex().flex_col().gap(px(1.)).children(label_items)));
+        div()
+            .id("tasks-nav")
+            .h_full()
+            .min_h_0()
+            .bg(pal.surface_sunken)
+            .border_r_1()
+            .border_color(pal.border)
+            .flex()
+            .flex_col()
+            .when(narrow, |d| d.absolute().top_0().bottom_0().left_0().w(relative(0.85)).max_w(px(280.)).shadow_lg())
+            .when(!narrow, |d| d.w(px(250.)).flex_none())
+            .child(top)
+            .child(div().flex_none().px(px(10.)).py(px(8.)).border_t_1().border_color(pal.border).child(rules))
             .into_any_element()
     }
 
@@ -1799,13 +1933,14 @@ impl TasksPane {
         cx.emit(PaneEvent::Open { path, offset: Some(0), options: LinkOptions::default() });
     }
 
-    fn render_header(&mut self, _: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    /// The view's header: its title and a muted line, then its buttons.
+    fn render_header(&mut self, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let title = self.title(cx);
         let searching = !self.query.trim().is_empty();
         let nav_toggle = (!self.nav_shown() || self.narrow()).then(|| {
             ::ui::Button::new("tasks-nav-toggle").icon("panel-left").quiet().ml(px(-8.)).tooltip(if self.nav_shown() { "Hide sidebar" } else { "Show sidebar" }).on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)))
         });
-        let header_button = |id: &'static str, icon: &'static str, label: &'static str| ::ui::Button::new(id).label(label).icon(icon).ghost().small();
+        let header_button = |id: &'static str, label: &'static str| ::ui::Button::new(id).label(label).ghost().small();
         let project = match &self.view {
             View::Project(path) => self.organize.read(cx).index.project(path).cloned(),
             View::Inbox => {
@@ -1814,26 +1949,41 @@ impl TasksPane {
             }
             _ => None,
         };
+        let today = clock::today();
+        let sub = if searching {
+            String::new()
+        } else {
+            match &self.view {
+                View::Today => format!("{} · {}", organize::time::long_date(&today), self.today_subtitle(cx)),
+                View::Upcoming => format!("{} – {}", long_day(&today).split(", ").last().unwrap_or(""), long_day(&add_days(&today, 13)).split(", ").last().unwrap_or("")),
+                View::Completed => "By day".into(),
+                View::Inbox => {
+                    let index = self.organize.read(cx).index.clone();
+                    let open = index.tasks.iter().filter(|t| t.path == index.inbox && !t.completed && t.parent.is_none()).count();
+                    format!("{open} to triage")
+                }
+                View::Project(path) => path.clone(),
+                _ => String::new(),
+            }
+        };
         let replan_bounds = self.replan_bounds.clone();
         let narrow_padding = self.narrow();
         div()
             .w_full()
-            .when(self.view != View::Today || searching, |d| d.max_w(px(860.)).mx_auto())
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(8.))
-            .pt(px(if narrow_padding { 14. } else { 18. }))
-            .px(px(if narrow_padding { 16. } else { 28. }))
-            .pb(px(if narrow_padding { 4. } else { 6. }))
+            .h(px(54.))
+            .px(px(if narrow_padding { 16. } else { 20. }))
+            .border_b_1()
+            .border_color(pal.border)
             .children(nav_toggle)
-            .child(div().min_w_0().truncate().when(self.view == View::Today, |d| d.flex_none()).text_size(px(22.)).font_weight(FontWeight::BOLD).child(title))
-            .when(self.view == View::Today && !searching, |d| {
-                let line = format!("{} · {}", organize::time::long_date(&clock::today()), self.today_subtitle(cx));
-                d.child(div().min_w_0().truncate().pt(px(5.)).text_size(px(12.5)).text_color(::ui::colors(cx).muted_foreground).child(line))
-            })
+            .child(div().flex_none().text_size(px(19.)).font_weight(FontWeight::BOLD).child(title))
+            .when(!sub.is_empty(), |d| d.child(div().min_w_0().truncate().pt(px(3.)).text_size(px(12.5)).text_color(pal.muted_foreground).child(sub)))
             .child(div().flex_1())
             .when(self.view == View::Today && !searching, |d| {
-                d.child(header_button("tasks-replan", "wand-sparkles", "Re-plan").relative().open(matches!(self.popup, Some(Popup::Replan { .. }))).tooltip("Re-plan the rest of the day").child(::ui::measure(replan_bounds)).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                d.child(header_button("tasks-replan", "Re-plan").icon("wand-sparkles").relative().open(matches!(self.popup, Some(Popup::Replan { .. }))).tooltip("Re-plan the rest of the day").child(::ui::measure(replan_bounds)).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
                     if ::ui::press::reopens_click("tasks-replan", event) {
                         return;
                     }
@@ -1842,9 +1992,17 @@ impl TasksPane {
                     cx.notify();
                 })))
             })
+            .when(self.view == View::Upcoming && !searching, |d| {
+                let shown = self.show_routines;
+                d.child(header_button("tasks-show-routines", if shown { "Fold routines" } else { "Show routines" }).selected(shown).on_click(cx.listener(|this, _, _, cx| {
+                    this.show_routines = !this.show_routines;
+                    this.built = None;
+                    cx.notify();
+                })))
+            })
             .when(matches!(self.view, View::Project(_) | View::Inbox | View::Label(_)) && !searching, |d| {
                 let shown = self.show_completed;
-                d.child(header_button("tasks-show-completed", if shown { "eye-off" } else { "eye" }, if shown { "Hide completed" } else { "Show completed" }).on_click(cx.listener(|this, _, _, cx| {
+                d.child(header_button("tasks-show-completed", if shown { "Hide completed" } else { "Show completed" }).on_click(cx.listener(|this, _, _, cx| {
                     this.show_completed = !this.show_completed;
                     this.built = None;
                     let value = this.show_completed;
@@ -1852,13 +2010,26 @@ impl TasksPane {
                     cx.notify();
                 })))
             })
-            .when(self.view != View::Completed && !searching, |d| {
-                d.child(header_button("tasks-ask-chat", "message-square-plus", "Ask chat").tooltip("Open chat with this view's tasks attached, and a guide to changing them").on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))))
-            })
-            .when_some(project.filter(|p| p.exists), |d, p| {
-                d.child(::ui::Button::new("tasks-open-note").icon("file-text").quiet().tooltip("Open project note").on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+            .when_some(project.filter(|p| p.exists && !p.inbox && !searching), |d, p| {
+                d.child(header_button("tasks-open-note", "Open note").tooltip("Open the project's note").on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
                     cx.emit(PaneEvent::Open { path: p.path.clone(), offset: Some(0), options: LinkOptions::from_modifiers(event.modifiers()) });
                 })))
+            })
+            .when(self.view == View::Completed && !searching, |d| {
+                d.child(
+                    ::ui::Segmented::new("done-filter")
+                        .segments(DoneFilter::ALL.map(DoneFilter::label))
+                        .selected(DoneFilter::ALL.iter().position(|f| *f == self.done_filter).unwrap_or(0))
+                        .small()
+                        .on_change(cx.listener(|this, index: &usize, _, cx| {
+                            this.done_filter = DoneFilter::ALL[*index];
+                            this.built = None;
+                            cx.notify();
+                        })),
+                )
+            })
+            .when(self.view != View::Completed && !searching, |d| {
+                d.child(::ui::Button::new("tasks-ask-chat").label("Ask chat").outline().small().tooltip("Open chat with this view's tasks attached, and a guide to changing them").on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))))
             })
             .into_any_element()
     }
@@ -1872,12 +2043,20 @@ impl Render for TasksPane {
         let searching = !self.query.trim().is_empty();
         let calendar = self.view == View::Calendar && !searching;
         let replan_open = matches!(self.popup, Some(Popup::Replan { .. }));
-        if self.calendar.read(cx).replan_open != replan_open {
-            let view = self.calendar.clone();
-            cx.defer(move |cx| view.update(cx, |view, cx| {
-                view.replan_open = replan_open;
-                cx.notify();
-            }));
+        let wide = self.side_wide();
+        let selected = self.selected(cx);
+        {
+            let calendar = self.calendar.read(cx);
+            if calendar.replan_open != replan_open || calendar.side_panel != wide || calendar.selected != selected {
+                let view = self.calendar.clone();
+                let selected = selected.clone();
+                cx.defer(move |cx| view.update(cx, |view, cx| {
+                    view.replan_open = replan_open;
+                    view.side_panel = wide;
+                    view.selected = selected;
+                    cx.notify();
+                }));
+            }
         }
         if !calendar {
             self.build(cx);
@@ -1901,7 +2080,12 @@ impl Render for TasksPane {
         )
         .absolute()
         .size_full();
-        let main: AnyElement = if calendar {
+        let today_view = self.view == View::Today && !searching;
+        let details = self.details.clone();
+        let main: AnyElement = if details.is_some() && !wide {
+            // A narrow pane: the details take the content's place.
+            div().flex_1().min_w_0().min_h_0().flex().flex_col().children(details.clone()).into_any_element()
+        } else if calendar {
             let banner = self.render_proposal_banner(pal, cx);
             div().flex_1().min_w_0().min_h_0().flex().flex_col().relative().children(banner).child(self.calendar.clone()).children(self.notice.as_ref().map(|_| {
                 div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(self.render_notice(pal, cx).shadow_lg().max_w(px(520.)))
@@ -1911,11 +2095,20 @@ impl Render for TasksPane {
             // `.tasks-scroll { padding-top: 4px }`.
             let scroll = div().id("tasks-scroll").group("tasks-scroll").flex_1().min_h_0().min_w_0().pt(px(4.)).child(list);
             let header = self.render_header(pal, cx);
-            if self.view == View::Today && !searching {
+            if today_view {
                 self.render_today(header, pal, window, cx)
             } else {
                 div().flex_1().min_w_0().min_h_0().flex().flex_col().child(header).child(scroll).into_any_element()
             }
+        };
+        // The right panel: the selected task's details, else the view's own
+        // (Today draws its rail itself).
+        let side: Option<AnyElement> = if !wide || today_view {
+            None
+        } else if let Some(details) = details {
+            Some(pieces::panel("tasks-details-panel", &pal).w(px(PANEL_WIDTH + 30.)).overflow_hidden().child(details).into_any_element())
+        } else {
+            self.side_content(pal, cx).map(|content| pieces::panel("tasks-side-panel", &pal).child(content).into_any_element())
         };
         let popup = self.render_popup(pal, cx);
         let nav_view = nav.then(|| self.render_nav(pal, window, cx));
@@ -1955,7 +2148,10 @@ impl Render for TasksPane {
                     return;
                 }
                 let keys = &event.keystroke;
-                if keys.key == "q" && !keys.modifiers.platform && !keys.modifiers.control && !keys.modifiers.alt {
+                if keys.key == "escape" && this.details.is_some() {
+                    cx.stop_propagation();
+                    this.close_details(window, cx);
+                } else if keys.key == "q" && !keys.modifiers.platform && !keys.modifiers.control && !keys.modifiers.alt {
                     cx.stop_propagation();
                     this.add_dialog(window, cx);
                 } else if keys.key == "z" && (keys.modifiers.platform || keys.modifiers.control) && !keys.modifiers.alt {
@@ -1972,6 +2168,7 @@ impl Render for TasksPane {
             }))
             .children(side_nav)
             .child(main)
+            .children(side)
             .when(narrow, |d| {
                 d.children(overlay_nav.map(|nav| {
                     div()
