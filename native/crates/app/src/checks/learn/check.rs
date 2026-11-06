@@ -134,6 +134,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.summary();
         return;
     }
+    // Card audio (`check_audio`); alone with NOTOLIBRA_LEARN_ONLY=audio.
+    if crate::checks::learn::check_audio::only() {
+        crate::checks::learn::check_audio::run(&mut d, &view, &vault, cx).await;
+        d.summary();
+        return;
+    }
 
     // A lesson from a goal typed with real keys; nothing on disk before Start.
     with(&d, &view, cx, |p, window, cx| p.start_new_lesson(window, cx));
@@ -1556,6 +1562,7 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     crate::checks::learn::check_course::run(d, vault, log, &tutor, cx).await;
     crate::checks::learn::check_lists::run(d, vault, log, &tutor, cx).await;
     crate::checks::learn::check_japanese::run(d, view, vault, log, &tutor, cx).await;
+    crate::checks::learn::check_audio::run(d, view, vault, cx).await;
         // An agent: started by the tutor with its role; it can't start agents itself.
     let skip = logged(log, "tool-result").len();
     send(d, vault, &tutor, &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })), cx).await;

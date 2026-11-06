@@ -528,7 +528,7 @@ impl LearnPane {
                     // A `type` review: the answer box's Check comes first.
                     div().into_any_element()
                 } else {
-                    ui::Button::new("learn-reveal").label("Show answer").primary().shortcut("Space").on_click(cx.listener(|this, _, _, cx| this.reveal(cx))).into_any_element()
+                    ui::Button::new("learn-reveal").label("Show answer").primary().shortcut(advance_key(cx)).on_click(cx.listener(|this, _, _, cx| this.reveal(cx))).into_any_element()
                 };
                 card.child(actions).children(self.render_notice(c)).into_any_element()
             }
@@ -632,6 +632,11 @@ impl LearnPane {
             }
             return;
         }
+        // R plays the card's clip again (Anki's replay key), before a kind's keys.
+        if self.session.is_some() && key == "r" && self.replay_clip(cx) {
+            cx.stop_propagation();
+            return;
+        }
         // A pack's kind before its answer: its keys, never Show answer.
         if self.session.is_some() && key != "escape" && self.kind_view().is_some() && self.kind_outcome().is_none() {
             if let Some(handler) = self.kind_view().and_then(|k| k.key.clone())
@@ -680,6 +685,12 @@ impl LearnPane {
     }
 }
 
+/// The key a review's main button shows: Space, or ↵ in Vim mode, where
+/// Space is the leader (docs/keymaps.md → One leader everywhere).
+pub(crate) fn advance_key(cx: &App) -> &'static str {
+    if app_core::vim_mode::enabled(cx) { "↵" } else { "Space" }
+}
+
 impl Render for LearnPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
@@ -715,6 +726,7 @@ impl Render for LearnPane {
         } else if self.session.is_some() {
             self.ensure_answer_box(window, cx);
             self.ensure_kind_view(window, cx);
+            self.ensure_card_audio(cx);
             self.render_review(c, cx)
         } else {
             match self.page.clone() {

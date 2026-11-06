@@ -169,7 +169,7 @@ impl LearnPane {
             .child(heading)
             .child(body)
             .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Not a review: it comes back for its first review at the end of the session, or tomorrow."))
-            .child(div().flex().child(ui::Button::new("learn-first-look-continue").label("Continue").primary().shortcut("Space").on_click(cx.listener(|this, _, _, cx| this.continue_first_look(cx)))))
+            .child(div().flex().child(ui::Button::new("learn-first-look-continue").label("Continue").primary().shortcut(super::render::advance_key(cx)).on_click(cx.listener(|this, _, _, cx| this.continue_first_look(cx)))))
             .children(self.render_notice(c))
             .into_any_element()
     }
@@ -340,9 +340,10 @@ impl LearnPane {
         Some((id, probe, kind.outcome.clone()))
     }
 
-    /// A review's side (`front` or the back) of a pack deck's card, its
-    /// fields drawn by the pack's renderers where they draw them; else the
-    /// atom's Markdown, as before.
+    /// A review's side (`front` or the back) of a deck's card: its fields
+    /// drawn by the pack's renderers where they draw them, the rest as
+    /// Markdown, then a player for each clip (`card_audio`: the `audio`
+    /// field and audio embedded in the others); else the atom's Markdown.
     pub(super) fn review_side(&self, li: usize, ai: usize, front: bool, width: f32, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
@@ -352,20 +353,29 @@ impl LearnPane {
             let deck = data.decks.iter().find(|d| d.path == cref.deck)?;
             let card = deck.card(&cref.id)?;
             let parts = if front { &cref.front } else { &cref.back };
-            (!kinds::renderers(deck.pack.as_deref()).is_empty() && !parts.is_empty()).then(|| kinds::side(deck.pack.as_deref(), card, parts, if front { Side::Front } else { Side::Back }, c, cx))
+            let clips = learn::audio::side_clips(parts);
+            // The audio field is its player, not text.
+            let shown: Vec<(String, String)> = parts.iter().filter(|(f, _)| !learn::audio::is_field(f)).cloned().collect();
+            (!parts.is_empty()).then(|| (kinds::side(deck.pack.as_deref(), card, &shown, if front { Side::Front } else { Side::Back }, c, cx), deck.path.clone(), clips))
         });
-        let Some(pieces) = found else {
+        let Some((pieces, deck, clips)) = found else {
             let shown = if text.is_empty() { if front { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { "(No answer written yet.)".to_owned() } } else { text.clone() };
             return self.text(key, &shown, width, cx);
         };
         let mut column = div().flex().flex_col().gap_4();
         for (i, piece) in pieces.into_iter().enumerate() {
-            column = column.child(match piece {
-                Piece::Drawn(element) => element,
-                Piece::Markdown(markdown) => self.text(format!("{key}#{i}"), &markdown, width, cx),
-            });
+            match piece {
+                Piece::Drawn(element) => column = column.child(element),
+                Piece::Markdown(markdown) => {
+                    // Audio embeds play from the players below.
+                    let (markdown, _) = learn::audio::split(&markdown);
+                    if !markdown.trim().is_empty() {
+                        column = column.child(self.text(format!("{key}#{i}"), &markdown, width, cx));
+                    }
+                }
+            }
         }
-        column.into_any_element()
+        column.children(self.clip_players(&deck, &clips, c, cx)).into_any_element()
     }
 
     /// A card's first look by its deck's pack's renderers: the heading
@@ -373,11 +383,13 @@ impl LearnPane {
     pub(super) fn card_look(&self, deck: &learn::deck::Deck, card: &learn::deck::Card, sense: Option<&str>, key: String, width: f32, c: ui::Colors, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let (heading, parts, drawn) = if sense.is_none() { kinds::look(deck.pack.as_deref(), &deck.fields, card, c, cx) } else { (None, Vec::new(), Vec::new()) };
         let heading = heading.unwrap_or_else(|| div().text_style(ui::Type::Heading).child(card.heading.clone()).into_any_element());
-        let text = deck.first_look_without(card, sense, &drawn);
+        // Audio embeds play from the players after the text, as the `audio` field does.
+        let (text, _) = learn::audio::split(&deck.first_look_without(card, sense, &drawn));
         let mut body = div().flex().flex_col().gap_4().children(parts);
         if !text.trim().is_empty() {
             body = body.child(self.text(key, &text, width, cx));
         }
-        (heading, body.into_any_element())
+        let clips = learn::audio::card_clips(card);
+        (heading, body.children(self.clip_players(&deck.path, &clips, c, cx)).into_any_element())
     }
 }

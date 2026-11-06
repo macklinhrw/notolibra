@@ -9,6 +9,7 @@
 //! | New cards and reviews a day, per lesson | the lesson note | from its minutes a day, else 10 and 100 |
 //! | Per review, optional (`review_limits:`) | the lesson note or a deck | none |
 //! | The stages (`stages:`) | a deck, else the lesson | the first review at once, the rest at 3 days' stability |
+//! | Card audio plays by itself (`autoplay_audio`) | `Learning/Settings.md` | on |
 //!
 //! ```markdown
 //! ---
@@ -57,6 +58,8 @@ pub const TYPE: &str = "learn-settings";
 /// global limits).
 pub const DEFAULT_NEW: u32 = 30;
 pub const DEFAULT_REVIEWS: u32 = 300;
+/// Whether a card's audio plays by itself (`crate::audio::autoplay`), by default.
+pub const DEFAULT_AUTOPLAY: bool = true;
 /// The stability (days) a review needs before the next stage starts, and a
 /// new sense joins the first review, by default.
 pub const STAGE_STABILITY: f32 = 3.;
@@ -112,16 +115,23 @@ pub struct Setting<T> {
     pub set_by: SetBy,
 }
 
-/// The limits across lessons (`Learning/Settings.md`).
+/// The settings across lessons (`Learning/Settings.md`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub new_per_day: Setting<u32>,
     pub reviews_per_day: Setting<u32>,
+    /// A card's audio plays by itself: on its first look, on a front that
+    /// has a clip (a listening review), and with the answer.
+    pub autoplay_audio: Setting<bool>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { new_per_day: Setting { value: DEFAULT_NEW, set_by: SetBy::Default }, reviews_per_day: Setting { value: DEFAULT_REVIEWS, set_by: SetBy::Default } }
+        Settings {
+            new_per_day: Setting { value: DEFAULT_NEW, set_by: SetBy::Default },
+            reviews_per_day: Setting { value: DEFAULT_REVIEWS, set_by: SetBy::Default },
+            autoplay_audio: Setting { value: DEFAULT_AUTOPLAY, set_by: SetBy::Default },
+        }
     }
 }
 
@@ -136,13 +146,20 @@ impl Settings {
                 None => Setting { value: default, set_by: SetBy::Default },
             }
         };
-        Settings { new_per_day: get("new_per_day", DEFAULT_NEW), reviews_per_day: get("reviews_per_day", DEFAULT_REVIEWS) }
+        let autoplay_audio = match props.bool("autoplay_audio") {
+            Some(on) => Setting { value: on, set_by: match who(&set_by, "autoplay_audio") {
+                SetBy::Default if on != DEFAULT_AUTOPLAY => SetBy::You,
+                by => by,
+            } },
+            None => Setting { value: DEFAULT_AUTOPLAY, set_by: SetBy::Default },
+        };
+        Settings { new_per_day: get("new_per_day", DEFAULT_NEW), reviews_per_day: get("reviews_per_day", DEFAULT_REVIEWS), autoplay_audio }
     }
 }
 
 /// A new settings note.
 pub fn new_note() -> String {
-    format!("---\ntype: {TYPE}\nnew_per_day: {DEFAULT_NEW}\nreviews_per_day: {DEFAULT_REVIEWS}\n---\nLearn's limits across every lesson. `set_by` says who set a value (you or the tutor); the rest are the defaults.\n")
+    format!("---\ntype: {TYPE}\nnew_per_day: {DEFAULT_NEW}\nreviews_per_day: {DEFAULT_REVIEWS}\nautoplay_audio: {DEFAULT_AUTOPLAY}\n---\nLearn's settings across every lesson: its limits, and whether a card's audio plays by itself. `set_by` says who set a value (you or the tutor); the rest are the defaults.\n")
 }
 
 /// `set_by:`, read.
@@ -237,6 +254,9 @@ pub enum Change {
     ReviewLimit { review: String, new_per_day: Option<u32>, reviews_per_day: Option<u32> },
     /// A review's stage; `None` removes the rule (the default stage).
     Stage { review: String, rule: Option<(After, f32)> },
+    /// Whether card audio plays by itself (`Learning/Settings.md` only);
+    /// `None` puts it back to the default (on).
+    AutoplayAudio(Option<bool>),
 }
 
 impl Change {
@@ -247,6 +267,7 @@ impl Change {
             Change::ReviewsPerDay(_) => "reviews_per_day",
             Change::ReviewLimit { .. } => "review_limits",
             Change::Stage { .. } => "stages",
+            Change::AutoplayAudio(_) => "autoplay_audio",
         }
     }
 
@@ -267,6 +288,8 @@ impl Change {
                 }
                 format!("{review}: {} a day", parts.join(", "))
             }
+            Change::AutoplayAudio(None) => "autoplay_audio the default (on)".to_owned(),
+            Change::AutoplayAudio(Some(on)) => format!("autoplay_audio {}", if *on { "on" } else { "off" }),
             Change::Stage { review, rule: None } => format!("{review}: the default stage"),
             Change::Stage { review, rule: Some((after, stability)) } => match after {
                 After::Start => format!("{review}: starts with the card"),
@@ -307,6 +330,10 @@ pub fn apply(content: &str, changes: &[Change], by: SetBy, default_limits: (u32,
                     limits.push(ReviewLimit { review: review.clone(), new_per_day: *new_per_day, reviews_per_day: *reviews_per_day });
                 }
                 limits_changed = true;
+            }
+            Change::AutoplayAudio(v) => {
+                text = set(&text, &[(change.key(), PropertyValue::Bool(v.unwrap_or(DEFAULT_AUTOPLAY)))])?;
+                mark(change.key(), v.is_some(), &mut set_by);
             }
             Change::Stage { review, rule } => {
                 rules.retain(|r| !r.review.eq_ignore_ascii_case(review));
@@ -362,6 +389,19 @@ mod tests {
         let text = apply(&text, &[Change::NewPerDay(None)], SetBy::You, (DEFAULT_NEW, DEFAULT_REVIEWS)).unwrap();
         assert_eq!(Settings::parse(&text).new_per_day, Setting { value: DEFAULT_NEW, set_by: SetBy::Default });
         assert!(text.contains("set_by: { reviews_per_day: you }"), "{text}");
+    }
+
+    #[test]
+    fn autoplay_is_a_setting_with_who_set_it() {
+        assert_eq!(Settings::parse(&new_note()).autoplay_audio, Setting { value: true, set_by: SetBy::Default });
+        let text = apply(&new_note(), &[Change::AutoplayAudio(Some(false))], SetBy::You, (DEFAULT_NEW, DEFAULT_REVIEWS)).unwrap();
+        assert!(text.contains("autoplay_audio: false") && text.contains("set_by: { autoplay_audio: you }"), "{text}");
+        assert_eq!(Settings::parse(&text).autoplay_audio, Setting { value: false, set_by: SetBy::You });
+        // Written by hand, off, it is the learner's.
+        assert_eq!(Settings::parse("---\nautoplay_audio: no\n---\n").autoplay_audio, Setting { value: false, set_by: SetBy::You });
+        let text = apply(&text, &[Change::AutoplayAudio(None)], SetBy::You, (DEFAULT_NEW, DEFAULT_REVIEWS)).unwrap();
+        assert_eq!(Settings::parse(&text).autoplay_audio, Setting { value: true, set_by: SetBy::Default });
+        assert_eq!(Change::AutoplayAudio(Some(false)).describe(), "autoplay_audio off");
     }
 
     #[test]

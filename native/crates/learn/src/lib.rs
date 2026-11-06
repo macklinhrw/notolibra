@@ -36,8 +36,8 @@
 //!   limits (the older `Review log.md` is still read).
 //! - **Decks of cards** ([`deck`], [`cards`], [`taught`]): many flashcards
 //!   to a note, taught where `taught_in` says, in stages; their states and
-//!   listing. **Settings** ([`settings`]): the limits and stages, with who
-//!   set each.
+//!   listing; their clips ([`audio`]). **Settings** ([`settings`]): the
+//!   limits, stages and audio's autoplay, with who set each.
 //! - **Lists** ([`list`]): tables of items (CSV, TSV, Markdown tables,
 //!   Anki's text exports) inspected and imported as decks, linked through
 //!   a subject's **pack** ([`pack`]) when a deck names one.
@@ -58,6 +58,7 @@
 
 pub mod assignment;
 pub mod atom;
+pub mod audio;
 pub mod cards;
 pub mod code;
 pub mod decision;

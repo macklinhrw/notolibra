@@ -35,7 +35,7 @@ fields: [word, reading, meaning, pitch, examples, mnemonic]
 reviews:
   - name: recognition
     front: [word]
-    back: [reading, meaning, examples]
+    back: [reading, meaning, examples, audio]
   - name: production
     front: [meaning]
     back: [word, reading]
@@ -53,6 +53,7 @@ reviews:
 id: jmdict-1358280
 reading: たべる
 pitch: 2
+audio: "[[Audio/Lesson 3 vocabulary/食べる.mp3]]"
 taught_in: "[[Tobira 1.pdf#page=74]]"
 tags: [verb, ichidan]
 
@@ -71,11 +72,30 @@ to eat; (figuratively) to live on, make a living
 - **A card** is a `##` section. Its first lines, up to the first blank line, are its properties (any keys, YAML values). The rest is Markdown of any length: lists, images, audio, math, links.
 - **Fields** are the deck's named properties and `###` subsections, continuing memory atoms' `## Question` and `## Answer`. A card may leave fields out or add subsections the deck doesn't list.
 - **Reviews** are declared once per deck, as fronts and backs drawn from fields, after Anki's note types (fields plus card templates): a list, each with its `name`, `kind`, `front` and `back`. A review without `kind` is a flip card. A deck with no `reviews` has one, `recall`: the `question` field (else the heading) on the front, `answer` (else the card's text) on the back.
+- **`audio`** is the card's clip ([Card audio](#card-audio)): played on its first look and on any review that lists `audio` on a side. Audio embedded in a field (`![[taberu.mp3]]` above) plays too.
 - **`id`** names the card: a pack's dictionary entry (`jmdict-1358280`) or a slug. Schedules and the log key on it, so renaming the heading or fixing a field keeps the history. Learn writes one when a card has none.
 - **A card can move to its own note:** the deck keeps `## [[食べる]]` in its place, and Learn reads both the same way.
 - **Today's memory atoms are migrated** (Macklin: "you could migrate these"), so decks are the one format for cards. Once, per lesson, each unit's memories become a deck (`Atoms/Decks/Unit <n> memories.md`; `Memories` for a lesson of one unit), one `recall` card each, with `id` from the note's title, its own `requires`, its question and answer as fields, and its FSRS memory and last result written to the schedule note unchanged. A card's review is named by the card's heading, the memory's title, so `sequence`, `requires` and the log still find it by name and nothing is rewritten. The old notes are moved to `Archive/Memory` in the lesson's folder (which the scan skips), not deleted. `write_atoms` stops making memories; `write_deck` does.
 
 Property lines under a heading are a new convention in this vault. The note editor shows them as plain text until it learns to show them as a property block.
+
+### Card audio
+
+A card's sound is first-class: a field, played where the field is shown, with its own key and an autoplay setting (built November 5, 2026; `learn::audio`, `applets/chat/src/learn/card_audio.rs`).
+
+- **The field:** `audio: "[[Audio/Beginning 1 vocabulary/私.mp3]]"`, one line under the heading. Its value is a vault path or a link: a wiki link (with `!` or not), Anki's `[sound:私.mp3]`, a Markdown link `![](Audio/私.mp3)` or a bare path. The file is mp3, m4a, aac, wav, aiff or flac (what the platform's player decodes; not Ogg).
+- **Found** as Obsidian finds a link from the deck note: the path from the deck's folder or any folder above it (so a lesson-relative `Audio/…` works), from the vault's root, then the one file in the vault with that name.
+- **Where it plays:** a play button, named by the clip's file, after the text of:
+  - the first look and the Cards tab's card, for the `audio` field and each clip embedded in the card's text and fields;
+  - a review's front or back whose fields include `audio`, and for clips embedded in the fields it shows.
+
+  A pack's kind that draws its own front (`pitch-listen`, `pitch`, `reading`, `stroke`) has its front's clips neither drawn nor played; its back's are.
+- **Autoplay** (`autoplay_audio` in `Learning/Settings.md`, on by default, a switch in the course page's Settings tab under All lessons, or `set_limits` with `scope: all lessons`): the first look plays its clip when it shows; a front with a clip plays it (a listening review); when the answer shows, the back's clip plays, unless the front just played the same one.
+- **R** plays the clip again, as Anki's replay key: the back's once the answer shows, else the front's or the first look's. The review screen's other keys are Space, Return, 1–4 and a kind's digits; an answer box keeps its own keys.
+- **Playback:** the platform's player (AVFoundation on macOS, as notes' audio embeds), which decodes off the UI thread. The clip is found and its length read on the background executor. One clip plays at a time; the next card, or leaving the review, stops it. The clip is a source in the app's Audio panel, at the master's and the pane's volume.
+- **A review with `audio` on a side is made only for cards that have a clip**, as any later review with an empty side isn't made: a deck can add `{ name: listening, front: [audio], back: [word, reading, meaning] }`, and only cards with a clip get it. The joined text of a side (the tutor's view of a card, a `type` review's answer) leaves the link out.
+- **Checked:** `write_deck` refuses an `audio` value that isn't a clip, names the formats, and writes a clip it can't find but reports it ("…isn't in the vault"); `lesson_tool check` lists every card's missing clip; `import_deck` maps a column of clips to `audio`.
+- **Not yet:** a player inline where an embed sits in the text (it is drawn after the field's text), a clip's length or progress on its button, and playback on Windows and Linux (the button shows; nothing plays).
 
 ### Schedules
 
@@ -124,6 +144,7 @@ Today a lesson's `new_per_day` and `reviews_per_day` are in its note, editable o
 | New cards and reviews a day, per lesson | the lesson note, as now | from its minutes a day (one new per three minutes, ten reviews per new), else 10 and 100 |
 | Per review kind, optional (`new_per_day: { stroke: 5 }`) | the lesson note or a deck | none |
 | The stages (when production, pitch, stroke and new senses start) | a deck's `stages:`, or the lesson's | recognition at 3 days' stability |
+| Card audio plays by itself (`autoplay_audio`, [Card audio](#card-audio)) | `Learning/Settings.md` | on |
 
 - **The learner sets them** in Learn: the course page's settings (the lesson's limits, its stages) and Learn's settings (the limits across lessons). Each shows its value and where it came from: *default*, *set by you*, *set by the tutor*.
 - **The tutor sets them when asked**, with `set_limits` (any of the settings above, with a one-line reason in the lesson's log). It never changes them on its own. When the queue shows a strain, such as taught cards piling up unstarted or reviews past the limit for days, the tutor says so and proposes a change, which the learner accepts or not.
@@ -339,7 +360,7 @@ Tests: `cargo test -p learn`, 175 pass (the map gathering cards into one node, t
 - Editing a deck's own stages and caps on a screen: they are read-only on the Settings tab.
 - A group opened on the map shows its cards as one moon each, not each review.
 - Reading positions in PDFs, books and videos: Mark done stands in until the viewers keep them.
-- The first look shows fields as Markdown; a pack's renderers (furigana, pitch, stroke order) come with the pack.
+- The first look shows fields as Markdown; a pack's renderers (furigana, pitch, stroke order) come with the pack. A card's audio plays there and on reviews since November 5 ([Card audio](#card-audio)).
 - `review_limits` count a review as new on its first rating today (or its first look). A card reviewed twice today counts once.
 
 **Phase 3, lists in the pipeline, November 5, 2026** (same branch), tested on a course with no pack:
@@ -433,6 +454,10 @@ Tests: `cargo test -p learn`, 180 pass (new: back matter teaching its own pages,
 - **Not changed:** the marks themselves (`Atom::content_marked`): study progress, the next content item, practices after an item, the skill a place belongs to on the map and the queue still go by what was marked done.
 - **When it shows:** the tool's write and Undo rescan the lesson, which works out the taught cards; "I already know this" works them out at once. No restart.
 - **Checked:** `cards::tests::a_skill_set_aside_as_known_teaches_its_pages` (skipped teaches its pages and one past them, unmarked and dropped don't); the hidden check's Japanese section retires one skill as known and one as dropped through the fake Claude, then undoes it (3 new checks). `cargo test -p learn` 184 pass; `NOTOLIBRA_LEARN_TEST=1` 360 pass, 0 fail.
+
+<a id="card-audio-built"></a>**Card audio, November 5, 2026** (Macklin: "make sure the app supports audio in flashcards, if not make it something with first class support"). Before, the docs promised a card's audio on its first look, but the first look drew Markdown with no media, so `![[…mp3]]` showed as text, and no deck could list audio on a review. Now [Card audio](#card-audio) above: the `audio` field, players on the first look, reviews and the Cards tab, autoplay as a setting, R to replay, embeds played, `write_deck`'s check and report, the Japanese pack's guide (`audio` on recognition's back; a listening review optional; `pitch-listen` unchanged), and the deck builder's and tutor's prompts.
+- **On Macklin's course:** a copy of `Learning/Japanese with TOBIRA` with `audio: "[[Audio/Beginning 1 vocabulary/<heading>.mp3]]"` on each of Beginning 1 vocabulary's 84 cards and `audio` on recognition's back: `lesson_tool check` found all 84 clips from the lesson-relative path, and reported the one renamed to a missing file. The vault's decks have no `audio` lines yet: adding them is a `write_deck` call per deck (or the deck builder mapping an audio column).
+- **Tests:** `cargo test -p learn` 190 (new: the clip's forms, embeds found and split out, a deck's sides and first look with audio, autoplay and replay, resolution and missing clips, the setting). The Learn check's audio section (`check_audio.rs`, 13; alone with `NOTOLIBRA_LEARN_ONLY=audio`): TOBIRA's real 私.mp3 when Macklin's vault has it (else a generated WAV), the first look's two players and its autoplay, R, a real click on an embed's player, recognition silent on its front and playing with the answer, a listening review playing its front once, autoplay off and Reset; pictures `audio-first-look`, `audio-back`. The Japanese section gains `write_deck`'s refusal of an Ogg clip and its report of a missing one.
 
 ## Open questions
 

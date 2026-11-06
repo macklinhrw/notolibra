@@ -1,8 +1,9 @@
 //! The course page's Settings tab (docs/learn-language-courses.md, "Limits
 //! are settings, the defaults a guide"): the lesson's limits, each review's
 //! own caps and its stages, then Learn's limits across every lesson
-//! (`Learning/Settings.md`). Each value shows where it came from (default,
-//! set by you, set by the tutor); a change is written with
+//! (`Learning/Settings.md`) and whether card audio plays by itself
+//! (`autoplay_audio`, a switch). Each value shows where it came from
+//! (default, set by you, set by the tutor); a change is written with
 //! `settings::apply(.., SetBy::You, ..)`, and Reset puts it back to its
 //! default. Macklin: limits "should be able to be manually set by the user
 //! or set for them by the tutor on request; the defaults are just a guide".
@@ -234,10 +235,39 @@ impl LearnPane {
         let across = self.library.settings;
         let all = Scope::Learn;
         page = page
-            .child(div().pt_10().child(heading("All lessons", format!("Learn's limits across every lesson, kept in {} so they move with the vault.", settings::path()))))
+            .child(div().pt_10().child(heading("All lessons", format!("Learn's limits across every lesson and its audio, kept in {} so they move with the vault.", settings::path()))))
             .child(self.limit_row("learn-settings-all-new", "New cards a day", format!("Default {}", settings::DEFAULT_NEW), across.new_per_day.value, across.new_per_day.set_by, 5, all, Change::NewPerDay, c, cx))
-            .child(self.limit_row("learn-settings-all-reviews", "Reviews a day", format!("Default {}", settings::DEFAULT_REVIEWS), across.reviews_per_day.value, across.reviews_per_day.set_by, 10, all, Change::ReviewsPerDay, c, cx));
+            .child(self.limit_row("learn-settings-all-reviews", "Reviews a day", format!("Default {}", settings::DEFAULT_REVIEWS), across.reviews_per_day.value, across.reviews_per_day.set_by, 10, all, Change::ReviewsPerDay, c, cx))
+            .child(self.autoplay_row(c, cx));
         page.children(self.render_notice(c)).into_any_element()
+    }
+
+    /// Whether card audio plays by itself (`autoplay_audio`, Learn's): a
+    /// switch, who set it, and Reset.
+    fn autoplay_row(&self, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        let setting = self.library.settings.autoplay_audio;
+        let targets = self.cards.targets.clone();
+        let pane = cx.entity().downgrade();
+        let switch = ui::Switch::new("learn-settings-autoplay").checked(setting.value).accessibility_label("Play card audio by itself").on_change(move |on: &bool, _, cx| {
+            let on = *on;
+            let _ = pane.update(cx, |this, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(Some(on))], cx));
+        });
+        let reset = (setting.set_by != SetBy::Default).then(|| {
+            div().relative().child(ui::Button::new(("learn-settings-autoplay", 1usize)).label("Reset to default").ghost().small().on_click(cx.listener(|this, _, _, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(None)], cx)))).child(probe(&targets, "learn-settings-autoplay:reset".into()))
+        });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .py_3()
+            .border_b_1()
+            .border_color(c.border)
+            .child(div().flex_1().min_w(px(220.)).flex().flex_col().gap_0p5().child(div().text_style(ui::Type::Body).child("Play card audio by itself")).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("A card's clip plays on its first look, with the answer, and on a front that has one. R plays it again. Default on.")))
+            .child(div().relative().w(px(44.)).flex().justify_center().child(switch).child(probe(&targets, "learn-settings-autoplay".into())))
+            .child(div().w(px(110.)).flex().child(set_by_badge(setting.set_by)))
+            .child(div().w(px(130.)).flex().justify_end().children(reset))
+            .into_any_element()
     }
 
     /// Verification runs: the lesson's new cards a day and who set it, and Learn's.

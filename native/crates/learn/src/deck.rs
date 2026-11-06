@@ -158,7 +158,9 @@ impl Review {
 pub struct Card {
     pub id: String,
     pub heading: String,
-    /// Its properties, in order, keys lowercased (`id` not among them).
+    /// Its properties, in order, keys lowercased (`id` not among them),
+    /// each value as written (a quoted one keeps its quotes, so a card
+    /// written back keeps its form; [`Card::field`] reads it unquoted).
     pub properties: Vec<(String, String)>,
     /// Its text before any `###` field.
     pub text: String,
@@ -216,9 +218,24 @@ impl Card {
         self.properties
             .iter()
             .find(|(k, _)| *k == name)
-            .map(|(_, v)| v.as_str())
+            .map(|(_, v)| unquote(v))
             .or_else(|| self.fields.iter().find(|(h, _)| h.trim().to_lowercase() == name).map(|(_, t)| t.as_str()))
             .filter(|v| !v.trim().is_empty())
+    }
+
+    /// Sets property `key` (lowercase) to `value` as written, in its place
+    /// (a new one at the end), or removes it (`None`): the others keep
+    /// their order and form.
+    pub fn set_property(&mut self, key: &str, value: Option<String>) {
+        match (self.properties.iter().position(|(k, _)| k == key), value) {
+            (Some(i), Some(v)) => {
+                self.properties[i].1 = v;
+                let mut n = 0;
+                self.properties.retain(|(k, _)| k != key || { n += 1; n == 1 });
+            }
+            (None, Some(v)) => self.properties.push((key.to_owned(), v)),
+            (_, None) => self.properties.retain(|(k, _)| k != key),
+        }
     }
 
     /// Where it is taught (`taught_in`), if it says.
@@ -503,8 +520,9 @@ impl Deck {
         // `block`: a `###` field, kept as its own Markdown (a list stays a list).
         let mut show = |name: &str, value: &str, block: bool, parts: &mut Vec<String>| {
             let key = name.trim().to_lowercase();
-            // The heading shows above it: a field that only repeats it is left out.
-            if HIDDEN.contains(&key.as_str()) || drawn.contains(&key) || shown.contains(&key) || value.trim().is_empty() || value.trim() == heading {
+            // The heading shows above it: a field that only repeats it is left out;
+            // the audio field is a player, drawn by the view (`crate::audio`).
+            if HIDDEN.contains(&key.as_str()) || key == crate::audio::FIELD || drawn.contains(&key) || shown.contains(&key) || value.trim().is_empty() || value.trim() == heading {
                 return;
             }
             shown.push(key);
@@ -521,7 +539,7 @@ impl Deck {
             }
         }
         for (key, value) in &card.properties {
-            show(key, value, false, &mut parts);
+            show(key, unquote(value), false, &mut parts);
         }
         if !card.text.trim().is_empty() {
             parts.push(card.text.trim().to_owned());
@@ -635,9 +653,10 @@ pub fn note_of(path: &str) -> &str {
 /// field its own way (a pack's furigana, its pitch graph).
 pub type Sides = (Vec<(String, String)>, Vec<(String, String)>);
 
-/// The parts' text as one Markdown string.
+/// The parts' text as one Markdown string. The `audio` field is left out:
+/// it is a clip to play (`crate::audio`), not text to read or type.
 pub fn join_parts(parts: &[(String, String)]) -> String {
-    parts.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n")
+    parts.iter().filter(|(f, _)| !crate::audio::is_field(f)).map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
 fn is_senses(n: &str) -> bool {
@@ -765,14 +784,64 @@ fn list_value(raw: &str) -> Vec<String> {
     items.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()
 }
 
+/// A property's value without the quotes around it, when it is one quoted
+/// string (`"[[Book.pdf#page=3]]"`; not `"a", "b"`).
 fn unquote(text: &str) -> &str {
     let t = text.trim();
-    for q in ['"', '\''] {
-        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) {
-            return &t[1..t.len() - 1];
-        }
+    let (double, single) = (t.starts_with('"') && t.ends_with('"'), t.starts_with('\'') && t.ends_with('\''));
+    if t.len() < 2 || !(double || single) {
+        return t;
     }
-    t
+    let inner = &t[1..t.len() - 1];
+    let one = match (double, single) {
+        (true, _) => {
+            let mut escaped = false;
+            inner.chars().all(|c| {
+                let ok = escaped || c != '"';
+                escaped = !escaped && c == '\\';
+                ok
+            })
+        }
+        (_, true) => !inner.replace("''", "").contains('\''),
+        _ => false,
+    };
+    if one { inner } else { t }
+}
+
+/// A card property's value as a deck writes it: a wiki link (`taught_in`,
+/// `audio`) or text that is itself in quotes is quoted, as YAML would need;
+/// anything else (`たべる`, a flow list `[verb]`) as it is.
+pub fn property_value(text: &str) -> String {
+    let t = text.trim();
+    let link = t.starts_with("[[") && t.ends_with("]]") && !t[2..t.len() - 2].contains("]]");
+    let quoted = t.len() >= 2 && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')));
+    if link || quoted { json_string(t) } else { t.to_owned() }
+}
+
+/// A field name in a review's `front` or `back` flow list: plain, else quoted.
+fn list_item(name: &str) -> String {
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' ')) && name.trim() == name;
+    if plain { name.to_owned() } else { json_string(name) }
+}
+
+/// A review's `front` or `back`: a YAML flow list (`[reading, meaning]`).
+fn side_list(names: &[String]) -> String {
+    format!("[{}]", names.iter().map(|n| list_item(n)).collect::<Vec<_>>().join(", "))
+}
+
+/// The `reviews:` block (for `props::set_raw`, after the key) as a new deck
+/// writes it: each review's `name`, its `kind` unless flip, then `front` and
+/// `back` as flow lists, never quoted strings (`front: [word]`).
+pub fn reviews_yaml(reviews: &[Review]) -> String {
+    let mut out = String::new();
+    for review in reviews {
+        out.push_str(&format!("\n  - name: {}", list_item(&review.name)));
+        if review.kind != ReviewKind::Flip {
+            out.push_str(&format!("\n    kind: {}", list_item(review.kind.id())));
+        }
+        out.push_str(&format!("\n    front: {}\n    back: {}", side_list(&review.front), side_list(&review.back)));
+    }
+    out
 }
 
 /// A `key: value` property line: a lowercase key of letters, digits, `_`
@@ -781,7 +850,7 @@ fn property_line(line: &str) -> Option<(String, String)> {
     let (key, value) = line.split_once(':')?;
     let key = key.trim_end();
     let ok = !key.is_empty() && key.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
-    (ok && (value.is_empty() || value.starts_with(' '))).then(|| (key.to_owned(), unquote(value).to_owned()))
+    (ok && (value.is_empty() || value.starts_with(' '))).then(|| (key.to_owned(), value.trim().to_owned()))
 }
 
 /// The cards of a deck's body. A `## [[…]]` heading (a reference to a card
@@ -830,7 +899,7 @@ fn sections_of(body: &str) -> Vec<(bool, Card)> {
                 continue;
             }
             if let Some((key, value)) = property_line(line) {
-                if key == "id" && !*reference { card.id = value } else if key != "id" { card.properties.push((key, value)) }
+                if key == "id" && !*reference { card.id = unquote(&value).to_owned() } else if key != "id" { card.properties.push((key, value)) }
                 continue;
             }
             in_props = false;
@@ -886,14 +955,7 @@ pub fn new_note(lesson: &str, requires: &[String], fields: &[String], reviews: &
     }
     let declared: Vec<&Review> = reviews.iter().filter(|r| **r != Review::default_review()).collect();
     if !declared.is_empty() {
-        out.push_str("reviews:\n");
-        for review in reviews {
-            out.push_str(&format!("  - name: {}\n", review.name));
-            if review.kind != ReviewKind::Flip {
-                out.push_str(&format!("    kind: {}\n", review.kind.id()));
-            }
-            out.push_str(&format!("    front: [{}]\n    back: [{}]\n", review.front.join(", "), review.back.join(", ")));
-        }
+        out.push_str(&format!("reviews:{}\n", reviews_yaml(reviews)));
     }
     out.push_str("---\n");
     out
@@ -930,7 +992,8 @@ fn card_sections(content: &str) -> Vec<(usize, usize, String)> {
 pub fn with_card(content: &str, card: &Card) -> String {
     let section = card.section();
     match card_sections(content).into_iter().find(|(_, _, id)| *id == card.id) {
-        Some((start, end, _)) => format!("{}{section}\n{}", &content[..start], &content[end..]),
+        // The blank line after it kept as it was (none at the note's end stays none).
+        Some((start, end, _)) => format!("{}{section}{}{}", &content[..start], if content[start..end].ends_with("\n\n") { "\n" } else { "" }, &content[end..]),
         None => format!("{}\n\n{section}", content.trim_end()),
     }
 }
@@ -1320,6 +1383,61 @@ mod tests {
         assert_eq!(again.cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["図書館", "kaku"]);
         assert!(text.contains("## [[jmdict-1]]"), "references stay");
         assert_eq!(without_card(&text, "missing"), None);
+    }
+
+    /// A deck as write_deck finds it: reviews as flow lists, cards' places and
+    /// clips quoted wiki links, one older card's place unquoted.
+    const WRITTEN: &str = "---\ntype: memory-deck\nlesson: \"[[Tobira]]\"\nfields: [reading, audio]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning, audio]\n  - name: pitch\n    kind: pitch\n    front: [word]\n    back: [pitch, audio]\n---\n\n## アニメ\nid: anime\nreading: アニメ\ntaught_in: \"[[Book.pdf#page=34]]\"\nsenses:\n  - { sense: 0, gloss: \"anime; animation\" }\naudio: \"[[Audio/アニメ.mp3]]\"\n\n## 一\nid: ichi\nreading: いち\ntaught_in: [[Book.pdf#page=34]]\n\n";
+
+    #[test]
+    fn reviews_stay_flow_lists_and_places_stay_quoted_when_written_back() {
+        let deck = Deck::parse("D.md", WRITTEN).unwrap();
+        // write_deck given `reviews`: the block replaced, its sides flow lists (were `front: "[word]"`).
+        let yaml = reviews_yaml(&deck.reviews);
+        let text = crate::props::set_raw(WRITTEN, "reviews", &yaml).unwrap();
+        assert_eq!(text, WRITTEN, "the same reviews write back as they were");
+        assert!(!yaml.contains("\"["), "{yaml}");
+        // Each card written back as it was read: nothing changes form.
+        for card in &deck.cards {
+            assert_eq!(with_card(WRITTEN, card), WRITTEN, "{}", card.id);
+        }
+        // The last card, at the note's end with no blank line after it, stays so.
+        let tight = WRITTEN.trim_end().to_owned() + "\n";
+        assert_eq!(with_card(&tight, &deck.cards[1]), tight);
+        // A card given only its clip (as write_deck sets it): only that line changes, in its
+        // place, and its place (`taught_in`) is still quoted.
+        let mut card = deck.cards[0].clone();
+        card.set_property("reading", Some(property_value("アニメ")));
+        card.set_property("audio", Some(json_string("[[Audio/アニメ 2.mp3]]")));
+        let text = with_card(WRITTEN, &card);
+        assert_eq!(text, WRITTEN.replace("[[Audio/アニメ.mp3]]", "[[Audio/アニメ 2.mp3]]"));
+        assert!(text.contains("taught_in: \"[[Book.pdf#page=34]]\"\n"), "{text}");
+        let again = Deck::parse("D.md", &text).unwrap();
+        assert_eq!(again.reviews, deck.reviews);
+        assert_eq!(again.cards[0].taught_in(), Some("[[Book.pdf#page=34]]"), "read without its quotes");
+        assert_eq!(again.cards[0].field("audio"), Some("[[Audio/アニメ 2.mp3]]"));
+        // An unquoted place (`taught_in: [[…]]`) still reads as the one link, and is placed.
+        assert_eq!(again.cards[1].taught_in(), Some("[[Book.pdf#page=34]]"));
+        assert!(crate::taught::Place::parse(again.cards[1].taught_in().unwrap()).is_some());
+        // A field set to a link is written quoted; plain text and flow lists as they are.
+        assert_eq!(property_value("[[Audio/x.mp3]]"), "\"[[Audio/x.mp3]]\"");
+        assert_eq!(property_value("たべる"), "たべる");
+        assert_eq!(property_value("[verb]"), "[verb]");
+    }
+
+    #[test]
+    fn reviews_in_either_written_form_read_the_same() {
+        let lists = Deck::parse("D.md", WRITTEN).unwrap();
+        let quoted = Deck::parse("D.md", &WRITTEN.replace("front: [word]", "front: \"[word]\"").replace("back: [reading, meaning, audio]", "back: \"[reading, meaning, audio]\"")).unwrap();
+        let scalar = Deck::parse("D.md", &WRITTEN.replace("front: [word]", "front: word")).unwrap();
+        let flow = Deck::parse("D.md", &WRITTEN.replace("reviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning, audio]\n", "reviews:\n  - { name: recognition, front: [word], back: [reading, meaning, audio] }\n")).unwrap();
+        assert_eq!(lists.reviews[0].back, vec!["reading", "meaning", "audio"]);
+        assert_eq!(quoted.reviews, lists.reviews);
+        assert_eq!(scalar.reviews, lists.reviews);
+        assert_eq!(flow.reviews, lists.reviews);
+        // A quoted-string deck written back is lists again.
+        let text = crate::props::set_raw(&WRITTEN.replace("front: [word]", "front: \"[word]\""), "reviews", &reviews_yaml(&quoted.reviews)).unwrap();
+        assert_eq!(text, WRITTEN);
     }
 
     #[test]

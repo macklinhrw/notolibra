@@ -32,6 +32,9 @@
 //!   finished lesson).
 //! - `review_view`: a deck card's first look, and a `type` review's
 //!   answer box (docs/learn-language-courses.md).
+//! - `card_audio`: a card's clips played on the review screen, its first
+//!   look and the Cards tab: buttons, autoplay and R to replay
+//!   (docs/learn-language-courses.md, "Card audio").
 //! - `practice_view`: practices (`learn::practice`): the card after the
 //!   content item a practice follows, a missed practice's review, and the
 //!   course page's Practice tab.
@@ -56,6 +59,7 @@ pub mod visual_tools;
 pub mod learn_tools;
 pub mod list_tools;
 mod assignment_view;
+pub mod card_audio;
 pub mod cards_view;
 mod course;
 mod course_rows;

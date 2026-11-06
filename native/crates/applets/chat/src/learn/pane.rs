@@ -195,6 +195,8 @@ pub struct LearnPane {
     pub(super) practice_order: usize,
     /// The Cards tab (`cards_view`): its filters, selection and listing.
     pub(super) cards: super::cards_view::CardsTab,
+    /// Card audio: the clip playing, what autoplay last saw (`card_audio`).
+    pub(super) card_audio: super::card_audio::CardAudio,
     /// The map's card groups, kept until the library or the minute changes
     /// (`lesson_view`), and the group opened into its cards.
     pub(super) map_groups: std::cell::RefCell<Option<((u64, Vec<usize>, u32, u64, i64), Rc<Vec<super::lesson_view::CardGroups>>)>>,
@@ -357,6 +359,7 @@ impl LearnPane {
             practice_unit: None,
             practice_order: super::practice_view::BY_DUE,
             cards: Default::default(),
+            card_audio: Default::default(),
             map_groups: Default::default(),
             map_built: Default::default(),
             map_open: Default::default(),
@@ -1164,6 +1167,7 @@ impl LearnPane {
     }
 
     pub fn end_session(&mut self, cx: &mut Context<Self>) {
+        self.end_card_audio();
         if let Some(session) = self.session.take() {
             self.page = session.from;
         }

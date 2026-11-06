@@ -25,7 +25,7 @@
 //! writes [`Import::files`], so the two never differ.
 
 use super::{Table, key_text};
-use crate::deck::{self, Card, Deck, Review, ReviewKind, Sense};
+use crate::deck::{self, Card, Deck, Review, Sense};
 use crate::pack::{Candidate, Link, Linker, Row as PackRow};
 use crate::props::{self, link, same_name};
 use note_model::frontmatter::{PropertyValue, json_string};
@@ -271,16 +271,23 @@ fn section_safe(text: &str) -> String {
 pub fn set_field(card: &mut Card, key: &str, value: &str) {
     let key = key.trim();
     let lower = key.to_lowercase();
-    card.properties.retain(|(k, _)| *k != lower);
+    // A property already set keeps its place (`Card::set_property`).
     card.fields.retain(|(h, _)| h.to_lowercase() != lower);
     let value = value.trim();
     if value.is_empty() {
+        card.set_property(&lower, None);
+        return;
+    }
+    // A clip (`crate::audio`): one line, always a property, quoted as a link is.
+    if crate::audio::is_field(&lower) && !value.contains('\n') {
+        card.set_property(&lower, Some(note_model::frontmatter::json_string(value)));
         return;
     }
     let short = !value.contains('\n') && value.chars().count() <= 80 && lower.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') && lower.chars().next().is_some_and(|c| c.is_ascii_lowercase());
     if short {
-        card.properties.push((lower, value.to_owned()));
+        card.set_property(&lower, Some(deck::property_value(value)));
     } else {
+        card.set_property(&lower, None);
         let mut chars = key.chars();
         let heading = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
         card.fields.push((heading, section_safe(value)));
@@ -288,10 +295,7 @@ pub fn set_field(card: &mut Card, key: &str, value: &str) {
 }
 
 fn set_property(card: &mut Card, key: &str, value: Option<String>) {
-    card.properties.retain(|(k, _)| k != key);
-    if let Some(v) = value {
-        card.properties.push((key.to_owned(), v));
-    }
+    card.set_property(key, value);
 }
 
 /// Senses for a `senses:` value, each later than the card's own place
@@ -583,8 +587,7 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
                 text = props::set(&text, &changes)?;
             }
             if !settings.reviews.is_empty() && before.as_ref().is_none_or(|d| d.reviews != settings.reviews) {
-                let yaml = props::object_list(&settings.reviews.iter().map(review_pairs).collect::<Vec<_>>());
-                text = props::set_raw(&text, "reviews", &yaml)?;
+                text = props::set_raw(&text, "reviews", &deck::reviews_yaml(&settings.reviews))?;
             }
             text
         } else {
@@ -623,20 +626,10 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
     Ok(import)
 }
 
-/// A review as the deck's `reviews:` list writes it.
-pub fn review_pairs(r: &Review) -> Vec<(&'static str, String)> {
-    let mut pairs = vec![("name", r.name.clone())];
-    if r.kind != ReviewKind::Flip {
-        pairs.push(("kind", r.kind.id().to_owned()));
-    }
-    pairs.push(("front", format!("[{}]", r.front.join(", "))));
-    pairs.push(("back", format!("[{}]", r.back.join(", "))));
-    pairs
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::deck::ReviewKind;
     use crate::list::read;
     use crate::pack::tests::FakePack;
 

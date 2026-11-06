@@ -143,6 +143,38 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
     if l.grading.is_empty() {
         problems.push("The lesson note has no `grading:` breakdown.".into());
     }
+    // Every card's clip (`audio`, and audio embedded in its fields) is in the vault.
+    let mut clips = 0;
+    for deck in &data.decks {
+        clips += deck.cards.iter().map(|c| learn::audio::card_clips(c).len()).sum::<usize>();
+        let named = |name: &str| -> Vec<String> {
+            let mut found = Vec::new();
+            fn walk(vault: &Path, dir: &Path, name: &str, found: &mut Vec<String>) {
+                let Ok(entries) = std::fs::read_dir(dir) else { return };
+                for e in entries.flatten() {
+                    let file = e.file_name().to_string_lossy().to_string();
+                    if file.starts_with('.') {
+                        continue;
+                    }
+                    if e.file_type().is_ok_and(|t| t.is_dir()) {
+                        walk(vault, &e.path(), name, found);
+                    } else if file == name
+                        && let Ok(rel) = e.path().strip_prefix(vault)
+                    {
+                        found.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+            walk(vault, vault, name, &mut found);
+            found
+        };
+        for missing in learn::audio::missing(&deck.path, &deck.cards, |p| vault.join(p).is_file(), named) {
+            problems.push(format!("{}: {missing}", deck.title));
+        }
+    }
+    if clips > 0 {
+        println!("audio: {clips} clips on the decks' cards");
+    }
     // The sequence names atoms.
     for s in &l.sequence {
         if data.atom_named(&link_name(s)).is_none() {

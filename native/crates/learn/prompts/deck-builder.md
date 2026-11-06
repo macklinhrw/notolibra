@@ -24,7 +24,7 @@ When the list needs fixing before import (rows that repeat, glosses that belong 
 `import_deck` maps the list's columns as Anki's CSV import does, and reads Anki's file headers (`#separator`, `#columns`, `#deck column`, `#tags column`, `#html`):
 
 - `heading`: the column that names each card (Anki's first field; unique in the lesson);
-- `fields`: each deck field and the column it comes from (`{"term": "Term", "definition": 3}`); short one-line values become properties, longer ones sections;
+- `fields`: each deck field and the column it comes from (`{"term": "Term", "definition": 3}`); short one-line values become properties, longer ones sections. A column of sound clips (file names, vault paths, or Anki's `[sound:…]`) maps to `audio`: the card's clip, played on its first look and on any review that lists `audio` on a side (recognition's back: `back: [reading, meaning, audio]`). Clips are mp3, m4a, aac, wav, aiff or flac files in the vault; `write_deck` reports one that isn't there;
 - `unit_column` and `deck`: one deck per unit, named by `deck` with `{unit}` (`"Chapter {unit} terms"`);
 - `taught_in_column` and `taught_in`: where each card is taught, as a link with `{Column}` placeholders (`[[Book.pdf#page={Page}]]`; `{Page+12}` when the list gives the printed page and the PDF's page differs). A card with a place joins the reviews once the learner is past it. Check the offset on one page of the source before importing;
 - `tags_column`, `id_column` (a stable id when the list has one), `list_gloss` (a gloss to keep on each card but not show, which a pack matches senses by);

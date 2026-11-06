@@ -289,6 +289,31 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     );
     crate::index::of(vault).touched([deck_path.clone()]);
     scanned(d, view, scans, cx).await;
+    // Card audio through write_deck (docs/learn-language-courses.md, "Card audio"): a clip that
+    // isn't audio is refused; one not in the vault is written and reported.
+    let audio_deck = |clip: &str| json!({ "deck": "Audio words", "taught_in": "[[Japanese check book.pdf#page=50]]", "fields": ["reading", "audio"], "reviews": [{ "name": "recognition", "front": ["word"], "back": ["reading", "audio"] }], "cards": [{ "id": "neko", "heading": "猫", "fields": { "reading": "ねこ", "audio": clip } }] });
+    let (refused, refused_failed) = tool(d, vault, log, tutor, "write_deck", audio_deck("[[Audio/猫.ogg]]"), cx).await;
+    let (text, failed) = tool(d, vault, log, tutor, "write_deck", audio_deck("[[Audio/猫.mp3]]"), cx).await;
+    let audio_text = read(vault, &format!("{folder}/Atoms/Decks/Audio words.md"));
+    d.ok(
+        "write_deck takes an `audio` field and lists it on a review's back, refuses a clip that isn't mp3, m4a, aac, wav, aiff or flac, and reports one not in the vault",
+        refused_failed && refused.contains("mp3, m4a, aac, wav, aiff or flac") && !failed && text.contains("not in the vault") && text.contains("猫: Audio/猫.mp3 isn't in the vault") && audio_text.contains("audio: \"[[Audio/猫.mp3]]\"") && audio_text.contains("back: [reading, audio]"),
+        format!("{refused}\n{text}\n{audio_text}"),
+    );
+    // Written again, its reviews given and one card's clip changed: the reviews stay flow lists
+    // (not `front: "[word]"`), the card's place stays a quoted link, and nothing else changes form.
+    let form_deck = |clip: &str| json!({ "deck": "Form words", "reviews": [{ "name": "recognition", "front": ["word"], "back": ["reading", "meaning", "audio"] }], "cards": [{ "id": "mado", "heading": "窓", "taught_in": "[[Japanese check book.pdf#page=34]]", "fields": { "reading": "まど", "audio": clip } }] });
+    let form_path = format!("{folder}/Atoms/Decks/Form words.md");
+    let (first, first_failed) = tool(d, vault, log, tutor, "write_deck", form_deck("[[Audio/窓.mp3]]"), cx).await;
+    let before = read(vault, &form_path);
+    let (again, again_failed) = tool(d, vault, log, tutor, "write_deck", form_deck("[[Audio/窓 2.mp3]]"), cx).await;
+    let (only, only_failed) = tool(d, vault, log, tutor, "write_deck", json!({ "deck": "Form words", "cards": [{ "id": "mado", "fields": { "audio": "[[Audio/窓 3.mp3]]" } }] }), cx).await;
+    let after = read(vault, &form_path);
+    d.ok(
+        "write_deck writes reviews' sides as flow lists and keeps a card's quoted place; a clip-only update changes only the clip",
+        !first_failed && !again_failed && !only_failed && before.contains("    front: [word]\n    back: [reading, meaning, audio]\n") && before.contains("taught_in: \"[[Japanese check book.pdf#page=34]]\"\n") && !before.contains("\"[word]\"") && after == before.replace("[[Audio/窓.mp3]]", "[[Audio/窓 3.mp3]]"),
+        format!("{first}\n{again}\n{only}\n{before}\n---- after\n{after}"),
+    );
     let li = look(view, cx, |p, _| p.library_for_test().lessons.iter().position(|l| l.lesson.title == TITLE)).unwrap_or(0);
     let (status, _) = tool(d, vault, log, tutor, "lesson_status", json!({}), cx).await;
     d.ok("lesson_status ends with the pack's guide once a deck uses it", status.contains("## The Japanese pack (`pack: japanese`)") && status.contains("pitch-listen"), status.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>());
