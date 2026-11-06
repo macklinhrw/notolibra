@@ -688,6 +688,11 @@ impl LearnPane {
     pub fn cards_scroll_for_test(&self) -> f32 {
         -f32::from(self.cards.scroll.0.borrow().base_handle.offset().y)
     }
+
+    /// The course page's own scroll: how far down it is, and how far it goes.
+    pub fn course_scroll_for_test(&self) -> (f32, f32) {
+        (-f32::from(self.course_scroll.offset().y), f32::from(self.course_scroll.max_offset().y))
+    }
 }
 
 /// One row of the list.

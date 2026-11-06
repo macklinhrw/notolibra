@@ -2468,6 +2468,35 @@ impl Interactivity {
             || window.is_inspector_picking(cx)
     }
 
+    /// How far the content scrolls along each axis: zero where it fits.
+    fn scroll_max(&self, bounds: Bounds<Pixels>, style: &Style, window: &Window) -> Point<Pixels> {
+        fn round_to_two_decimals(pixels: Pixels) -> Pixels {
+            const ROUNDING_FACTOR: f32 = 100.0;
+            (pixels * ROUNDING_FACTOR).round() / ROUNDING_FACTOR
+        }
+
+        let rem_size = window.rem_size();
+        // Taffy lays the box out with the padding snapped to the device pixel
+        // grid (`to_taffy`); recomputed unsnapped, e.g. py_1 at a fractional
+        // rem size, it exceeds `bounds` and leaves the box scrollable by the
+        // sub-pixel difference.
+        let padding = style
+            .padding
+            .to_pixels(bounds.size.into(), rem_size)
+            .map(|edge| window.pixel_snap(*edge));
+        let padding_size = size(padding.left + padding.right, padding.top + padding.bottom);
+        // The floating point values produced by Taffy and ours often vary
+        // slightly after ~5 decimal places. This can lead to cases where after
+        // subtracting these, the container becomes scrollable for less than
+        // 0.00000x pixels. As we generally don't benefit from a precision that
+        // high for the maximum scroll, we round the scroll max to 2 decimal
+        // places here.
+        let padded_content_size = self.content_size + padding_size;
+        Point::from(padded_content_size - bounds.size)
+            .map(round_to_two_decimals)
+            .max(&Default::default())
+    }
+
     fn clamp_scroll_position(
         &self,
         bounds: Bounds<Pixels>,
@@ -2475,11 +2504,6 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) -> Point<Pixels> {
-        fn round_to_two_decimals(pixels: Pixels) -> Pixels {
-            const ROUNDING_FACTOR: f32 = 100.0;
-            (pixels * ROUNDING_FACTOR).round() / ROUNDING_FACTOR
-        }
-
         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
             let mut scroll_to_bottom = false;
             let mut tracked_scroll_handle = self
@@ -2491,26 +2515,7 @@ impl Interactivity {
                 scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
             }
 
-            let rem_size = window.rem_size();
-            // Taffy lays the box out with the padding snapped to the device pixel
-            // grid (`to_taffy`); recomputed unsnapped, e.g. py_1 at a fractional
-            // rem size, it exceeds `bounds` and leaves the box scrollable by the
-            // sub-pixel difference.
-            let padding = style
-                .padding
-                .to_pixels(bounds.size.into(), rem_size)
-                .map(|edge| window.pixel_snap(*edge));
-            let padding_size = size(padding.left + padding.right, padding.top + padding.bottom);
-            // The floating point values produced by Taffy and ours often vary
-            // slightly after ~5 decimal places. This can lead to cases where after
-            // subtracting these, the container becomes scrollable for less than
-            // 0.00000x pixels. As we generally don't benefit from a precision that
-            // high for the maximum scroll, we round the scroll max to 2 decimal
-            // places here.
-            let padded_content_size = self.content_size + padding_size;
-            let scroll_max = Point::from(padded_content_size - bounds.size)
-                .map(round_to_two_decimals)
-                .max(&Default::default());
+            let scroll_max = self.scroll_max(bounds, style, window);
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
@@ -3395,6 +3400,13 @@ impl Interactivity {
             let current_view = window.current_view();
             let subtrees = crate::fast::retained::enclosing_retained_subtrees(window);
             let fast_container = crate::fast::layers::invalidate::painted_container(window, self);
+            // Notolibra patch: the axes this container has room to scroll
+            // along, which it takes from containers behind it.
+            let scroll_max = self.scroll_max(hitbox.bounds, style, window);
+            let scrollable = point(
+                overflow.x == Overflow::Scroll && scroll_max.x > Pixels::ZERO,
+                overflow.y == Overflow::Scroll && scroll_max.y > Pixels::ZERO,
+            );
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
@@ -3435,6 +3447,27 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
+                    // Notolibra patch: the innermost container that can
+                    // scroll along the wheel's axis takes it, and containers
+                    // behind leave that axis alone. A wheel turned onto the
+                    // other axis (a vertical wheel over a horizontal-only
+                    // container) still moves it but takes nothing, so the
+                    // page around it scrolls as well.
+                    let claimed = window.scroll_wheel_claimed();
+                    let direct = point(!delta.x.is_zero(), !delta.y.is_zero());
+                    let source_claimed = |direct_axis: bool, own: bool, other: bool| {
+                        if direct_axis { own } else { other }
+                    };
+                    if source_claimed(direct.x, claimed.x, claimed.y) {
+                        delta_x = Pixels::ZERO;
+                    }
+                    if source_claimed(direct.y, claimed.y, claimed.x) {
+                        delta_y = Pixels::ZERO;
+                    }
+                    window.claim_scroll_wheel(point(
+                        direct.x && scrollable.x && !delta_x.is_zero(),
+                        direct.y && scrollable.y && !delta_y.is_zero(),
+                    ));
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
                     if *scroll_offset != old_scroll_offset {

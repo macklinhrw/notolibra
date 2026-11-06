@@ -1362,6 +1362,10 @@ pub struct Window {
     pub(crate) default_prevented: bool,
     pub(crate) mouse_position: Point<Pixels>,
     pub(crate) mouse_hit_test: HitTest,
+    /// Notolibra patch: the axes a scroll container under the pointer has
+    /// already taken for the wheel event being dispatched. See
+    /// [`Window::claim_scroll_wheel`].
+    scroll_wheel_claimed: Point<bool>,
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
@@ -2286,6 +2290,7 @@ impl Window {
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
+            scroll_wheel_claimed: Point::default(),
             modifiers,
             capslock,
             scale_factor,
@@ -3573,6 +3578,26 @@ impl Window {
         self.rendered_frame
             .dispatch_tree
             .is_action_available(action, node_id)
+    }
+
+    /// Notolibra patch: takes the wheel event being dispatched for scrolling
+    /// along the given axes, so scroll containers behind this one leave
+    /// those axes alone. The innermost container under the pointer that can
+    /// scroll along an axis takes it, as in a browser, so a list inside a
+    /// scrolling page scrolls only the list. Listeners that only watch the
+    /// wheel still receive the event. A custom scroller (an
+    /// `on_scroll_wheel` that moves content itself) checks
+    /// [`Window::scroll_wheel_claimed`] first and claims what it scrolls.
+    pub fn claim_scroll_wheel(&mut self, axes: Point<bool>) {
+        self.scroll_wheel_claimed.x |= axes.x;
+        self.scroll_wheel_claimed.y |= axes.y;
+    }
+
+    /// Notolibra patch: the axes of the wheel event being dispatched that a
+    /// scroll container in front has already scrolled
+    /// ([`Window::claim_scroll_wheel`]).
+    pub fn scroll_wheel_claimed(&self) -> Point<bool> {
+        self.scroll_wheel_claimed
     }
 
     /// The position of the mouse relative to the window.
@@ -6505,6 +6530,9 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
+        if event.is::<crate::ScrollWheelEvent>() {
+            self.scroll_wheel_claimed = Point::default();
+        }
         let hit_test = self.rendered_frame.hit_test(self.mouse_position());
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;

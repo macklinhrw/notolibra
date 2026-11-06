@@ -168,8 +168,9 @@ impl Default for Follow {
 
 impl Follow {
     /// A wheel moved the area by `delta` (gpui's: positive scrolls toward
-    /// the top) from `before`. Returns whether the area itself moved; when
-    /// it didn't (it was at its edge), the notebook scrolls instead.
+    /// the top) from `before`. Returns whether the area itself moved (not
+    /// at its edge). Either way the area keeps the wheel: the notebook
+    /// around it doesn't scroll (gpui-fast's twenty-fifth patch).
     pub fn wheel(&mut self, before: f32, delta: f32, max: f32) -> bool {
         if max <= AT_END {
             self.following = true;

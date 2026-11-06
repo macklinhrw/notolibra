@@ -10,7 +10,7 @@
 
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Edges, Element, EntityId,
-    FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement,
+    FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, IsZero,
     Overflow, Pixels, Point, ScrollDelta, ScrollWheelEvent, Size, Style, StyleRefinement, Styled,
     Window, point, px, size,
 };
@@ -917,6 +917,12 @@ impl StateInner {
         scroll_top.item_ix..cursor.start().count + 1
     }
 
+    /// How far the list scrolls in a viewport `height` tall: zero when it fits.
+    fn scroll_max(&self, height: Pixels) -> Pixels {
+        let padding = self.last_padding.unwrap_or_default();
+        (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.))
+    }
+
     fn scroll(
         &mut self,
         scroll_top: &ListOffset,
@@ -1686,6 +1692,18 @@ impl Element for List {
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                // Notolibra patch: a vertical wheel a scroll container in
+                // front already took leaves the list alone; one the list can
+                // scroll along is its own (`Window::claim_scroll_wheel`).
+                if event.delta.pixel_delta(px(20.)).y.is_zero() {
+                    return;
+                }
+                if window.scroll_wheel_claimed().y {
+                    return;
+                }
+                if list_state.0.borrow().scroll_max(height) > px(0.) {
+                    window.claim_scroll_wheel(point(false, true));
+                }
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(

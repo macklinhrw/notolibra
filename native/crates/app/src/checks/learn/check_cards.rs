@@ -482,6 +482,7 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
     let mut handled_ms: Vec<f32> = Vec::new();
     let mut page_renders = 0;
     let mut idle_renders = 0;
+    let (mut page_before, mut page_after_wheel) = ((0., 0.), (0., 0.));
     if let Some(list) = list {
         let at = point(list.origin.x + px(200.), list.origin.y + px(120.));
         mouse(d, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
@@ -491,6 +492,7 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
         d.frames(600, cx).await;
         idle_renders = look(view, cx, |p, _| p.course_renders_for_test()) - idle;
         let renders = look(view, cx, |p, _| p.course_renders_for_test());
+        page_before = look(view, cx, |p, _| p.course_scroll_for_test());
         for _ in 0..40 {
             let t = std::time::Instant::now();
             d.with_window(cx, |window, cx| {
@@ -503,6 +505,7 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
             d.frames(16, cx).await;
         }
         page_renders = look(view, cx, |p, _| p.course_renders_for_test()) - renders;
+        page_after_wheel = look(view, cx, |p, _| p.course_scroll_for_test());
     }
     handled_ms.sort_by(f32::total_cmp);
     let handled = handled_ms.get(handled_ms.len() / 2).copied().unwrap_or(0.);
@@ -515,6 +518,13 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
         "cards at scale: 20,000 reviews list, search and filter in under 150 ms, and a wheel turn draws in under 35 ms (median), the page's render under 15 ms",
         read_in && total >= 10_000 && found >= 100 && leeches > 0 && all_ms < 150. && search_ms < 150. && filter_ms < 150. && median < 35. && page_after < 15. && scrolled > 1000.,
         format!("listed {total} in {all_ms:.1} ms, search {search_ms:.1} ms ({found}), leeches {filter_ms:.1} ms ({leeches}), wheel median {median:.1} ms worst {worst:.1} ms, scrolled {scrolled:.0}"),
+    );
+    // The innermost scroll area under the pointer takes the wheel
+    // (gpui-fast's twenty-fifth patch): the list scrolls, the page doesn't.
+    d.ok(
+        "cards: a wheel over the list scrolls the list only, not the course page around it",
+        scrolled > 1000. && page_before.1 > 0. && page_after_wheel.0 == page_before.0,
+        format!("list scrolled {scrolled:.0} pt; the page at {:.0} of {:.0} pt before, {:.0} after", page_before.0, page_before.1, page_after_wheel.0),
     );
     // The map: its moons, drawn.
     with(d, view, cx, |p, _, cx| p.show_lesson(&lesson_path, cx));

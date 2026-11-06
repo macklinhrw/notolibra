@@ -2420,7 +2420,9 @@ impl NotebookView {
             .id(SharedString::from(format!("nb-outs-{id}")))
             .relative()
             // The area's own scrolling ran first (it is drawn later, so it
-            // hears the wheel first): `before` is where it was.
+            // hears the wheel first): `before` is where it was. It keeps the
+            // wheel even at its edge, as every scroll area does (gpui-fast's
+            // twenty-fifth patch), so the notebook doesn't scroll with it.
             .on_scroll_wheel(cx.listener(move |this, event: &ScrollWheelEvent, window, cx| {
                 let delta = f32::from(event.delta.pixel_delta(window.line_height()).y);
                 let max = f32::from(wheel.max_offset().y);
@@ -2428,10 +2430,7 @@ impl NotebookView {
                 let mut areas = this.out_scroll.borrow_mut();
                 let Some(area) = areas.get_mut(&wheel_id) else { return };
                 let was = area.follow.following;
-                // At its edge the notebook scrolls instead.
-                if area.follow.wheel(before, delta, max) {
-                    cx.stop_propagation();
-                }
+                area.follow.wheel(before, delta, max);
                 if area.follow.following != was {
                     drop(areas);
                     cx.notify();
