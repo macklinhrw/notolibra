@@ -238,7 +238,7 @@ pub fn progress(cx: &App) -> Div {
     let spinners = IconSize::ALL.into_iter().enumerate().map(|(index, size)| Spinner::new(("spinner", index)).size(size).into_any_element());
     page(cx)
         .child(page_header("Progress & spinner", "A bar for a known fraction (imports, downloads); a spinner when the end isn't known. Buttons show their own spinner with .loading(true), or .busy(true) to stay clickable (the browser's reload, which then stops the load).", "ui::Progress, ui::RangeMeter, ui::StepMark, ui::Spinner", cx))
-        .child(section("Progress", None, specimen(cx).children(bars).children(tones), cx))
+        .child(section("Progress", None, specimen(cx).children(bars).children(tones).child(div().w(px(360.)).flex().items_center().gap(px(12.)).child(div().flex_1().child(Progress::new(0.4).color(crate::colors(cx).link))).child(caption(".color(link)", cx).w(px(56.)).flex_none().flex().justify_end())), cx))
         .child(section(
             "Range meter",
             Some("A measurement and its uncertainty: the band runs from the low end to the high end, the dot is the estimate, and the marks are the bars it is judged against (Learn's skill estimates)."),
@@ -256,7 +256,7 @@ pub fn progress(cx: &App) -> Div {
             cx,
         ))
         .child(section("Spinner", None, specimen(cx).child(row("Sizes", spinners, cx)).child(row("In a button", [Button::new("spin-btn").label("Importing").outline().loading(true).into_any_element(), Button::new("spin-busy").icon("rotate-cw").quiet().small().busy(true).tooltip("Stop loading").into_any_element(), caption("busy icon button (stays clickable)", cx).into_any_element()], cx)), cx))
-        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nRangeMeter::new(estimate, low, high).mark(0.6, \"pass\").mark(0.8, \"mastery\").labels(true)\nSpinner::new(\"loading\").size(IconSize::Sm)\nStepMark::new(Step::Now)", cx), cx))
+        .child(section("Usage", None, code("Progress::new(done as f32 / total as f32).tone(Tone::Success)\nProgress::new(0.4).color(c.link)  // a theme role no tone names (Tasks' label colours)\nRangeMeter::new(estimate, low, high).mark(0.6, \"pass\").mark(0.8, \"mastery\").labels(true)\nSpinner::new(\"loading\").size(IconSize::Sm)\nStepMark::new(Step::Now)", cx), cx))
 }
 
 pub fn empty_state(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {

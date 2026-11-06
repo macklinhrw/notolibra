@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 app_core = { path = "../../app_core" }
+chat_model = { path = "../../chat_model" }
 chat_runtime = { path = "../../chat_runtime" }
 chrono = "0.4"
 futures = "0.3"

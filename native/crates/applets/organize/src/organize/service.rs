@@ -91,6 +91,8 @@ pub struct Revisions {
     pub settings: u64,
     pub sync: u64,
     pub today: u64,
+    /// The chat's proposed schedule changes (`super::proposals`).
+    pub proposal: u64,
 }
 
 /// How long each scheduler pass that notified or chimed held the UI thread
@@ -125,6 +127,8 @@ pub struct Organize {
     ringing_until: Option<i64>,
     pub today: String,
     pub revisions: Revisions,
+    /// The chat's pending proposal and settled ones (`super::proposals`).
+    pub proposals: super::proposals::Proposals,
     pub sync: SyncStatus,
     sync_running: bool,
     sync_again: bool,
@@ -260,6 +264,7 @@ impl Organize {
             ringing_until: None,
             today: clock::today(),
             revisions: Revisions::default(),
+            proposals: super::proposals::Proposals::restore(&local["proposals"]),
             sync: SyncStatus { state: SyncState::Off, last_sync: None, error: None },
             sync_running: false,
             sync_again: false,
@@ -607,13 +612,14 @@ impl Organize {
         }
     }
 
-    fn save_local(&self) {
+    pub(super) fn save_local(&self) {
         let Some(dir) = support() else { return };
         let value = json!({
             "pomodoro": self.pomodoro.to_json(),
             "timers": organize::timer::timers_json(&self.timers),
             "stopwatch": self.stopwatch.to_json(),
             "notifications": self.notifications.to_json(),
+            "proposals": self.proposals.to_json(),
         });
         saver::save(dir.join("organize").join(format!("{}.json", self.hash)), value.to_string());
     }

@@ -189,6 +189,7 @@ impl QuickAdd {
             priority: self.priority(),
             done: None,
             id: None,
+            block: None,
         };
         let description = self.description.read(cx).value().to_string();
         let result = self.organize.update(cx, |o, cx| o.act(true, cx, |actions| actions.add(&project, &at, &task, &description)));

@@ -34,6 +34,7 @@ pub mod models;
 pub mod note;
 pub mod origin;
 pub mod plan;
+pub mod proposals;
 pub mod questions;
 pub mod schedules;
 pub mod skills;

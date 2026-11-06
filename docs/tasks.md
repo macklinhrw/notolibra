@@ -480,3 +480,34 @@ When one day's occurrence is lengthened or shortened (a calendar resize with "On
 - **Hours by label** assume every routine carries a label; Macklin Life's categories already map to labels.
 - **Proposals replace direct edits** by the chat's task tools; a setting could keep applying at once.
 - **Colours by label** use the theme's roles (accent, link, warning, success, muted), as Kind colours do in the design system.
+
+**Built (November 5, 2026, branch `t3/a2732865`).** Both parts, as described above, with these defaults:
+- **Placement field:** `🧱 <routine id> <YYYY-MM-DD>`, after ⏰/⏱ and before the Obsidian Tasks fields. A one-off placed in a block takes that day's 📅 and drops its own ⏰. Kept local: the hub keeps unknown fields out of its snapshot and the phone drops them, so `block_task_id` / `block_date` are listed in the sync contract as proposed, not sent. Macklin, the same day: the phone app will be remade later, so placements stay local until then.
+- **What proposes:** moves, retimes, skips, "this and following", Reset day, placing, and adding or updating a task's date, time, duration or repeat. Completions, titles, labels, notes, undated tasks and deletes apply at once.
+- **One pending proposal per vault.** The same chat's calls stack onto it (a newer change to the same item replaces its row, keeping its number); another chat's are refused until it is applied or discarded. It is saved with the applet's state (`organize/<vault hash>.json` → `proposals`, with settled proposals' cards and outcomes the chat hasn't read), so it outlasts a quit (Macklin: "pending proposals should be kept"). Apply is all-or-none, one undo step; the outcome reaches the agent once, in its next message's workspace state.
+- **Not built:** the Learn practice chip (Organize doesn't depend on Learn). In Today the old place is a dashed row in time order, not a side-by-side outline.
+- **This and following** moves the tasks placed in the routine's blocks from that day on to the new series' id, in the same undo step.
+- **Time left today** lists labels only; blocks with no label count under **No label**, listed last (it had fallen back to the project's name, mixing projects with labels). A block whose tasks have no estimates says "1 task", not "0 m planned".
+- **The floating Pomodoro timer** now uses the floating material (its fill and edge, the floating opacity and blur, no soft shadow), which the floating guard had flagged.
+- **Open:** whether deleting a routine should propose.
+
+## Every screen in one design (November 5, 2026)
+
+**Requested.** After Today and the proposals were built, Macklin: "the calendar and rest of the screens in the schedule app all need redesign and rebuilding around a consistent design". He approved [mockups/schedule-system.html](../mockups/schedule-system.html) ("okay go ahead"): Week, Month, Day with a task's details, Upcoming, a project (and Inbox), Completed and Quick add, built from Today's pieces.
+
+**Shared pieces.**
+- **One task row:** a single line with the priority ring, label dot and title, then time, length, block and project, muted on the right. It's used in Inbox, projects, Upcoming, Completed and the right panel.
+- **Blocks** as in Today: tinted by label, dashed when empty or as a proposal's old place, dimmed when done. They're used in Today and the Day, 3 days, Week and Month views.
+- **Day headers** with a bar of planned hours by label, wherever days are listed.
+- **A right panel** per screen. A selected task takes it over as its **details panel**, replacing the task dialog everywhere.
+- **Colours** come from labels only (theme roles); one-offs with no label are a neutral card, not coloured by priority.
+- **Floating surfaces** use the floating material.
+
+**Screens.**
+- **Week:** Today's blocks with placed-task counts ("2 tasks", "empty", "15 m over"); done blocks dimmed; runs as one strip; equal columns. Right panel: time by label for the week, and Not yet placed (drag onto any block).
+- **Month:** each day shows planned hours as a label bar (done % for past days), its one-off tasks, and a count of its routines, instead of every routine. Clicking a day lists it in the right panel in Today's style, with "Open in Day".
+- **Day:** the hour grid with the same blocks; clicking a block or task opens its details in the right panel (when, repeats with the this-day-only choice, label, which project it fills from, the tasks placed in it with Fill, notes, Show in note, Skip today, +15 m).
+- **Upcoming:** day headers; each day's routines fold into one line ("11 blocks · 10 h 50 m · 3 with tasks") that opens; tasks without a block say "Not placed". Right panel: the next 14 days' planned hours, placed tasks this week by label, Not yet placed.
+- **A project (and Inbox):** the rows grouped by the note's sections, each with its block or "Not placed"; a header line with progress and Open note; the project's inline add. Right panel: the project's hours this week (done and placed), notes linking to it, and the blocks that fill from it. Inbox is the same screen without sections.
+- **Completed:** each day lists what got done with the time and the block it was in, under a day header with hours by label. Right panel: each routine's streak over 14 days (a half square when some of the day's blocks were done), the week's time by label, the log note.
+- **Quick add:** a floating panel; fields picked out as typed; suggests blocks with room for the task (⇥ goes through them, or "Don't place it"); Enter adds.

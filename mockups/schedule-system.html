@@ -1,0 +1,399 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schedule screens</title>
+<style>
+:root{--pg-fg:var(--foreground,#c0caf5);--pg-muted:var(--muted-foreground,#9aa5ce)}
+body{margin:0}
+.intro,.cap{font-family:var(--font-sans,-apple-system,system-ui);color:var(--pg-fg)}
+.intro h1{font-size:18px;margin:0 0 6px}.intro p,.intro li{margin:0 0 4px;color:var(--pg-muted);font-size:13px;line-height:1.5}.intro ul{margin:6px 0 0;padding-left:18px}
+.cap{margin:26px 0 8px}.cap b{font-size:15px}.cap span{display:block;color:var(--pg-muted);font-size:12.5px;line-height:1.5;margin-top:3px}
+.mock{width:100%}
+.win{width:1280px;height:820px;background:#16161e;border-radius:10px;overflow:hidden;display:flex;font:13px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;color:#a9b1d6;border:1px solid #2a2c3c;box-sizing:border-box;position:relative}
+.win *{box-sizing:border-box}
+.ribbon{width:44px;flex:none;border-right:1px solid #101014;display:flex;flex-direction:column;align-items:center;gap:16px;padding-top:12px}
+.lights{display:flex;gap:6px;margin-bottom:14px}.lights i{width:10px;height:10px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.ribbon svg{width:17px;height:17px;stroke:#787c99;fill:none;stroke-width:1.6}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{height:36px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid #101014}
+.tab{height:28px;display:flex;align-items:center;padding:0 12px;border-radius:6px;color:#787c99;font-size:12.5px}.tab.on{background:#202330;color:#c0caf5}
+.applet{flex:1;display:flex;min-height:0;background:#1a1b26}
+/* sidebar */
+.side{width:200px;flex:none;background:#16161e;border-right:1px solid #101014;padding:10px 8px;display:flex;flex-direction:column;gap:1px}
+.side .add{height:30px;border-radius:7px;background:rgba(61,89,161,.87);color:#fff;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:6px;font-size:12.5px}
+.side .add .kbd{border-color:rgba(255,255,255,.3);color:#dfe6ff}
+.side h6{font-size:11px;font-weight:600;color:#565f89;margin:12px 8px 3px}
+.ni{display:flex;align-items:center;gap:9px;height:28px;padding:0 8px;border-radius:6px;font-size:13px}
+.ni.on{background:#2a3352;color:#c0caf5;font-weight:500}
+.ni .n{margin-left:auto;color:#565f89;font-size:12px;font-variant-numeric:tabular-nums}
+.ni .n.red{color:#f7768e}
+.ni svg{width:15px;height:15px;stroke:#787c99;fill:none;stroke-width:1.6;flex:none}.ni.on svg{stroke:#7aa2f7}
+/* header */
+.content{flex:1;display:flex;flex-direction:column;min-width:0}
+.head{height:56px;flex:none;display:flex;align-items:center;padding:0 20px;gap:12px;border-bottom:1px solid #101014}
+.head .t{font-size:18px;font-weight:600;color:#c0caf5}.head .s{font-size:12.5px;color:#787c99}
+.sp{flex:1}
+.seg{display:flex;background:rgba(169,177,214,.065);border-radius:7px;padding:2px;gap:2px}
+.seg span{height:24px;padding:0 10px;display:flex;align-items:center;border-radius:5px;font-size:12.5px;font-weight:500;color:#9aa5ce}
+.seg span.on{background:#2b2e40;color:#c0caf5;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.5)}
+.btn{white-space:nowrap;height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border:1px solid #3b3e52;border-radius:6px;font-size:12.5px;font-weight:500;color:#c0caf5;background:rgba(169,177,214,.03)}
+.btn.ghost{border-color:transparent;background:none;color:#9aa5ce}.btn.pri{background:rgba(61,89,161,.87);border-color:transparent;color:#fff}
+.btn.icon{width:28px;padding:0;justify-content:center}
+.kbd{font-size:10.5px;color:#787c99;border:1px solid #3b3e52;border-radius:4px;padding:0 4px;line-height:15px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;font-size:11.5px;color:#9aa5ce;background:rgba(169,177,214,.07);border:1px solid rgba(169,177,214,.12);white-space:nowrap}
+.chip.dash{border-style:dashed;background:none;color:#787c99}
+.link{color:#73daca}.mut{color:#787c99}.dim{color:#565f89}.red{color:#f7768e}.amber{color:#e0af68}
+.cb{width:15px;height:15px;border-radius:50%;border:1.5px solid #545c7e;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.cb.p1{border-color:#f7768e}.cb.p2{border-color:#e0af68}.cb.p3{border-color:#7aa2f7}
+.cb.done{background:#3d4a6b;border-color:#3d4a6b}
+.cb.done:after{content:"";width:6px;height:3px;border-left:1.6px solid #c0caf5;border-bottom:1.6px solid #c0caf5;transform:rotate(-45deg) translate(1px,-1px)}
+.L-work{--c:#7aa2f7}.L-jp{--c:#73daca}.L-int{--c:#e0af68}.L-fit{--c:#9ece6a}.L-care{--c:#787c99}
+.tint{background:color-mix(in srgb,var(--c) 13%,#1a1b26);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.sw{width:8px;height:8px;border-radius:3px;background:var(--c);flex:none;display:inline-block}
+/* the shared task row: one line */
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:6px;font-size:13px;color:#a9b1d6}
+.row.hov{background:#202330}
+.row.sel{background:#2a3352}
+.row .ti{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .meta{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:#787c99;flex:none}
+.row.d{color:#565f89}.row.d .ti{text-decoration:line-through}
+.row .sub{color:#565f89;font-size:12px}
+.row.child{padding-left:36px}
+.addrow{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;color:#565f89;font-size:12.5px}
+.sec{display:flex;align-items:baseline;gap:8px;margin:18px 10px 4px;font-size:12px;font-weight:600;color:#9aa5ce}
+.sec .r{margin-left:auto;font-weight:400;color:#565f89;font-variant-numeric:tabular-nums}
+/* day header with label bar */
+.dayh{display:flex;align-items:center;gap:10px;margin:18px 10px 6px}
+.dayh b{font-size:14px;color:#c0caf5;font-weight:600}.dayh .s{font-size:12px;color:#787c99}
+.dayh .r{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:#787c99;font-variant-numeric:tabular-nums}
+.stack{height:5px;border-radius:3px;display:flex;gap:1px;overflow:hidden;width:120px}
+.stack b{background:var(--c)}.stack b.f{opacity:.35}
+/* blocks (from Today) */
+.blk{border-radius:8px;padding:8px 10px}
+.blk .bt{display:flex;align-items:center;gap:8px;font-weight:600;color:#c0caf5;font-size:13px}
+.blk .bt .r{margin-left:auto;font-weight:400;font-size:12px;color:#787c99}
+.foldrow{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;color:#787c99;font-size:12.5px}
+.foldrow b{font-weight:500;color:#9aa5ce}.foldrow .r{margin-left:auto;color:#565f89;font-size:12px}
+/* rail */
+.rail{width:280px;flex:none;border-left:1px solid #101014;background:#16161e;padding:16px;display:flex;flex-direction:column;gap:20px;overflow:hidden}
+.rail h5{margin:0 0 9px;font-size:12px;font-weight:600;color:#9aa5ce;display:flex;align-items:center}.rail h5 .r{margin-left:auto;font-weight:400;color:#565f89}
+.bud{display:flex;flex-direction:column;gap:9px}
+.bud .l{display:flex;align-items:center;gap:8px;font-size:12.5px}.bud .l .r{margin-left:auto;color:#787c99;font-size:12px;font-variant-numeric:tabular-nums}
+.mbar{height:5px;border-radius:3px;background:rgba(169,177,214,.1);overflow:hidden;margin-top:4px}.mbar b{display:block;height:100%;background:var(--c)}
+.pl{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;background:#1a1b26;border:1px solid #24283b;font-size:12.5px;color:#a9b1d6;margin-bottom:3px}
+.pl .grip{width:6px;height:12px;background:radial-gradient(circle,#545c7e 1px,transparent 1.3px) 0 0/3px 3px;flex:none}
+.pl .r{margin-left:auto;font-size:11.5px;color:#787c99}
+.list{flex:1;overflow:hidden;padding:4px 28px 0;position:relative}
+.list:after{content:"";position:absolute;left:0;right:0;bottom:0;height:36px;background:linear-gradient(transparent,#1a1b26)}
+.pagew{max-width:780px;margin:0 auto}
+/* calendar grid */
+.cal{flex:1;display:flex;flex-direction:column;min-width:0}
+.calh{display:flex;border-bottom:1px solid #101014;height:58px;flex:none}
+.gut{width:50px;flex:none;font-size:10.5px;color:#565f89;text-align:right;padding-right:8px}
+.dc{flex:1;border-left:1px solid #1f2030;position:relative;min-width:0}
+.dc.today{background:#1c1e2b}
+.dh{padding:7px 8px 0}
+.dh .d{display:flex;align-items:baseline;gap:6px;font-size:11px;color:#787c99;font-weight:600}
+.dh .d b{font-size:16px;color:#a9b1d6}.dh .d .r{margin-left:auto;font-weight:400;font-variant-numeric:tabular-nums}
+.dc.today .dh .d b{color:#1a1b26;background:#e0af68;border-radius:6px;padding:0 6px}
+.dh .stack{width:100%;margin-top:7px}
+.grid{flex:1;display:flex;position:relative;overflow:hidden}
+.hl{position:absolute;left:0;right:0;border-top:1px solid #1f2030}
+.ev{position:absolute;left:3px;right:3px;border-radius:6px;padding:4px 7px;font-size:11.5px;line-height:1.3;color:#c0caf5;overflow:hidden}
+.ev .et{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.ev .em{color:#9aa5ce;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.done{background:color-mix(in srgb,var(--c) 7%,#1a1b26);border:1px solid color-mix(in srgb,var(--c) 14%,transparent);color:#787c99}
+.ev.done .et{font-weight:500;color:#9aa5ce}
+.ev.empty{background:none;border:1px dashed color-mix(in srgb,var(--c) 45%,#3b3e52)}
+.ev.run{background:rgba(169,177,214,.05);border:1px solid rgba(169,177,214,.1);color:#787c99}.ev.run .et{font-weight:500}
+.L-one{--c:#c0caf5}
+.ev.one{background:color-mix(in srgb,#c0caf5 16%,#1a1b26);border:1px solid color-mix(in srgb,#c0caf5 34%,transparent)}
+.ev.cur{box-shadow:inset 0 0 0 1.5px #e0af68}
+.ev.selx{box-shadow:inset 0 0 0 1.5px #7aa2f7}
+.nowl{position:absolute;left:0;right:0;height:2px;background:#e0af68;z-index:5}
+.nowl:before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#e0af68}
+.mini{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:#9aa5ce}
+/* month */
+.mgrid{flex:1;display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:26px repeat(5,1fr);min-height:0}
+.mh{font-size:11px;font-weight:600;color:#787c99;padding:6px 8px;border-bottom:1px solid #101014}
+.mc{border-left:1px solid #1f2030;border-bottom:1px solid #1f2030;padding:6px 7px;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden}
+.mc .top{display:flex;align-items:center;gap:6px;font-size:12px;color:#a9b1d6}
+.mc .top .r{margin-left:auto;font-size:10.5px;color:#565f89;font-variant-numeric:tabular-nums}
+.mc.out .top{color:#565f89}.mc.past{background:#181922}
+.mc.today .top b{background:#e0af68;color:#1a1b26;border-radius:5px;padding:0 5px}
+.mc.sel{box-shadow:inset 0 0 0 1.5px #7aa2f7}
+.mc .stack{width:100%;height:4px}
+.mi{display:flex;align-items:center;gap:5px;font-size:11.5px;color:#c0caf5;white-space:nowrap;overflow:hidden}
+.mi .tm{color:#787c99;font-size:10.5px;font-variant-numeric:tabular-nums}
+.mi.rt{color:#787c99}
+/* inspector */
+.insp{width:330px;flex:none;border-left:1px solid #101014;background:#16161e;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.insp .it{display:flex;align-items:flex-start;gap:10px;font-size:16px;font-weight:600;color:#c0caf5;line-height:1.35}
+.insp .it .cb{margin-top:3px}
+.field{display:flex;align-items:center;min-height:30px;font-size:12.5px;border-radius:6px;padding:0 6px;margin:0 -6px}
+.field .k{width:92px;color:#787c99;flex:none}.field .v{color:#c0caf5;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.field.hov{background:#202330}
+.ihr{height:1px;background:#24283b}
+.desc{font-size:13px;color:#9aa5ce;line-height:1.55}
+/* floating material */
+.scrim{position:absolute;inset:0;background:rgba(10,10,16,.35);z-index:20}
+.float{position:absolute;z-index:21;background:rgba(24,25,35,.9);border:1px solid rgba(169,177,214,.1);border-radius:12px;backdrop-filter:blur(18px)}
+.qa-in{height:46px;display:flex;align-items:center;gap:8px;padding:0 16px;font-size:15px;color:#c0caf5;border-bottom:1px solid rgba(169,177,214,.08)}
+.qa-in .pz{background:rgba(122,162,247,.16);color:#7aa2f7;border-radius:3px;padding:0 3px}
+.qa-in .pzl{background:rgba(224,175,104,.16);color:#e0af68;border-radius:3px;padding:0 3px}
+.caret{width:1.5px;height:18px;background:#c0caf5;display:inline-block;margin-left:-4px}
+.qa-f{display:flex;gap:6px;padding:10px 16px;flex-wrap:wrap}
+.qa-s{padding:4px 8px 8px}
+.qa-r{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:7px;font-size:12.5px;color:#a9b1d6}
+.qa-r.on{background:rgba(169,177,214,.075);color:#c0caf5}
+.qa-r .r{margin-left:auto;color:#787c99;font-size:12px}
+.qa-h{font-size:11px;color:#565f89;font-weight:600;padding:8px 10px 4px}
+/* completed spine */
+.spine{position:relative;padding-left:22px}
+.spine:before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:#24283b}
+.spine .row:before{content:"";position:absolute;left:4px;width:10px;height:10px;border-radius:50%;background:#3b3e52;margin-top:0}
+.spine .row{position:relative}
+.spine .row:before{left:-18px}
+.streak{display:flex;gap:3px}.streak i{width:9px;height:9px;border-radius:2px;background:rgba(169,177,214,.1)}.streak i.y{background:var(--c)}.streak i.h{background:color-mix(in srgb,var(--c) 40%,transparent)}
+.sk{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:8px}.sk .nm{width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body>
+
+<div class="intro">
+<h1>Schedule: every screen, one design</h1>
+<p>The rest of the applet, built from the pieces of the approved Today (A) and chat proposals (D). Five pieces are shared, so every screen reads the same way:</p>
+<ul>
+<li><b>One task row:</b> a single line with the priority ring, label dot, title, then time, length, block and project, muted on the right. It's the same row in Inbox, projects, Upcoming, Completed and the rail.</li>
+<li><b>Blocks:</b> tinted by label, with a dashed outline when empty or as the old place in a proposal, and dimmed when done. They're the same in Today and in the Day, Week and Month calendars.</li>
+<li><b>Day headers</b> with a bar of planned hours by label, wherever days are listed.</li>
+<li><b>A right panel</b> for the screen's context: time by label, tasks not yet placed, what links here, streaks. A selected task takes it over as the details panel, in place of the dialog that covers the screen.</li>
+<li><b>Colours</b> come from labels only, using the theme's roles. One-off events with no label are neutral: a brighter, untinted card.</li>
+<li><b>Floating surfaces</b> (Quick add, menus) use the app's floating style: translucent, blurred, no glow.</li>
+</ul>
+</div>
+
+<div class="cap"><b>1 · Week</b><span>Blocks look like Today's, with their placed tasks counted ("2 tasks", "empty", "15 m over"). Done blocks dim, and runs of short steps stay one strip. The columns stay equal widths. The right panel carries Today's time by label and "Not yet placed" across the week, and you drag a task onto any block.</span></div>
+<div class="mock" id="m-week"></div>
+
+<div class="cap"><b>2 · Month</b><span>Routines no longer repeat in every cell: each day shows its planned hours as a label bar and lists only its one-off tasks. A cell's corner shows how much of the day was done (past) or planned (future). Clicking a day lists it in the right panel, in Today's style.</span></div>
+<div class="mock" id="m-month"></div>
+
+<div class="cap"><b>3 · Day, with a task's details</b><span>The hour grid uses the same blocks. Clicking a block or a task opens its details in the right panel instead of a dialog: fields as rows, which block it's in, sub-tasks, notes and links. Edits apply in place and the calendar stays visible.</span></div>
+<div class="mock" id="m-day"></div>
+
+<div class="cap"><b>4 · Upcoming</b><span>Days are listed with the same day headers. Each day's routines fold into one line ("9 blocks · 7 h · 2 with tasks"), so the one-off tasks stand out. Tasks with no block say so. The right panel shows the next two weeks' load and what's overdue.</span></div>
+<div class="mock" id="m-up"></div>
+
+<div class="cap"><b>5 · A project (and Inbox)</b><span>The same rows, grouped by the note's sections, each with the block it's in or "Not placed". The header shows progress and opens the note. The right panel shows the project's hours across the week and the notes that link to it. Inbox is this screen with no sections, sorted for triage.</span></div>
+<div class="mock" id="m-proj"></div>
+
+<div class="cap"><b>6 · Completed</b><span>Each day is a spine of what got done, with the time it was done and which block it was in, under a day header with hours by label. The right panel shows each routine's streak over the last 14 days.</span></div>
+<div class="mock" id="m-done"></div>
+
+<div class="cap"><b>7 · Quick add</b><span>A floating panel over the current screen. Fields are picked out as you type, and it suggests a block with room. Enter adds the task; ⇥ goes through the suggestions.</span></div>
+<div class="mock" id="m-qa"></div>
+
+<script>
+const ic={
+ today:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/><circle cx="8" cy="10.5" r="1.2"/></svg>',
+ up:'<svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/></svg>',
+ cal:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg>',
+ inbox:'<svg viewBox="0 0 16 16"><path d="M2 9l2-6h8l2 6v4H2z"/><path d="M2 9h4l1 2h2l1-2h4"/></svg>',
+ done:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 8l2 2 3-4"/></svg>',
+ rules:'<svg viewBox="0 0 16 16"><path d="M4 2h8v12H4z"/><path d="M6 5h4M6 8h4M6 11h2"/></svg>',
+};
+function shell(o){
+ const nav=[['today','Today','13'],['up','Upcoming',''],['cal','Calendar',''],['inbox','Inbox','4'],['done','Completed','']];
+ const projects=[['work','Notolibra','12'],['int','Interview prep','9'],['jp','Japanese','3'],['fit','Health','2'],['care','Home','5']];
+ const side=`<div class="side"><div class="add">+ Add task <span class="kbd">Q</span></div>
+  ${nav.map(([k,l,n])=>`<div class="ni${o.side===k?' on':''}">${ic[k]}${l}<span class="n">${n}</span></div>`).join('')}
+  <h6>Projects</h6>${projects.map(([k,l,n])=>`<div class="ni L-${k}${o.side==='p-'+k?' on':''}"><span class="sw"></span>${l}<span class="n">${n}</span></div>`).join('')}
+  <h6>Labels</h6>${[['work','work'],['int','interview'],['jp','japanese'],['fit','health'],['care','care']].map(([k,l])=>`<div class="ni L-${k}" style="height:24px;font-size:12.5px;color:#9aa5ce"><span class="sw" style="border-radius:50%;width:7px;height:7px"></span>${l}</div>`).join('')}
+  <div class="sp"></div><div class="ni">${ic.rules}Planning rules</div></div>`;
+ return `<div class="win"><div class="ribbon"><div class="lights"><i></i><i></i><i></i></div>
+  <svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z"/></svg><svg viewBox="0 0 16 16" style="stroke:#c0caf5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg></div>
+  <div class="main"><div class="tabs"><div class="tab">Learn</div><div class="tab">Chat</div><div class="tab on">Tasks</div><div class="tab">2026-11-05</div></div>
+  <div class="applet">${side}<div class="content"><div class="head">${o.head}</div><div style="flex:1;display:flex;min-height:0">${o.body}</div></div></div></div>${o.over||''}</div>`;
+}
+const T=s=>{const[h,m]=s.split(':').map(Number);return h+m/60};
+const fmt=t=>{const h=Math.floor(t),m=Math.round((t-h)*60);return `${h%12||12}:${String(m).padStart(2,'0')}`};
+const viewSeg=on=>`<div class="seg">${['Day','3 days','Week','Month'].map(v=>`<span class="${v===on?'on':''}">${v}</span>`).join('')}</div>`;
+const calHead=(title,sub,on)=>`<span class="btn">Today</span><span class="btn icon ghost">‹</span><span class="btn icon ghost">›</span><span class="t">${title}</span><span class="s">${sub}</span><span class="sp"></span><span class="btn ghost">Re-plan</span><span class="btn">Ask chat</span>${viewSeg(on)}`;
+const stack=(parts,future)=>`<div class="stack">${parts.map(([k,h])=>`<b class="L-${k}${future?' f':''}" style="flex:${h}"></b>`).join('')}</div>`;
+const railBudget=(title,rows)=>`<div><h5>${title}<span class="r">done · planned</span></h5><div class="bud">${rows.map(([k,l,d,p,w])=>`<div class="L-${k}"><div class="l"><span class="sw"></span>${l}<span class="r">${d} of ${p}</span></div><div class="mbar"><b style="width:${w}%"></b></div></div>`).join('')}</div></div>`;
+const unplaced=`<div><h5>Not yet placed<span class="r">drag onto a block</span></h5>
+ <div class="pl L-int"><span class="grip"></span><span class="sw"></span>Mock interview: rate limiter<span class="r">1 h</span></div>
+ <div class="pl L-int"><span class="grip"></span><span class="sw"></span>Review missed practice<span class="r red">due Wed</span></div>
+ <div class="pl L-work"><span class="grip"></span><span class="sw"></span>Hover lag in Files tree<span class="r">30 m</span></div>
+ <div class="pl L-care"><span class="grip"></span><span class="sw"></span>Order contact lenses<span class="r">5 m</span></div></div>`;
+
+/* ---------- the week's data ---------- */
+const NOW=T('16:12'),TODAY=4; // Sun=0
+const days=[['SUN',1],['MON',2],['TUE',3],['WED',4],['THU',5],['FRI',6],['SAT',7]];
+const wd=[['Morning','8:30','9:15','care','run','6 steps'],['Work block 1','10:15','11:15','work'],['Work block 2','11:15','12:15','work'],['Japanese','12:15','14:15','jp'],['Interview prep 1','14:20','15:20','int'],['Interview prep 2','15:20','16:20','int'],['Interview prep 3','16:20','17:20','int'],['Workout','17:20','18:10','fit'],['Work block 3','18:15','19:15','work'],['Work block 4','20:00','21:00','work'],['Wind-down','22:00','23:00','care','run','4 steps']];
+const we=[['Morning','9:00','9:45','care','run','6 steps'],['Japanese','10:00','12:00','jp'],['Long run','14:00','15:30','fit'],['Interview prep 1','16:00','17:00','int'],['Wind-down','22:00','23:00','care','run','4 steps']];
+const content={'Work block 1':'3 done','Work block 2':'1 done','Japanese':'Tobira 4','Interview prep 1':'2 done','Interview prep 2':'2 tasks · now','Interview prep 3':'empty','Workout':'Push day','Work block 3':'2 tasks · 15 m over','Work block 4':'empty'};
+const plan=days.map((d,i)=>{let l=(i>0&&i<6?wd:we).map(x=>x.slice());
+ if(i===2){l=l.filter(x=>x[0]!=='Interview prep 2');l.push(['Dentist','15:00','16:00','one','one'])}
+ if(i===5){l=l.filter(x=>x[0]!=='Work block 4');l.push(['Dinner with Sam','19:30','21:30','one','one'])}
+ return l});
+const tot=l=>{const t={};l.forEach(x=>{if(['work','int','jp','fit'].includes(x[3]))t[x[3]]=(t[x[3]]||0)+T(x[2])-T(x[1])});return t};
+
+/* ---------- 1 Week ---------- */
+(function(){
+ const H0=8,H1=23,hp=(820-36-56-58)/(H1-H0);
+ let h='<div class="calh"><div class="gut"></div>',g='<div class="grid"><div class="gut" style="position:relative">';
+ for(let k=H0;k<H1;k++)g+=`<div style="position:absolute;right:8px;top:${(k-H0)*hp-6}px">${k%12||12}${k<12?'a':'p'}</div>`;g+='</div>';
+ days.forEach((d,i)=>{const t=tot(plan[i]),sum=Object.values(t).reduce((a,b)=>a+b,0);const cls='dc'+(i===TODAY?' today':'');
+  h+=`<div class="${cls}"><div class="dh"><div class="d">${d[0]} <b>${d[1]}</b><span class="r">${sum.toFixed(0)} h</span></div>${stack(Object.entries(t),i>TODAY)}</div></div>`;
+  g+=`<div class="${cls}">`;for(let k=H0;k<H1;k++)g+=`<div class="hl" style="top:${(k-H0)*hp}px"></div>`;
+  plan[i].forEach(([n,a,b,lab,kind,steps])=>{const s=T(a),e=T(b),top=(s-H0)*hp+1,ht=(e-s)*hp-2;const past=i<TODAY||(i===TODAY&&e<=NOW),cur=i===TODAY&&s<=NOW&&e>NOW;
+   const c=content[n]||'';let cls='ev L-'+lab+' ';
+   if(kind==='run')cls+='run';else if(kind==='one')cls+='one';else if(past)cls+='done';else if(c==='empty')cls+='empty';else cls+='tint';
+   if(cur)cls+=' cur';
+   const sub=kind==='run'?'':kind==='one'?`${fmt(s)}–${fmt(e)}`:past?(i===TODAY?c:''):(i>=TODAY?c:'');
+   const sn=i===TODAY?n:n.replace(' block','').replace('Interview prep','Interview');g+=`<div class="${cls}" style="top:${top}px;height:${ht}px"><div class="et">${past&&kind!=='run'&&kind!=='one'?'<span style="color:var(--c)">✓</span>':''}${sn}${kind==='run'?` <span style="font-weight:400">· ${steps}</span>`:''}</div>${sub&&ht>28?`<div class="em" ${/over/.test(sub)?'style="color:#e0af68"':''}>${sub}</div>`:''}</div>`});
+  if(i===TODAY)g+=`<div class="nowl" style="top:${(NOW-H0)*hp}px"></div>`;g+='</div>'});
+ const rail=`<div class="rail">${railBudget('This week',[['work','work','14 h','27 h',52],['int','interview','9 h','15 h',60],['jp','japanese','8 h','14 h',57],['fit','health','3 h','6 h',50]])}${unplaced}</div>`;
+ document.getElementById('m-week').innerHTML=shell({side:'cal',head:calHead('Nov 1 – 7','Week 45 · 62 h planned · 55% done'),body:`<div class="cal">${h}</div>${g}</div></div>${rail}`.replace('</div>'+g,'</div>'+g)});
+ // fix structure: cal wraps header + grid
+ const m=document.querySelector('#m-week .content > div:last-child');m.innerHTML=`<div class="cal">${h}</div>${g}</div></div>${rail}`;
+})();
+
+/* ---------- 2 Month ---------- */
+(function(){
+ const hd=['SUN','MON','TUE','WED','THU','FRI','SAT'].map(d=>`<div class="mh">${d}</div>`).join('');
+ const one={3:[['3:00','Dentist']],6:[['7:30','Dinner with Sam'],['','Résumé draft due']],7:[['','Tobira 4 test']],11:[['6:00','Book flights']],13:[['10:00','Review slides']],19:[['','Pay rent']],26:[['','Thanksgiving']],27:[['9:00','Flight to SFO']]};
+ let cells='';
+ for(let n=1;n<36;n++){const day=n>30?n-30:n,out=n>30,idx=(n-1)%7;const wkend=idx===0||idx===6;
+  const t=wkend?[['jp',2],['fit',1.5],['int',1]]:[['work',4],['jp',2],['int',3],['fit',.8]];const sum=t.reduce((a,b)=>a+b[1],0);
+  const past=!out&&n<5,today=n===5,sel=n===6;
+  const pct=past?(n===4?'71%':'100%'):'';
+  cells+=`<div class="mc${out?' out':''}${past?' past':''}${today?' today':''}${sel?' sel':''}"><div class="top"><b>${day}</b><span class="r">${past?pct:out?'':sum.toFixed(0)+' h'}</span></div>${out?'':stack(t,!past&&!today)}
+   ${(one[n]||[]).map(([tm,ti])=>`<div class="mi"><span class="sw L-one" style="border-radius:50%;width:6px;height:6px"></span>${tm?`<span class="tm">${tm}</span>`:''}${ti}</div>`).join('')}
+   ${out?'':`<div class="mi rt">${wkend?'5':'11'} routines</div>`}</div>`}
+ const rail=`<div class="rail"><div><h5>Friday, Nov 6<span class="r">9 h planned</span></h5>
+  <div class="rows">${[['10:15','Work blocks 1–2','work','2 tasks'],['12:15','Japanese','jp','Tobira 4.4'],['2:20','Interview prep 1–3','int','1 task'],['5:20','Workout','fit',''],['6:15','Work block 3','work','empty'],['7:30','Dinner with Sam','one',''],['10:00','Wind-down','care','4 steps']].map(([t,n,k,m])=>`<div class="row L-${k==='one'?'work':k}" style="height:32px;padding:0 4px"><span class="dim" style="width:36px;font-size:11.5px;font-variant-numeric:tabular-nums">${t}</span><span class="sw"></span><span class="ti">${n}</span><span class="meta">${m}</span></div>`).join('')}</div></div>
+  <div><h5>Due that day</h5><div class="row" style="padding:0 4px"><span class="cb p2"></span><span class="ti">Résumé draft</span><span class="meta">Job search</span></div></div>
+  <span class="btn" style="align-self:flex-start">Open Nov 6 in Day</span></div>`;
+ document.getElementById('m-month').innerHTML=shell({side:'cal',head:calHead('November 2026','218 h planned · 4 one-offs this week','Month'),body:`<div class="mgrid">${hd}${cells}</div>${rail}`});
+})();
+
+/* ---------- 3 Day + inspector ---------- */
+(function(){
+ const H0=10,H1=23,hp=(820-36-56-12)/(H1-H0);let g='',lab='';
+ for(let k=H0;k<H1;k++){g+=`<div class="hl" style="top:${(k-H0)*hp+12}px;left:58px"></div>`;lab+=`<div style="position:absolute;width:50px;text-align:right;top:${(k-H0)*hp+6}px;font-size:10.5px;color:#565f89">${k%12||12} ${k<12?'AM':'PM'}</div>`}
+ const L=66,y=t=>(T(t)-H0)*hp+12;
+ const blocks=[['Work block 1','10:15','11:15','work','done','3 of 3 done'],['Work block 2','11:15','12:15','work','done','1 done'],['Japanese block 1','12:15','14:15','jp','done','Tobira 4 · 64 cards'],['Interview prep 1','14:20','15:20','int','done','2 problems'],['Interview prep 2','15:20','16:20','int','cur','Network Delay Time · Write-up · 8 m left'],['Interview prep 3','16:20','17:20','int','empty','Nothing planned · Fill from Interview prep'],['Workout or recovery','17:20','18:10','fit','','Push day'],['Work block 3','18:15','19:15','work','selx','Schedule mockups · Week header bar · 15 m over'],['Dinner','19:20','19:55','care','run',''],['Work block 4','20:00','21:00','work','empty','empty'],['Work block 5','21:00','22:00','work','empty','empty'],['Wind-down · 4 steps','22:00','23:00','care','run','']];
+ let ev='';blocks.forEach(([n,a,b,k,st,m])=>{let c='ev L-'+k+' '+(st==='done'?'done':st==='empty'?'empty':st==='run'?'run':'tint')+(st==='cur'?' cur tint':'')+(st==='selx'?' selx tint':'');
+  ev+=`<div class="${c}" style="left:${L}px;right:14px;top:${y(a)+1}px;height:${y(b)-y(a)-3}px;font-size:12px"><div class="et">${st==='done'?'<span style="color:var(--c)">✓</span>':''}${n}<span style="font-weight:400;color:#787c99;margin-left:6px">${fmt(T(a))}–${fmt(T(b))}</span></div>${m&&y(b)-y(a)>34?`<div class="em" ${/over/.test(m)?'style="color:#e0af68"':''}>${m}</div>`:''}</div>`});
+ ev+=`<div class="nowl" style="left:${L}px;right:14px;top:${y('16:12')}px"></div>`;
+ const insp=`<div class="insp">
+  <div style="display:flex;align-items:center;gap:6px"><span class="chip L-work"><span class="sw"></span>Routine</span><span class="sp"></span><span class="btn ghost icon">⋯</span><span class="btn ghost icon">×</span></div>
+  <div class="it"><span class="cb"></span>Work block 3</div>
+  <div>
+   <div class="field"><span class="k">When</span><span class="v">Today · 6:15 – 7:15 PM</span></div>
+   <div class="field hov"><span class="k">Repeats</span><span class="v">Every weekday <span class="dim">· this day only ▾</span></span></div>
+   <div class="field"><span class="k">Label</span><span class="v"><span class="chip L-work"><span class="sw"></span>work</span></span></div>
+   <div class="field"><span class="k">Fills from</span><span class="v">Notolibra</span></div>
+  </div>
+  <div class="ihr"></div>
+  <div><div class="sec" style="margin:0 0 4px">Placed here<span class="r amber">1 h 15 m of 1 h</span></div>
+   <div class="row" style="padding:0 4px;height:32px"><span class="cb p2"></span><span class="ti">Schedule redesign mockups</span><span class="meta">45 m</span></div>
+   <div class="row" style="padding:0 4px;height:32px"><span class="cb"></span><span class="ti">Week header budget bar</span><span class="meta">30 m</span></div>
+   <div class="addrow" style="padding:0 4px">+ Place a task <span class="sp"></span><span class="chip">Fill from Notolibra</span></div></div>
+  <div class="ihr"></div>
+  <div><div class="sec" style="margin:0 0 6px">Notes</div><div class="desc">Deep work on the app. Start with what's due, then <span class="link">[[Schedule redesign]]</span>.</div></div>
+  <div class="sp"></div>
+  <div style="display:flex;gap:6px"><span class="btn">Show in note</span><span class="btn ghost">Skip today</span><span class="sp"></span><span class="btn ghost">+15 m</span></div></div>`;
+ document.getElementById('m-day').innerHTML=shell({side:'cal',head:calHead('Thursday, November 5','4:12 PM · 6 h 48 m left','Day'),body:`<div style="flex:1;position:relative;overflow:hidden">${lab}${g}${ev}</div>${insp}`});
+})();
+
+/* ---------- 4 Upcoming ---------- */
+(function(){
+ const r=(cb,lab,ti,meta)=>`<div class="row L-${lab}"><span class="cb ${cb}"></span><span class="sw"></span><span class="ti">${ti}</span><span class="meta">${meta}</span></div>`;
+ const fold=(txt,r2)=>`<div class="foldrow"><span style="width:15px;text-align:center;color:#565f89">▸</span><b>Routines</b><span>${txt}</span><span class="r">${r2}</span></div>`;
+ const body=`<div class="list"><div class="pagew">
+  <div class="dayh"><b class="red">Overdue</b><span class="s">2</span></div>
+  <div class="rows">${r('p1','work','Hover lag in Files tree','<span class="red">Wed</span><span class="chip dash">Not placed</span><span>Notolibra</span>')}${r('p2','int','Review missed practice','<span class="red">Tue</span><span>10 m</span><span class="chip dash">Not placed</span><span>Interview prep</span>')}</div>
+  <div class="dayh"><b>Today</b><span class="s">Thu, Nov 5</span><span class="r">${stack([['work',5],['jp',2],['int',3],['fit',.8]])}3 h 40 m left</span></div>
+  ${fold('11 blocks · 10 h 50 m · 3 with tasks','7 of 11 done')}
+  <div class="rows">${r('p2','work','Schedule redesign mockups','<span>45 m</span><span class="chip L-work" style="color:#c0caf5">Work block 3</span><span>Notolibra</span>')}${r('','care','Order contact lenses','<span>5 m</span><span class="chip dash">Not placed</span><span>Home</span>')}</div>
+  <div class="addrow">+ Add task</div>
+  <div class="dayh"><b>Tomorrow</b><span class="s">Fri, Nov 6</span><span class="r">${stack([['work',4],['jp',2],['int',3],['fit',.8]],1)}9 h planned</span></div>
+  ${fold('10 blocks · 9 h · 1 with tasks','')}
+  <div class="rows">${r('','one','Dinner with Sam','<span>7:30 – 9:30</span><span>Inbox</span>')}${r('p2','work','Résumé draft','<span>due</span><span class="chip dash">Not placed</span><span>Job search</span>')}${r('','int','Mock interview: rate limiter','<span>1 h</span><span class="chip L-int" style="color:#c0caf5">Interview prep 1</span><span>Interview prep</span>')}</div>
+  <div class="dayh"><b>Saturday</b><span class="s">Nov 7</span><span class="r">${stack([['jp',2],['fit',1.5],['int',1]],1)}4 h 30 m planned</span></div>
+  ${fold('5 blocks · 4 h 30 m','')}
+  <div class="rows">${r('','jp','Tobira 4 vocab test','<span>all day</span><span class="chip L-jp" style="color:#c0caf5">Japanese</span><span>Japanese</span>')}</div>
+ </div></div>`;
+ const bars=[9,10,9,11,9,4.5,4.5,9,9,10,9,9,4.5,4.5];
+ const rail=`<div class="rail"><div><h5>Next 14 days<span class="r">planned hours</span></h5><div style="display:flex;gap:4px;align-items:flex-end;height:70px">${bars.map((b,i)=>`<div style="flex:1;height:${b*6}px;border-radius:3px;background:${i===0?'#7aa2f7':'color-mix(in srgb,#7aa2f7 40%,transparent)'}"></div>`).join('')}</div><div class="mut" style="font-size:11.5px;margin-top:6px;display:flex;justify-content:space-between"><span>Thu</span><span>Wed 18</span></div></div>
+  <div><h5>Placed tasks<span class="r">this week</span></h5><div class="bud">${[['work','work','6 of 14 blocks'],['int','interview','4 of 11 blocks'],['jp','japanese','2 of 6 blocks']].map(([k,l,v])=>`<div class="l L-${k}"><span class="sw"></span>${l}<span class="r">${v}</span></div>`).join('')}</div></div>${unplaced}</div>`;
+ document.getElementById('m-up').innerHTML=shell({side:'up',head:`<span class="t">Upcoming</span><span class="s">Nov 5 – 18</span><span class="sp"></span><span class="btn ghost">Show routines</span><span class="btn">Ask chat</span>`,body:body+rail});
+})();
+
+/* ---------- 5 Project ---------- */
+(function(){
+ const r=(cb,ti,meta,cls='')=>`<div class="row ${cls}"><span class="cb ${cb}"></span><span class="ti">${ti}</span><span class="meta">${meta}</span></div>`;
+ const blk=n=>`<span class="chip L-work" style="color:#c0caf5;background:color-mix(in srgb,#7aa2f7 13%,#1a1b26);border-color:color-mix(in srgb,#7aa2f7 30%,transparent)">${n}</span>`;
+ const body=`<div class="list"><div class="pagew">
+  <div style="display:flex;align-items:center;gap:10px;margin:14px 10px 2px" class="L-work"><span class="sw" style="width:10px;height:10px"></span><span style="font-size:13px;color:#9aa5ce">12 open · 5 h 10 m estimated · 3 placed this week</span><span class="sp"></span><div style="width:160px" class="mbar"><b style="width:38%"></b></div><span class="mut" style="font-size:12px">38%</span></div>
+  <div class="row" style="margin-top:10px;border:1px solid #3b3e52;height:38px;color:#565f89"><span>+</span><span>Add to Notolibra… <span class="dim">“Fix week header tomorrow for 45m p2”</span></span><span class="meta"><span class="kbd">Q</span></span></div>
+  <div class="sec">Schedule redesign<span class="r">3 · 2 h 15 m</span></div>
+  <div class="rows">${r('p2','Schedule redesign mockups','<span class="mini">⑂ 1/3</span><span>45 m</span><span>Today</span>'+blk('Work block 3'),'sel')}
+   ${r('','Week header budget bar','<span>30 m</span><span>Fri</span>'+blk('Work block 3'))}
+   ${r('','Equal-width week columns','<span>1 h</span><span class="chip dash">Not placed</span>','hov')}</div>
+  <div class="addrow">+ Add task</div>
+  <div class="sec">Bugs<span class="r">2 · 45 m</span></div>
+  <div class="rows">${r('p1','Hover lag in Files tree','<span>30 m</span><span class="red">Wed</span><span class="chip dash">Not placed</span>')}
+   ${r('p3','Search keeps last rows while typing','<span>15 m</span><span>Mon</span>'+blk('Work block 1 · Mon'))}
+   ${r('','Learn page stays responsive','<span>Tue · Work block 2</span>','d')}</div>
+  <div class="addrow">+ Add task</div>
+  <div class="sec">Later<span class="r">7</span></div>
+  <div class="rows">${r('','Routine editor','<span>2 h</span>')}${r('','Calendar zoom by pinch','<span>1 h</span>')}</div>
+ </div></div>`;
+ const rail=`<div class="rail"><div><h5>Hours this week<span class="r">done · placed</span></h5><div style="display:flex;gap:6px;align-items:flex-end;height:64px">${[[44,0],[30,0],[50,0],[26,18],[0,22],[0,6],[0,0]].map(([d,p],i)=>`<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:64px"><div style="height:${p}px;border-radius:3px;border:1px dashed color-mix(in srgb,#7aa2f7 60%,transparent)"></div><div style="height:${d}px;border-radius:3px;background:#7aa2f7"></div></div>`).join('')}</div><div class="mut" style="font-size:10.5px;display:flex;justify-content:space-around;margin-top:4px">${'SMTWTFS'.split('').map(c=>`<span>${c}</span>`).join('')}</div></div>
+  <div><h5>Linked from</h5>${[['2026-11-05','“Redo the schedule view so it isn’t a Todoist copy”'],['Schedule redesign','Design note · 3 tasks'],['Chat · Re-plan Thursday','placed 2 tasks in Work block 3']].map(([l,q])=>`<div style="padding:6px 0;border-bottom:1px solid #1f2030;font-size:12.5px"><span class="link">${l}</span><div class="mut" style="font-size:12px">${q}</div></div>`).join('')}</div>
+  <div><h5>Blocks that fill from it</h5><div class="mut" style="font-size:12.5px;line-height:1.6">Work blocks 1–5 · weekdays<br>14 this week, 6 with tasks</div></div></div>`;
+ document.getElementById('m-proj').innerHTML=shell({side:'p-work',head:`<span class="t">Notolibra</span><span class="s">Tasks/Notolibra.md</span><span class="sp"></span><span class="btn ghost">Show completed</span><span class="btn ghost">Open note</span><span class="btn">Ask chat</span>`,body:body+rail});
+})();
+
+/* ---------- 6 Completed ---------- */
+(function(){
+ const r=(lab,t,ti,meta)=>`<div class="row L-${lab}" style="height:32px"><span class="dim" style="width:40px;font-size:11.5px;font-variant-numeric:tabular-nums">${t}</span><span class="cb done"></span><span class="sw"></span><span class="ti" style="color:#9aa5ce">${ti}</span><span class="meta">${meta}</span></div>`;
+ const body=`<div class="list"><div class="pagew">
+  <div class="dayh"><b>Today</b><span class="s">Thu, Nov 5 · 14 done</span><span class="r">${stack([['work',2],['jp',2],['int',2],['care',.8]])}6 h 45 m</span></div>
+  <div class="rows">${r('int','3:58','Course Schedule II','Interview prep 2 · 25 m')}${r('int','3:02','Two problems on Graphs','Interview prep 1')}${r('jp','2:15','Japanese block 1','64 cards · lesson 4.3')}${r('work','12:10','Search keeps last rows','Work block 2')}${r('work','11:02','Learn page stays responsive','Work block 1')}${r('care','9:14','Morning routine','6 steps · 8:31–9:14')}</div>
+  <div class="dayh"><b>Yesterday</b><span class="s">Wed, Nov 4 · 19 done · 2 missed</span><span class="r">${stack([['work',4],['jp',2],['int',2],['fit',.8]])}8 h 50 m</span></div>
+  <div class="rows">${r('care','10:58','Wind-down','4 steps')}${r('work','8:55','Practice inside study','Work block 4')}${r('fit','6:05','Workout','Push day · 48 m')}${r('int','5:20','Interview prep 3','missed').replace('cb done','cb').replace('color:#9aa5ce','color:#565f89')}${r('jp','2:16','Japanese block 1','58 cards')}</div>
+  <div class="addrow">Show 14 more</div>
+ </div></div>`;
+ const st=(n,k,pat)=>`<div class="sk L-${k}"><span class="nm">${n}</span><div class="streak">${pat.split('').map(c=>`<i class="${c==='1'?'y':c==='h'?'h':''}"></i>`).join('')}</div><span class="mut" style="margin-left:auto">${pat.split('').filter(c=>c==='1').length}/14</span></div>`;
+ const rail=`<div class="rail"><div><h5>Routines<span class="r">last 14 days</span></h5>
+  ${st('Morning','care','11111111111111')}${st('Japanese','jp','11111011111111')}${st('Interview','int','1h1111h11011h1')}${st('Workout','fit','10101100101010')}${st('Work blocks','work','1h11h011h11h11')}${st('Wind-down','care','11110111111110')}
+  <div class="mut" style="font-size:11.5px">A half square: some of the day's blocks done.</div></div>
+  ${railBudget('This week',[['work','work','14 h','27 h',52],['int','interview','9 h','15 h',60],['jp','japanese','8 h','14 h',57]])}
+  <div><h5>Log notes</h5><div class="mut" style="font-size:12.5px"><span class="link">Tasks/Log/2026-11-05</span> · written as you go</div></div></div>`;
+ document.getElementById('m-done').innerHTML=shell({side:'done',head:`<span class="t">Completed</span><span class="s">By day</span><span class="sp"></span><div class="seg"><span class="on">All</span><span>Tasks</span><span>Routines</span></div>`,body:body+rail});
+})();
+
+/* ---------- 7 Quick add ---------- */
+(function(){
+ const r=(cb,lab,ti,meta)=>`<div class="row L-${lab}"><span class="cb ${cb}"></span><span class="sw"></span><span class="ti">${ti}</span><span class="meta">${meta}</span></div>`;
+ const body=`<div class="list"><div class="pagew"><div class="sec" style="margin-top:14px">To triage<span class="r">4</span></div><div class="rows">${r('','care','Order contact lenses','<span>5 m</span>')}${r('','int','Read Designing Data-Intensive Apps ch. 5','')}${r('','work','Idea: routine editor','')}${r('p2','care','Renew passport','<span class="red">Tue</span>')}</div></div></div>`;
+ const over=`<div class="scrim"></div><div class="float" style="left:400px;top:150px;width:560px">
+  <div class="qa-in">Mock interview <span class="pzl">#interview</span> <span class="pz">tomorrow</span> <span class="pz">for 1h</span> <span class="pz">p2</span><span class="caret"></span></div>
+  <div class="qa-f"><span class="chip">📅 Fri, Nov 6</span><span class="chip">⏱ 1 h</span><span class="chip L-int"><span class="sw"></span>interview</span><span class="chip">p2</span><span class="chip">Interview prep</span><span class="sp"></span><span class="kbd">↩ Add</span></div>
+  <div class="qa-s"><div class="qa-h">PLACE IT IN A BLOCK · ⇥</div>
+   <div class="qa-r on L-int"><span class="sw"></span>Interview prep 1 <span class="mut">Fri 2:20 – 3:20</span><span class="r">empty · fits</span></div>
+   <div class="qa-r L-int"><span class="sw"></span>Interview prep 2 <span class="mut">Fri 3:20 – 4:20</span><span class="r">30 m free</span></div>
+   <div class="qa-r"><span style="width:8px"></span>Don't place it<span class="r">due Fri</span></div></div></div>`;
+ document.getElementById('m-qa').innerHTML=shell({side:'inbox',head:`<span class="t">Inbox</span><span class="s">4 to triage</span><span class="sp"></span><span class="btn ghost">Show completed</span><span class="btn">Ask chat</span>`,body:body+`<div class="rail">${unplaced}</div>`,over});
+})();
+
+function fit(){document.querySelectorAll('.mock').forEach(m=>{const z=Math.min(1,m.clientWidth/1280);m.firstElementChild&&(m.firstElementChild.style.zoom=z)})}
+fit();addEventListener('resize',fit);
+// #m-week etc.: that mockup alone, for screenshots.
+const only=location.hash.slice(1);if(only){document.querySelectorAll('.intro,.cap,.mock').forEach(e=>{if(e.id!==only)e.style.display='none'})}
+</script>
+</body></html>

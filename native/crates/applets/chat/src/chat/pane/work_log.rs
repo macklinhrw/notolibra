@@ -78,6 +78,7 @@ pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog, shown: &HashMap
             }
             Entry::Changes { turn, files } => rows.push(Row::Changes(turn, hash(files.iter().map(|f| (&f.path, f.added, f.removed)).collect::<Vec<_>>()))),
             Entry::Visual { step, visual } => rows.push(Row::Visual { step, visual }),
+            Entry::Proposal { step, proposal } => rows.push(Row::Proposal { step, proposal }),
             Entry::Divider(id) => {
                 let version = activity(&id).map(|a| hash((activity_version(a), &a.detail))).unwrap_or(0);
                 rows.push(Row::Divider(id, version));
@@ -267,6 +268,7 @@ impl ChatPane {
                 Row::Compaction(..) => Some("compaction".to_owned()),
                 Row::Changes(..) => Some("changes".to_owned()),
                 Row::Visual { visual, .. } => Some(format!("visual:{visual}")),
+                Row::Proposal { proposal, .. } => Some(format!("proposal:{proposal}")),
                 Row::Divider(..) => Some("divider".to_owned()),
                 // The foot is the chat's state, not its content (`foot_shown`).
                 Row::Foot(_) => None,

@@ -11,6 +11,8 @@
 //! | [`ledger`] | `src/tasks/ledger.ts`: the completion ledger, exceptions, the sync journal |
 //! | [`occurrences`] | `src/tasks/occurrences.ts` |
 //! | [`index`] | `useTaskIndex`, `findTask`, project names (`src/tasks/store.ts`) |
+//! | [`blocks`] | Today's blocks: tasks placed in a routine's day (🧱), Fill from project, time by label (native only, November 5, 2026) |
+//! | [`proposal`] | The chat's schedule changes as a reviewable proposal (native only, November 5, 2026) |
 //! | [`actions`] | `taskActions` and `undoTaskChange` (`src/tasks/store.ts`), over a [`actions::Notes`] store |
 //! | [`history`] | `src/tasks/history.ts` |
 //! | [`layout`] | `src/tasks/layout.ts` |
@@ -29,6 +31,7 @@
 //! `note_model`.
 
 pub mod actions;
+pub mod blocks;
 pub mod document;
 pub mod engine;
 pub mod format;
@@ -40,6 +43,7 @@ pub mod log;
 pub mod notify;
 pub mod occurrences;
 pub mod pomodoro;
+pub mod proposal;
 pub mod replan;
 pub mod rows;
 pub mod sync;

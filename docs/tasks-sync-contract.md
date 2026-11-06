@@ -121,6 +121,19 @@ Un-completing tombstones the row, and completing again revives it. Deleting a ta
 1. Set the old task's `ends_on` to the day before D.
 2. Create a new task as a copy of the old one, with the edit applied and `starts_on = D`.
 
+## Placement in a block (local, not yet synced)
+
+Second Brain can place a task in one day's occurrence of a timed routine (a "block"), written on the task's Markdown line as `🧱 <routine id> <YYYY-MM-DD>` (November 5, 2026). The date is the occurrence's own date, as `task_completion` and `task_exception` key it, so moving or retiming that occurrence keeps the tasks placed in it.
+
+Proposed optional `task` fields, **not sent yet**:
+
+| Field | Type | |
+|---|---|---|
+| `block_task_id` | string or null | The routine's id. |
+| `block_date` | date or null | The occurrence's own date. |
+
+Why they stay local: the hub accepts a payload with unknown fields (its Zod object schema strips them rather than rejecting them), but it folds every change into its snapshot through that schema, so the fields would be dropped there and from every phone write, and Second Brain would see them missing on every pull and send them again. Until Macklin Life's `task` schema carries them, the placement lives only in the Markdown line: rows built from a line leave it out, a hub row written back into a line leaves it as it is, and placing a task changes no synced field other than its date and time.
+
 ## Deletion
 
 Deleting a task tombstones it, along with its live sub-tasks and its exceptions. Its completions stay.

@@ -379,6 +379,7 @@ pub fn new_task_of(row: &Row, zone: Zone) -> NewTask {
         recurrence: row.get("recurrence").filter(|r| r.is_object()).and_then(|r| rule_text(r, str_field(row, "ends_on"))),
         done: str_field(row, "completed_at").map(|at| local_day_of(at, zone)),
         id: str_field(row, "id").map(str::to_owned),
+        block: None,
     }
 }
 
@@ -529,6 +530,30 @@ mod tests {
         let plan = plan_sync(&data, &echoed, "7", &at(2));
         assert!(plan.data.sync.outbox.is_empty());
         assert!(plan.write.is_empty());
+    }
+
+    // The placement (🧱) stays local: the hub's schema has no field for it
+    // (docs/tasks-sync-contract.md → Placement).
+    #[test]
+    fn placements_stay_local() {
+        let placed = "- [ ] Call bank #errands ⏱ 15m 🧱 shower 2026-10-05 📅 2026-10-06 🆔 bank\n";
+        let plain = observe_local(&TaskData::default(), &notes(), &at(0), ZONE).unwrap();
+        let with = observe_local(&TaskData::default(), &index_of(&[("Tasks/Inbox.md", placed), ("Tasks/Weekdays.md", WEEKDAYS)]), &at(0), ZONE).unwrap();
+        assert!(!row(&with, "bank").keys().any(|k| k.contains("block")), "no placement field is sent");
+        // Placing a task changes no synced field (its date and time do, through their own fields).
+        let mut synced = plain.clone();
+        synced.sync.outbox.clear();
+        assert!(observe_local(&synced, &index_of(&[("Tasks/Inbox.md", &placed.replace(" ⏱ 15m", "")), ("Tasks/Weekdays.md", WEEKDAYS)]), &at(1), ZONE).is_none());
+        // A hub row written back into the line keeps the placement.
+        let index = index_of(&[("Tasks/Inbox.md", placed)]);
+        let bank = index.by_id["bank"].clone();
+        let mut hub = row(&with, "bank").clone();
+        hub.insert("title".into(), json!("Call the bank"));
+        let (patch, _) = line_patch(&bank, &hub, ZONE);
+        assert_eq!(patch.block, None);
+        let line = crate::task::update_task_line(&bank.raw, &patch);
+        assert_eq!(crate::task::parse_task_line(&line).unwrap().block, Some(crate::task::BlockSlot::new("shower", "2026-10-05")));
+        assert!(new_task_of(&hub, ZONE).block.is_none());
     }
 
     #[test]

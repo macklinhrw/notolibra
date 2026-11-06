@@ -35,6 +35,7 @@ log = { workspace = true }
 markdown = { path = "../../markdown" }
 note_editor = { path = "../../note_editor" }
 note_model = { path = "../../note_model" }
+organize = { path = "../../organize" }
 regex = "1"
 rquickjs = { version = "0.14", features = ["loader"] }
 serde = { version = "1", features = ["derive"] }

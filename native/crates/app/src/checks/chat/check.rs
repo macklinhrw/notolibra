@@ -64,6 +64,8 @@ mod idle_compact;
 mod status;
 #[path = "check_visuals.rs"]
 mod visuals;
+#[path = "check_proposals.rs"]
+mod proposals;
 #[path = "check_vim.rs"]
 mod vim;
 #[path = "check_composer2.rs"]
@@ -476,6 +478,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "visuals" {
         visuals::visual_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "proposals" {
+        proposals::proposal_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }

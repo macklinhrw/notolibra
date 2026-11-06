@@ -391,11 +391,11 @@ async fn embed_test(
             }
         }
         "play" => {
-            let Some((source, _, Some(target))) = embeds.iter().find(|e| e.2.is_some()).cloned() else {
+            let Some((source, at)) = cx.update(|cx| editor.read(cx).play_button_for_test()) else {
                 log::info!("embeds: nothing to play");
                 return;
             };
-            let (x, y) = (f64::from(f32::from(target.left())) + 24.5, f64::from(f32::from(target.bottom())) - 48.5);
+            let (x, y) = (f64::from(f32::from(at.x)), f64::from(f32::from(at.y)));
             mac::send_mouse(ns_window, mac::MouseKind::Down, x, y);
             mac::send_mouse(ns_window, mac::MouseKind::Up, x, y);
             for _ in 0..16 {
