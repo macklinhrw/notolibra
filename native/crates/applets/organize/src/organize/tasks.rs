@@ -34,6 +34,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "today.rs"]
+mod today;
+pub use today::{FocusReadout, label_color};
+
 /// The list a pane shows (`View`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum View {
@@ -217,6 +221,8 @@ pub struct TasksPane {
     tray: Option<bool>,
     zoom: f32,
     replan_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Today's timeline (`today`).
+    today: today::TodayState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -283,6 +289,7 @@ impl TasksPane {
             tray: state.get("tray").and_then(Value::as_bool),
             zoom: state.get("zoom").and_then(Value::as_f64).map_or(1., |z| z as f32),
             replan_bounds: Rc::default(),
+            today: Default::default(),
             _subscriptions: subscriptions,
         };
         this.sync_calendars(cx);
@@ -1819,6 +1826,10 @@ impl TasksPane {
             .pb(px(if narrow_padding { 4. } else { 6. }))
             .children(nav_toggle)
             .child(div().min_w_0().truncate().text_size(px(22.)).font_weight(FontWeight::BOLD).child(title))
+            .when(self.view == View::Today && !searching, |d| {
+                let line = format!("{} · {}", organize::time::long_date(&clock::today()), self.today_subtitle(cx));
+                d.child(div().min_w_0().truncate().pt(px(5.)).text_size(px(12.5)).text_color(::ui::colors(cx).muted_foreground).child(line))
+            })
             .child(div().flex_1())
             .when(self.view == View::Today && !searching, |d| {
                 d.child(header_button("tasks-replan", "wand-sparkles", "Re-plan").relative().open(matches!(self.popup, Some(Popup::Replan { .. }))).tooltip("Re-plan the rest of the day").child(::ui::measure(replan_bounds)).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
@@ -1888,7 +1899,8 @@ impl Render for TasksPane {
         .absolute()
         .size_full();
         let main: AnyElement = if calendar {
-            div().flex_1().min_w_0().min_h_0().flex().flex_col().relative().child(self.calendar.clone()).children(self.notice.as_ref().map(|_| {
+            let banner = self.render_proposal_banner(pal, cx);
+            div().flex_1().min_w_0().min_h_0().flex().flex_col().relative().children(banner).child(self.calendar.clone()).children(self.notice.as_ref().map(|_| {
                 div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(self.render_notice(pal, cx).shadow_lg().max_w(px(520.)))
             })).into_any_element()
         } else {
@@ -1897,34 +1909,7 @@ impl Render for TasksPane {
             let scroll = div().id("tasks-scroll").group("tasks-scroll").flex_1().min_h_0().min_w_0().pt(px(4.)).child(list);
             let header = self.render_header(pal, cx);
             if self.view == View::Today && !searching {
-                let stacked = self.width.get() - if nav && !narrow { 250. } else { 0. } < 860.;
-                let max_list = self.height.get() * 0.42;
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(header)
-                    .child(if stacked {
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .child(div().flex().flex_col().min_h(px(120.)).max_h(px(max_list)).child(scroll))
-                            .child(div().flex_1().min_h(px(260.)).border_t_1().border_color(pal.border).flex().child(self.timeline.clone()))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .child(div().flex_1().min_w(px(280.)).flex().flex_col().child(scroll))
-                            .child(div().flex_grow(1.1).flex_shrink(1.).flex_basis(px(0.)).min_w(px(300.)).border_l_1().border_color(pal.border).flex().child(self.timeline.clone()))
-                            .into_any_element()
-                    })
-                    .into_any_element()
+                self.render_today(header, pal, window, cx)
             } else {
                 div().flex_1().min_w_0().min_h_0().flex().flex_col().child(header).child(scroll).into_any_element()
             }
@@ -1974,6 +1959,9 @@ impl Render for TasksPane {
                     cx.stop_propagation();
                     let direction = if keys.modifiers.shift { organize::history::Direction::Redo } else { organize::history::Direction::Undo };
                     this.undo(direction, cx);
+                } else if keys.key == "enter" && keys.modifiers.platform && this.organize.read(cx).pending_proposal().is_some() {
+                    cx.stop_propagation();
+                    this.apply_proposal(cx);
                 } else if keys.key == "y" && keys.modifiers.control && !keys.modifiers.platform {
                     cx.stop_propagation();
                     this.undo(organize::history::Direction::Redo, cx);

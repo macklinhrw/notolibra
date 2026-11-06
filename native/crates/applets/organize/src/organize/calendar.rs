@@ -735,6 +735,70 @@ fn stack(items: &[&Occurrence], placed: &HashMap<String, ItemPlacement>, hour: f
     spots
 }
 
+/// A changed block's old place under the pending proposal: a dashed
+/// outline saying where it was, with its row's number.
+fn was_outline(item: &Occurrence, change: &organize::proposal::Change, placed: &HashMap<String, ItemPlacement>, spots: &HashMap<String, (f32, f32)>, column_width: f32, pal: ::ui::Colors) -> AnyElement {
+    let place = placed.get(&item.key).copied().unwrap_or(ItemPlacement { column: 0, span: 1, columns: 1, cluster: 0, depth: 0 });
+    let (start, _) = block(item, None);
+    let (top, height) = spots.get(&item.key).copied().unwrap_or((start as f32, MIN_EVENT_HEIGHT));
+    let pixels = place.span as f32 / place.columns as f32 * column_width - 3.;
+    let was = change.was.as_ref().map(|s| s.short()).unwrap_or_default();
+    div()
+        .id(SharedString::from(format!("event-was-{}", item.key)))
+        .absolute()
+        .top(px(top))
+        .h(px(height))
+        .left(relative(place.column as f32 / place.columns as f32))
+        .ml(px(1.))
+        .w(px(pixels.max(8.)))
+        .flex()
+        .items_start()
+        .gap(px(5.))
+        .px(px(5.))
+        .py(px(1.))
+        .overflow_hidden()
+        .rounded(px(6.))
+        .border_1()
+        .border_dashed()
+        .border_color(pal.input)
+        .text_size(px(11.))
+        .line_height(px(EVENT_LINE))
+        .text_color(pal.muted_foreground)
+        .tooltip(::ui::tip(format!("{} · was {was} · proposed #{}", display_title(&item.task.title), change.number)))
+        .child(div().min_w_0().truncate().child(format!("was {was}")))
+        .into_any_element()
+}
+
+/// Where the pending proposal puts a block: its title and time, with the
+/// number of its row in the chat's card.
+fn proposed_block(change: &organize::proposal::Change, start: i64, length: u32, hour: f32, pal: ::ui::Colors) -> AnyElement {
+    let end = start + i64::from(length);
+    div()
+        .id(SharedString::from(format!("event-proposed-{}", change.number)))
+        .absolute()
+        .top(px(start as f32 * hour / 60.))
+        .h(px((length as f32 * hour / 60. - 2.).max(MIN_EVENT_HEIGHT)))
+        .left(px(1.))
+        .w(relative(0.62))
+        .flex()
+        .items_start()
+        .gap(px(5.))
+        .px(px(5.))
+        .py(px(2.))
+        .overflow_hidden()
+        .rounded(px(6.))
+        .bg(::ui::mix(pal.document, pal.accent, 0.3))
+        .border_1()
+        .border_color(pal.accent)
+        .text_size(px(12.))
+        .line_height(px(EVENT_LINE))
+        .text_color(pal.foreground)
+        .tooltip(::ui::tip(format!("Proposed #{}: {} · {}–{}{}", change.number, change.title, time_label(&time_of(start)), time_label(&time_of(end.min(24 * 60 - 1))), if change.note.is_empty() { String::new() } else { format!(" · {}", change.note) })))
+        .child(div().flex_none().mt(px(1.)).size(px(16.)).rounded_full().flex().items_center().justify_center().text_size(px(10.)).font_weight(FontWeight::BOLD).bg(pal.accent).text_color(pal.background).child(change.number.to_string()))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(change.title.clone())).child(div().text_size(px(11.)).truncate().child(format!("{}–{}", compact_time(&time_of(start)), compact_time(&time_of(end.min(24 * 60 - 1)))))))
+        .into_any_element()
+}
+
 fn block(item: &Occurrence, resize: Option<(&str, i64)>) -> (i64, i64) {
     let start = minutes_of(item.time.as_deref().unwrap_or("00:00"));
     let length = match resize {
@@ -1344,6 +1408,8 @@ impl CalendarView {
             Some(Gesture::Resize { occurrence, start, end, .. }) => Some((occurrence.key.clone(), end - start)),
             _ => None,
         };
+        // The chat's pending proposal, drawn in place (docs/tasks.md → Redesign D).
+        let proposal = self.organize.read(cx).pending_proposal().cloned();
         let moving_reminder = match &self.gesture {
             Some(Gesture::Reminder { moved: true, occurrence, day, minutes, .. }) => Some((occurrence.key.clone(), day.clone(), *minutes, occurrence.reminder.text.clone())),
             _ => None,
@@ -1531,7 +1597,20 @@ impl CalendarView {
                     children.push(self.render_group(group, &entries, day, hour, across, group_height(group), pal, cx));
                 }
                 for item in &ungrouped {
-                    children.push(self.render_event(item, day, &placed, &spots, column_width, resize_ref, moving_key.as_deref(), pal, cx));
+                    match proposal.as_ref().and_then(|p| p.change_for(&item.key)).filter(|c| c.included) {
+                        Some(change) => children.push(was_outline(item, change, &placed, &spots, column_width, pal)),
+                        None => children.push(self.render_event(item, day, &placed, &spots, column_width, resize_ref, moving_key.as_deref(), pal, cx)),
+                    }
+                }
+                // Where the proposal puts blocks on this day, numbered.
+                if let Some(proposal) = &proposal {
+                    for change in proposal.changes.iter().filter(|c| c.included) {
+                        if let Some(next) = change.now.as_ref().filter(|n| n.date == *day)
+                            && let Some(start) = next.start
+                        {
+                            children.push(proposed_block(change, start, next.length, hour, pal));
+                        }
+                    }
                 }
                 for r in day_reminders.iter().filter(|r| !grouped.contains(&r.key)) {
                     let place = placed.get(&r.key).copied().unwrap_or(ItemPlacement { column: 0, span: 1, columns: 1, cluster: 0, depth: 0 });

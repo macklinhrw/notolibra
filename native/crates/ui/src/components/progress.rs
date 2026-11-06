@@ -9,6 +9,7 @@ use crate::styled::StyledExt as _;
 pub struct Progress {
     value: f32,
     tone: Tone,
+    fill: Option<Hsla>,
     height: Pixels,
     style: StyleRefinement,
 }
@@ -16,11 +17,18 @@ pub struct Progress {
 impl Progress {
     /// `value` from 0 to 1 (clamped).
     pub fn new(value: f32) -> Progress {
-        Progress { value: if value.is_nan() { 0. } else { value.clamp(0., 1.) }, tone: Tone::Accent, height: px(4.), style: StyleRefinement::default() }
+        Progress { value: if value.is_nan() { 0. } else { value.clamp(0., 1.) }, tone: Tone::Accent, fill: None, height: px(4.), style: StyleRefinement::default() }
     }
 
     pub fn tone(mut self, tone: Tone) -> Progress {
         self.tone = tone;
+        self
+    }
+
+    /// A theme role's colour for the fill, when no tone names it (a
+    /// label's colour: the note link, the muted text).
+    pub fn color(mut self, color: Hsla) -> Progress {
+        self.fill = Some(color);
         self
     }
 
@@ -39,7 +47,7 @@ impl Styled for Progress {
 impl RenderOnce for Progress {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
-        let fill = self.tone.solid(c).0;
+        let fill = self.fill.unwrap_or_else(|| self.tone.solid(c).0);
         let bar = div()
             .w_full()
             .h(self.height)
