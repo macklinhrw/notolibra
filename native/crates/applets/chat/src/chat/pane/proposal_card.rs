@@ -101,7 +101,7 @@ impl ChatPane {
                 .text_color(pal.muted_foreground)
                 .child("§")
                 .child(
-                    div().flex_1().min_w_0().child("Followed ").child(
+                    div().flex_1().min_w_0().flex().flex_wrap().gap(px(4.)).child("Followed").child(
                         div()
                             .id("proposal-rule-link")
                             .text_color(pal.link)

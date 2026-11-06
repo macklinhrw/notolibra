@@ -155,6 +155,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     settings(&mut d, cx).await;
     sync(&mut d, &vault, cx).await;
     chat_tools(&mut d, &vault, &today, cx).await;
+    today_blocks(&mut d, &vault, &today, cx).await;
     d.summary();
 }
 
@@ -731,30 +732,48 @@ async fn chat_tools(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp
     );
 
     let call = |name: &str, args: Value, cx: &mut AsyncApp| cx.update(|cx| run_tool(name, &args, cx));
+    // Schedule changes are proposed; the user applies them (docs/tasks.md → Redesign D).
+    let apply = |cx: &mut AsyncApp| cx.update(|cx| organize_of(cx).update(cx, |o, cx| o.apply_proposal(cx)));
+    let proposed = |text: &str| text.starts_with("Proposed, not applied") && chat_model::proposals::proposal_id(text).is_some();
     let schedule = call("tasks_schedule", json!({}), cx);
     d.ok("tasks_schedule reads today's routines and tasks", schedule.success && schedule.text.contains("Water the plants") && schedule.text.contains("(id "), &schedule.text);
-    let added = call("task_add", json!({ "title": "Stretch", "date": today, "time": "16:00", "duration": 20, "project": "Health", "labels": ["body"] }), cx);
+    let added = call("task_add", json!({ "title": "Stretch", "date": today, "time": "16:00", "duration": 20, "project": "Health", "labels": ["body"], "rule": "Move every afternoon" }), cx);
+    let before = read(vault, "Tasks/Health.md");
+    d.ok("task_add of a timed task proposes it and writes nothing yet", added.success && proposed(&added.text) && before.is_empty(), format!("{} / {before}", added.text));
+    let water = cx.update(|cx| organize_of(cx).read(cx).index.tasks.iter().find(|t| t.title.starts_with("Water the plants")).and_then(|t| t.id.clone())).unwrap_or_default();
+    let other = cx.update(|cx| crate::organize::agent::run_tool_in("task_skip", &json!({ "id": water, "date": today }), Some("another-chat"), cx));
+    d.ok("another chat's change waits while a proposal is pending", !other.success && other.text.contains("Another chat"), &other.text);
+    let outcome = apply(cx);
+    d.frames(300, cx).await;
     let health = read(vault, "Tasks/Health.md");
     d.ok(
-        "task_add creates the project and writes the timed task",
-        added.success && health.lines().any(|l| l.starts_with("- [ ] Stretch #body") && l.contains(&format!("📅 {today}")) && l.contains("⏰ 16:00") && l.contains("⏱ 20m")),
-        format!("{} / {health}", added.text),
+        "applied, task_add creates the project and writes the timed task",
+        matches!(outcome, Some(organize::proposal::Outcome::Applied { count: 1 })) && health.lines().any(|l| l.starts_with("- [ ] Stretch #body") && l.contains(&format!("📅 {today}")) && l.contains("⏰ 16:00") && l.contains("⏱ 20m")),
+        format!("{outcome:?} / {health}"),
     );
     let found = call("tasks_find", json!({ "query": "stretch" }), cx);
     let id_of = |text: &str| text.split("(id ").nth(1).and_then(|r| r.split(';').next()).unwrap_or("").to_owned();
     let stretch = id_of(&found.text);
     d.ok("tasks_find finds it with its id and project", found.success && !stretch.is_empty() && found.text.contains("Health"), &found.text);
     let updated = call("task_update", json!({ "id": stretch, "time": "16:30" }), cx);
-    d.ok("task_update retimes it", updated.success && read(vault, "Tasks/Health.md").contains("⏰ 16:30"), &updated.text);
-    let water = cx.update(|cx| organize_of(cx).read(cx).index.tasks.iter().find(|t| t.title.starts_with("Water the plants")).and_then(|t| t.id.clone())).unwrap_or_default();
+    let unchanged = read(vault, "Tasks/Health.md").contains("⏰ 16:00");
+    apply(cx);
+    d.ok("task_update retimes it once applied", updated.success && proposed(&updated.text) && unchanged && read(vault, "Tasks/Health.md").contains("⏰ 16:30"), &updated.text);
+    let renamed = call("task_update", json!({ "id": stretch, "notes": "Hips and back" }), cx);
+    d.ok("a description changes at once", renamed.success && !proposed(&renamed.text) && read(vault, "Tasks/Health.md").contains("Hips and back"), &renamed.text);
     let skipped = call("task_skip", json!({ "id": water, "date": today }), cx);
+    let pending = call("tasks_schedule", json!({ "from": today }), cx);
+    d.ok("tasks_schedule lists the pending proposal apart from the schedule", pending.text.contains("Pending proposal") && pending.text.contains("Water the plants: was") && !pending.text.contains("[skipped]"), &pending.text);
+    apply(cx);
     let day = call("tasks_schedule", json!({ "from": today }), cx);
     d.ok("task_skip skips today's routine only", skipped.success && day.text.lines().any(|l| l.contains("[skipped]") && l.contains("Water the plants")), &day.text);
     let reset = call("day_reset", json!({ "date": today }), cx);
+    apply(cx);
     let day = call("tasks_schedule", json!({ "from": today }), cx);
     d.ok("day_reset restores it", reset.success && reset.text.contains("1 skip restored") && !day.text.contains("[skipped]"), format!("{} / {}", reset.text, day.text));
     let tomorrow = add_days(today, 1);
     let moved = call("task_move_occurrence", json!({ "id": water, "date": tomorrow, "time": "09:00" }), cx);
+    apply(cx);
     let next = call("tasks_schedule", json!({ "from": tomorrow }), cx);
     d.ok(
         "task_move_occurrence retimes one day's occurrence",
@@ -764,11 +783,147 @@ async fn chat_tools(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp
     let routine = call("task_complete", json!({ "id": water }), cx);
     d.ok("task_complete asks for a routine's date", !routine.success && routine.text.contains("give the occurrence `date`"), &routine.text);
     let done = call("task_complete", json!({ "id": stretch }), cx);
-    d.ok("task_complete checks a task off", done.success && read(vault, "Tasks/Health.md").contains("- [x] Stretch"), &done.text);
+    d.ok("task_complete checks a task off at once", done.success && read(vault, "Tasks/Health.md").contains("- [x] Stretch"), &done.text);
     let deleted = call("task_delete", json!({ "id": stretch }), cx);
     d.ok("task_delete removes it", deleted.success && !read(vault, "Tasks/Health.md").contains("Stretch"), &deleted.text);
     let missing = call("task_update", json!({ "id": "nope", "time": "10:00" }), cx);
     d.ok("an unknown id fails with a hint", !missing.success && missing.text.contains("tasks_find"), &missing.text);
+}
+
+/// Today's blocks (docs/tasks.md → Redesign A), last, as its routines'
+/// times follow the clock and would notify during the checks above: a
+/// finished block folded, the current one open with its placed tasks, an
+/// empty one with Fill from its project, a coming one over its length, a
+/// run of short steps, the rail; Fill and its undo, a drop placing a task,
+/// +15 m; and the chat's proposal drawn in Today and the calendar, applied
+/// with a row left out (one undo step), then another discarded.
+async fn today_blocks(d: &mut Driver, vault: &Path, today: &str, cx: &mut AsyncApp) {
+    use organize::layout::time_of;
+    let now = clock::minutes_now();
+    if !(150..=1230).contains(&now) {
+        log::info!("organize: Today's blocks skipped: the clock ({}) leaves no room for the day's blocks", time_of(now));
+        return;
+    }
+    let (p0, c0) = (now - 150, now - 20);
+    let (n0, n1) = (c0 + 60, c0 + 125);
+    let w0 = n1 + 70;
+    let yesterday = add_days(today, -1);
+    let t = time_of;
+    let routines = format!(
+        "## Day\n- [ ] Morning routine #care ⏰ {} ⏱ 45m 🔁 every day 📅 {today} 🆔 rtmorn\n- [ ] Interview prep 2 #interview ⏰ {} ⏱ 1h 🔁 every day 📅 {today} 🆔 rtiv2\n\tFrom [[Graphs]].\n- [ ] Interview prep 3 #interview ⏰ {} ⏱ 1h 🔁 every day 📅 {today} 🆔 rtiv3\n- [ ] Work block 3 #work ⏰ {} ⏱ 1h 🔁 every day 📅 {today} 🆔 rtwk3\n\n## Wind-down\n- [ ] Floss ⏰ {} ⏱ 5m 🔁 every day 📅 {today} 🆔 rtfl\n- [ ] Face care ⏰ {} ⏱ 10m 🔁 every day 📅 {today} 🆔 rtfc\n- [ ] Read ⏰ {} ⏱ 15m 🔁 every day 📅 {today} 🆔 rtrd\n",
+        t(p0), t(c0), t(n0), t(n1), t(w0), t(w0 + 5), t(w0 + 15)
+    );
+    let prep = format!("- [ ] Course Schedule II ⏱ 25m 🧱 rtiv2 {today} 📅 {today} 🆔 tkcs2\n- [ ] Network Delay Time ⏱ 30m 🧱 rtiv2 {today} ⏫ 📅 {today} 🆔 tknet\n- [ ] Rate limiter mock ⏱ 1h 🔼 🆔 tkmock\n- [ ] Review missed practice ⏱ 10m 🔺 📅 {yesterday} 🆔 tkrev\n- [ ] Graph notes ⏱ 20m 🆔 tkgn\n");
+    let work = format!("- [ ] Redesign mockups #work ⏱ 45m 🧱 rtwk3 {today} ⏫ 🆔 tkmk\n- [ ] Budget bar #work ⏱ 30m 🧱 rtwk3 {today} 🆔 tkbb\n- [ ] Hover lag #work 📅 {today} 🆔 tkhv\n");
+    for (path, text) in [("Tasks/Weekdays.md", routines), ("Tasks/Interview prep.md", prep), ("Tasks/Notolibra.md", work)] {
+        let _ = std::fs::write(vault.join(path), text);
+    }
+    let read_in = d.until(8000, cx, |cx| cx.update(|cx| ["rtiv2", "tkhv", "rtrd"].iter().all(|id| organize_of(cx).read(cx).index.by_id.contains_key(*id)))).await.is_some();
+    d.ok("Today's routines and placed tasks are read", read_in, "not indexed");
+    let Some((_, OrganizeView::Tasks(pane))) = from_launcher(d, "Tasks", "tasks", cx).await else { return };
+    d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Today, cx)));
+    let morning = cx.update(|cx| pane.read(cx).task_for_test("Morning routine", cx));
+    if let Some(morning) = morning {
+        cx.update(|cx| pane.update(cx, |p, cx| p.toggle(&morning, Some(today.to_owned()), cx)));
+    }
+    d.frames(600, cx).await;
+    let lines = |pane: &Entity<crate::organize::tasks::TasksPane>, cx: &mut AsyncApp| cx.update(|cx| pane.update(cx, |p, cx| p.today_for_test(cx)));
+    let shown = lines(&pane, cx);
+    log::info!("organize: Today's blocks {shown:?}");
+    let line = |shown: &[String], start: &str, has: &[&str]| shown.iter().any(|l| l.starts_with(start) && has.iter().all(|h| l.contains(h)));
+    d.ok("a finished block folds to one line with what got done", line(&shown, "Past block Morning routine", &["Done"]), format!("{shown:?}"));
+    d.ok("the current block opens with the tasks placed in it", line(&shown, "Now block Interview prep 2", &["Course Schedule II, Network Delay Time"]), format!("{shown:?}"));
+    d.ok("an empty block offers Fill from its project", line(&shown, "Next block Interview prep 3", &["empty · Fill from Interview prep"]), format!("{shown:?}"));
+    d.ok("a coming block says its estimates run over", line(&shown, "Next block Work block 3", &["Redesign mockups, Budget bar", "15 m over"]), format!("{shown:?}"));
+    d.ok("a run of short steps is one card", shown.iter().any(|l| l.starts_with("run 3 steps")), format!("{shown:?}"));
+    d.ok(
+        "the rail totals each label's time and lists the tasks not yet placed",
+        shown.iter().any(|l| l.starts_with("time interview ") && l.ends_with(" of 120")) && shown.iter().any(|l| l == "unplaced Hover lag") && shown.iter().any(|l| l == "unplaced Review missed practice") && !shown.iter().any(|l| l == "unplaced Course Schedule II"),
+        format!("{shown:?}"),
+    );
+    d.shot("tasks-today-blocks", pane_bounds(), cx).await;
+    // Narrow: the rail goes under the timeline.
+    d.with_window(cx, |window, _| window.resize(size(px(820.), px(900.))));
+    crate::capture::mac::set_content_size(d.ns(), 820., 900.);
+    d.frames(500, cx).await;
+    d.shot("tasks-today-narrow", Some(Bounds::new(point(px(crate::workspace::RIBBON), px(0.)), size(px(820. - crate::workspace::RIBBON), px(900.)))), cx).await;
+    d.with_window(cx, |window, _| window.resize(size(px(1400.), px(900.))));
+    crate::capture::mac::set_content_size(d.ns(), 1400., 900.);
+    d.frames(400, cx).await;
+
+    // Fill from the project: by priority, then date, until the estimates fill it; one undo step.
+    cx.update(|cx| pane.update(cx, |p, cx| p.fill_for_test("Interview prep 3", cx)));
+    d.frames(500, cx).await;
+    let note = read(vault, "Tasks/Interview prep.md");
+    let slot = format!("🧱 rtiv3 {today}");
+    let placed = |note: &str, id: &str| note.lines().any(|l| l.contains(&format!("🆔 {id}")) && l.contains(&slot));
+    d.ok("Fill from Interview prep places its open tasks by priority until the hour is full", placed(&note, "tkrev") && placed(&note, "tkgn") && !placed(&note, "tkmock"), &note);
+    cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+    d.frames(400, cx).await;
+    let note = read(vault, "Tasks/Interview prep.md");
+    d.ok("one ⌘Z takes the whole fill back", !placed(&note, "tkrev") && !placed(&note, "tkgn"), &note);
+    // A task dropped on a block is placed in it.
+    cx.update(|cx| pane.update(cx, |p, cx| p.place_for_test("Hover lag", "Interview prep 3", cx)));
+    d.frames(500, cx).await;
+    let shown = lines(&pane, cx);
+    d.ok(
+        "dropping a task on a block places it there, off the rail",
+        read(vault, "Tasks/Notolibra.md").lines().any(|l| l.contains("🆔 tkhv") && l.contains(&slot)) && line(&shown, "Next block Interview prep 3", &["Hover lag"]) && !shown.iter().any(|l| l == "unplaced Hover lag"),
+        format!("{shown:?}"),
+    );
+    // +15 m: this day's occurrence only, with undo.
+    cx.update(|cx| pane.update(cx, |p, cx| p.extend_for_test("Interview prep 2", cx)));
+    d.frames(300, cx).await;
+    let o = organize(cx);
+    let length = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtiv2", today).and_then(|e| e.duration)));
+    d.ok("+15 m lengthens today's current block only", length == Some(75) && read(vault, "Tasks/Weekdays.md").contains("Interview prep 2 #interview ⏰") && read(vault, "Tasks/Weekdays.md").contains("⏱ 1h"), format!("{length:?}"));
+    cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+    d.frames(300, cx).await;
+
+    // The chat proposes; Today and the calendar draw it; the user applies part of it.
+    let chat = Some("check-chat");
+    let tool = |name: &str, args: Value, cx: &mut AsyncApp| cx.update(|cx| crate::organize::agent::run_tool_in(name, &args, chat, cx));
+    let moved = tool("task_move_occurrence", json!({ "id": "rtiv3", "date": today, "time": t(n0 + 30), "duration": 30, "rule": "Sleep anchor" }), cx);
+    let added = tool("task_add", json!({ "title": "Interview prep 3 (rest)", "date": today, "time": t(w0 - 35), "duration": 30, "project": "Interview prep" }), cx);
+    d.frames(400, cx).await;
+    let shown = lines(&pane, cx);
+    let untouched = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtiv3", today).is_none()));
+    d.ok(
+        "the chat's changes are a proposal: drawn in Today, nothing changed yet",
+        moved.success && added.success && untouched && shown.iter().any(|l| l.starts_with("was #1 Interview prep 3")) && line(&shown, "Next block #1 Interview prep 3", &[]) && shown.iter().any(|l| l.starts_with("new #2 Interview prep 3 (rest)")),
+        format!("{} / {} / {shown:?}", moved.text, added.text),
+    );
+    d.shot("tasks-today-proposal", pane_bounds(), cx).await;
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Calendar, cx)));
+    let mut state = serde_json::Map::new();
+    state.insert("mode".into(), json!("day"));
+    state.insert("anchor".into(), json!(today));
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_state(&state, cx)));
+    d.frames(500, cx).await;
+    d.shot("schedule-day-proposal", pane_bounds(), cx).await;
+    cx.update(|cx| pane.update(cx, |p, cx| p.set_view_for_test(View::Today, cx)));
+    d.frames(300, cx).await;
+    cx.update(|cx| o.update(cx, |o, cx| o.set_proposal_row(2, false, cx)));
+    cx.update(|cx| pane.update(cx, |p, cx| p.apply_proposal(cx)));
+    d.frames(500, cx).await;
+    let retimed = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtiv3", today)));
+    let outcome = cx.update(|cx| o.update(cx, |o, _| o.take_outcome("check-chat")));
+    d.ok(
+        "Apply applies the checked rows and leaves the rest out; the chat hears it",
+        retimed.as_ref().is_some_and(|e| e.time.as_deref() == Some(t(n0 + 30).as_str()) && e.duration == Some(30)) && !read(vault, "Tasks/Interview prep.md").contains("Interview prep 3 (rest)") && outcome.as_deref().is_some_and(|o| o.contains("applied 1 of") && o.contains("#2 Interview prep 3 (rest)")),
+        format!("{retimed:?} / {outcome:?}"),
+    );
+    cx.update(|cx| pane.update(cx, |p, cx| p.undo(organize::history::Direction::Undo, cx)));
+    d.frames(300, cx).await;
+    let back = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtiv3", today).is_none()));
+    d.ok("one ⌘Z undoes the applied proposal", back, "still moved");
+    let again = tool("task_skip", json!({ "id": "rtwk3", "date": today }), cx);
+    cx.update(|cx| pane.update(cx, |p, cx| p.discard_proposal(cx)));
+    d.frames(300, cx).await;
+    let skipped = cx.update(|cx| o.update(cx, |o, _| organize::ledger::Ledger::exception(o.ledger().as_ref(), "rtwk3", today).is_some()));
+    let outcome = cx.update(|cx| o.update(cx, |o, _| o.take_outcome("check-chat")));
+    d.ok("Discard changes nothing, and the chat hears it", again.success && !skipped && outcome.as_deref().is_some_and(|o| o.contains("discarded")), format!("{} / {outcome:?}", again.text));
 }
 
 fn organize_of(cx: &App) -> Entity<Organize> {

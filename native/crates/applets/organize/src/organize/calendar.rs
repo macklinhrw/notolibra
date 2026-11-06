@@ -1394,6 +1394,11 @@ impl CalendarView {
         };
         let gutter = if narrow { 40. } else { 56. };
         let column_width = f32::from(self.columns.get().size.width) / n as f32;
+        // Shown for the first time (a Tasks pane that had shown Today): no
+        // width measured yet, so the blocks are laid out again once it is.
+        if column_width <= 0. {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
         let max_columns = MAX_SIDE_BY_SIDE.min(if column_width > 0. { (column_width / MIN_EVENT_WIDTH).floor() as usize } else { MAX_SIDE_BY_SIDE }).max(1);
         let moving = match &self.gesture {
             Some(Gesture::Move { moved: true, .. }) => self.gesture.clone(),
@@ -1489,7 +1494,8 @@ impl CalendarView {
             let cells: Vec<AnyElement> = days
                 .iter()
                 .map(|day| {
-                    let items: Vec<Occurrence> = by_day.get(day).map(|l| l.iter().filter(|o| o.time.is_none() && !o.skipped).cloned().collect()).unwrap_or_default();
+                    // A task placed in one of the day's blocks is drawn in Today's block, not here.
+                    let items: Vec<Occurrence> = by_day.get(day).map(|l| l.iter().filter(|o| o.time.is_none() && !o.skipped && o.task.block.as_ref().is_none_or(|b| b.day != o.day)).cloned().collect()).unwrap_or_default();
                     let target = self.external.as_ref().is_some_and(|e| e.day == *day && e.minutes.is_none()) || matches!(&moving, Some(Gesture::Move { all_day: true, day: d, .. }) if d == day);
                     let crowded = items.len() > ALL_DAY_CHIPS;
                     let visible: Vec<&Occurrence> = if crowded { items.iter().enumerate().filter(|(i, o)| *i < ALL_DAY_CHIPS - 1 || moving_key.as_deref() == Some(o.key.as_str())).map(|(_, o)| o).collect() } else { items.iter().collect() };

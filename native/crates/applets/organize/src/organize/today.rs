@@ -41,6 +41,8 @@ pub(super) struct TodayState {
     tick: Option<Task<()>>,
     skipped_open: bool,
     focus: Option<Entity<FocusReadout>>,
+    /// Today's own width at the last paint: the rail goes below under 860 px.
+    width: Rc<Cell<f32>>,
 }
 
 /// A label's colour: one of the theme's roles, the same every time.
@@ -416,7 +418,8 @@ impl TasksPane {
         let day: Vec<Occurrence> = occurrences_in(&index.tasks, ledger.as_ref(), &today, &today).into_iter().filter(|o| o.date == today).collect();
         let timeline = lines(&day, &today, proposal.as_ref());
         let nav = self.nav_shown() && !self.narrow();
-        let stacked = self.width.get() - if nav { 250. } else { 0. } < 860.;
+        let measured = self.today.width.get();
+        let stacked = if measured > 0. { measured < 860. } else { self.width.get() - if nav { 250. } else { 0. } < 860. };
         let mut children: Vec<AnyElement> = Vec::new();
         if self.notice.is_some() {
             children.push(div().px(px(16.)).pb(px(6.)).child(self.render_notice(pal, cx)).into_any_element());
@@ -529,7 +532,24 @@ impl TasksPane {
         } else {
             div().flex_1().min_h_0().flex().child(scroll).child(div().id("today-rail").w(px(320.)).flex_none().border_l_1().border_color(pal.border).bg(pal.surface_sunken).overflow_y_scroll().children(rail)).into_any_element()
         };
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(header).children(banner).child(body).into_any_element()
+        // Lays out again when Today's measured width disagrees with the layout drawn.
+        let (cell, weak) = (self.today.width.clone(), cx.entity().downgrade());
+        let measure = canvas(
+            move |bounds, window, _| {
+                let width = f32::from(bounds.size.width);
+                cell.set(width);
+                if (width < 860.) != stacked {
+                    let weak = weak.clone();
+                    window.on_next_frame(move |_, cx| {
+                        let _ = weak.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(measure).child(header).children(banner).child(body).into_any_element()
     }
 
     fn render_skipped(&mut self, skipped: &[Occurrence], today: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -726,7 +746,8 @@ impl TasksPane {
             .child(
                 div()
                     .id(SharedString::from(format!("today-block-title-{}", o.key)))
-                    .min_w_0()
+                    .flex_shrink_0()
+                    .max_w(relative(0.6))
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(13.5))
@@ -737,7 +758,7 @@ impl TasksPane {
             .when(is_now, |d| d.child(::ui::Badge::new("Now").tone(::ui::Tone::Warning)))
             .when_some(line.badge, |d, n| d.child(div().flex_none().size(px(18.)).rounded_full().flex().items_center().justify_center().text_size(px(11.)).font_weight(FontWeight::BOLD).bg(pal.accent).text_color(pal.background).child(n.to_string())))
             .child(div().flex_1())
-            .child(div().flex_none().text_size(px(12.)).text_color(if over.is_some() && !is_now { pal.warning } else { pal.muted_foreground }).child(match over {
+            .child(div().min_w_0().truncate().text_size(px(12.)).text_color(if over.is_some() && !is_now { pal.warning } else { pal.muted_foreground }).child(match over {
                 Some(over) if !is_now => format!("{right} · {} over", minutes_label(over as i64)),
                 _ => right,
             }));
@@ -1055,6 +1076,15 @@ impl TasksPane {
         let Some(block) = self.task_for_test(routine, cx).and_then(|r| r.id.clone()) else { return };
         let dragged = DraggedTask { task: task.reference(), title: title.to_owned() };
         self.place_in(&dragged, BlockSlot::new(&block, &clock::today()), cx);
+    }
+
+    /// Presses +15 m on `routine`'s block today (checks).
+    pub fn extend_for_test(&mut self, routine: &str, cx: &mut Context<Self>) {
+        let (tasks, ledger) = self.organize.update(cx, |o, _| (o.index.tasks.clone(), o.ledger()));
+        let today = clock::today();
+        if let Some(o) = occurrences_in(&tasks, ledger.as_ref(), &today, &today).into_iter().find(|o| display_title(&o.task.title) == routine) {
+            self.extend(&o, cx);
+        }
     }
 
     /// Presses Fill from <project> on `routine`'s block today (checks).

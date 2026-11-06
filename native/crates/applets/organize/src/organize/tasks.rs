@@ -1825,7 +1825,7 @@ impl TasksPane {
             .px(px(if narrow_padding { 16. } else { 28. }))
             .pb(px(if narrow_padding { 4. } else { 6. }))
             .children(nav_toggle)
-            .child(div().min_w_0().truncate().text_size(px(22.)).font_weight(FontWeight::BOLD).child(title))
+            .child(div().min_w_0().truncate().when(self.view == View::Today, |d| d.flex_none()).text_size(px(22.)).font_weight(FontWeight::BOLD).child(title))
             .when(self.view == View::Today && !searching, |d| {
                 let line = format!("{} · {}", organize::time::long_date(&clock::today()), self.today_subtitle(cx));
                 d.child(div().min_w_0().truncate().pt(px(5.)).text_size(px(12.5)).text_color(::ui::colors(cx).muted_foreground).child(line))
@@ -1886,11 +1886,13 @@ impl Render for TasksPane {
         let id = cx.entity_id();
         let measure = canvas(
             move |bounds, _, cx| {
-                let before = width.get() < NARROW || width.get() < 860.;
-                let narrow_before = width.get() < NARROW;
+                // The widths layouts change at: narrow, Today's rail below the
+                // timeline without the sidebar (860) and with it (860 + 250).
+                let side = |w: f32| (w < NARROW, w < 860., w < 1110.);
+                let before = side(width.get());
                 width.set(f32::from(bounds.size.width));
                 height.set(f32::from(bounds.size.height));
-                if before != (width.get() < NARROW || width.get() < 860.) || narrow_before != (width.get() < NARROW) {
+                if before != side(width.get()) {
                     cx.notify(id);
                 }
             },
