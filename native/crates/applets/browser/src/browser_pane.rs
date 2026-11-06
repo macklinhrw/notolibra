@@ -2452,6 +2452,8 @@ impl BrowserPane {
         if let Some(page) = self.page() {
             page.close();
         }
+        // Its media went with it: the Audio panel stops listing the tab.
+        self.page.lock().unwrap().audio = Default::default();
     }
 
     /// Zen mode on or off for this page (`workspace::zen`): no scrollbar
@@ -2856,7 +2858,9 @@ impl BrowserPane {
     /// media open even when paused, so i could unpause it").
     fn audio_sources(&self, _: &App) -> Vec<crate::audio::Source> {
         let mut state = self.page.lock().unwrap();
-        let audible = state.page.as_ref().filter(|h| h.is_valid()).and_then(|h| h.audible());
+        // A closed page plays nothing, whatever its last media counts said.
+        let Some(page) = state.page.as_ref().filter(|h| h.is_valid()) else { return Vec::new() };
+        let audible = page.audible();
         state.audio.hear(audible);
         if !state.audio.shown(audible) {
             return Vec::new();
@@ -2875,7 +2879,8 @@ impl BrowserPane {
     /// sound, or muted or paused from the panel. Such a tab doesn't unload.
     pub fn keeps_audio(&self) -> bool {
         let mut state = self.page.lock().unwrap();
-        let audible = state.page.as_ref().filter(|h| h.is_valid()).and_then(|h| h.audible());
+        let Some(page) = state.page.as_ref().filter(|h| h.is_valid()) else { return false };
+        let audible = page.audible();
         state.audio.hear(audible);
         state.audio.listed(audible)
     }
