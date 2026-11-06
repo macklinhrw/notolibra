@@ -524,5 +524,7 @@ When one day's occurrence is lengthened or shortened (a calendar resize with "On
 
 **Deviations from the mockups:** the Day view's block shows its placed tasks' names on one line, not wrapped; the Week's crowded clusters keep their list card (now neutral) rather than one block each; Quick add picks out typed fields as chips under the title, not highlighted inside the text (the text field has no highlight ranges); the details panel's notes are an editable field with the links as chips under it, not rendered text; Completed's rows show the block or project, not Learn's details (cards, lesson); the header's clock reads as the Today header does (24-hour).
 
+**The details panel's title** leaves out the trailing label tags (the Label row shows them); an edit keeps them on the line, and tags typed into the field are taken as written (fixed on review, the same day).
+
 **Open:** whether a click on a Month day should also open its details; whether Not placed should show on undated tasks without an estimate; whether "this day only" should be remembered per routine.
 
