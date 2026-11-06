@@ -1026,6 +1026,17 @@ async fn schedule_screens(d: &mut Driver, vault: &Path, today: &str, cx: &mut As
         text.lines().any(|l| l.starts_with("- [ ] Tobira 4 vocabulary #japanese #vocab") && l.contains('⏫')) && text.contains("Chapter 4, see [[Tobira]].") && text.contains("Listen to the audio") && shown.contains(&"links: Tobira".to_owned()),
         format!("{text} / {shown:?}"),
     );
+    let field = cx.update(|cx| details.read(cx).title_field_for_test(cx));
+    d.with_window(cx, |window, cx| details.update(cx, |p, cx| p.set_title_for_test("Tobira 4 vocab list", window, cx)));
+    d.frames(400, cx).await;
+    let text = note(vault);
+    d.ok(
+        "screens: the title field leaves out the label tags, and an edit keeps them",
+        field == "Tobira 4 vocabulary" && text.lines().any(|l| l.starts_with("- [ ] Tobira 4 vocab list #japanese #vocab")),
+        format!("{field:?} / {text}"),
+    );
+    d.with_window(cx, |window, cx| details.update(cx, |p, cx| p.set_title_for_test("Tobira 4 vocabulary", window, cx)));
+    d.frames(300, cx).await;
     cx.update(|cx| details.update(cx, |p, cx| p.move_for_test("Tasks/Home.md", cx)));
     d.frames(500, cx).await;
     let home = read(vault, "Tasks/Home.md");

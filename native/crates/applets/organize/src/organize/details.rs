@@ -101,7 +101,7 @@ pub struct TaskDetails {
 impl TaskDetails {
     pub fn new(organize: Entity<Organize>, reference: TaskRef, day: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> TaskDetails {
         let task = organize.read(cx).index.find(&reference);
-        let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6).default_value(task.as_ref().map(|t| t.title.clone()).unwrap_or_default()));
+        let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6).default_value(task.as_ref().map(|t| display_title(&t.title)).unwrap_or_default()));
         let description = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 16).placeholder("Notes").default_value(task.as_ref().map(|t| t.description.clone()).unwrap_or_default()));
         let label = cx.new(|cx| InputState::new(window, cx).placeholder("Add label"));
         let subscriptions = vec![
@@ -193,8 +193,8 @@ impl TaskDetails {
         let key = task.key();
         let changed = key != self.shown;
         self.shown = key;
-        if (changed || !self.title.read(cx).focus_handle(cx).is_focused(window)) && self.title.read(cx).value().as_ref() != task.title.as_str() {
-            let title = task.title.clone();
+        if (changed || !self.title.read(cx).focus_handle(cx).is_focused(window)) && self.title.read(cx).value().as_ref() != display_title(&task.title).as_str() {
+            let title = display_title(&task.title);
             self.title.update(cx, |s, cx| s.set_value(title, window, cx));
         }
         if (changed || !self.description.read(cx).focus_handle(cx).is_focused(window)) && self.description.read(cx).value().as_ref() != task.description.as_str() {
@@ -216,8 +216,13 @@ impl TaskDetails {
 
     fn commit_title(&mut self, cx: &mut Context<Self>) {
         let Some(task) = self.task(cx) else { return };
-        let next = self.title.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
-        if !next.is_empty() && next != task.title {
+        // The field shows the title without its trailing label tags (the
+        // Label row shows them); an edit keeps them on the line.
+        let edited = self.title.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
+        let tags = task.title.strip_prefix(display_title(&task.title).as_str()).unwrap_or("").trim().to_owned();
+        // Typing tags of your own takes them as written.
+        let next = if tags.is_empty() || edited.split_whitespace().any(|w| w.starts_with('#')) { edited.clone() } else { format!("{edited} {tags}") };
+        if !edited.is_empty() && next != task.title {
             let reference = task.reference();
             self.run(|a| a.update(&reference, &TaskPatch { title: Some(next), ..TaskPatch::default() }, None), cx);
         }
@@ -400,6 +405,11 @@ impl TaskDetails {
     }
 
     // Verification runs.
+
+    /// What the title field shows (checks).
+    pub fn title_field_for_test(&self, cx: &App) -> String {
+        self.title.read(cx).value().to_string()
+    }
 
     pub fn set_title_for_test(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.title.update(cx, |s, cx| s.set_value(title.to_owned(), window, cx));
