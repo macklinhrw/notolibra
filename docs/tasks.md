@@ -480,3 +480,10 @@ When one day's occurrence is lengthened or shortened (a calendar resize with "On
 - **Hours by label** assume every routine carries a label; Macklin Life's categories already map to labels.
 - **Proposals replace direct edits** by the chat's task tools; a setting could keep applying at once.
 - **Colours by label** use the theme's roles (accent, link, warning, success, muted), as Kind colours do in the design system.
+
+**Built (November 5, 2026, branch `t3/a2732865`).** Both parts, as described above, with these defaults:
+- **Placement field:** `🧱 <routine id> <YYYY-MM-DD>`, after ⏰/⏱ and before the Obsidian Tasks fields. A one-off placed in a block takes that day's 📅 and drops its own ⏰. Kept local: the hub keeps unknown fields out of its snapshot and the phone drops them, so `block_task_id` / `block_date` are listed in the sync contract as proposed, not sent.
+- **What proposes:** moves, retimes, skips, "this and following", Reset day, placing, and adding or updating a task's date, time, duration or repeat. Completions, titles, labels, notes, undated tasks and deletes apply at once.
+- **One pending proposal per vault.** The same chat's calls stack onto it (a newer change to the same item replaces its row, keeping its number); another chat's are refused until it is applied or discarded. It lives in memory, so quitting discards it. Apply is all-or-none, one undo step; the outcome reaches the agent once, in its next message's workspace state.
+- **Not built:** the Learn practice chip (Organize doesn't depend on Learn). In Today the old place is a dashed row in time order, not a side-by-side outline.
+- **Open:** whether splitting a routine ("this and following") moves later placements to the new id; whether deleting a routine should propose; adding the placement fields to Macklin Life's schema.
