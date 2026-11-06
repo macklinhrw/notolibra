@@ -536,6 +536,13 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let first = cx.update(|cx| search.read(cx).first_results_ms);
     check.ok("results draw soon after typing", shown.is_some() && first.is_some_and(|ms| ms < 200.), format!("{first:?} ms"));
     run.shot_pane("search", Some("search"), cx);
+    // Typing on: the rows shown stay until the new answer comes (no empty
+    // flash between keystrokes), then backspace back to "japanese".
+    run.type_text("h");
+    let (pending, kept) = cx.update(|cx| search.update(cx, |s, cx| (!s.ready_for_test(), s.rows_for_test(cx).len())));
+    check.ok("typing keeps the last rows until the answer comes", !pending || kept == rows.len(), format!("pending {pending}, {kept} rows (had {})", rows.len()));
+    run.key(51, "\u{7f}", 0);
+    run.until(3000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     // ↓ ↓ Enter: the first block opens at its offset.
     run.key(125, "\u{F701}", 0);
     run.key(125, "\u{F701}", 0);

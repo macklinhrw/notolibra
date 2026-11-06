@@ -8,8 +8,9 @@
 //! - **Searching** runs on a background thread against the shared vault
 //!   index (`tools::index`), with unsaved drafts searched in place of their
 //!   files. A response is shown only if it still answers the current query,
-//!   scope, filters and limit; while a new query runs the list is empty and
-//!   the summary says "Searching…", but a refresh of the same query (the
+//!   scope, filters and limit. While a new query runs the summary says
+//!   "Searching…" and the rows last shown stay (of the kind asked for), so
+//!   typing never flashes an empty list; a refresh of the same query (the
 //!   index changed) keeps the rows and counts (0.2.61).
 //! - **Results** are 88 px rows in a virtualized list: pages, then blocks,
 //!   each with its title and excerpt highlighted (`highlightPattern`), a
@@ -79,6 +80,9 @@ pub struct SearchView {
     running: bool,
     queued: bool,
     generation: u64,
+    /// The rows last drawn for a settled search (or recent pages), kept on
+    /// screen while the next query runs.
+    shown: Rc<Vec<SearchHit>>,
     /// The palette's view: a Close button, and Escape closes.
     palette: bool,
     inbox: String,
@@ -139,6 +143,7 @@ impl SearchView {
             running: false,
             queued: false,
             generation: 0,
+            shown: Rc::default(),
             palette,
             drafts: None,
             focus_handle: cx.focus_handle(),
@@ -339,7 +344,8 @@ impl SearchView {
     }
 
     /// The rows shown: matching pages, notes close in meaning and blocks,
-    /// or recent pages.
+    /// or recent pages. While a new query runs, the rows last shown (of the
+    /// kind asked for) stay until its answer comes.
     fn hits(&self, cx: &mut App) -> Vec<SearchHit> {
         if self.query.trim().is_empty() {
             if self.filters.kind == ResultKind::Blocks {
@@ -349,8 +355,22 @@ impl SearchView {
         }
         match self.current() {
             Some(response) => response.results.pages.iter().cloned().chain(self.meaning_rows()).chain(response.results.blocks.iter().cloned()).collect(),
-            None => Vec::new(),
+            None => self
+                .shown
+                .iter()
+                .filter(|hit| match self.filters.kind {
+                    ResultKind::All => true,
+                    ResultKind::Pages => hit.kind == HitKind::Page,
+                    ResultKind::Blocks => hit.kind != HitKind::Page,
+                })
+                .cloned()
+                .collect(),
         }
+    }
+
+    /// Whether a typed query is still waiting for its answer.
+    fn pending(&self) -> bool {
+        !self.query.trim().is_empty() && self.current().is_none()
     }
 
     /// `recent`: the explorer's recent files that are notes, else the first
@@ -633,6 +653,9 @@ impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = *ui::colors(cx);
         let hits: Rc<Vec<SearchHit>> = Rc::new(self.hits(cx));
+        if !self.pending() {
+            self.shown = hits.clone();
+        }
         if self.selected >= hits.len() && !hits.is_empty() {
             self.selected = hits.len() - 1;
         }
