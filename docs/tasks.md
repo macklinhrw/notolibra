@@ -455,3 +455,28 @@ When one day's occurrence is lengthened or shortened (a calendar resize with "On
 
 **Validation.** `tests/tasks.test.ts` covers the reported pair, a same-start pair, widening over freed columns, and nested depth. `npm run test:schedule-groups` still passes, including "a small overlap stays side by side" (tasks 15 minutes apart). `npm run test:calendar` was already failing before this change, waiting for a `Narrow pane` menu item; it fails identically on the original code.
 
+
+## Redesign: blocks hold the work, chat re-plans as a diff (November 5, 2026)
+
+**Requested.** Macklin asked for "complete redesign mockups for the schedule view as well as other task views that fit the app rather than being a copy of Todoist". The 3-day view showed "Work block 2" on every day with nothing to say what it was for. He was shown four mockups ([mockups/schedule-redesign.html](../mockups/schedule-redesign.html)): A, Today; B, a quieter Week; C, a project as a note; D, re-planning with chat as a diff. He chose **A and D**. B and C were not chosen.
+
+**A · Today: blocks hold the work.**
+- The day is a timeline centred on now, not a grid of equal hours.
+- Finished blocks fold to one line each with what got done ("3 tasks done in Notolibra", "Tobira 4 · 64 cards").
+- The current block opens: a bar of time elapsed, the tasks placed in it with their estimates, linked notes, a Learn practice, and the focus timer with Pause and +15 m.
+- A block with nothing placed in it says so and offers **Fill from <project>**.
+- Coming blocks show the tasks placed in them, and say when the estimates run over the block.
+- Runs of short steps (the wind-down) are one card of step chips.
+- A right rail shows time left per label (done of planned), the tasks not yet placed in a block (dragged onto one to place them), and the day's daily note.
+
+**D · Re-planning with chat is a diff.**
+- Chat's schedule changes arrive as a proposal; nothing changes until it is applied.
+- On the timeline each changed block keeps its old place as a dashed outline beside its new one, which carries a numbered badge.
+- In chat the proposal is a card of numbered rows (old time struck through → new time, and "this day only" for routines), each with a check to leave it out, and the planning rule it followed.
+- A banner over the timeline counts the changes, with **Discard** and **Apply** (⌘↩). Applying is one undo step.
+
+**Open for review (engineering defaults, not decided):**
+- **Placing a task in a block** is new data. Default: a field on the task line naming the routine and day it is placed in, carried in the sync contract.
+- **Hours by label** assume every routine carries a label; Macklin Life's categories already map to labels.
+- **Proposals replace direct edits** by the chat's task tools; a setting could keep applying at once.
+- **Colours by label** use the theme's roles (accent, link, warning, success, muted), as Kind colours do in the design system.

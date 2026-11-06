@@ -1,0 +1,474 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schedule redesign</title>
+<style>
+:root{--pg-fg:var(--foreground,#c0caf5);--pg-muted:var(--muted-foreground,#9aa5ce)}
+body{margin:0}
+.intro{font-family:var(--font-sans,-apple-system,system-ui);color:var(--pg-fg);margin:0 0 18px}
+.intro h1{font-size:18px;margin:0 0 6px}
+.intro p{margin:0 0 6px;color:var(--pg-muted);font-size:13px;line-height:1.5}
+.cap{font-family:var(--font-sans,-apple-system,system-ui);color:var(--pg-fg);margin:26px 0 8px}
+.cap b{font-size:15px}.cap span{display:block;color:var(--pg-muted);font-size:12.5px;line-height:1.5;margin-top:3px}
+.mock{width:100%}
+/* ---------- app (Tokyo Night) ---------- */
+.win{width:1280px;height:820px;background:#16161e;border-radius:10px;overflow:hidden;display:flex;font:13px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;color:#a9b1d6;border:1px solid #2a2c3c;box-sizing:border-box;position:relative}
+.win *{box-sizing:border-box}
+.ribbon{width:44px;flex:none;border-right:1px solid #101014;display:flex;flex-direction:column;align-items:center;gap:16px;padding-top:12px}
+.lights{display:flex;gap:6px;margin-bottom:14px}.lights i{width:10px;height:10px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.ribbon svg{width:17px;height:17px;stroke:#787c99;fill:none;stroke-width:1.6}
+.ribbon .lit svg{stroke:#c0caf5}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{height:36px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid #101014}
+.tab{height:28px;display:flex;align-items:center;padding:0 12px;border-radius:6px;color:#787c99;font-size:12.5px;gap:7px}
+.tab.on{background:#202330;color:#c0caf5}
+.applet{flex:1;display:flex;min-height:0;background:#1a1b26}
+.side{width:200px;flex:none;background:#16161e;border-right:1px solid #101014;padding:12px 8px;display:flex;flex-direction:column;gap:1px}
+.side h6{font-size:11px;font-weight:600;color:#565f89;margin:14px 8px 4px;letter-spacing:.02em}
+.ni{display:flex;align-items:center;gap:9px;height:28px;padding:0 8px;border-radius:6px;font-size:13px}
+.ni.on{background:#2a3352;color:#c0caf5;font-weight:500}
+.ni .n{margin-left:auto;color:#565f89;font-size:12px;font-variant-numeric:tabular-nums}
+.ni .dot{width:8px;height:8px;border-radius:3px;flex:none}
+.content{flex:1;display:flex;flex-direction:column;min-width:0}
+.head{height:56px;flex:none;display:flex;align-items:center;padding:0 20px;gap:12px;border-bottom:1px solid #101014}
+.head .t{font-size:18px;font-weight:600;color:#c0caf5}
+.head .s{font-size:12.5px;color:#787c99}
+.sp{flex:1}
+.seg{display:flex;background:rgba(169,177,214,.065);border-radius:7px;padding:2px;gap:2px}
+.seg span{height:24px;padding:0 11px;display:flex;align-items:center;border-radius:5px;font-size:12.5px;font-weight:500;color:#9aa5ce}
+.seg span.on{background:#2b2e40;color:#c0caf5;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.5)}
+.btn{white-space:nowrap;height:28px;padding:0 11px;display:inline-flex;align-items:center;gap:6px;border:1px solid #3b3e52;border-radius:6px;font-size:12.5px;font-weight:500;color:#c0caf5;background:rgba(169,177,214,.03)}
+.btn.pri{background:rgba(61,89,161,.87);border-color:transparent;color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:#9aa5ce}
+.kbd{font-size:10.5px;color:#787c99;border:1px solid #3b3e52;border-radius:4px;padding:0 4px;line-height:15px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;font-size:11.5px;color:#9aa5ce;background:rgba(169,177,214,.07);border:1px solid rgba(169,177,214,.12);white-space:nowrap}
+.link{color:#73daca}
+.mut{color:#787c99}.dim{color:#565f89}
+.cb{width:15px;height:15px;border-radius:50%;border:1.5px solid #545c7e;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.cb.sq{border-radius:4px}
+.cb.done{background:#3d4a6b;border-color:#3d4a6b}
+.cb.done:after{content:"";width:6px;height:3px;border-left:1.6px solid #c0caf5;border-bottom:1.6px solid #c0caf5;transform:rotate(-45deg) translate(1px,-1px)}
+/* label colours = theme roles */
+.L-work{--c:#7aa2f7}.L-jp{--c:#73daca}.L-int{--c:#e0af68}.L-fit{--c:#9ece6a}.L-care{--c:#787c99}.L-meal{--c:#9aa5ce}.L-one{--c:#bb9af7}
+.tint{background:color-mix(in srgb,var(--c) 13%,#1a1b26);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.swatch{width:8px;height:8px;border-radius:3px;background:var(--c);flex:none}
+
+/* ---- A: Today ---- */
+.a-body{flex:1;display:flex;min-height:0}
+.a-line{flex:1;overflow:hidden;padding:14px 22px 0 12px;position:relative}
+.a-line:after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#1a1b26)}
+.row{display:flex;gap:0;align-items:stretch;position:relative}
+.row .tm{width:70px;flex:none;text-align:right;padding:8px 14px 0 0;font-size:11.5px;color:#565f89;font-variant-numeric:tabular-nums}
+.row .sp2{width:18px;flex:none;position:relative}
+.row .sp2:before{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;background:#24283b}
+.row .sp2 i{position:absolute;left:4px;top:12px;width:10px;height:10px;border-radius:50%;background:#1a1b26;border:2px solid #3b3e52}
+.row.past .sp2 i{background:#3b3e52}
+.row.past .sp2:before{background:#3b3e52}
+.row.now .sp2 i{border-color:#e0af68;background:#e0af68}
+.row .bd{flex:1;padding:4px 0 6px 10px;min-width:0}
+.pastrow{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;border-radius:6px;color:#787c99;font-size:12.5px}
+.pastrow b{font-weight:500;color:#9aa5ce}
+.pastrow .r{margin-left:auto;font-size:12px;color:#565f89}
+.blk{border-radius:8px;padding:10px 12px}
+.blk .ttl{display:flex;align-items:center;gap:8px;font-weight:600;color:#c0caf5;font-size:13.5px}
+.blk .ttl .r{margin-left:auto;font-weight:400;font-size:12px;color:#787c99}
+.blk .meta{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.nowcard{padding:14px 16px 12px}
+.nowcard .bar{height:4px;border-radius:2px;background:rgba(169,177,214,.12);margin:10px 0 12px;position:relative}
+.nowcard .bar b{position:absolute;left:0;top:0;bottom:0;width:87%;background:#e0af68;border-radius:2px}
+.tasks{display:flex;flex-direction:column;gap:2px}
+.tk{display:flex;align-items:center;gap:9px;height:28px;padding:0 6px;border-radius:5px;font-size:13px;color:#a9b1d6}
+.tk.d{color:#565f89;text-decoration:line-through}
+.tk .r{margin-left:auto;font-size:11.5px;color:#787c99;display:flex;gap:6px;align-items:center}
+.focus{display:flex;align-items:center;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(169,177,214,.09)}
+.ring{width:34px;height:34px;border-radius:50%;background:conic-gradient(#e0af68 0 74%,rgba(169,177,214,.14) 0);display:flex;align-items:center;justify-content:center}
+.ring:after{content:"";width:26px;height:26px;border-radius:50%;background:#2a2a2c;background:color-mix(in srgb,#e0af68 13%,#1a1b26)}
+.empty{border:1px dashed #3b3e52;border-radius:8px;padding:10px 12px;color:#787c99;font-size:12.5px;display:flex;align-items:center;gap:10px}
+.empty .ttl{font-weight:600;color:#a9b1d6;font-size:13.5px;display:flex;gap:8px;align-items:center}
+.chain{display:flex;gap:4px;align-items:center;margin-top:7px}
+.chain span{height:20px;padding:0 8px;border-radius:10px;font-size:11.5px;display:flex;align-items:center;background:rgba(169,177,214,.06);color:#9aa5ce;border:1px solid rgba(169,177,214,.1)}
+.rail{width:330px;flex:none;border-left:1px solid #101014;background:#16161e;padding:16px;display:flex;flex-direction:column;gap:20px;overflow:hidden}
+.rail h5{margin:0 0 9px;font-size:12px;font-weight:600;color:#9aa5ce;display:flex;align-items:center}
+.rail h5 .r{margin-left:auto;font-weight:400;color:#565f89}
+.bud{display:flex;flex-direction:column;gap:9px}
+.bud .l{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.bud .l .r{margin-left:auto;color:#787c99;font-variant-numeric:tabular-nums;font-size:12px}
+.mbar{height:5px;border-radius:3px;background:rgba(169,177,214,.1);overflow:hidden;margin-top:4px;display:flex}
+.mbar b{background:var(--c)}
+.place{display:flex;flex-direction:column;gap:3px}
+.pl{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;background:#1a1b26;border:1px solid #24283b;font-size:12.5px;color:#a9b1d6}
+.pl .grip{width:6px;height:12px;background:radial-gradient(circle,#545c7e 1px,transparent 1.3px) 0 0/3px 3px;flex:none}
+.pl .r{margin-left:auto;font-size:11.5px;color:#787c99}
+.note{padding:10px;border-radius:6px;background:#1a1b26;border:1px solid #24283b;font-size:12.5px;line-height:1.5}
+
+/* ---- B: Week ---- */
+.wk{flex:1;display:flex;flex-direction:column;min-height:0}
+.wk-h{display:flex;border-bottom:1px solid #101014;height:62px;flex:none}
+.wk-ad{display:flex;border-bottom:1px solid #101014;height:28px;flex:none}
+.gut{width:50px;flex:none;font-size:10.5px;color:#565f89;text-align:right;padding-right:8px}
+.dc{border-left:1px solid #1f2030;position:relative;min-width:0}
+.dh{padding:8px 10px 0}
+.dh .d{display:flex;align-items:baseline;gap:6px;font-size:11px;color:#787c99;font-weight:600;letter-spacing:.03em}
+.dh .d b{font-size:17px;color:#a9b1d6;font-weight:600;letter-spacing:0}
+.dh .d .r{margin-left:auto;font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums}
+.dc.today .dh .d b{color:#1a1b26;background:#e0af68;border-radius:6px;padding:0 6px}
+.dc.today{background:#1c1e2b}
+.stack{height:5px;border-radius:3px;display:flex;gap:1px;overflow:hidden;margin-top:8px}
+.stack b{background:var(--c);opacity:.85}
+.stack b.todo{opacity:.3}
+.adc{padding:3px 4px}
+.adchip{height:20px;border-radius:4px;font-size:11px;padding:0 6px;display:flex;align-items:center;gap:5px;color:#c0caf5;overflow:hidden;white-space:nowrap}
+.grid{flex:1;display:flex;position:relative;overflow:hidden}
+.ev{position:absolute;left:3px;right:3px;border-radius:5px;padding:3px 6px;font-size:11px;line-height:1.3;color:#c0caf5;overflow:hidden}
+.ev .et{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev .em{color:#9aa5ce;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.done{background:color-mix(in srgb,var(--c) 22%,#1a1b26);border:1px solid transparent;color:#9aa5ce}
+.ev.done .et:before{content:"✓ ";color:var(--c)}
+.ev.miss{background:repeating-linear-gradient(135deg,transparent 0 5px,rgba(169,177,214,.06) 5px 6px);border:1px dashed #3b3e52;color:#565f89}
+.ev.miss .et{color:#787c99;font-weight:500}
+.ev.fut{background:color-mix(in srgb,var(--c) 9%,#1a1b26);border:1px solid color-mix(in srgb,var(--c) 22%,transparent)}
+.ev.one{background:color-mix(in srgb,var(--c) 30%,#1a1b26);border:1px solid color-mix(in srgb,var(--c) 60%,transparent)}
+.ev.quiet{left:3px;right:auto;width:4px;padding:0;border-radius:2px;background:color-mix(in srgb,var(--c) 45%,transparent);border:none}
+.ev.runq{border-radius:5px;background:rgba(169,177,214,.05);border:1px solid rgba(169,177,214,.09);color:#787c99}
+.ev.runq .et{font-weight:500}
+.ev.cur{box-shadow:0 0 0 1.5px #e0af68 inset}
+.hl{position:absolute;left:0;right:0;border-top:1px solid #1f2030}
+.nowl{position:absolute;height:2px;background:#e0af68;z-index:5}
+.nowl:before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#e0af68}
+.legend{display:flex;gap:6px}
+.legend .chip{gap:6px}
+.legend .chip.off{opacity:.45}
+
+/* ---- C: project note ---- */
+.doc{flex:1;overflow:hidden;padding:26px 0 0;display:flex;justify-content:center;background:#1a1b26}
+.page{width:700px}
+.page h1{font-size:26px;color:#89ddff;margin:0 0 10px;font-weight:700}
+.props{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.prop{font-size:12px;color:#787c99;display:flex;gap:6px;align-items:center;height:22px;padding:0 8px;border-radius:5px;background:rgba(169,177,214,.05)}
+.prop b{color:#a9b1d6;font-weight:500}
+.qa{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:8px;border:1px solid #3b3e52;background:rgba(169,177,214,.03);margin-bottom:20px;font-size:13.5px;color:#c0caf5}
+.qa .ph{color:#c0caf5}.qa .pz{background:rgba(122,162,247,.16);color:#7aa2f7;border-radius:3px;padding:0 3px}
+.page h2{font-size:17px;color:#61bdf2;margin:22px 0 8px;font-weight:650}
+.page p{margin:0 0 10px;color:#9aa5ce;line-height:1.6;font-size:14px}
+.tl{display:flex;align-items:flex-start;gap:10px;padding:5px 8px;margin:0 -8px;border-radius:6px;font-size:14px;color:#a9b1d6;line-height:1.5}
+.tl .cb{margin-top:3px}
+.tl .x{flex:1;min-width:0}
+.tl .f{display:flex;gap:5px;margin-top:4px;flex-wrap:wrap}
+.tl .side-r{width:140px;flex:none;display:flex;justify-content:flex-end}
+.tl.open{background:#202330}
+.tl .desc{color:#787c99;font-size:13px;margin-top:4px}
+.sub{display:flex;align-items:center;gap:9px;font-size:13px;margin-top:5px;color:#a9b1d6}
+.over{color:#f7768e}
+.prio{width:15px;height:15px;border-radius:50%;flex:none;margin-top:3px;border:1.5px solid var(--p)}
+.blockchip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;font-size:11.5px;color:#c0caf5;white-space:nowrap}
+.crail{width:280px;flex:none;border-left:1px solid #101014;background:#16161e;padding:16px;display:flex;flex-direction:column;gap:20px}
+.crail h5{margin:0 0 8px;font-size:12px;color:#9aa5ce;font-weight:600}
+.bars7{display:flex;gap:6px;align-items:flex-end;height:64px}
+.bars7 div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:#565f89}
+.bars7 b{width:100%;border-radius:3px;background:color-mix(in srgb,#7aa2f7 55%,transparent)}
+.bars7 .t b{background:#7aa2f7}
+.olink{font-size:12.5px;padding:6px 0;border-bottom:1px solid #1f2030;line-height:1.45}
+.olink .q{color:#787c99;font-size:12px}
+
+/* ---- D: replan ---- */
+.dgrid{flex:1;position:relative;overflow:hidden;border-right:1px solid #101014}
+.dbanner{position:absolute;left:66px;right:16px;top:12px;z-index:9;height:40px;border-radius:8px;background:color-mix(in srgb,#7aa2f7 14%,#1a1b26);border:1px solid color-mix(in srgb,#7aa2f7 40%,transparent);display:flex;align-items:center;gap:10px;padding:0 6px 0 12px;font-size:12.5px;color:#c0caf5}
+.was{position:absolute;border:1.5px dashed #545c7e;border-radius:6px;background:transparent;color:#565f89;font-size:11.5px;padding:4px 8px;z-index:1}
+.dev{position:absolute;border-radius:6px;padding:5px 9px;font-size:12px;color:#c0caf5;z-index:2;overflow:hidden}
+.dev .et{font-weight:600}.dev .em{color:#9aa5ce;font-size:11.5px}
+.badge{position:absolute;right:6px;top:5px;width:18px;height:18px;border-radius:50%;background:#7aa2f7;color:#16161e;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.chg{outline:1.5px solid #7aa2f7;outline-offset:-1.5px}
+.chat{width:420px;flex:none;background:#16161e;display:flex;flex-direction:column}
+.chat .ch{height:44px;display:flex;align-items:center;padding:0 14px;gap:8px;border-bottom:1px solid #101014;font-weight:600;color:#c0caf5}
+.msgs{flex:1;padding:16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.um{align-self:flex-end;max-width:85%;background:#24283b;border-radius:12px;padding:9px 12px;color:#c0caf5;font-size:13px;line-height:1.5}
+.am{color:#a9b1d6;font-size:13px;line-height:1.55}
+.tool{font-size:12px;color:#787c99;display:flex;gap:6px;align-items:center}
+.prop-card{border:1px solid #2a2e42;border-radius:10px;overflow:hidden;background:#1a1b26}
+.prop-card .pc-h{display:flex;align-items:center;padding:9px 12px;font-size:12.5px;font-weight:600;color:#c0caf5;border-bottom:1px solid #24283b}
+.pcr{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border-bottom:1px solid #1f2233;font-size:12.5px}
+.pcr .n{width:18px;height:18px;border-radius:50%;background:#7aa2f7;color:#16161e;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.pcr .x{flex:1}.pcr .x b{color:#c0caf5;font-weight:500}
+.pcr .x .w{color:#787c99;font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
+.pcr .x .w s{color:#565f89}
+.rule{display:flex;gap:8px;padding:9px 12px;font-size:12px;color:#9aa5ce;background:rgba(115,218,202,.05)}
+.pc-f{display:flex;gap:8px;padding:10px 12px}
+.comp{margin:0 12px 12px;border:1px solid #3b3e52;border-radius:16px;padding:10px 12px;background:#1a1b26}
+.comp .ph{color:#565f89;font-size:13px;margin:4px 0 12px}
+</style></head><body>
+
+<div class="intro">
+<h1>Schedule &amp; Tasks: redesign directions</h1>
+<p>Each block is a container that holds things from the vault: tasks, notes, Learn decks, a focus timer. Routines stay quiet and the day's exceptions stand out. Projects are notes, and chat's changes come in as a reviewable diff. Kind colours use the theme's own roles: accent for work, link-cyan for Learn, warning for interview prep, green for health, muted for care.</p>
+</div>
+
+<!-- ================= A ================= -->
+<div class="cap"><b>A · Today: blocks hold the work</b><span>The day is a timeline centred on now. Finished blocks fold into one line each with what got done. The current block opens to show its tasks, linked note, Learn practice and focus timer. An empty block asks to be filled from its project. The right rail shows time left per label and tasks not yet placed in a block.</span></div>
+<div class="mock"><div class="win">
+ <div class="ribbon"><div class="lights"><i></i><i></i><i></i></div>
+  <svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z"/></svg>
+  <div class="lit"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg></div>
+  <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+  <svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+  <svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg>
+ </div>
+ <div class="main">
+  <div class="tabs"><div class="tab">Learn</div><div class="tab">Chat</div><div class="tab on">Today</div><div class="tab">Notolibra</div><div class="tab">2026-11-05</div></div>
+  <div class="applet">
+   <div class="side">
+    <div class="ni on">Today<span class="n">13</span></div><div class="ni">Week</div><div class="ni">Inbox<span class="n">4</span></div><div class="ni">Logbook</div>
+    <h6>PROJECTS</h6>
+    <div class="ni L-work"><span class="swatch"></span>Notolibra<span class="n">12</span></div>
+    <div class="ni L-int"><span class="swatch"></span>Interview prep<span class="n">9</span></div>
+    <div class="ni L-jp"><span class="swatch"></span>Japanese<span class="n">3</span></div>
+    <div class="ni L-fit"><span class="swatch"></span>Health<span class="n">2</span></div>
+    <div class="ni L-care"><span class="swatch"></span>Home<span class="n">5</span></div>
+    <h6>PLAN</h6>
+    <div class="ni">Routines</div><div class="ni">Planning rules</div>
+   </div>
+   <div class="content">
+    <div class="head"><span class="t">Thursday, November 5</span><span class="s">4:12 PM · 6 h 48 m left before wind-down</span><span class="sp"></span>
+     <span class="btn ghost">Re-plan ▾</span><span class="btn">Ask chat</span><div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span></div></div>
+    <div class="a-body">
+     <div class="a-line">
+      <div class="row past"><div class="tm">8:30</div><div class="sp2"><i></i></div><div class="bd"><div class="pastrow"><span class="cb done"></span><b>Morning routine</b><span>6 of 6 · 8:31–9:14</span><span class="r">Shower → face care → meds…</span></div></div></div>
+      <div class="row past"><div class="tm">10:15</div><div class="sp2"><i></i></div><div class="bd"><div class="pastrow L-work"><span class="cb done"></span><span class="swatch"></span><b>Work blocks 1–2</b><span>2 h</span><span class="r">3 tasks done in Notolibra</span></div></div></div>
+      <div class="row past"><div class="tm">12:15</div><div class="sp2"><i></i></div><div class="bd"><div class="pastrow L-jp"><span class="cb done"></span><span class="swatch"></span><b>Japanese block 1</b><span>2 h</span><span class="r"><span class="link">Tobira 4</span> · 64 cards · lesson 4.3</span></div></div></div>
+      <div class="row past"><div class="tm">2:20</div><div class="sp2"><i></i></div><div class="bd"><div class="pastrow L-int"><span class="cb done"></span><span class="swatch"></span><b>Interview prep 1</b><span>1 h</span><span class="r">2 problems · <span class="link">Graphs</span></span></div></div></div>
+      <div class="row now"><div class="tm" style="color:#e0af68">3:20</div><div class="sp2"><i></i></div><div class="bd">
+       <div class="blk tint nowcard L-int">
+        <div class="ttl"><span class="swatch"></span>Interview prep 2<span class="chip" style="margin-left:6px">Now</span><span class="r">3:20 – 4:20 · 8 min left</span></div>
+        <div class="bar"><b></b></div>
+        <div class="tasks">
+         <div class="tk d"><span class="cb done"></span>Course Schedule II (topological sort)<span class="r">25 m</span></div>
+         <div class="tk"><span class="cb" style="border-color:#e0af68"></span>Network Delay Time with Dijkstra<span class="r"><span class="chip">LeetCode 743</span>30 m</span></div>
+         <div class="tk"><span class="cb"></span>Write up: when BFS beats Dijkstra<span class="r"><span class="link">[[Graphs]]</span>10 m</span></div>
+        </div>
+        <div class="focus"><div class="ring"></div><div><div style="color:#c0caf5;font-weight:600;font-variant-numeric:tabular-nums">18:40</div><div class="mut" style="font-size:12px">Focus 2 of 2</div></div><span class="sp"></span>
+         <span class="chip L-jp" style="color:#73daca">Practice · Shortest paths · 6 m</span><span class="btn">Pause</span><span class="btn">+15 m</span></div>
+       </div></div></div>
+      <div class="row"><div class="tm">4:20</div><div class="sp2"><i></i></div><div class="bd">
+       <div class="empty L-int"><div style="flex:1"><div class="ttl"><span class="swatch"></span>Interview prep 3 <span class="mut" style="font-weight:400;font-size:12px">4:20 – 5:20</span></div><div style="margin-top:3px">Nothing planned. Drop tasks here, or fill from the project.</div></div><span class="btn">Fill from Interview prep</span></div></div></div>
+      <div class="row"><div class="tm">5:20</div><div class="sp2"><i></i></div><div class="bd">
+       <div class="blk tint L-fit"><div class="ttl"><span class="swatch"></span>Workout or recovery<span class="r">5:20 – 6:10</span></div><div class="meta"><span class="chip">Push day · from <span class="link">[[Workout plan]]</span></span><span class="chip">last: Mon</span></div></div></div></div>
+      <div class="row"><div class="tm">6:15</div><div class="sp2"><i></i></div><div class="bd">
+       <div class="blk tint L-work"><div class="ttl"><span class="swatch"></span>Work block 3<span class="r">6:15 – 7:15 · 2 tasks · 1 h 15 m planned</span></div>
+        <div class="tasks" style="margin-top:6px"><div class="tk"><span class="cb"></span>Schedule redesign mockups<span class="r"><span class="chip">p2</span>45 m</span></div><div class="tk"><span class="cb"></span>Week header budget bar<span class="r" style="color:#e0af68">30 m · 15 m over</span></div></div></div></div></div>
+      <div class="row"><div class="tm">7:20</div><div class="sp2"><i></i></div><div class="bd"><div class="pastrow" style="color:#9aa5ce"><span class="cb"></span><b>Dinner</b><span class="mut">7:20 – 7:55</span></div></div></div>
+      <div class="row"><div class="tm">8:00</div><div class="sp2"><i></i></div><div class="bd"><div class="blk tint L-work"><div class="ttl"><span class="swatch"></span>Work blocks 4–5<span class="r">8:00 – 10:00 · empty</span></div></div></div></div>
+      <div class="row"><div class="tm">10:00</div><div class="sp2"><i></i></div><div class="bd"><div class="blk" style="border:1px solid #24283b"><div class="ttl" style="color:#9aa5ce">Wind-down<span class="r">10:00 – 11:00</span></div><div class="chain"><span>Floss &amp; brush 10:00</span><span>Face care 10:05</span><span>Read 10:25</span><span>Lights off 11:00</span></div></div></div></div>
+     </div>
+     <div class="rail">
+      <div><h5>Time left today<span class="r">done · planned</span></h5>
+       <div class="bud">
+        <div class="L-work"><div class="l"><span class="swatch"></span>Notolibra<span class="r">2 h of 5 h</span></div><div class="mbar"><b style="width:40%"></b></div></div>
+        <div class="L-int"><div class="l"><span class="swatch"></span>Interview prep<span class="r">1 h 52 m of 3 h</span></div><div class="mbar"><b style="width:62%"></b></div></div>
+        <div class="L-jp"><div class="l"><span class="swatch"></span>Japanese<span class="r">2 h of 2 h ✓</span></div><div class="mbar"><b style="width:100%"></b></div></div>
+        <div class="L-fit"><div class="l"><span class="swatch"></span>Health<span class="r">0 of 50 m</span></div><div class="mbar"><b style="width:0"></b></div></div>
+       </div></div>
+      <div><h5>Not yet placed<span class="r">drag onto a block</span></h5>
+       <div class="place">
+        <div class="pl L-int"><span class="grip"></span><span class="swatch"></span>Mock interview: design a rate limiter<span class="r">1 h</span></div>
+        <div class="pl L-int"><span class="grip"></span><span class="swatch"></span>Review missed practice (3)<span class="r">10 m</span></div>
+        <div class="pl L-work"><span class="grip"></span><span class="swatch"></span>Hover lag in Files tree<span class="r" style="color:#f7768e">due Wed</span></div>
+        <div class="pl L-care"><span class="grip"></span><span class="swatch"></span>Order contact lenses<span class="r">5 m</span></div>
+        <div class="pl L-jp"><span class="grip"></span><span class="swatch"></span>Tobira 4 vocab test<span class="r">Sat</span></div>
+       </div></div>
+      <div><h5>Today's note</h5><div class="note"><span class="link">[[2026-11-05]]</span> <span class="mut">· 3 lines</span><br><span class="mut">"Redo the schedule view so it isn't a Todoist copy…"</span></div></div>
+     </div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div></div>
+
+<!-- ================= B ================= -->
+<div class="cap"><b>B · Week: routines go quiet, exceptions stand out</b><span>Today's column is wider and shows what each block holds; other days show titles only. Care routines shrink to a thin bar at the column's edge, and a run of steps like the wind-down becomes one strip. Past blocks read as done (filled) or missed (hatched). One-off events and moved blocks are the strongest fills. Each day's header has a bar of planned hours by label.</span></div>
+<div class="mock"><div class="win">
+ <div class="ribbon"><div class="lights"><i></i><i></i><i></i></div>
+  <svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z"/></svg>
+  <div class="lit"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg></div>
+  <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+  <svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg>
+ </div>
+ <div class="main">
+  <div class="tabs"><div class="tab">Learn</div><div class="tab">Chat</div><div class="tab on">Week</div><div class="tab">Notolibra</div></div>
+  <div class="applet"><div class="content">
+   <div class="head"><span class="t">Nov 2 – 8</span><span class="s">Week 45 · 41 h planned · 78% done so far</span><span class="sp"></span>
+    <div class="legend"><span class="chip L-work"><span class="swatch"></span>Work</span><span class="chip L-jp"><span class="swatch"></span>Japanese</span><span class="chip L-int"><span class="swatch"></span>Interview</span><span class="chip L-fit"><span class="swatch"></span>Health</span><span class="chip L-care off"><span class="swatch"></span>Care · quiet</span></div>
+    <span class="btn">Ask chat</span><div class="seg"><span>Today</span><span class="on">Week</span><span>Month</span></div></div>
+   <div class="wk" id="wk"></div>
+  </div></div>
+ </div>
+</div></div>
+
+<!-- ================= C ================= -->
+<div class="cap"><b>C · A project is a note</b><span>A project opens as its Markdown note in the editor, so headings are sections and prose sits next to tasks. Tasks show their fields as chips and expand in place instead of opening a dialog. Each task shows the block it's placed in. The right rail shows this project's hours across the week and the notes that link to it.</span></div>
+<div class="mock"><div class="win">
+ <div class="ribbon"><div class="lights"><i></i><i></i><i></i></div>
+  <div class="lit"><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z"/></svg></div>
+  <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg>
+  <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+  <svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg>
+ </div>
+ <div class="main">
+  <div class="tabs"><div class="tab">Today</div><div class="tab on">Notolibra</div><div class="tab">Schedule redesign</div></div>
+  <div class="applet">
+   <div class="side">
+    <div class="ni">Today<span class="n">13</span></div><div class="ni">Week</div><div class="ni">Inbox<span class="n">4</span></div><div class="ni">Logbook</div>
+    <h6>PROJECTS</h6>
+    <div class="ni on L-work"><span class="swatch"></span>Notolibra<span class="n">12</span></div>
+    <div class="ni L-int"><span class="swatch"></span>Interview prep<span class="n">9</span></div>
+    <div class="ni L-jp"><span class="swatch"></span>Japanese<span class="n">3</span></div>
+    <div class="ni L-fit"><span class="swatch"></span>Health<span class="n">2</span></div>
+    <div class="ni L-care"><span class="swatch"></span>Home<span class="n">5</span></div>
+    <h6>PLAN</h6><div class="ni">Routines</div><div class="ni">Planning rules</div>
+   </div>
+   <div class="doc"><div class="page">
+    <h1>Notolibra</h1>
+    <div class="props"><span class="prop">area <b>Work</b></span><span class="prop">blocks <b>Work 1–5</b></span><span class="prop">review <b>weekly · Sun</b></span><span class="prop">12 open · <b>5 h 10 m</b> estimated</span></div>
+    <div class="qa"><span style="color:#565f89">+</span><span class="ph">Fix week header <span class="pz">tomorrow</span> <span class="pz">for 45m</span> <span class="pz">p2</span></span><span class="sp"></span><span class="chip">📅 Fri</span><span class="chip">⏱ 45 m</span><span class="chip">p2</span><span class="kbd">↩</span></div>
+    <h2>This week</h2>
+    <p>Get the schedule out of Todoist's shape: blocks that hold work, a quieter week, projects as notes. See <span class="link">[[Schedule redesign]]</span>.</p>
+    <h2>Schedule redesign</h2>
+    <div class="tl open"><span class="prio" style="--p:#e0af68"></span><div class="x">Schedule redesign mockups
+      <div class="f"><span class="chip">⏱ 45 m</span><span class="chip">📅 Today</span><span class="chip">p2</span></div>
+      <div class="desc">Each block holds its work. Fit notes, Learn and chat.</div>
+      <div class="sub"><span class="cb sq done"></span><span style="color:#565f89;text-decoration:line-through">Read the spec and screenshot</span></div>
+      <div class="sub"><span class="cb sq"></span>Day, Week, project and re-plan views</div>
+      <div class="sub"><span class="cb sq"></span>Gallery review with Macklin</div></div>
+     <div class="side-r"><span class="blockchip tint L-work">Thu · Work 3</span></div></div>
+    <div class="tl"><span class="prio" style="--p:#545c7e"></span><div class="x">Week header budget bar<div class="f"><span class="chip">⏱ 30 m</span><span class="chip">📅 Fri</span></div></div><div class="side-r"><span class="blockchip tint L-work">Thu · Work 3</span></div></div>
+    <div class="tl"><span class="prio" style="--p:#545c7e"></span><div class="x">Wide today column in Week view<div class="f"><span class="chip">⏱ 1 h</span></div></div><div class="side-r"><span class="chip" style="border-style:dashed">Not placed</span></div></div>
+    <h2>Bugs</h2>
+    <div class="tl"><span class="prio" style="--p:#f7768e"></span><div class="x">Hover lag in Files tree <span class="mut">(see <span class="link">[[Hover performance]]</span>)</span><div class="f"><span class="chip over">📅 Wed · overdue</span><span class="chip">⏱ 30 m</span><span class="chip">p1</span></div></div><div class="side-r"><span class="chip" style="border-style:dashed">Not placed</span></div></div>
+    <div class="tl" style="color:#565f89"><span class="cb done" style="margin-top:3px"></span><div class="x" style="text-decoration:line-through">Learn page stays responsive in dev build</div><div class="side-r"><span class="dim" style="font-size:12px">done Tue · Work 2</span></div></div>
+   </div></div>
+   <div class="crail">
+    <div><h5>Hours this week</h5><div class="bars7">
+     <div><b style="height:44px"></b>M</div><div><b style="height:30px"></b>T</div><div><b style="height:50px"></b>W</div><div class="t"><b style="height:38px"></b>T</div><div><b style="height:22px;opacity:.4"></b>F</div><div><b style="height:6px;opacity:.4"></b>S</div><div><b style="height:4px;opacity:.4"></b>S</div></div>
+     <div class="mut" style="font-size:12px;margin-top:8px">14 h done · 6 h still placed · 3 h 30 m not placed</div></div>
+    <div><h5>Linked from</h5>
+     <div class="olink"><span class="link">2026-11-05</span><div class="q">"Redo the schedule view so it isn't a Todoist copy"</div></div>
+     <div class="olink"><span class="link">Schedule redesign</span><div class="q">Design note · 4 tasks embedded</div></div>
+     <div class="olink"><span class="link">Chat · Re-plan Thursday</span><div class="q">moved 2 tasks into Work 3</div></div></div>
+    <div><h5>Outline</h5><div style="font-size:12.5px;line-height:2;color:#9aa5ce">This week<br>Schedule redesign <span class="dim">3</span><br>Bugs <span class="dim">1</span></div></div>
+   </div>
+  </div>
+ </div>
+</div></div>
+
+<!-- ================= D ================= -->
+<div class="cap"><b>D · Re-planning with chat is a diff you review</b><span>Chat proposes changes; it doesn't apply them on the spot. Each changed block shows its old spot as a dashed outline and its new one with a numbered badge, and every number matches a row in chat that can be turned off. The planning rule it followed is named. Apply goes through undo like any other edit.</span></div>
+<div class="mock"><div class="win">
+ <div class="ribbon"><div class="lights"><i></i><i></i><i></i></div>
+  <svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z"/></svg>
+  <div class="lit"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg></div>
+  <svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg>
+ </div>
+ <div class="main">
+  <div class="tabs"><div class="tab">Learn</div><div class="tab on">Today</div><div class="tab">Notolibra</div></div>
+  <div class="applet"><div class="content">
+   <div class="head"><span class="t">Thursday, November 5</span><span class="s">4:12 PM</span><span class="sp"></span><div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span></div></div>
+   <div style="flex:1;display:flex;min-height:0">
+    <div class="dgrid" id="dgrid">
+     <div class="dbanner"><b style="font-weight:600">4 proposed changes</b><span class="mut">from chat · nothing changed yet</span><span class="sp"></span><span class="btn ghost">Discard</span><span class="btn pri">Apply 4 <span class="kbd" style="color:#dfe6ff;border-color:rgba(255,255,255,.3)">⌘↩</span></span></div>
+    </div>
+    <div class="chat">
+     <div class="ch">Re-plan Thursday<span class="sp"></span><span class="chip">@Today</span></div>
+     <div class="msgs">
+      <div class="um">I'm deep in Network Delay Time. Give me 30 more minutes. Keep the workout and dinner where they are; take it out of tonight's work.</div>
+      <div class="tool">✓ Read Today · ✓ Read <span class="link">Planning rules</span></div>
+      <div class="am">I've extended this block to 4:50 and moved the 30 minutes of Interview prep 3 you lose into tonight, ahead of Work block 5. Wind-down stays at 10:00.</div>
+      <div class="prop-card">
+       <div class="pc-h">Proposed changes<span class="sp"></span><span class="mut" style="font-weight:400">4 of 4 on</span></div>
+       <div class="pcr"><span class="n">1</span><div class="x"><b>Interview prep 2</b><div class="w"><s>3:20–4:20</s> → 3:20–4:50 · this day only</div></div><span class="cb sq done"></span></div>
+       <div class="pcr"><span class="n">2</span><div class="x"><b>Interview prep 3</b><div class="w"><s>4:20–5:20</s> → 4:50–5:20 · 30 m</div></div><span class="cb sq done"></span></div>
+       <div class="pcr"><span class="n">3</span><div class="x"><b>Interview prep 3 (rest)</b><div class="w">new · 9:00–9:30 · takes half of Work block 5</div></div><span class="cb sq done"></span></div>
+       <div class="pcr"><span class="n">4</span><div class="x"><b>Work block 5</b><div class="w"><s>9:00–10:00</s> → 9:30–10:00</div></div><span class="cb sq done"></span></div>
+       <div class="rule"><span>§</span><span>Followed <span class="link">Planning rules → Sleep anchor</span>: wind-down starts by 10:00.</span></div>
+       <div class="pc-f"><span class="btn pri">Apply 4</span><span class="btn">Discard</span><span class="sp"></span><span class="btn ghost">Show in Week</span></div>
+      </div>
+     </div>
+     <div class="comp"><div class="ph">Ask about your schedule…</div><div style="display:flex;gap:6px"><span class="chip">Opus 5.5</span><span class="sp"></span><span class="kbd">↩</span></div></div>
+    </div>
+   </div>
+  </div></div>
+ </div>
+</div></div>
+
+<script>
+const T=s=>{const[h,m]=s.split(':').map(Number);return h+m/60};
+/* ---------- Week ---------- */
+(function(){
+ const days=[['MON',2],['TUE',3],['WED',4],['THU',5],['FRI',6],['SAT',7],['SUN',8]];
+ const TODAY=3, NOW=T('16:12'), H0=8, H1=23;
+ const wd=[
+  ['Morning routine','8:30','9:15','care','run'],['First meal','9:30','10:00','meal','quiet'],
+  ['Work 1','10:15','11:15','work'],['Work 2','11:15','12:15','work'],['Japanese','12:15','14:15','jp'],
+  ['Interview 1','14:20','15:20','int'],['Interview 2','15:20','16:20','int'],['Interview 3','16:20','17:20','int'],
+  ['Workout','17:20','18:10','fit'],['Work 3','18:15','19:15','work'],['Dinner','19:20','19:55','meal','quiet'],
+  ['Work 4','20:00','21:00','work'],['Work 5','21:00','22:00','work'],['Wind-down · 4','22:00','23:00','care','run']];
+ const we=[['Morning routine','9:00','9:45','care','run'],['Japanese','10:00','12:00','jp'],['Long run','14:00','15:30','fit'],['Interview 1','16:00','17:00','int'],['Dinner','19:20','19:55','meal','quiet'],['Wind-down · 4','22:00','23:00','care','run']];
+ const detail={'Work 1':'3 tasks done','Work 2':'Learn responsiveness','Japanese':'Tobira 4 · 64 cards','Interview 1':'2 problems · Graphs','Interview 2':'Network Delay Time · 8 m left','Interview 3':'Empty · fill from project','Workout':'Push day','Work 3':'Schedule mockups · 2 tasks','Work 4':'Empty','Work 5':'Empty'};
+ const plan=days.map((d,i)=>{let l=(i<5?wd:we).map(x=>x.slice());
+  if(i===1){l=l.filter(x=>x[0]!=='Interview 2');l.push(['Dentist','15:00','16:00','one','one']);}
+  if(i===2){l.forEach(x=>{if(x[0]==='Work 5'||x[0]==='Interview 3')x[5]='miss'})}
+  if(i===4){l=l.filter(x=>!['Work 4','Work 5'].includes(x[0]));l.push(['Dinner with Sam','19:30','21:30','one','one']);l=l.filter(x=>x[0]!=='Dinner')}
+  return l});
+ const W=1280-44-50, unit=W/(6+2.3);
+ const el=document.getElementById('wk');
+ const hpx=(820-36-56-62-28)/(H1-H0);
+ let h='<div class="wk-h"><div class="gut"></div>', ad='<div class="wk-ad"><div class="gut" style="padding-top:7px">all day</div>', g='<div class="grid"><div class="gut" style="position:relative">';
+ for(let k=H0;k<H1;k++)g+=`<div style="position:absolute;right:8px;top:${(k-H0)*hpx-6}px">${k%12||12}${k<12?'a':'p'}</div>`;
+ g+='</div>';
+ const allday={0:['Laundry','care'],5:['Tobira 4 test','jp'],4:['Résumé draft due','one']};
+ const hours={};
+ days.forEach((d,i)=>{const w=i===TODAY?unit*2.3:unit;const cls='dc'+(i===TODAY?' today':'');
+  const tot={};plan[i].forEach(x=>{if(['work','jp','int','fit'].includes(x[3]))tot[x[3]]=(tot[x[3]]||0)+T(x[2])-T(x[1])});
+  const sum=Object.values(tot).reduce((a,b)=>a+b,0);
+  const done=i<TODAY?(i===2?'71%':'100%'):i===TODAY?'7 of 13':'—';
+  let st='<div class="stack">';['work','int','jp','fit'].forEach(k=>{if(tot[k])st+=`<b class="L-${k==='work'?'work':k} ${i>TODAY?'todo':''}" style="flex:${tot[k]}"></b>`});st+='</div>';
+  h+=`<div class="${cls}" style="width:${w}px"><div class="dh"><div class="d">${d[0]} <b>${d[1]}</b><span class="r">${sum.toFixed(0)} h · ${done}</span></div>${st}</div></div>`;
+  ad+=`<div class="${cls} adc" style="width:${w}px">${allday[i]?`<div class="adchip tint L-${allday[i][1]}">${allday[i][0]}</div>`:''}</div>`;
+  g+=`<div class="${cls}" style="width:${w}px">`;
+  for(let k=H0;k<H1;k++)g+=`<div class="hl" style="top:${(k-H0)*hpx}px"></div>`;
+  plan[i].forEach(x=>{const[t,a,b,lab,kind,miss]=x;const s=T(a),e=T(b);const top=(s-H0)*hpx+1,ht=(e-s)*hpx-2;
+   const past=i<TODAY||(i===TODAY&&e<=NOW);const cur=i===TODAY&&s<=NOW&&e>NOW;
+   let c='ev L-'+lab+' ';
+   if(kind==='quiet'){g+=`<div class="${c}quiet" style="top:${top}px;height:${ht}px" title="${t}"></div>`;return}
+   if(kind==='run')c+='runq';else if(kind==='one')c+='one';else if(miss)c+='miss';else if(past)c+='done';else c+='fut tint';
+   if(cur)c+=' cur';
+   const sub=i===TODAY&&kind!=='run'&&detail[t]&&ht>30?`<div class="em">${detail[t]}</div>`:'';
+   const tm=(kind==='one'&&ht>30)?`<div class="em">${a}–${b}</div>`:'';
+   g+=`<div class="${c}" style="top:${top}px;height:${ht}px;${kind==='quiet'?'':''}"><div class="et">${t}${i===TODAY&&kind!=='run'?` <span style="font-weight:400;color:#787c99">${a}</span>`:''}</div>${sub}${tm}</div>`});
+  if(i===TODAY)g+=`<div class="nowl" style="left:0;right:0;top:${(NOW-H0)*hpx}px"></div>`;
+  g+='</div>'});
+ el.innerHTML=h+'</div>'+ad+'</div>'+g+'</div>';
+})();
+/* ---------- Re-plan grid ---------- */
+(function(){
+ const el=document.getElementById('dgrid');const H0=15,H1=23,top0=64,hp=(820-36-56-top0-8)/(H1-H0);
+ const y=t=>top0+(T(t)-H0)*hp;const L=66,R=16;
+ let s='';
+ for(let k=H0;k<H1;k++){s+=`<div style="position:absolute;left:0;width:56px;text-align:right;top:${y(k+':00')-7}px;font-size:11px;color:#565f89">${k%12||12} ${k<12?'AM':'PM'}</div><div class="hl" style="left:${L}px;right:${R}px;top:${y(k+':00')}px"></div>`}
+ const box=(cls,lab,a,b,t,m,badge,extra='')=>{s+=`<div class="${cls} L-${lab} ${cls==='dev'?'tint':''} ${badge?'chg':''}" style="left:${L+(extra?40:0)}px;right:${R+(extra==='g'?0:0)}px;top:${y(a)+1}px;height:${y(b)-y(a)-3}px">${t?`<div class="et">${t}</div>`:''}${m?`<div class="em">${m}</div>`:''}${badge?`<span class="badge">${badge}</span>`:''}</div>`};
+ // ghosts (old positions) to the right half
+ const ghost=(a,b,t)=>{s+=`<div class="was" style="left:calc(50% + 40px);right:${R}px;top:${y(a)+1}px;height:${y(b)-y(a)-3}px">was ${t}</div>`};
+ const half=(cls,lab,a,b,t,m,badge)=>{s+=`<div class="dev L-${lab} tint ${badge?'chg':''}" style="left:${L}px;right:${badge?'calc(50% - 32px)':R+'px'};top:${y(a)+1}px;height:${y(b)-y(a)-3}px"><div class="et">${t}</div>${m?`<div class="em">${m}</div>`:''}${badge?`<span class="badge">${badge}</span>`:''}</div>`};
+ half('dev','int','15:20','16:50','Interview prep 2','3:20 – 4:50 · Network Delay Time',1); ghost('15:20','16:20','3:20–4:20');
+ half('dev','int','16:50','17:20','Interview prep 3','4:50 – 5:20',2); ghost('16:20','17:20','4:20–5:20');
+ half('dev','fit','17:20','18:10','Workout or recovery','5:20 – 6:10 · kept');
+ half('dev','work','18:15','19:15','Work block 3','6:15 – 7:15 · 2 tasks');
+ s+=`<div class="dev" style="left:${L}px;right:${R}px;top:${y('19:20')+1}px;height:${y('19:55')-y('19:20')-3}px;border:1px solid #24283b;color:#9aa5ce"><div class="et" style="font-weight:500">Dinner · 7:20 – 7:55 · kept</div></div>`;
+ half('dev','work','20:00','21:00','Work block 4','8:00 – 9:00');
+ half('dev','int','21:00','21:30','Interview prep 3 (rest)','9:00 – 9:30 · new',3);
+ half('dev','work','21:30','22:00','Work block 5','9:30 – 10:00',4); ghost('21:00','22:00','9:00–10:00');
+ s+=`<div class="dev" style="left:${L}px;right:${R}px;top:${y('22:00')+1}px;height:${y('23:00')-y('22:00')-3}px;border:1px solid #24283b;color:#9aa5ce"><div class="et" style="font-weight:500">Wind-down · 4 steps · kept at 10:00</div></div>`;
+ s+=`<div class="nowl" style="left:${L}px;right:${R}px;top:${y('16:12')}px"></div>`;
+ el.insertAdjacentHTML('beforeend',s);
+})();
+/* fit mockups to width */
+function fit(){document.querySelectorAll('.mock').forEach(m=>{const z=Math.min(1,m.clientWidth/1280);m.firstElementChild.style.zoom=z})}
+fit();addEventListener('resize',fit);
+</script>
+</body></html>
