@@ -127,6 +127,9 @@ pub struct LessonData {
     /// [`LessonData::atom_named`]'s index of titles, kept while the atoms
     /// are as many (as `measures` is).
     pub names: NameCache,
+    /// [`LessonData::page_named`]'s index of `pages` by file name, kept
+    /// while the pages are as many.
+    pub page_names: PageIndex,
     /// The tests naming each atom, for [`LessonData::tests_of`] and the
     /// lookups built on it.
     pub test_index: TestIndex,
@@ -228,6 +231,35 @@ impl std::fmt::Debug for NameCache {
 }
 
 impl PartialEq for NameCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// `pages` by file name, trimmed and lowercased ([`same_name`]'s key),
+/// the first page of each name. Finding an explainer was a pass over every
+/// page comparing names a character at a time, and the scan's
+/// [`Library::set_reading`] asks it of every atom: Macklin's TOBIRA course
+/// (11,346 atoms) froze the app's main thread for seconds after each scan,
+/// and a chat agent writing to the course rescans it after every write
+/// (November 5, 2026). Kept while the pages are as many: only the scan adds
+/// pages.
+#[derive(Default)]
+pub struct PageIndex(std::sync::Mutex<Option<(usize, std::collections::HashMap<String, usize>)>>);
+
+impl Clone for PageIndex {
+    fn clone(&self) -> Self {
+        PageIndex(std::sync::Mutex::new(self.0.lock().map(|c| c.clone()).unwrap_or(None)))
+    }
+}
+
+impl std::fmt::Debug for PageIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PageIndex")
+    }
+}
+
+impl PartialEq for PageIndex {
     fn eq(&self, _: &Self) -> bool {
         true
     }
@@ -406,6 +438,25 @@ pub enum Step {
 }
 
 impl LessonData {
+    /// The page (an explainer's vault path) whose file name is `file`, in
+    /// any case ([`same_name`]).
+    pub fn page_named(&self, file: &str) -> Option<String> {
+        let file_name = |p: &String| p.rsplit('/').next().unwrap_or(p).to_owned();
+        if let Ok(mut cache) = self.page_names.0.lock() {
+            if cache.as_ref().is_none_or(|(n, _)| *n != self.pages.len()) {
+                let mut index = std::collections::HashMap::with_capacity(self.pages.len());
+                for (i, p) in self.pages.iter().enumerate() {
+                    index.entry(file_name(p).trim().to_lowercase()).or_insert(i);
+                }
+                *cache = Some((self.pages.len(), index));
+            }
+            if let Some((_, index)) = cache.as_ref() {
+                return index.get(&file.trim().to_lowercase()).map(|&i| self.pages[i].clone());
+            }
+        }
+        self.pages.iter().find(|p| same_name(&file_name(p), file)).cloned()
+    }
+
     pub fn atom_named(&self, name: &str) -> Option<usize> {
         let key = name.trim().to_lowercase();
         if let Ok(mut cache) = self.names.0.lock() {
@@ -557,7 +608,7 @@ impl LessonData {
             return Some(name.to_owned());
         }
         let wanted = if name.contains('.') { name.to_owned() } else { format!("{name}.html") };
-        self.pages.iter().find(|p| p.rsplit('/').next().is_some_and(|f| same_name(f, &wanted))).cloned()
+        self.page_named(&wanted)
     }
 
     /// A skill's explainer: its `explainer`, else the first explainer in
@@ -1513,7 +1564,7 @@ impl Library {
                     if !(lower.ends_with(".html") || lower.ends_with(".htm")) {
                         continue;
                     }
-                    let path = if place.target.contains('/') { Some(place.target.clone()) } else { data.pages.iter().find(|p| p.rsplit('/').next().is_some_and(|f| same_name(f, &place.target))).cloned() };
+                    let path = if place.target.contains('/') { Some(place.target.clone()) } else { data.page_named(&place.target) };
                     if let Some(path) = path.filter(|p| !pages.contains(p)) {
                         pages.push(path);
                     }

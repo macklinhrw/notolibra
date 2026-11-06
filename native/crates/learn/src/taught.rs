@@ -25,7 +25,7 @@
 
 use crate::atom::{Content, ContentKind};
 use crate::library::LessonData;
-use crate::props::{link_target, same_name};
+use crate::props::link_target;
 
 /// Where a place points inside its file.
 #[derive(Clone, Debug, PartialEq)]
@@ -221,7 +221,7 @@ impl LessonData {
         if target.contains('/') {
             return Some(target.to_owned());
         }
-        self.pages.iter().find(|p| p.rsplit('/').next().is_some_and(|f| same_name(f, target))).cloned()
+        self.page_named(target)
     }
 
     /// Whether a content item is the file or video a place points into.
