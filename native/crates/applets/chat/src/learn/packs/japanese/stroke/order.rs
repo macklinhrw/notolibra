@@ -12,7 +12,6 @@ use gpui_kit::*;
 use pack_japanese::STROKE_BOX;
 use pack_japanese::stroke::{Glyph, STROKE_PAUSE, Timeline, stroke_seconds};
 use std::sync::Arc;
-use ui::prelude::*;
 
 /// What the animation tells its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +219,7 @@ impl Render for StrokeOrder {
                 // While writing, numbers for the strokes begun.
                 let upto = if playing { writing.map_or(shown, |(i, ..)| i + 1).max(shown) } else { self.glyph.len() };
                 let badge = badge_size(size);
-                d.children(self.glyph.numbers(apart(badge, scale)).into_iter().take(upto).enumerate().map(|(k, at)| number(k, at, scale, badge, c)))
+                d.children(self.glyph.numbers(apart(badge, scale)).into_iter().take(upto).enumerate().map(|(k, at)| number(k, at.0, scale, badge * at.1, c)))
             });
         div()
             .flex()
@@ -264,7 +263,7 @@ pub fn diagram(glyph: Arc<Glyph>, size: f32, c: ui::Colors) -> AnyElement {
             .absolute()
             .size_full(),
         )
-        .children(numbers.into_iter().enumerate().map(|(k, at)| number(k, at, scale, badge, c)))
+        .children(numbers.into_iter().enumerate().map(|(k, at)| number(k, at.0, scale, badge * at.1, c)))
         .into_any_element()
 }
 
@@ -299,8 +298,183 @@ fn number(k: usize, at: [f32; 2], scale: f32, badge: f32, c: ui::Colors) -> Div 
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px((badge * 0.6).round()))
+        .text_size(px((badge * 0.62).round().max(9.)))
         .font_weight(FontWeight::BOLD)
         .text_color(c.foreground)
         .child((k + 1).to_string())
 }
+
+// The card's figure ---------------------------------------------------------
+
+/// Numbers and the character shown, across cards (remlang's canvas toggles,
+/// kept for the session).
+static NUMBERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static GUIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+fn flag(f: &std::sync::atomic::AtomicBool) -> bool {
+    f.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn set(f: &std::sync::atomic::AtomicBool, on: bool) {
+    f.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A card's stroke order (its first look, back and the Cards tab): each
+/// character's [`diagram`] and, under them, remlang's toggles: Play writes
+/// the characters in turn (Stop ends it), the eye hides the character (to
+/// write it from memory, Play to check), # shows or hides the numbers (and
+/// shows the character). Kept per `id` while drawn.
+#[derive(IntoElement)]
+pub struct StrokeDiagrams {
+    id: SharedString,
+    glyphs: Vec<Arc<Glyph>>,
+    size: f32,
+}
+
+impl StrokeDiagrams {
+    pub fn new(id: impl Into<SharedString>, glyphs: Vec<Arc<Glyph>>, size: f32) -> StrokeDiagrams {
+        StrokeDiagrams { id: id.into(), glyphs, size }
+    }
+}
+
+impl RenderOnce for StrokeDiagrams {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (glyphs, size) = (self.glyphs, self.size);
+        window.use_keyed_state(self.id, cx, move |_, _| StrokeCard { glyphs, size, play: None })
+    }
+}
+
+/// [`StrokeDiagrams`]'s state: what plays.
+pub struct StrokeCard {
+    glyphs: Vec<Arc<Glyph>>,
+    size: f32,
+    /// Each character's start (seconds) and timeline, and the clock.
+    play: Option<(Vec<(f32, Timeline)>, ui::motion::Clock)>,
+}
+
+impl StrokeCard {
+    fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        if self.play.take().is_none() && !cx.reduce_motion() {
+            let mut at = 0.;
+            let spans = self
+                .glyphs
+                .iter()
+                .map(|g| {
+                    let t = Timeline::new(g, 0);
+                    let start = at;
+                    at += t.total() + STROKE_PAUSE;
+                    (start, t)
+                })
+                .collect();
+            self.play = Some((spans, ui::motion::Clock::start()));
+        }
+        cx.notify();
+    }
+
+    /// Each character's strokes finished and the one being written, while
+    /// playing; `None` when still (the play ends here once past its end).
+    fn frames(&mut self) -> Option<Vec<(usize, Option<(usize, f32)>)>> {
+        let (spans, clock) = self.play.as_ref()?;
+        let t = clock.seconds();
+        if spans.last().is_none_or(|(start, tl)| t >= start + tl.total() + STROKE_PAUSE) {
+            self.play = None;
+            return None;
+        }
+        Some(
+            spans
+                .iter()
+                .map(|(start, tl)| if t < *start { (0, None) } else { let f = tl.at(t - start); (f.finished, f.writing) })
+                .collect(),
+        )
+    }
+}
+
+impl Render for StrokeCard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *ui::colors(cx);
+        let frames = self.frames();
+        let playing = frames.is_some();
+        if playing {
+            window.request_animation_frame();
+        }
+        let guide = flag(&GUIDE);
+        let numbers = flag(&NUMBERS) && guide && !playing;
+        let size = self.size;
+        let scale = size / STROKE_BOX as f32;
+        let badge = badge_size(size);
+        let figures = self.glyphs.iter().enumerate().map(|(g, glyph)| {
+            let glyph = glyph.clone();
+            let frame = frames.as_ref().map(|f| f[g]);
+            let at = if numbers { glyph.numbers(apart(badge, scale)) } else { Vec::new() };
+            div()
+                .relative()
+                .size(px(size))
+                .child(
+                    canvas(|_, _, _| (), move |bounds, _, window, _| {
+                        paint::grid(window, bounds, c.border, c.border.opacity(0.6));
+                        let none = point(px(0.), px(0.));
+                        let last = glyph.len().saturating_sub(1).max(1) as f32;
+                        let tint = |k: usize| order_tint(k as f32 / last, c);
+                        match frame {
+                            Some((finished, writing)) => {
+                                for (k, s) in glyph.strokes.iter().enumerate() {
+                                    if k < finished {
+                                        paint::fill(window, bounds, &s.outline, none, tint(k));
+                                    } else if guide {
+                                        paint::fill(window, bounds, &s.outline, none, c.muted_foreground.opacity(0.16));
+                                    }
+                                }
+                                if let Some((k, along)) = writing {
+                                    paint::fill(window, bounds, &glyph.strokes[k].reveal(along), none, tint(k));
+                                }
+                            }
+                            None if guide => {
+                                for (k, s) in glyph.strokes.iter().enumerate() {
+                                    paint::fill(window, bounds, &s.outline, none, tint(k));
+                                }
+                            }
+                            None => {}
+                        }
+                    })
+                    .absolute()
+                    .size_full(),
+                )
+                .children(at.into_iter().enumerate().map(|(k, at)| number(k, at.0, scale, badge * at.1, c)))
+        });
+        let toggle = |id: &'static str, icon: &'static str, on: bool, tip: &'static str| ui::Button::new(id).icon(icon).ghost().selected(on).tooltip(tip);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().flex().flex_wrap().gap_2().children(figures))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        toggle("stroke-card-play", if playing { "square" } else { "play" }, playing, if playing { "Stop" } else { "Write the strokes in order" })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))),
+                    )
+                    .child(
+                        toggle("stroke-card-guide", if guide { "eye" } else { "eye-off" }, guide, if guide { "Hide the character, to write it from memory" } else { "Show the character" })
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                set(&GUIDE, !flag(&GUIDE));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        toggle("stroke-card-numbers", "hash", flag(&NUMBERS) && guide, if flag(&NUMBERS) && guide { "Hide the stroke numbers" } else { "Show the stroke numbers" })
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                // Numbers need the character under them.
+                                let on = !(flag(&NUMBERS) && flag(&GUIDE));
+                                set(&NUMBERS, on);
+                                if on {
+                                    set(&GUIDE, true);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+    }
+}
+

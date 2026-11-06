@@ -454,36 +454,57 @@ impl Glyph {
         self.strokes.is_empty()
     }
 
-    /// Where each stroke's number goes, at least `apart` box units from
-    /// every other number (a label's width at the size it is drawn). Each
-    /// starts at [`StrokeShape::number_at`]; one that would land on an
-    /// earlier stroke's number moves around its stroke's start to the
-    /// nearest free place, or, with none free, to the place furthest from
-    /// the others.
-    pub fn numbers(&self, apart: f32) -> Vec<Point> {
+    /// Where each stroke's number goes and how big, as a fraction of
+    /// `apart` (a label's width at the size it is drawn, in box units):
+    /// numbers don't overlap, and each sits on its own stroke rather than
+    /// another's. Each tries [`StrokeShape::number_at`] first, then places
+    /// along the first half of its stroke and either side of it, and takes
+    /// the free one nearest the first that is nearer its own stroke's line
+    /// than any other's. Where a crowded character leaves none, the number
+    /// shrinks (to 0.8, then 0.65) before it settles for the least
+    /// ambiguous free place (remlang's stroke canvas does both).
+    pub fn numbers(&self, apart: f32) -> Vec<(Point, f32)> {
+        const SIZES: [f32; 3] = [1., 0.8, 0.65];
         let edge = STROKE_BOX as f32;
-        let margin = (apart / 2.).min(edge / 4.);
-        let inside = |p: Point| [p[0].clamp(margin, edge - margin), p[1].clamp(margin, edge - margin)];
-        let mut placed: Vec<Point> = Vec::with_capacity(self.strokes.len());
-        for s in &self.strokes {
-            let preferred = inside(s.number_at());
-            let start = s.median.first().copied().unwrap_or(preferred);
-            let nearest = |p: Point, placed: &[Point]| placed.iter().map(|q| dist(p, *q)).fold(f32::INFINITY, f32::min);
-            let mut candidates = vec![preferred];
-            // The way back from the start first, then turning either side.
-            let back = (preferred[1] - start[1]).atan2(preferred[0] - start[0]);
-            for radius in [0.6, 1.0, 1.5] {
-                for k in 0..12 {
-                    let turn = ((k + 1) / 2) as f32 * std::f32::consts::PI / 6. * if k % 2 == 0 { 1. } else { -1. };
-                    let a = back + turn;
-                    candidates.push(inside([start[0] + a.cos() * apart * radius, start[1] + a.sin() * apart * radius]));
+        let mut placed: Vec<(Point, f32)> = Vec::with_capacity(self.strokes.len());
+        for (i, s) in self.strokes.iter().enumerate() {
+            let own = |p: Point| nearest(p, &s.median).0;
+            let other = |p: Point| self.strokes.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| nearest(p, &t.median).0).fold(f32::INFINITY, f32::min);
+            let mut fallback: Option<(f32, Point, f32)> = None;
+            let mut chosen = None;
+            for size in SIZES {
+                let a = apart * size;
+                let margin = (a / 2.).min(edge / 4.);
+                let inside = |p: Point| [p[0].clamp(margin, edge - margin), p[1].clamp(margin, edge - margin)];
+                let preferred = inside(s.number_at());
+                let mut candidates = vec![preferred];
+                for f in [0., 0.08, 0.16, 0.25, 0.35, 0.5] {
+                    let base = s.point_at(f);
+                    let d = sub(s.point_at(f + 0.05), s.point_at((f - 0.05).max(0.)));
+                    let len = d[0].hypot(d[1]).max(f32::EPSILON);
+                    let normal = [-d[1] / len, d[0] / len];
+                    for off in [0., 0.55, -0.55, 1., -1.] {
+                        candidates.push(inside([base[0] + normal[0] * off * a, base[1] + normal[1] * off * a]));
+                    }
+                }
+                let free = |p: Point| placed.iter().all(|(q, qs)| dist(p, *q) >= apart * (size + qs) / 2.);
+                let ambiguity = |p: Point| (own(p) - other(p)).max(0.);
+                let cost = |p: Point| dist(p, preferred) + 3. * ambiguity(p);
+                let best = candidates.iter().copied().filter(|p| free(*p)).min_by(|x, y| cost(*x).total_cmp(&cost(*y)));
+                if let Some(p) = best {
+                    if ambiguity(p) == 0. {
+                        chosen = Some((p, size));
+                        break;
+                    }
+                    if fallback.is_none_or(|(c, ..)| cost(p) < c) {
+                        fallback = Some((cost(p), p, size));
+                    }
                 }
             }
-            let at = candidates
-                .iter()
-                .copied()
-                .find(|p| nearest(*p, &placed) >= apart)
-                .unwrap_or_else(|| candidates.iter().copied().max_by(|a, b| nearest(*a, &placed).total_cmp(&nearest(*b, &placed))).unwrap_or(preferred));
+            let at = chosen.or(fallback.map(|(_, p, size)| (p, size))).unwrap_or_else(|| {
+                // Nowhere free at any size: the smallest, where the stroke starts.
+                (s.number_at(), SIZES[SIZES.len() - 1])
+            });
             placed.push(at);
         }
         placed
@@ -1354,12 +1375,17 @@ mod tests {
         assert_eq!(at.len(), 3);
         for i in 0..at.len() {
             for j in i + 1..at.len() {
-                assert!(dist(at[i], at[j]) >= apart, "{i} {j}: {at:?}");
+                assert!(dist(at[i].0, at[j].0) >= apart * (at[i].1 + at[j].1) / 2., "{i} {j}: {at:?}");
             }
-            assert!(at[i].iter().all(|v| (75. ..=1024. - 75.).contains(v)), "{at:?}");
+            assert!(at[i].0.iter().all(|v| (48. ..=1024. - 48.).contains(v)), "{at:?}");
         }
-        // Numbers far apart stay where each stroke starts.
-        assert_eq!(san().numbers(150.)[1], san().strokes[1].number_at());
+        // Each on its own stroke: nearer its line than any other's.
+        for (i, (p, _)) in at.iter().enumerate() {
+            let own = nearest(*p, &glyph.strokes[i].median).0;
+            assert!(glyph.strokes.iter().enumerate().all(|(j, t)| j == i || nearest(*p, &t.median).0 >= own), "{i}: {p:?}");
+        }
+        // Numbers far apart stay where each stroke starts, full size.
+        assert_eq!(san().numbers(150.)[1], (san().strokes[1].number_at(), 1.));
     }
 
     #[test]

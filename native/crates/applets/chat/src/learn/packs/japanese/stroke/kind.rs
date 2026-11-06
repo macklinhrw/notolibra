@@ -10,7 +10,7 @@
 //! word (its heading), else the word's kana; each from the pack's data
 //! (animCJK's strokes), so the review needs the pack installed.
 
-use super::order::diagram;
+use super::order::StrokeDiagrams;
 use super::{StrokeFront, StrokeReview};
 use crate::learn::kinds::{Answered, FieldInput, FieldRenderer, KindInput, KindView, Outcome, ReviewKind, Side};
 use gpui_kit::*;
@@ -172,13 +172,16 @@ impl FieldRenderer for StrokeOrderField {
         if glyphs.is_empty() {
             return None;
         }
+        // One figure per card and its characters, so a play or a toggle
+        // survives the card's next frame.
+        let key = format!("learn-stroke-card:{}:{}", input.card.heading, targets.iter().collect::<String>());
         Some(
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Stroke order"))
-                .child(div().flex().flex_wrap().gap_2().children(glyphs.into_iter().map(|g| diagram(g, 160., c))))
+                .child(StrokeDiagrams::new(key, glyphs, 160.))
                 .into_any_element(),
         )
     }
