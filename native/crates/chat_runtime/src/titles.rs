@@ -13,6 +13,9 @@
 //!   `gpt-6-luna` by default) and effort (`model_reasoning_effort`, `low` by
 //!   default), read-only, plugins, apps and the user's MCP servers off, the
 //!   answer's schema in a file and the last message written to another.
+//! - **OpenCode:** a session of the shared server's that may use no tools,
+//!   asked once (`generate`) with the answer's schema in the prompt, and
+//!   deleted after (`opencode::one_shot`).
 //!
 //! The model is Settings → Text generation's ([`TextModel`],
 //! `chat_model::text_generation`); the constants below are the defaults.
@@ -43,6 +46,17 @@ pub const CODEX_TITLE_EFFORT: &str = chat_model::text_generation::CODEX_TEXT_EFF
 /// hundred tokens: a note suggestion in 2–5 s instead of 6–9, with picks as
 /// good (archive/electron/scripts/research/tag-suggest, "Speed").
 pub const ONE_SHOT: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any, and call StructuredOutput immediately.";
+
+/// [`ONE_SHOT`] for a model told the answer's schema in words (OpenCode).
+const ONE_SHOT_PLAIN: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any.";
+
+/// The JSON object in a model's text answer (alone, or in a code fence).
+fn json_object(reply: &str) -> Option<Value> {
+    let trimmed = reply.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    serde_json::from_str::<Value>(&trimmed[start..=end]).ok().filter(Value::is_object)
+}
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
 
@@ -83,6 +97,7 @@ fn resolve(provider: ProviderId) -> Result<Launch, String> {
     match provider {
         ProviderId::Codex => crate::process::resolve_codex(),
         ProviderId::Claude => crate::process::resolve_claude(),
+        ProviderId::OpenCode => crate::process::resolve_opencode(),
     }
 }
 
@@ -100,6 +115,12 @@ fn run_once(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, imag
     match model.provider {
         ProviderId::Claude => claude(launch, model, prompt, schema, &folder.0, limit),
         ProviderId::Codex => codex(launch, model, prompt, schema, images, &folder.0, limit).map(Answer::Text),
+        // OpenCode's shared server answers in a session of its own, deleted after.
+        ProviderId::OpenCode => {
+            let prompt = format!("{ONE_SHOT_PLAIN}\n\n{prompt}\n\nAnswer with only a JSON object matching this JSON Schema, and nothing else: {schema}");
+            let reply = crate::opencode::one_shot(launch, &folder.0, &model.model, model.effort.as_deref(), &prompt, limit)?;
+            Ok(json_object(&reply).map(Answer::Object).unwrap_or(Answer::Text(reply)))
+        }
     }
 }
 

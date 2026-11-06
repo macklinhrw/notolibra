@@ -103,11 +103,7 @@ pub fn settings_for(lesson: &Lesson) -> ChatSettings {
 /// The model a new lesson records: the new-chat model.
 pub fn default_model() -> (String, Option<String>) {
     let (provider, model) = crate::chat::model_picker::new_chat_model();
-    let id = match provider {
-        ProviderId::Codex => "codex",
-        ProviderId::Claude => "claude",
-    };
-    (id.to_owned(), model)
+    (provider.key().to_owned(), model)
 }
 
 /// The app's first message to a new lesson's tutor.

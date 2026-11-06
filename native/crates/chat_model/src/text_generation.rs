@@ -22,6 +22,10 @@ pub const CLAUDE_TEXT_EFFORT: &str = "low";
 /// Codex's small model for text generation (T3 Code's default) and its effort.
 pub const CODEX_TEXT_MODEL: &str = "gpt-6-luna";
 pub const CODEX_TEXT_EFFORT: &str = "low";
+/// OpenCode's: the same small model through OpenRouter (`provider/model`),
+/// which OpenCode's text generation in T3 Code also leaves to the user.
+pub const OPENCODE_TEXT_MODEL: &str = "openrouter/openai/gpt-6-luna";
+pub const OPENCODE_TEXT_EFFORT: &str = "low";
 
 /// A provider, model and effort for a one-shot run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +43,7 @@ impl TextModel {
         match provider {
             ProviderId::Claude => TextModel { provider, model: CLAUDE_TEXT_MODEL.into(), effort: Some(CLAUDE_TEXT_EFFORT.into()) },
             ProviderId::Codex => TextModel { provider, model: CODEX_TEXT_MODEL.into(), effort: Some(CODEX_TEXT_EFFORT.into()) },
+            ProviderId::OpenCode => TextModel { provider, model: OPENCODE_TEXT_MODEL.into(), effort: Some(OPENCODE_TEXT_EFFORT.into()) },
         }
     }
 
@@ -69,7 +74,7 @@ pub fn resolve(chosen: Option<&TextModel>, preferred: ProviderId, state: impl Fn
     if usable(state(choice.provider)) {
         return choice;
     }
-    let others = [preferred, ProviderId::Claude, ProviderId::Codex];
+    let others = [preferred, ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode];
     match others.into_iter().find(|p| *p != choice.provider && state(*p) == ProviderState::Ready) {
         Some(provider) => TextModel::default_for(provider),
         None => choice,

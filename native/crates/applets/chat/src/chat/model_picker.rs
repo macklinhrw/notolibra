@@ -24,7 +24,7 @@ use std::path::Path;
 pub fn provider_color(provider: ProviderId, color: Hsla) -> Hsla {
     match provider {
         ProviderId::Claude => rgb(0xd97757).into(),
-        ProviderId::Codex => color,
+        ProviderId::Codex | ProviderId::OpenCode => color,
     }
 }
 
@@ -150,10 +150,13 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Enti
         }
         (ProviderState::Checking, ProviderId::Codex) => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::Claude) => ("Checking Claude Code…".to_owned(), "Looking for Claude Code on this computer.".to_owned()),
+        (ProviderState::Checking, ProviderId::OpenCode) => ("Checking OpenCode…".to_owned(), "Starting OpenCode on this computer to list its models.".to_owned()),
         (ProviderState::Missing, ProviderId::Codex) => ("Codex isn’t installed".to_owned(), "Chat uses the Codex CLI on this computer. Install it (for example `npm install -g @openai/codex`), then check again.".to_owned()),
         (ProviderState::Missing, ProviderId::Claude) => ("Claude Code isn’t installed".to_owned(), "Chat uses Claude Code on this computer. Install it (for example `npm install -g @anthropic-ai/claude-code`), then check again.".to_owned()),
+        (ProviderState::Missing, ProviderId::OpenCode) => ("OpenCode isn’t installed".to_owned(), "Chat uses OpenCode 2 on this computer, with the providers it’s signed in to (OpenRouter, for example). Install it (`npm install -g @opencode/cli`), sign in with `opencode auth login`, then check again.".to_owned()),
         (ProviderState::Unauthenticated, ProviderId::Codex) => ("Sign in to Codex".to_owned(), "Run `codex login` in a terminal, then check again.".to_owned()),
         (ProviderState::Unauthenticated, ProviderId::Claude) => ("Sign in to Claude Code".to_owned(), "Run `claude` in a terminal and sign in, then check again.".to_owned()),
+        (ProviderState::Unauthenticated, ProviderId::OpenCode) => ("Sign OpenCode in to a model provider".to_owned(), "Run `opencode auth login` in a terminal and choose OpenRouter (or another provider), then check again.".to_owned()),
         (ProviderState::Error, _) => (format!("{name} is unavailable"), status.message.clone().unwrap_or_else(|| format!("{name} did not respond."))),
     };
     // T3's provider banner (`ComposerBanner` with Refresh, `e27e12d9b`): on
@@ -178,6 +181,7 @@ pub fn check_again(hub: &Entity<ChatHub>, provider: ProviderId, cx: &mut App) {
         match provider {
             ProviderId::Codex => hub.service.codex = checking,
             ProviderId::Claude => hub.service.claude = checking,
+            ProviderId::OpenCode => hub.service.opencode = checking,
         }
         hub.service.probe_provider(provider);
         cx.notify();

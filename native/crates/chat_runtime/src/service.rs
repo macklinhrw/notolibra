@@ -13,6 +13,7 @@
 
 use crate::claude::ClaudeSession;
 use crate::codex::CodexSession;
+use crate::opencode::OpenCodeSession;
 use crate::process::{self, Launch};
 use crate::tools::{ToolHost, Tools};
 
@@ -135,6 +136,7 @@ const PREVIOUS_SESSION_WAIT: Duration = Duration::from_secs(6);
 enum Live {
     Codex(CodexSession),
     Claude(ClaudeSession),
+    OpenCode(OpenCodeSession),
 }
 
 impl Live {
@@ -142,6 +144,7 @@ impl Live {
         match provider {
             ProviderId::Codex => CodexSession::start(launch, spec, sink, tools).map(Live::Codex),
             ProviderId::Claude => ClaudeSession::start(launch, spec, sink, tools).map(Live::Claude),
+            ProviderId::OpenCode => OpenCodeSession::start(launch, spec, sink, tools).map(Live::OpenCode),
         }
     }
 
@@ -149,6 +152,7 @@ impl Live {
         match self {
             Live::Codex(session) => &session.info,
             Live::Claude(session) => &session.info,
+            Live::OpenCode(session) => &session.info,
         }
     }
 
@@ -156,6 +160,7 @@ impl Live {
         match self {
             Live::Codex(session) => session.call(call),
             Live::Claude(session) => session.call(call),
+            Live::OpenCode(session) => session.call(call),
         }
     }
 
@@ -163,6 +168,7 @@ impl Live {
         match self {
             Live::Codex(session) => session.shutdown(grace),
             Live::Claude(session) => session.shutdown(grace),
+            Live::OpenCode(session) => session.shutdown(grace),
         }
     }
 }
@@ -220,6 +226,7 @@ fn resolve(provider: ProviderId) -> Result<Launch, String> {
     match provider {
         ProviderId::Codex => process::resolve_codex(),
         ProviderId::Claude => process::resolve_claude(),
+        ProviderId::OpenCode => process::resolve_opencode(),
     }
 }
 
@@ -383,6 +390,7 @@ pub struct ChatService {
     loading: std::collections::HashSet<ThreadId>,
     pub codex: ProviderStatus,
     pub claude: ProviderStatus,
+    pub opencode: ProviderStatus,
     /// When each provider was last checked (skills are read again on demand).
     checked: HashMap<ProviderId, Instant>,
     /// /usage's answer, for the banner.
@@ -434,6 +442,7 @@ impl ChatService {
             loading: Default::default(),
             codex: ProviderStatus::checking(),
             claude: ProviderStatus::checking(),
+            opencode: ProviderStatus::checking(),
             checked: HashMap::new(),
             limits: None,
             limit_reads: HashMap::new(),
@@ -529,6 +538,7 @@ impl ChatService {
         match provider {
             ProviderId::Codex => &self.codex,
             ProviderId::Claude => &self.claude,
+            ProviderId::OpenCode => &self.opencode,
         }
     }
 
@@ -551,6 +561,7 @@ impl ChatService {
                 (_, Err(message)) => ProviderStatus::failed(ProviderState::Missing, Some(message)),
                 (ProviderId::Codex, Ok(launch)) => crate::codex::probe(&launch, &cwd),
                 (ProviderId::Claude, Ok(launch)) => crate::claude::probe(&launch, &cwd),
+                (ProviderId::OpenCode, Ok(launch)) => crate::opencode::probe(&launch, &cwd),
             };
             inbox.push(Item::Status(provider, status));
         });
@@ -574,6 +585,7 @@ impl ChatService {
             let result = resolve(provider).and_then(|launch| match provider {
                 ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
                 ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
+                ProviderId::OpenCode => crate::opencode::limits(),
             });
             inbox.push(Item::Limits(provider, result));
         });
@@ -593,6 +605,7 @@ impl ChatService {
             let result = resolve(provider).and_then(|launch| match provider {
                 ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
                 ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
+                ProviderId::OpenCode => crate::opencode::limits(),
             });
             inbox.push(Item::PageLimits(provider, result));
         });
@@ -676,6 +689,7 @@ impl ChatService {
                     match provider {
                         ProviderId::Codex => self.codex = status,
                         ProviderId::Claude => self.claude = status,
+                        ProviderId::OpenCode => self.opencode = status,
                     }
                     update.status = true;
                     continue;

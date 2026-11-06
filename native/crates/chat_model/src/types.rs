@@ -67,16 +67,20 @@ pub enum ProviderId {
     #[default]
     Codex,
     Claude,
+    /// OpenCode (`opencode serve`), with whatever providers it is signed in
+    /// to (OpenRouter, OpenCode Zen…); its models are `provider/model`.
+    OpenCode,
 }
 
 impl ProviderId {
     /// The rail's order (`providerIds`).
-    pub const ALL: [ProviderId; 2] = [ProviderId::Codex, ProviderId::Claude];
+    pub const ALL: [ProviderId; 3] = [ProviderId::Codex, ProviderId::Claude, ProviderId::OpenCode];
 
     pub fn key(self) -> &'static str {
         match self {
             ProviderId::Codex => "codex",
             ProviderId::Claude => "claude",
+            ProviderId::OpenCode => "opencode",
         }
     }
 
@@ -84,6 +88,7 @@ impl ProviderId {
         match self {
             ProviderId::Codex => "Codex",
             ProviderId::Claude => "Claude",
+            ProviderId::OpenCode => "OpenCode",
         }
     }
 }

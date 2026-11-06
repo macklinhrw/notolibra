@@ -1,0 +1,64 @@
+data: {"id":"evt_1af752786001tI4S38X0wAckEh","type":"server.connected","data":{}}
+
+: heartbeat
+
+data: {"id":"evt_1af752987001VeWvC1F56rjXOZ","created":1793945053575,"type":"session.model.selected","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","model":{"id":"z-ai/glm-5.2","providerID":"openrouter"},"previous":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"low"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":21,"version":1}}
+
+data: {"id":"evt_1af752994002QYASu3SGl1vVOW","created":1793945053588,"type":"session.inbox.enqueued","location":{"directory":"/vault"},"data":{"inboxID":"msg_1af752994001IzKBKSmxtfPNkk","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","item":{"type":"user","payload":{"text":"Say hi."},"delivery":"steer"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":22,"version":1}}
+
+data: {"id":"evt_1af752995001V95VS2HeUiezvO","created":1793945053589,"type":"session.execution.started","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":23,"version":1}}
+
+data: {"id":"evt_1af752999001T89m9IqNkgp5B1","created":1793945053593,"type":"session.inbox.delivered","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","inboxID":"msg_1af752994001IzKBKSmxtfPNkk"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":24,"version":1}}
+
+data: {"id":"evt_1af752a9a001G2NuDMAYZSi9KF","created":1793945053850,"type":"session.step.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","agent":"build","model":{"id":"z-ai/glm-5.2","providerID":"openrouter","variant":"default"},"assistantMessageID":"msg_1af75299c001wSDTlOquoaAvE9","started":1793945053598},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":25,"version":1}}
+
+data: {"id":"evt_1af752a9b001hDI9KlL6NpZTTx","created":1793945053851,"type":"session.step.failed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75299c001wSDTlOquoaAvE9","error":{"type":"provider.auth","message":"User not found.","status":401,"response":{"body":"{\"error\":{\"message\":\"User not found.\",\"code\":401}}"}}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":26,"version":1}}
+
+data: {"id":"evt_1af752a9c001abIIHJgqtGoyUP","created":1793945053852,"type":"session.execution.failed","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","error":{"type":"provider.auth","message":"User not found.","status":401,"response":{"body":"{\"error\":{\"message\":\"User not found.\",\"code\":401}}"}}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":27,"version":1}}
+
+data: {"id":"evt_1af752da4001h2ybQibc8kNs3y","created":1793945054628,"type":"session.model.selected","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode"},"previous":{"id":"z-ai/glm-5.2","providerID":"openrouter","variant":"default"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":28,"version":1}}
+
+data: {"id":"evt_1af752db1002pAiJv4vlOXb1wE","created":1793945054641,"type":"session.inbox.enqueued","location":{"directory":"/vault"},"data":{"inboxID":"msg_1af752db1001ATOgrbBdZdbsdk","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","item":{"type":"user","payload":{"text":"Write a 600 word story about a lighthouse."},"delivery":"steer"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":29,"version":1}}
+
+data: {"id":"evt_1af752db2001t2Yy931q984s1p","created":1793945054642,"type":"session.execution.started","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":30,"version":1}}
+
+data: {"id":"evt_1af752db50012hv0d1ZVjfGyn9","created":1793945054645,"type":"session.inbox.delivered","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","inboxID":"msg_1af752db1001ATOgrbBdZdbsdk"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":31,"version":1}}
+
+data: {"id":"evt_1af755508001iuphCePEF0r9u9","created":1793945064712,"type":"session.step.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","started":1793945054650},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":32,"version":1}}
+
+data: {"id":"evt_1af75550b001S2aiwl6AtTLkwH","created":1793945064715,"type":"session.reasoning.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":33,"version":1}}
+
+data: {"id":"evt_1af755573001GpE4owQUmbJJSn","created":1793945064819,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"The"}}
+
+data: {"id":"evt_1af755667001c9as7B51FR2tc3","created":1793945065063,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":" user wants two"}}
+
+data: {"id":"evt_1af7556ee001WZUpOcgX6A4BAe","created":1793945065198,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":" things: say hi, and write a "}}
+
+data: {"id":"evt_1af7557bd001yZaMKZ00Vd9Xsk","created":1793945065405,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"600 word story about a lighthouse"}}
+
+data: {"id":"evt_1af7558290016EsfqWmKR5wIX3","created":1793945065513,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":". Keep it brief per context"}}
+
+data: {"id":"evt_1af7558bc001yC3pX0eEBFO0Yu","created":1793945065660,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"... but story needs 600 words. Just"}}
+
+data: {"id":"evt_1af75594e001CwkobCctoT4DJo","created":1793945065806,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":" write it.\n\nLet me write a ~600 word lighthouse"}}
+
+data: {"id":"evt_1af75596a001pKP028gik95W0V","created":1793945065834,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":" story."}}
+
+data: {"id":"evt_1af75596a002BLNhQPWVCBOHw5","created":1793945065835,"type":"session.text.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":34,"version":1}}
+
+data: {"id":"evt_1af7559d2001onpzLpU24Dt8xn","created":1793945065938,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"Hi!"}}
+
+data: {"id":"evt_1af755a57001ABItXbGNSbNxkV","created":1793945066071,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"\n\n---\n\n**The K"}}
+
+data: {"id":"evt_1af755aa2001BUTZzq12mBc5eG","created":1793945066146,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"delta":"eeper's"}}
+
+data: {"id":"evt_1af755aa20022eYZlaX4dFAuz8","created":1793945066146,"type":"session.text.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"text":"Hi!\n\n---\n\n**The Keeper's"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":35,"version":1}}
+
+data: {"id":"evt_1af755aa3001IcYq07ckCQu3XH","created":1793945066147,"type":"session.reasoning.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","ordinal":0,"text":"The user wants two things: say hi, and write a 600 word story about a lighthouse. Keep it brief per context... but story needs 600 words. Just write it.\n\nLet me write a ~600 word lighthouse story.","native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":36,"version":1}}
+
+data: {"id":"evt_1af755aa4001FR87gWxU1oc3yP","created":1793945066148,"type":"session.step.streamed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":37,"version":1}}
+
+data: {"id":"evt_1af755aa5001Oav9WF65rGEAEV","created":1793945066149,"type":"session.step.failed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af752db8001NhwCZ9W7kw280g","error":{"type":"aborted","message":"Step interrupted"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":38,"version":1}}
+
+data: {"id":"evt_1af755aa6001TS4GIAO164O1aj","created":1793945066150,"type":"session.execution.interrupted","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","reason":"user"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":39,"version":1}}
+

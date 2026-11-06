@@ -75,6 +75,86 @@ pub fn claude_models(list: &[Value]) -> Vec<ModelOption> {
     rows
 }
 
+/// `inferDefaultVariant` (T3 Code's OpenCode status, upstream d897d3f3f):
+/// the variant a model runs at when none is chosen; else medium, then high,
+/// so the effort column names what is sent.
+pub fn opencode_default_variant(provider: &str, variants: &[String]) -> Option<String> {
+    let has = |v: &str| variants.iter().any(|x| x == v);
+    if variants.len() == 1 {
+        return variants.first().cloned();
+    }
+    let pick = if provider == "anthropic" || provider.starts_with("google") {
+        has("high").then_some("high")
+    } else {
+        None
+    };
+    pick.or_else(|| ["medium", "high"].into_iter().find(|v| has(v))).map(str::to_owned).or_else(|| variants.iter().find(|v| !["none", "minimal"].contains(&v.as_str())).cloned())
+}
+
+/// OpenCode's models (OpenCode 2's `/api/model`, after T3 Code's
+/// `flattenOpenCodeModels`, d897d3f3f; behaviour only): every chat model of
+/// the providers OpenCode is signed in to, as `provider/model`, with the
+/// provider beside its name. Models that can't use tools (a chat needs
+/// them), deprecated or switched-off models, and releases a newer one of
+/// their family replaced are left out, as T3 marks them legacy; the
+/// `preferred` model (OpenCode's configured one) always stays and is the
+/// default, else the first model.
+pub fn opencode_models(models: &Value, providers: &Value, preferred: Option<&str>) -> Vec<ModelOption> {
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
+    let provider_name = |pid: &str| providers.as_array().and_then(|list| list.iter().find(|p| text(p, "id").as_deref() == Some(pid))).and_then(|p| text(p, "name")).unwrap_or_else(|| pid.to_owned());
+    struct Entry {
+        option: ModelOption,
+        family: Option<String>,
+        released: Option<i64>,
+        usable: bool,
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for model in models.as_array().into_iter().flatten() {
+        let (Some(pid), Some(mid)) = (text(model, "providerID"), text(model, "id")) else { continue };
+        let Some(name) = text(model, "name").filter(|n| !n.trim().is_empty()) else { continue };
+        let efforts = order_efforts(model.get("variants").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| text(x, "id")).collect()).unwrap_or_default());
+        let context = model.get("limit").and_then(|l| l.get("context")).and_then(Value::as_i64);
+        let pname = provider_name(&pid);
+        let description = match context {
+            Some(n) if n >= 1_000_000 => format!("{pname} · {}M context", n / 1_000_000),
+            Some(n) if n >= 1000 => format!("{pname} · {}k context", n / 1000),
+            _ => pname,
+        };
+        let usable = text(model, "status").as_deref() != Some("deprecated")
+            && model.get("enabled") != Some(&Value::Bool(false))
+            && text(model, "type").is_none_or(|t| t == "chat")
+            && model.get("capabilities").and_then(|c| c.get("tools")) != Some(&Value::Bool(false));
+        entries.push(Entry {
+            option: ModelOption { id: format!("{pid}/{mid}"), label: name, description, default_effort: opencode_default_variant(&pid, &efforts), efforts, ..Default::default() },
+            family: text(model, "family").filter(|f| !f.is_empty()).map(|f| format!("{pid}/{f}")),
+            released: model.get("time").and_then(|t| t.get("released")).and_then(Value::as_i64),
+            usable,
+        });
+    }
+    let newest = |family: &str| entries.iter().filter(|e| e.usable && e.family.as_deref() == Some(family)).filter_map(|e| e.released).max();
+    let current: Vec<bool> = entries.iter().map(|e| e.usable && e.family.as_deref().is_none_or(|f| newest(f).is_none_or(|latest| e.released.is_none_or(|r| r >= latest)))).collect();
+    let mut rows: Vec<ModelOption> = entries.into_iter().zip(current).filter(|(e, current)| *current || preferred == Some(e.option.id.as_str())).map(|(e, _)| e.option).collect();
+    rows.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    let default = preferred.filter(|id| rows.iter().any(|r| r.id == *id)).map(str::to_owned).or_else(|| rows.first().map(|r| r.id.clone()));
+    for row in &mut rows {
+        row.is_default = default.as_deref() == Some(row.id.as_str());
+    }
+    rows
+}
+
+/// Effort levels from the lowest up (OpenCode's variants are an unordered map).
+fn order_efforts(mut efforts: Vec<String>) -> Vec<String> {
+    const ORDER: [&str; 8] = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max"];
+    efforts.sort_by_key(|e| ORDER.iter().position(|o| o == e).unwrap_or(ORDER.len()));
+    efforts
+}
+
+/// An OpenCode model id split into its provider and model (`openrouter`,
+/// `z-ai/glm-5.2`).
+pub fn opencode_model_parts(id: &str) -> Option<(&str, &str)> {
+    id.split_once('/').filter(|(p, m)| !p.is_empty() && !m.is_empty())
+}
+
 /// The model a chat's settings name in `models`, else the provider's default.
 pub fn chosen<'a>(settings: &ChatSettings, models: &'a [ModelOption]) -> Option<&'a ModelOption> {
     settings.model.as_ref().and_then(|id| models.iter().find(|m| &m.id == id)).or_else(|| models.iter().find(|m| m.is_default)).or_else(|| models.first())
@@ -123,6 +203,10 @@ pub fn version_at_least(version: Option<&str>, since: &str) -> bool {
 /// Whether `provider`'s CLI at `version` takes Auto. An unknown version
 /// (not probed yet) counts as yes: the provider is asked and reports.
 pub fn auto_supported(provider: ProviderId, version: Option<&str>) -> bool {
+    // OpenCode has no reviewer of its own: Auto runs as Edit vault.
+    if provider == ProviderId::OpenCode {
+        return false;
+    }
     let Some(found) = version.and_then(version_numbers) else { return true };
     let since = AUTO_SINCE.iter().find(|(p, _)| *p == provider).and_then(|(_, v)| version_numbers(v)).unwrap_or_default();
     found >= since
@@ -295,6 +379,36 @@ mod tests {
 
     fn effort(levels: &[&str], value: &str) -> Trait {
         Trait { kind: TraitKind::Effort, label: "Effort", value: value.into(), options: levels.iter().map(|l| option(l, &effort_label(l), None)).collect(), default: None }
+    }
+
+    /// OpenCode 2's `/api/model` rows (shape as 2.2.5 reports them).
+    #[test]
+    fn opencode_lists_current_tool_using_models_with_the_configured_one_first_choice() {
+        let model = |provider: &str, id: &str, name: &str, family: &str, released: i64, extra: Value| {
+            let mut m = json!({ "providerID": provider, "id": id, "name": name, "family": family, "type": "chat", "status": "active", "enabled": true, "time": { "released": released }, "limit": { "context": 1_048_576 }, "variants": [{ "id": "high" }, { "id": "none" }, { "id": "xhigh" }], "capabilities": { "tools": true } });
+            m.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
+            m
+        };
+        let models = json!([
+            model("openrouter", "z-ai/glm-5.3", "GLM-5.3", "glm", 20, json!({})),
+            model("openrouter", "z-ai/glm-5.2", "GLM-5.2", "glm", 10, json!({})),
+            model("openrouter", "z-ai/glm-4.7", "GLM-4.7", "glm", 5, json!({})),
+            model("openrouter", "google/omni", "Omni", "gemini", 30, json!({ "capabilities": { "tools": false } })),
+            model("openrouter", "old/thing", "Old", "old", 1, json!({ "status": "deprecated" })),
+            model("opencode", "big-pickle", "Big Pickle", "pickle", 3, json!({ "variants": [] })),
+        ]);
+        let providers = json!([{ "id": "openrouter", "name": "OpenRouter" }, { "id": "opencode", "name": "OpenCode" }]);
+        let rows = opencode_models(&models, &providers, Some("openrouter/z-ai/glm-5.2"));
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        // Sorted by name; GLM-4.7 is superseded, Omni can't use tools, Old is deprecated; GLM-5.2 is configured, so it stays.
+        assert_eq!(ids, ["opencode/big-pickle", "openrouter/z-ai/glm-5.2", "openrouter/z-ai/glm-5.3"]);
+        assert!(rows[1].is_default && !rows[2].is_default);
+        assert_eq!(rows[1].efforts, ["none", "high", "xhigh"]);
+        assert_eq!(rows[1].default_effort.as_deref(), Some("high"));
+        assert_eq!(rows[1].description, "OpenRouter · 1M context");
+        assert!(rows[0].efforts.is_empty() && rows[0].default_effort.is_none());
+        assert_eq!(opencode_model_parts("openrouter/z-ai/glm-5.2"), Some(("openrouter", "z-ai/glm-5.2")));
+        assert!(!auto_supported(ProviderId::OpenCode, Some("2.2.5")));
     }
 
     /// T3's `resolveEffortGlyph`: Max is named, not drawn; an off level fills none.

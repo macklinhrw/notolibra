@@ -366,7 +366,7 @@ fn initialize_result() -> Value {
 }
 
 /// A `tools/call` of a tool the host offers: (JSON-RPC id, tool, arguments).
-fn mcp_call(message: &Value, tools: &Tools) -> Option<(Value, String, Value)> {
+pub(crate) fn mcp_call(message: &Value, tools: &Tools) -> Option<(Value, String, Value)> {
     if message.get("method").and_then(Value::as_str) != Some("tools/call") {
         return None;
     }

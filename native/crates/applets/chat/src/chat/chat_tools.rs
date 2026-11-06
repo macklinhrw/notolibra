@@ -105,7 +105,8 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
     let provider = match args.text("provider").map(|p| p.to_ascii_lowercase()) {
         Some(p) if p == "codex" => ProviderId::Codex,
         Some(p) if p == "claude" => ProviderId::Claude,
-        Some(other) => return Err(format!("`provider` is codex or claude, not {other}.")),
+        Some(p) if p == "opencode" => ProviderId::OpenCode,
+        Some(other) => return Err(format!("`provider` is codex, claude or opencode, not {other}.")),
         // A model alone names its provider.
         None => model.as_ref().and_then(|m| ProviderId::ALL.into_iter().find(|p| service.status(*p).models.iter().any(|o| &o.id == m))).unwrap_or(default_provider),
     };
@@ -888,7 +889,7 @@ fn chat_arg() -> Value {
 
 fn settings_props() -> [(&'static str, Value); 4] {
     [
-        ("provider", json!({ "type": "string", "enum": ["codex", "claude"], "description": "Default: the user's new-chat model's." })),
+        ("provider", json!({ "type": "string", "enum": ["codex", "claude", "opencode"], "description": "Default: the user's new-chat model's. OpenCode's models are provider/model, e.g. openrouter/z-ai/glm-5.2." })),
         ("model", string("A model id; default the user's new-chat model.")),
         ("effort", string("Reasoning effort, e.g. low, medium, high.")),
         ("permissions", json!({ "type": "string", "enum": ["ask-first", "edit-vault", "auto", "full-access"], "description": "Not above this chat's. Default: the new-chat default, lowered to this chat's." })),

@@ -1531,7 +1531,8 @@ The launcher's Chat applet (Explore) and the ribbon's Chat button open the `chat
 cargo test -p chat_model -p chat_store -p chat_runtime     # golden ports, engine scenarios, store, import, Codex and Claude clients against the fakes
 cargo test -p chat_runtime -- --ignored installed_codex   # the installed Codex: native binary found, `initialize` only
 NOTOLIBRA_LIVE_CLAUDE=1 cargo test -p chat_runtime --test live_claude -- --ignored --nocapture   # the installed claude, initialize only (below)
-NOTOLIBRA_LIVE_TITLES=1 cargo test -p chat_runtime --test live_titles -- --ignored --nocapture   # one title from each installed CLI (calls a small model once each)
+NOTOLIBRA_LIVE_TITLES=1 cargo test -p chat_runtime --test live_titles -- --ignored --nocapture   # one title from each installed CLI (calls a small model once each; `opencode` for OpenCode's)
+NOTOLIBRA_LIVE_OPENCODE=1 cargo test -p chat_runtime --test live_opencode -- --ignored --nocapture   # the installed OpenCode 2: one turn calling an app tool (NOTOLIBRA_LIVE_OPENCODE_MODEL picks the model)
 cargo build -p chat_runtime --bins                        # fake-codex and fake-claude beside the app binary, where the check finds them
 NOTOLIBRA_URL=about:blank NOTOLIBRA_CAPTURE=/tmp/chat-shots/native.png NOTOLIBRA_CHAT_TEST=all \
   NOTOLIBRA_SUPPORT_DIR=/tmp/notolibra-chat-support target/debug/notolibra-native

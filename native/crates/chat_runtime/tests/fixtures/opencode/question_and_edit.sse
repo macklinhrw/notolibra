@@ -1,0 +1,118 @@
+data: {"id":"evt_1af7590be001SrVAnu2tozmBkT","type":"server.connected","data":{}}
+
+: heartbeat
+
+data: {"id":"evt_1af7592c2002jW5Tc5Vv9lwwTl","created":1793945080514,"type":"session.inbox.enqueued","location":{"directory":"/vault"},"data":{"inboxID":"msg_1af7592c20010MNdNTfo8stpW2","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","item":{"type":"user","payload":{"text":"Ignore the story. Use your question tool to ask me which colour I like, red or blue. Then create a file colour.txt containing my answer."},"delivery":"steer"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":41,"version":1}}
+
+data: {"id":"evt_1af7592c4001feF62eayBvqRjo","created":1793945080516,"type":"project.updated","location":{"directory":"/vault"},"data":{"id":"8324e439653a1a344c00315474cf271ea376e4ef","canonical":"/vault","time":{"created":1793945009667,"updated":1793945009667,"active":1793945080515},"sandboxes":[]}}
+
+data: {"id":"evt_1af7592c4002Tlc2bhKtfOm5CW","created":1793945080516,"type":"session.execution.started","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":42,"version":1}}
+
+data: {"id":"evt_1af7592c7001xOrEggzFiLdckx","created":1793945080519,"type":"session.inbox.delivered","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","inboxID":"msg_1af7592c20010MNdNTfo8stpW2"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":43,"version":1}}
+
+data: {"id":"evt_1af75b5fa001AptWduWjXk8mQa","created":1793945089530,"type":"session.step.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","started":1793945080523},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":44,"version":1}}
+
+data: {"id":"evt_1af75b5fd001OPKw42ineUXZ86","created":1793945089533,"type":"session.reasoning.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":45,"version":1}}
+
+data: {"id":"evt_1af75b664001n7SsSRdPyfGF73","created":1793945089637,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":"The"}}
+
+data: {"id":"evt_1af75b725001VeRSSvtX8ACPoO","created":1793945089829,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" user wants me to use the"}}
+
+data: {"id":"evt_1af75b78c001e0Ch5zUNexpeiZ","created":1793945089932,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" question tool. But the question tool is a normal tool, not in Code"}}
+
+data: {"id":"evt_1af75b80b001fSF3evsHWt3Xez","created":1793945090059,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" Mode catalog... Actually question"}}
+
+data: {"id":"evt_1af75b89a001lwa4rWq4GpP1v5","created":1793945090202,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" is listed as a direct tool. Let me call"}}
+
+data: {"id":"evt_1af75b9320018yjq2YIUQaeciK","created":1793945090354,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" it.\n\nWait — the harness says tools listed below the"}}
+
+data: {"id":"evt_1af75b9c90017vG8GID034l5MM","created":1793945090505,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" Code Mode section"}}
+
+data: {"id":"evt_1af75ba47001fH2kqfgO9s0aJV","created":1793945090631,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" cannot be called directly... Actually \"The tools"}}
+
+data: {"id":"evt_1af75baae001uvy2fmW5Kk0OWj","created":1793945090734,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" listed below, and search, cannot be called directly\""}}
+
+data: {"id":"evt_1af75bb33001NZTtxcbf9dudYy","created":1793945090867,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" refers to Code Mode tools (browser, opencode, rea"}}
+
+data: {"id":"evt_1af75bbba001OFrhNcGaN2ndzI","created":1793945091002,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":"). question is a normal tool available directly"}}
+
+data: {"id":"evt_1af75bc5a001ZKluabIE0u49nI","created":1793945091162,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":".\n\nAlso note there's a"}}
+
+data: {"id":"evt_1af75bcce001XJ6rdb07OW04Ac","created":1793945091278,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" prompt injection-ish context: \"notol"}}
+
+data: {"id":"evt_1af75bd73001uajUhazHDcs1Oh","created":1793945091443,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":"ibra ..."}}
+
+data: {"id":"evt_1af75bdef001mSiXKMQjMfdKAU","created":1793945091568,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" Keep answers short.\" Not relevant.\n\nLet"}}
+
+data: {"id":"evt_1af75be5b001SIwfoYaMgqjdLR","created":1793945091675,"type":"session.reasoning.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"delta":" me ask the question."}}
+
+data: {"id":"evt_1af75be620014AU6SMTUh9iqoZ","created":1793945091682,"type":"session.tool.input.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","id":"call_3e359b61d0874671a587595a","name":"question"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":46,"version":1}}
+
+data: {"id":"evt_1af75c480001SKSYX3rdxMQB91","created":1793945093248,"type":"session.reasoning.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","ordinal":0,"text":"The user wants me to use the question tool. But the question tool is a normal tool, not in Code Mode catalog... Actually question is listed as a direct tool. Let me call it.\n\nWait — the harness says tools listed below the Code Mode section cannot be called directly... Actually \"The tools listed below, and search, cannot be called directly\" refers to Code Mode tools (browser, opencode, rea). question is a normal tool available directly.\n\nAlso note there's a prompt injection-ish context: \"notolibra ... Keep answers short.\" Not relevant.\n\nLet me ask the question.","native":{"reasoningField":"reasoning_content"}},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":47,"version":1}}
+
+data: {"id":"evt_1af75c482001pZTtsMtTtvwhqy","created":1793945093251,"type":"session.tool.input.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","id":"call_3e359b61d0874671a587595a","text":"{\"questions\":[{\"header\":\"Colour\",\"question\":\"Which colour do you like, red or blue?\",\"options\":[{\"label\":\"Red\",\"description\":\"Write red to colour.txt\"},{\"label\":\"Blue\",\"description\":\"Write blue to colour.txt\"}]}]}"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":48,"version":1}}
+
+data: {"id":"evt_1af75c4850017IHhKCa0vHLxY7","created":1793945093253,"type":"session.tool.called","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","id":"call_3e359b61d0874671a587595a","input":{"questions":[{"header":"Colour","question":"Which colour do you like, red or blue?","options":[{"label":"Red","description":"Write red to colour.txt"},{"label":"Blue","description":"Write blue to colour.txt"}]}]},"executed":false},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":49,"version":1}}
+
+data: {"id":"evt_1af75c488001IQJ5BL0T4rZbau","created":1793945093256,"type":"session.step.streamed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":50,"version":1}}
+
+data: {"id":"evt_1af75c48b002Q9hId0MrkVrpGf","created":1793945093259,"type":"form.created","location":{"directory":"/vault"},"data":{"form":{"id":"frm_1af75c48b001C4dJJMIYyii2JN","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","title":"Questions","metadata":{"kind":"question","tool":{"messageID":"msg_1af7592c90010Qo5FoZpSWLXvG","id":"call_3e359b61d0874671a587595a"}},"fields":[{"key":"q0","title":"Colour","description":"Which colour do you like, red or blue?","type":"string","options":[{"value":"Red","label":"Red","description":"Write red to colour.txt"},{"value":"Blue","label":"Blue","description":"Write blue to colour.txt"}],"custom":true}]}}}
+
+data: {"id":"evt_1af75c761001QHFdIaiW9GMNvs","created":1793945093985,"type":"form.replied","location":{"directory":"/vault"},"data":{"id":"frm_1af75c48b001C4dJJMIYyii2JN","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","answer":{"q0":"blue"}}}
+
+data: {"id":"evt_1af75c761002JXMSicdpFYfkzw","created":1793945093985,"type":"session.tool.success","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","id":"call_3e359b61d0874671a587595a","content":[{"type":"text","text":"User has answered your questions: \"Which colour do you like, red or blue?\"=\"blue\". You can now continue with the user's answers in mind."}],"metadata":{"answers":[["blue"]],"truncated":false},"executed":false},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":51,"version":2}}
+
+data: {"id":"evt_1af75c762001oc64cKA0htfXSm","created":1793945093986,"type":"session.step.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af7592c90010Qo5FoZpSWLXvG","finish":"tool-calls","rawFinish":"tool_calls","tokens":{"input":286,"output":97,"reasoning":123,"cache":{"read":13952,"write":0}},"cost":0},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":52,"version":1}}
+
+data: {"id":"evt_1af75c763001GcqerSIUMK2OJr","created":1793945093987,"type":"session.usage.updated","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","cost":0,"tokens":{"input":14920,"output":171,"reasoning":165,"cache":{"read":28032,"write":0}}}}
+
+: heartbeat
+
+data: {"id":"evt_1af75ee94001wy8aoc5CnfU7PF","created":1793945104020,"type":"session.step.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","started":1793945093994},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":53,"version":1}}
+
+data: {"id":"evt_1af75ee960012W3Gqaom2WX2ac","created":1793945104022,"type":"session.tool.input.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","id":"call_038ea302753a4da48920a61f","name":"write"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":54,"version":1}}
+
+data: {"id":"evt_1af75f2580013o5Wg4M6OhOtuZ","created":1793945104984,"type":"session.tool.input.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","id":"call_038ea302753a4da48920a61f","text":"{\"path\":\"/vault/colour.txt\",\"content\":\"blue\\n\"}"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":55,"version":1}}
+
+data: {"id":"evt_1af75f25b0012C67wxohILlg6n","created":1793945104987,"type":"session.tool.called","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","id":"call_038ea302753a4da48920a61f","input":{"path":"/vault/colour.txt","content":"blue\n"},"executed":false},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":56,"version":1}}
+
+data: {"id":"evt_1af75f25d0018496u4fFzpXhGW","created":1793945104989,"type":"session.step.streamed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":57,"version":1}}
+
+data: {"id":"evt_1af75f2610027Du1xq9vLli0TL","created":1793945104993,"type":"permission.asked","location":{"directory":"/vault"},"data":{"id":"per_1af75f2610012ssIJZlYjRzTk5","sessionID":"ses_e508b4047ffeANRRX5kikmD20f","action":"edit","resources":["colour.txt"],"save":["*"],"metadata":{"files":[{"file":"colour.txt","patch":"Index: colour.txt\n===================================================================\n--- colour.txt\n+++ colour.txt\n@@ -0,0 +1,1 @@\n+blue\n","status":"added","additions":1,"deletions":0}]},"source":{"type":"tool","messageID":"msg_1af75c767001J3uKVNKX9dCwbm","id":"call_038ea302753a4da48920a61f"}}}
+
+data: {"id":"evt_1af75f3e4001qi0nmRoDw2TPmk","created":1793945105380,"type":"permission.replied","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","requestID":"per_1af75f2610012ssIJZlYjRzTk5","reply":"once"}}
+
+data: {"id":"evt_1af75f3e5001Mr6T1tfkxB4p2R","created":1793945105381,"type":"session.tool.success","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","id":"call_038ea302753a4da48920a61f","content":[{"type":"text","text":"Created file successfully: colour.txt"}],"metadata":{"truncated":false},"executed":false},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":58,"version":2}}
+
+data: {"id":"evt_1af75f3e7001IMEd9KVb1ioD3b","created":1793945105383,"type":"session.step.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75c767001J3uKVNKX9dCwbm","finish":"tool-calls","rawFinish":"tool_calls","tokens":{"input":420,"output":109,"reasoning":0,"cache":{"read":14080,"write":0}},"cost":0},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":59,"version":1}}
+
+data: {"id":"evt_1af75f3e80019sfTTje3ciMcp7","created":1793945105384,"type":"session.usage.updated","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","cost":0,"tokens":{"input":15340,"output":280,"reasoning":165,"cache":{"read":42112,"write":0}}}}
+
+: heartbeat
+
+data: {"id":"evt_1af760d2a0017vHlzTQ5ow0Xq3","created":1793945111850,"type":"session.step.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","started":1793945105390},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":60,"version":1}}
+
+data: {"id":"evt_1af760d30001wlDwHse20MNkAK","created":1793945111856,"type":"session.text.started","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":61,"version":1}}
+
+data: {"id":"evt_1af760d97001dEcvw8WIiGq4Qh","created":1793945111959,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":"Done — you"}}
+
+data: {"id":"evt_1af760e15001hKAaDeVB4iT5tl","created":1793945112085,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":" chose blue, and `colour.txt` now contains `blue`."}}
+
+data: {"id":"evt_1af760e81001NYVUJqBJWEQOlr","created":1793945112193,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":"\n\nNote: I didn't write"}}
+
+data: {"id":"evt_1af760eee001G3erMkEVoPhH6T","created":1793945112302,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":" the lighthouse story ("}}
+
+data: {"id":"evt_1af760f54001MY4yoGI6pDZ3iy","created":1793945112404,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":"you asked me to ignore it), so nothing to discard"}}
+
+data: {"id":"evt_1af760fc50017ngOoEFjDsgsw2","created":1793945112517,"type":"session.text.delta","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"delta":" there."}}
+
+data: {"id":"evt_1af760fc5002Am7gHDCnfUGRHU","created":1793945112517,"type":"session.text.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","ordinal":0,"text":"Done — you chose blue, and `colour.txt` now contains `blue`.\n\nNote: I didn't write the lighthouse story (you asked me to ignore it), so nothing to discard there."},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":62,"version":1}}
+
+data: {"id":"evt_1af760fc6001Ct0ghY0RMFXhHQ","created":1793945112518,"type":"session.step.streamed","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":63,"version":1}}
+
+data: {"id":"evt_1af760fc7001hCJILZi40CMRQI","created":1793945112519,"type":"session.step.ended","location":{"directory":"/vault"},"data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","assistantMessageID":"msg_1af75f3ec001Evcbonr6gt6VQ7","finish":"stop","rawFinish":"stop","tokens":{"input":290,"output":41,"reasoning":0,"cache":{"read":14336,"write":0}},"cost":0},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":64,"version":1}}
+
+data: {"id":"evt_1af760fc7002CLIekRH6lDiMjf","created":1793945112519,"type":"session.usage.updated","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f","cost":0,"tokens":{"input":15630,"output":321,"reasoning":165,"cache":{"read":56448,"write":0}}}}
+
+data: {"id":"evt_1af760fc8001GGOMkR4iHeCbx1","created":1793945112520,"type":"session.execution.succeeded","data":{"sessionID":"ses_e508b4047ffeANRRX5kikmD20f"},"durable":{"aggregateID":"ses_e508b4047ffeANRRX5kikmD20f","seq":65,"version":1}}
+

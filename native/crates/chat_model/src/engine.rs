@@ -852,6 +852,8 @@ impl ChatEngine {
     fn session_key(settings: &ChatSettings) -> String {
         match settings.provider() {
             ProviderId::Codex => "codex".into(),
+            // OpenCode takes the model and its variant with each prompt.
+            ProviderId::OpenCode => "opencode".into(),
             ProviderId::Claude => format!("claude:{:?}:{:?}:{:?}", settings.effort, settings.fast, settings.thinking),
         }
     }
@@ -859,7 +861,7 @@ impl ChatEngine {
     /// The session key with this engine's Claude auto-compact size, a launch flag too.
     fn key_of(&self, settings: &ChatSettings) -> String {
         match settings.provider() {
-            ProviderId::Codex => Self::session_key(settings),
+            ProviderId::Codex | ProviderId::OpenCode => Self::session_key(settings),
             ProviderId::Claude => format!("{}:{:?}", Self::session_key(settings), self.config.auto_compact),
         }
     }
@@ -1241,8 +1243,8 @@ impl ChatEngine {
             self.retire(thread);
         } else if let (Some(turn), Some(_)) = (&message.turn_id, &record.meta.provider_thread_id) {
             match provider {
-                ProviderId::Codex => {
-                    // Codex forgets the turns first; its files stay as they are.
+                ProviderId::Codex | ProviderId::OpenCode => {
+                    // Codex (`thread/revert`) and OpenCode (`session.revert`) forget the turns first; Codex's files stay as they are.
                     let generation = self.ensure_session(thread);
                     let id = self.effect_id(Pending::Rewind { thread: thread.to_owned(), message: message.id.clone() });
                     self.out.effects.push(Effect::Provider { thread: thread.to_owned(), generation, call: ProviderCall::Revert { before_turn: turn.clone() }, id });
@@ -2611,7 +2613,7 @@ fn turns_before(turns: &[ChatTurn], turn: Option<&str>) -> Vec<ChatTurn> {
 /// the 1M window (`turnModel`).
 fn turn_model(settings: &ChatSettings) -> Option<String> {
     match settings.provider() {
-        ProviderId::Codex => settings.model.clone(),
+        ProviderId::Codex | ProviderId::OpenCode => settings.model.clone(),
         ProviderId::Claude => crate::models::claude_api_model(settings, &[]),
     }
 }

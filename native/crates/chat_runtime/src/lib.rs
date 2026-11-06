@@ -5,6 +5,9 @@
 //! - [`codex`]: the `codex app-server` driver.
 //! - [`claude`]: the Claude Code driver (stream-json and its control
 //!   protocol, our MCP server in the same channel).
+//! - [`opencode`]: the OpenCode driver (one shared `opencode serve`, its
+//!   HTTP API and event stream).
+//! - [`mcp_http`]: the app tools as an MCP server over HTTP, for OpenCode.
 //! - [`service`]: `ChatService`, the engine, store and sessions together.
 //! - [`tools`]: the app tools both drivers serve (`ToolHost`).
 //! - [`titles`]: generated chat titles, one short CLI run each.
@@ -18,6 +21,8 @@ pub mod claude;
 pub mod claude_skills;
 pub mod codex;
 pub mod limits;
+pub mod mcp_http;
+pub mod opencode;
 pub mod process;
 pub mod service;
 pub mod titles;

@@ -132,6 +132,19 @@ pub fn resolve_claude() -> Result<Launch, String> {
     Ok(Launch { program: found, args: Vec::new(), notice: None })
 }
 
+pub fn resolve_opencode() -> Result<Launch, String> {
+    if let Some(path) = std::env::var_os("NOTOLIBRA_OPENCODE_PATH").filter(|p| !p.is_empty()) {
+        return Ok(Launch { program: PathBuf::from(path), args: Vec::new(), notice: None });
+    }
+    // Tests and hidden checks run fake CLIs; they never start the real
+    // OpenCode (its server and the user's providers) unless asked to.
+    if ["NOTOLIBRA_CODEX_PATH", "NOTOLIBRA_CLAUDE_PATH"].iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty())) {
+        return Err("OpenCode isn’t used while the Codex or Claude Code path is overridden (NOTOLIBRA_OPENCODE_PATH chooses one).".to_owned());
+    }
+    let found = find_on_path("opencode").ok_or_else(|| "OpenCode isn’t installed. Install it (for example `npm install -g opencode-ai`, or `brew install sst/tap/opencode`), sign it in to OpenRouter with `opencode auth login`, then check again.".to_owned())?;
+    Ok(Launch { program: found, args: Vec::new(), notice: None })
+}
+
 /// A running CLI in its own process group.
 pub struct Process {
     child: Mutex<Option<Child>>,
