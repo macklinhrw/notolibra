@@ -55,6 +55,7 @@ mod paste;
 mod pictures;
 pub mod picture_actions;
 mod position;
+mod proposal_card;
 pub mod probe;
 mod queue;
 mod questions;
@@ -120,6 +121,9 @@ enum Row {
     Changes(String, u64),
     /// A visual an agent showed (`html_render`): its step's id and its own.
     Visual { step: String, visual: String },
+    /// Proposed task changes (`proposal_card`): the latest step that named
+    /// the proposal, and the proposal's id.
+    Proposal { step: String, proposal: String },
     /// What the chat is doing now, at the end (`status`): background work
     /// and the queue, with a version of them.
     Foot(u64),
@@ -174,7 +178,7 @@ fn row_gap(row: &Row, next: Option<&Row>, finished: bool) -> f32 {
         (Row::Thinking, _) => 8.,
         (Row::Work(..), _) => 8.,
         (Row::Compaction(..) | Row::Changes(..) | Row::Divider(..), _) => 6.,
-        (Row::Visual { .. } | Row::Foot(_), _) => 16.,
+        (Row::Visual { .. } | Row::Proposal { .. } | Row::Foot(_), _) => 16.,
     }
 }
 
@@ -305,6 +309,8 @@ pub struct ChatPane {
     work: work_log::WorkLog,
     /// The visuals drawn in the chat's replies, by visual id (`visuals`).
     visuals: visuals::Visuals,
+    /// The proposals' Organize state it redraws its cards for (`proposal_card`).
+    proposal_watch: proposal_card::ProposalWatch,
     answering: questions::Answering,
     /// Requests held back while you type (`typing_guard`), and its timer.
     typing_guard: typing_guard::TypingGuard,
@@ -492,6 +498,7 @@ impl ChatPane {
             at_end: true,
             work: Default::default(),
             visuals: Default::default(),
+            proposal_watch: Default::default(),
             answering: Default::default(),
             typing_guard: Default::default(),
             guard_timer: None,
@@ -846,7 +853,7 @@ impl ChatPane {
             }
         };
         let client_id = uuid::Uuid::new_v4().to_string();
-        let workspace = self.workspace_state(cx);
+        let workspace = self.with_proposal_outcome(&thread, self.workspace_state(cx), cx);
         let command = if !files.is_empty() {
             Command::SendFiles { thread, client_id, text, context, workspace, images, files }
         } else if images.is_empty() {
@@ -1265,6 +1272,7 @@ impl ChatPane {
             Row::Compaction(id, _) => self.render_compaction(&id, pal, cx),
             Row::Changes(turn, _) => self.render_changes(&turn, pal, cx),
             Row::Visual { visual, .. } => self.render_visual(&visual, cx),
+            Row::Proposal { proposal, .. } => self.render_proposal(&proposal, pal, cx),
             Row::Foot(_) => self.render_foot(pal, cx),
             Row::Divider(id, _) => self.render_divider(&id, pal, cx),
         };

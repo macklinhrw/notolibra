@@ -121,6 +121,7 @@ fn row_key(row: &Row) -> String {
         Row::Divider(id, _) => format!("divider:{id}"),
         Row::Changes(turn, _) => format!("changes:{turn}"),
         Row::Visual { visual, .. } => format!("visual:{visual}"),
+        Row::Proposal { proposal, .. } => format!("proposal:{proposal}"),
         Row::Foot(_) => "foot".into(),
     }
 }

@@ -77,7 +77,7 @@ impl ChatPane {
                 return None;
             }
         };
-        let workspace = self.workspace_state(cx);
+        let workspace = self.with_proposal_outcome(&thread, self.workspace_state(cx), cx);
         Some(QueuedMessage { id: uuid::Uuid::new_v4().to_string(), text, context, workspace, images, files, compact: false })
     }
 

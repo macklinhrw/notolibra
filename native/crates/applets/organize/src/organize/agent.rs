@@ -17,7 +17,8 @@ use organize::engine::{join_title, path_of, project_of, split_title};
 use organize::format::{add_days, days_between, long_day};
 use organize::index::{TaskIndex, project_name, rules_path};
 use organize::ledger::Ledger;
-use organize::occurrences::{Occurrence, occurrences_in, open_date};
+use organize::occurrences::{Occurrence, current_occurrence, occurrences_in, open_date};
+use organize::proposal::{Action, New, Proposal, Span};
 use organize::task::{NewTask, TaskPatch, display_title, parse_duration};
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -108,7 +109,16 @@ fn schedule(now: &Live, from: &str, to: &str) -> Vec<String> {
         if items.is_empty() {
             out.push("- nothing scheduled".into());
         }
-        out.extend(items.into_iter().map(|item| line(&now.index, item)));
+        for item in items {
+            out.push(line(&now.index, item));
+            // A block's placed tasks, under it.
+            if let Some(slot) = organize::blocks::slot_of(item) {
+                for task in organize::blocks::placed_in(&now.index.tasks, &slot) {
+                    let estimate = task.duration.map(|d| format!(", {d} min")).unwrap_or_default();
+                    out.push(format!("  - placed: [{}] {} (id {}{estimate})", if task.completed { "done" } else { "open" }, display_title(&task.title), task.id.as_deref().unwrap_or("?")));
+                }
+            }
+        }
         let next = add_days(&day, 1);
         if next == day {
             break;
@@ -135,10 +145,12 @@ fn guide(now: &Live, cx: &App) -> String {
         "- A task can be undated, dated (📅), timed (⏰ start, ⏱ length) or repeating (🔁). A repeating task with a time is a routine: it appears on every day of its rule, and 📅 is its next open occurrence.".into(),
         "- An occurrence happened only when the completion ledger records it (task_complete with its date). No record means it did not happen; elapsed time and the schedule are not evidence. Past timed blocks are missed, never overdue; untimed dated to-dos carry forward as overdue.".into(),
         "- Change one day only with task_skip, task_move_occurrence (another day, time or length) and day_reset (undo that day's skips and moves). Change a routine from a day on with task_change_following; change every day with task_update.".into(),
+        "- A routine's timed occurrence is a block, and to-dos can be placed in one day's block (task_place; shown as `placed:` under the block). A placed task's ⏱ is its estimate; keep a block's estimates within its length.".into(),
+        "- Schedule changes are proposals the user reviews: task_skip, task_move_occurrence, task_change_following, day_reset, task_place, task_add with a date, time or repeat, and task_update of a date, time, length or repeat add numbered rows to one proposal and change nothing until the user applies it (they can leave rows out). Give `rule` with the Planning rules entry a change follows. Completions, titles, labels, priority, notes and undated tasks apply at once, with undo. The outcome (applied, partly applied, discarded) arrives with the user's next message.".into(),
         "- Re-planning a drifted day: keep completed occurrences as history; account for what actually happened; start the first changed block at least five minutes from now, on a five-minute mark; keep blocks in a non-overlapping sequence that ends by the day's last anchor; shorten flexible blocks before dropping any, and skip only what the user cancels.".into(),
         "- Keep tasks atomic: one outcome per task, with sub-tasks or separate tasks for parts that can be done, delayed or skipped on their own.".into(),
         format!("- {sync}"),
-        "- After changing tasks, read the day back with tasks_schedule and report the remaining schedule one line per block.".into(),
+        "- After proposing, sum up the proposed changes briefly (they are listed in a card under your reply) and say nothing has changed yet. After changes that applied, read the day back with tasks_schedule and report the remaining schedule one line per block.".into(),
         format!("- The user's own rules are in {} (below); they take precedence over this guide.", rules_path(&now.index.folder)),
     ]
     .join("\n")
@@ -308,12 +320,57 @@ fn patch_of(args: &Args, task: Option<&TaskEntry>) -> Result<TaskPatch, String> 
     Ok(patch)
 }
 
+/// Who proposes: the chat making the call, and the Planning rules entry
+/// it says it followed.
+pub struct Proposing {
+    pub chat: Option<String>,
+    pub rule: Option<String>,
+}
+
+/// One day's occurrence of `task`, by its own date (where it falls may differ).
+fn occurrence_on(now: &Live, task: &Arc<TaskEntry>, day: &str) -> Option<Occurrence> {
+    occurrences_in(std::slice::from_ref(task), now.ledger.as_ref(), &add_days(day, -31), &add_days(day, 31)).into_iter().find(|o| o.day == day)
+}
+
+/// A row as the chat reads it: `#2 Interview prep 3: 16:20–17:20 on … → 16:50–17:20 on … (this day only)`.
+fn row_text(number: usize, title: &str, was: Option<&Span>, now: Option<&Span>, note: &str) -> String {
+    let what = match (was, now) {
+        (Some(was), Some(now)) => format!("{} → {}", was.wire(), now.wire()),
+        (Some(was), None) => format!("was {}", was.wire()),
+        (None, Some(now)) => now.wire(),
+        (None, None) => String::new(),
+    };
+    let tail = [what, note.to_owned()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ");
+    format!("#{number} {title}{}", if tail.is_empty() { String::new() } else { format!(": {tail}") })
+}
+
+/// The pending proposal's rows, for the chat's reads.
+fn pending_lines(proposal: &Proposal) -> Vec<String> {
+    let mut out = vec![format!("Pending proposal {} (not applied; the schedule above doesn't include it):", proposal.id)];
+    out.extend(proposal.changes.iter().map(|c| format!("- {}{}", row_text(c.number, &c.title, c.was.as_ref(), c.now.as_ref(), &c.note), if c.included { "" } else { " [left out by the user]" })));
+    out
+}
+
+/// Adds a row to the pending proposal and says so, with the marker the
+/// chat's card is drawn from.
+fn propose(now: &Live, proposing: &Proposing, row: New, extra: &str, cx: &mut App) -> Result<String, String> {
+    let (title, was, next, note) = (row.title.clone(), row.was.clone(), row.now.clone(), row.note.clone());
+    let proposed = now.organize.update(cx, |o, cx| o.propose(proposing.chat.as_deref(), proposing.rule.clone(), row, cx))?;
+    Ok(format!(
+        "Proposed, not applied: {}.{extra} The proposal now holds {} change{}. Nothing changes until the user applies it, in Today, the calendar or this chat's card, where they can leave rows out; their choice reaches you with their next message. Don't say the schedule changed.\n{}",
+        row_text(proposed.number, &title, was.as_ref(), next.as_ref(), &note),
+        proposed.total,
+        if proposed.total == 1 { "" } else { "s" },
+        chat_model::proposals::marker(&proposed.id)
+    ))
+}
+
 /// Runs a task action through the applet (its undo history included).
 fn act<R>(now: &Live, cx: &mut App, work: impl FnOnce(&mut organize::actions::Actions) -> Result<R, String>) -> Result<R, String> {
     now.organize.update(cx, |o, cx| o.act(true, cx, work))
 }
 
-fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, String> {
+fn run(tool: &str, now: &Live, args: &Args, proposing: &Proposing, cx: &mut App) -> Result<String, String> {
     let title_of = |task: &TaskEntry| display_title(&task.title);
     match tool {
         "tasks_schedule" => {
@@ -326,6 +383,10 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
                 return Err("Ask for at most 31 days at a time.".into());
             }
             let mut out = schedule(now, &from, &to);
+            if let Some(pending) = now.organize.read(cx).pending_proposal() {
+                out.push(String::new());
+                out.extend(pending_lines(pending));
+            }
             out.push(String::new());
             out.push(format!("Plan with the user's rules in {} (read it before changing tasks, if you haven't in this conversation).", rules_path(&now.index.folder)));
             Ok(out.join("\n"))
@@ -370,22 +431,28 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
             let task = NewTask { title: patch.title.clone().unwrap_or_else(|| title.clone()), date: date.clone(), time: time.clone(), duration: patch.duration.flatten(), recurrence: recurrence.clone(), priority: patch.priority.unwrap_or(4), id: Some(id.clone()), ..NewTask::default() };
             let notes = text(args, "notes").unwrap_or_default();
             let section = text(args, "section");
+            // A dated, timed or repeating task changes the schedule: it is proposed.
+            if let Some(day) = &date {
+                let note = match &recurrence {
+                    Some(rule) => format!("new · repeats {rule}"),
+                    None => "new".into(),
+                };
+                let row = New {
+                    key: format!("add:{id}"),
+                    title: display_title(&task.title),
+                    was: None,
+                    now: Some(Span::timed(day, time.as_deref(), task.duration)),
+                    note,
+                    occurrence: None,
+                    action: Action::Add { path: path.clone(), create: missing.then(|| project.clone().unwrap_or_default()), section, task, notes },
+                };
+                return propose(now, proposing, row, &format!(" Once applied its id is {id}."), cx);
+            }
             act(now, cx, |actions| {
                 let path = if missing { actions.create_project(project.as_deref().unwrap_or_default())? } else { path };
                 actions.add(&path, &Placement::section(section.as_deref()), &task, &notes)
             })?;
-            let mut reply = format!("Added “{title}” to {}", project.as_deref().unwrap_or("the Inbox"));
-            if let Some(date) = &date {
-                reply.push_str(&format!(" on {date}"));
-            }
-            if let Some(time) = &time {
-                reply.push_str(&format!(" at {time}"));
-            }
-            if let Some(rule) = &recurrence {
-                reply.push_str(&format!(", repeating {rule}"));
-            }
-            reply.push_str(&format!(" (id {id})."));
-            Ok(reply)
+            Ok(format!("Added “{title}” to {} (id {id}).", project.as_deref().unwrap_or("the Inbox")))
         }
         "task_update" => {
             let task = find(now, args)?;
@@ -395,8 +462,26 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
                 return Err("Nothing to change: give a field such as `time`, `duration`, `date` or `title`.".into());
             }
             let reference = task.reference();
+            // A change of when it happens is proposed; titles, labels, priority and notes apply now.
+            if patch.date.is_some() || patch.time.is_some() || patch.duration.is_some() || patch.recurrence.is_some() {
+                let current = current_occurrence(&task, now.ledger.as_ref(), &now.today);
+                let dated = open_date(&task, now.ledger.as_ref(), &now.today).is_some();
+                let date = patch.date.clone().unwrap_or_else(|| task.date.clone()).or_else(|| dated.then(|| current.date.clone()));
+                let time = patch.time.clone().unwrap_or_else(|| task.time.clone());
+                let duration = patch.duration.unwrap_or(task.duration);
+                let row = New {
+                    key: format!("update:{}", task.id.clone().unwrap_or_else(|| task.key())),
+                    title: display_title(&task.title),
+                    was: dated.then(|| Span::timed(&current.date, current.time.as_deref(), current.duration)),
+                    now: date.as_deref().map(|d| Span::timed(d, time.as_deref(), duration)),
+                    note: if task.is_routine() { "every day".into() } else { String::new() },
+                    occurrence: dated.then(|| current.key.clone()),
+                    action: Action::Update { task: reference, patch, notes },
+                };
+                return propose(now, proposing, row, "", cx);
+            }
             act(now, cx, |actions| actions.update(&reference, &patch, notes.as_deref()))?;
-            Ok(format!("Updated “{}”{}.", title_of(&task), if task.is_routine() { " for every day" } else { "" }))
+            Ok(format!("Updated “{}”.", title_of(&task)))
         }
         "task_complete" => {
             let task = find(now, args)?;
@@ -428,9 +513,18 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
             if task.recurrence.is_none() {
                 return Err("Only a repeating task has occurrences to skip; change or delete a one-off task instead.".into());
             }
-            let reference = task.reference();
-            act(now, cx, |actions| actions.skip(&reference, &date, skip))?;
-            Ok(format!("{} “{}” on {date}.", if skip { "Skipped" } else { "Restored" }, title_of(&task)))
+            let occurrence = occurrence_on(now, &task, &date).ok_or_else(|| format!("“{}” has no occurrence on {date}.", title_of(&task)))?;
+            let span = Span::timed(&occurrence.date, occurrence.time.as_deref(), occurrence.duration);
+            let row = New {
+                key: occurrence.key.clone(),
+                title: title_of(&task),
+                was: skip.then(|| span.clone()),
+                now: (!skip).then_some(span),
+                note: if skip { "skipped · this day only".into() } else { "restored · this day only".into() },
+                occurrence: Some(occurrence.key.clone()),
+                action: Action::Skip { task: task.reference(), day: date, skipped: skip },
+            };
+            propose(now, proposing, row, "", cx)
         }
         "task_move_occurrence" => {
             let task = find(now, args)?;
@@ -439,20 +533,24 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
                 return Err("This task doesn't repeat: change it with task_update.".into());
             }
             let (to, time, duration) = (day(args, "new_date", false)?, clock_arg(args, "time")?, minutes(args, "duration")?);
-            let reference = task.reference();
-            if to.is_none() && time.is_none() && duration.is_none() {
-                act(now, cx, |actions| actions.reschedule(&reference, &date, None))?;
-                return Ok(format!("Put “{}” on {date} back on its routine time.", title_of(&task)));
-            }
+            let occurrence = occurrence_on(now, &task, &date).ok_or_else(|| format!("“{}” has no occurrence on {date}.", title_of(&task)))?;
+            let back = to.is_none() && time.is_none() && duration.is_none();
             let other_day = to.clone().filter(|t| *t != date);
-            act(now, cx, |actions| actions.reschedule(&reference, &date, Some((other_day.clone(), time.clone(), duration))))?;
-            Ok(format!(
-                "Moved “{}” on {date}{}{}{}; other days are unchanged.",
-                title_of(&task),
-                other_day.map(|d| format!(" to {d}")).unwrap_or_default(),
-                time.map(|t| format!(" at {t}")).unwrap_or_default(),
-                duration.map(|d| format!(" for {d} min")).unwrap_or_default()
-            ))
+            let next = if back {
+                Span::timed(&date, task.time.as_deref(), task.duration)
+            } else {
+                Span::timed(other_day.as_deref().unwrap_or(&occurrence.date), time.as_deref().or(occurrence.time.as_deref()), duration.or(occurrence.duration))
+            };
+            let row = New {
+                key: occurrence.key.clone(),
+                title: title_of(&task),
+                was: Some(Span::timed(&occurrence.date, occurrence.time.as_deref(), occurrence.duration)),
+                now: Some(next),
+                note: if back { "back to its routine time · this day only".into() } else { "this day only".into() },
+                occurrence: Some(occurrence.key.clone()),
+                action: Action::Occurrence { task: task.reference(), day: date, to: (!back).then_some((other_day, time.or(occurrence.time.clone()), duration.or(occurrence.duration))) },
+            };
+            propose(now, proposing, row, "", cx)
         }
         "task_change_following" => {
             let task = find(now, args)?;
@@ -465,20 +563,66 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
             if (TaskPatch { date: None, ..patch.clone() }).is_empty() {
                 return Err("Give what changes from that day on, such as `time` or `duration`.".into());
             }
-            let reference = task.reference();
-            act(now, cx, |actions| actions.split(&reference, &date, &patch))?;
-            Ok(format!("Changed “{}” from {date} on; earlier days keep their history.", title_of(&task)))
+            let occurrence = occurrence_on(now, &task, &date);
+            let row = New {
+                key: format!("following:{}:{date}", task.id.clone().unwrap_or_else(|| task.key())),
+                title: title_of(&task),
+                was: occurrence.as_ref().map(|o| Span::timed(&o.date, o.time.as_deref(), o.duration)),
+                now: Some(Span::timed(&date, patch.time.clone().unwrap_or_else(|| task.time.clone()).as_deref(), patch.duration.unwrap_or(task.duration))),
+                note: format!("from {date} on"),
+                occurrence: occurrence.map(|o| o.key),
+                action: Action::Following { task: task.reference(), day: date, patch },
+            };
+            propose(now, proposing, row, "", cx)
         }
         "day_reset" => {
             let date = day(args, "date", true)?.unwrap_or_default();
-            let skipped: Vec<Occurrence> = occurrences_in(&now.index.tasks, now.ledger.as_ref(), &date, &date).into_iter().filter(|o| o.skipped).collect();
-            act(now, cx, |actions| {
-                for item in &skipped {
-                    actions.skip(&item.task.reference(), &item.day, false)?;
+            let restore: Vec<(organize::document::TaskRef, String)> =
+                occurrences_in(&now.index.tasks, now.ledger.as_ref(), &date, &date).into_iter().filter(|o| o.skipped).map(|o| (o.task.reference(), o.day.clone())).collect();
+            let row = New {
+                key: format!("reset:{date}"),
+                title: format!("{} back to its routines", long_day(&date)),
+                was: None,
+                now: None,
+                note: format!("{} skip{} restored, moves undone", restore.len(), if restore.len() == 1 { "" } else { "s" }),
+                occurrence: None,
+                action: Action::ResetDay { day: date, restore },
+            };
+            propose(now, proposing, row, "", cx)
+        }
+        "task_place" => {
+            let task = find(now, args)?;
+            if task.is_routine() {
+                return Err("A routine is a block itself; place to-dos in it instead.".into());
+            }
+            let block = match args.get("block") {
+                Some(Value::Null) => None,
+                _ => Some(text(args, "block").ok_or("Give the `block`: the routine's id (from tasks_schedule), or null to take the task out of its block.")?),
+            };
+            let row = match block {
+                None => {
+                    if task.block.is_none() {
+                        return Ok(format!("“{}” isn't placed in a block.", title_of(&task)));
+                    }
+                    New { key: format!("place:{}", task.id.clone().unwrap_or_else(|| task.key())), title: title_of(&task), was: None, now: None, note: "out of its block".into(), occurrence: None, action: Action::Place { task: task.reference(), slot: None, recurring: task.recurrence.is_some() } }
                 }
-                actions.reset_day(&date)
-            })?;
-            Ok(format!("{date} is back to its routine ({} skip{} restored, moves undone).", skipped.len(), if skipped.len() == 1 { "" } else { "s" }))
+                Some(block) => {
+                    let routine = now.index.by_id.get(&block).cloned().ok_or_else(|| format!("No routine has id {block}. Read the blocks with tasks_schedule."))?;
+                    let date = day(args, "date", false)?.unwrap_or_else(|| now.today.clone());
+                    let occurrence = occurrence_on(now, &routine, &date).filter(organize::blocks::is_block).ok_or_else(|| format!("“{}” has no timed occurrence on {date} to place a task in.", title_of(&routine)))?;
+                    let span = Span::timed(&occurrence.date, occurrence.time.as_deref(), occurrence.duration);
+                    New {
+                        key: format!("place:{}", task.id.clone().unwrap_or_else(|| task.key())),
+                        title: title_of(&task),
+                        was: None,
+                        now: None,
+                        note: format!("into {} {}", title_of(&routine), span.short()),
+                        occurrence: None,
+                        action: Action::Place { task: task.reference(), slot: organize::blocks::slot_of(&occurrence), recurring: task.recurrence.is_some() },
+                    }
+                }
+            };
+            propose(now, proposing, row, "", cx)
         }
         "task_delete" => {
             let task = find(now, args)?;
@@ -490,8 +634,13 @@ fn run(tool: &str, now: &Live, args: &Args, cx: &mut App) -> Result<String, Stri
     }
 }
 
-/// Runs a Tasks tool (`runTasksTool`).
+/// Runs a Tasks tool (`runTasksTool`) from the developer screen or a check.
 pub fn run_tool(tool: &str, args: &Value, cx: &mut App) -> ToolResult {
+    run_tool_in(tool, args, None, cx)
+}
+
+/// Runs a Tasks tool for `chat`, whose schedule changes become its proposal.
+pub fn run_tool_in(tool: &str, args: &Value, chat: Option<&str>, cx: &mut App) -> ToolResult {
     let now = match live(cx) {
         Ok(now) => now,
         Err(error) => return ToolResult::failed(error),
@@ -501,7 +650,8 @@ pub fn run_tool(tool: &str, args: &Value, cx: &mut App) -> ToolResult {
     }
     let empty = Map::new();
     let args = args.as_object().unwrap_or(&empty);
-    match run(tool, &now, args, cx) {
+    let proposing = Proposing { chat: chat.map(str::to_owned), rule: text(args, "rule") };
+    match run(tool, &now, args, &proposing, cx) {
         Ok(text) => ToolResult::ok(text),
         Err(error) => ToolResult::failed(error),
     }

@@ -16,6 +16,7 @@
 //! | [`quick_add`], [`date_picker`], [`task_dialog`] | `QuickAdd.tsx`, `controls.tsx`'s `DatePicker`, `TaskEditor.tsx` |
 //! | [`pomodoro`], [`widget`] | `src/pomodoro/PomodoroPane.tsx`, `PomodoroWidget.tsx`, `pomodoro.css` |
 //! | [`timer`] | `src/timer/TimerPane.tsx`, `timer.css` |
+//! | [`proposals`] | (native only) the chat's schedule changes as a proposal to review, apply or discard |
 //! | [`settings`] | Settings → Notifications, Tasks and Pomodoro (`SettingsDialog.tsx`, `ProfileSettings.tsx`, `SyncSettings.tsx`) |
 
 pub mod agent;
@@ -26,6 +27,7 @@ pub mod date_picker;
 pub use note_editor::task_notes as notes;
 pub mod pane;
 pub mod pomodoro;
+pub mod proposals;
 pub mod quick_add;
 pub mod scan;
 pub mod service;

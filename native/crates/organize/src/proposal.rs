@@ -81,6 +81,27 @@ impl Span {
     pub fn end(&self) -> Option<i64> {
         self.start.map(|s| s + i64::from(self.length))
     }
+
+    /// "3:20–4:20" (the schedule's), or "all day".
+    pub fn short(&self) -> String {
+        let clock = |m: i64| {
+            let (h, m) = (m.rem_euclid(24 * 60) / 60, m.rem_euclid(60));
+            format!("{}:{m:02}", if h % 12 == 0 { 12 } else { h % 12 })
+        };
+        match (self.start, self.end()) {
+            (Some(start), Some(end)) => format!("{}–{}", clock(start), clock(end)),
+            _ => "all day".into(),
+        }
+    }
+
+    /// "15:20–16:20 on 2026-11-05" (the chat's).
+    pub fn wire(&self) -> String {
+        let clock = |m: i64| crate::layout::time_of(m.min(24 * 60 - 1));
+        match (self.start, self.end()) {
+            (Some(start), Some(end)) => format!("{}–{} on {}", clock(start), clock(end), self.date),
+            _ => format!("all day on {}", self.date),
+        }
+    }
 }
 
 /// One numbered row.
@@ -328,6 +349,13 @@ mod tests {
         assert!(actions.store.ledger().exception("iv2", DAY).is_none());
         assert_eq!(actions.notes.read(PATH).unwrap().unwrap(), NOTE);
         assert!(!actions.store.history.can_undo() && !actions.store.history.can_redo());
+    }
+
+    #[test]
+    fn spans_read_as_the_schedule_does() {
+        let span = Span::timed(DAY, Some("15:20"), Some(60));
+        assert_eq!((span.short(), span.wire()), ("3:20–4:20".to_owned(), "15:20–16:20 on 2026-11-05".to_owned()));
+        assert_eq!(Span::timed(DAY, None, None).short(), "all day");
     }
 
     #[test]

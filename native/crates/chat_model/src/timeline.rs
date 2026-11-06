@@ -50,6 +50,9 @@ pub enum Entry {
     /// visual's (`crate::visuals`). It stays in view when its turn folds,
     /// above the reply, as T3 keeps its HTML renders out of folds.
     Visual { step: String, visual: String },
+    /// Proposed task changes (`crate::proposals`), by the id of the latest
+    /// step that named the proposal and the proposal's: one card, after it.
+    Proposal { step: String, proposal: String },
     /// A model or effort change, by its step's id (`engine::Switch`): a divider.
     Divider(String),
 }
@@ -301,6 +304,15 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
             changes[last] = Some(Entry::Changes { turn: turn.id.clone(), files });
         }
     }
+    // Each proposal's card goes after the latest step that named it.
+    let mut proposal_at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        if let Item::Activity(a) = item
+            && let Some(id) = crate::proposals::of_activity(a)
+        {
+            proposal_at.insert(id, index);
+        }
+    }
     let mut entries: Vec<Entry> = Vec::new();
     if live && last_user.is_none() && !compacting {
         entries.push(Entry::Working);
@@ -330,6 +342,12 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
             && let Some(visual) = crate::visuals::of_activity(a)
         {
             entries.push(Entry::Visual { step: a.id.clone(), visual: visual.to_owned() });
+        }
+        if let Item::Activity(a) = item
+            && let Some(id) = crate::proposals::of_activity(a)
+            && proposal_at.get(id) == Some(&index)
+        {
+            entries.push(Entry::Proposal { step: a.id.clone(), proposal: id.to_owned() });
         }
         if let Some(change) = changes[index].take() {
             entries.push(change);
@@ -600,6 +618,7 @@ mod tests {
                 Entry::Compaction(_) => "compaction".into(),
                 Entry::Changes { .. } => "changes".into(),
                 Entry::Visual { visual, .. } => format!("visual:{visual}"),
+                Entry::Proposal { proposal, .. } => format!("proposal:{proposal}"),
                 Entry::Divider(id) => format!("divider:{id}"),
             })
             .collect()
@@ -671,6 +690,20 @@ mod tests {
             a.status = ActivityStatus::Running;
         });
         assert_eq!(entries(&done(vec![running])), ["u", "fold:Worked for 2m 19s", "r"]);
+    }
+
+    #[test]
+    fn a_proposal_shows_once_after_its_latest_step() {
+        let proposed = |id: &'static str, at| {
+            with(id, at, |a| {
+                a.kind = ActivityKind::Tool;
+                a.output = Some(format!("Proposed #1.\n{}", crate::proposals::marker("p-1")));
+            })
+        };
+        let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
+        assert_eq!(entries(&done(vec![proposed("m", 3_000), proposed("n", 4_000)])), ["u", "fold:Worked for 2m 19s", "proposal:p-1", "r"]);
+        let open: HashSet<String> = ["t".to_owned()].into();
+        assert_eq!(shape(&timeline_entries(&done(vec![proposed("m", 3_000), proposed("n", 4_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:m,n", "proposal:p-1", "r"]);
     }
 
     #[test]
