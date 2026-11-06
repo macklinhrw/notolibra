@@ -369,6 +369,17 @@ fn the_chat_timeline_has_the_same_keys_wherever_it_is_embedded() {
         assert_eq!(runs(&table, contexts, "/"), Some("chat::Find"));
         assert_eq!(runs(&table, contexts, "space a n"), Some("chat::NewChat"));
     }
+    // The chat list's rows move through the chats; its search takes text.
+    for contexts in [&["Root", "PaneWorkspace", "ChatPane", "ChatList"][..], &["Root", "PaneWorkspace", "LearnPane", "ChatPane", "ChatList"]] {
+        assert_eq!(classify(&stack(contexts)), Focus::Normal, "{contexts:?}");
+        assert_eq!(runs(&table, contexts, "j"), Some("chat::ListDown"));
+        assert_eq!(runs(&table, contexts, "k"), Some("chat::ListUp"));
+        assert_eq!(runs(&table, contexts, "g g"), Some("chat::ListFirst"));
+        assert_eq!(runs(&table, contexts, "shift-g"), Some("chat::ListLast"));
+        assert_eq!(runs(&table, contexts, "/"), Some("chat::ListSearch"));
+    }
+    let search = stack(&["Root", "PaneWorkspace", "ChatPane", "ChatList", "Input"]);
+    assert_eq!(classify(&search), Focus::Text);
     // The composer's normal mode keeps its own: the timeline's keys stay out.
     let composer = &["Root", "PaneWorkspace", "LearnPane", "ChatPane", "NotolibraEditor vim_mode=normal"];
     assert_eq!(runs(&table, composer, "] m"), None);

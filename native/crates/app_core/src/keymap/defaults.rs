@@ -58,6 +58,8 @@ const TEXT_PANES: &str = "NotePane || CodePane || ChatPane";
 /// A chat's timeline, not its composer (whose normal mode has its own
 /// `j`, `k`, `gg`, `G` and `yy`; docs/keymaps.md → Chat).
 const CHAT_TIMELINE: &str = "ChatPane && !NotolibraEditor";
+/// The chat list's rows, not its search field.
+const CHAT_LIST_ROWS: &str = "ChatList && !Input";
 const EPUB: Option<&str> = Some("EpubPane");
 /// The reader's page, with no drawer or settings open (they take `j` `k`,
 /// `gg` `G` and the arrows: `epub::panel_keys`).
@@ -889,6 +891,13 @@ pub fn actions() -> Vec<Action> {
         a("chat::FirstMessage", "chat_pane::FirstMessage", "First message", Chat, Some(CHAT_TIMELINE)).vim(&["g g"]).quiet(),
         a("chat::LastMessage", "chat_pane::LastMessage", "Last message", Chat, Some(CHAT_TIMELINE)).vim(&["shift-g"]).quiet(),
         a("chat::CopyMessage", "chat_pane::CopyMessage", "Copy the message", Chat, Some(CHAT_TIMELINE)).vim(&["y y"]),
+        // The chat list's rows in Vim mode (`chat::pane::chat_list`); deeper
+        // than the timeline's, so they win there. Enter opens, as without Vim.
+        a("chat::ListDown", "chat_list::ChatListDown", "Next chat in the list", Chat, Some(CHAT_LIST_ROWS)).vim(&["j"]).quiet(),
+        a("chat::ListUp", "chat_list::ChatListUp", "Previous chat in the list", Chat, Some(CHAT_LIST_ROWS)).vim(&["k"]).quiet(),
+        a("chat::ListFirst", "chat_list::ChatListFirst", "First chat in the list", Chat, Some(CHAT_LIST_ROWS)).vim(&["g g"]).quiet(),
+        a("chat::ListLast", "chat_list::ChatListLast", "Last chat in the list", Chat, Some(CHAT_LIST_ROWS)).vim(&["shift-g"]).quiet(),
+        a("chat::ListSearch", "chat_list::ChatListSearch", "Search the list", Chat, Some(CHAT_LIST_ROWS)).vim(&["/"]).quiet(),
         // ⌘L from notes, PDFs, books, code and terminals (Cursor's key),
         // handled by the workspace; ⇧⌘L in a page, where ⌘L is the
         // address bar (Q5).

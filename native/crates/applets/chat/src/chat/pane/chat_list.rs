@@ -10,10 +10,12 @@
 //!   at the foot of the list. Hovering a card puts Settle where its status
 //!   was; hovering a settled row, Un-settle. A right click opens the
 //!   chat's menu (`chat_actions`); a double click renames in place.
-//! - **Keys** (T3's `docs/user/keyboard-focus.md`): ↓ from the search goes
-//!   to the rows (Enter there opens the first); ↑↓ move, Enter opens, F2
-//!   renames, ⇧F10 or the menu key opens the row's menu, Escape goes back
-//!   to the search.
+//! - **Keys** (T3's `docs/user/keyboard-focus.md`): ↓ or Escape from the
+//!   search goes to the rows (Enter there opens the first); ↑↓ move, Enter
+//!   opens, F2 renames, ⇧F10 or the menu key opens the row's menu, Escape
+//!   goes back to the search. In Vim mode the rows also take `j` `k`, `gg`
+//!   `G`, and `/` for the search, and Escape goes to the chat instead
+//!   (November 6, 2026: Macklin couldn't leave the search with Escape).
 //! - **Settling** follows Settings → Chat, "Settle idle chats after"
 //!   (`lifecycle::set_settle_after_days`); a chat can be kept from
 //!   settling by itself; Mark unread brings back Done.
@@ -52,6 +54,8 @@ const LABEL: f32 = 24.;
 const HINT: f32 = 36.;
 const DRAG_DISTANCE: f32 = 6.;
 const SLIDE: Duration = Duration::from_millis(250);
+
+actions!(chat_list, [ChatListDown, ChatListUp, ChatListFirst, ChatListLast, ChatListSearch]);
 
 pub(super) struct ChatList {
     /// Docked: shown (pane state `chatListOpen`). Narrow: the drawer is open.
@@ -169,24 +173,30 @@ impl ChatList {
             })
         });
         let visited = std::fs::read(visited_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        // ↓ from the search goes to the rows; Enter opens the first.
+        // ↓ from the search goes to the rows; Enter opens the first. Escape
+        // leaves the search for the rows too (the open chat's, else the
+        // first), or for the chat when nothing is listed.
         let keys = cx.entity().downgrade();
         search.update(cx, |input, _| {
             input.on_key(move |key, window, cx| {
                 let down = matches!(key, ::ui::InputKey::Down);
                 let enter = matches!(key, ::ui::InputKey::Enter { secondary: false, shift: false });
-                if !down && !enter {
+                let escape = matches!(key, ::ui::InputKey::Escape);
+                if !down && !enter && !escape {
                     return false;
                 }
                 keys.update(cx, |this, cx| {
-                    let first = this.visible_chat_ids(cx).into_iter().next();
-                    match (first, enter) {
+                    let ids = this.visible_chat_ids(cx);
+                    let open = this.thread_id().map(str::to_owned).filter(|id| escape && ids.contains(id));
+                    match (open.or_else(|| ids.into_iter().next()), enter) {
                         (Some(id), true) => this.choose_chat(id, window, cx),
                         (Some(id), false) => {
                             this.chats.cursor = Some(id);
                             window.focus(&this.chats.focus, cx);
+                            this.scroll_cursor_into_view();
                             cx.notify();
                         }
+                        (None, _) if escape => window.focus(&this.focus_handle, cx),
                         (None, _) => {}
                     }
                 })
@@ -672,6 +682,11 @@ impl ChatPane {
                     self.open_chat_actions(id, bounds.bottom_left() + point(px(12.), px(-8.)), cx);
                 }
             }
+            // In Vim mode the search is `/` and Escape leaves for the chat.
+            ("escape", false) if app_core::vim_mode::enabled(cx) => {
+                self.chats.cursor = None;
+                window.focus(&self.focus_handle, cx);
+            }
             ("escape", false) => {
                 self.chats.cursor = None;
                 ::ui::focus_input(&self.chats.search, window, cx);
@@ -680,6 +695,26 @@ impl ChatPane {
         }
         self.scroll_cursor_into_view();
         cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The rows' Vim keys (`j` `k` `gg` `G`): the keyboard's row moves by
+    /// `step`, or to the first (`i64::MIN`) or last (`i64::MAX`).
+    fn move_list_cursor(&mut self, step: i64, cx: &mut Context<Self>) {
+        let ids = self.visible_chat_ids(cx);
+        if ids.is_empty() {
+            return;
+        }
+        let last = ids.len() as i64 - 1;
+        let at = self.chats.cursor.as_ref().and_then(|c| ids.iter().position(|id| id == c)).map(|a| a as i64);
+        let to = match (step, at) {
+            (i64::MIN, _) => 0,
+            (i64::MAX, _) => last,
+            (_, None) => 0,
+            (step, Some(a)) => (a + step).clamp(0, last),
+        };
+        self.chats.cursor = ids.get(to as usize).cloned();
+        self.scroll_cursor_into_view();
         cx.notify();
     }
 
@@ -1098,6 +1133,15 @@ impl ChatPane {
             .key_context("ChatList")
             .track_focus(&self.chats.focus)
             .on_key_down(cx.listener(Self::list_key))
+            .on_action(cx.listener(|this, _: &ChatListDown, _, cx| this.move_list_cursor(1, cx)))
+            .on_action(cx.listener(|this, _: &ChatListUp, _, cx| this.move_list_cursor(-1, cx)))
+            .on_action(cx.listener(|this, _: &ChatListFirst, _, cx| this.move_list_cursor(i64::MIN, cx)))
+            .on_action(cx.listener(|this, _: &ChatListLast, _, cx| this.move_list_cursor(i64::MAX, cx)))
+            .on_action(cx.listener(|this, _: &ChatListSearch, window, cx| {
+                this.chats.cursor = None;
+                ::ui::focus_input(&this.chats.search, window, cx);
+                cx.notify();
+            }))
             .w(px(LIST_WIDTH))
             .h_full()
             .flex_none()
