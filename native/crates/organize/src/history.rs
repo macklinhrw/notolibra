@@ -49,6 +49,7 @@ pub struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
     open: Option<Open>,
+    kept: u64,
 }
 
 fn changed_rows(before: &Table, after: &Table) -> RowChanges {
@@ -99,6 +100,7 @@ impl History {
             return;
         }
         self.undo.push(Step { label: step.label, notes: step.notes, completions, exceptions });
+        self.kept += 1;
         if self.undo.len() > LIMIT {
             self.undo.remove(0);
         }
@@ -115,6 +117,21 @@ impl History {
 
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+
+    /// The label of the step ⌘Z would undo.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|s| s.label.as_str())
+    }
+
+    /// How many steps have been kept so far (rises with each kept step,
+    /// even once the oldest are dropped).
+    pub fn kept(&self) -> u64 {
+        self.kept
+    }
+
+    pub fn clear_redo(&mut self) {
+        self.redo.clear();
     }
 
     pub fn take(&mut self, direction: Direction) -> Option<Step> {

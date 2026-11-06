@@ -910,6 +910,19 @@ mod tests {
 
     // tests/task-occurrences.test.ts › task ids
     #[test]
+    fn placements_survive_moves_and_edits() {
+        let content = "## A\n- [ ] Write up ⏱ 10m 🧱 iv3 2026-11-05 📅 2026-11-05 🆔 wr\n\tNotes here\n## B\n";
+        let task = parse_task_note("Tasks/P.md", content).tasks[0].reference();
+        let moved = move_task("Tasks/P.md", content, &task, &Placement::section(Some("B"))).unwrap();
+        let after = parse_task_note("Tasks/P.md", &moved);
+        assert_eq!(after.tasks[0].section.as_deref(), Some("B"));
+        assert_eq!(after.tasks[0].block, Some(crate::task::BlockSlot::new("iv3", "2026-11-05")));
+        let edited = update_task("Tasks/P.md", content, &task, &TaskPatch { duration: Some(Some(20)), ..TaskPatch::default() }, Some("Other notes")).unwrap();
+        let edited = parse_task_note("Tasks/P.md", &edited);
+        assert_eq!((edited.tasks[0].duration, edited.tasks[0].block.clone(), edited.tasks[0].description.as_str()), (Some(20), Some(crate::task::BlockSlot::new("iv3", "2026-11-05")), "Other notes"));
+    }
+
+    #[test]
     fn gives_missing_or_copied_ids_new_ones() {
         let mut taken: HashSet<String> = ["taken1".to_owned()].into();
         let content = "- [ ] One\n- [ ] Two 🆔 two222\n- [ ] Copy 🆔 two222\n- [ ] Three 🆔 taken1\n";
