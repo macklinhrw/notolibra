@@ -1,0 +1,412 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control centre: directions</title>
+<style>
+:root{--pg-fg:var(--foreground,#c0caf5);--pg-muted:var(--muted-foreground,#9aa5ce);--pg-line:var(--border,#2a2c3c)}
+body{margin:0;font-family:var(--font-sans,-apple-system,system-ui,sans-serif);color:var(--pg-fg)}
+.intro h1{font-size:18px;margin:0 0 6px}
+.intro p{margin:0 0 4px;color:var(--pg-muted);font-size:13px;line-height:1.5}
+.cap{margin:30px 0 10px;padding-top:18px;border-top:1px solid var(--pg-line)}
+.cap b{font-size:15px}.cap span{display:block;color:var(--pg-muted);font-size:12.5px;line-height:1.5;margin-top:3px}
+.scene{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.notes{flex:1;min-width:220px;font-size:12.5px;line-height:1.5;color:var(--pg-muted)}
+.notes h4{margin:0 0 4px;font-size:12px;color:var(--pg-fg);font-weight:600}
+.notes ul{margin:0 0 12px;padding-left:16px}.notes li{margin-bottom:3px}
+
+/* the app, cropped */
+.wc{position:relative;flex:none;display:flex;background:#1a1b26;border:1px solid #2a2c3c;border-radius:10px;overflow:hidden;font:12.5px/1.35 -apple-system,"SF Pro Text",system-ui,sans-serif;color:#a9b1d6;box-sizing:border-box;max-width:100%}
+.wc *{box-sizing:border-box}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.rb{position:relative;z-index:2;width:44px;flex:none;background:#16161e;border-right:1px solid #101014;display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 0}
+.rbi{position:relative;width:30px;height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#787c99;flex:none}
+.rbi .i{width:17px;height:17px}
+.rbi.on{background:rgba(122,162,247,.15);color:#7aa2f7}
+.rbs{flex:1;min-height:8px}
+.bdg{position:absolute;top:-3px;right:-4px;min-width:8px;height:14px;padding:0 3px;border-radius:9px;background:#f7768e;color:#16161e;font-size:9.5px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #16161e;box-sizing:content-box}
+.bdg.b{background:#7aa2f7}.bdg.g{background:#9ece6a}
+.bg{position:absolute;left:44px;top:0;right:0;bottom:0}
+.bg .tb{height:34px;border-bottom:1px solid #101014;display:flex;align-items:center;gap:4px;padding:0 8px}
+.bg .tb i{height:22px;width:92px;border-radius:6px;background:#202330}.bg .tb i+i{background:none;border:1px solid #202330}
+.bg .ln{height:8px;border-radius:4px;background:rgba(169,177,214,.08);margin:14px 26px 0}
+.pw{position:relative;z-index:1;padding:10px 0 10px 8px;display:flex;align-items:flex-end}
+.pn{background:rgba(22,22,30,.93);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid #33364b;border-radius:16px;padding:12px;color:#a9b1d6}
+.sp{flex:1}.mut{color:#787c99}.dim{color:#565f89}.fg{color:#c0caf5}.num{font-variant-numeric:tabular-nums}
+.ph{display:flex;align-items:baseline;gap:8px;margin:0 2px 10px}.ph b{font-size:14px;color:#c0caf5;font-weight:600}
+.ib{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#9aa5ce;background:rgba(192,202,245,.07);flex:none;cursor:pointer}
+.ib .i{width:14px;height:14px}.ib.pri{background:#3d59a1;color:#fff}
+.sb{height:22px;padding:0 8px;border-radius:6px;display:inline-flex;align-items:center;font-size:11.5px;font-weight:500;color:#c0caf5;background:rgba(192,202,245,.09);white-space:nowrap}
+.sb.gh{background:none;color:#787c99}
+.kbd{font-size:10px;color:#787c99;border:1px solid #3b3e52;border-radius:4px;padding:0 4px;line-height:14px;white-space:nowrap}
+.sw8{width:8px;height:8px;border-radius:3px;flex:none;display:inline-block}
+.tile{background:rgba(192,202,245,.06);border-radius:12px}
+
+/* A: shade */
+.tg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tg{height:46px;border-radius:12px;display:flex;align-items:center;gap:9px;padding:0 9px;background:rgba(192,202,245,.06);cursor:pointer;min-width:0}
+.tg .ic{width:28px;height:28px;border-radius:50%;background:rgba(192,202,245,.08);display:flex;align-items:center;justify-content:center;color:#9aa5ce;flex:none}
+.tg .ic .i{width:14px;height:14px}
+.tg b{display:block;font-size:12px;font-weight:600;color:#c0caf5;white-space:nowrap}.tg small{display:block;font-size:10.5px;color:#787c99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg.on{background:#3d59a1}.tg.on .ic{background:rgba(255,255,255,.2);color:#fff}.tg.on b{color:#fff}.tg.on small{color:#d3dcfa}
+.sl{display:flex;align-items:center;gap:10px;height:36px;border-radius:12px;background:rgba(192,202,245,.06);padding:0 12px;margin-top:8px;color:#9aa5ce;font-size:11.5px}
+.trk{flex:1;height:5px;border-radius:3px;background:rgba(192,202,245,.12);position:relative}
+.trk i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#7aa2f7}
+.trk u{position:absolute;top:-4px;width:13px;height:13px;border-radius:50%;background:#c0caf5;margin-left:-6px;border:2px solid #16161e}
+.lr{display:flex;align-items:center;gap:10px;padding:9px 10px;margin-top:8px}
+.lr .t{min-width:0;flex:1}.lr .t b{display:block;color:#c0caf5;font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lr .t small{font-size:11px;color:#787c99;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ring{flex:none;transform:rotate(-90deg)}
+.sech{display:flex;align-items:center;gap:6px;margin:14px 2px 6px;font-size:11.5px;font-weight:600;color:#9aa5ce}
+.cnt{min-width:16px;height:16px;border-radius:8px;background:#f7768e;color:#16161e;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}
+.nt{padding:9px 10px;margin-top:6px}
+.nt .m{display:flex;align-items:center;gap:6px;font-size:11px;color:#787c99}.nt .m .i{width:12px;height:12px}
+.nt .ti{color:#c0caf5;font-size:12.5px;margin:3px 0 7px}.nt .ac{display:flex;gap:6px}
+.nt.new{box-shadow:inset 2px 0 0 #7aa2f7}
+
+/* B: grid */
+.g4{display:grid;grid-template-columns:repeat(4,76px);grid-auto-rows:76px;gap:10px}
+.md{border-radius:16px;background:rgba(192,202,245,.065);padding:10px;position:relative;min-width:0;display:flex;flex-direction:column}
+.w2{grid-column:span 2}.w4{grid-column:span 4}.h2{grid-row:span 2}
+.md .lb{font-size:10.5px;color:#787c99;display:flex;align-items:center;gap:5px}.md .lb .i{width:12px;height:12px}
+.t1{align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.t1 .ic{width:36px;height:36px;border-radius:50%;background:rgba(192,202,245,.09);display:flex;align-items:center;justify-content:center;color:#9aa5ce}
+.t1 span{font-size:10px;color:#9aa5ce;white-space:nowrap}
+.t1.on .ic{background:#3d59a1;color:#fff}.t1.on span{color:#c0caf5}
+.stk{margin-bottom:6px;isolation:isolate}
+.stk:before,.stk:after{content:"";position:absolute;left:10px;right:10px;height:10px;border-radius:0 0 12px 12px;background:rgba(192,202,245,.045);bottom:-5px;z-index:-1}
+.stk:after{left:20px;right:20px;bottom:-9px;background:rgba(192,202,245,.03)}
+.fat{flex:1;border-radius:11px;background:rgba(192,202,245,.08);position:relative;overflow:hidden;display:flex;align-items:center;padding:0 10px;color:#16161e}
+.fat i{position:absolute;left:0;top:0;bottom:0;width:62%;background:#c0caf5}
+.fat .i{position:relative}
+.nx{display:flex;align-items:center;gap:8px;height:27px;font-size:12px}
+.nx .tm{width:36px;color:#787c99;font-size:11.5px}.nx .ti{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c0caf5}.nx .du{color:#565f89;font-size:11px}
+.pbar{height:3px;border-radius:2px;background:rgba(192,202,245,.12);position:relative}.pbar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#9aa5ce}
+
+/* C: day rail */
+.sheet{border-radius:0;border:0;border-right:1px solid #33364b;padding:14px 14px 12px;display:flex;flex-direction:column}
+.dots{display:flex;gap:6px}
+.dt{width:28px;height:28px;border-radius:50%;background:rgba(192,202,245,.08);display:flex;align-items:center;justify-content:center;color:#9aa5ce;cursor:pointer}
+.dt .i{width:14px;height:14px}.dt.on{background:#3d59a1;color:#fff}
+.tl{position:relative;margin:6px 0 0 38px;border-left:1px solid #2a2c3c}
+.hr{position:absolute;left:-38px;width:30px;text-align:right;font-size:10.5px;color:#565f89;transform:translateY(-7px)}
+.hl{position:absolute;left:0;right:0;border-top:1px solid rgba(192,202,245,.05)}
+.bk{position:absolute;left:8px;right:0;border-radius:7px;padding:4px 8px;font-size:11.5px;overflow:hidden;background:color-mix(in srgb,var(--c) 15%,#16161e);border:1px solid color-mix(in srgb,var(--c) 32%,transparent);color:#c0caf5;display:flex;gap:6px;align-items:flex-start}
+.bk small{color:#9aa5ce;font-size:10.5px}
+.bk .fill{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--c) 22%,transparent)}
+.bk>*{position:relative}
+.pin{position:absolute;left:-5px;right:0;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#c0caf5;height:20px}
+.pin u{width:9px;height:9px;border-radius:50%;background:#f7768e;border:2px solid #16161e;box-sizing:content-box;flex:none}
+.nowl{position:absolute;left:-4px;right:0;border-top:1.5px solid #e0af68}
+.nowl:before{content:"";position:absolute;left:-1px;top:-4.5px;width:7px;height:7px;border-radius:50%;background:#e0af68}
+.dock{margin-top:12px;padding:8px 10px;display:flex;align-items:center;gap:9px}
+
+/* D: rows */
+.rw{display:flex;align-items:center;gap:10px;height:32px;padding:0 9px;border-radius:8px;font-size:12.5px;color:#c0caf5}
+.rw>.i{color:#787c99;width:15px;height:15px}
+.rw .v{margin-left:auto;color:#9aa5ce;font-size:12px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.rw.cur{background:rgba(192,202,245,.09)}
+.exp{background:rgba(192,202,245,.09);border-radius:8px;padding-bottom:9px}
+.exp .rw{background:none}
+.swt{width:26px;height:15px;border-radius:8px;background:rgba(192,202,245,.16);position:relative;flex:none;cursor:pointer}
+.swt:after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#c0caf5}
+.swt.on{background:#3d59a1}.swt.on:after{left:13px;background:#fff}
+.dv{font-size:10.5px;font-weight:600;color:#565f89;margin:10px 9px 4px;letter-spacing:.02em}
+.ft{display:flex;gap:10px;flex-wrap:wrap;margin:10px 4px 0;padding-top:9px;border-top:1px solid #2a2c3c;font-size:11px;color:#787c99}
+
+/* ribbon studies */
+.strips{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-end}
+.strip{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--pg-muted);text-align:center;max-width:150px}
+.strip .rb{border:1px solid #2a2c3c;border-radius:10px}
+.zoom{width:92px;height:118px;background:#16161e;border:1px solid #2a2c3c;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#787c99;font:12px -apple-system,system-ui,sans-serif}
+.zoom .rbi{transform:scale(1.5)}
+.caps{width:30px;border-radius:9px;background:rgba(192,202,245,.07);display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;font-size:10.5px;font-weight:700;color:#7aa2f7;transform:scale(1.35)}
+.caps .i{width:13px;height:13px;color:#9aa5ce}
+.eq{display:flex;gap:1.5px;align-items:flex-end;height:9px}.eq i{width:2px;background:#9ece6a;border-radius:1px}
+
+/* edit */
+.md.ed{outline:1px dashed #565f89;outline-offset:-1px}
+.rm{position:absolute;top:-6px;left:-6px;width:17px;height:17px;border-radius:50%;background:#565f89;color:#16161e;display:flex;align-items:center;justify-content:center;border:2px solid #16161e;box-sizing:content-box}
+.rm .i{width:11px;height:11px;stroke-width:2.6}
+.rsz{position:absolute;right:5px;bottom:5px;width:12px;height:12px;border-right:2px solid #787c99;border-bottom:2px solid #787c99;border-radius:0 0 6px 0}
+.slot{border-radius:16px;border:1.5px dashed #3b3e52;display:flex;align-items:center;justify-content:center;color:#565f89;font-size:11px}
+.tray{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chipw{height:26px;padding:0 9px;border-radius:8px;background:rgba(192,202,245,.07);display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#c0caf5}
+.chipw .i{width:13px;height:13px;color:#787c99}.chipw small{color:#565f89;font-size:10px}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+<symbol id="timer" viewBox="0 0 24 24"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+<symbol id="cap" viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5M22 10v6"/></symbol>
+<symbol id="vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8V4z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+<symbol id="skip" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4zM19 5v14"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16zM5 19V5"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+<symbol id="kb" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/></symbol>
+<symbol id="zen" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M12 12v6"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></symbol>
+<symbol id="set" viewBox="0 0 24 24"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+<symbol id="chat" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="net" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/></symbol>
+<symbol id="todo" viewBox="0 0 24 24"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8"/></symbol>
+<symbol id="hour" viewBox="0 0 24 24"><path d="M5 22h14M5 2h14M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></symbol>
+<symbol id="rss" viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></symbol>
+</defs></svg>
+
+<div class="intro">
+<h1>A control centre under the bell</h1>
+<p>Four directions for one panel that holds the widgets now spread over ribbon slots: notifications, Pomodoro, the schedule, audio, timers, minimized tabs, and the mode toggles (tutor, Zen, Vim, dark web pages, edit layout). Each is drawn open beside the ribbon in Tokyo Night, with the same sample day. Toggles click.</p>
+</div>
+
+<!-- ============ A ============ -->
+<div class="cap"><b>A · The shade</b><span>Android's order: toggles on top, live things next, notifications below, in one scrolling column.</span></div>
+<div class="scene">
+<div class="wc" style="width:440px">
+  <div class="rb">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi on"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>
+  <div class="bg"><div class="tb"><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:72%"></div><div class="ln" style="width:40%"></div></div>
+  <div class="pw"><div class="pn" style="width:356px">
+    <div class="ph"><b>Tuesday 10 Nov</b><span class="mut num">13:18</span><span class="sp"></span><span class="ib"><svg class="i"><use href="#pen"/></svg></span></div>
+    <div class="tg2">
+      <div class="tg on" data-t><span class="ic"><svg class="i"><use href="#cap"/></svg></span><span style="min-width:0"><b>Tutor mode</b><small>Makemore</small></span></div>
+      <div class="tg" data-t><span class="ic"><svg class="i"><use href="#zen"/></svg></span><span><b>Zen mode</b><small>⌃⌘Z</small></span></div>
+      <div class="tg on" data-t><span class="ic"><svg class="i"><use href="#kb"/></svg></span><span><b>Vim mode</b><small>On</small></span></div>
+      <div class="tg on" data-t><span class="ic"><svg class="i"><use href="#moon"/></svg></span><span><b>Dark pages</b><small>On</small></span></div>
+      <div class="tg" data-t><span class="ic"><svg class="i"><use href="#dash"/></svg></span><span><b>Edit layout</b><small>⌃⌘L</small></span></div>
+      <div class="tg" data-t><span class="ic"><svg class="i"><use href="#eye"/></svg></span><span><b>Minimized</b><small>2 tabs</small></span></div>
+    </div>
+    <div class="sl"><svg class="i"><use href="#vol"/></svg><div class="trk"><i style="width:62%"></i><u style="left:62%"></u></div><span class="num">62%</span></div>
+    <div class="tile lr">
+      <svg class="ring" width="34" height="34" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(192,202,245,.12)" stroke-width="3.5"/><circle cx="18" cy="18" r="15" fill="none" stroke="#7aa2f7" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="67 95"/></svg>
+      <div class="t"><b class="num">Focus · 17:42 left</b><small>Session 2 of 4 · Makemore</small></div>
+      <span class="ib"><svg class="i"><use href="#pause"/></svg></span><span class="ib"><svg class="i"><use href="#skip"/></svg></span>
+    </div>
+    <div class="tile lr">
+      <span class="ib" style="background:none"><svg class="i"><use href="#cal"/></svg></span>
+      <div class="t"><b>14:00 · Tobira ch. 4 reading</b><small>Then 15:00 Makemore quiz · 16:30 Workout</small></div>
+      <svg class="i dim"><use href="#chev"/></svg>
+    </div>
+    <div class="tile lr">
+      <span class="ib" style="background:none"><svg class="i"><use href="#globe"/></svg></span>
+      <div class="t"><b>Lo-fi beats to study to</b><small>YouTube · 1 more paused</small></div>
+      <span class="ib"><svg class="i"><use href="#pause"/></svg></span>
+    </div>
+    <div class="sech">Notifications <span class="cnt">3</span><span class="sp"></span><span class="sb gh">Clear all</span></div>
+    <div class="tile nt new"><div class="m"><svg class="i"><use href="#todo"/></svg>Tasks · due 13:30<span class="sp"></span>now</div><div class="ti">Review PR notes</div><div class="ac"><span class="sb">Done</span><span class="sb">Snooze</span><span class="sp"></span><span class="sb gh">Dismiss</span></div></div>
+    <div class="tile nt new"><div class="m"><svg class="i"><use href="#chat"/></svg>Chat · waiting for you<span class="sp"></span>4m</div><div class="ti">Engine v2: approve the plan?</div></div>
+    <div class="tile nt"><div class="m"><svg class="i"><use href="#bell"/></svg>Reminder<span class="sp"></span>11:02</div><div class="ti">Call the dentist</div></div>
+  </div></div>
+</div>
+<div class="notes">
+<h4>The idea</h4><ul><li>Everything in reading order, no tabs. Open it and the three things you check most (toggles, what's running, what's new) are all there.</li><li>Live things are one-line rows; a click opens the full panel (the Audio panel, the Schedule, the Pomodoro) in place.</li></ul>
+<h4>Good</h4><ul><li>Easiest to build: today's bell, audio and Pomodoro panels stack almost as they are.</li><li>Notifications stay first-class, as the button is still the bell.</li></ul>
+<h4>Costs</h4><ul><li>Tall. Six notifications push it into scrolling, and the toggles scroll away with it.</li><li>Rows are all one size, so nothing can be given more room.</li></ul>
+</div>
+</div>
+
+<!-- ============ B ============ -->
+<div class="cap"><b>B · The grid</b><span>Closest to Apple: modules in a 4-column grid, in sizes you choose. Notifications are a stack at the top that fans out.</span></div>
+<div class="scene">
+<div class="wc" style="width:440px">
+  <div class="rb">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi on"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>
+  <div class="bg"><div class="tb"><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln" style="width:80%"></div></div>
+  <div class="pw"><div class="pn" style="padding:14px"><div class="g4">
+    <div class="md w4 stk" style="flex-direction:row;align-items:center;gap:10px">
+      <span class="t1" style="display:flex"><span class="ic" style="position:relative"><svg class="i"><use href="#todo"/></svg></span></span>
+      <div style="min-width:0;flex:1"><div class="fg" style="font-weight:600">Review PR notes</div><div class="mut" style="font-size:11px">Due 13:30 · 2 more</div></div>
+      <span class="sb">Done</span><span class="sb">Snooze</span>
+    </div>
+    <div class="md w2 h2" style="align-items:center">
+      <div class="lb" style="align-self:flex-start"><svg class="i"><use href="#timer"/></svg>Focus · 2 of 4</div>
+      <div style="position:relative;margin-top:2px"><svg class="ring" width="92" height="92" viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(192,202,245,.1)" stroke-width="7"/><circle cx="50" cy="50" r="42" fill="none" stroke="#7aa2f7" stroke-width="7" stroke-linecap="round" stroke-dasharray="187 264"/></svg><div class="fg num" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:600">17:42</div></div>
+      <div style="display:flex;gap:8px;margin-top:4px"><span class="ib"><svg class="i"><use href="#pause"/></svg></span><span class="ib"><svg class="i"><use href="#skip"/></svg></span></div>
+    </div>
+    <div class="md w2 h2">
+      <div class="lb"><svg class="i"><use href="#globe"/></svg>YouTube</div>
+      <div class="fg" style="font-weight:600;margin-top:8px;line-height:1.3">Lo-fi beats to study to</div>
+      <div class="mut" style="font-size:11px;margin-top:2px">1 more paused</div>
+      <span class="sp"></span>
+      <div class="pbar"><i style="width:38%"></i></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:9px;padding:0 6px;color:#c0caf5"><svg class="i"><use href="#prev"/></svg><span class="ib pri" style="width:30px;height:30px;border-radius:50%"><svg class="i"><use href="#pause"/></svg></span><svg class="i"><use href="#skip"/></svg></div>
+    </div>
+    <div class="md t1 on" data-t><span class="ic"><svg class="i"><use href="#cap"/></svg></span><span>Tutor</span></div>
+    <div class="md t1" data-t><span class="ic"><svg class="i"><use href="#zen"/></svg></span><span>Zen</span></div>
+    <div class="md t1 on" data-t><span class="ic"><svg class="i"><use href="#kb"/></svg></span><span>Vim</span></div>
+    <div class="md t1 on" data-t><span class="ic"><svg class="i"><use href="#moon"/></svg></span><span>Dark pages</span></div>
+    <div class="md w4 h2">
+      <div class="lb"><svg class="i"><use href="#cal"/></svg>Next up<span class="sp"></span>3 h 15 m planned</div>
+      <div style="margin-top:6px">
+        <div class="nx"><span class="tm num">14:00</span><i class="sw8" style="background:#73daca"></i><span class="ti">Tobira ch. 4 reading</span><span class="du">45 m</span></div>
+        <div class="nx"><span class="tm num">15:00</span><i class="sw8" style="background:#7aa2f7"></i><span class="ti">Makemore: Check skill quiz</span><span class="du">30 m</span></div>
+        <div class="nx"><span class="tm num">16:30</span><i class="sw8" style="background:#9ece6a"></i><span class="ti">Workout</span><span class="du">1 h</span></div>
+        <div class="nx dim" style="font-size:11.5px"><span class="tm"></span>2 tasks unscheduled today</div>
+      </div>
+    </div>
+    <div class="md w2" style="padding:8px"><div class="fat"><i></i><svg class="i"><use href="#vol"/></svg></div></div>
+    <div class="md"><div class="lb"><svg class="i"><use href="#hour"/></svg>Tea</div><span class="sp"></span><div class="fg num" style="font-size:16px;font-weight:600">3:12</div></div>
+    <div class="md"><div class="lb"><svg class="i"><use href="#eye"/></svg>Hidden</div><span class="sp"></span><div class="fg" style="font-size:16px;font-weight:600">2 <span class="mut" style="font-size:11px;font-weight:400">tabs</span></div></div>
+  </div></div></div>
+</div>
+<div class="notes">
+<h4>The idea</h4><ul><li>Each widget comes in sizes: a toggle is 1×1, a timer 1×1 or 2×2, the schedule 4×1 or 4×2. You arrange them (see Edit mode below).</li><li>A widget acts where it sits (pause, drag the volume, tick a task). A click on its title opens the full applet.</li><li>The notification stack shows the newest; clicking fans it out over the grid, as iOS does.</li></ul>
+<h4>Good</h4><ul><li>The densest: all of this in about 600 px, with room for what you care about to be big.</li><li>New applets join by shipping a widget, with no new ribbon slot.</li></ul>
+<h4>Costs</h4><ul><li>The most to build: a widget size system and an arranger.</li><li>Small tiles lean on icons; labels are short.</li></ul>
+</div>
+</div>
+
+<!-- ============ C ============ -->
+<div class="cap"><b>C · The day rail</b><span>Our own: a full-height sheet where everything with a time (focus sessions, schedule, reminders, timers) sits on one timeline.</span></div>
+<div class="scene">
+<div class="wc" style="width:440px">
+  <div class="rb">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi on"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>
+  <div class="bg"><div class="tb"><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:72%"></div></div>
+  <div class="pw" style="padding:0;align-items:stretch"><div class="pn sheet" style="width:336px">
+    <div class="ph" style="align-items:center;margin-bottom:12px"><div><b style="font-size:16px">Today</b><div class="mut" style="font-size:11.5px">Tuesday 10 November</div></div><span class="sp"></span>
+      <div class="dots"><span class="dt on" data-t><svg class="i"><use href="#cap"/></svg></span><span class="dt" data-t><svg class="i"><use href="#zen"/></svg></span><span class="dt on" data-t><svg class="i"><use href="#kb"/></svg></span><span class="dt on" data-t><svg class="i"><use href="#moon"/></svg></span><span class="dt" data-t><svg class="i"><use href="#dash"/></svg></span></div></div>
+    <div class="tile" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;gap:8px"><svg class="i" style="color:#7aa2f7"><use href="#timer"/></svg><b class="fg">Focus</b><span class="mut">2 of 4</span><span class="sp"></span><b class="fg num" style="font-size:15px">17:42</b></div>
+      <div class="pbar" style="margin:9px 0 9px"><i style="width:29%;background:#7aa2f7"></i></div>
+      <div style="display:flex;gap:6px"><span class="sb">Pause</span><span class="sb">Skip to break</span><span class="sp"></span><span class="sb gh">+5 min</span></div>
+    </div>
+    <div class="sech" style="margin-top:12px">Earlier <span class="cnt" style="background:#565f89">2</span><span class="mut" style="font-weight:400">Chat waiting · Call the dentist</span><span class="sp"></span><svg class="i dim"><use href="#chev"/></svg></div>
+    <div class="tl" style="height:300px">
+      <span class="hr" style="top:0">13:00</span><span class="hr" style="top:66px">14:00</span><span class="hr" style="top:132px">15:00</span><span class="hr" style="top:198px">16:00</span><span class="hr" style="top:264px">17:00</span>
+      <div class="hl" style="top:66px"></div><div class="hl" style="top:132px"></div><div class="hl" style="top:198px"></div><div class="hl" style="top:264px"></div>
+      <div class="bk" style="top:0;height:27px;--c:#7aa2f7"><span class="fill" style="width:72%"></span><span>Focus · Makemore</span></div>
+      <div class="pin" style="top:31px"><u></u><span style="white-space:nowrap">Review PR notes</span><span class="mut num" style="font-size:10.5px">13:30</span><span class="sp"></span><span class="sb" style="height:18px">Done</span><span class="sb gh" style="height:18px;padding:0 4px">Snooze</span></div>
+      <div class="bk" style="top:66px;height:49px;--c:#73daca"><span>Tobira ch. 4 reading<br><small>14:00 – 14:45</small></span></div>
+      <div class="bk" style="top:132px;height:33px;--c:#7aa2f7"><span>Makemore: Check skill quiz <small>30 m</small></span></div>
+      <div class="bk" style="top:231px;height:66px;--c:#9ece6a"><span>Workout<br><small>16:30 – 17:30</small></span></div>
+      <div class="nowl" style="top:20px"></div>
+    </div>
+    <span class="sp"></span>
+    <div class="tile dock">
+      <span class="ib pri" style="border-radius:50%"><svg class="i"><use href="#pause"/></svg></span>
+      <div style="min-width:0;flex:1"><div class="fg" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600">Lo-fi beats to study to</div><div class="trk" style="margin-top:6px;height:4px"><i style="width:62%;background:#9aa5ce"></i></div></div>
+      <svg class="i mut"><use href="#vol"/></svg>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:8px"><span class="chipw"><svg class="i"><use href="#hour"/></svg>Tea <span class="num">3:12</span></span><span class="chipw"><svg class="i"><use href="#eye"/></svg>2 minimized</span></div>
+  </div></div>
+</div>
+<div class="notes">
+<h4>The idea</h4><ul><li>A notes app's control centre is mostly about time. So the running focus session, the next blocks, a due reminder and a timer's end share one line with "now" on it.</li><li>A notification with a time sits at that time, with Done and Snooze on it. Ones without a time collect under Earlier.</li><li>Modes are a row of round toggles at the top; audio is a mini player docked at the foot.</li></ul>
+<h4>Good</h4><ul><li>Answers "what should I be doing" at a glance, which the other three don't.</li><li>Could also pin open as a side column.</li></ul>
+<h4>Costs</h4><ul><li>Icon-only toggles need tooltips to learn.</li><li>Overlaps the Schedule applet's day view; widgets without a time have little room.</li></ul>
+</div>
+</div>
+
+<!-- ============ D ============ -->
+<div class="cap"><b>D · The console</b><span>Our own, from the tiling-window-manager side: a compact list of live rows that expand in place, built for the keyboard.</span></div>
+<div class="scene">
+<div class="wc" style="width:440px">
+  <div class="rb">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi on"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>
+  <div class="bg"><div class="tb"><i></i><i></i></div><div class="ln" style="width:60%"></div><div class="ln" style="width:80%"></div></div>
+  <div class="pw"><div class="pn" style="width:340px;padding:8px">
+    <div class="rw"><svg class="i"><use href="#bell"/></svg>Notifications<span class="v"><span class="cnt">3</span>Review PR notes<svg class="i dim" style="width:13px;height:13px"><use href="#chev"/></svg></span></div>
+    <div class="exp">
+      <div class="rw"><svg class="i" style="color:#7aa2f7"><use href="#timer"/></svg>Pomodoro<span class="v"><b class="fg num">Focus 17:42</b></span></div>
+      <div style="padding:0 9px 0 34px"><div class="pbar" style="margin-bottom:9px"><i style="width:29%;background:#7aa2f7"></i></div>
+      <div style="display:flex;gap:6px;align-items:center"><span class="sb">Pause <span class="kbd" style="margin-left:6px;border:0">p</span></span><span class="sb">Skip <span class="kbd" style="margin-left:6px;border:0">s</span></span><span class="sb">+5 min</span><span class="sp"></span><span class="mut" style="font-size:11px">2 of 4</span></div></div>
+    </div>
+    <div class="rw"><svg class="i"><use href="#cal"/></svg>Next up<span class="v"><span class="num">14:00</span> Tobira ch. 4</span></div>
+    <div class="rw"><svg class="i"><use href="#vol"/></svg>Audio<span class="v">1 playing<span class="trk" style="width:54px;flex:none"><i style="width:62%;background:#9aa5ce"></i></span></span></div>
+    <div class="rw"><svg class="i"><use href="#hour"/></svg>Timer<span class="v">Tea <span class="num">3:12</span></span></div>
+    <div class="rw"><svg class="i"><use href="#eye"/></svg>Minimized<span class="v">2 tabs</span></div>
+    <div class="dv">MODES</div>
+    <div class="rw"><svg class="i"><use href="#cap"/></svg>Tutor mode<span class="v"><span class="mut">Makemore</span><span class="swt on" data-t></span></span></div>
+    <div class="rw"><svg class="i"><use href="#zen"/></svg>Zen mode<span class="v"><span class="kbd">⌃⌘Z</span><span class="swt" data-t></span></span></div>
+    <div class="rw"><svg class="i"><use href="#kb"/></svg>Vim mode<span class="v"><span class="swt on" data-t></span></span></div>
+    <div class="rw"><svg class="i"><use href="#moon"/></svg>Dark web pages<span class="v"><span class="swt on" data-t></span></span></div>
+    <div class="rw"><svg class="i"><use href="#dash"/></svg>Edit layout<span class="v"><span class="kbd">⌃⌘L</span><span class="swt" data-t></span></span></div>
+    <div class="ft"><span><span class="kbd">j</span> <span class="kbd">k</span> move</span><span><span class="kbd">␣</span> toggle</span><span><span class="kbd">l</span> expand</span><span><span class="kbd">↵</span> open applet</span></div>
+  </div></div>
+</div>
+<div class="notes">
+<h4>The idea</h4><ul><li>Every widget is one row: its name on the left, its live value on the right. The row under the cursor expands to its controls; Enter opens the applet.</li><li>Modes are plain switches with their shortcut shown.</li><li>Works like the rest of Vim mode: <code>Space</code> then a key opens it, <code>j</code> <code>k</code> move, a letter acts.</li></ul>
+<h4>Good</h4><ul><li>Smallest and calmest; fits the app's existing menus and palette.</li><li>Fastest from the keyboard, and the cheapest after A.</li></ul>
+<h4>Costs</h4><ul><li>Least like a phone's control centre; nothing is glanceable beyond a line of text.</li><li>One thing expanded at a time.</li></ul>
+</div>
+</div>
+
+<!-- ============ ribbon ============ -->
+<div class="cap"><b>The ribbon, before and after, and what the one button shows</b><span>Six buttons leave the default ribbon (Schedule stays reachable from the launcher and the panel). The button then has to carry three states at once: unread, the running session, and sound.</span></div>
+<div class="strips">
+  <div class="strip"><div class="rb" style="height:640px;gap:3px">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#clock"/></svg></div><div class="rbi"><svg class="i"><use href="#net"/></svg></div><div class="rbi"><svg class="i"><use href="#dash"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div><div class="rbi on"><svg class="i"><use href="#cap"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#todo"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi"><svg class="i"><use href="#timer"/></svg><span class="bdg b">17</span></div><div class="rbi"><svg class="i"><use href="#vol"/></svg><span class="bdg b">1</span></div><div class="rbi"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#eye"/></svg></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>Now: 17 buttons</div>
+  <div class="strip"><div class="rb" style="height:640px;gap:3px">
+    <div class="rbi"><svg class="i"><use href="#file"/></svg></div><div class="rbi"><svg class="i"><use href="#cal"/></svg></div><div class="rbi"><svg class="i"><use href="#search"/></svg></div><div class="rbi"><svg class="i"><use href="#grid"/></svg></div><div class="rbi"><svg class="i"><use href="#clock"/></svg></div><div class="rbi"><svg class="i"><use href="#net"/></svg></div><div class="rbi"><svg class="i"><use href="#chat"/></svg></div><div class="rbi"><svg class="i"><use href="#todo"/></svg></div>
+    <div class="rbs"></div>
+    <div class="rbi"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div><div class="rbi"><svg class="i"><use href="#layers"/></svg></div><div class="rbi"><svg class="i"><use href="#set"/></svg></div>
+  </div>After: 11 buttons</div>
+  <div class="strip"><div class="zoom"><div class="rbi"><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div></div>1 · Bell and count.<br>Simple; hides the timer.</div>
+  <div class="strip"><div class="zoom"><div class="rbi"><svg style="position:absolute;inset:-3px;transform:rotate(-90deg)" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="none" stroke="rgba(192,202,245,.1)" stroke-width="2"/><circle cx="18" cy="18" r="16" fill="none" stroke="#7aa2f7" stroke-width="2" stroke-linecap="round" stroke-dasharray="71 101"/></svg><svg class="i"><use href="#bell"/></svg><span class="bdg">3</span></div></div>2 · Session ring.<br>The focus time left drawn round the bell.</div>
+  <div class="strip"><div class="zoom"><div class="caps"><svg class="i"><use href="#bell"/></svg><span style="color:#f7768e">3</span><span class="num">17</span><span class="eq"><i style="height:5px"></i><i style="height:9px"></i><i style="height:6px"></i></span></div></div>3 · Status capsule.<br>Unread, minutes, sound, stacked.</div>
+</div>
+
+<!-- ============ edit ============ -->
+<div class="cap"><b>Edit mode (for B; A and D reorder rows the same way)</b><span>The pencil, or a long press, as the ribbon already works: remove, drag, resize from the corner, and add from a tray of every applet's widgets.</span></div>
+<div class="scene">
+<div class="wc" style="width:440px;border-radius:10px"><div class="bg" style="left:0"></div>
+  <div class="pw" style="padding:14px"><div class="pn" style="padding:14px">
+    <div class="ph"><b>Edit widgets</b><span class="sp"></span><span class="sb" style="background:#3d59a1;color:#fff">Done</span></div>
+    <div class="g4">
+      <div class="md w2 h2 ed" style="align-items:center;justify-content:center"><span class="rm"><svg class="i"><use href="#minus"/></svg></span><svg class="i mut" style="width:22px;height:22px"><use href="#timer"/></svg><span class="mut" style="font-size:11px;margin-top:6px">Pomodoro · 2×2</span><span class="rsz"></span></div>
+      <div class="md t1 on ed"><span class="rm"><svg class="i"><use href="#minus"/></svg></span><span class="ic"><svg class="i"><use href="#cap"/></svg></span><span>Tutor</span></div>
+      <div class="md t1 ed"><span class="rm"><svg class="i"><use href="#minus"/></svg></span><span class="ic"><svg class="i"><use href="#zen"/></svg></span><span>Zen</span></div>
+      <div class="md w2 ed" style="align-items:center;justify-content:center;flex-direction:row;gap:8px"><span class="rm"><svg class="i"><use href="#minus"/></svg></span><svg class="i mut"><use href="#vol"/></svg><span class="mut" style="font-size:11px">Volume · 2×1</span><span class="rsz"></span></div>
+      <div class="slot w4">Drop a widget here</div>
+    </div>
+    <div class="sech">Add a widget</div>
+    <div class="tray">
+      <span class="chipw"><svg class="i"><use href="#cal"/></svg>Next up <small>4×1 · 4×2</small></span>
+      <span class="chipw"><svg class="i"><use href="#todo"/></svg>Today's tasks <small>2×2 · 4×2</small></span>
+      <span class="chipw"><svg class="i"><use href="#hour"/></svg>Timer <small>1×1</small></span>
+      <span class="chipw"><svg class="i"><use href="#cap"/></svg>Reviews due <small>1×1 · 2×1</small></span>
+      <span class="chipw"><svg class="i"><use href="#chat"/></svg>Chats waiting <small>2×1</small></span>
+      <span class="chipw"><svg class="i"><use href="#rss"/></svg>Unread feeds <small>1×1</small></span>
+      <span class="chipw"><svg class="i"><use href="#layers"/></svg>Workspaces <small>4×1</small></span>
+      <span class="chipw"><svg class="i"><use href="#moon"/></svg>Dark pages <small>1×1</small></span>
+    </div>
+  </div></div>
+</div>
+<div class="notes">
+<h4>What this settles</h4><ul><li>The ribbon keeps things you <i>open</i>; the panel holds things you <i>glance at or flip</i>.</li><li>Anything can still be pinned back on the ribbon from Settings → Ribbon.</li><li>New widget ideas this makes room for: reviews due in Learn, chats waiting for you, unread feeds.</li></ul>
+</div>
+</div>
+
+<script>
+document.querySelectorAll('[data-t]').forEach(function(e){e.addEventListener('click',function(){e.classList.toggle('on')})});
+</script>
+</body></html>
